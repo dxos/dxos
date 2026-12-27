@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { Filter, Order, Query } from '@dxos/echo';
+import { Filter, Obj, Order, Query } from '@dxos/echo';
 import { SearchList } from '@dxos/react-ui-search';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -47,6 +47,12 @@ const useProjectionQuery = <T,>(runQuery: RunQuery, query: Query.Query<T> | unde
   return { run, error };
 };
 
+/** A mapped row carries its foreign key in meta; an object the space replicates carries none. */
+const isReplicated = (object: Obj.Unknown) => Obj.getMeta(object).keys.length === 0;
+
+const suffixOf = (object: Obj.Unknown, parts: (string | undefined)[]) =>
+  [...parts, isReplicated(object) ? 'replicated' : undefined].filter(Boolean).join(' · ');
+
 const formatCount = (value: number) => value.toLocaleString('en-US');
 
 type QueryStatusProps = {
@@ -69,8 +75,8 @@ const QueryStatus = ({ run, error }: QueryStatusProps) => {
   return (
     <Layout.Flex column gap='xs' classNames='p-2 text-xs text-fg-muted' role='status'>
       <span data-testid='orm.status'>
-        {formatCount(run.objects.length)} of {formatCount(run.total)} rows · SQL {run.sqlMs.toFixed(1)} ms · map{' '}
-        {run.mapMs.toFixed(1)} ms · {formatCount(run.resident)} objects in memory
+        {formatCount(run.objects.length)} objects · {formatCount(run.total)} rows match · SQL {run.sqlMs.toFixed(1)} ms
+        · map {run.mapMs.toFixed(1)} ms · {formatCount(run.resident)} objects in memory
       </span>
       <code className='truncate'>{run.sql}</code>
       <code className='truncate' data-testid='orm.plan'>
@@ -122,7 +128,7 @@ export const OrmBrowser = ({ runQuery }: OrmBrowserProps) => {
                     value={organization.id}
                     label={organization.name ?? organization.id}
                     icon='ph--building-office--regular'
-                    suffix={organization.status}
+                    suffix={suffixOf(organization, [organization.status])}
                     checked={organization.id === selected?.id}
                     onSelect={() => {
                       setSelected(organization);
@@ -161,9 +167,7 @@ export const OrmBrowser = ({ runQuery }: OrmBrowserProps) => {
                         value={person.id}
                         label={person.fullName ?? person.id}
                         icon='ph--user--regular'
-                        suffix={[person.jobTitle, person.department, person.emails?.[0]?.value]
-                          .filter(Boolean)
-                          .join(' · ')}
+                        suffix={suffixOf(person, [person.jobTitle, person.department, person.emails?.[0]?.value])}
                       />
                     ))}
                   </SearchList.Group>

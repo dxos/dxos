@@ -6,16 +6,28 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-import { type Query } from '@dxos/echo';
+import { Filter, Obj, Order, Query, Ref } from '@dxos/echo';
+import { EID } from '@dxos/keys';
+import { type Space, useSpaces } from '@dxos/react-client/echo';
+import { withClientProvider } from '@dxos/react-client/testing';
 import { translations } from '@dxos/react-ui-search/translations';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as SqliteClient from '@dxos/sql-sqlite/SqliteClient';
+import { Organization, Person } from '@dxos/types';
 
 import { OrmBrowser } from '../components/OrmBrowser/index.ts';
-import { type FixtureStats, type Projection, createFixture, crmMount, makeProjection } from '../orm/index.ts';
+import {
+  type FixtureStats,
+  type Projection,
+  type QueryRun,
+  createFixture,
+  crmMount,
+  makeProjection,
+  mountProjection,
+} from '../orm/index.ts';
 
 type StoryArgs = {
   companies: number;
@@ -95,6 +107,124 @@ const DefaultStory = ({ companies, employees }: StoryArgs) => {
   );
 };
 
+/** Adds objects the space replicates, so the lists show them beside mapped rows. */
+const seedSpace = async (space: Space) => {
+  space.db.add(Obj.make(Organization.Organization, { name: 'Aardvark Replicated Co', status: 'active' }));
+  const organizations = await space.db
+    .query(Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc')).limit(2))
+    .run();
+  const mapped = organizations.find((organization) => Obj.getMeta(organization).keys.length > 0);
+  if (mapped) {
+    // The ref carries only the id: `Ref.make` would copy the row into the space.
+    space.db.add(
+      Obj.make(Person.Person, {
+        fullName: 'Aaron Replicated',
+        jobTitle: 'Lives in the space',
+        organization: Ref.fromURI(EID.make({ spaceId: space.id, entityId: mapped.id })),
+      }),
+    );
+  }
+  await space.db.flush({ indexes: true });
+};
+
+/**
+ * Mounts the foreign database into a real space, so every list is `space.db.query`:
+ * mapped rows and replicated objects arrive in one result.
+ */
+const SpaceStory = ({ companies, employees }: StoryArgs) => {
+  const [space] = useSpaces();
+  const [session, setSession] = useState<Session>();
+  const [error, setError] = useState<string>();
+  const runs = useRef<QueryRun<Obj.Unknown>[]>([]);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  useEffect(() => {
+    if (!space) {
+      return;
+    }
+    let disposed = false;
+    let unmount = () => {};
+    const runtime = ManagedRuntime.make(SqliteClient.layerMemory({}).pipe(Layer.orDie));
+    runtime
+      .runPromise(
+        Effect.gen(function* () {
+          const stats = yield* createFixture({ companies, employees });
+          const projection = yield* makeProjection(crmMount);
+          return { stats, projection };
+        }),
+      )
+      .then(async (result) => {
+        if (disposed) {
+          return;
+        }
+        unmount = mountProjection(space.db, result.projection, { onRun: (run) => runs.current.push(run) });
+        await seedSpace(space);
+        if (!disposed) {
+          setSession({ ...result, runtime });
+        }
+      })
+      .catch((cause) => !disposed && setError(String(cause)));
+    return () => {
+      disposed = true;
+      unmount();
+      setSession(undefined);
+      void runtime.dispose();
+    };
+  }, [space, companies, employees]);
+
+  const runQuery = useCallback(
+    <T,>(query: Query.Query<T>): Promise<QueryRun<T>> => {
+      if (!session || !space) {
+        return Promise.reject(new Error('Space is not ready.'));
+      }
+      // One at a time, so the statement the mount reports belongs to this query.
+      const next = queue.current.then(async () => {
+        runs.current = [];
+        const objects = await space.db.query(query).run();
+        const run = runs.current.at(-1);
+        return {
+          objects: objects as T[],
+          total: run?.total ?? 0,
+          sql: run?.sql ?? 'No SQL: the mount did not serve this query.',
+          params: run?.params ?? [],
+          plan: run?.plan ?? [],
+          sqlMs: run?.sqlMs ?? 0,
+          mapMs: run?.mapMs ?? 0,
+          resident: run?.resident ?? 0,
+        };
+      });
+      queue.current = next.catch(() => undefined);
+      return next;
+    },
+    [session, space],
+  );
+
+  if (error) {
+    return (
+      <Layout.Flex center classNames='h-full text-fg-muted' role='alert'>
+        {error}
+      </Layout.Flex>
+    );
+  }
+  if (!session) {
+    return (
+      <Layout.Flex center classNames='h-full text-fg-muted' role='status'>
+        Creating a space and mounting {companies.toLocaleString('en-US')} companies…
+      </Layout.Flex>
+    );
+  }
+
+  return (
+    <Layout.Flex column grow>
+      <Layout.Flex classNames='p-2 text-xs text-fg-muted border-b border-separator' data-testid='orm.fixture'>
+        SQLite fixture mounted into a space: {session.stats.companies.toLocaleString('en-US')} companies,{' '}
+        {session.stats.employees.toLocaleString('en-US')} employees. Every list is space.db.query.
+      </Layout.Flex>
+      <OrmBrowser runQuery={runQuery} />
+    </Layout.Flex>
+  );
+};
+
 const meta = {
   title: 'stories/stories-orm/Orm',
   render: DefaultStory,
@@ -115,4 +245,17 @@ export const Default: Story = {
 
 export const Large: Story = {
   args: { companies: 50_000, employees: 500_000 },
+};
+
+/** The same browser over `space.db`: mapped rows beside objects the space replicates. */
+export const Mounted: Story = {
+  render: SpaceStory,
+  args: { companies: 10_000, employees: 100_000 },
+  decorators: [
+    withClientProvider({
+      types: [Organization.Organization, Person.Person],
+      createIdentity: true,
+      createSpace: true,
+    }),
+  ],
 };

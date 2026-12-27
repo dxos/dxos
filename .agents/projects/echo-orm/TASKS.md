@@ -1,6 +1,6 @@
 # ECHO ORM — Tasks
 
-_Resume: get the user's approval of DESIGN.md, then write the phase 1 implementation plan. Uncommitted: none. Last: design drafted; throwaway spike `stories-orm` built and checked in Storybook._
+_Resume: write the phase 1 implementation plan (superpowers:writing-plans). Uncommitted: none. Last: design approved; second spike mounts the projection into `space.db`._
 
 Design and decisions: [DESIGN.md](./DESIGN.md).
 
@@ -13,9 +13,12 @@ Agree the design before any code.
 - [x] **Clarify goals with the user** — nine decisions recorded in DESIGN.md.
 - [x] **Write DESIGN.md** — architecture, data model, protocol, performance limits, test strategy.
 - [x] **Spike: storybook demo in `packages/stories/stories-orm`** — throwaway; findings in DESIGN.md. Keeping any of it is a new decision.
-- [ ] **User approves DESIGN.md**
-- [ ] **Check the Cloudflare limits marked (p) against current documentation**
-- [ ] **Resolve open question 1** — whether `@effect/sql-d1` exists at the pinned Effect version.
+- [x] **User approves DESIGN.md** — approved 2026-12-27 with decisions 10 to 12.
+- [x] **Spike: reads through `space.db`** — query seam works unchanged; load seam needs `registerFallbackLoadBackend`. Findings in DESIGN.md.
+- [x] **Check the Cloudflare limits marked (p) against current documentation** — checked 2026-12-27; table updated.
+- [x] **Resolve whether `@effect/sql-d1` exists at the pinned Effect version** — 4.1.5 matches; needs a `@cloudflare/workers-types` bump.
+- [ ] **Confirm why a replicated object that refs a mapped row is missing from `referencedBy`**
+- [ ] **Choose a public dataset for the fixture** — proposal made 2026-12-27, awaiting the user.
 
 ## Phase 1: read-only federator
 

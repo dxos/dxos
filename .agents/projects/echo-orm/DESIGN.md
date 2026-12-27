@@ -26,6 +26,9 @@ replicated ones and answer the same `Query` and `Filter` API.
 | 7 | **Access.** Space membership decides. A mapping can mark a type or column read-only. Mounting is an admin action. |
 | 8 | **SQL layer.** ECHO's query AST goes over the wire. EDGE compiles it to SQL with our own compiler over `@effect/sql` drivers. No ORM library runs in the request path. |
 | 9 | **Types.** One mapping yields either a strict type or a generic runtime type. A mapping may also bind a table to an existing type such as `Person`. |
+| 10 | **Untyped queries.** A query that names no type does not reach mounts. Mounts answer queries that name a mapped type or filter by id. Global search does not find mapped rows. |
+| 11 | **EDGE state.** Mount definitions and the `hash` id side table live in the space's existing Durable Object. |
+| 12 | **Pinned rows.** A row that a replicated object refs is pinned in the row cache, outside the byte budget, under its own cap. |
 
 ## Goals
 
@@ -303,12 +306,19 @@ const contact = yield* Mount.create(db, 'crm', Contact, { name: 'Ada' }); // Eff
 | ---- | ----- | ----- |
 | Working set | live objects, held weakly, as the Automerge side does | what the UI retains |
 | Row cache | row JSON, version and fetch time in the client's SQLite | byte budget per space, default 200 MB, least recently used evicted |
+| Pinned rows | rows that a replicated object refs, in the same table as the row cache | row count per space, default 10,000 |
 | Result cache | for each query seen, the ordered ids and cursor | entry count, default 500 |
 
 Online, the cache gives an instant first paint: the cached result shows at once, marked stale, and is
 replaced when the network answers. Offline, a query seen before answers from the result cache, and a
 ref resolves from the row cache. A query not seen before returns empty and reports its sources as
 unreachable.
+
+A pinned row does not count against the byte budget and is not evicted, so a ref from a note to a
+mapped row still resolves offline. The client pins a row when it loads a replicated object whose ref
+points at a mount, and unpins it when the last such ref goes. The pin count per row is a column in the
+row cache. Past the cap, the least recently used pinned rows become evictable like any other row. A
+pinned row is refetched on the same schedule as a cached one.
 
 The row cache is new tables in the client's existing SQLite, added by a migration as
 `.agents/projects/sql-migrations/DESIGN.md` describes.
@@ -336,7 +346,7 @@ interface SourceAdapter {
 | ------- | ------- | ----- |
 | Tests, node | `@effect/sql-sqlite-node` or `layerMemory` | In the catalog today. |
 | DO SQLite | `@effect/sql-sqlite-do` | In the catalog. Must use `layer({ storage })` for transactions. The federator reaches a source DO through a stub, so the adapter runs inside that DO. |
-| D1 | `@effect/sql-d1` | Not in the catalog. To be confirmed that it exists at our Effect version; otherwise a thin adapter over the D1 binding. |
+| D1 | `@effect/sql-d1` | Not in the catalog. Version 4.1.5 on npm matches the pinned `effect` 4.1.5. It needs a newer `@cloudflare/workers-types` than the catalog pins, so adding it means bumping that entry. |
 | Postgres, MySQL | `@effect/sql-pg`, `@effect/sql-mysql2` | Not in the first build. The dialect switch in the compiler is designed for them. |
 
 The compiler is new code. It shares the AST and the plan types with the host compiler
@@ -345,9 +355,8 @@ be reused as it is. Whether to share a lower layer with it is the builder's call
 
 ## Performance
 
-Figures marked (m) are measured in this repo. Figures marked (p) are Cloudflare platform limits quoted
-from memory and must be checked against current documentation before they are relied on. The rest are
-estimates.
+Figures marked (m) are measured in this repo. Figures marked (p) are Cloudflare platform limits, checked
+against the D1, Durable Objects and Workers limits pages on 2026-12-27. The rest are estimates.
 
 ### Where the time goes
 
@@ -374,11 +383,12 @@ damage.
 
 | Limit | Value | Effect on the design |
 | ----- | ----- | -------------------- |
-| Database size, D1 and DO SQLite | 10 GB (p) | One source is one database. Larger data means more mounts. |
-| D1 bound parameters per statement | 100 (p) | Key lookups pass one JSON array parameter and use `json_each`, so batch size is bounded by statement size, not parameter count. |
-| Row or value size | about 2 MB (p) | Larger columns are not mapped. Use a blob ref. |
+| Database size, D1 and DO SQLite | 10 GB on paid plans; D1 is 500 MB on the free plan (p) | One source is one database. Larger data means more mounts. |
+| Bound parameters per statement, D1 and DO SQLite | 100; a statement is at most 100 KB (p) | Key lookups pass one JSON array parameter and use `json_each`, so batch size is bounded by statement size, not parameter count. |
+| Row or value size | 2 MB on D1, 8 MB on DO SQLite (p) | Larger columns are not mapped. Use a blob ref. |
 | D1 concurrency | one writer, queries run one at a time per database (p) | Throughput is about 1 / mean query time. At 1 ms that is near 1,000 queries a second per source; one 1 s scan stalls the source for 1 s. |
-| Worker subrequests per invocation | 1,000 on paid plans (p) | A query plan is capped at 50 database calls. |
+| Worker subrequests per invocation | 10,000 by default on paid plans, 50 on free (p) | A query plan is capped at 50 database calls. |
+| D1 result size and query time | 50 MB and 30 s per query (p) | The page cap below and the 5 s statement timeout sit well inside both. |
 | Worker memory | 128 MB (p) | A page is capped at 1,000 rows or 4 MB of JSON, whichever is first. |
 | Live object heap | about 9 KB each (m, `echo-sqlite`) | 10,000 loaded rows is about 90 MB. The working set holds objects weakly and the UI must page. |
 | Cross-source hop | batch of at most 1,000 keys, depth at most 3 | Wider or deeper traversals report `truncated`. |
@@ -465,8 +475,8 @@ not a decision the user made, and can be overturned.
    keyset cursor per query shape, ignoring the limit, and fetches only the rows past it. `skip` is
    honoured up to 10,000 rows and reports `truncated` beyond that.
 4. **Queries with no type filter.** They do not reach mounts. Composer issues many untyped queries, and
-   each would cost a round trip and one statement per mapped table. This narrows decision 2 and is
-   open question 5.
+   each would cost a round trip and one statement per mapped table. The user confirmed this as
+   decision 10.
 5. **The copy of the mount in the space.** The admin's client writes it after the admin call succeeds.
    Clients treat it as a cache. Every `MountService` response carries the hash of the authoritative
    mappings, and a client that sees a different hash calls `describe` and uses that.
@@ -501,14 +511,38 @@ through `space.db`, and it has no writes, cache, EDGE or D1.
 - **React Compiler memoized a function call that read a mutable count**, so the count went stale. State
   a component shows must arrive as a value in the query result.
 
+## Second spike: reads through `space.db`
+
+Built on 2026-12-27 in the same package (`src/orm/mount.ts`, `mount.test.ts`, the `Mounted` story). It
+mounts the projection into a real ECHO database: an `EchoTestBuilder` database in the node test, and a
+client space in the story.
+
+- **The query seam holds with no client change.** A `RemoteQuerySource` registered with
+  `registerQuerySourceProvider` puts mapped rows into `db.query` results. The engine trusts an entry
+  whose object is not bound to a database, so the row objects pass through as they are.
+- **One ordered, limited query merges both kinds.** `db.query` for organizations ordered by name with
+  a limit returned the replicated organization first and mapped rows after it, in one result. One-shot
+  `run()` and a live subscription both work.
+- **The load seam needs one new hook.** `Hypergraph` routes an id to a private per-space backend, so a
+  mount cannot resolve a ref. The spike adds `registerFallbackLoadBackend(spaceId, backend)`, asked only
+  after the space's own database and feeds settle `unavailable`. With it, a ref from a replicated
+  `Person` to a mapped `Organization` loads the row, and the row is not copied into the space.
+- **`Ref.make(row)` is a trap.** A ref built from the row object would add the row to the space as a
+  replicated object when its holder is added. A ref to a mapped row must carry only the id. The real
+  build needs `Ref.make` to do this for a mounted object.
+- **Reverse traversal does not cross the boundary yet.** In the story, the people of a mapped
+  organization are answered by the mount alone: 12 rows. A replicated `Person` that refs the same
+  organization was not in the result. The cause is not confirmed. The likely one is that the local
+  engine starts `referencedBy` from an id it does not hold.
+- **A mount source with unseen ids cannot serve them.** The spike finds a row from an id only after a
+  query has returned it. This is the `hash` id side table of review call 1, and it is needed before
+  refs survive a reload.
+- **Not covered.** Row objects are still plain `Obj.make` objects, not database-bound cores: no
+  `Obj.getDatabase`, no writes, no change notice. Two mounts in one space, and the cache, are untested.
+
 ## Open questions
 
-1. Does `@effect/sql-d1` exist at the Effect version this repo pins? Decides adapter work in phase 6.
-2. Where does EDGE keep mount definitions and the `hash` id side table: the space's existing Durable
-   Object, or a new one per space?
-3. Should a mapped object that a replicated object refs be pinned in the row cache, so the ref still
-   resolves offline after eviction?
-4. How does the UI show a mapped object's write state and stale flag? This design defines the state
+1. How does the UI show a mapped object's write state and stale flag? This design defines the state
    and leaves the presentation to a later project.
-5. Should a query with no type filter reach mounts? The design says no. The alternative is an explicit
-   opt-in on the query, such as a mount scope in `from`.
+2. Mount queries share the space Durable Object's single thread with sync (decision 11). At what query
+   load does that slow sync? Measure in phase 6.

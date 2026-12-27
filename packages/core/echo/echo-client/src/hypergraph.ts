@@ -79,6 +79,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   // kind / space; closure satisfaction lives in the per-call `RequestImpl`s.
   readonly #loadOpTable = new LoadOpTable((uri) => this.#routeBackend(uri));
   readonly #spaceBackends = new Map<SpaceId, LoadBackend>();
+  readonly #fallbackBackends = new Map<SpaceId, LoadBackend>();
   readonly #blobManager = new BlobManager();
 
   /** Malformed `echo:` URIs already warned about; a ref is read on every render, so one warning each. */
@@ -389,9 +390,40 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
    */
   #entityBackend(spaceId: SpaceId): LoadBackend {
     return entry(this.#spaceBackends, spaceId).orInsert({
-      probe: (uri) => this.#probeEntity(uri, spaceId),
-      load: (uri, source, set) => this.#loadEntity(uri, source, set, spaceId),
+      probe: (uri) => this.#probeEntity(uri, spaceId) ?? this.#fallbackBackends.get(spaceId)?.probe(uri),
+      load: (uri, source, set) => {
+        let cancelFallback: (() => void) | undefined;
+        const cancel = this.#loadEntity(
+          uri,
+          source,
+          (state, result) => {
+            const fallback = state === 'unavailable' ? this.#fallbackBackends.get(spaceId) : undefined;
+            if (fallback) {
+              cancelFallback = fallback.load(uri, source, set);
+            } else {
+              set(state, result);
+            }
+          },
+          spaceId,
+        );
+        return () => {
+          cancel();
+          cancelFallback?.();
+        };
+      },
     }).value;
+  }
+
+  /**
+   * Registers a backend that resolves the ids of `spaceId` the space's own database and feeds do not hold.
+   * It is asked only after they settle `unavailable`, so it adds no cost to an object the space holds.
+   */
+  registerFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
+    this.#fallbackBackends.set(spaceId, backend);
+  }
+
+  unregisterFallbackLoadBackend(spaceId: SpaceId): void {
+    this.#fallbackBackends.delete(spaceId);
   }
 
   /**

@@ -7,6 +7,7 @@ import * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
 import { Obj, type Query, Ref } from '@dxos/echo';
+import { type QueryAST } from '@dxos/echo-protocol';
 import { EID, EntityId } from '@dxos/keys';
 
 import { type CompiledQuery, UnsupportedQueryError, compileQuery } from './compiler.ts';
@@ -33,6 +34,14 @@ export type Projection = {
   readonly mount: Mount;
   /** Runs an ECHO query against the foreign database and returns live ECHO objects. */
   run<T>(query: Query.Query<T>): Effect.Effect<QueryRun<T>, SqlError.SqlError | UnsupportedQueryError>;
+  /** As {@link run}, from the wire form of the query. */
+  runAst(query: QueryAST.Query): Effect.Effect<QueryRun<Obj.Unknown>, SqlError.SqlError | UnsupportedQueryError>;
+  /** Whether the mount can answer the query: it names a mapped type, or an id the mount has issued. */
+  serves(query: QueryAST.Query): boolean;
+  /** The live object for an id, if a query or load has already produced it. */
+  cached(id: string): Obj.Unknown | undefined;
+  /** Fetches the row behind an id the mount has issued. */
+  load(id: string): Effect.Effect<Obj.Unknown | undefined, SqlError.SqlError>;
 };
 
 const setPath = (target: Record<string, any>, path: string, value: unknown) => {
@@ -126,28 +135,55 @@ export const makeProjection = (mount: Mount): Effect.Effect<Projection, never, S
         return { rows, total: Number(count?.total ?? 0), sqlMs, plan: plan.map((step) => step.detail) };
       });
 
+    const compile = (ast: QueryAST.Query) => compileQuery(ast, mount, { resolve: (id) => keys.get(id) });
+
+    const runAst = (ast: QueryAST.Query) =>
+      Effect.gen(function* () {
+        const compiled = yield* Effect.try({
+          try: () => compile(ast),
+          catch: (error) =>
+            error instanceof UnsupportedQueryError ? error : new UnsupportedQueryError({ message: String(error) }),
+        });
+        const { rows, total, sqlMs, plan } = yield* execute(compiled);
+        const start = performance.now();
+        const results = rows.map((row) => materialize(compiled.mapping, row));
+        return {
+          objects: results,
+          total,
+          sql: compiled.sql,
+          params: compiled.params,
+          plan,
+          sqlMs,
+          mapMs: performance.now() - start,
+          resident: objects.size,
+        };
+      });
+
     return {
       mount,
       run: <T>(query: Query.Query<T>) =>
+        runAst(query.ast).pipe(Effect.map((result) => ({ ...result, objects: result.objects as T[] }))),
+      runAst,
+      serves: (ast) => {
+        try {
+          compile(ast);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      cached: (id) => objects.get(id)?.deref(),
+      load: (id) =>
         Effect.gen(function* () {
-          const compiled = yield* Effect.try({
-            try: () => compileQuery(query.ast, mount, { resolve: (id) => keys.get(id) }),
-            catch: (error) =>
-              error instanceof UnsupportedQueryError ? error : new UnsupportedQueryError({ message: String(error) }),
-          });
-          const { rows, total, sqlMs, plan } = yield* execute(compiled);
-          const start = performance.now();
-          const results = rows.map((row) => materialize(compiled.mapping, row)) as T[];
-          return {
-            objects: results,
-            total,
-            sql: compiled.sql,
-            params: compiled.params,
-            plan,
-            sqlMs,
-            mapMs: performance.now() - start,
-            resident: objects.size,
-          };
+          const known = keys.get(id);
+          if (!known) {
+            return undefined;
+          }
+          const [row] = yield* sql.unsafe<Row>(
+            `SELECT * FROM "${known.mapping.table}" WHERE "${known.mapping.key}" = ?`,
+            [known.key],
+          );
+          return row ? materialize(known.mapping, row) : undefined;
         }),
     };
   });

@@ -16,6 +16,12 @@
   ],
   "references": [
     {
+      "path": "../../common/async"
+    },
+    {
+      "path": "../../common/context"
+    },
+    {
       "path": "../../common/effect"
     },
     {
@@ -28,7 +34,13 @@
       "path": "../../core/echo/echo"
     },
     {
+      "path": "../../core/echo/echo-client"
+    },
+    {
       "path": "../../core/echo/echo-protocol"
+    },
+    {
+      "path": "../../sdk/react-client"
     },
     {
       "path": "../../sdk/types"

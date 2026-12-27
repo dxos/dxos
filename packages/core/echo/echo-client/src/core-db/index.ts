@@ -4,6 +4,7 @@
 
 export { type BranchStore } from './branching.ts';
 export * from './entity-manager.ts';
+export { type LoadBackend, type LoadOpState, type LoadResult } from './load-op.ts';
 export * from './object-core.ts';
 export * from './update-dispatch.ts';
 export * from './working-set-export.ts';
