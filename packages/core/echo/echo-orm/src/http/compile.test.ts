@@ -550,6 +550,23 @@ describe('compile', () => {
     }
   });
 
+  it('an order by a ref, or by a value that is no scalar, is refused, by key too', ({ expect }) => {
+    const shared = { field: 'topic', sort: 'topic' } as const;
+    const refTo = { ...shared, kind: 'ref', columns: ['topic.id'], target: people.typename } as const;
+    const fields: Mount.FieldMapping[] = [
+      refTo,
+      { ...refTo, columns: ['topics.*.id'], many: true },
+      { ...shared, kind: 'column', column: 'topic', codec: 'json' },
+      { ...shared, kind: 'column', column: 'topic', codec: 'bytes' },
+    ];
+    for (const field of fields) {
+      const query = Query.select(workType).orderBy(Order.property('topic', 'asc'));
+      const options = { mount: { ...mount, types: [{ ...works, fields: [field] }, people] } };
+      expect(isUnsupported(query, options), JSON.stringify(field)).toBe(true);
+      expect(isUnsupported(query, { ...options, constrain: { keys: [[1n]] } }), JSON.stringify(field)).toBe(true);
+    }
+  });
+
   it.effect('ids are keys as the service spells them', ({ expect }) =>
     Effect.gen(function* () {
       const first = yield* RowId.encode(mount, organizations, [27837315n]);

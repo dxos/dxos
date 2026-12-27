@@ -516,8 +516,8 @@ const sortValuesOf = ({ mapping, order }: Compiled, row: Row.SqlRow): SortValue[
 ];
 
 /** The value the row shows, in the form in which SQL sources sort it, as the two are merged. */
-const toSortValue = (field: Mount.FieldMapping, row: Row.SqlRow): SortValue => {
-  const value = field.kind === 'ref' ? row[field.columns[0]] : Row.readValue(field, row);
+const toSortValue = (field: Parameters<typeof Row.readValue>[0], row: Row.SqlRow): SortValue => {
+  const value = Row.readValue(field, row);
   // JSON writes a number that is not finite as null, in the row and in a cursor.
   if (value === null || value === undefined || (typeof value === 'number' && !Number.isFinite(value))) {
     return null;

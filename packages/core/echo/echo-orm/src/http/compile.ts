@@ -34,7 +34,7 @@ export type Compiled = {
   /** `page` is `first`; the adapter sets it. */
   plan: ServiceProfile.HttpPlan;
   /** The fields to sort by, then the id columns, which have no `field`; `text` marks a sort on a string field. */
-  order: readonly { field?: Mount.FieldMapping; direction: 'asc' | 'desc'; integer: boolean; text: boolean }[];
+  order: readonly { field?: ValueField; direction: 'asc' | 'desc'; integer: boolean; text: boolean }[];
   /** The most rows to return, which may be 0. */
   limit: number;
   skip: number;
@@ -50,6 +50,9 @@ export type Compiled = {
   /** A single ref whose reverse lookup must drop rows whose first key, as {@link spellKey} spells it, is not in `keys`. */
   firstKeyOf?: { path: string; keys: ReadonlySet<string> };
 };
+
+/** A field that shows a value of the row, and not another row. */
+type ValueField = Exclude<Mount.FieldMapping, RefMapping>;
 
 /** What a filter asks of the service; every part must hold, and with no part at all every row matches. */
 type Predicate = {
@@ -210,6 +213,10 @@ const compileOrder = (
   if (field?.kind === 'enum') {
     // The service orders by code and ECHO by literal, so a merge with other sources would be wrong.
     return unsupported(`Query order names an enum field: ${property}`);
+  }
+  if (field?.kind === 'ref' || (field?.kind === 'column' && (field.codec === 'json' || field.codec === 'bytes'))) {
+    // The row shows the ref or the encoded value, which has no order that the service or another source shares.
+    return unsupported(`Query order names a field with no order of its own: ${property}`);
   }
   if (!field || field.kind === 'const' || field.sort === undefined) {
     return unsupported(`Query order names a field with no sort parameter: ${property}`);
