@@ -19,16 +19,18 @@ import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvide
 import { setupPluginManager } from '@dxos/app-framework/testing';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Operation from '@dxos/compute/Operation';
-import { Identity, Space } from '@dxos/halo';
+import { Identity, IdentityError, Space } from '@dxos/halo';
 import { HaloProvider } from '@dxos/halo-react';
 import { IdentityDid } from '@dxos/keys';
 import { OperationInvoker } from '@dxos/operation';
 import * as ClientOperation from '@dxos/plugin-client/ClientOperation';
 import * as Dialog from '@dxos/react-ui/Dialog';
 
+import { DISPLAY_NAME_DIALOG } from '../../constants.ts';
 import { DisplayNameDialog } from './DisplayNameDialog.tsx';
 
 const PROFILE_DATA = { emoji: '🦊', hue: 'orange' };
+const CLOSE = { subject: DISPLAY_NAME_DIALOG, state: false };
 
 describe('DisplayNameDialog', () => {
   afterEach(cleanup);
@@ -38,16 +40,16 @@ describe('DisplayNameDialog', () => {
     const steps = renderDialog();
     await submit('Dana ');
     await waitFor(() => expect(steps).toHaveLength(3));
-    expect(steps).toEqual(['close', { displayName: 'Dana', data: PROFILE_DATA }, 'go on']);
+    expect(steps).toEqual([CLOSE, { displayName: 'Dana', data: PROFILE_DATA }, 'go on']);
   });
 
   test('shows a failed save and goes no further', async () => {
-    const steps = renderDialog({ error: new Error('cannot save') });
+    const steps = renderDialog({ error: new IdentityError({ message: 'cannot save' }) });
     await submit('Dana');
     await waitFor(() => expect(steps).toContain('toast'));
     // Whatever follows the toast has run by the next task.
     await new Promise((resolve) => setTimeout(resolve));
-    expect(steps).toEqual(['close', { displayName: 'Dana', data: PROFILE_DATA }, 'toast']);
+    expect(steps).toEqual([CLOSE, { displayName: 'Dana', data: PROFILE_DATA }, 'toast']);
   });
 });
 
@@ -57,7 +59,7 @@ const submit = async (name: string) => {
 };
 
 /** The dialog over an identity with no name, whose save fails with `error` if set; returns what it does, in order. */
-const renderDialog = ({ error }: { error?: Error } = {}) => {
+const renderDialog = ({ error }: { error?: IdentityError } = {}) => {
   const steps: unknown[] = [];
   const identity = Option.some<Identity.Info>({ did: IdentityDid.random(), data: PROFILE_DATA });
   const manager = setupPluginManager();
@@ -76,7 +78,7 @@ const renderDialog = ({ error }: { error?: Error } = {}) => {
   );
   const handlers = [
     LayoutOperation.UpdateDialog.pipe(
-      Operation.withHandler(() => Effect.sync(() => void steps.push('close'))),
+      Operation.withHandler((input) => Effect.sync(() => void steps.push(input))),
       Operation.opaqueHandler,
     ),
     LayoutOperation.AddToast.pipe(
