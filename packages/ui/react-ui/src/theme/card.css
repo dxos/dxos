@@ -188,6 +188,10 @@
   .dx-card[data-selected] {
     border-color: var(--dx-selected-color);
   }
+  /* The selected border already marks a clickable card that holds focus, and the inset ring would double it. */
+  .dx-card-clickable[data-selected]:focus-visible {
+    box-shadow: none;
+  }
   /* In a stack the focus ring already marks the keyboard's card, so the chosen one reads as current, not a second edge. */
   .dx-focus-item.dx-card[data-selected] {
     border-color: var(--color-separator);

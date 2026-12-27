@@ -484,16 +484,20 @@ const DetailForm = ({ detail, employer }: DetailFormProps) => {
   return (
     <Panel.Root>
       <Panel.Header>
-        <Toolbar.Root>
-          {detail && (
-            <Layout.Block>
-              <Icon.Icon icon={style.icon} hue={style.hue} />
-            </Layout.Block>
-          )}
-          <Toolbar.Text classNames={detail ? undefined : 'text-fg-muted'}>
-            {detail ? (Obj.getLabel(detail) ?? detail.id) : 'Select an organization or a person'}
-          </Toolbar.Text>
-        </Toolbar.Root>
+        <Layout.Flex column>
+          <Toolbar.Root>
+            {detail && (
+              <Layout.Block>
+                <Icon.Icon icon={style.icon} hue={style.hue} />
+              </Layout.Block>
+            )}
+            <Toolbar.Text classNames={detail ? undefined : 'text-fg-muted'}>
+              {detail ? (Obj.getLabel(detail) ?? detail.id) : 'Select an organization or a person'}
+            </Toolbar.Text>
+          </Toolbar.Root>
+          {/* As tall as the search rows of the other columns, so the three bodies start level. */}
+          <Toolbar.Root classNames='min-h-8' />
+        </Layout.Flex>
       </Panel.Header>
       <Panel.Body>
         {detail && (
