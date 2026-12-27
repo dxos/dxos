@@ -7,7 +7,7 @@ import type * as Scope from 'effect/Scope';
 
 import type { OpaqueToolkit } from '@dxos/ai';
 import type * as Agent from '@dxos/compute/Agent';
-import type { Database, Feed } from '@dxos/echo';
+import type { Database } from '@dxos/echo';
 import { Message } from '@dxos/types';
 
 /** What a turn is for and which of its tools it may call. The tool list sent to the model does not depend on it. */
@@ -61,7 +61,6 @@ export interface Extension {
 /** What an extension is built from. */
 export type Context = {
   readonly chat: Agent.Session;
-  readonly feed: Feed.Feed;
 };
 
 /** An extension a plugin contributes, built for each session as its process starts. */

@@ -330,8 +330,7 @@ service Extension
 type ExtensionContext
   desc: What an extension the host did not write is built from, once for each session as its process starts.
   fields:
-    chat:       Session
-    feed:       Feed
+    chat:  Session            # its feed is `chat.feed`
 ```
 
 ```mdl
@@ -1365,7 +1364,7 @@ decision D-69: An extension's answer to `restate` is its texts, none to withdraw
 ```
 
 ```mdl
-decision D-70: What an extension is built from is the session and its feed. Machines and the session's folder are not part of it: an extension that uses them asks the session process for the service. Corrects [D-68].
+decision D-70: What an extension is built from is the session alone. Machines and the session's folder are not part of it: an extension that uses them asks the session process for the service. Corrects [D-68].
   date: 2026-12-27
   by: user:dmaretskyi
   affects: [ExtensionContext, F-10.5]

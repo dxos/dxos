@@ -266,7 +266,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         const enabled = options.extensions?.();
         const threading = options.threading?.();
         const { db } = yield* Database.Service;
-        const contributed = yield* buildExtensions(enabled?.contributed ?? [], { chat, feed });
+        const contributed = yield* buildExtensions(enabled?.contributed ?? [], { chat });
         const harness = yield* Harness.make({
           extensions: [
             ...(enabled?.steps || enabled?.supervisor

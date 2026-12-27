@@ -155,7 +155,7 @@ describe('contributed extensions (scripted)', () => {
     'an extension that cannot be interrupted does not hold the turn past its deadline',
     Effect.fnUntraced(
       function* (_) {
-        const { chat, feed } = yield* AgentService.createSession();
+        const { chat } = yield* AgentService.createSession();
         const [stuck] = yield* buildExtensions(
           [
             {
@@ -163,7 +163,7 @@ describe('contributed extensions (scripted)', () => {
               make: () => Effect.succeed({ name: 'stuck', restate: () => Effect.uninterruptible(Effect.never) }),
             },
           ],
-          { chat, feed },
+          { chat },
         );
         const answer = yield* Effect.forkChild(stuck.restate?.('began') ?? Effect.die('not built'));
         yield* TestClock.adjust('10 seconds');
