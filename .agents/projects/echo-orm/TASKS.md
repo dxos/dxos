@@ -177,3 +177,13 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [ ] **A one-shot query can receive another caller's page** in the story's mount bridge — the page cursor and limit sit in a slot keyed by query shape, not by execution (PR #14947 review).
 - [ ] **A reference held across a mount replacement** stays unavailable when the outgoing backend reports a miss after the successor registered (PR #14947 review).
 - [ ] **Codec grammar on D1 and Durable Objects** — the strict grammar shared by rows and SQL was run on local SQLite only.
+- [ ] **Text keys of a web API ref are not re-checked for case** — a service that ignores case returns the row keyed `01jaaa…` for the key `01JAAA…`, unmarked; fix before a text-keyed web API mount ships (OpenAlex keys are integers).
+- [ ] **Text `neq` over a web API is always marked truncated** — a loose service under-matches it; the exact alternative is to not send it and filter in the adapter.
+- [ ] **No `total` beside a text filter, against scenario T-13** — the adapter may drop rows the service counted; a profile could declare which parameters match exactly.
+- [ ] **A multi-source walk loses `total` once one source has ended** — keeping it needs a place in the page cursor.
+- [ ] **A reverse lookup of more than 100 keys resumes by batch number** — a key set that changes between pages can lose or repeat rows unmarked; put a fingerprint of the key set in the page token.
+- [ ] **A fallback backend registered from inside a listener** during a replacement or an unregister can leave loads waiting on, or skipped past, the wrong backend; a synchronous answer can also leave an entry in the fallback-load table (PR #14947 re-review, `hypergraph.ts`).
+- [ ] **A ref target is resolved to the first mount that maps its type** — another source's keys can be sent to a web API as filter values; decide whether a mount may name the source of a ref target.
+- [ ] **Hash ids changed with the composite-key encoding** — stars, notes and id-store rows saved for hash-id rows in an existing space are orphaned; no migration.
+- [ ] **Smaller gaps from the whole-branch review** — an id equal to its `strip` prefix reads as row 0; a SQL mount may declare `many` unchecked; a `*` path shared by a `many` ref and another field; text with a zero byte in a SQL column with no codec; `SPEC.mdl` cursor `missing` lacks `limited` and F-5.1 should cover bare ids only (spec owner).
+
