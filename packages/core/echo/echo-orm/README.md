@@ -87,7 +87,8 @@ client of a mounted source, whose schema must stay as it is.
 
 ### Size of an answer
 
-- A query with no limit gets at most 500 rows and is always reported as `truncated`.
+- A query with no limit gets at most 500 rows. It is reported as `truncated` when more rows exist. A source that
+  returns exactly as many rows as it was asked for counts as having more; the next page is then empty.
 - A page holds at most 1,000 rows and 4 MB. A page cut at a cap is `truncated`, and `next` continues it.
 - `skip` goes up to 10,000. A longer skip is cut to that and reported as `truncated`; under
   a traversal it matches nothing instead. Each source applies the skip to

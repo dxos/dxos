@@ -520,7 +520,7 @@ feat F-4: Queries
 
   req F-4.8:
     when: a mount query has no limit
-    then: it gets a limit of 500 and reports truncated
+    then: it gets a limit of 500, and reports truncated only when more rows exist past that limit
 
   req F-4.9:
     when: a query joins a mapped type with replicated objects
@@ -1481,4 +1481,21 @@ decision D-53: OpenAlex. Its authors, institutions and works are mapped through 
   by: user:richburdon
   answers: Q-2
   affects: [F-11.2, SourceAdapter]
+```
+
+```mdl
+decision D-54: An answer is truncated only when more rows exist past a limit or a cap. A query with no limit whose whole result fits is not truncated.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-4.8]
+```
+
+```mdl
+decision D-55: A source that returns exactly as many rows as it was asked for counts as having more rows. Fills in [D-54].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: A source is asked for the limit and no row more, so it cannot tell a full last page from a cut one. The page after it is empty and ends the walk.
+  rejected: Asking each source for one row past the limit, which changes how pages merge and where the page caps fall.
 ```

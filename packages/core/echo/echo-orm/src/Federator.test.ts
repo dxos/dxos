@@ -279,12 +279,36 @@ describe('Federator', () => {
     }),
   );
 
-  it.effect('no limit means 500 and truncated', () =>
+  it.effect('no limit means 500, and truncated when more rows exist', () =>
     Effect.gen(function* () {
       const { federator } = yield* makeFixture({ mounts: [crmMount], size: { contacts: 1_200 } });
       const answer = yield* federator.query({ query: people.ast });
       expect(answer.rows).toHaveLength(500);
       expect(answer.sources[0].truncated).toBe(true);
+    }),
+  );
+
+  it.effect('no limit and a result that fits is not truncated', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture({ mounts: [crmMount], size: { contacts: 12 } });
+      const answer = yield* federator.query({ query: people.ast });
+      expect(answer.rows).toHaveLength(12);
+      expect(answer.next).toBeUndefined();
+      expect(answer.sources[0].truncated).toBe(false);
+    }),
+  );
+
+  // A source is asked for the limit and no row more, so a page it fills may or may not be the last.
+  it.effect('no limit and exactly 500 rows reports truncated, and the next page is empty', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture({ mounts: [crmMount], size: { contacts: 500 } });
+      const answer = yield* federator.query({ query: people.ast });
+      expect(answer.rows).toHaveLength(500);
+      expect(answer.sources[0].truncated).toBe(true);
+      const rest = yield* federator.query({ query: people.ast, cursor: answer.next });
+      expect(rest.rows).toEqual([]);
+      expect(rest.next).toBeUndefined();
+      expect(rest.sources[0].truncated).toBe(false);
     }),
   );
 

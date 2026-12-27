@@ -442,7 +442,7 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
           ...lookupStates,
           ...outcomes.map(({ state, page }) => ({
             ...state,
-            truncated: state.truncated || unlimited || (capped && page !== undefined && hasMore(page)),
+            truncated: state.truncated || ((unlimited || capped) && page !== undefined && hasMore(page)),
           })),
         ]),
       };

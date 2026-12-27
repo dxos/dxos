@@ -95,6 +95,7 @@ The other differences are by design and are listed under Limits in the package R
 
 Do these first:
 
+- [ ] **Tell a full last page from a cut one** — a source that returns exactly the limit is reported as `truncated` with a `next` that yields an empty page (SPEC.mdl D-55); ask each source for one row more.
 - [ ] **Replace the story's bridge** — it passes the page cursor beside the query, because an ECHO query carries none; replicated objects sort before all mapped rows; a query the federator refuses rejects `db.query`; the federator reports no matched total or plan.
 - [ ] **Correct two spec lines** — in SPEC.mdl, `PageCursor.missing` also holds `anchor:mount/table` and `probe:mount/table` keys, and F-4.7 should say each mounted table, not each source, costs one keyset read.
 - [ ] **Clone `const` values in `Row`** — a `const` field's object is returned by reference, so a column field under it writes into the mapping.
