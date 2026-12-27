@@ -100,6 +100,8 @@ client of a mounted source, whose schema must stay as it is.
 
 - Text such as `0x10`, `1e3`, `.5`, `Infinity` or ` 12 ` is therefore no number. Neither is text with a fraction of more
   than 15 digits in all, or an integer beyond 2^63. ISO text is no time under `unix-ms` or `unix-s`.
+- A time equals only the text its row shows, such as `2025-06-01T00:00:00.000Z`. An operand in another spelling, such as
+  `2025-06-01T00:00:00Z`, matches no row, though `gt`, `lt` and a range take it.
 
 ### Size of an answer
 

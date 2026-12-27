@@ -9,6 +9,7 @@ import { EID } from '@dxos/keys';
 
 import * as Mount from './Mount.ts';
 import { filterMappings, isRowOf } from './routing.ts';
+import * as Row from './Row.ts';
 import type * as RowId from './RowId.ts';
 import * as SourceAdapter from './SourceAdapter.ts';
 
@@ -95,6 +96,20 @@ const isIndex = (segment: string | undefined): boolean => segment !== undefined 
 
 export const refTarget = (field: RefMapping, context: Context) =>
   Mount.findRefTarget([context.mount, ...(context.mounts ?? [])], field.target);
+
+/**
+ * The milliseconds of the time an operand names; undefined when it names none.
+ * With `isExact` also undefined for a time no row shows as this text, since ECHO compares the text for equality.
+ */
+export const toTime = (value: unknown, isExact: boolean): number | undefined => {
+  const time = typeof value === 'string' ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(time)) {
+    return undefined;
+  }
+  const isShown = () =>
+    time >= Row.TIME_RANGE.min && time <= Row.TIME_RANGE.max && new Date(time).toISOString() === value;
+  return !isExact || isShown() ? time : undefined;
+};
 
 /** The key of the row an encoded ref names; undefined when it names no row the field can show. */
 export const refKeyOf = (field: RefMapping, value: unknown, context: Context): RowId.RowKey | undefined => {

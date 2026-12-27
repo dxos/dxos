@@ -152,6 +152,9 @@ const typed = (type: Type.AnyEntity, filter: Filter.Any) => Query.select(Filter.
 const untyped = (type: Type.AnyEntity, props: Record<string, unknown>) =>
   Query.select(Filter.type(Type.getURI(type), props));
 
+/** The same time with an offset, which no row shows. */
+const respell = (time: unknown): string => String(time).replace(/Z$/, '+00:00');
+
 type Case = [name: string, query: (data: Dataset) => Query.Any];
 
 /** Queries whose answers are equal as sets. */
@@ -188,6 +191,27 @@ const unorderedCases: Case[] = [
     () => Query.select(Filter.type(Product, { label: Filter.between('a', 'b') })),
   ],
   ['a time after', () => Query.select(Filter.type(SalesOrder, { placedAt: Filter.gt('2025-06-01T00:00:00.000Z') }))],
+  [
+    'a time as the row writes it',
+    (data) => Query.select(Filter.type(SalesOrder, { placedAt: String(data.orders[0].placedAt) })),
+  ],
+  [
+    'a time that differs',
+    (data) => Query.select(Filter.type(SalesOrder, { placedAt: Filter.neq(String(data.orders[0].placedAt)) })),
+  ],
+  [
+    'a time that differs from another spelling of itself',
+    (data) => Query.select(Filter.type(SalesOrder, { placedAt: Filter.neq(respell(data.orders[0].placedAt)) })),
+  ],
+  [
+    'times in a list, one in another spelling',
+    (data) =>
+      Query.select(
+        Filter.type(SalesOrder, {
+          placedAt: Filter.in(respell(data.orders[0].placedAt), String(data.orders[1].placedAt)),
+        }),
+      ),
+  ],
   ['an enum that equals', () => Query.select(Filter.type(Organization.Organization, { status: 'active' }))],
   [
     'an enum that differs',
@@ -396,6 +420,21 @@ layer(Sides.layer)('differential', (it) => {
         untyped(Person.Person, { department: Filter.gt(12) }),
       ];
       for (const query of none) {
+        expect(yield* federated(query), Query.pretty(query)).toEqual([]);
+        expect(yield* replicated(query), Query.pretty(query)).toEqual([]);
+      }
+    }),
+  );
+
+  it.effect('neither side finds a time by another spelling of it', () =>
+    Effect.gen(function* () {
+      const { data, federated, replicated } = yield* Sides;
+      const time = String(data.orders[0].placedAt);
+      const others = [respell(time), time.replace('T', ' '), time.replace(/Z$/, '000Z'), 'never'];
+      for (const query of [
+        ...others.map((other) => Query.select(Filter.type(SalesOrder, { placedAt: other }))),
+        Query.select(Filter.type(SalesOrder, { placedAt: Filter.in(...others) })),
+      ]) {
         expect(yield* federated(query), Query.pretty(query)).toEqual([]);
         expect(yield* replicated(query), Query.pretty(query)).toEqual([]);
       }

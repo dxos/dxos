@@ -22,6 +22,7 @@ import {
   notRef,
   refKeyOf,
   refTarget,
+  toTime,
   unsupported,
 } from '../selection.ts';
 import type * as SourceAdapter from '../SourceAdapter.ts';
@@ -571,13 +572,13 @@ const toServiceValues = (field: ValueMapping, value: unknown, isExact: boolean):
   switch (field.codec) {
     case 'unix-ms':
     case 'unix-s': {
-      const time = typeof value === 'string' ? Date.parse(value) : Number.NaN;
-      if (Number.isNaN(time)) {
+      const time = toTime(value, isExact);
+      if (time === undefined) {
         return [];
       }
       const stored = field.codec === 'unix-s' ? time / 1000 : time;
-      // ECHO compares the text, and a row shows only one spelling of a time.
-      return isExact && (new Date(time).toISOString() !== value || !Number.isInteger(stored)) ? [] : [stored];
+      // A service stores whole seconds.
+      return isExact && !Number.isInteger(stored) ? [] : [stored];
     }
     case 'number':
       return typeof value === 'number' ? [value] : [];

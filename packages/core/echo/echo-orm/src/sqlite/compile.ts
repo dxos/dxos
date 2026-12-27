@@ -26,6 +26,7 @@ import {
   onlyMapping,
   refKeyOf,
   refTarget,
+  toTime,
   unsupported,
 } from '../selection.ts';
 import type * as SourceAdapter from '../SourceAdapter.ts';
@@ -510,11 +511,11 @@ const compileProperty = (
           const matched = compileRefKeys(mapping, field, refKeysOf(field, [filter.value], context), context);
           return filter.operator === 'neq' ? negate(matched) : matched;
         }
-        const value = toColumnValue(field, filter.value, context);
-        if (value === undefined) {
-          return filter.operator === 'neq' ? TRUE : FALSE;
-        }
         const { operator } = filter;
+        const value = toColumnValue(field, filter.value, context, operator === 'eq' || operator === 'neq');
+        if (value === undefined) {
+          return operator === 'neq' ? TRUE : FALSE;
+        }
         const compared = compileTyped(
           expression,
           field,
@@ -534,7 +535,7 @@ const compileProperty = (
         const fragments = Array.from(new Set(filter.values.map((value) => typeof value)), (type) => {
           const sameType = filter.values.filter((value) => typeof value === type);
           const values = sameType
-            .map((value) => toColumnValue(field, value, context))
+            .map((value) => toColumnValue(field, value, context, true))
             .filter((value) => value !== undefined);
           return values.length === 0
             ? FALSE
@@ -556,8 +557,8 @@ const compileProperty = (
             (literal) => compareLiteral('gte', literal, filter.from) && compareLiteral('lte', literal, filter.to),
           );
         }
-        const from = toColumnValue(field, filter.from, context);
-        const to = toColumnValue(field, filter.to, context);
+        const from = toColumnValue(field, filter.from, context, false);
+        const to = toColumnValue(field, filter.to, context, false);
         return from === undefined || to === undefined || typeof filter.from !== typeof filter.to
           ? FALSE
           : compileTyped(
@@ -916,11 +917,15 @@ const concatExpression = (
 
 type Scalar = string | number | bigint;
 
-/** What {@link fieldExpression} yields for an ECHO value; undefined when it never yields it. */
+/**
+ * What {@link fieldExpression} yields for an ECHO value; undefined when it never yields it.
+ * With `isExact`, for equality, also undefined for a time in another spelling than the row shows.
+ */
 const toColumnValue = (
   field: Exclude<Mount.FieldMapping, EnumMapping>,
   value: unknown,
   context: Context,
+  isExact: boolean,
 ): Scalar | undefined => {
   switch (field.kind) {
     case 'ref':
@@ -929,18 +934,13 @@ const toColumnValue = (
       switch (field.codec) {
         case 'unix-ms':
         case 'unix-s':
-          return toTime(value);
+          return toTime(value, isExact);
         default:
           return toScalar(value);
       }
     default:
       return toScalar(value);
   }
-};
-
-const toTime = (value: unknown): number | undefined => {
-  const time = typeof value === 'string' ? Date.parse(value) : Number.NaN;
-  return Number.isNaN(time) ? undefined : time;
 };
 
 const toScalar = (value: unknown): Scalar | undefined => {
