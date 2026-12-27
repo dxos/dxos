@@ -1104,6 +1104,12 @@ decision D-38: A row version comes from a column or from the engine's own per-ro
 ```
 
 ```mdl
+decision D-39: Approve [D-24], [D-25], [D-26], [D-27], [D-29], [D-33], [D-34], [D-35], [D-36], [D-37] and [D-38].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
 question Q-1: How does the UI show a mapped object's write state and stale flag?
   date: 2026-12-27
   by: agent:claude-code

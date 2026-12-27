@@ -21,7 +21,7 @@ Agree the design before any code.
 - [ ] **Choose a public dataset for the fixture** — SPEC.mdl Q-2, awaiting the user.
 - [ ] **Decide how the UI shows write state and the stale flag** — SPEC.mdl Q-1.
 - [ ] **Decide whether a versionless table may be written by comparing old values** — SPEC.mdl Q-3.
-- [ ] **User approves the decisions made after approval** — SPEC.mdl D-24 to D-27, D-29, D-33 to D-38.
+- [x] **User approves the decisions made after approval** — SPEC.mdl D-39.
 - [x] **Address dmaretskyi's review of the protocol** — two verbs, compute `Service` contract, adapter-owned SQL, read-only Mount record; SPEC.mdl D-30 to D-38.
 
 ## Phase 1: read-only federator
