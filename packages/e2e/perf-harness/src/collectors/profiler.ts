@@ -32,8 +32,11 @@ export type ProfileSession = {
    * each realm actually spent.
    */
   endStage: () => Promise<{ files: string[]; cpu: RealmCpu[] }>;
-  /** Starts profiling a realm that appeared mid-stage, such as a worker a page load spawned. */
-  add: (target: Attached) => Promise<void>;
+  /**
+   * Starts profiling a realm that appeared mid-stage, such as a worker a page load spawned. False when it is not
+   * profiled: the stage has ended, or the realm has no profiler.
+   */
+  add: (target: Attached) => Promise<boolean>;
 };
 
 /**
@@ -91,28 +94,30 @@ export const startProfiling = (outputDir: string): ProfileSession => {
   let label = 'unstarted';
   const started: Attached[] = [];
   // A worker can enroll while the stage ends; its profiler must be recorded before the stop pass or it is lost.
-  const enrolling = new Set<Promise<void>>();
+  const enrolling = new Set<Promise<boolean>>();
   let accepting = false;
 
-  const enroll = async (target: Attached) => {
+  const enroll = async (target: Attached): Promise<boolean> => {
     const enabled = await target.cdp.trySend('Profiler.enable');
     if (enabled === undefined) {
-      return;
+      return false;
     }
     await target.cdp.trySend('Profiler.setSamplingInterval', { interval: SAMPLING_INTERVAL_US });
-    if ((await target.cdp.trySend('Profiler.start')) !== undefined) {
-      started.push(target);
+    if ((await target.cdp.trySend('Profiler.start')) === undefined) {
+      return false;
     }
+    started.push(target);
+    return true;
   };
 
-  const add = async (target: Attached) => {
+  const add = async (target: Attached): Promise<boolean> => {
     if (!accepting) {
-      return;
+      return false;
     }
     const enrollment = enroll(target);
     enrolling.add(enrollment);
     try {
-      await enrollment;
+      return await enrollment;
     } finally {
       enrolling.delete(enrollment);
     }

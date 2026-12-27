@@ -6,15 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import {
-  type Attached,
-  type Cdp,
-  type TargetInfo,
-  attachAll,
-  closeBrowserSocket,
-  detachAll,
-  targetName,
-} from '../cdp.ts';
+import { type Attached, type TargetInfo, attachAll, closeBrowserSocket, detachAll, targetName } from '../cdp.ts';
 import { type ProfileSession, startProfiling } from '../collectors/profiler.ts';
 import { ARMS_FILE, type ArmsRecord, CAPTURE_STAGE, summarize } from './summarize.ts';
 import { TARGETS } from './targets.ts';
@@ -25,7 +17,7 @@ export type CaptureOptions = {
   /** A browser's remote debugging port: dev, preview, or an Electron profile started with one. */
   attach: number;
   seconds: number;
-  /** Only realms whose URL contains this, so the user's other tabs are left alone. */
+  /** Only realms whose URL contains this, and every worker of a matched page, so other tabs are left alone. */
   url?: string;
   /** Reloads the matched pages once profiling has started, to profile a page load. */
   reload?: boolean;
@@ -39,13 +31,27 @@ type AttachedToTarget = {
   targetInfo: { targetId: string; type: string; url: string; title: string };
 };
 
-/** A worker's script, which a browser may leave out of the target it announces. */
-const workerUrl = async (cdp: Cdp): Promise<string> => {
-  const answer = await cdp.trySend<{ result: { value?: string } }>('Runtime.evaluate', {
-    expression: 'globalThis.location.href',
-    returnByValue: true,
-  });
-  return answer?.result.value ?? '';
+/** How long a worker gets to say its URL; one that is busy for longer keeps the name it was announced with. */
+const WORKER_URL_TIMEOUT_MS = 5_000;
+
+/** Names a worker after its script when the browser announced it without a URL. */
+const nameWorker = async (worker: Attached): Promise<void> => {
+  const answer = await worker.cdp.trySend<{ result: { value?: string } }>(
+    'Runtime.evaluate',
+    { expression: 'globalThis.location.href', returnByValue: true },
+    { timeoutMs: WORKER_URL_TIMEOUT_MS },
+  );
+  if (answer?.result.value) {
+    worker.info.url = answer.result.value;
+    worker.name = targetName(worker.info);
+  }
+};
+
+type SpawnedWorkers = {
+  /** Workers whose profiler runs. */
+  profiled: Attached[];
+  /** Name lookups to await before the profiles are written, since a profile's file is named after its worker. */
+  naming: Promise<void>[];
 };
 
 /**
@@ -56,30 +62,37 @@ const workerUrl = async (cdp: Cdp): Promise<string> => {
 const profileWorkersOf = async (
   owner: Attached,
   profiler: ProfileSession,
-  spawned: Attached[],
+  spawned: SpawnedWorkers,
   { fromStart, known }: { fromStart: boolean; known: ReadonlySet<string> },
 ) => {
   owner.cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }: AttachedToTarget) => {
     const cdp = owner.cdp.session(sessionId);
     void (async () => {
+      let unnamed: Attached | undefined;
       try {
-        if (targetInfo.type === 'worker' && !known.has(targetInfo.targetId)) {
+        if (targetInfo.type === 'worker') {
           const info: TargetInfo = {
             id: targetInfo.targetId,
             type: targetInfo.type,
-            // A held worker answers no evaluation until it runs.
-            url: targetInfo.url || (fromStart ? '' : await workerUrl(cdp)),
+            url: targetInfo.url,
             title: targetInfo.title,
           };
           const child: Attached = { info, name: targetName(info), kind: 'worker', cdp, hasPerformanceDomain: false };
-          await profiler.add(child);
-          spawned.push(child);
-          // A worker's own workers start paused too.
+          // Before the name is asked for, which a busy worker answers late or not at all.
+          if (!known.has(info.id) && (await profiler.add(child))) {
+            spawned.profiled.push(child);
+            unnamed = info.url ? undefined : child;
+          }
+          // A worker's own workers start paused too, and one that is profiled already can still start new ones.
           await profileWorkersOf(child, profiler, spawned, { fromStart, known });
         }
       } finally {
         // Held targets the capture does not profile (iframes) must still run, or the page hangs.
         await cdp.trySend('Runtime.runIfWaitingForDebugger');
+      }
+      if (unnamed) {
+        // A held worker answers no evaluation until it runs.
+        spawned.naming.push(nameWorker(unnamed));
       }
     })();
   });
@@ -136,7 +149,7 @@ export const capture = async ({
     const profiler = startProfiling(artifacts);
     await profiler.beginStage(CAPTURE_STAGE, profiled);
     process.stderr.write(`profiling ${profiled.map(({ name: realm }) => realm).join(', ')} for ${seconds}s\n`);
-    const spawned: Attached[] = [];
+    const spawned: SpawnedWorkers = { profiled: [], naming: [] };
     // Chrome's in-browser switch lists dedicated workers without a URL, so `url` cannot match them; a matched page's are
     // reached through the page, which also leaves other tabs' workers alone.
     const known = new Set(targets.map(({ info }) => info.id));
@@ -150,10 +163,11 @@ export const capture = async ({
       process.stderr.write('reloaded the page\n');
     }
     await sleep(seconds * 1000);
+    await Promise.all(spawned.naming);
     const { files } = await profiler.endStage();
-    if (spawned.length > 0) {
+    if (spawned.profiled.length > 0) {
       process.stderr.write(
-        `also profiled ${spawned.map(({ name: realm }) => realm).join(', ')}, ${reload ? 'started by the load' : 'workers of the page'}\n`,
+        `also profiled ${spawned.profiled.map(({ name: realm }) => realm).join(', ')}, ${reload ? 'started by the load' : 'workers of the page'}\n`,
       );
     }
     process.stderr.write(`wrote ${files.length} profiles under ${path.relative(root, artifacts)}\n`);

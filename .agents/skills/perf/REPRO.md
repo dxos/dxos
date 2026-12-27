@@ -24,7 +24,8 @@ pnpm perf capture --attach 9333 --seconds 30                                  # 
 pnpm perf capture --attach 9333 --url localhost:5173 --reload --seconds 20    # profile a page load
 ```
 
-`--url` keeps only realms whose URL contains the text, so the user's other tabs are left alone.
+`--url` keeps only realms whose URL contains the text, so the user's other tabs are left alone. It also keeps
+every worker of a page it matches, whatever the worker's own URL: Chrome may list a worker without one.
 `--reload` reloads the matched page once profiling runs and also profiles the workers the load
 starts, from their first instruction; without it the database worker a reload replaces is missed.
 
