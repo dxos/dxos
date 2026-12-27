@@ -173,8 +173,8 @@ describe('compile', () => {
       expect(column(rows, '__key0')).toEqual(expected.map((row) => String(row.org_id)));
       expect(column(rows, '__o0')).toEqual(expected.map((row) => row.title));
       expect(order).toEqual([
-        { alias: '__o0', direction: 'desc' },
-        { alias: '__key0', direction: 'asc' },
+        { alias: '__o0', direction: 'desc', integer: false },
+        { alias: '__key0', direction: 'asc', integer: true },
       ]);
     }),
   );
@@ -834,6 +834,61 @@ describe('compile', () => {
     }),
   );
 
+  it.effect('pages over a key with no affinity cover every row once', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm.unsafe('CREATE TABLE untyped (code, label TEXT)');
+      yield* crm.unsafe("INSERT INTO untyped VALUES (1, 'x'), (2, 'x'), (9, 'x'), (10, 'x')");
+      yield* crm.unsafe('CREATE TABLE typed (code INTEGER PRIMARY KEY, label TEXT)');
+      yield* crm.unsafe('INSERT INTO typed SELECT code, label FROM untyped');
+      yield* crm.unsafe('CREATE VIEW computed AS SELECT code + 0 AS code, label FROM typed');
+      const products = Query.select(Filter.type(Product));
+      for (const table of ['untyped', 'typed', 'computed']) {
+        const mapping: Mount.TypeMapping = {
+          typename: Type.getTypename(Product),
+          version: Type.getVersion(Product),
+          table,
+          id: { kind: 'hash', columns: ['code'] },
+          writable: false,
+          fields: [{ kind: 'column', field: 'label', column: 'label' }],
+        };
+        const mount = { ...crmMount, types: [mapping] };
+        for (const query of [products, products.orderBy(EchoOrder.property('label', 'desc'))]) {
+          for (const limit of [1, 3]) {
+            const rows = yield* walk(crm, query, limit, { mount });
+            expect(column(rows, '__key0'), table).toEqual(['1', '10', '2', '9']);
+          }
+        }
+      }
+    }),
+  );
+
+  it.effect('pages over a ref above 2^53 cover every row once', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources({ ...size, contacts: 1 });
+      yield* crm`UPDATE contacts SET org_id = NULL`;
+      yield* crm.unsafe(`INSERT INTO contacts (contact_id, org_id) VALUES
+        (2, 9007199254740993), (3, 9007199254740992), (4, 10), (5, 9), (6, 9007199254740994), (7, 9), (8, -1)`);
+      const people = Query.select(Filter.type(Person.Person));
+      const ascending = people.orderBy(EchoOrder.property('organization', 'asc'));
+      for (const limit of [1, 3]) {
+        const rows = yield* walk(crm, ascending, limit);
+        expect(column(rows, '__key0')).toEqual(['1', '8', '5', '7', '4', '3', '2', '6']);
+        expect(column(rows, '__o0').at(-2)).toBe('9007199254740993');
+        const descending = yield* walk(crm, people.orderBy(EchoOrder.property('organization', 'desc')), limit);
+        expect(column(descending, '__key0')).toEqual(['6', '2', '3', '4', '5', '7', '8', '1']);
+      }
+      expect((yield* compileQuery(ascending)).order[0]).toEqual({ alias: '__o0', direction: 'asc', integer: true });
+
+      // The order of a ref to text keys is that of the keys.
+      const text = withFields(crmMount, 'contacts', [
+        { kind: 'ref', field: 'organization', columns: ['org_id'], target: Type.getTypename(Product) },
+      ]);
+      const rows = yield* walk(crm, ascending, 3, { mount: text, mounts: [salesMount] });
+      expect(column(rows, '__key0')).toEqual(['1', '8', '4', '5', '7', '3', '2', '6']);
+    }),
+  );
+
   it.effect('a skip is not taken again after a position', ({ expect }) =>
     Effect.gen(function* () {
       const { crm } = yield* makeSources(size);
@@ -902,6 +957,44 @@ describe('compile', () => {
       });
       expect(rows).toHaveLength(size.contacts);
       expect(statement.params).toHaveLength(1);
+    }),
+  );
+
+  it.effect('5,000 composite keys take one parameter', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const count = 5_000;
+      yield* crm.unsafe('CREATE TABLE pairs (a INTEGER, b, c TEXT COLLATE NOCASE)');
+      yield* crm`INSERT INTO pairs
+        WITH RECURSIVE series(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM series WHERE value < ${count + 10})
+        SELECT value, value * 2, 'k' FROM series`;
+      yield* crm.unsafe("INSERT INTO pairs VALUES (1, 2, 'K'), (1, 4, 'k'), (9007199254740993, 1, 'k')");
+      const mapping: Mount.TypeMapping = {
+        ...membershipMapping,
+        table: 'pairs',
+        id: { kind: 'hash', columns: ['a', 'b', 'c'] },
+        fields: [],
+      };
+      const mount = { ...crmMount, types: [mapping] };
+      const keys = [
+        ...Array.from({ length: count - 1 }, (_, index) => [String(index + 1), String((index + 1) * 2), 'k']),
+        ['9007199254740993', '1', 'k'],
+      ];
+      const constrained = yield* runQuery(crm, Query.select(Filter.type(Person.Person)), {
+        mount,
+        limit: 1_000,
+        constrain: { keys },
+      });
+      expect(constrained.statement.params).toHaveLength(1);
+      expect(constrained.rows).toHaveLength(1_000);
+
+      const byId = new Map(keys.map((key) => [EntityId.random(), key]));
+      const query = Query.select(Filter.id(...byId.keys()));
+      const resolveKey = (id: string) => ({ mount, mapping, key: byId.get(EntityId.make(id)) ?? [] });
+      expect((yield* compileQuery(query, { mount, resolveId: resolveKey })).statement.params).toHaveLength(1);
+      const rows = yield* walk(crm, query, 1_000, { mount, resolveId: resolveKey });
+      const joinKey = (key: readonly unknown[]) => key.join('/');
+      expect(rows.map((row) => joinKey(Row.keyOf(mapping, row))).sort()).toEqual(keys.map(joinKey).sort());
     }),
   );
 

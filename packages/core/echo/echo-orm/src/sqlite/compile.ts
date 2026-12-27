@@ -18,7 +18,12 @@ export type Compiled = {
   mapping: Mount.TypeMapping;
   statement: Statement;
   /** The order the rows come back in: each sort expression's alias and direction, ending with the key columns. */
-  order: readonly { alias: string; direction: 'asc' | 'desc' }[];
+  order: readonly {
+    alias: string;
+    direction: 'asc' | 'desc';
+    /** The value is the decimal text of an integer, and sorts as that integer. */
+    integer: boolean;
+  }[];
   /** The answer is cut: a predicate or order names a field SQL cannot read, so no rows return, or `skip` is over its cap. */
   truncated: boolean;
 };
@@ -56,7 +61,7 @@ type FragmentResult = Result.Result<Fragment, UnsupportedQueryError | Unreadable
 type Selection = {
   readonly mapping: Mount.TypeMapping;
   readonly where: readonly Fragment[];
-  readonly order: readonly { expression: Fragment; direction: Direction }[];
+  readonly order: readonly Omit<OrderTerm, 'alias'>[];
   readonly skip: number;
   readonly limit?: number;
   /** Nothing can match, since a needed field or window cannot be read. */
@@ -68,8 +73,8 @@ type OrderTerm = {
   readonly alias: string;
   readonly expression: Fragment;
   readonly direction: Direction;
-  /** The SQL that reads a position's value back into the form `expression` has. */
-  readonly placeholder: string;
+  /** The value leaves and enters SQL as decimal text, as a double cannot hold every 64-bit integer. */
+  readonly integer: boolean;
 };
 
 type Context = Pick<CompileRequest, 'mount' | 'mounts' | 'resolveId'>;
@@ -102,15 +107,9 @@ const render = (
     alias: `__key${index}`,
     expression: { sql: keyExpression(mapping, column), params: [] },
     direction: 'asc',
-    // The position holds decimal text, as a double cannot hold every 64-bit key.
-    placeholder: mapping.id.kind === 'integer' ? 'CAST(? AS INTEGER)' : '?',
+    integer: mapping.id.kind === 'integer',
   }));
-  const terms = selection.order.map(({ expression, direction }, index): OrderTerm => ({
-    alias: `__o${index}`,
-    expression,
-    direction,
-    placeholder: '?',
-  }));
+  const terms = selection.order.map((term, index): OrderTerm => ({ alias: `__o${index}`, ...term }));
   const order = [...terms, ...keys];
   if (after && !selection.unreadable && after.length !== order.length) {
     return unsupported(`Position has ${after.length} values for an order of ${order.length} terms`);
@@ -118,17 +117,18 @@ const render = (
 
   const select = [
     ...selectColumns(mapping),
-    ...keys.map(({ alias, expression }) => `CAST(${expression.sql} AS TEXT) AS ${quote(alias)}`),
-    ...terms.map(({ alias, expression }) => `${expression.sql} AS ${quote(alias)}`),
+    ...order.map(({ alias, expression: { sql }, integer }) =>
+      integer ? `CAST(${sql} AS TEXT) AS ${quote(alias)}` : `${sql} AS ${quote(alias)}`,
+    ),
   ];
   const where = selection.unreadable
     ? FALSE
     : combine([...selection.where, ...(after ? [compileAfter(order, after)] : [])], 'AND');
-  const orderBy = [
-    ...terms.map(({ alias, direction }) => `${quote(alias)} ${direction === 'desc' ? 'DESC' : 'ASC'}`),
-    // The column and not its text alias, under which 10 sorts before 9.
-    ...keys.map(({ expression }) => `${expression.sql} ASC`),
-  ];
+  const orderBy = order.map(
+    ({ alias, expression, direction, integer }) =>
+      // The alias of an integer is text, under which 10 sorts before 9.
+      `${integer ? expression.sql : quote(alias)} ${direction === 'desc' ? 'DESC' : 'ASC'}`,
+  );
   // SQLite reads a negative limit as no limit.
   const limit = Math.max(0, Math.trunc(Math.min(requestLimit, selection.limit ?? MAX_ROWS, MAX_ROWS)));
 
@@ -144,14 +144,15 @@ const render = (
       ].join(' '),
       params: [...terms.flatMap(({ expression }) => expression.params), ...where.params],
     },
-    order: order.map(({ alias, direction }) => ({ alias, direction })),
+    order: order.map(({ alias, direction, integer }) => ({ alias, direction, integer })),
     truncated: selection.unreadable || selection.skip > MAX_SKIP,
   });
 };
 
 /** Matches the rows after `position`, given that SQLite sorts null below every value. */
 const compileAfter = (order: readonly OrderTerm[], position: readonly unknown[]): Fragment =>
-  order.reduceRight((rest: Fragment, { expression, direction, placeholder }, index) => {
+  order.reduceRight((rest: Fragment, { expression, direction, integer }, index) => {
+    const placeholder = integer ? 'CAST(? AS INTEGER)' : '?';
     const value = position[index] ?? null;
     const past =
       value === null
@@ -313,6 +314,9 @@ type RefMapping = Extract<Mount.FieldMapping, { kind: 'ref' }>;
 const refTarget = (field: RefMapping, context: Context) =>
   Mount.findRefTarget([context.mount, ...(context.mounts ?? [])], field.target);
 
+const isIntegerRef = (field: RefMapping, context: Context): boolean =>
+  refTarget(field, context)?.mapping.id.kind === 'integer';
+
 const notRef = (property: string) => unsupported(`Query property is not a mapped ref: ${property}`);
 
 const joined = (mapping: Mount.TypeMapping, where: readonly Fragment[], anchor: Selection): Selection => ({
@@ -402,7 +406,7 @@ const addOrder = (
   cutIfUnreadable(
     selection,
     Result.gen(function* () {
-      const terms: { expression: Fragment; direction: Direction }[] = [];
+      const terms: Omit<OrderTerm, 'alias'>[] = [];
       for (const order of orders) {
         if (order.kind !== 'property') {
           return yield* unsupported(`Query order is not supported: ${order.kind}`);
@@ -411,6 +415,7 @@ const addOrder = (
         terms.push({
           expression: yield* orderExpression(selection.mapping, field, context),
           direction: order.direction,
+          integer: field.kind === 'ref' && isIntegerRef(field, context),
         });
       }
       // The outer order dominates, and the inner one breaks its ties.
@@ -631,15 +636,17 @@ const compileKeys = (keys: readonly RowId.RowKey[], mapping: Mount.TypeMapping):
       keys.map(([value]) => value),
     );
   }
-  return combine(
-    keys.map((key) =>
-      combine(
-        mapping.id.columns.map((name, index) => ({ sql: `${columnOf(mapping, name)} = ?`, params: [key[index]] })),
-        'AND',
-      ),
-    ),
-    'OR',
-  );
+  if (keys.length === 0) {
+    return FALSE;
+  }
+
+  // As text on both sides, since a column's affinity would decide whether `1` equals `'1'`.
+  const expressions = mapping.id.columns.map((name) => keyExpression(mapping, name));
+  const values = mapping.id.columns.map((_, index) => `json_extract(value, '$[${index}]')`);
+  return {
+    sql: `(${expressions.join(', ')}) IN (SELECT ${values.join(', ')} FROM json_each(?))`,
+    params: [JSON.stringify(keys.map((key) => key.map(String)))],
+  };
 };
 
 /** One parameter, since a term or a parameter per value would hit SQLite's limits. */
@@ -748,6 +755,9 @@ const orderExpression = (
           },
     );
   }
+  if (field.kind === 'ref' && !isIntegerRef(field, context)) {
+    return Result.succeed({ sql: textExpression(mapping, field.columns[0]), params: [] });
+  }
   return Result.map(fieldExpression(mapping, field), (expression) => {
     if (field.kind === 'column' && field.codec === 'unix-s') {
       return append(expression, '* 1000');
@@ -764,7 +774,7 @@ const isNumeric = (field: Exclude<Mount.FieldMapping, EnumMapping>, context: Con
         field.codec === 'number' || field.codec === 'boolean' || field.codec === 'unix-ms' || field.codec === 'unix-s'
       );
     case 'ref':
-      return refTarget(field, context)?.mapping.id.kind === 'integer';
+      return isIntegerRef(field, context);
     case 'const':
       return typeof field.value !== 'string';
     case 'concat':
@@ -772,9 +782,12 @@ const isNumeric = (field: Exclude<Mount.FieldMapping, EnumMapping>, context: Con
   }
 };
 
-/** A key column as rows are ordered by it. */
+/** A key column as rows are ordered by it, which is also what its position holds. */
 const keyExpression = (mapping: Mount.TypeMapping, column: string): string =>
-  mapping.id.kind === 'integer' ? columnOf(mapping, column) : `${columnOf(mapping, column)} ${BYTE_ORDER}`;
+  mapping.id.kind === 'integer' ? columnOf(mapping, column) : textExpression(mapping, column);
+
+const textExpression = (mapping: Mount.TypeMapping, column: string): string =>
+  `CAST(${columnOf(mapping, column)} AS TEXT) ${BYTE_ORDER}`;
 
 /** Joins the columns that are not null, and is null when all are, as `Row` does. */
 const concatExpression = (
