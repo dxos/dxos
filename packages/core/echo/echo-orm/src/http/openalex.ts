@@ -21,7 +21,7 @@ const CONJUNCTION = /\+/;
 const COMPARISON = /^[<>]/;
 
 /** What the body of a 403 names when the refusal passes with time, unlike one for a key or a plan. */
-const LIMIT = /budget|credit|quota|rate limit/i;
+const LIMIT = /budget|credit|quota|rate[ _-]?limit/i;
 
 /** The refusal of an unknown name, which lists the names OpenAlex has instead. */
 const UNKNOWN_NAME =

@@ -39,8 +39,10 @@ export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter =
 
 /**
  * Asks the service whether it takes every collection, field, filter, search and sort that `mount` names.
- * A clean mount costs one request for each type, and one with unknown names two at most, as a refusal lists those the
- * service has. The values sent are made up, so a refusal of one is a warning, for one more request.
+ * A clean mount costs one request for each type, and each refusal of a type costs it at most one more. A refusal of
+ * unknown names lists those the service has, so there are two at most, one for fields and one for filters and sorts.
+ * The values sent are made up, so a refusal of one is a warning, and there can be one for each filter. A type that
+ * needs more than `Limits.MAX_REQUESTS` requests is an error.
  */
 export const check = (
   options: HttpAdapterOptions,
@@ -642,17 +644,11 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
         return yield* Effect.fail(toError(collection, 'an API key is sent over https alone'));
       }
       yield* Effect.fromResult(checkRequests(++sent));
-      const response = yield* Effect.tryPromise({
+      return yield* Effect.tryPromise({
         // A redirect could take the key to another host, or off https; Cloudflare Workers refuse `error` here.
         try: (signal) => fetch(new Request(request, { signal, ...(key !== undefined && { redirect: 'manual' }) })),
         catch: (cause) => toFetchError(collection, cause instanceof Error ? cause.message : String(cause)),
       });
-      if (key !== undefined && isRedirect(response)) {
-        return yield* Effect.fail(
-          toError(collection, 'the service redirected, which a request with a key does not follow'),
-        );
-      }
-      return response;
     });
   const read = (collection: string, response: Response): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
     profile.response(response).pipe(
@@ -663,7 +659,12 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
   const sendPlan = (plan: ServiceProfile.HttpPlan) =>
     Effect.gen(function* () {
       const built = yield* build(plan.collection, () => profile.request(baseUrl, plan, key));
-      return yield* send(plan.collection, yield* Effect.fromResult(built));
+      const response = yield* send(plan.collection, yield* Effect.fromResult(built));
+      return key !== undefined && isRedirect(response)
+        ? yield* Effect.fail(
+            toError(plan.collection, 'the service redirected, which a request with a key does not follow'),
+          )
+        : response;
     });
 
   return {
@@ -685,7 +686,9 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       Effect.gen(function* () {
         const request = yield* build(collection, () => profile.requestOne(baseUrl, collection, id, select, key));
         const response = yield* send(collection, request);
-        return response.status === 404 ? { records: [] } : yield* read(collection, response);
+        // A record that has moved has another key, and the address it moved to must not get the API key.
+        const isGone = response.status === 404 || (key !== undefined && isRedirect(response));
+        return isGone ? { records: [] } : yield* read(collection, response);
       }),
   };
 };
@@ -712,16 +715,23 @@ const redact = (text: string, key: string | undefined, keyName: string): string 
   );
 };
 
-/** Matches `key` with each character as it is or percent-encoded, as encoders differ in which ones they encode. */
+/**
+ * Matches `key` with each character as it is or percent-encoded, as encoders differ in which ones they encode.
+ * A text can be encoded again, which makes each `%` a `%25`.
+ */
 const spellingsOf = (key: string): RegExp => {
   const encoder = new TextEncoder();
-  const characters = Array.from(key, (character) => {
+  const spell = (character: string): string => {
     const encoded = Array.from(encoder.encode(character), (byte) => {
       const digits = byte.toString(16).padStart(2, '0');
-      return `%${digits.replace(/[a-f]/g, (digit) => `[${digit}${digit.toUpperCase()}]`)}`;
+      return `%(?:25)*${digits.replace(/[a-f]/g, (digit) => `[${digit}${digit.toUpperCase()}]`)}`;
     }).join('');
-    return `(?:${escapePattern(character)}|${encoded}${character === ' ' ? '|\\+' : ''})`;
-  });
+    return `${escapePattern(character)}|${encoded}`;
+  };
+  // A form writes a space as `+`, which can then be encoded as one.
+  const characters = Array.from(key, (character) =>
+    character === ' ' ? `(?:${spell(' ')}|${spell('+')})` : `(?:${spell(character)})`,
+  );
   return new RegExp(characters.join(''), 'g');
 };
 

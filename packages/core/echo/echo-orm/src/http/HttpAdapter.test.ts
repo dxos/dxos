@@ -967,6 +967,35 @@ describe('HttpAdapter', () => {
     }),
   );
 
+  it.effect('a key that is encoded more than once is shown at no depth', ({ expect }) =>
+    Effect.gen(function* () {
+      const key = 'a b/c+d%e';
+      const lower = (text: string) => text.replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase());
+      const encodings = [encodeURIComponent(key), new URLSearchParams({ key }).toString().slice('key='.length)];
+      const mount: Mount.Mount = { ...openAlexMount, types: [institutions] };
+      for (const encoding of encodings) {
+        let spelling = encoding;
+        for (let depth = 2; depth <= 4; depth++) {
+          spelling = encodeURIComponent(spelling);
+          for (const text of [spelling, lower(spelling)]) {
+            const message = `bad key ${text} here`;
+            const refusing = async () => Response.json({ message }, { status: 400 });
+            const throwing = () => Promise.reject(new Error(message));
+            const shown = [
+              yield* Effect.flip(setup({}, { key, fetch: refusing }).ask(organizations)),
+              yield* Effect.flip(setup({}, { key, fetch: throwing }).ask(organizations)),
+              yield* HttpAdapter.check({ baseUrl: BASE, profile, fetch: refusing, key }, mount),
+            ].map(printed);
+            for (const output of shown) {
+              expect(output).toContain('bad key *** here');
+              expect(output).not.toMatch(/%(?:25)*2[05bf]/i);
+            }
+          }
+        }
+      }
+    }),
+  );
+
   it.effect('a request with a key follows no redirect', ({ expect }) =>
     Effect.gen(function* () {
       const target = 'http://elsewhere.example.org/institutions?api_key=test-key';
@@ -988,14 +1017,19 @@ describe('HttpAdapter', () => {
         const { ask } = setup({}, { fetch, key: 'test-key' });
         for (const error of [
           yield* Effect.flip(ask(organizations)),
-          yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1]) } })),
+          yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1, 2]) } })),
           yield* Effect.flip(HttpAdapter.check({ baseUrl: BASE, profile, fetch, key: 'test-key' }, mount)),
         ]) {
           expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
           expect(error.message).toContain('the service redirected');
           expect(printed(error)).not.toMatch(/test-key|https?:|example\.org|api\.openalex/);
         }
-        expect(sent.map(({ redirect }) => redirect)).toEqual(['manual', 'manual', 'manual']);
+        // The record is at another address now, so there is none with this key.
+        const one = yield* ask(organizations, { constrain: { keys: rowKeys([1]) } });
+        expect(one.objects).toEqual([]);
+        expect(one.state).toMatchObject({ state: 'ok', truncated: false });
+        expect(printed(one)).not.toMatch(/test-key|example\.org/);
+        expect(sent.map(({ redirect }) => redirect)).toEqual(['manual', 'manual', 'manual', 'manual']);
       }
 
       // Without a key there is nothing to keep from the next host.

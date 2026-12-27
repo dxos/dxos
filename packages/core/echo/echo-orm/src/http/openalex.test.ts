@@ -197,7 +197,15 @@ describe('openalex profile', () => {
   it.effect('answers limited for a refusal', ({ expect }) =>
     Effect.gen(function* () {
       expect(yield* answer({}, 429)).toBe('limited');
-      for (const reason of ['Daily Budget spent', 'out of credits', 'quota exceeded', 'Rate limit reached']) {
+      for (const reason of [
+        'Daily Budget spent',
+        'out of credits',
+        'quota exceeded',
+        'Rate limit reached',
+        'rate-limited',
+        'RATE_LIMIT_EXCEEDED',
+        'RateLimitError',
+      ]) {
         expect(yield* answer({ message: reason }, 403)).toBe('limited');
       }
     }),
