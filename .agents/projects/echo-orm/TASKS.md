@@ -155,8 +155,8 @@ SPEC.mdl F-15. Read-only; OpenAlex is the first service.
 
 ### Tasks
 
-- [ ] **Answer Q-10** — how a text-ordered page of a web API merges with other sources.
-- [ ] **User approves D-67 to D-73.**
+- [x] **Answer Q-10** — merge as given (SPEC.mdl D-74, F-15.18).
+- [x] **User approves D-67 to D-73** — SPEC.mdl D-75.
 - [ ] **`HttpAdapter` and the `ServiceProfile` interface** in `echo-orm` — requests from the query AST and the mapping (F-15.1 to F-15.4), by key and by ref (F-15.7 to F-15.9), `limited` (F-15.11).
 - [ ] **Positions that carry a page cursor and an index** — the federator compares only the values `order` describes (F-15.5); check `Federator` and `Mounts.page` hold that.
 - [ ] **The OpenAlex profile and its mapping** — institutions, authors, works; ids strip `https://openalex.org/<letter>`.

@@ -270,6 +270,7 @@ type SourceState
     state: ok | failed | timeout | unreachable | limited  # `limited`: the service refused the request for rate or budget [F-15.11]
     truncated: boolean          # the answer was cut at a limit, or a predicate could not be pushed down
     scan: boolean               # the statement reads the whole table
+    sourceOrder: boolean        # the rows are in the source's own text order, not UTF-8 byte order [F-15.18]
     sqlMs: number
 ```
 
@@ -563,7 +564,7 @@ feat F-4: Queries
     when: a query orders mapped rows
     then: every source sorts alike, so that their pages merge: text by its UTF-8 bytes, whatever
           collation the column declares; null first ascending and last descending; an enum by its
-          literal, not by the code in the column
+          literal, not by the code in the column; a web API source is the exception [F-15.18]
 ```
 
 ```mdl
@@ -950,6 +951,11 @@ feat F-15: Web API sources
   req F-15.17:
     when: a query plan needs more requests than the call limit of [F-9.4]
     then: it is refused, as a plan of SQL statements is
+
+  req F-15.18:
+    when: a query orders an http source's rows by text
+    then: the rows are merged with those of other sources by UTF-8 bytes as the service ordered them,
+          and the source reports sourceOrder in SourceState; no row is lost or repeated
 ```
 
 Where HttpAdapter sits:
@@ -1903,4 +1909,18 @@ question Q-10: How is a text-ordered page of a web API merged with other sources
     - Merge as given: the page is merged by UTF-8 bytes although the service ordered it by its own rule; a row can appear a few places from where it belongs, and SourceState says the order is the source's.
     - Refuse: a text-ordered query that would merge a web API source with anything else is refused for that mount.
     - Sort in the federator: the adapter fetches up to 1,000 matching rows, the federator sorts them, and the answer is truncated past that.
+```
+
+```mdl
+decision D-74: Merge as given.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-10
+  affects: [F-15.18, F-4.12, SourceState]
+```
+
+```mdl
+decision D-75: Approve [D-67] to [D-73].
+  date: 2026-12-27
+  by: user:richburdon
 ```
