@@ -61,11 +61,10 @@ Traversals the federator refuses:
 - [ ] **Check the type of key columns** — `integer` needs an integer column, `hash` and `column` a text one; the catalog already holds the declared types, and `validate` does not read them.
 - [ ] **Report duplicate tables and colliding tags** — two types over one table, two mounts with one tag, two tables with one table tag.
 
-Known differences from ECHO, each pinned by a `fails` test in `src/differential.test.ts`:
+Known differences from ECHO, each pinned by a `defect:` test in `src/differential.test.ts`:
 
-- [ ] **Compare values of one type only** — a number column matches a numeric string, and a text column sorts above every number.
 - [ ] **Compare a time column with text that is no time**
-- [ ] **Search the literals of enums and the ISO form of times**
+- [ ] **Search the ISO form of times**
 - [ ] **Ignore case outside ASCII in text search**
 
 The other differences are by design and are listed under Limits in the package README.

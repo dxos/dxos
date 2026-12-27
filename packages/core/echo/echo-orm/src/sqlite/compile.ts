@@ -85,7 +85,7 @@ const FALSE: Fragment = { sql: '0', params: [] };
 /** Overrides a column's own collation, since sources are merged by the UTF-8 bytes of their positions. */
 const BYTE_ORDER = 'COLLATE BINARY';
 
-const OPERATORS = { eq: '=', neq: 'IS NOT', gt: '>', gte: '>=', lt: '<', lte: '<=' } as const;
+const OPERATORS = { eq: '=', gt: '>', gte: '>=', lt: '<', lte: '<=' } as const;
 
 /** Translates an ECHO query over one mapped type into one SQLite statement. */
 export const compile = (request: CompileRequest): Result.Result<Compiled, SourceAdapter.UnsupportedQueryError> =>
@@ -538,17 +538,35 @@ const compileProperty = (
         if (value === undefined) {
           return filter.operator === 'neq' ? TRUE : FALSE;
         }
-        return append(expression, `${OPERATORS[filter.operator]} ?`, [value]);
+        const { operator } = filter;
+        const compared = compileTyped(
+          expression,
+          field,
+          filter.value,
+          append(expression, `${OPERATORS[operator === 'neq' ? 'eq' : operator]} ?`, [value]),
+        );
+        return operator === 'neq' ? negate(compared) : compared;
       }
       case 'in': {
         const expression = yield* fieldExpression(mapping, field);
         if (field.kind === 'enum') {
           return compileEnum(expression, field, (literal) => filter.values.includes(literal));
         }
-        const values = filter.values
-          .map((value) => toColumnValue(field, value, context))
-          .filter((value) => value !== undefined);
-        return values.length === 0 ? FALSE : append(expression, `IN (${values.map(() => '?').join(', ')})`, values);
+        const fragments = Array.from(new Set(filter.values.map((value) => typeof value)), (type) => {
+          const sameType = filter.values.filter((value) => typeof value === type);
+          const values = sameType
+            .map((value) => toColumnValue(field, value, context))
+            .filter((value) => value !== undefined);
+          return values.length === 0
+            ? FALSE
+            : compileTyped(
+                expression,
+                field,
+                sameType[0],
+                append(expression, `IN (${values.map(() => '?').join(', ')})`, values),
+              );
+        });
+        return combine(fragments, 'OR');
       }
       case 'range': {
         const expression = yield* fieldExpression(mapping, field);
@@ -561,7 +579,9 @@ const compileProperty = (
         }
         const from = toColumnValue(field, filter.from, context);
         const to = toColumnValue(field, filter.to, context);
-        return from === undefined || to === undefined ? FALSE : append(expression, 'BETWEEN ? AND ?', [from, to]);
+        return from === undefined || to === undefined || typeof filter.from !== typeof filter.to
+          ? FALSE
+          : compileTyped(expression, field, filter.from, append(expression, 'BETWEEN ? AND ?', [from, to]));
       }
       case 'and':
       case 'or': {
@@ -577,6 +597,41 @@ const compileProperty = (
         return yield* unsupported(`Property filter is not supported: ${filter.type}`);
     }
   });
+
+/** Limits `comparison` to the rows whose field shows a value of the type of `operand`, as ECHO never converts one. */
+const compileTyped = (
+  expression: Fragment,
+  field: Exclude<Mount.FieldMapping, EnumMapping>,
+  operand: unknown,
+  comparison: Fragment,
+): Fragment => {
+  const type = typeof operand;
+  switch (field.kind) {
+    case 'ref':
+      return comparison;
+    case 'concat':
+      return type === 'string' ? comparison : FALSE;
+    case 'const':
+      return type === typeof field.value ? comparison : FALSE;
+    case 'column':
+      switch (field.codec) {
+        case 'string':
+        case 'number':
+        case 'boolean':
+          return type === field.codec ? comparison : FALSE;
+        case 'unix-ms':
+        case 'unix-s':
+          return comparison;
+        default: {
+          // Without a codec the row shows what the column stores, which has no boolean.
+          const stored = type === 'string' ? "= 'text'" : type === 'number' ? "IN ('integer', 'real')" : undefined;
+          return stored
+            ? combine([{ sql: `typeof(${expression.sql}) ${stored}`, params: expression.params }, comparison], 'AND')
+            : FALSE;
+        }
+      }
+  }
+};
 
 /** Matches the rows of this mapping among `ids`; the ids of other tables match nothing here. */
 const compileIds = (ids: readonly string[], mapping: Mount.TypeMapping, context: Context): Fragment =>
@@ -656,19 +711,29 @@ const compileTextSearch = (text: string, mapping: Mount.TypeMapping): Fragment =
     return FALSE;
   }
   const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
-  const fragments: Fragment[] = [];
-  for (const field of mapping.fields) {
-    if (field.kind === 'concat') {
-      fragments.push(append(concatExpression(mapping, field), "LIKE ? ESCAPE '\\'", [pattern]));
+  const includesText = (value: string) => value.toLowerCase().includes(text.toLowerCase());
+  const fragments = mapping.fields.map((field): Fragment => {
+    switch (field.kind) {
+      case 'concat':
+        return append(concatExpression(mapping, field), "LIKE ? ESCAPE '\\'", [pattern]);
+      case 'enum':
+        return compileEnum({ sql: columnOf(mapping, field.column), params: [] }, field, includesText);
+      case 'const':
+        return typeof field.value === 'string' && includesText(field.value) ? TRUE : FALSE;
+      case 'ref':
+        return FALSE;
+      case 'column': {
+        if (isNumeric(field)) {
+          return FALSE;
+        }
+        const column = columnOf(mapping, field.column);
+        const like: Fragment = { sql: `${column} LIKE ? ESCAPE '\\'`, params: [pattern] };
+        // LIKE reads a number as text, but only the `string` codec shows it as text.
+        const isText: Fragment = { sql: `typeof(${column}) = 'text'`, params: [] };
+        return field.codec === 'string' ? like : combine([isText, like], 'AND');
+      }
     }
-    if (field.kind === 'column' && !isNumeric(field)) {
-      const column = columnOf(mapping, field.column);
-      const like: Fragment = { sql: `${column} LIKE ? ESCAPE '\\'`, params: [pattern] };
-      // LIKE reads a number as text, but only the `string` codec shows it as text.
-      const isText: Fragment = { sql: `typeof(${column}) = 'text'`, params: [] };
-      fragments.push(field.codec === 'string' ? like : combine([isText, like], 'AND'));
-    }
-  }
+  });
   return combine(fragments, 'OR');
 };
 

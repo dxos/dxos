@@ -74,7 +74,7 @@ The example uses the CRM database for both.
 
 ### Size of an answer
 
-- A query with no limit gets 500 rows and is always reported as `truncated`.
+- A query with no limit gets at most 500 rows and is always reported as `truncated`.
 - A page holds at most 1,000 rows and 4 MB. A page cut at a cap is `truncated`, and `next` continues it.
 - `skip` goes up to 10,000. A longer skip is cut to that and reported as `truncated`; under
   a traversal it matches nothing instead. Each source applies the skip to
@@ -86,9 +86,10 @@ The example uses the CRM database for both.
 - A filter or an order on a field the mount does not map returns no rows from that mount, and reports `truncated`.
 - These are refused as `unsupported`: unions, set differences, relations, parent and child traversals, aggregates,
   vector search, an order by anything but a property, and a filter or an order after a `limit` or `skip`.
-- Text search looks for one literal substring in each text column. ECHO splits the text into terms and finds them in any
-  order. Text search leaves out enums, numbers and times stored as
-  numbers, and ignores case in ASCII only.
+- A value compares only with a value of the same type, as in ECHO: the number 12 is not equal to the text `12`.
+- Text search looks for one literal substring in each text column, enum literal and text constant. ECHO splits the text
+  into terms and finds them in any order. Text search leaves out numbers and times stored as numbers, and in columns it
+  ignores case in ASCII only.
 
 ### Traversals
 
@@ -137,7 +138,16 @@ These do not use an index:
 ## Tests
 
 `src/differential.test.ts` runs the same queries here and in an ECHO database that holds the same objects. The tests
-marked `fails` are the queries whose answers differ and should not.
+marked `defect:` hold the answers that differ and should not.
 
-The mapping, the decisions and the later phases are in
-[`.agents/projects/echo-orm`](../../../../.agents/projects/echo-orm/SPEC.mdl).
+## Later phases
+
+- **Phase 2, client read path.** Mapped rows show in `useQuery`.
+- **Phase 3, writes.** Changes to a mapped object reach its row, with a write state and change notices.
+- **Phase 4, cache and offline.** Rows and results are kept locally, and a stale answer is marked.
+- **Phase 5, typed objects.** Mappings bind to existing types and are checked, with tools that read a schema.
+- **Phase 6, EDGE.** `dxos/edge` hosts the federator, with adapters for D1 and Durable Objects.
+- **Phase 7, performance.** A perf scenario, scan detection and enforced limits.
+
+[DESIGN.md](../../../../.agents/projects/echo-orm/DESIGN.md) has the phases in full, and
+[SPEC.mdl](../../../../.agents/projects/echo-orm/SPEC.mdl) the decisions.

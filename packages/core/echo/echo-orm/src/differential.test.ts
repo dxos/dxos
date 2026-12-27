@@ -13,6 +13,7 @@ import { EID, EntityId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import * as Federator from './Federator.ts';
+import type * as Mount from './Mount.ts';
 import * as MountIdStore from './MountIdStore.ts';
 import type * as Row from './Row.ts';
 import * as SqliteAdapter from './sqlite/SqliteAdapter.ts';
@@ -31,6 +32,16 @@ const SETUP = [
   `UPDATE contacts SET dept = '${EMOJI}' WHERE contact_id = 2`,
   "UPDATE contacts SET dept = 'ZÜRICH' WHERE contact_id = 3",
 ];
+
+/** The crm mount with a constant text, which every person shows. */
+const crmWithConst: Mount.Mount = {
+  ...crmMount,
+  types: crmMount.types.map((type) =>
+    type.table === 'contacts'
+      ? { ...type, fields: [...type.fields, { kind: 'const', field: 'notes', value: 'Imported' }] }
+      : type,
+  ),
+};
 
 const organizations = Query.select(Filter.type(Organization.Organization));
 const people = Query.select(Filter.type(Person.Person));
@@ -60,7 +71,7 @@ class Sides extends Context.Service<Sides, SidesShape>()('@dxos/echo-orm/test/Si
       }
       const { crm: local } = yield* makeSources({ organizations: 1, contacts: 1, orders: 1, products: 1 });
       const federator = Federator.make({
-        mounts: [crmMount, salesMount],
+        mounts: [crmWithConst, salesMount],
         adapters: { crm: SqliteAdapter.make(crm), sales: SqliteAdapter.make(sales) },
         ids: yield* MountIdStore.make(local),
       });
@@ -211,6 +222,19 @@ const unorderedCases: Case[] = [
   ['a text', () => typed(Person.Person, Filter.text('manager'))],
   ['a text in another case', () => typed(Person.Person, Filter.text('MANAGER'))],
   ['a text inside a word', () => typed(Organization.Organization, Filter.text('ixtur'))],
+  ['a text in an enum', () => typed(SalesOrder, Filter.text('paid'))],
+  ['a text in an enum in another case', () => typed(SalesOrder, Filter.text('PAI'))],
+  ['a constant text', () => typed(Person.Person, Filter.text('imported'))],
+  // ECHO never converts an operand, so a value of another type only differs.
+  [
+    'a number that differs from its own digits',
+    (data) => untyped(SalesOrder, { total: Filter.neq(String(data.orders[0].total)) }),
+  ],
+  ['a string that differs from a number', () => untyped(Person.Person, { department: Filter.neq(12) })],
+  [
+    'a number in a list of both types',
+    (data) => untyped(SalesOrder, { total: Filter.in(String(data.orders[0].total), data.orders[1].total) }),
+  ],
   ['a text of two characters', () => typed(Person.Person, Filter.text('en'))],
 ];
 
@@ -321,6 +345,23 @@ layer(Sides.layer)('differential', (it) => {
     }),
   );
 
+  it.effect('neither side compares a number with a string', () =>
+    Effect.gen(function* () {
+      const { data, federated, replicated } = yield* Sides;
+      const none = [
+        untyped(SalesOrder, { total: Filter.eq(String(data.orders[0].total)) }),
+        untyped(SalesOrder, { total: Filter.lt('zz') }),
+        untyped(SalesOrder, { total: Filter.between('0', '9') }),
+        untyped(Person.Person, { department: Filter.eq(12) }),
+        untyped(Person.Person, { department: Filter.gt(12) }),
+      ];
+      for (const query of none) {
+        expect(yield* federated(query), Query.pretty(query)).toEqual([]);
+        expect(yield* replicated(query), Query.pretty(query)).toEqual([]);
+      }
+    }),
+  );
+
   it.effect('neither side finds a number by its digits', () =>
     Effect.gen(function* () {
       const { data, federated, replicated } = yield* Sides;
@@ -348,8 +389,9 @@ layer(Sides.layer)('differential', (it) => {
           ...Array.from({ length: first }, () => direction === 'asc'),
           ...Array.from({ length: last }, () => direction === 'desc'),
         ]);
-        const others = (yield* replicated(query)).filter((id) => described.has(id));
-        expect(ids.filter((id) => described.has(id))).toEqual(others);
+        const echoIds = yield* replicated(query);
+        expect(sorted(echoIds)).toEqual(sorted(ids));
+        expect(echoIds.filter((id) => described.has(id))).toEqual(ids.filter((id) => described.has(id)));
       }
     }),
   );
@@ -357,22 +399,28 @@ layer(Sides.layer)('differential', (it) => {
   // Text sorts by its UTF-8 bytes; ECHO sorts by UTF-16 code units, where a surrogate pair precedes U+E000.
   it.effect('text outside the BMP sorts by its bytes', () =>
     Effect.gen(function* () {
-      const { federated } = yield* Sides;
-      const query = Query.select(Filter.type(Person.Person, { department: Filter.in(EMOJI, PRIVATE_USE) }));
-      const rows = yield* federated(query.orderBy(Order.property('department', 'asc')));
+      const { federated, replicated } = yield* Sides;
+      const query = Query.select(Filter.type(Person.Person, { department: Filter.in(EMOJI, PRIVATE_USE) })).orderBy(
+        Order.property('department', 'asc'),
+      );
+      const rows = yield* federated(query);
       expect(rows.map(({ department }) => department)).toEqual([PRIVATE_USE, EMOJI]);
+      expect(yield* replicated(query)).toEqual(idsOf(rows).reverse());
     }),
   );
 
   // A text is one literal substring of one column, where ECHO looks for each of its terms.
   it.effect('a text of several terms matches as a whole', () =>
     Effect.gen(function* () {
-      const { data, federated } = yield* Sides;
+      const { data, federated, replicated } = yield* Sides;
       const [person] = data.people;
       const fullName = String(person.fullName);
-      const search = (text: string) => federated(typed(Person.Person, Filter.text(text))).pipe(Effect.map(idsOf));
-      expect(yield* search(fullName)).toEqual([person.id]);
-      expect(yield* search(fullName.split(' ').reverse().join(' '))).toEqual([]);
+      const inOrder = typed(Person.Person, Filter.text(fullName));
+      expect(idsOf(yield* federated(inOrder))).toEqual([person.id]);
+      expect(yield* replicated(inOrder)).toEqual([person.id]);
+      const reversed = typed(Person.Person, Filter.text(fullName.split(' ').reverse().join(' ')));
+      expect(yield* federated(reversed)).toEqual([]);
+      expect(yield* replicated(reversed)).toEqual([person.id]);
     }),
   );
 
@@ -381,8 +429,14 @@ layer(Sides.layer)('differential', (it) => {
     Effect.gen(function* () {
       const { data, federated, replicated } = yield* Sides;
       const query = orders.limit(5);
-      expect(idsOf(yield* federated(query))).toEqual(idsOf(data.orders.slice(0, 5)));
-      expect(yield* replicated(query)).toHaveLength(5);
+      const ids = idsOf(yield* federated(query));
+      expect(ids).toEqual(idsOf(data.orders.slice(0, 5)));
+      const echoIds = yield* replicated(query);
+      expect(new Set(echoIds).size).toBe(5);
+      expect(echoIds).toHaveLength(5);
+      for (const all of [idsOf(yield* federated(orders)), yield* replicated(orders)]) {
+        expect(all).toEqual(expect.arrayContaining([...ids, ...echoIds]));
+      }
     }),
   );
 
@@ -398,43 +452,36 @@ layer(Sides.layer)('differential', (it) => {
     }),
   );
 
-  /** Queries the two sides answer differently though [T-8] wants them equal. */
-  const defects: Case[] = [
-    // SQLite converts the operand to the column's type, where ECHO finds no string equal to a number.
-    [
-      'a number compared with a string',
-      (data) => untyped(SalesOrder, { total: Filter.eq(String(data.orders[0].total)) }),
-    ],
-    // SQLite sorts every text above every number, where ECHO compares values of one type.
-    ['a string compared with a number', () => untyped(Person.Person, { department: Filter.gt(12) })],
+  /** Queries the two sides answer differently though [T-8] wants them equal; each case holds both answers of today. */
+  const defects: { name: string; query: Query.Any; echo: (data: Dataset) => readonly Row.EchoJson[] }[] = [
     // A text that is no time has no place among the stored times, where ECHO compares the strings.
-    ['a time compared with other text', () => Query.select(Filter.type(SalesOrder, { placedAt: Filter.lt('zz') }))],
-    // Text search leaves out enum columns, whose literals ECHO indexes.
-    ['a text in an enum', () => typed(SalesOrder, Filter.text('paid'))],
+    {
+      name: 'a time compared with other text',
+      query: Query.select(Filter.type(SalesOrder, { placedAt: Filter.lt('zz') })),
+      echo: ({ orders }) => orders,
+    },
     // Text search leaves out times, whose ISO strings ECHO indexes.
-    ['a text in a time', () => typed(SalesOrder, Filter.text('2025-06'))],
+    {
+      name: 'a text in a time',
+      query: typed(SalesOrder, Filter.text('2025-06')),
+      echo: ({ orders }) => orders.filter(({ placedAt }) => String(placedAt).includes('2025-06')),
+    },
     // SQLite's LIKE ignores case in ASCII only.
-    ['a text in another case outside ASCII', () => typed(Person.Person, Filter.text('zürich'))],
+    {
+      name: 'a text in another case outside ASCII',
+      query: typed(Person.Person, Filter.text('zürich')),
+      echo: ({ people }) => people.filter(({ department }) => department === 'ZÜRICH'),
+    },
   ];
-  for (const [name, query] of defects) {
-    it.effect.fails(`differs: ${name}`, () =>
+  for (const { name, query, echo } of defects) {
+    it.effect(`defect: the federator finds nothing for ${name}`, () =>
       Effect.gen(function* () {
         const { data, federated, replicated } = yield* Sides;
-        const ids = sorted(idsOf(yield* federated(query(data))));
-        // A diff of the ids would only fill the log of a run that passes.
-        expect(String(ids) === String(sorted(yield* replicated(query(data))))).toBe(true);
+        const expected = idsOf(echo(data));
+        expect(expected.length).toBeGreaterThan(0);
+        expect(yield* federated(query)).toEqual([]);
+        expect(sorted(yield* replicated(query))).toEqual(sorted(expected));
       }),
     );
   }
-
-  // `fails` would also pass on a query that a side refuses.
-  it.effect('both sides answer the queries that differ', () =>
-    Effect.gen(function* () {
-      const { data, federated, replicated } = yield* Sides;
-      for (const [, query] of defects) {
-        yield* federated(query(data));
-        yield* replicated(query(data));
-      }
-    }),
-  );
 });

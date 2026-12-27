@@ -314,6 +314,69 @@ describe('compile', () => {
     }),
   );
 
+  it.effect('text search finds the literals of enums and constant text', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const organizations = yield* readOrganizations(crm);
+      const search = (text: string) =>
+        runQuery(crm, Query.select(Filter.and(Filter.type(Organization.Organization), Filter.text(text))), {
+          mount: withFields(crmMount, 'organizations', [
+            { kind: 'enum', field: 'status', column: 'phase', values: statuses },
+            { kind: 'const', field: 'description', value: 'Imported' },
+            { kind: 'const', field: 'website', value: 7431 },
+          ]),
+        }).pipe(Effect.map(({ rows }) => column(rows, '__key0')));
+      const active = organizations.filter(({ phase }) => phase === 2).map((row) => String(row.org_id));
+      expect(active.length).toBeGreaterThan(0);
+      expect(yield* search('CTIV')).toEqual(active);
+      expect(yield* search('import')).toHaveLength(size.organizations);
+      expect(yield* search('7431')).toEqual([]);
+      expect(yield* search('absent')).toEqual([]);
+    }),
+  );
+
+  it.effect('a number and a string never compare', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`UPDATE organizations SET title = '12', ver = 12`;
+      const count = (field: Mount.FieldMapping, name: Filter.Any) =>
+        runQuery(crm, Query.select(Filter.type(Type.getURI(Organization.Organization), { name })), {
+          mount: withFields(crmMount, 'organizations', [field]),
+        }).pipe(Effect.map(({ rows }) => rows.length));
+      const numbers: Mount.FieldMapping[] = [
+        { kind: 'column', field: 'name', column: 'ver' },
+        { kind: 'column', field: 'name', column: 'ver', codec: 'number' },
+        { kind: 'const', field: 'name', value: 12 },
+      ];
+      const strings: Mount.FieldMapping[] = [
+        { kind: 'column', field: 'name', column: 'title' },
+        { kind: 'column', field: 'name', column: 'title', codec: 'string' },
+        { kind: 'column', field: 'name', column: 'ver', codec: 'string' },
+        { kind: 'concat', field: 'name', columns: ['title'], separator: ' ' },
+        { kind: 'const', field: 'name', value: '12' },
+      ];
+      const cases = [
+        ...numbers.map((field) => ({ field, own: [12, 11, 13] as const, other: ['12', '11', '13'] as const })),
+        ...strings.map((field) => ({ field, own: ['12', '11', '13'] as const, other: [12, 11, 13] as const })),
+      ];
+      for (const { field, own, other } of cases) {
+        const label = JSON.stringify(field);
+        for (const [[value, low, high], matching] of [
+          [own, size.organizations],
+          [other, 0],
+        ] as const) {
+          expect(yield* count(field, Filter.eq(value)), label).toBe(matching);
+          expect(yield* count(field, Filter.neq(value)), label).toBe(size.organizations - matching);
+          expect(yield* count(field, Filter.gt(low)), label).toBe(matching);
+          expect(yield* count(field, Filter.lt(high)), label).toBe(matching);
+          expect(yield* count(field, Filter.between(low, high)), label).toBe(matching);
+          expect(yield* count(field, Filter.in(value, low)), label).toBe(matching);
+        }
+        expect(yield* count(field, Filter.in(own[0], other[0])), label).toBe(size.organizations);
+      }
+    }),
+  );
+
   it.effect('a null column is an absent field and not a null one', ({ expect }) =>
     Effect.gen(function* () {
       const { crm } = yield* makeSources(size);
