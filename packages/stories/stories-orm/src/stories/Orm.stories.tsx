@@ -185,6 +185,7 @@ const PUBLICATIONS: RecordList = {
   none: 'No publications.',
   query: { by: 'people', of: worksOf },
   starrable: true,
+  pdfOf: (object) => (Obj.instanceOf(Work, object) ? object.pdf : undefined),
   describe: (object) =>
     Obj.instanceOf(Work, object)
       ? { label: object.title, details: [String(object.year), `${formatCount(object.citations)} citations`] }

@@ -57,6 +57,9 @@ const LIST_ROW =
   'px-1 py-1.5 bg-transparent! before:hidden! [&:is(:hover,[data-highlighted])>.dx-card:not([data-selected])]:bg-hover-surface';
 const LIST_EDGE = 'py-1.5';
 
+/** The ring of a selected organization card, on a row that is no card. */
+const SELECTED_ROW = 'outline -outline-offset-1 outline-focus';
+
 /** Wide enough that a person card fills its column as an organization card fills its row. */
 const LIST_MAX_COLUMN = 48;
 
@@ -151,6 +154,8 @@ export type RecordList = {
   describe: (object: Obj.Unknown) => { label: string; details: string[] } | undefined;
   /** Each row has a star, where the browser has annotations. */
   starrable?: boolean;
+  /** Makes the rows selectable: the detail shows the selected record, over the PDF at this address if it has one. */
+  pdfOf?: (record: Obj.Unknown) => string | undefined;
 };
 
 const STATS_INTERVAL_MS = 2_000;
@@ -254,6 +259,7 @@ const referencing = (organization: Organization.Organization): Query.Query<Perso
 
 const isOrganization = Obj.instanceOf(Organization.Organization);
 const isPerson = Obj.instanceOf(Person.Person);
+const isWork = Obj.instanceOf(Work);
 const isRecord = (object: Obj.Unknown): object is Obj.Unknown => true;
 
 /** A mapped row carries its foreign key in meta; an object the space replicates carries none. */
@@ -516,13 +522,15 @@ const LabelTags = ({ object }: LabelTagsProps) => {
   );
 };
 
-type Detail = Organization.Organization | Person.Person;
+type Detail = Organization.Organization | Person.Person | Work;
 
 type DetailFormProps = {
   detail?: Detail;
   /** The organization the person was reached through, which is the person's employer. */
   employer?: Organization.Organization;
   notes?: Notes;
+  /** Given for a detail that is a document, whose `url` is absent when there is no copy to show. */
+  document?: { url?: string };
 };
 
 /**
@@ -598,10 +606,52 @@ const NotesField = ({ notes, subject }: NotesFieldProps) => {
   );
 };
 
-/** The fields of the selected organization or person, read-only: a mapped row belongs to its own database. */
-const DetailForm = ({ detail, employer, notes }: DetailFormProps) => {
-  const type = Obj.instanceOf(Organization.Organization, detail) ? Organization.Organization : Person.Person;
+/** The address comes from another system, and one such as `javascript:` would run in this page. */
+const isWebUrl = (url: string) => /^https?:/i.test(url);
+const isShowable = (url: string) => isWebUrl(url) || /^data:application\/pdf[;,]/i.test(url);
+
+type PdfViewerProps = {
+  url?: string;
+  title: string;
+};
+
+/**
+ * The browser's own viewer: `Media.Player` plays no PDF, and one drawn by pdf.js is fetched by the page, which few
+ * publishers allow.
+ */
+const PdfViewer = ({ url, title }: PdfViewerProps) =>
+  url ? (
+    <iframe
+      key={url}
+      src={url}
+      title={`PDF of ${title}`}
+      referrerPolicy='no-referrer'
+      className='dx-grow w-full border-none'
+      data-testid='orm.detail.pdf'
+    />
+  ) : (
+    <Layout.Flex classNames='px-3 text-sm text-fg-muted' data-testid='orm.detail.no-pdf'>
+      No open-access PDF
+    </Layout.Flex>
+  );
+
+const typeOf = (detail?: Detail) =>
+  Obj.instanceOf(Organization.Organization, detail)
+    ? Organization.Organization
+    : Obj.instanceOf(Work, detail)
+      ? Work
+      : Person.Person;
+
+/** Left out of the form: the id is in the footer, a work's PDF is shown, and its authors are ids with no names. */
+const HIDDEN_FIELDS = ['id', 'pdf', 'authors'];
+
+/** The fields of the selected object, read-only: a mapped row belongs to its own database. */
+const DetailForm = ({ detail, employer, notes, document }: DetailFormProps) => {
+  const type = typeOf(detail);
+  const url = document?.url && isShowable(document.url) ? document.url : undefined;
   const style = styleOf(Type.getTypename(type));
+  // The type of a work names no field as its label.
+  const name = detail && (isWork(detail) ? detail.title : (Obj.getLabel(detail) ?? detail.id));
   // The form's own ref field looks its target up in a database, and a mapped row is in none.
   const fieldMap = useMemo<FormFieldMap>(
     () => ({
@@ -612,6 +662,12 @@ const DetailForm = ({ detail, employer, notes }: DetailFormProps) => {
       ),
     }),
     [employer],
+  );
+  const fields = detail && (
+    <Form.Content>
+      <Form.Fields exclude={HIDDEN_FIELDS} />
+      {notes && <NotesField notes={notes} subject={detail} />}
+    </Form.Content>
   );
   return (
     <Panel.Root>
@@ -624,22 +680,31 @@ const DetailForm = ({ detail, employer, notes }: DetailFormProps) => {
               </Layout.Block>
             )}
             <Toolbar.Text classNames={detail ? 'px-0' : 'text-fg-muted'}>
-              {detail ? (Obj.getLabel(detail) ?? detail.id) : 'Select an organization or a person'}
+              {name ?? 'Select an organization or a person'}
             </Toolbar.Text>
           </Toolbar.Root>
           {/* As tall as the search rows of the other columns, so the three bodies start level. */}
-          <Toolbar.Root classNames='min-h-8' />
+          <Toolbar.Root classNames='min-h-8'>
+            {/* A publisher can refuse to be framed, which the page is not told. */}
+            {url && isWebUrl(url) && (
+              <Toolbar.Link href={url} data-testid='orm.detail.pdf.open'>
+                Open PDF in new tab
+              </Toolbar.Link>
+            )}
+          </Toolbar.Root>
         </Layout.Flex>
       </Panel.Header>
       <Panel.Body>
         {detail && (
           <Form.Root key={detail.id} schema={Type.getSchema(type)} values={detail} fieldMap={fieldMap} readonly>
-            <Form.Viewport scroll>
-              <Form.Content>
-                <Form.Fields exclude={['id']} />
-                {notes && <NotesField notes={notes} subject={detail} />}
-              </Form.Content>
-            </Form.Viewport>
+            {document ? (
+              <Layout.Flex column classNames='h-full'>
+                <Form.Viewport>{fields}</Form.Viewport>
+                <PdfViewer url={url} title={name ?? detail.id} />
+              </Layout.Flex>
+            ) : (
+              <Form.Viewport scroll>{fields}</Form.Viewport>
+            )}
           </Form.Root>
         )}
       </Panel.Body>
@@ -793,9 +858,12 @@ type RecordListPanelProps = {
   engine: string;
   /** Text of the list when it holds no record. */
   empty: string;
+  selectedId?: string;
+  /** Called with nothing when the selected record is pressed again. */
+  onSelect: (record?: Obj.Unknown) => void;
 };
 
-const RecordListPanel = ({ list, scope, records, engine, empty }: RecordListPanelProps) => {
+const RecordListPanel = ({ list, scope, records, engine, empty, selectedId, onSelect }: RecordListPanelProps) => {
   const items = useMemo(
     () =>
       records.objects.flatMap((record) => {
@@ -824,11 +892,18 @@ const RecordListPanel = ({ list, scope, records, engine, empty }: RecordListPane
         </Layout.Flex>
       </Panel.Header>
       <Panel.Body>
-        <Listbox.Root items={items}>
+        <Listbox.Root
+          items={items}
+          {...(list.pdfOf && {
+            value: selectedId ?? '',
+            onValueChange: (id: string) => onSelect(records.objects.find((record) => record.id === id)),
+            onDeselect: () => onSelect(undefined),
+          })}
+        >
           <Listbox.Viewport>
             <Listbox.Content aria-label={list.title} data-testid='orm.records'>
               {items.map((item) => (
-                <Listbox.Item key={item.value} id={item.value}>
+                <Listbox.Item key={item.value} id={item.value} classNames={item.value === selectedId && SELECTED_ROW}>
                   <Listbox.ItemIcon hue={item.hue} />
                   <Listbox.ItemText />
                   <Listbox.ItemDescription />
@@ -882,6 +957,8 @@ export const OrmBrowser = ({
   const [starredOnly, setStarredOnly] = useState(false);
   const [view, setView] = useState('search');
   const [detail, setDetail] = useState<Detail>();
+  // Apart from `detail`, which says whose records are listed and must outlast a press on one of them.
+  const [work, setWork] = useState<Work>();
   const starredAtom = useMemo(
     () => (annotations ? TagIndex.taggedIdsAtom(annotations.index, annotations.starred) : NO_IDS),
     [annotations],
@@ -947,6 +1024,7 @@ export const OrmBrowser = ({
     const next = id === selectedId ? undefined : organizations.objects.find((organization) => organization.id === id);
     if (next || id === selectedId) {
       setDetail(next);
+      setWork(undefined);
       setSelected(next);
       setPersonText('');
     }
@@ -977,6 +1055,7 @@ export const OrmBrowser = ({
         const person = people.objects.find((candidate) => candidate.id === id);
         if (person) {
           setDetail((previous) => (previous?.id === id ? selected : person));
+          setWork(undefined);
         }
       },
     }),
@@ -1104,6 +1183,8 @@ export const OrmBrowser = ({
               scope={scope}
               records={records}
               engine={engine}
+              selectedId={work?.id}
+              onSelect={(record) => setWork(isWork(record) ? record : undefined)}
               // With no people there is no query, so what the people's list says holds here too.
               empty={
                 selected ? describeEmpty(recordQuery ? records : people, recordList.none) : 'Select an organization.'
@@ -1111,7 +1192,12 @@ export const OrmBrowser = ({
             />
           </Splitter.Panel>
         </Splitter.Root>
-        <DetailForm detail={detail} employer={selected} notes={notes} />
+        <DetailForm
+          detail={work ?? detail}
+          employer={selected}
+          notes={notes}
+          document={work && { url: recordList.pdfOf?.(work) }}
+        />
       </Layout.Grid>
     </AnnotationsContext.Provider>
   );
