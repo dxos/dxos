@@ -77,6 +77,9 @@ type Context = Pick<CompileRequest, 'mount' | 'mounts' | 'resolveId'>;
 const TRUE: Fragment = { sql: '1', params: [] };
 const FALSE: Fragment = { sql: '0', params: [] };
 
+/** Overrides a column's own collation, since sources are merged by the UTF-8 bytes of their positions. */
+const BYTE_ORDER = 'COLLATE BINARY';
+
 const OPERATORS = { eq: '=', neq: 'IS NOT', gt: '>', gte: '>=', lt: '<', lte: '<=' } as const;
 
 /** Translates an ECHO query over one mapped type into one SQLite statement. */
@@ -97,7 +100,7 @@ const render = (
   const { mapping } = selection;
   const keys = mapping.id.columns.map((column, index): OrderTerm => ({
     alias: `__key${index}`,
-    expression: { sql: columnOf(mapping, column), params: [] },
+    expression: { sql: keyExpression(mapping, column), params: [] },
     direction: 'asc',
     // The position holds decimal text, as a double cannot hold every 64-bit key.
     placeholder: mapping.id.kind === 'integer' ? 'CAST(? AS INTEGER)' : '?',
@@ -210,7 +213,7 @@ const compileSelection = (query: QueryAST.Query, context: Context): Result.Resul
       case 'order': {
         const selection = yield* compileSelection(query.query, context);
         yield* checkUnpaged(selection, query.type);
-        return yield* addOrder(selection, query.order);
+        return yield* addOrder(selection, query.order, context);
       }
       case 'limit': {
         const selection = yield* compileSelection(query.query, context);
@@ -331,7 +334,7 @@ const semiJoin = (expression: string, { mapping, where, order, skip, limit }: Se
 
   const orderBy = [
     ...order.map((term) => `${term.expression.sql} ${term.direction === 'desc' ? 'DESC' : 'ASC'}`),
-    ...mapping.id.columns.map((name) => `${columnOf(mapping, name)} ASC`),
+    ...mapping.id.columns.map((name) => `${keyExpression(mapping, name)} ASC`),
   ];
   // SQLite takes an offset only with a limit, and reads a negative one as none.
   const window = `LIMIT ${limit === undefined ? -1 : Math.max(0, Math.trunc(limit))} OFFSET ${skip}`;
@@ -394,6 +397,7 @@ const addFilter = (
 const addOrder = (
   selection: Selection,
   orders: readonly QueryAST.Order[],
+  context: Context,
 ): Result.Result<Selection, UnsupportedQueryError> =>
   cutIfUnreadable(
     selection,
@@ -404,7 +408,10 @@ const addOrder = (
           return yield* unsupported(`Query order is not supported: ${order.kind}`);
         }
         const field = yield* findField(selection.mapping, order.property);
-        terms.push({ expression: yield* orderExpression(selection.mapping, field), direction: order.direction });
+        terms.push({
+          expression: yield* orderExpression(selection.mapping, field, context),
+          direction: order.direction,
+        });
       }
       // The outer order dominates, and the inner one breaks its ties.
       return { ...selection, order: [...terms, ...selection.order] };
@@ -727,22 +734,47 @@ const fieldExpression = (
 const orderExpression = (
   mapping: Mount.TypeMapping,
   field: Mount.FieldMapping,
+  context: Context,
 ): Result.Result<Fragment, UnreadableFieldError> => {
   if (field.kind === 'enum') {
-    // `BINARY` collation puts the literals in UTF-8 byte order, with a place for those only another mapping has.
+    // As text, a literal that only another mapping has still finds its place.
+    const branches = field.values.map((_, code) => `WHEN ${code} THEN ?`);
     return Result.succeed(
-      field.values.length === 0
+      branches.length === 0
         ? { sql: 'NULL', params: [] }
         : {
-            sql: `CASE ${columnOf(mapping, field.column)} ${field.values.map((_, code) => `WHEN ${code} THEN ?`).join(' ')} END`,
+            sql: `CASE ${columnOf(mapping, field.column)} ${branches.join(' ')} END ${BYTE_ORDER}`,
             params: field.values,
           },
     );
   }
-  return Result.map(fieldExpression(mapping, field), (expression) =>
-    field.kind === 'column' && field.codec === 'unix-s' ? append(expression, '* 1000') : expression,
-  );
+  return Result.map(fieldExpression(mapping, field), (expression) => {
+    if (field.kind === 'column' && field.codec === 'unix-s') {
+      return append(expression, '* 1000');
+    }
+    return isNumeric(field, context) ? expression : append(expression, BYTE_ORDER);
+  });
 };
+
+/** Whether a field is known to hold numbers; a column with no codec may hold text. */
+const isNumeric = (field: Exclude<Mount.FieldMapping, EnumMapping>, context: Context): boolean => {
+  switch (field.kind) {
+    case 'column':
+      return (
+        field.codec === 'number' || field.codec === 'boolean' || field.codec === 'unix-ms' || field.codec === 'unix-s'
+      );
+    case 'ref':
+      return refTarget(field, context)?.mapping.id.kind === 'integer';
+    case 'const':
+      return typeof field.value !== 'string';
+    case 'concat':
+      return false;
+  }
+};
+
+/** A key column as rows are ordered by it. */
+const keyExpression = (mapping: Mount.TypeMapping, column: string): string =>
+  mapping.id.kind === 'integer' ? columnOf(mapping, column) : `${columnOf(mapping, column)} ${BYTE_ORDER}`;
 
 /** Joins the columns that are not null, and is null when all are, as `Row` does. */
 const concatExpression = (

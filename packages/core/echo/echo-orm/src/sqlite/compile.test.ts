@@ -674,6 +674,76 @@ describe('compile', () => {
     }),
   );
 
+  it.effect('a column with its own collation sorts and pages in byte order', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm.unsafe(`CREATE TABLE labels (
+        code TEXT COLLATE NOCASE NOT NULL,
+        lang TEXT NOT NULL,
+        name TEXT COLLATE NOCASE,
+        note TEXT COLLATE RTRIM,
+        price INTEGER,
+        PRIMARY KEY (code, lang)
+      )`);
+      const names = ['b', 'A', 'a', 'B', 'a', 'É', 'Z', 'é', null, 'A'];
+      const codes = ['k', 'J', 'j', 'K', 'a', 'B', 'c', 'D', 'e', 'F'];
+      yield* Effect.forEach(
+        names,
+        (name, index) =>
+          // The languages keep codes that differ only in case apart.
+          crm`INSERT INTO labels VALUES (${codes[index]}, ${`l${index}`}, ${name}, ${index % 2 ? 'x ' : 'x'}, ${index % 3})`,
+      );
+      const mapping: Mount.TypeMapping = {
+        typename: Type.getTypename(Product),
+        version: Type.getVersion(Product),
+        table: 'labels',
+        id: { kind: 'hash', columns: ['code', 'lang'] },
+        writable: false,
+        fields: [
+          { kind: 'column', field: 'label', column: 'name' },
+          { kind: 'column', field: 'note', column: 'note', codec: 'string' },
+          { kind: 'column', field: 'price', column: 'price', codec: 'number' },
+        ],
+      };
+      const mount = { ...crmMount, types: [mapping] };
+      const products = Query.select(Filter.type(Product));
+      const compareNames = (left: number, right: number) => {
+        const [first, second] = [names[left], names[right]];
+        return first === second ? 0 : first === null ? -1 : second === null ? 1 : byBytes(first, second);
+      };
+      const byCode = (left: number, right: number) => byBytes(codes[left], codes[right]);
+      const indexes = names.map((_, index) => index);
+
+      const cases: [Query.Any, (left: number, right: number) => number][] = [
+        [products, byCode],
+        [
+          products.orderBy(EchoOrder.property('label', 'asc')),
+          (left, right) => compareNames(left, right) || byCode(left, right),
+        ],
+        [
+          products.orderBy(EchoOrder.property('label', 'desc')),
+          (left, right) => compareNames(right, left) || byCode(left, right),
+        ],
+      ];
+      for (const [query, compare] of cases) {
+        for (const limit of [1, 3]) {
+          const rows = yield* walk(crm, query, limit, { mount });
+          expect(column(rows, '__key0')).toEqual([...indexes].sort(compare).map((index) => codes[index]));
+        }
+      }
+
+      const orderBy = (property: string) => {
+        const { ast } = products;
+        const query = { type: 'order', query: ast, order: [{ kind: 'property', property, direction: 'asc' }] } as const;
+        return Effect.fromResult(compile({ mount, limit: 100, resolveId, query }));
+      };
+      const { statement } = yield* orderBy('note');
+      const notes = yield* crm.unsafe<Row.SqlRow>(statement.sql, statement.params);
+      expect(column(notes, '__o0')).toEqual([...Array(5).fill('x'), ...Array(5).fill('x ')]);
+      expect((yield* orderBy('price')).statement.sql).not.toContain('"price" COLLATE');
+    }),
+  );
+
   it.effect('an enum position is its literal, in any mapping', ({ expect }) =>
     Effect.gen(function* () {
       const { crm } = yield* makeSources(size);
