@@ -145,6 +145,23 @@ export const MasterTaskList: Story = {
     await waitFor(() => expect(canvas.getAllByTestId('desk.citation.client')).toHaveLength(1), TIMEOUT);
     await userEvent.click(list.getByTestId('desk.clear'));
     await waitFor(() => expect(list.queryByText(/from this message/)).toBeNull(), TIMEOUT);
+
+    // The timeline's names are a tree too: the arrows move between them, and Enter opens the task.
+    await userEvent.click(list.getByTestId('desk.view'));
+    const [, , clicked] = await list.findAllByTestId('gantt.legend.row', {}, TIMEOUT);
+    await userEvent.click(clicked);
+    await waitFor(() => expect(clicked).toHaveFocus(), TIMEOUT);
+    await userEvent.keyboard('{ArrowUp}');
+    // By focus and not by position: tasks still arrive while this runs.
+    const focused = await waitFor(() => {
+      const row = list.getAllByTestId('gantt.legend.row').find((row) => row === document.activeElement);
+      if (!row || row === clicked) {
+        throw new Error('The focus did not move to another row.');
+      }
+      return row;
+    }, TIMEOUT);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(focused.closest('[aria-selected="true"]')).not.toBeNull(), TIMEOUT);
   },
 };
 

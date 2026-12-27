@@ -4,8 +4,10 @@
 
 import React, { useMemo, useState } from 'react';
 
-import { type ActionGraphProps, ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import { type TaskColumn, TaskList } from '@dxos/react-ui-task';
+import * as Button from '@dxos/react-ui/Button';
+import * as Card from '@dxos/react-ui/Card';
+import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Status from '@dxos/react-ui/Status';
@@ -34,7 +36,14 @@ const ClientMessages = ({ client }: { client: ClientKey }) => {
       }),
     [messages, facts, tasks, version],
   );
-  return <ListPanel title='Messages' rows={rows} empty='No mail yet.' testId={`desk.messages.${client}`} />;
+  return (
+    <ListPanel
+      title='Messages'
+      rows={rows}
+      empty={{ icon: 'ph--envelope-simple--regular', label: 'No mail yet.' }}
+      testId={`desk.messages.${client}`}
+    />
+  );
 };
 
 /** One client's tasks with their steps, newest first. */
@@ -52,7 +61,7 @@ export const ClientTasks = ({ client }: { client: ClientKey }) => {
       </Panel.Header>
       <Panel.Body>
         {tasks.length === 0 ? (
-          <Status.Empty>No tasks yet.</Status.Empty>
+          <Status.Empty icon='ph--list-checks--regular'>No tasks yet.</Status.Empty>
         ) : (
           <TaskList.Root tasks={ordered} hierarchical columns={COLUMNS}>
             {/* The body is no flex container, so the list must fill it to be bounded: rows scroll inside it. */}
@@ -74,28 +83,28 @@ type ClientPanelProps = {
 };
 
 /** All the desk knows of one client: its messages, its tasks and its facts, from its own space. */
-export const ClientPanel = ({ client: { key, name, kind }, wide, onWide }: ClientPanelProps) => {
-  const menu = useMenuBuilder(
-    (): ActionGraphProps =>
-      MenuBuilder.make()
-        .text('title', { label: `${name} · ${kind}` })
-        .action(
-          'wide',
-          {
-            label: wide ? 'Show every client' : `Show ${name} only`,
-            icon: wide ? 'ph--arrows-in--regular' : 'ph--arrows-out--regular',
-            disposition: 'toolbar',
-            testId: `desk.wide.${key}`,
-          },
-          () => onWide(!wide),
-        )
-        .build(),
-    [key, name, kind, wide, onWide],
-  );
+export const ClientPanel = ({ client: { key, name, icon, hue }, wide, onWide }: ClientPanelProps) => {
+  const label = wide ? 'Show every client' : `Show ${name} only`;
   return (
     <Panel.Root classNames='overflow-hidden border border-separator rounded-md' data-testid={`desk.client.${key}`}>
       <Panel.Header>
-        <ActionToolbar {...menu} alwaysActive />
+        {/* The panel frames the card, so the card adds no inset and its columns are those of the rows below. */}
+        <Card.Root grid border={false} classNames='border-0 px-0' data-testid={`desk.client.${key}.header`}>
+          <Card.Header>
+            <Layout.Block>
+              <Icon.Icon icon={icon} hue={hue} />
+            </Layout.Block>
+            <Card.Title truncate>{name}</Card.Title>
+            <Button.Root
+              variant='ghost'
+              icon={wide ? 'ph--arrows-in--regular' : 'ph--arrows-out--regular'}
+              iconOnly
+              label={label}
+              data-testid={`desk.wide.${key}`}
+              onClick={() => onWide(!wide)}
+            />
+          </Card.Header>
+        </Card.Root>
       </Panel.Header>
       <Panel.Body asChild>
         <Layout.Grid

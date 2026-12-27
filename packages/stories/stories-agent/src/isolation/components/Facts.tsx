@@ -43,7 +43,14 @@ export const ClientFacts = ({ client }: { client: ClientKey }) => {
         };
       });
   }, [facts, messages]);
-  return <ListPanel title='Facts' rows={rows} empty='No facts yet.' testId={`desk.facts.${client}`} />;
+  return (
+    <ListPanel
+      title='Facts'
+      rows={rows}
+      empty={{ icon: 'ph--quotes--regular', label: 'No facts yet.' }}
+      testId={`desk.facts.${client}`}
+    />
+  );
 };
 
 /** Facts about the rules, in the order of their sources. */
@@ -63,7 +70,14 @@ const RuleFacts = ({ space, title, testId }: { space: Space; title: string; test
         })),
     [facts],
   );
-  return <ListPanel title={title} rows={rows} empty='No general facts.' testId={testId} />;
+  return (
+    <ListPanel
+      title={title}
+      rows={rows}
+      empty={{ icon: 'ph--quotes--regular', label: 'No facts yet.' }}
+      testId={testId}
+    />
+  );
 };
 
 /** The general facts, which every client's agent may read and only the operator may write. */

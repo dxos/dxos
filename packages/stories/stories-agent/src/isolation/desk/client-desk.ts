@@ -100,6 +100,9 @@ export class ClientDesk {
   /** When the desk's newest event happened, in the demo's own time. */
   #clock = KNOWLEDGE_DATE;
   #published = false;
+  #publishing = false;
+  /** Tasks whose answer is being carried out, by id, so a second answer meanwhile does nothing. */
+  readonly #answering = new Set<string>();
 
   constructor({ pace = 0 }: ClientDeskOptions = {}) {
     this.#pace = pace;
@@ -267,12 +270,19 @@ export class ClientDesk {
       if (!client && text !== NOT_A_CLIENT) {
         return yield* Effect.fail(new DeskError({ message: 'Choose a client, or say the sender is not one' }));
       }
-      Task.answer(task, question.id, text, { actor: this.#actor, date });
-      if (client) {
-        const message = yield* this.#deskMessage(messageOf(task));
-        yield* this.#deliver(message, client.key, 'operator');
+      if (this.#answering.has(task.id)) {
+        return;
       }
-      Task.setStatus(task, 'done', { actor: this.#actor, date });
+      this.#answering.add(task.id);
+      yield* Effect.gen({ self: this }, function* () {
+        // Delivered first: a question answered before its message arrived could not be answered again.
+        if (client) {
+          const message = yield* this.#deskMessage(messageOf(task));
+          yield* this.#deliver(message, client.key, 'operator');
+        }
+        Task.answer(task, question.id, text, { actor: this.#actor, date });
+        Task.setStatus(task, 'done', { actor: this.#actor, date });
+      }).pipe(Effect.ensuring(Effect.sync(() => this.#answering.delete(task.id))));
     });
   }
 
@@ -282,10 +292,10 @@ export class ClientDesk {
    */
   publish(): Effect.Effect<void, DeskError> {
     return Effect.gen({ self: this }, function* () {
-      if (this.#published) {
+      if (this.#published || this.#publishing) {
         return;
       }
-      this.#published = true;
+      this.#publishing = true;
       const { operator, knowledge, clients } = this.#ready;
       const date = latest(this.#clock, PUBLICATION.date);
       this.#clock = date;
@@ -311,7 +321,8 @@ export class ClientDesk {
         );
         TaskSet.addTaskToSet(taskSet, task);
       }
-    });
+      this.#published = true;
+    }).pipe(Effect.ensuring(Effect.sync(() => (this.#publishing = false))));
   }
 
   //

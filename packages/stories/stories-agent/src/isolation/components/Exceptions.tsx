@@ -53,7 +53,7 @@ export const Exceptions = () => {
         <ListPanel
           title='Waiting for you'
           rows={rows}
-          empty='Nothing waits for you.'
+          empty={{ icon: 'ph--hand-palm--regular', label: 'Nothing to decide.' }}
           testId='desk.exceptions'
           selected={current?.id}
           onSelect={setSelected}
@@ -61,7 +61,7 @@ export const Exceptions = () => {
       </Splitter.Panel>
       <Splitter.ResizeTrigger aria-label='Resize' />
       <Splitter.Panel position='end'>
-        <TaskDetail task={current} version={version} empty='Nothing waits for you.' />
+        <TaskDetail task={current} version={version} />
       </Splitter.Panel>
     </Splitter.Root>
   );

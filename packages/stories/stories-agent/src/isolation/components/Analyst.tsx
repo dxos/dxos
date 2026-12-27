@@ -39,7 +39,12 @@ const Requests = () => {
     [tasks, version, spaces],
   );
   return (
-    <ListPanel title='Requests' rows={rows} empty='No agent has asked anything yet.' testId='desk.analyst.requests' />
+    <ListPanel
+      title='Requests'
+      rows={rows}
+      empty={{ icon: 'ph--question--regular', label: 'No requests yet.' }}
+      testId='desk.analyst.requests'
+    />
   );
 };
 

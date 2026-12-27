@@ -110,19 +110,33 @@ export const useFacts = (space: Space): readonly Fact.Fact[] => {
   return facts;
 };
 
+const NO_DRAFTS: readonly Message.Message[] = [];
+
 /** The objects a task made that are messages, in order: the proposal, then the reply. */
 export const useDrafts = (task: Task.Task | undefined, version: number): readonly Message.Message[] => {
-  const [drafts, setDrafts] = useState<readonly Message.Message[]>([]);
+  // Kept with its task, so another task's drafts are never shown under this one while its own load.
+  const [loaded, setLoaded] = useState<{ task?: string; drafts: readonly Message.Message[] }>({ drafts: NO_DRAFTS });
   useEffect(() => {
     let active = true;
-    void Promise.all((task?.artifacts ?? []).map((ref) => ref.tryLoad())).then((artifacts) => {
-      if (active) {
-        setDrafts(artifacts.filter((artifact) => Obj.instanceOf(Message.Message, artifact)));
-      }
-    });
+    Promise.all((task?.artifacts ?? []).map((ref) => ref.tryLoad())).then(
+      (artifacts) => {
+        if (active) {
+          setLoaded({
+            task: task?.id,
+            drafts: artifacts.filter((artifact) => Obj.instanceOf(Message.Message, artifact)),
+          });
+        }
+      },
+      (cause) => {
+        // A client that closes ends the loads still running; nobody is waiting for them by then.
+        if (active) {
+          log.warn('drafts could not be read', { cause });
+        }
+      },
+    );
     return () => {
       active = false;
     };
   }, [task, version]);
-  return drafts;
+  return loaded.task === task?.id ? loaded.drafts : NO_DRAFTS;
 };

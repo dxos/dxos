@@ -168,11 +168,10 @@ export type TaskDetailProps = {
   task?: Task.Task;
   /** Counts changes to the tasks, so the detail is read again when its own task changes. */
   version: number;
-  empty: string;
 };
 
 /** One task: the conversation it came from and led to, then what is needed of the operator and what the agent relied on. */
-export const TaskDetail = ({ task: selected, version, empty }: TaskDetailProps) => {
+export const TaskDetail = ({ task: selected, version }: TaskDetailProps) => {
   const { desk, answer } = useDesk();
   // A step is part of its task: the email, the drafts and the questions are on the task.
   const task = selected && (Task.getParentTask(selected) ?? selected);
@@ -201,7 +200,7 @@ export const TaskDetail = ({ task: selected, version, empty }: TaskDetailProps) 
             <Details task={task} client={client} draft={drafts.at(-1)} />
           </Conversation>
         ) : (
-          <Status.Empty icon='ph--cursor-click--regular'>{empty}</Status.Empty>
+          <Status.Empty icon='ph--cursor-click--regular'>No task selected.</Status.Empty>
         )}
       </Panel.Body>
     </Panel.Root>

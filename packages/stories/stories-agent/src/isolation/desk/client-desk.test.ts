@@ -5,19 +5,20 @@
 // The clients' crypto rejects the byte arrays of jsdom, this package's default environment.
 // @vitest-environment node
 
-import { type ExpectStatic, describe, onTestFinished, test } from 'vitest';
+import * as Effect from 'effect/Effect';
+import { type ExpectStatic, describe, onTestFinished, test, vi } from 'vitest';
 
 import { type Client } from '@dxos/client';
-import { Filter, Obj, Query, Scope } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Query, Scope } from '@dxos/echo';
 import { MemoryQuery } from '@dxos/echo-memory';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type SpaceId } from '@dxos/keys';
 import * as Markdown from '@dxos/plugin-document/Markdown';
-import { Task, TaskSet } from '@dxos/types';
+import { Message, Task, TaskSet } from '@dxos/types';
 
 import { type ClientKey, CLIENTS, EMAILS, GENERAL_FACTS, RULEBOOK_FACTS } from '../fixtures/index.ts';
 import { ClientDesk, NOT_A_CLIENT } from './client-desk.ts';
-import { REQUEST_KEY, SEND_PROPOSED, isWaiting, keyOf, reasonOf } from './model.ts';
+import { ASSESSMENT_KEY, REQUEST_KEY, SEND_PROPOSED, isWaiting, keyOf, reasonOf } from './model.ts';
 import { namesClient } from './policy.ts';
 import { snapshotSpace } from './snapshot.ts';
 
@@ -258,6 +259,49 @@ describe('ClientDesk', () => {
     expect(namesClient('What must Northbank report?', northbank)).toBe(true);
     expect(namesClient('What did Ada ask?', northbank)).toBe(true);
     expect(namesClient('What must a firm report?', northbank)).toBe(false);
+  });
+
+  test('a question stays open when its message cannot be delivered', { timeout: 60_000 }, async ({ expect }) => {
+    const desk = await openDesk();
+    let waiting: Task.Task | undefined;
+    while (!waiting) {
+      await EffectEx.runPromise(desk.sendNext());
+      waiting = (await deskTasks(desk)).find(isWaiting);
+    }
+    const inDesk = Effect.provide(Database.layer(desk.deskSpace.db));
+    const messages = await EffectEx.runPromise(Feed.query(desk.feed, Filter.type(Message.Message)).run.pipe(inDesk));
+    await EffectEx.runPromise(Feed.remove(desk.feed, messages).pipe(inDesk));
+    await expect(EffectEx.runPromise(desk.answer(waiting, 'Fernlend'))).rejects.toThrow('The message is gone');
+    expect(isWaiting(waiting)).toBe(true);
+    // Nothing needs delivering for this answer, so the same question can still be settled.
+    await EffectEx.runPromise(desk.answer(waiting, NOT_A_CLIENT));
+    expect(waiting.status).toBe('done');
+  });
+
+  test('a notice and its assessments survive a failed attempt', { timeout: 60_000 }, async ({ expect }) => {
+    const desk = await openDesk();
+    const offline = () => {
+      throw new Error('offline');
+    };
+    vi.spyOn(desk.operator, 'memory').mockImplementationOnce(offline);
+    await expect(EffectEx.runPromise(desk.publish())).rejects.toThrow('offline');
+    expect(desk.published).toBe(false);
+
+    const read = vi.spyOn(desk.client('northbank').agent.client, 'memory').mockImplementationOnce(offline);
+    await EffectEx.runPromise(desk.publish());
+    expect(desk.published).toBe(true);
+    for (const { key } of CLIENTS) {
+      await expect
+        .poll(
+          async () =>
+            (await desk.client(key).space.db.query(Filter.type(Task.Task)).run())
+              .filter((task) => keyOf(task, ASSESSMENT_KEY))
+              .map(({ status }) => status),
+          { timeout: 15_000 },
+        )
+        .toEqual(['done']);
+    }
+    expect(read.mock.results[0].type).toBe('throw');
   });
 
   test('two runs from the start are identical', { timeout: 180_000 }, async ({ expect }) => {

@@ -56,15 +56,24 @@ const useGroups = (message: string | undefined) => {
   return { groups, version };
 };
 
-const Timeline = ({ groups, onSelect }: { groups: readonly Group[]; onSelect: (id: string) => void }) => {
+type TimelineProps = { groups: readonly Group[]; selected?: string; onSelect: (id: string) => void };
+
+const Timeline = ({ groups, selected, onSelect }: TimelineProps) => {
   const data = toGantt(groups);
   return data ? (
-    <Gantt.Root {...data} axis='time' showNow={false} onLaneSelect={({ id }) => onSelect(id)} classNames='dx-fill'>
+    <Gantt.Root
+      {...data}
+      axis='time'
+      showNow={false}
+      selected={selected}
+      onLaneSelect={({ id }) => onSelect(id)}
+      classNames='dx-fill'
+    >
       <Gantt.Legend />
       <Gantt.Chart />
     </Gantt.Root>
   ) : (
-    <Status.Empty icon='ph--chart-bar-horizontal--regular'>Nothing has started yet.</Status.Empty>
+    <Status.Empty icon='ph--chart-bar-horizontal--regular'>No tasks yet.</Status.Empty>
   );
 };
 
@@ -127,10 +136,10 @@ export const MasterTasks = ({ message, onClear }: MasterTasksProps) => {
           <Panel.Body>
             {tasks.length === 0 ? (
               <Status.Empty icon='ph--list-checks--regular'>
-                {message === undefined ? 'No tasks yet.' : 'No task came of this message.'}
+                {message === undefined ? 'No tasks yet.' : 'No tasks from this message.'}
               </Status.Empty>
             ) : view === 'timeline' ? (
-              <Timeline groups={groups} onSelect={setSelected} />
+              <Timeline groups={groups} selected={current?.id} onSelect={setSelected} />
             ) : (
               <TaskList.Root
                 tasks={tasks}
@@ -153,11 +162,7 @@ export const MasterTasks = ({ message, onClear }: MasterTasksProps) => {
       </Splitter.Panel>
       <Splitter.ResizeTrigger aria-label='Resize' />
       <Splitter.Panel position='end'>
-        <TaskDetail
-          task={current}
-          version={version}
-          empty='Select a task to see its email, its sources and its reply.'
-        />
+        <TaskDetail task={current} version={version} />
       </Splitter.Panel>
     </Splitter.Root>
   );

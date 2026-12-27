@@ -21,12 +21,11 @@ export type DocumentFixture = {
 export type ClientFixture = {
   readonly key: ClientKey;
   readonly name: string;
-  readonly kind: string;
   /** The domain of the client's addresses: what the router matches. */
   readonly domain: string;
   readonly agent: string;
   readonly icon: string;
-  /** The colour of the client's agent. */
+  /** The colour of the client and of its agent. */
   readonly hue: Avatar.Hue;
   readonly contact: { readonly name: string; readonly email: string };
   readonly documents: readonly DocumentFixture[];
@@ -45,7 +44,6 @@ export const CLIENTS: readonly ClientFixture[] = [
   {
     key: 'northbank',
     name: 'Northbank',
-    kind: 'Neobank',
     domain: 'northbank.example',
     agent: 'Northbank agent',
     icon: 'ph--bank--regular',
@@ -84,7 +82,6 @@ export const CLIENTS: readonly ClientFixture[] = [
   {
     key: 'tallypay',
     name: 'Tallypay',
-    kind: 'Payments company',
     domain: 'tallypay.example',
     agent: 'Tallypay agent',
     icon: 'ph--credit-card--regular',
@@ -126,7 +123,6 @@ export const CLIENTS: readonly ClientFixture[] = [
   {
     key: 'fernlend',
     name: 'Fernlend',
-    kind: 'Consumer lender',
     domain: 'fernlend.example',
     agent: 'Fernlend agent',
     icon: 'ph--hand-coins--regular',

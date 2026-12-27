@@ -47,7 +47,12 @@ const useMemberships = (client: Client): readonly ListRow[] => {
 };
 
 const Memberships = ({ client, name, testId }: { client: Client; name: string; testId: string }) => (
-  <ListPanel title={name} rows={useMemberships(client)} empty='In no space.' testId={testId} />
+  <ListPanel
+    title={name}
+    rows={useMemberships(client)}
+    empty={{ icon: 'ph--planet--regular', label: 'No spaces.' }}
+    testId={testId}
+  />
 );
 
 /** The wall between clients: each identity, and the spaces it is a member of, read from that identity's own client. */

@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { orderRows } from './gantt-rows.ts';
+import { type RowNode, collapseRows, nestRows, orderRows } from './gantt-rows.ts';
 import { type GanttGroup, type GanttLane } from './Gantt.tsx';
 
 const lane = (id: string, rest: Partial<GanttLane> = {}): GanttLane => ({
@@ -119,5 +119,51 @@ describe('orderRows', () => {
     const lanes = [lane('a', { groupId: 'one' }), lane('b', { groupId: 'two', parentId: 'a' })];
     const { rows } = orderRows(groups, lanes);
     expect(rows.map((row) => row.lane.id)).toEqual(['a']);
+  });
+});
+
+describe('collapseRows', () => {
+  const groups: GanttGroup[] = [{ id: 'one' }, { id: 'one:a', parentId: 'one' }, { id: 'two' }];
+  const lanes = [
+    lane('root', { groupId: 'one' }),
+    lane('child', { groupId: 'one', parentId: 'root' }),
+    lane('grandchild', { groupId: 'one', parentId: 'child' }),
+    lane('nested', { groupId: 'one:a' }),
+    lane('other', { groupId: 'two' }),
+  ];
+
+  test('hides what is beneath a collapsed lane, and its band shrinks with it', ({ expect }) => {
+    expect(`\n${format(collapseRows(orderRows(groups, lanes), new Set(['child'])))}\n`).toMatchInlineSnapshot(`
+      "
+      0: root
+      1:   child
+      2:   nested
+      3: other
+      band one: 0..1
+      band one:a: 2..2
+      band two: 3..3
+      "
+    `);
+    expect(`\n${format(collapseRows(orderRows(groups, lanes), new Set(['root'])))}\n`).toMatchInlineSnapshot(`
+      "
+      0: root
+      1: other
+      band one: 0..0
+      band two: 1..1
+      "
+    `);
+  });
+
+  test('the tree lists the rows in the order and at the depth they are drawn', ({ expect }) => {
+    const { rows } = orderRows(groups, lanes);
+    const list = ({ children }: RowNode, depth = 0): string[] =>
+      children.flatMap((node) => [`${depth}:${node.id}`, ...list(node, depth + 1)]);
+    expect(list(nestRows(rows))).toEqual(rows.map((row) => `${row.depth}:${row.lane.id}`));
+  });
+
+  test('a lane closes for its own lanes, not for a nested group that follows it', ({ expect }) => {
+    const { rows } = orderRows(groups, [lane('last', { groupId: 'one' }), lane('nested', { groupId: 'one:a' })]);
+    expect(nestRows(rows).children.map(({ id, collapsible }) => [id, collapsible])).toEqual([['last', false]]);
+    expect(nestRows(orderRows(groups, lanes).rows).children[0].collapsible).toBe(true);
   });
 });

@@ -19,6 +19,7 @@ import React, {
 } from 'react';
 
 import { createContext, useComposedRefs } from '@dxos/react-hooks';
+import { Tree, type TreeNode, createStaticTreeModel } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as HoverCard from '@dxos/react-ui/HoverCard';
@@ -27,7 +28,7 @@ import * as Util from '@dxos/react-ui/Util';
 import { type Hue, mx } from '@dxos/ui-theme';
 
 import { translationKey } from '../../translations.ts';
-import { type Band, type Row, orderRows } from './gantt-rows.ts';
+import { type Band, type Row, type RowNode, collapseRows, nestRows, orderRows } from './gantt-rows.ts';
 import { type GanttAxis, type GanttScale, formatElapsed, timeScale, unitScale } from './gantt-scale.ts';
 import { useEnter } from './useEnter.ts';
 import { useRangeTween } from './useRangeTween.ts';
@@ -237,6 +238,8 @@ export type GanttData = {
    */
   animate?: boolean;
   onLaneSelect?: (lane: GanttLane) => void;
+  /** The id of the lane the legend marks as selected; the host sets it from `onLaneSelect`. */
+  selected?: string;
   onMarkerSelect?: (marker: GanttMarker) => void;
   /** Called by `Gantt.AxisToggle`; without it the toggle does not render. */
   onAxisChange?: (axis: GanttAxis) => void;
@@ -248,8 +251,13 @@ export type GanttData = {
 
 /** What every part reads: the ordered rows and the shared axis, resolved once by the root. */
 type GanttContextValue = {
+  /** The lanes on show: none beneath a collapsed one. */
   rows: Row[];
   bands: Band[];
+  /** Every lane as the legend's tree, collapsed or not. */
+  tree: RowNode;
+  collapsed: ReadonlySet<string>;
+  setCollapsed: (laneId: string, collapsed: boolean) => void;
   rowById: Map<string, Row>;
   markers: readonly GanttMarker[];
   markerById: Map<string, GanttMarker>;
@@ -262,7 +270,7 @@ type GanttContextValue = {
   setLegendWidth: (width: number) => void;
 } & Pick<
   GanttData,
-  'onLaneSelect' | 'onMarkerSelect' | 'onAxisChange' | 'now' | 'showNow' | 'axis' | 'unitStep' | 'animate'
+  'onLaneSelect' | 'selected' | 'onMarkerSelect' | 'onAxisChange' | 'now' | 'showNow' | 'axis' | 'unitStep' | 'animate'
 >;
 
 const [GanttProvider, useGanttContext] = createContext<GanttContextValue>('Gantt');
@@ -295,6 +303,7 @@ const GanttRoot = Util.composable<HTMLDivElement, GanttRootProps>(
       unitStep,
       animate,
       onLaneSelect,
+      selected,
       onMarkerSelect,
       onAxisChange,
       legend: legendProp,
@@ -315,7 +324,23 @@ const GanttRoot = Util.composable<HTMLDivElement, GanttRootProps>(
     );
     const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     const [legendWidth, setLegendWidth] = useState(0);
-    const { rows, bands } = useMemo(() => orderRows(groups, lanes), [groups, lanes]);
+    const [collapsed, setCollapsedState] = useState<ReadonlySet<string>>(new Set());
+    const setCollapsed = useCallback(
+      (laneId: string, collapsed: boolean) =>
+        setCollapsedState((previous) => {
+          const next = new Set(previous);
+          if (collapsed) {
+            next.add(laneId);
+          } else {
+            next.delete(laneId);
+          }
+          return next;
+        }),
+      [],
+    );
+    const ordered = useMemo(() => orderRows(groups, lanes), [groups, lanes]);
+    const tree = useMemo(() => nestRows(ordered.rows), [ordered]);
+    const { rows, bands } = useMemo(() => collapseRows(ordered, collapsed), [ordered, collapsed]);
     const rowById = useMemo(() => new Map(rows.map((row) => [row.lane.id, row])), [rows]);
     const markerById = useMemo(() => new Map(markers.map((marker) => [marker.id, marker])), [markers]);
     const range = useMemo(() => {
@@ -336,6 +361,9 @@ const GanttRoot = Util.composable<HTMLDivElement, GanttRootProps>(
       <GanttProvider
         rows={rows}
         bands={bands}
+        tree={tree}
+        collapsed={collapsed}
+        setCollapsed={setCollapsed}
         rowById={rowById}
         markers={markers}
         markerById={markerById}
@@ -346,6 +374,7 @@ const GanttRoot = Util.composable<HTMLDivElement, GanttRootProps>(
         unitStep={unitStep}
         animate={animate}
         onLaneSelect={onLaneSelect}
+        selected={selected}
         onMarkerSelect={onMarkerSelect}
         onAxisChange={onAxisChange}
         legend={legend}
@@ -377,15 +406,43 @@ GanttRoot.displayName = 'Gantt.Root';
 
 type GanttLegendProps = Util.ThemedClassName<PropsWithChildren>;
 
+/** Whether any lane at or beneath a row can be closed. */
+const hasCollapsible = ({ collapsible, children }: RowNode): boolean => collapsible || children.some(hasCollapsible);
+
+/** The status dot and the name; a legend with nested lanes puts the disclosure first. */
+const LEGEND_COLUMNS = 'var(--dx-block-size) minmax(0, 1fr)';
+
 /**
- * The lane names, one per row, indented by depth; each row is the lane's keyboard path. Children go
+ * The lane names as a tree, one row per lane: the arrow keys move between rows and open and close a
+ * lane with others beneath it, which hides those in the chart too, and Enter selects. Children go
  * in the header row above the names, beside the chart's axis labels (e.g. `Gantt.AxisToggle`).
  *
  * The column shows each lane's title or its stats (`legend` on the root), and whichever it is not
  * showing is in a hover card over the row, so neither costs a column of its own.
  */
 const GanttLegend = Util.composable<HTMLDivElement, GanttLegendProps>(({ children, ...props }, forwardedRef) => {
-  const { rows, legend, onLaneSelect, setLegendWidth } = useGanttContext('Gantt.Legend');
+  const { tree, collapsed, setCollapsed, legend, selected, onLaneSelect, setLegendWidth } =
+    useGanttContext('Gantt.Legend');
+  const nested = tree.children.some(hasCollapsible);
+  const model = useMemo(
+    () =>
+      createStaticTreeModel<RowNode>(tree, {
+        getChildren: ({ children }) => children,
+        getProps: ({ id, row }) => ({ label: row?.lane.label ?? id, testId: 'gantt.legend.row' }),
+        isOpen: ({ id }) => !collapsed.has(id),
+        isCurrent: ({ id }) => id === selected,
+      }),
+    [tree, collapsed, selected],
+  );
+  const canSelect = useCallback(() => onLaneSelect !== undefined, [onLaneSelect]);
+  const handleOpenChange = useCallback(
+    ({ item, open }: { item: RowNode; open: boolean }) => item.collapsible && setCollapsed(item.id, !open),
+    [setCollapsed],
+  );
+  const handleSelect = useCallback(
+    ({ item }: { item: RowNode }) => item.row && onLaneSelect?.(item.row.lane),
+    [onLaneSelect],
+  );
   const legendRef = useRef<HTMLDivElement>(null);
   const ref = useComposedRefs(forwardedRef, legendRef);
   useEffect(() => {
@@ -414,36 +471,41 @@ const GanttLegend = Util.composable<HTMLDivElement, GanttLegendProps>(({ childre
       <div className='flex items-center' style={{ height: HEADER_HEIGHT }}>
         {children}
       </div>
-      {rows.map(({ lane, depth }) => (
-        <div
-          key={lane.id}
-          className={mx(
-            'flex items-center gap-2 min-w-0',
-            onLaneSelect && 'cursor-pointer hover:bg-hover-surface-subtle',
-          )}
-          style={{ height: ROW_HEIGHT, paddingInlineStart: `${0.5 + depth}rem` }}
-          data-testid='gantt.legend.row'
-          // Button semantics only when there is something to select: the label row is the lane's
-          // keyboard path, and an inert focus stop would be noise.
-          {...(onLaneSelect && {
-            role: 'button',
-            tabIndex: 0,
-            onClick: () => onLaneSelect(lane),
-            onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onLaneSelect(lane);
-              }
-            },
-          })}
-        >
-          <span
-            className={mx('shrink-0 w-2 h-2 rounded-full bg-current', !lane.hue && STATUS_COLOR[lane.status].text)}
-            style={lane.hue ? { color: hueColor(lane.hue) } : undefined}
-          />
-          <GanttLaneLabel lane={lane} legend={legend} />
-        </div>
-      ))}
+      <Tree.Root
+        id='gantt'
+        model={model}
+        // One row is as tall as a lane of the chart (`ROW_HEIGHT`).
+        size='sm'
+        columns={nested ? `var(--dx-half-block-size) ${LEGEND_COLUMNS}` : LEGEND_COLUMNS}
+        // The chart hides the lanes at once, and the rows must stay level with them.
+        animate={false}
+        canSelect={canSelect}
+        onOpenChange={handleOpenChange}
+        onSelect={handleSelect}
+      >
+        <Tree.Content scroll={false}>
+          {(node: TreeNode<RowNode>) => {
+            const lane = node.item?.row?.lane;
+            return (
+              lane && (
+                <Tree.Item node={node}>
+                  {nested && (node.item?.collapsible ? <Tree.ItemIndicator /> : <span />)}
+                  <Tree.ItemIcon>
+                    <span
+                      className={mx(
+                        'shrink-0 w-2 h-2 rounded-full bg-current',
+                        !lane.hue && STATUS_COLOR[lane.status].text,
+                      )}
+                      style={lane.hue ? { color: hueColor(lane.hue) } : undefined}
+                    />
+                  </Tree.ItemIcon>
+                  <GanttLaneLabel lane={lane} legend={legend} />
+                </Tree.Item>
+              )
+            );
+          }}
+        </Tree.Content>
+      </Tree.Root>
     </div>
   );
 });

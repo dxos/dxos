@@ -112,7 +112,7 @@ export const Inbox = ({ selected, onSelect }: InboxProps) => {
       </Panel.Header>
       <Panel.Body>
         {messages.length === 0 ? (
-          <Status.Empty>No mail yet. Send the next message, or start the generators.</Status.Empty>
+          <Status.Empty icon='ph--envelope-simple--regular'>No mail yet.</Status.Empty>
         ) : (
           <Dnd.Root>
             <Components.InboxStack

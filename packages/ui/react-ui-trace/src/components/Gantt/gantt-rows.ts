@@ -69,3 +69,55 @@ export const orderRows = (
   }
   return { rows, bands };
 };
+
+/** A row with the rows drawn indented beneath it. */
+export type RowNode = {
+  id: string;
+  row?: Row;
+  children: RowNode[];
+  /** Whether lanes of its own are among the children, so it can be closed; a nested group merely follows its row. */
+  collapsible: boolean;
+};
+
+/**
+ * The rows as a tree under a root node. Nesting is read from the drawn indent, so a nested group's lanes sit under the
+ * row they follow and the tree lists exactly the rows the chart draws, in the same order.
+ */
+export const nestRows = (rows: readonly Row[]): RowNode => {
+  const root: RowNode = { id: 'root', children: [], collapsible: false };
+  const open: { depth: number; node: RowNode }[] = [];
+  for (const row of rows) {
+    while (open.length > 0 && open[open.length - 1].depth >= row.depth) {
+      open.pop();
+    }
+    const node: RowNode = { id: row.lane.id, row, children: [], collapsible: false };
+    const parent = open[open.length - 1]?.node ?? root;
+    parent.children.push(node);
+    parent.collapsible ||= row.lane.parentId === parent.id;
+    open.push({ depth: row.depth, node });
+  }
+  return root;
+};
+
+/** The rows and bands left once everything beneath the collapsed lanes is hidden. */
+export const collapseRows = (
+  { rows, bands }: { rows: Row[]; bands: Band[] },
+  collapsed: ReadonlySet<string>,
+): { rows: Row[]; bands: Band[] } => {
+  const visible: Row[] = [];
+  let hiddenBelow: number | undefined;
+  for (const row of rows) {
+    if (hiddenBelow !== undefined && row.depth > hiddenBelow) {
+      continue;
+    }
+    hiddenBelow = collapsed.has(row.lane.id) ? row.depth : undefined;
+    visible.push({ ...row, index: visible.length });
+  }
+  return {
+    rows: visible,
+    bands: bands.flatMap(({ group }) => {
+      const members = visible.filter(({ groupId }) => groupId === group.id);
+      return members.length > 0 ? [{ group, first: members[0].index, last: members[members.length - 1].index }] : [];
+    }),
+  };
+};

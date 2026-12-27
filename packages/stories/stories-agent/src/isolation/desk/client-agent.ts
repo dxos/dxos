@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import type * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Function from 'effect/Function';
@@ -19,7 +20,7 @@ import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { type Actor, DraftMessage, Message, Task, TaskSet } from '@dxos/types';
 
-import { type ClientFixture, recordingOf } from '../fixtures/index.ts';
+import { type ClientFixture, KNOWLEDGE_DATE, recordingOf } from '../fixtures/index.ts';
 import { DeskError } from './errors.ts';
 import { type Finding, type Library, needsOf, search } from './evidence.ts';
 import { generalPassages, statementPassages } from './facts.ts';
@@ -50,6 +51,9 @@ import {
 } from './policy.ts';
 import { MINUTES, plusMinutes } from './timeline.ts';
 import { until } from './wait.ts';
+
+/** How often an assessment is tried: what it needs may reach the agent late. */
+const ASSESSMENT_ATTEMPTS = 3;
 
 export type ClientAgentOptions = {
   /** The agent's own client: every read and write goes through its identity and memberships. */
@@ -88,6 +92,8 @@ export class ClientAgent {
   readonly #actor: Actor.Actor;
   /** Messages and assessments already taken up. */
   readonly #seen = new Set<string>();
+  /** Failed attempts at an assessment, by the task's id. */
+  readonly #failures = new Map<string, number>();
   readonly #subscriptions: (() => void)[] = [];
   /** Tasks whose changes wake the agent, by id. */
   readonly #watched = new Map<string, () => void>();
@@ -161,7 +167,7 @@ export class ClientAgent {
             yield* this.#resume(task, mailbox);
           } else if (task.status === 'todo' && keyOf(task, ASSESSMENT_KEY) && !this.#seen.has(task.id)) {
             this.#seen.add(task.id);
-            yield* this.#assess(task);
+            yield* this.#assess(task).pipe(Effect.catchCause((cause) => this.#retryAssessment(task, cause, wake)));
           }
         }
       });
@@ -438,6 +444,24 @@ export class ClientAgent {
       }
       Task.setStatus(task, 'done', { actor: this.#actor, date: clock });
       yield* Effect.promise(() => this.#options.space.db.flush());
+    });
+  }
+
+  /** Takes a failed assessment up again, and after the last attempt marks its task as failed, where people see it. */
+  #retryAssessment(task: Task.Task, cause: Cause.Cause<unknown>, wake: () => void): Effect.Effect<void> {
+    return Effect.sync(() => {
+      log.warn('assessment failed', { cause });
+      const failures = (this.#failures.get(task.id) ?? 0) + 1;
+      this.#failures.set(task.id, failures);
+      // Once started it has steps, which another attempt would add again.
+      if (failures < ASSESSMENT_ATTEMPTS && task.status === 'todo') {
+        this.#seen.delete(task.id);
+        wake();
+        return;
+      }
+      const date = Task.statusChangedAt(task) ?? KNOWLEDGE_DATE;
+      Task.setStatus(task, 'failed', { actor: this.#actor, date });
+      this.#note(task, 'The agent could not make this assessment.', date);
     });
   }
 
