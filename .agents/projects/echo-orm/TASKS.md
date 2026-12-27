@@ -152,6 +152,7 @@ Then:
 ## Phase 8: web API sources
 
 SPEC.mdl F-15. Read-only; OpenAlex is the first service.
+Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the story is not in it.
 
 ### Tasks
 

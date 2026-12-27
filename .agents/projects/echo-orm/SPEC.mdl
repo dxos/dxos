@@ -263,6 +263,18 @@ type MountsState
 ```
 
 ```mdl
+type SourceInfo
+  desc: What an admin sees of a Source. It never carries the secret.
+  fields:
+    id: SourceId
+    name: string
+    dialect: sqlite | postgres | mysql | http
+    host: string                # the host of the address, with no path and no query
+    secretSetAt?: number        # when the current secret was set; the secret itself is never read back
+    mounts: string[]            # the mounts of the space that name this source
+```
+
+```mdl
 type SourceState
   desc: What one mount contributed to a query answer.
   fields:
@@ -301,6 +313,10 @@ service MountService
     MountService.changed → { mount, typename, ids: ObjectId[] }  # event; one per write through EDGE [F-7.1]
     MountService.setMount(mount: Mount) → MountsState  # method; admin only [F-1.2]
     MountService.removeMount(name) → MountsState  # method; admin only [F-1.2]
+    MountService.sources → SourceInfo[]  # reactive property; admin only [F-16.2]
+    MountService.setSource(source: { name, dialect, address, profile?, secret? }) → SourceInfo  # method; admin only [F-16.3]
+    MountService.removeSource(id: SourceId) → void  # method; admin only; refused while a mount names it [F-16.10]
+    MountService.draftMount(source: SourceId) → Mount  # method; admin only; introspects and drafts, stores nothing [F-16.5]
 ```
 
 ```mdl
@@ -353,6 +369,20 @@ table mounts: One mount of the space, authoritative.
     tag: INTEGER              # unique within the space
     mapping: TEXT             # the Mount as JSON
     updatedAt: INTEGER
+  new: table
+```
+
+```mdl
+table sources: One Source of the space, without its secret.
+  store: the space's Durable Object on EDGE
+  columns:
+    id: TEXT PRIMARY KEY
+    name: TEXT
+    dialect: TEXT
+    address: TEXT
+    profile: TEXT             # http only
+    secretRef: TEXT           # a reference into the secret store [D-59]
+    secretSetAt: INTEGER
   new: table
 ```
 
@@ -987,6 +1017,105 @@ edge Http depends-on Profile "spells requests"
 edge Sql -> D1 "SQL"
 edge Http -> Api "GET with key"
 edge Http -> Fake "tests"
+```
+
+```mdl
+feat F-16: Sources and mounts in the space's settings
+
+  desc: |
+    An admin registers a Source and sets a Mount in Composer, in a "Data sources" panel of the space's
+    settings. The panel is a client of MountService and holds no state of its own: it lists what
+    `mounts` and `sources` emit and calls the admin ops. Every member sees which sources the space
+    reads; only an admin sees where they are and can change them.
+
+  req F-16.1:
+    when: a member opens the space's settings
+    then: a "Data sources" panel lists each Mount of MountService.mounts as one row: its name, its
+          dialect, the ECHO types it maps and the state of its last answer [F-16.11]
+
+  req F-16.2:
+    when: the member is not an admin of the space
+    then: the panel shows no control that changes anything and no address; MountService.sources and
+          every admin op refuse the call, so hiding the controls is not what protects them
+
+  req F-16.3:
+    when: an admin adds a source
+    then: a form takes a name, a dialect, an address and a secret, and for `http` a ServiceProfile and
+          an API key; MountService.setSource refuses a private address [D-60], calls introspect on the
+          source, and stores the Source only when that call succeeds; a failure is shown on the form
+          with its reason and nothing is stored
+
+  req F-16.4:
+    when: a Source has a secret
+    then: the panel shows when it was set and never its value; an admin replaces it by entering a new
+          one, which becomes the next secret until the old one is withdrawn [D-58]
+
+  req F-16.5:
+    when: an admin adds a mount
+    then: the admin picks a Source, MountService.draftMount returns a Mount drafted from its catalog,
+          and the panel shows the draft as a form with one section for each table: whether to include
+          it, the ECHO type it maps to, each column's field, and whether the type is writable
+
+  req F-16.6:
+    when: an admin picks the ECHO type for a table
+    then: the choices are the types registered in the space and "new type"; for an existing type the
+          form marks each required field that no column maps, and the mount cannot be saved while one
+          is unmapped [F-2]
+
+  req F-16.7:
+    when: an admin saves the form
+    then: the panel calls MountService.setMount; when EDGE rejects the mapping the form stays open and
+          marks the table or column EDGE named [F-1.2]
+
+  req F-16.8:
+    when: MountService.setMount succeeds
+    then: the mount appears in the panel of every member through MountService.mounts, and its types
+          answer db.query in open clients without a reload [F-1.7]
+
+  req F-16.9:
+    when: an admin edits a mount
+    then: the same form opens on the current mapping; the mount's tag and each type's id strategy are
+          read-only, because changing either changes the id of every row the space already refs
+
+  req F-16.10:
+    when: an admin removes a source
+    then: MountService.removeSource refuses while a mount names it, and the panel lists those mounts
+
+  req F-16.11:
+    when: a source's last answer was failed, timeout, unreachable or limited
+    then: its mounts' rows show that state and the time of the last good answer; members see the
+          state and not the address or the error text of the source
+
+  req F-16.12:
+    when: an admin removes a mount
+    then: the panel asks for confirmation and states how many rows of the mount carry a tag or end a
+          relation; what happens to those is not settled [Q-11]
+
+  req F-16.13:
+    when: the panel runs in a story or a test
+    then: it takes MountService as a prop and runs against the in-process provider over in-memory
+          SQLite, with an admin and a non-admin identity [F-11.1]
+```
+
+```diagram
+diagram kind=sequence
+node Admin role=actor
+node Panel "Data sources panel"
+node Service "MountService"
+node Source "Source worker"
+node Space "Space"
+edge Admin -> Panel "add source"
+edge Panel calls Service "setSource"
+edge Service calls Source "introspect"
+edge Source returns Service "catalog"
+edge Service returns Panel "SourceInfo"
+edge Admin -> Panel "add mount"
+edge Panel calls Service "draftMount"
+edge Service returns Panel "draft Mount"
+edge Admin -> Panel "edit, save"
+edge Panel calls Service "setMount"
+edge Service sends Space "Mount record"
+edge Service returns Panel "MountsState"
 ```
 
 ## Scenarios
@@ -1923,4 +2052,81 @@ decision D-74: Merge as given.
 decision D-75: Approve [D-67] to [D-73].
   date: 2026-12-27
   by: user:richburdon
+```
+
+```mdl
+decision D-76: An admin registers a Source and sets a Mount in a panel of the space's settings.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-16]
+```
+
+```mdl
+decision D-77: A Source belongs to one space and is stored in that space's Durable Object. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source, sources, F-16.3]
+  why: The only role the spec has is the admin of a space, and mounts already live there ([D-22]). A Source shared by several spaces needs an owner above the space, which nothing defines.
+  rejected: A Source registered once for an account and named by many spaces. It saves entering the secret again, and needs a new role to decide who may name it.
+```
+
+```mdl
+decision D-78: MountService gains `sources`, `setSource`, `removeSource` and `draftMount`, all admin only. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, SourceInfo, F-16.2, F-16.5]
+  why: The panel then has one service and one membership check, the same as for queries. `draftMount` runs introspect on EDGE because the Source and its secret never reach a client ([F-1.4]).
+  rejected: A separate admin service. It would repeat the space scope and the credential check of MountService.
+```
+
+```mdl
+decision D-79: A secret is written and never read back; the panel shows only when it was set. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceInfo, F-16.4]
+  why: A second admin, or a stolen admin session, must not be able to read a secret that another admin entered.
+```
+
+```mdl
+decision D-80: The mapping is edited as a form drafted from the source's catalog, one section for each table. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-16.5, F-16.6, F-16.7]
+  why: An admin can only pick tables and columns the source has, so most rejections of [F-1.2] cannot be typed. The draft makes a first mount a review, not an authoring task.
+  rejected: Editing the Mount as JSON. It is the fastest to build, and every error is found only when EDGE rejects it.
+```
+
+```mdl
+decision D-81: Every member sees the mounts and their state; only an admin sees a source's address and errors. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-16.1, F-16.2, F-16.11]
+  why: A member whose query returns nothing needs to know a source is down. The address and the error text can name internal hosts and tables the mapping does not expose.
+```
+
+```mdl
+decision D-82: A mount's tag and its types' id strategies cannot be changed once set. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-16.9, Mount, IdStrategy]
+  why: Both are inputs to a row's id ([F-3]). Changing one orphans every ref, tag and relation in the space that names a row of the mount.
+```
+
+```mdl
+question Q-11: What happens to tags and relations on a mount's rows when the mount is removed?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-16.12, F-13, F-14]
+  context: Stars, labels and notes on mapped rows are replicated objects in the space. They name rows by id, and the ids resolve only while the mount exists.
+  options:
+    - Keep: they stay in the space and resolve again if the same mount is set again with the same tag.
+    - Delete: removing the mount deletes its TagIndex and every relation that ends on one of its rows.
+    - Ask: the confirmation offers both, and the admin chooses each time.
 ```
