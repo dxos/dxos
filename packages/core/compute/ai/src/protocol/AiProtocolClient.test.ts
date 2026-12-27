@@ -16,7 +16,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import { Obj } from '@dxos/echo';
-import { Message } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import * as AiParser from '../AiParser.ts';
 import * as AiPreprocessor from '../AiPreprocessor.ts';
@@ -178,6 +178,60 @@ describe('AiProtocolClient', () => {
         ['call_1', signature],
         ['call_2', {}],
       ]);
+    }),
+  );
+
+  it.effect('marks a call without a signature for Gemini, once per step, and leaves other models alone', () =>
+    Effect.gen(function* () {
+      const call = (toolCallId: string, providerMetadata?: ContentBlock.ToolCall['providerMetadata']) => ({
+        _tag: 'toolCall' as const,
+        toolCallId,
+        name: 'look',
+        input: '{}',
+        providerExecuted: false,
+        ...(providerMetadata ? { providerMetadata } : {}),
+      });
+      const signature = { google: { thoughtSignature: 'sig-1' } };
+      const prompt = yield* AiPreprocessor.preprocessPrompt(
+        [
+          [call('call_1'), call('call_2')],
+          [call('call_3', signature), call('call_4')],
+        ].flatMap((calls) => [
+          Obj.make(Message.Message, { created: EPOCH, sender: { role: 'assistant' }, blocks: calls }),
+          Obj.make(Message.Message, {
+            created: EPOCH,
+            sender: { role: 'tool' },
+            blocks: calls.map(({ toolCallId, name }) => ({
+              _tag: 'toolResult' as const,
+              toolCallId,
+              name,
+              result: '"ok"',
+              providerExecuted: false,
+            })),
+          }),
+        ]),
+      );
+      const sentTo = (model?: string) =>
+        Effect.gen(function* () {
+          const recorded: Recorded[] = [];
+          yield* streamBlocks(prompt).pipe(
+            Effect.provide(
+              lookLayer(
+                recorded,
+                () => sse([{ type: 'finish', reason: 'stop', usage: { inputTokens: {}, outputTokens: {} } }]),
+                model,
+              ),
+            ),
+          );
+          return Schema.decodeUnknownSync(AiProtocol.GenerateRequest)(recorded[0].body).prompt.flatMap(({ content }) =>
+            typeof content === 'string'
+              ? []
+              : content.flatMap((part) => (part.type === 'tool-call' ? [part.options?.google] : [])),
+          );
+        });
+      const unsigned = { thoughtSignature: 'skip_thought_signature_validator' };
+      expect(yield* sentTo(GEMINI)).toEqual([unsigned, undefined, signature.google, undefined]);
+      expect(yield* sentTo()).toEqual([undefined, undefined, signature.google, undefined]);
     }),
   );
 

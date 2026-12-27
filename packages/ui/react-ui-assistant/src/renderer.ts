@@ -57,8 +57,9 @@ export const createRenderer = (
     // Debug shows the raw tags, verbose a line of its own above each block, and a prompt's count is the
     // chrome's: its document sits inside the bubble, away from the gutter.
     const labelTokens = showTokens && viewType !== 'debug' && !verbose && !isPrompt(message) && !isErrorRow(message);
-    const pushTokens = (count: number) => {
-      if (labelTokens && count > 0) {
+    const pushTokens = (blocks: readonly ContentBlock.Any[]) => {
+      const count = labelTokens ? estimateTokens(blocks) : 0;
+      if (count > 0) {
         segments.push(`<tokens>${count}</tokens>`);
       }
     };
@@ -82,7 +83,7 @@ export const createRenderer = (
 
     const flushRun = () => {
       if (run.length) {
-        pushTokens(estimateTokens(run));
+        pushTokens(run);
         segments.push(toolkitTag(run, { pretty: viewType === 'debug', expanded: verbose }));
         run = [];
       }
@@ -95,7 +96,7 @@ export const createRenderer = (
         if (!rendered) {
           continue;
         }
-        pushTokens(estimateBlockTokens(block));
+        pushTokens([block]);
         if (verbose && !isPrompt(message) && !isHostRow(message)) {
           segments.push(blockInfoTag(block, infoOf(index)));
         }
@@ -158,7 +159,7 @@ export const createRenderer = (
       flushRun();
       // Chips flow on one line, so a label between them would break the row.
       if (block._tag !== 'suggestion') {
-        pushTokens(estimateBlockTokens(block));
+        pushTokens([block]);
         if (verbose && !isPrompt(message) && !isHostRow(message)) {
           segments.push(blockInfoTag(block, infoOf(index)));
         }

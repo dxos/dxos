@@ -65,6 +65,8 @@ const setCaret = (editor: HTMLElement, { x, y }: { x: number; y: number }) => {
   const caret = 'caretPositionFromPoint' in document ? document.caretPositionFromPoint(x, y) : null;
   if (caret && editor.contains(caret.offsetNode)) {
     document.getSelection()?.collapse(caret.offsetNode, caret.offset);
+    // The browser's own event comes later, and an editor that updates before it puts its old caret back.
+    document.dispatchEvent(new Event('selectionchange'));
   }
 };
 

@@ -824,9 +824,6 @@ const MessageListViewport = Util.composable<HTMLDivElement, MessageListViewportE
           message={message}
           revision={revisionOf(message.id)}
           index={index}
-          // The row div always exists — the measurement pass walks the window's children by index —
-          // but an empty render mounts no chrome inside it, so it measures at zero and takes no space.
-          empty={isEmptyContent(renderer(message), Boolean(Custom))}
           selected={selectedIds?.has(message.id) ?? false}
           gutter={gutter}
           Chrome={Chrome}
@@ -877,12 +874,13 @@ MessageListViewport.displayName = MESSAGE_LIST_VIEWPORT_NAME;
 // Row
 //
 
+const MESSAGE_LIST_ROW_NAME = 'MessageList.Row';
+
 type MessageListRowProps = {
   message: Message.Message;
   /** Stands in for the message's content: it changes when the model says the message changed in place. */
   revision: number;
   index: number;
-  empty: boolean;
   selected: boolean;
   gutter: MessageListViewportExtra['gutter'];
   Chrome: ComponentType<MessageChromeProps>;
@@ -893,10 +891,16 @@ type MessageListRowProps = {
  * One mounted row. Memoized because the window re-renders on every scroll event and after every
  * measurement, and nothing in a row depends on where the window is — only on its own props.
  */
-const MessageListRow = memo(({ message, index, empty, selected, gutter, Chrome, onSelect }: MessageListRowProps) => {
+const MessageListRow = memo(({ message, index, selected, gutter, Chrome, onSelect }: MessageListRowProps) => {
   // Opted out of the React Compiler: `memo` already re-renders this row when its revision changes,
   // and a compiled cache of the item element keyed on the message would skip the item anyway.
   'use no memo';
+  const { renderer, Custom } = useMessageListItemContext(MESSAGE_LIST_ROW_NAME);
+  // Rendered here and not by the viewport, which renders on every scroll event.
+  const content = renderer(message);
+  // The row div always exists — the measurement pass walks the window's children by index —
+  // but an empty render mounts no chrome inside it, so it measures at zero and takes no space.
+  const empty = isEmptyContent(content, Boolean(Custom));
   return (
     // Unpositioned, and that is the point. A row that changes extent reflows the ones after it,
     // in the browser, in the same frame; placing each row ourselves meant re-placing every row
@@ -908,7 +912,7 @@ const MessageListRow = memo(({ message, index, empty, selected, gutter, Chrome, 
             containment stops a descendant's content sizing it (a prompt's bubble collapses). */}
           <div className='dx-container-type-inline-size'>
             <Chrome message={message} index={index} selected={selected} onSelect={onSelect}>
-              <MessageListItem message={message} />
+              <MessageListItem message={message} content={content} />
             </Chrome>
           </div>
         </Layout.Container>
@@ -917,7 +921,7 @@ const MessageListRow = memo(({ message, index, empty, selected, gutter, Chrome, 
   );
 });
 
-MessageListRow.displayName = 'MessageList.Row';
+MessageListRow.displayName = MESSAGE_LIST_ROW_NAME;
 
 //
 // Item
@@ -927,65 +931,69 @@ const MESSAGE_LIST_ITEM_NAME = 'MessageList.Item';
 
 type MessageListItemExtra = {
   message: Message.Message;
+  /** What the renderer made of the message, when the caller already has it. */
+  content?: ItemContent;
 };
 
 /**
  * One message, rendered by the kind its renderer resolves. Exposed so a host can render a message
  * outside the scrolling window — a pinned message, a preview — through the same path.
  */
-const MessageListItem = Util.composable<HTMLDivElement, MessageListItemExtra>(({ message, ...props }, forwardedRef) => {
-  // Opted out of the React Compiler: it would cache `renderer(message)` on the message's identity,
-  // which an in-place change (a streamed chunk, an answered request) keeps.
-  'use no memo';
-  const { model, renderer, registry, objectImage, resolveObjectLink, extensions, Custom, debug, reportWidgets } =
-    useMessageListItemContext(MESSAGE_LIST_ITEM_NAME);
-  const content = renderer(message);
-  // The item asks for its own cross-cutting data by id (SPEC §Aspects); the list never routed it.
-  const decorations = useDecorations(message.id);
-  const hits = useMemo<HighlightRange[] | undefined>(
-    () =>
-      decorations.length
-        ? decorations.map(({ range }) => [range.offset, range.offset + range.length] as HighlightRange)
-        : undefined,
-    [decorations],
-  );
-  const handleWidgetsChange = useCallback(
-    (count: number) => reportWidgets(message.id, count),
-    [reportWidgets, message.id],
-  );
-
-  return (
-    // The outlines are the item and the block-level children of its document — which is exactly what
-    // the virtualizer measures and what a widget's late paint changes.
-    <div
-      {...Util.composableProps(props, {
-        classNames: debug
-          ? 'outline outline-1 outline-dashed outline-primary-500/50 [&_.cm-content>*]:outline [&_.cm-content>*]:outline-1 [&_.cm-content>*]:outline-dashed [&_.cm-content>*]:outline-neutral-500/40'
+const MessageListItem = Util.composable<HTMLDivElement, MessageListItemExtra>(
+  ({ message, content: rendered, ...props }, forwardedRef) => {
+    // Opted out of the React Compiler: it would cache `renderer(message)` on the message's identity,
+    // which an in-place change (a streamed chunk, an answered request) keeps.
+    'use no memo';
+    const { model, renderer, registry, objectImage, resolveObjectLink, extensions, Custom, debug, reportWidgets } =
+      useMessageListItemContext(MESSAGE_LIST_ITEM_NAME);
+    const content = rendered ?? renderer(message);
+    // The item asks for its own cross-cutting data by id (SPEC §Aspects); the list never routed it.
+    const decorations = useDecorations(message.id);
+    const hits = useMemo<HighlightRange[] | undefined>(
+      () =>
+        decorations.length
+          ? decorations.map(({ range }) => [range.offset, range.offset + range.length] as HighlightRange)
           : undefined,
-      })}
-      ref={forwardedRef}
-    >
-      {content.kind === 'markdown' && (
-        <WidgetScopeProvider scope={message.id}>
-          <MarkdownBlock
-            text={content.text}
-            // The typewriter runs only for the tail the model says is streaming; every other
-            // change (an edit, a view switch) lands atomically.
-            stream={model.streamingId === message.id}
-            registry={registry}
-            objectImage={objectImage}
-            resolveObjectLink={resolveObjectLink}
-            extensions={extensions}
-            hits={hits}
-            onWidgetsChange={handleWidgetsChange}
-          />
-        </WidgetScopeProvider>
-      )}
-      {content.kind === 'html' && <HtmlBlock html={content.html} />}
-      {content.kind === 'custom' && Custom && <Custom content={content} message={message} />}
-    </div>
-  );
-});
+      [decorations],
+    );
+    const handleWidgetsChange = useCallback(
+      (count: number) => reportWidgets(message.id, count),
+      [reportWidgets, message.id],
+    );
+
+    return (
+      // The outlines are the item and the block-level children of its document — which is exactly what
+      // the virtualizer measures and what a widget's late paint changes.
+      <div
+        {...Util.composableProps(props, {
+          classNames: debug
+            ? 'outline outline-1 outline-dashed outline-primary-500/50 [&_.cm-content>*]:outline [&_.cm-content>*]:outline-1 [&_.cm-content>*]:outline-dashed [&_.cm-content>*]:outline-neutral-500/40'
+            : undefined,
+        })}
+        ref={forwardedRef}
+      >
+        {content.kind === 'markdown' && (
+          <WidgetScopeProvider scope={message.id}>
+            <MarkdownBlock
+              text={content.text}
+              // The typewriter runs only for the tail the model says is streaming; every other
+              // change (an edit, a view switch) lands atomically.
+              stream={model.streamingId === message.id}
+              registry={registry}
+              objectImage={objectImage}
+              resolveObjectLink={resolveObjectLink}
+              extensions={extensions}
+              hits={hits}
+              onWidgetsChange={handleWidgetsChange}
+            />
+          </WidgetScopeProvider>
+        )}
+        {content.kind === 'html' && <HtmlBlock html={content.html} />}
+        {content.kind === 'custom' && Custom && <Custom content={content} message={message} />}
+      </div>
+    );
+  },
+);
 
 MessageListItem.displayName = MESSAGE_LIST_ITEM_NAME;
 
