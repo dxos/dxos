@@ -1505,3 +1505,11 @@ decision D-56: Approve [D-46] to [D-50] and [D-55].
   date: 2026-12-27
   by: user:richburdon
 ```
+
+```mdl
+decision D-57: Signed request. EDGE signs each request and a timestamp with the Source's secret, so a captured request cannot be sent again.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-6
+  affects: [Source, SourceAdapter]
+```
