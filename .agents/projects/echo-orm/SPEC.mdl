@@ -1,0 +1,964 @@
+---
+id: org.dxos.echo-orm
+name: EchoOrm
+version: 0.1.0
+---
+
+ECHO ORM lets a space mount external SQL databases. A mount maps foreign tables onto ECHO types, ids
+and refs, so rows are queried, traversed, edited and subscribed to through the ECHO `Database`
+interface (`org.dxos.echo`) without being replicated. Today every object of a space is synchronized
+to every client, which bounds a space by what a client can hold.
+
+Three properties define it:
+
+- **Rows stay in their database.** Only rows a query or a ref returned become objects. Client memory
+  and storage follow what callers hold, not table size [F-8].
+- **One database interface.** Mapped rows and replicated objects arrive in one `db.query` result. A
+  mapped object that behaves differently from a replicated one says so with a typed error or a visible
+  state, never silently [F-6.6].
+- **SQL stays on the server.** The client sends the ECHO query AST. Table names, SQL text and
+  credentials never reach it [F-1.4].
+
+The federator, the component that plans and runs mount queries, is a library with no Cloudflare
+dependency. EDGE hosts it in production and tests host it in the client's process [F-11.1].
+
+Out of scope: offline writes, CRDT merge or history for mapped objects, transactions that span objects
+or sources, row-level access rules, evaluating a new query against the local cache alone, and
+sharding one logical table across databases.
+
+Notes on today's code, measured costs, spike findings and build phases are in the project's
+`DESIGN.md`. They are not part of this spec.
+
+## Dependencies
+
+```mdl
+uses org.dxos.echo: The `Database` interface, the query AST and the object model that mounts serve.
+```
+
+```mdl
+uses org.dxos.echo-sqlite: The precedent for raising UnsupportedOperationError on calls a backend cannot serve.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `table`    | `org.dxos.mdl.table@1.0`    |
+| `uses`     | `dxos.spec.core/uses`       |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Types
+
+```mdl
+type Source
+  desc: One external database. Held by EDGE and never sent to a client.
+  fields:
+    id: SourceId
+    dialect: sqlite | postgres | mysql
+    connection: D1Binding | DurableObjectStub | SecretRef
+```
+
+```mdl
+type Mount
+  desc: |
+    The mapping of one Source into one space. Authoritative on EDGE. A read-only copy is an ECHO
+    object in the space, so clients resolve types and work offline.
+  fields:
+    name: string
+    source: SourceId
+    tag: number                 # 16 bits, unique within the space; part of an `integer` id
+    refetchSeconds?: number     # interval for re-running live queries; default 60
+    types: TypeMapping[]
+```
+
+```mdl
+type TypeMapping
+  desc: One foreign table as one ECHO type. Holds identifiers and codecs only, never SQL text.
+  fields:
+    typename: string            # an existing type such as org.dxos.type.person, or a new one
+    version: string             # ECHO type version
+    table: string
+    id: IdStrategy
+    rowVersion?: string         # version column; absent means the type is read-only
+    writable: boolean
+    fields: FieldMapping[]
+    extras?: string             # ECHO field that receives unmapped columns as a record
+```
+
+```mdl
+type FieldMapping
+  desc: |
+    How one ECHO field is read from, and written to, the row. `column` is one column through a codec.
+    `concat` joins several columns and is read-only. `enum` maps an integer code to a string literal.
+    `ref` turns a foreign key into a ref to a typename in this or another mount of the space.
+    `const` supplies a value the ECHO type requires and the table lacks.
+  fields:
+    kind: column | concat | enum | ref | const
+    field: JsonPath             # a nested path such as emails.0.value reaches into an array
+    column?: string             # column, enum
+    columns?: string[]          # concat, ref
+    separator?: string          # concat
+    values?: string[]           # enum; the literal at each integer code
+    target?: string             # ref; a typename
+    codec?: Codec               # column
+    value?: unknown             # const
+    writable?: boolean          # column, enum, ref
+```
+
+```mdl
+type IdStrategy
+  desc: How a row's key becomes an ECHO object id, and back.
+  fields:
+    kind: column | integer | hash
+    columns: string[]
+```
+
+```mdl
+type Codec
+  literals: string | number | boolean | json | unix-ms | unix-s | iso-date | bytes
+```
+
+```mdl
+type RowVersion
+  desc: The state of a row a result was read at. A third variant of the version a query result carries.
+  fields:
+    kind: row
+    mount: string
+    version: string
+```
+
+```mdl
+type SourceState
+  desc: What one mount contributed to a query answer.
+  fields:
+    mount: string
+    state: ok | failed | timeout | unreachable
+    truncated: boolean          # the answer was cut at a limit, or a predicate could not be pushed down
+    scan: boolean               # the statement reads the whole table
+    sqlMs: number
+```
+
+```mdl
+type WriteState
+  desc: The state every mapped object exposes.
+  fields:
+    backing: row
+    mount: string
+    state: clean | dirty | flushing | conflict | rejected
+    stale: boolean              # read from the cache and not yet confirmed by the source
+```
+
+## Services
+
+```mdl
+service MountService
+  desc: |
+    The one RPC service between client and federator, carried on the transports EDGE already serves.
+    The services worker calls it, as it calls the query service. Every op takes the space id and is
+    authorized by space membership [F-1].
+  ops:
+    MountService.query(spaceId, query: QueryAST, cursor?, limit) → { rows: EchoJson[], versions: RowVersion[], next?: Cursor, sources: SourceState[], hash }  # [F-4]
+    MountService.get(spaceId, ids: ObjectId[]) → { rows: EchoJson[], versions: RowVersion[], missing: ObjectId[] }  # [F-5]
+    MountService.create(spaceId, mount, typename, fields) → { row: EchoJson, version: RowVersion }  # [F-6.3]
+    MountService.patch(spaceId, id, version: RowVersion, set: Record<JsonPath, unknown>) → PatchResult  # [F-6.1]
+    MountService.remove(spaceId, id, version: RowVersion) → { ok: boolean, reason?: string }  # [F-6.4]
+    MountService.watch(spaceId) → Stream<{ mount, typename, ids: ObjectId[] }>  # [F-7.1]
+    MountService.describe(spaceId) → { mounts: Mount[], hash }  # the authoritative mappings [F-1.5]
+    MountService.setMount(spaceId, mount: Mount) → { hash }  # admin only [F-1.2]
+    MountService.removeMount(spaceId, name) → void  # admin only [F-1.2]
+```
+
+```mdl
+service SourceAdapter
+  desc: |
+    One SQL backend as the federator sees it. An adapter wraps an Effect SQL client. D1 and Durable
+    Object SQLite come first; node and in-memory SQLite serve tests; Postgres and MySQL fit the same
+    interface and are not in the first build.
+  ops:
+    SourceAdapter.introspect() → Catalog
+    SourceAdapter.execute(statement: CompiledStatement) → Row[]
+    SourceAdapter.batch(statements: CompiledStatement[]) → Row[][]  # atomic within one source
+    SourceAdapter.limits() → { maxParams, maxStatementBytes, maxRowBytes }
+```
+
+```mdl
+service Mounts
+  desc: The client API beyond the `Database` interface. Scope comes from the database passed in.
+  ops:
+    Mounts.create(db, mount: string, type, fields) → Object  # creates a row; returns once the source assigned the key [F-6.3]
+    Mounts.writeState(object) → WriteState | undefined  # undefined for a replicated object [F-6.6]
+    Mounts.introspect(adapter: SourceAdapter) → Mount  # drafts a mapping from a catalog [F-2.6]
+    Mounts.codegen(mount: Mount) → string  # Effect Schema source for a plugin to commit [F-2.6]
+```
+
+```mdl
+service Hypergraph
+  desc: The two seams of the client's hypergraph a mount plugs into. Only the ops this spec touches.
+  ops:
+    Hypergraph.registerQuerySourceProvider(provider) → void  # existing; the mount query source [F-4.1]
+    Hypergraph.registerFallbackLoadBackend(spaceId, backend: LoadBackend) → void  # new; resolves ids the space does not hold [F-5.1]
+    Hypergraph.unregisterFallbackLoadBackend(spaceId) → void  # new
+```
+
+## Storage
+
+```mdl
+table mounts: One mount of the space, authoritative.
+  store: the space's Durable Object on EDGE
+  columns:
+    name: TEXT PRIMARY KEY
+    sourceId: TEXT
+    tag: INTEGER              # unique within the space
+    mapping: TEXT             # the Mount as JSON
+    updatedAt: INTEGER
+  new: table
+```
+
+```mdl
+table mountIds: The way back from a `hash` id to its row key.
+  store: the space's Durable Object on EDGE
+  columns:
+    id: TEXT PRIMARY KEY      # the ECHO object id
+    mount: TEXT
+    tableName: TEXT
+    key: TEXT                 # the row key as JSON
+  new: table
+```
+
+```mdl
+table mountRows: One cached row of a mounted source.
+  store: the client's SQLite
+  columns:
+    spaceId: TEXT
+    id: TEXT                  # the ECHO object id
+    mount: TEXT
+    row: TEXT                 # the row as ECHO JSON
+    version: TEXT
+    fetchedAt: INTEGER
+    usedAt: INTEGER           # drives least-recently-used eviction
+    bytes: INTEGER
+    pins: INTEGER             # replicated objects that ref this row
+  key: spaceId, id
+  indexes:
+    - mountRowsUsed(spaceId, usedAt): eviction reads the oldest rows first
+  new: table
+```
+
+```mdl
+table mountResults: One cached query answer.
+  store: the client's SQLite
+  columns:
+    spaceId: TEXT
+    queryHash: TEXT
+    ids: TEXT                 # the ordered object ids as JSON
+    cursor?: TEXT
+    fetchedAt: INTEGER
+    usedAt: INTEGER
+  key: spaceId, queryHash
+  new: table
+```
+
+## Features
+
+```mdl
+feat F-1: Mounting and access
+
+  req F-1.1:
+    when: a source is mounted
+    then: it mounts into a normal space and its types appear in the same space.db beside replicated
+          objects; there is no separate kind of space
+
+  req F-1.2:
+    when: a caller sets or removes a mount
+    then: the call succeeds only for a space admin; EDGE validates every table and column name against
+          the source's introspected catalog and rejects a mapping that names one the source lacks
+
+  req F-1.3:
+    when: any MountService op is called
+    then: EDGE checks space membership with the credential it already verifies; readers may call query,
+          get, watch and describe, and writers may also call create, patch and remove where the
+          mapping marks the type and field writable
+
+  req F-1.4:
+    when: a client talks to a mount
+    then: it sends the query AST and receives ECHO JSON; SQL text, the Source and its credentials stay
+          on EDGE
+
+  req F-1.5:
+    when: a mount is set
+    then: the admin's client writes a read-only copy of the Mount into the space; every MountService
+          response carries the hash of the authoritative mappings, and a client that sees a different
+          hash calls describe and uses that
+
+  req F-1.6:
+    when: a space mounts several sources
+    then: each source is one database of up to about 10 GB, and a type may be mapped by more than one
+          of them
+```
+
+```mdl
+feat F-2: Mapping and types
+
+  req F-2.1:
+    when: a table is mapped
+    then: the foreign schema is unchanged; ECHO does not own the table and the mapping carries no SQL
+
+  req F-2.2:
+    when: a row arrives and a static type is registered for its typename
+    then: the row becomes a strict typed object; EDGE has checked, when the mount was set, that every
+          required field is mapped and each codec fits the field's type
+
+  req F-2.3:
+    when: a row arrives and no static type is registered
+    then: the client builds a runtime type from the mapping and registers it, so the object is typed
+          and tables and forms can render it
+
+  req F-2.4:
+    when: a mapping binds a table to an existing type such as Person
+    then: the type is both replicated and mapped; Filter.type(Person) runs locally and fans out to
+          every mount that maps Person
+
+  req F-2.5:
+    when: a many-to-many join table is mapped
+    then: it maps to an ECHO relation whose two ref fields are its source and target
+
+  req F-2.6:
+    when: an author needs a mapping or a type
+    then: introspect drafts a Mount from a catalog and codegen emits Effect Schema source from a Mount;
+          neither runs in the request path
+```
+
+```mdl
+feat F-3: Identity
+
+  req F-3.1:
+    when: a table's mapping uses the `column` strategy
+    then: the column value is the ECHO id, and id to row is an indexed lookup on that column
+
+  req F-3.2:
+    when: a table's mapping uses the `integer` strategy
+    then: the id encodes the 16-bit mount tag, a 32-bit table tag and the 64-bit key, and decodes to the
+          row with no lookup
+
+  req F-3.3:
+    when: a table's mapping uses the `hash` strategy
+    then: the id is the first 128 bits of SHA-256 over mount, table and key; EDGE records id to key in
+          mountIds with one batched insert-or-ignore per query page, so a ref resolves after a reload
+
+  req F-3.4:
+    when: a row becomes an object
+    then: its ECHO meta carries the foreign key { source: <mount>/<table>, id: <key> }, and the same
+          row is the same object for as long as a caller holds it
+
+  req F-3.5:
+    when: code sorts mapped objects by id
+    then: the order means nothing; a synthesized id carries no creation time
+```
+
+```mdl
+feat F-4: Queries
+
+  req F-4.1:
+    when: db.query runs in a space with a mount
+    then: the replicated sources answer as today, the mount query source answers from MountService, and
+          the engine merges both into one result in the query's order
+
+  req F-4.2:
+    when: a query names no type
+    then: it does not reach mounts; a mount serves a query only when it names a mapped type or filters
+          by id, so global search does not find mapped rows
+
+  req F-4.3:
+    when: the federator plans a query
+    then: it routes to every mount that maps the query's types, and compiles filters, order and limit on
+          mapped columns to one SQL statement per mount
+
+  req F-4.4:
+    when: a predicate names an unmapped field or one the dialect cannot express
+    then: that mount's answer is marked truncated, or the predicate is applied after the fetch when the
+          page is small; the SourceState says which
+
+  req F-4.5:
+    when: a query traverses a ref
+    then: a hop within one source is a SQL join, and a hop across sources is one batched key lookup on
+          the second source; neither costs another client round trip
+
+  req F-4.6:
+    when: several sources answer one ordered query
+    then: the federator merge-sorts their pages by the query's order and cuts to the limit; paging uses
+          one keyset cursor per source
+
+  req F-4.7:
+    when: a caller wants more results
+    then: it raises the limit; the mount source keeps a cursor per query shape and fetches only the rows
+          past it; skip is honoured up to 10,000 rows and reports truncated beyond that
+
+  req F-4.8:
+    when: a mount query has no limit
+    then: it gets a limit of 500 and reports truncated
+
+  req F-4.9:
+    when: a query joins a mapped type with replicated objects
+    then: the replicated half runs locally and the mapped half is fetched by id in one batched call;
+          EDGE does not join against replicated documents
+```
+
+```mdl
+feat F-5: Refs and loading
+
+  req F-5.1:
+    when: a ref to a mapped row is loaded and the row is not in memory
+    then: the space's own database and feeds are asked first; once they settle unavailable the mount's
+          fallback load backend fetches the row, batching ids that arrive in the same tick into one get
+
+  req F-5.2:
+    when: a replicated object refs a mapped row
+    then: the ref carries only the row's id and the row is not copied into the space; Ref.make on a
+          mapped object produces such a ref
+
+  req F-5.3:
+    when: getObjectById is called for a mapped row
+    then: it answers synchronously from rows already loaded and never fetches
+
+  req F-5.4:
+    when: a bare id must be routed to a mount
+    then: `integer` ids decode, `hash` ids use mountIds, and `column` ids probe only the tables that use
+          that strategy, in one batched call
+```
+
+```mdl
+feat F-6: Writes
+
+  req F-6.1:
+    when: Obj.update changes a mapped object
+    then: the changed fields are coalesced into one patch carrying the version that was read, and EDGE
+          runs one UPDATE guarded by key and version
+
+  req F-6.2:
+    when: the guarded UPDATE changes zero rows
+    then: EDGE returns the current row; the client applies it, discards the local change, and raises
+          WriteConflictError on the object's write state
+
+  req F-6.3:
+    when: db.add is called
+    then: it always creates a replicated object; a row is created only with Mounts.create, which
+          returns once the source has assigned the key
+
+  req F-6.4:
+    when: db.remove is called on a mapped object
+    then: one remove is sent with the version
+
+  req F-6.5:
+    when: a type's mapping has no version column
+    then: the type is read-only and a write is rejected with a typed error
+
+  req F-6.6:
+    when: history, branches, versions or migrations are called on a mapped object
+    then: the call raises UnsupportedOperationError, and every mapped object exposes its WriteState
+
+  req F-6.7:
+    when: a ref field is written
+    then: it is writable when its mapping says so and the target is in the same source; a ref to another
+          source is read-only
+
+  req F-6.8:
+    when: the client is offline
+    then: a write to a mapped object is rejected at once; nothing is queued
+
+  req F-6.9:
+    when: db.flush is called
+    then: it waits for pending patches
+```
+
+```mdl
+feat F-7: Change notice
+
+  req F-7.1:
+    when: a write passes through EDGE
+    then: EDGE emits { mount, typename, ids } on watch; clients refetch those ids if loaded and re-run
+          live queries that name the typename
+
+  req F-7.2:
+    when: an outside system writes to the source
+    then: clients see it by refetch: a live query re-runs on focus, on reconnect and on the mount's
+          interval
+
+  req F-7.3:
+    when: many clients run the same query within 5 seconds
+    then: EDGE answers from a result cache keyed by query and cursor, so the source sees one read
+```
+
+```mdl
+feat F-8: Cache and bounded memory
+
+  req F-8.1:
+    when: rows become objects
+    then: the objects are held weakly, so memory follows what callers retain
+
+  req F-8.2:
+    when: a row is fetched
+    then: it is stored in mountRows under a byte budget per space, 200 MB by default, and the least
+          recently used rows are evicted first
+
+  req F-8.3:
+    when: a replicated object refs a mapped row
+    then: the row is pinned: it does not count against the byte budget and is not evicted; pinned rows
+          have their own cap, 10,000 per space by default, past which the least recently used pinned
+          rows become evictable
+
+  req F-8.4:
+    when: a query seen before runs online
+    then: the cached result shows at once, marked stale, and is replaced when the source answers
+
+  req F-8.5:
+    when: the client is offline
+    then: a query seen before answers from mountResults, a ref resolves from mountRows, and every such
+          object is marked stale; a query not seen before returns empty and names its sources as
+          unreachable
+
+  req F-8.6:
+    when: a fan-out query cannot reach one of its sources
+    then: it returns the rows of the sources it reached and names the missing ones in SourceState
+```
+
+```mdl
+feat F-9: Limits
+
+  req F-9.1:
+    when: a page is built
+    then: it holds at most 1,000 rows or 4 MB of JSON, whichever comes first
+
+  req F-9.2:
+    when: a mount is set, and on first use of each query shape
+    then: the federator reads the statement's query plan and reports a full table scan in SourceState
+
+  req F-9.3:
+    when: a statement runs longer than 5 seconds
+    then: it is cancelled and its source reports timeout
+
+  req F-9.4:
+    when: a query plan needs more than 50 database calls
+    then: it is refused
+
+  req F-9.5:
+    when: a key lookup has more keys than the dialect allows parameters
+    then: the keys travel as one JSON array parameter, so the batch is bounded by statement size
+
+  req F-9.6:
+    when: a text predicate has no full-text table to use and the table is above a row threshold
+    then: the query is refused rather than run as a scan
+
+  req F-9.7:
+    when: a column value is larger than the source's row limit allows
+    then: the column is not mapped; such data is referenced as a blob
+```
+
+```mdl
+feat F-10: Backends
+
+  req F-10.1:
+    when: the federator compiles a query
+    then: it uses its own compiler from the query AST and the mapping to SQL; no ORM library runs in the
+          request path
+
+  req F-10.2:
+    when: a backend is added
+    then: it is a SourceAdapter over an Effect SQL client and passes the adapter contract suite [T-9]
+
+  req F-10.3:
+    when: an integer version column is not available
+    then: a timestamp column may be used, and the mapping validator warns when its resolution is coarser
+          than a millisecond
+```
+
+```mdl
+feat F-11: Testing without EDGE
+
+  req F-11.1:
+    when: tests run
+    then: the federator, adapters over in-memory SQLite and MountService run in the client's process,
+          with no EDGE and no network
+
+  req F-11.2:
+    when: a fixture is needed
+    then: it is a foreign schema that looks nothing like ECHO, in two databases, with integer and text
+          keys, a join table, a ref that crosses sources and one table with no version column, filled to
+          a chosen row count by a generator
+
+  req F-11.3:
+    when: transport behaviour is tested
+    then: a fault-injecting transport adds latency, drops a source and forces conflicts
+```
+
+## Scenarios
+
+```mdl
+scenario T-1: Mapped rows and replicated objects arrive in one result
+  given: a space with one replicated Organization, and a mount that maps 200 companies onto Organization
+  when: db.query selects Organization ordered by name with limit 10
+  then:
+    - the result holds 10 objects in name order
+    - the replicated object and the mapped rows are both present
+    - each mapped object carries its foreign key in meta
+  tags: [F-4.1, F-3.4]
+```
+
+```mdl
+scenario T-2: Memory follows rows seen
+  given: a mount over a table of 1,000,000 rows
+  when: 20 pages of 50 rows are queried and the results dropped
+  then:
+    - at most 1,000 row objects were created
+    - heap returns near its starting level after collection
+  tags: [F-8.1]
+```
+
+```mdl
+scenario T-3: A ref from a replicated object to a mapped row resolves
+  given: a replicated Person whose organization refs a mapped Organization
+  when: the ref is loaded after a reload
+  then:
+    - the row loads through the fallback load backend
+    - the row is not an object of the space's database
+  tags: [F-5.1, F-5.2, F-3.3]
+```
+
+```mdl
+scenario T-4: A stale write is a conflict
+  given: a mapped object read at version 3 whose row an outside system has moved to version 4
+  when: Obj.update changes a field and db.flush is awaited
+  then:
+    - the object holds the row at version 4
+    - its write state is conflict with a WriteConflictError
+    - the row in the source is unchanged by this client
+  tags: [F-6.1, F-6.2]
+```
+
+```mdl
+scenario T-5: Offline reads the cache and rejects writes
+  given: a query that ran online, then the transport dropped
+  when: the same query runs, a new query runs, and a mapped object is updated
+  then:
+    - the same query returns its cached objects marked stale
+    - the new query returns empty and names its source unreachable
+    - the update is rejected and nothing is queued
+  tags: [F-8.5, F-6.8]
+```
+
+```mdl
+scenario T-6: An untyped query does not reach a mount
+  given: a space with a mount
+  when: a query with no type filter runs
+  then:
+    - MountService.query is not called
+    - the result holds replicated objects only
+  tags: [F-4.2]
+```
+
+```mdl
+scenario T-7: A query across two sources
+  given: contacts in one source and orders in another, with orders.contact_id naming a contact
+  when: a query traverses from one contact to its orders
+  then:
+    - the federator sends one statement to each source
+    - the client makes one round trip
+  tags: [F-4.5]
+```
+
+```mdl
+scenario T-8: The same data answers the same either way
+  given: one dataset loaded as replicated objects and as a mount
+  when: each query of a corpus runs against both
+  then:
+    - the two result sets are equal for every query the mount serves
+  tags: [F-4, F-11.1]
+```
+
+```mdl
+scenario T-9: Adapter contract
+  given: any SourceAdapter
+  when: the contract suite runs against it
+  then:
+    - introspect, execute and batch behave as on node SQLite
+    - batch is atomic
+    - its limits are reported and respected
+  tags: [F-10.2]
+```
+
+```mdl
+scenario T-10: A pinned row survives eviction
+  given: a replicated object that refs a mapped row, and a row cache filled past its byte budget
+  when: the client goes offline and the ref is loaded
+  then:
+    - the row resolves from the cache, marked stale
+  tags: [F-8.3]
+```
+
+## Changelog
+
+```mdl
+decision D-1: A mount maps a pre-existing foreign schema onto ECHO types, ids and refs. ECHO does not own the tables.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-2.1, Mount]
+```
+
+```mdl
+decision D-2: A space maps types from several databases into its graph, each up to about 10 GB, and queries fan out across them.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-1.6, F-4.3]
+```
+
+```mdl
+decision D-3: Offline, cached rows stay readable and writes are rejected.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-8.5, F-6.8]
+```
+
+```mdl
+decision D-4: A write is a field-level patch guarded by a row version check.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-6.1]
+```
+
+```mdl
+decision D-5: Writes that pass through ECHO are pushed to clients; writes by other systems are found by refetch.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-7.1, F-7.2]
+```
+
+```mdl
+decision D-6: Sources mount into normal spaces. Mapped types appear in the same space.db beside replicated objects.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-1.1]
+```
+
+```mdl
+decision D-7: Access to mapped data is decided by space membership only.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-1.3]
+```
+
+```mdl
+decision D-8: EDGE compiles the ECHO query AST to SQL with our own compiler over Effect SQL drivers. One mapping yields both strict ECHO types and generic ECHO objects built at runtime.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-10.1, F-2.2, F-2.3]
+```
+
+```mdl
+decision D-9: A mapping may target an existing type such as Person, as well as generated ones.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-2.4]
+```
+
+```mdl
+decision D-10: Mounts plug into the existing database through its query source and load seams; space.db stays the one database.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [Hypergraph, F-4.1, F-5.1]
+  rejected:
+    - A composite database that wraps the replicated database and a separate projected one.
+    - Federation on the client, with the client compiling SQL.
+```
+
+```mdl
+decision D-11: The federator is a library with no Cloudflare dependency, hosted by EDGE in production and in the client's process in tests. Fills in [D-10].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.1, SourceAdapter]
+  why: The request asked for a way to test without EDGE, and one library run in two hosts tests the code that ships.
+```
+
+```mdl
+decision D-12: A row's id comes from one of three strategies: `column`, `integer` or `hash`. Fills in [D-1].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3, IdStrategy, mountIds]
+  why: A ref carries only an id, so the id must lead back to the row. Integer keys decode with no lookup; text and composite keys need a side table.
+  rejected:
+    - Requiring every foreign table to add an ECHO id column: the schema is not ours to change.
+```
+
+```mdl
+decision D-13: A table with no version column is read-only, and a mapping can mark a type or a field read-only. Fills in [D-4] and [D-7].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.5, F-1.3, TypeMapping]
+  why: Without a version there is no check to guard the patch.
+```
+
+```mdl
+decision D-14: Setting or removing a mount is an admin action. Fills in [D-7].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.2]
+  why: A mount exposes an external database to every member of the space.
+```
+
+```mdl
+decision D-15: A fan-out query that cannot reach a source returns what it reached and names the missing sources. Fills in [D-2] and [D-3].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.6, SourceState]
+```
+
+```mdl
+decision D-16: db.add always creates a replicated object; a row is created with an explicit Mounts.create. Fills in [D-9].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.3, Mounts]
+  why: A type can be both replicated and mapped, so the type alone does not say where a new object goes.
+```
+
+```mdl
+decision D-17: A caller pages by raising the limit; there is no new public paging API. Fills in [D-2].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: Existing callers of db.query work unchanged.
+```
+
+```mdl
+decision D-18: The services worker calls MountService, and the caches sit beside it. Fills in [D-10].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, mountRows, mountResults]
+  why: The worker already holds the connection to EDGE and the client's SQLite.
+```
+
+```mdl
+decision D-19: The space holds a read-only copy of each Mount, checked against a hash on every response. Fills in [D-6].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5]
+  why: Clients need the mapping to resolve types offline, and EDGE stays the authority.
+```
+
+```mdl
+decision D-20: A ref field is writable only when its target is in the same source. Fills in [D-4].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.7]
+  why: A write across sources would need a transaction the design does not have.
+```
+
+```mdl
+decision D-21: A query that names no type does not reach mounts.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-4.2]
+```
+
+```mdl
+decision D-22: Mount definitions and the `hash` id side table live in the space's existing Durable Object.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [mounts, mountIds]
+```
+
+```mdl
+decision D-23: A row that a replicated object refs is pinned in the row cache, with a cap on pinned rows.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-8.3]
+```
+
+```mdl
+decision D-24: The cap on pinned rows defaults to 10,000 per space, and past it the least recently used pinned rows become evictable. Fills in [D-23].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.3, mountRows]
+```
+
+```mdl
+decision D-25: FieldMapping has `concat` and `enum` kinds beside `column`, `ref` and `const`. Fills in [D-1].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [FieldMapping]
+  why: Mapping a table with split name columns and an integer status code onto Person and Organization needed both.
+```
+
+```mdl
+decision D-26: The hypergraph gains a fallback load backend per space, asked only after the space's own database and feeds settle unavailable. Fills in [D-10].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Hypergraph, F-5.1]
+  why: The hypergraph routes an id to a private per-space backend, so a mount had no way to resolve a ref. Asking the mount last adds no cost to an object the space holds.
+```
+
+```mdl
+decision D-27: A ref from a replicated object to a mapped row carries only the id, and Ref.make on a mapped object produces such a ref. Fills in [D-6].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.2]
+  why: A ref built from the row object adds the row to the space when its holder is added, which copies the table into replicated documents.
+```
+
+```mdl
+decision D-28: Approve the design: [D-11] to [D-20].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-29: Whether mount queries on the space Durable Object's single thread slow sync is not settled here; it is measured when EDGE hosts the federator. Fills in [D-22].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [mounts, MountService]
+  why: The load depends on real query traffic, which does not exist yet.
+```
+
+```mdl
+question Q-1: How does the UI show a mapped object's write state and stale flag?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [WriteState, F-6.6]
+  context: This spec defines the state. Nothing yet says where a user sees a conflict or a stale row.
+  options:
+    - Per object: a badge on the object wherever it is rendered.
+    - Per view: one status line for the query a view shows.
+    - Later: leave it to the first plugin that edits mapped data.
+```
+
+```mdl
+question Q-2: Which public dataset does the test fixture map?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.2]
+  context: The user asked for a public dataset, such as top-rated GitHub or npm projects, to map in part onto the fixture database.
+  options:
+    - GitHub by script: top-starred repositories with owners and contributors, fetched into a local file and not committed.
+    - GitHub sample: a few hundred organizations and repositories with no person data, committed.
+    - npm: top packages and their maintainers.
+    - Synthetic: keep the generated data only.
+```

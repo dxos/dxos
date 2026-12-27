@@ -2,7 +2,7 @@
 
 _Resume: write the phase 1 implementation plan (superpowers:writing-plans). Uncommitted: none. Last: design approved; second spike mounts the projection into `space.db`._
 
-Design and decisions: [DESIGN.md](./DESIGN.md).
+Spec and decisions: [SPEC.mdl](./SPEC.mdl). Notes, costs and spike findings: [DESIGN.md](./DESIGN.md).
 
 ## Phase 0: design
 
@@ -18,7 +18,8 @@ Agree the design before any code.
 - [x] **Check the Cloudflare limits marked (p) against current documentation** — checked 2026-12-27; table updated.
 - [x] **Resolve whether `@effect/sql-d1` exists at the pinned Effect version** — 4.1.5 matches; needs a `@cloudflare/workers-types` bump.
 - [ ] **Confirm why a replicated object that refs a mapped row is missing from `referencedBy`**
-- [ ] **Choose a public dataset for the fixture** — proposal made 2026-12-27, awaiting the user.
+- [ ] **Choose a public dataset for the fixture** — SPEC.mdl Q-2, awaiting the user.
+- [ ] **Decide how the UI shows write state and the stale flag** — SPEC.mdl Q-1.
 
 ## Phase 1: read-only federator
 
