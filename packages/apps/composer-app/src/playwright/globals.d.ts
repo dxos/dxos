@@ -40,6 +40,7 @@ declare global {
        * because the operation handler resolves the ref it is handed.
        */
       makeRef: (uri: string) => unknown;
+      appendToFeed: (feed: unknown, objects: readonly unknown[]) => Promise<void>;
 
       /** Drains pending head updates, so a sync state read after it is not built on stale heads. */
       flush: () => Promise<void>;
@@ -85,8 +86,12 @@ declare global {
   var dxos:
     | {
         spaces?: () => DebugSpace[];
+        /** ECHO's namespaces, with which `perf-open-long-chat` makes the events it seeds. */
+        Obj?: { make: (type: unknown, props: Record<string, unknown>) => { id: string } };
+        Type?: { getTypename: (type: unknown) => string | undefined };
         /** `scripts/memory/peer-lanes.ts` asks the worker's SQLite connection whether it still answers. */
         client?: {
+          graph?: { registry: { list: () => readonly unknown[] } };
           services?: {
             services?: { DevtoolsHost?: { runSqliteQuery?: (request: { query: string }) => Promise<unknown> } };
           };
