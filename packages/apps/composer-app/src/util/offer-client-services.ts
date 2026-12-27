@@ -47,10 +47,10 @@ export const offerClientServices = async ({
       },
       invokeOperation: async (key, input, { spaceId }) => {
         if (!HOSTED_OPERATIONS.has(key)) {
-          throw new Error('Not an operation that dx may run.');
+          throw new Error(`Not an operation that dx may run: ${key}`);
         }
         if (!composer.invoke) {
-          throw new Error('Composer is still starting.');
+          throw new Error(`Composer is still starting, and cannot run ${key} yet.`);
         }
         if (spaceId !== undefined && !SpaceId.isValid(spaceId)) {
           throw new Error(`Not a space id: ${spaceId}`);

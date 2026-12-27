@@ -45,7 +45,7 @@ const createSpace = (page: Page, name: string): Promise<SpaceId> =>
     const output = await globalThis.composer?.invoke?.('org.dxos.operation.space.create', { name });
     const id = field(field(output, 'space'), 'id') ?? field(output, 'id');
     if (!isSpaceId(id)) {
-      throw new Error('space.create returned no space id');
+      throw new Error(`space.create returned no space id for ${name}`);
     }
     return id;
   }, name);
@@ -72,7 +72,7 @@ const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number): Pr
       const created = await invoke('org.dxos.operation.assistant.createChat', { name }, { spaceId });
       const chat = typeof created === 'object' && created !== null ? Reflect.get(created, 'object') : undefined;
       if (!isChat(chat)) {
-        throw new Error('createChat returned no chat');
+        throw new Error(`createChat returned no chat for ${name} in ${spaceId}`);
       }
       await invoke('org.dxos.operation.space.addObject', { object: chat }, { spaceId });
       const feed = await chat.feed.load();
@@ -194,7 +194,7 @@ defineScenario({
   flow: 'open-long-chat',
   reproduces: 'Opening a long coding chat freezes the page for 1.7-2.0 s (capture 2026-12-27).',
   scale: `turns=${TURNS},calls=${CALLS}`,
-  timeoutMs: 15 * 60_000,
+  timeoutMs: 15 * 60 * 1_000,
   fixture: async ({ page, runId, budget }) => {
     const spaceId = await createSpace(page, `PERF: Long chat ${runId}`);
     await invokeInPage(page, 'org.dxos.operation.appToolkit.switchWorkspace', { subject: `root/${spaceId}` });
@@ -206,7 +206,7 @@ defineScenario({
     // Opened once first: the report is of a chat this device has folded before, not of its first read.
     await openChat(page, chats.long, LAST_ANSWER, budget);
     await openChat(page, chats.short, SHORT_ANSWER, budget);
-    await page.waitForTimeout(10_000);
+    await page.waitForTimeout(10 * 1_000);
   },
   stages: async ({ page, stage, budget }) => {
     if (!chats) {

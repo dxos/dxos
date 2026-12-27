@@ -475,7 +475,7 @@ const WAIT_POLL_MS = 500;
  */
 export const waitForThread = Effect.fnUntraced(function* (
   feed: Feed.Feed,
-  { turn, on, timeout = 20 * 60_000 }: { turn: Trajectory.ThreadId; on: Trajectory.ThreadId; timeout?: number },
+  { turn, on, timeout = 20 * 60 * 1_000 }: { turn: Trajectory.ThreadId; on: Trajectory.ThreadId; timeout?: number },
 ): Effect.fn.Return<string, never, Database.Service> {
   const initial = (yield* load(feed, Reducer.thread)).state;
   const target = initial.laneOf[on] ?? on;
