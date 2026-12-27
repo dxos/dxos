@@ -101,7 +101,8 @@ type Mount
     could edit would let any writer reach any table of the source. EDGE writes a read-only copy into
     the space as an ECHO object, so clients resolve types and work offline [F-1.5].
   fields:
-    name: string
+    name: string                # fixed once set; the mount segment of an `echo-fk` address [F-3.6]
+    label?: string              # what the panel shows; may be changed at any time
     source: SourceId
     tag: number                 # 16 bits, unique within the space; part of an `integer` id
     refetchSeconds?: number     # interval for re-running live queries; default 60
@@ -1105,8 +1106,9 @@ feat F-16: Sources and mounts in the space's settings
 
   req F-16.9:
     when: an admin edits a mount
-    then: the same form opens on the current mapping; the mount's tag and each type's id strategy are
-          read-only, because changing either changes the id of every row the space already refs
+    then: the same form opens on the current mapping; the mount's name, its tag and each type's
+          id strategy are read-only, because changing any of them changes the address or the id of every
+          row the space already refs; the label is editable
 
   req F-16.10:
     when: an admin removes a source
@@ -2272,4 +2274,17 @@ decision D-95: An `echo-fk` ref resolves through its mount only, never to a repl
   affects: [F-5.5, F-5.6]
   why: Foreign keys have no index: the foreign-key filter walks the keys inside each object's stored snapshot, so a lookup per ref load is a scan of the space.
   rejected: Asking the space first and the mount second, as [F-5.1] does for an id.
+```
+
+```mdl
+decision D-96: Approve [D-94] and [D-95].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-97: A mount's name is fixed once set, and the panel shows it read-only. A separate display label can be edited freely.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [Mount, F-16.9, F-3.6]
 ```
