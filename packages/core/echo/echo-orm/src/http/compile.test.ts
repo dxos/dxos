@@ -22,6 +22,9 @@ class Work extends Type.makeObject<Work>(DXN.make('com.example.type.work', '0.1.
     title: Schema.String,
     year: Schema.Number,
     published: Schema.String,
+    updated: Schema.String,
+    topic: Schema.String,
+    open: Schema.Boolean,
     raw: Schema.Any,
     authors: Schema.Array(Ref.Ref(Person.Person)),
   }),
@@ -103,6 +106,16 @@ const works: Mount.TypeMapping = {
       sort: 'publication_year',
     },
     { kind: 'column', field: 'published', column: 'published', codec: 'unix-s', filter: 'published' },
+    { kind: 'column', field: 'updated', column: 'updated_date', codec: 'iso-date', filter: 'updated_date' },
+    {
+      kind: 'column',
+      field: 'topic',
+      column: 'topics.0.name',
+      codec: 'string',
+      filter: 'topics.name',
+      search: 'topics.name.search',
+    },
+    { kind: 'column', field: 'open', column: 'is_oa', codec: 'boolean', filter: 'is_oa' },
     { kind: 'column', field: 'raw', column: 'raw', codec: 'json', filter: 'raw' },
     {
       kind: 'ref',
@@ -192,10 +205,7 @@ describe('compile', () => {
   });
 
   it('each of several properties is a filter', ({ expect }) => {
-    const expected = sent(
-      { param: 'display_name', op: 'eq', values: ['A'] },
-      { param: 'type', op: 'eq', values: ['active'] },
-    );
+    const expected = sent({ param: 'display_name', op: 'eq', values: ['A'] }, { param: 'type', op: 'eq', values: [2] });
     expect(predicateOf(Filter.type(Organization.Organization, { name: 'A', status: 'active' }))).toEqual(expected);
     expect(predicateOf(organizationType, byName('A'), Filter.props({ status: 'active' }))).toEqual(expected);
     // A filter around a selection acts as if it were part of it.
@@ -218,12 +228,19 @@ describe('compile', () => {
   });
 
   it('a text search uses the first field that names a search parameter', ({ expect }) => {
-    expect(predicateOf(organizationType, Filter.text('michigan'))).toEqual(
-      sent({ param: 'display_name.search', op: 'search', values: ['michigan'] }),
-    );
+    // Rows that match only in the other field are missing.
+    expect(predicateOf(organizationType, Filter.text('michigan'))).toEqual({
+      ...sent({ param: 'display_name.search', op: 'search', values: ['michigan'] }),
+      truncated: true,
+    });
     expect(predicateOf(organizationType, Filter.props({ description: Filter.text('lab') }))).toEqual(
       sent({ param: 'about.search', op: 'search', values: ['lab'] }),
     );
+    const { filters, truncated } = predicateOf(organizationType, byName(Filter.text('lab')));
+    expect({ filters, truncated }).toEqual({
+      filters: [{ param: 'display_name.search', op: 'search', values: ['lab'] }],
+      truncated: false,
+    });
     expect(predicateOf(organizationType, Filter.text(' '))).toEqual(nothing);
     expect(predicateOf(personType, Filter.text('ada'))).toEqual(cut);
     expect(predicateOf(organizationType, Filter.text('lab', { type: 'vector' }))).toEqual(cut);
@@ -248,6 +265,114 @@ describe('compile', () => {
     ];
     for (const [type, filter] of cases) {
       expect(predicateOf(type, filter), Filter.pretty(filter)).toEqual(cut);
+    }
+  });
+
+  it('an enum is compared by the code of its literal', ({ expect }) => {
+    const byStatus = (status: unknown) => predicateOf(organizationType, Filter.props({ status }));
+    expect(byStatus('prospect')).toEqual(sent({ param: 'type', op: 'eq', values: [0] }));
+    expect(byStatus(Filter.neq('active'))).toEqual(sent({ param: 'type', op: 'neq', values: [2] }));
+    expect(byStatus(Filter.in('commit', 'unknown', 'active'))).toEqual(
+      sent({ param: 'type', op: 'in', values: [3, 2] }),
+    );
+    // The code itself is no value of the field.
+    for (const value of ['unknown', 2, true]) {
+      expect(byStatus(value), String(value)).toEqual(nothing);
+      expect(byStatus(Filter.in(value)), String(value)).toEqual(nothing);
+      expect(byStatus(Filter.neq(value)), String(value)).toEqual(sent());
+    }
+    // The codes have an order that ECHO does not see.
+    for (const filter of [Filter.gt('commit'), Filter.lte('commit'), Filter.between('active', 'commit')]) {
+      expect(byStatus(filter), Filter.pretty(filter)).toEqual(cut);
+    }
+  });
+
+  it('a value of a type the codec does not show never reaches the service', ({ expect }) => {
+    const cases: [Filter.Any, string, unknown][] = [
+      [organizationType, 'name', 5],
+      [organizationType, 'name', true],
+      [workType, 'topic', 5],
+      [workType, 'updated', 2020],
+      [workType, 'year', '2020'],
+      [workType, 'open', 1],
+      [workType, 'open', 'true'],
+      [workType, 'published', 60],
+    ];
+    for (const [type, field, value] of cases) {
+      const label = `${field} ${JSON.stringify(value)}`;
+      expect(predicateOf(type, Filter.props({ [field]: value })), label).toEqual(nothing);
+      expect(predicateOf(type, Filter.props({ [field]: Filter.in(value) })), label).toEqual(nothing);
+      expect(predicateOf(type, Filter.props({ [field]: Filter.neq(value) })), label).toEqual(sent());
+    }
+    expect(predicateOf(organizationType, byName(Filter.in<string | number>('A', 5)))).toEqual(
+      sent({ param: 'display_name', op: 'in', values: ['A'] }),
+    );
+    expect(predicateOf(workType, Filter.props({ open: true }))).toEqual(
+      sent({ param: 'is_oa', op: 'eq', values: [true] }),
+    );
+  });
+
+  it('only numbers and dates are compared by order', ({ expect }) => {
+    expect(predicateOf(workType, Filter.props({ updated: Filter.gt('2020-01-01') }))).toEqual(
+      sent({ param: 'updated_date', op: 'gt', values: ['2020-01-01'] }),
+    );
+    for (const filter of [Filter.gt('A'), Filter.gte('A'), Filter.lt('A'), Filter.lte('A'), Filter.between('A', 'B')]) {
+      expect(predicateOf(organizationType, byName(filter)), Filter.pretty(filter)).toEqual(cut);
+    }
+    expect(predicateOf(workType, Filter.props({ open: Filter.gt(false) }))).toEqual(cut);
+  });
+
+  it('a range with bounds of two types matches nothing', ({ expect }) => {
+    const mixed = Filter.between<string | number>(2019, '2021');
+    for (const field of ['year', 'published', 'updated', 'title']) {
+      expect(predicateOf(workType, Filter.props({ [field]: mixed })), field).toEqual(nothing);
+    }
+    expect(predicateOf(organizationType, byName(mixed))).toEqual(nothing);
+  });
+
+  it('a field that shows one element of a list is not matched by the others', ({ expect }) => {
+    const byTopic = (topic: unknown) => predicateOf(workType, Filter.props({ topic }));
+    for (const topic of ['Biology', Filter.in('Biology', 'Physics'), Filter.gt('B'), Filter.text('bio')]) {
+      expect(byTopic(topic)).toEqual(cut);
+    }
+    expect(byTopic(Filter.or(Filter.eq('Biology'), Filter.eq('Physics')))).toEqual(cut);
+    // Only rows that match come back, without those that hold the value in a later element.
+    const excluded = { ...sent({ param: 'topics.name', op: 'neq', values: ['Biology'] }), truncated: true };
+    expect(byTopic(Filter.neq('Biology'))).toEqual(excluded);
+    expect(predicateOf(workType, Filter.not(Filter.props({ topic: 'Biology' })))).toEqual(excluded);
+    expect(byTopic(Filter.not(Filter.or(Filter.eq('Biology'), Filter.eq('Physics'))))).toEqual({
+      ...sent(
+        { param: 'topics.name', op: 'neq', values: ['Biology'] },
+        { param: 'topics.name', op: 'neq', values: ['Physics'] },
+      ),
+      truncated: true,
+    });
+    expect(predicateOf(workType, Filter.not(Filter.and(byYear(2020), Filter.props({ topic: 'Biology' }))))).toEqual(
+      cut,
+    );
+    expect(byTopic(5)).toEqual(nothing);
+  });
+
+  it('a path that leaves out values the service matches cuts a lookup', ({ expect }) => {
+    const mapping: Mount.TypeMapping = {
+      ...works,
+      fields: [
+        { kind: 'column', field: 'topic', column: 'topics.*.name', filter: 'topics.name' },
+        {
+          kind: 'ref',
+          field: 'authors',
+          columns: ['groups.0.members.*.id'],
+          target: people.typename,
+          many: true,
+          filter: 'groups.members.id',
+        },
+      ],
+    };
+    const options: Options = { mount: { ...mount, types: [people, mapping] } };
+    const byTopic = compiled(Query.select(Filter.type(Work, { topic: 'Biology' })), options);
+    const byAuthor = compiled(Query.select(workType), { ...options, constrain: { field: 'authors', keys: [[7n]] } });
+    for (const { keys, truncated } of [byTopic, byAuthor]) {
+      expect({ keys, truncated }).toEqual({ keys: [], truncated: true });
     }
   });
 
@@ -320,6 +445,18 @@ describe('compile', () => {
     });
     expect(keys).toEqual(['a/b']);
     expect(order).toEqual([{ path: 'ror', direction: 'asc', integer: false, text: false }]);
+  });
+
+  it('a key that holds a slash keeps all of it', ({ expect }) => {
+    const mapping: Mount.TypeMapping = {
+      ...works,
+      id: { kind: 'hash', columns: ['doi'], strip: 'https://doi.org/' },
+    };
+    const { keys } = compiled(Query.select(workType), {
+      mount: { ...mount, types: [mapping] },
+      constrain: { keys: [['10.1/abc']] },
+    });
+    expect(keys).toEqual(['10.1/abc']);
   });
 
   it.effect('a ref filter takes the key of the target', ({ expect }) =>

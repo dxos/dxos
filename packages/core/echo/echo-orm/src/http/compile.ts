@@ -60,6 +60,8 @@ type Predicate = {
   readonly truncated: boolean;
   /** The service cannot take the filter, so no row may be returned for it. */
   readonly unsent?: boolean;
+  /** The service matches any element of a list of which the field shows one, so only the negation can be sent. */
+  readonly anyElement?: boolean;
 };
 
 /** A query over one collection, before it becomes a plan. */
@@ -74,6 +76,9 @@ type Selection = {
 type OrderTerm = Compiled['order'][number] & { readonly param: string };
 
 type ValueMapping = Extract<Mount.FieldMapping, { kind: 'column' | 'enum' }>;
+
+/** The codecs whose values a service orders as ECHO does; text has an order of the service's own. */
+const ORDERED_CODECS: ReadonlySet<Mount.Codec> = new Set(['number', 'unix-ms', 'unix-s', 'iso-date']);
 
 const ALL: Predicate = { filters: [], truncated: false };
 const NONE: Predicate = { filters: [], keys: new Set(), truncated: false };
@@ -92,7 +97,7 @@ export const compile = (
     const constraint = yield* compileConstraint(request.constrain, mapping, request);
     const where = and([selection.where, constraint]);
     // Rows that fail a predicate must not pass for an answer, so it is cut instead.
-    const cut = where.unsent || skip > profile.maxOffset;
+    const cut = where.unsent || where.anyElement || skip > profile.maxOffset;
     const { filters, keys, firstKeyOf, truncated } = cut ? { ...NONE, truncated: true } : where;
     const limit = Math.max(0, Math.trunc(Math.min(request.limit, selection.limit ?? request.limit)));
 
@@ -124,14 +129,14 @@ export const compile = (
     };
   });
 
-/** A key as the service writes it in a filter or an address: the last segment of the id it was stripped from. */
+/** A key as the service writes it in a filter or an address: with what follows the last `/` of the prefix it was stripped of. */
 export const spellKey = (mapping: Mount.TypeMapping, key: string | bigint): string => {
   const { strip } = mapping.id;
   if (strip === undefined) {
     return String(key);
   }
-  const id = `${strip}${key}`;
-  return id.slice(id.lastIndexOf('/') + 1);
+  // Only the prefix is cut, as a key can hold a `/` of its own.
+  return `${strip.slice(strip.lastIndexOf('/') + 1)}${key}`;
 };
 
 const compileSelection = (
@@ -279,10 +284,9 @@ const compileProperty = (filter: QueryAST.Filter, field: Mount.FieldMapping, con
     case 'in':
       return compileValues(field, 'in', filter.values, context);
     case 'range':
-      return and([
-        compileValues(field, 'gte', [filter.from], context),
-        compileValues(field, 'lte', [filter.to], context),
-      ]);
+      return typeof filter.from !== typeof filter.to
+        ? NONE
+        : and([compileValues(field, 'gte', [filter.from], context), compileValues(field, 'lte', [filter.to], context)]);
     case 'text-search':
       return compileTextSearch(filter, [field]);
     case 'and':
@@ -316,11 +320,23 @@ const compileValues = (
         )
       : UNSENT;
   }
-  if (field.kind === 'column' && (field.codec === 'json' || field.codec === 'bytes')) {
+  const isMembership = op === 'eq' || op === 'in';
+  // The codes of an enum have an order that ECHO does not see.
+  if (field.kind === 'enum' ? !isMembership : field.codec === 'json' || field.codec === 'bytes') {
     return UNSENT;
   }
-  const stored = new Set(values.map((value) => toServiceValue(field, value)).filter((value) => value !== undefined));
-  return stored.size === 0 ? NONE : { ...ALL, filters: [{ param: field.filter, op, values: [...stored] }] };
+  const stored = new Set(values.flatMap((value) => toServiceValues(field, value)));
+  if (stored.size === 0) {
+    return NONE;
+  }
+  if (!isMembership && !(field.kind === 'column' && field.codec && ORDERED_CODECS.has(field.codec))) {
+    return UNSENT;
+  }
+  return {
+    ...ALL,
+    filters: [{ param: field.filter, op: op === 'eq' && stored.size > 1 ? 'in' : op, values: [...stored] }],
+    anyElement: picksElement(field.column),
+  };
 };
 
 const compileRef = (field: RefMapping, param: string, op: 'eq' | 'in', targets: readonly string[]): Predicate => {
@@ -330,8 +346,10 @@ const compileRef = (field: RefMapping, param: string, op: 'eq' | 'in', targets: 
     : {
         ...ALL,
         filters: [{ param, op, values: [...keys] }],
-        // The service matches any key of a list, and the field shows only the first.
-        ...(!field.many && { firstKeyOf: { path: field.columns[0], keys } }),
+        // The service matches any key of a list, and a single ref shows only the first.
+        ...(field.many
+          ? { anyElement: picksIndex(field.columns[0]) }
+          : { firstKeyOf: { path: field.columns[0], keys } }),
       };
 };
 
@@ -349,13 +367,20 @@ const compileTextSearch = (
   if (text.trim() === '') {
     return NONE;
   }
-  const [param] = fields
-    .map((field) => (field.kind === 'const' ? undefined : field.search))
-    .filter((search) => search !== undefined);
-  return param === undefined || searchKind === 'vector'
-    ? UNSENT
-    : { ...ALL, filters: [{ param, op: 'search', values: [text] }] };
+  const searchable = fields.filter((field) => field.kind !== 'const').filter((field) => field.search !== undefined);
+  const [field, ...others] = searchable;
+  if (field?.search === undefined || searchKind === 'vector' || pathsOf(field).some(picksElement)) {
+    return UNSENT;
+  }
+  return {
+    filters: [{ param: field.search, op: 'search', values: [text] }],
+    // Two filters would both have to hold, so rows that match only in another field are missing.
+    truncated: others.length > 0,
+  };
 };
+
+const pathsOf = (field: Exclude<Mount.FieldMapping, { kind: 'const' }>): readonly string[] =>
+  field.kind === 'column' || field.kind === 'enum' ? [field.column] : field.columns;
 
 const isNone = ({ keys }: Predicate): boolean => keys?.size === 0;
 
@@ -369,14 +394,20 @@ const membershipOf = ({ filters, keys, truncated }: Predicate): ServiceProfile.H
     : undefined;
 };
 
+/** Whether a predicate cannot stand beside another one that must hold too. */
+const cannotJoin = ({ unsent, anyElement }: Predicate): boolean => Boolean(unsent || anyElement);
+
 const and = (predicates: readonly Predicate[]): Predicate =>
   predicates.reduce((left, right) => {
     if (isNone(left) || isNone(right)) {
       return isNone(left) ? left : right;
     }
+    if (isAll(left) || isAll(right)) {
+      return isAll(left) ? right : left;
+    }
     // Only one ref's first key can be checked.
     const samePath = left.firstKeyOf?.path === right.firstKeyOf?.path;
-    if (left.unsent || right.unsent || (left.firstKeyOf && right.firstKeyOf && !samePath)) {
+    if (cannotJoin(left) || cannotJoin(right) || (left.firstKeyOf && right.firstKeyOf && !samePath)) {
       return UNSENT;
     }
     const keys = left.keys && right.keys ? intersect(left.keys, right.keys) : (left.keys ?? right.keys);
@@ -421,6 +452,7 @@ const or = (predicates: readonly Predicate[]): Predicate => {
   return {
     ...ALL,
     filters: [{ param, op: 'in', values: [...new Set(memberships.flatMap(({ values }) => values))] }],
+    anyElement: alternatives.some(({ anyElement }) => anyElement),
     ...(path !== undefined && {
       firstKeyOf: { path, keys: new Set(alternatives.flatMap(({ firstKeyOf }) => [...(firstKeyOf?.keys ?? [])])) },
     }),
@@ -438,8 +470,10 @@ const not = (predicate: Predicate): Predicate => {
   return membership
     ? {
         filters: membership.values.map((value) => ({ param: membership.param, op: 'neq', values: [value] })),
-        // The service also leaves out a row that has an excluded key after its first.
-        truncated: predicate.firstKeyOf !== undefined && picksElement(predicate.firstKeyOf.path),
+        // The service also leaves out a row that has an excluded value in another element.
+        truncated: Boolean(
+          predicate.anyElement || (predicate.firstKeyOf !== undefined && picksElement(predicate.firstKeyOf.path)),
+        ),
       }
     : UNSENT;
 };
@@ -448,7 +482,10 @@ const intersect = (left: ReadonlySet<string>, right: ReadonlySet<string>): Reado
   new Set([...left].filter((value) => right.has(value)));
 
 /** Whether a path reads one element of an array. */
-const picksElement = (path: string): boolean => path.split('.').some((segment) => /^\d+$/.test(segment));
+const picksIndex = (path: string): boolean => path.split('.').some((segment) => /^\d+$/.test(segment));
+
+/** Whether a field that shows one value leaves out others its service matches; a `*` shows it no value at all. */
+const picksElement = (path: string): boolean => picksIndex(path) || path.split('.').includes('*');
 
 const findField = (mapping: Mount.TypeMapping, property: string): Mount.FieldMapping | undefined =>
   mapping.fields.find((candidate) => candidate.field === property);
@@ -460,26 +497,23 @@ const toRefKey = (field: RefMapping, value: unknown, context: Context): string |
   return key?.length === 1 && target ? spellKey(target.mapping, key[0]) : undefined;
 };
 
-/** The value the service stores for an ECHO value; undefined when no stored value can equal it. */
-const toServiceValue = (field: ValueMapping, value: unknown): ServiceProfile.Scalar | undefined => {
-  if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
-    return undefined;
-  }
+/** The values the service stores for an ECHO value; none when the field never shows that value. */
+const toServiceValues = (field: ValueMapping, value: unknown): ServiceProfile.Scalar[] => {
   if (field.kind === 'enum') {
-    return value;
+    return field.values.flatMap((literal, code) => (literal === value ? [code] : []));
   }
+  // ECHO never converts a value to compare it, and a URL does not tell 5 from '5'.
   switch (field.codec) {
     case 'unix-ms':
     case 'unix-s': {
       const time = typeof value === 'string' ? Date.parse(value) : Number.NaN;
-      return Number.isNaN(time) ? undefined : field.codec === 'unix-s' ? time / 1000 : time;
+      return Number.isNaN(time) ? [] : [field.codec === 'unix-s' ? time / 1000 : time];
     }
-    case 'string':
     case 'number':
+      return typeof value === 'number' ? [value] : [];
     case 'boolean':
-      // ECHO never converts a value to compare it.
-      return typeof value === field.codec ? value : undefined;
+      return typeof value === 'boolean' ? [value] : [];
     default:
-      return value;
+      return typeof value === 'string' ? [value] : [];
   }
 };
