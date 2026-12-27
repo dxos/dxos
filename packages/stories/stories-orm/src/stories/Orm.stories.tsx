@@ -18,6 +18,7 @@ import { type Space, useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
 import { translations } from '@dxos/react-ui-search/translations';
 import * as Layout from '@dxos/react-ui/Layout';
+import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { TagIndex } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
@@ -26,6 +27,7 @@ import {
   type Annotations,
   type Label,
   OrmBrowser,
+  StatusRow,
   type RunQuery,
   type SpaceTypeStats,
 } from '../components/OrmBrowser/index.ts';
@@ -128,14 +130,18 @@ const DefaultStory = ({ organizations, contacts, orders, products }: StoryArgs) 
   }
 
   return (
-    <Layout.Flex column grow>
-      <OrmBrowser runQuery={runQuery} loadStats={loadStats} />
-      <Layout.Flex classNames='p-2 text-xs text-fg-muted border-t border-separator' data-testid='orm.fixture'>
-        Two SQLite databases, built in {Math.round(session.elapsedMs)} ms: crm with {formatCount(organizations)}{' '}
-        organizations and {formatCount(contacts)} people, sales with {formatCount(orders)} orders and{' '}
-        {formatCount(products)} products.
-      </Layout.Flex>
-    </Layout.Flex>
+    <Panel.Root>
+      <Panel.Body>
+        <OrmBrowser runQuery={runQuery} loadStats={loadStats} />
+      </Panel.Body>
+      <Panel.Footer classNames='border-t border-separator'>
+        <StatusRow data-testid='orm.fixture'>
+          Two SQLite databases, built in {Math.round(session.elapsedMs)} ms: crm with {formatCount(organizations)}{' '}
+          organizations and {formatCount(contacts)} people, sales with {formatCount(orders)} orders and{' '}
+          {formatCount(products)} products.
+        </StatusRow>
+      </Panel.Footer>
+    </Panel.Root>
   );
 };
 
@@ -250,14 +256,18 @@ const SpaceStory = ({ organizations, contacts, orders, products }: StoryArgs) =>
   }
 
   return (
-    <Layout.Flex column grow>
-      <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={session.annotations} />
-      <Layout.Flex classNames='p-2 text-xs text-fg-muted border-t border-separator' data-testid='orm.fixture'>
-        Two SQLite databases mounted into a space: crm with {formatCount(organizations)} organizations and{' '}
-        {formatCount(contacts)} people, sales with {formatCount(orders)} orders and {formatCount(products)} products.
-        Every list is space.db.query; stars and labels are kept in a tag index in the space.
-      </Layout.Flex>
-    </Layout.Flex>
+    <Panel.Root>
+      <Panel.Body>
+        <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={session.annotations} />
+      </Panel.Body>
+      <Panel.Footer classNames='border-t border-separator'>
+        <StatusRow data-testid='orm.fixture'>
+          Two SQLite databases mounted into a space: crm with {formatCount(organizations)} organizations and{' '}
+          {formatCount(contacts)} people, sales with {formatCount(orders)} orders and {formatCount(products)} products.
+          Every list is space.db.query; stars and labels are kept in a tag index in the space.
+        </StatusRow>
+      </Panel.Footer>
+    </Panel.Root>
   );
 };
 

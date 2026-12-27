@@ -5,6 +5,7 @@
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
 import React, {
+  type PropsWithChildren,
   createContext,
   useCallback,
   useContext,
@@ -28,6 +29,7 @@ import * as Menu from '@dxos/react-ui/Menu';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Splitter from '@dxos/react-ui/Splitter';
 import * as Tag from '@dxos/react-ui/Tag';
+import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { Tagging, TagIndex } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
 
@@ -237,39 +239,52 @@ type QueryStatusProps = {
   pager?: boolean;
 };
 
+/** One status row: every footer holds one, so the columns end on rows of one height. */
+export const StatusRow = ({ children, ...props }: PropsWithChildren<{ 'role'?: string; 'data-testid'?: string }>) => (
+  <Toolbar.Root>
+    <Toolbar.Text {...props} classNames='text-xs text-fg-muted'>
+      {children}
+    </Toolbar.Text>
+  </Toolbar.Root>
+);
+
 /** Shows what the query cost: rows loaded, SQL and mapping time, and what each source reported. */
-const QueryStatus = ({ paged: { objects, page, error, hasMore, loadMore }, pager }: QueryStatusProps) => {
-  if (error) {
-    return (
-      <Layout.Flex classNames='p-2 text-sm text-fg-muted' role='alert'>
-        {error}
-      </Layout.Flex>
-    );
-  }
-  if (!page) {
-    return null;
-  }
-  return (
-    <Layout.Flex column gap='xs' classNames='p-2 text-xs text-fg-muted' role='status'>
-      <Layout.Flex gap='sm' align='center' justify='between'>
-        <span data-testid='orm.status'>
-          {formatCount(objects.length)}
-          {hasMore && '+'} rows · SQL {page.sources.reduce((total, { sqlMs }) => total + sqlMs, 0).toFixed(1)} ms · map{' '}
-          {page.mapMs.toFixed(1)} ms · {formatCount(page.resident)} objects in memory
-        </span>
-        {pager && <Button.Root label='Next page' disabled={!hasMore} onClick={loadMore} data-testid='orm.next' />}
-      </Layout.Flex>
-      <code className='truncate' data-testid='orm.sources'>
-        {page.sources
-          .map(
-            ({ mount, state, sqlMs, truncated }) =>
-              `${mount}: ${state}, ${sqlMs.toFixed(1)} ms${truncated ? ', truncated' : ''}`,
-          )
-          .join('; ')}
-      </code>
-    </Layout.Flex>
-  );
-};
+const QueryStatus = ({ paged: { objects, page, error, hasMore, loadMore }, pager }: QueryStatusProps) => (
+  <Toolbar.Root>
+    <Toolbar.Text classNames='text-xs text-fg-muted' role={error ? 'alert' : 'status'}>
+      {error ??
+        (page && (
+          <>
+            <span data-testid='orm.status'>
+              {formatCount(objects.length)}
+              {hasMore && '+'} rows · SQL {page.sources.reduce((total, { sqlMs }) => total + sqlMs, 0).toFixed(1)} ms ·
+              map {page.mapMs.toFixed(1)} ms · {formatCount(page.resident)} in memory
+            </span>
+            {' · '}
+            <span data-testid='orm.sources'>
+              {page.sources
+                .map(
+                  ({ mount, state, sqlMs, truncated }) =>
+                    `${mount}: ${state}, ${sqlMs.toFixed(1)} ms${truncated ? ', truncated' : ''}`,
+                )
+                .join('; ')}
+            </span>
+          </>
+        ))}
+    </Toolbar.Text>
+    {pager && (
+      <Button.Root
+        variant='ghost'
+        iconOnly
+        icon='ph--caret-right--regular'
+        label='Next page'
+        disabled={!hasMore}
+        onClick={loadMore}
+        data-testid='orm.next'
+      />
+    )}
+  </Toolbar.Root>
+);
 
 type LoadingRowProps = {
   /** Rows loaded so far; the next page is asked for again each time it grows. */
@@ -338,13 +353,6 @@ const SpaceMetadata = ({ loadStats, revision }: SpaceMetadataProps) => {
 
   return (
     <Panel.Root>
-      <Panel.Header>
-        <Layout.Flex classNames='p-2 text-sm text-fg-muted' data-testid='orm.metadata.summary'>
-          {formatCount(stats.length)} types · {formatCount(sum((entry) => entry.rows))} rows ·{' '}
-          {formatCount(sum((entry) => entry.cached))} cached · {formatCount(sum((entry) => entry.replicated))}{' '}
-          replicated
-        </Layout.Flex>
-      </Panel.Header>
       <Panel.Body>
         <Listbox.Root items={items}>
           <Listbox.Viewport>
@@ -360,6 +368,13 @@ const SpaceMetadata = ({ loadStats, revision }: SpaceMetadataProps) => {
           </Listbox.Viewport>
         </Listbox.Root>
       </Panel.Body>
+      <Panel.Footer>
+        <StatusRow data-testid='orm.metadata.summary'>
+          {formatCount(stats.length)} types · {formatCount(sum((entry) => entry.rows))} rows ·{' '}
+          {formatCount(sum((entry) => entry.cached))} cached · {formatCount(sum((entry) => entry.replicated))}{' '}
+          replicated
+        </StatusRow>
+      </Panel.Footer>
     </Panel.Root>
   );
 };
