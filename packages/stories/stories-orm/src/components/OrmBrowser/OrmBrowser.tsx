@@ -44,9 +44,10 @@ const PAGE_SIZE = 50;
 
 /**
  * The organization rows carry half of the masonry's default gap (0.75rem) on each side, on top of the row's own inset,
- * so both lists space their cards alike.
+ * so both lists space their cards alike. The card, not the square row round it, shows the keyboard's place.
  */
-const LIST_ROW = 'px-1 py-1.5';
+const LIST_ROW =
+  'px-1 py-1.5 bg-transparent! before:hidden! [&:is(:hover,[data-highlighted])>.dx-card:not([data-selected])]:bg-hover-surface';
 const LIST_EDGE = 'py-1.5';
 
 /** Wide enough that a person card fills its column as an organization card fills its row. */
@@ -498,7 +499,8 @@ const LabelTags = ({ object }: LabelTagsProps) => {
 type Detail = Organization.Organization | Person.Person;
 
 /** The object the detail column shows, and how a card puts itself there. */
-const DetailContext = createContext<{ detail?: Detail; setDetail: (detail: Detail) => void }>({ setDetail: () => {} });
+/** `toggle` shows a person's detail, and on the person already shown goes back to the organization's. */
+const DetailContext = createContext<{ detail?: Detail; toggle: (detail: Detail) => void }>({ toggle: () => {} });
 
 type DetailFormProps = {
   detail?: Detail;
@@ -560,7 +562,7 @@ const DetailForm = ({ detail, employer }: DetailFormProps) => {
 /** A person as a card: the title row carries the star and the label menu. */
 const PersonTile = ({ data: person }: { data: Person.Person }) => {
   const { enabled, starred, labels, toggleStar } = useAnnotations(person);
-  const { detail, setDetail } = useContext(DetailContext);
+  const { detail, toggle } = useContext(DetailContext);
   const name = person.fullName ?? person.id;
   const role = describe(person, [person.jobTitle, person.department]);
   const email = person.emails?.[0]?.value;
@@ -570,7 +572,7 @@ const PersonTile = ({ data: person }: { data: Person.Person }) => {
       size='sm'
       selected={detail?.id === person.id}
       data-testid='orm.person'
-      onClick={() => setDetail(person)}
+      onClick={() => toggle(person)}
     >
       <Card.Header>
         <Layout.Block>
@@ -729,7 +731,6 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
   // The object is held, not its id: a search can drop it from the list while its detail stays open.
   const [selected, setSelected] = useState<Organization.Organization>();
   const selectedId = selected?.id;
-  const keyboard = useRef(false);
 
   // The splitter sizes a pane in rem, so the 40% the orders start with is measured from the column once.
   const detailRef = useRef<HTMLDivElement>(null);
@@ -800,11 +801,10 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
   );
 
   const select = (id: string) => {
-    const next = organizations.objects.find((organization) => organization.id === id);
-    if (next) {
+    // A second press on the selected organization clears it.
+    const next = id === selectedId ? undefined : organizations.objects.find((organization) => organization.id === id);
+    if (next || id === selectedId) {
       setDetail(next);
-    }
-    if (next && id !== selectedId) {
       setSelected(next);
       setPersonText('');
     }
@@ -824,7 +824,13 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
       </Toolbar.ToggleGroup>
     </Toolbar.Root>
   );
-  const detailContext = useMemo(() => ({ detail, setDetail }), [detail]);
+  const detailContext = useMemo(
+    () => ({
+      detail,
+      toggle: (next: Detail) => setDetail((previous) => (previous?.id === next.id ? selected : next)),
+    }),
+    [detail, selected],
+  );
 
   return (
     <AnnotationsContext.Provider value={annotations}>
@@ -871,20 +877,12 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                     // The card marks the selection on its own border, so the list holds none and draws no ring round the row.
                     value=''
                     onValueChange={select}
-                    // A keyboard move selects, while a pointer only highlights the rows it passes.
-                    onHighlightChange={(id) => keyboard.current && id && select(id)}
                   >
                     <Listbox.Viewport>
                       <Listbox.Content
                         classNames={LIST_EDGE}
                         aria-label='Organizations'
                         data-testid='orm.organizations'
-                        onKeyDownCapture={() => {
-                          keyboard.current = true;
-                        }}
-                        onPointerMove={() => {
-                          keyboard.current = false;
-                        }}
                       >
                         {organizations.objects.map((organization) => (
                           <Listbox.Item key={organization.id} id={organization.id} classNames={LIST_ROW}>
