@@ -213,6 +213,11 @@ feat F-4: Show threads in the chat
     when: a thread's title is shown in the chat
     then: it is the agent's latest non-empty status message; until the first one arrives it is the start of the
       request; a finished thread keeps its last title
+
+  req F-4.6:
+    when: a lane's title comes from its request
+    then: it is the start of what the person wrote, on one line: text the system added is left out, and a link shows
+      as its label
 ```
 
 ```mdl
@@ -1215,4 +1220,13 @@ decision D-67: A thread's title in the chat is the agent's latest non-empty stat
   for: user:dmaretskyi
   affects: [F-4.5]
   why: A long request makes a poor title, and a static title set when the thread opens does not follow what the thread is doing.
+```
+
+```mdl
+decision D-68: A lane's title leaves out text the system wrote and shows a link as its label. Fills in [F-4.2].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.6]
+  why: The mode note comes before every request, and an image's address fills the title's 80 characters, so neither told two threads apart.
 ```
