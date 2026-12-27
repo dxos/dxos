@@ -29,6 +29,14 @@ describe('projection', () => {
           Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc')).limit(10),
         );
         expect(organizations.total).toBe(200);
+
+        const stats = yield* projection.stats();
+        expect(stats.map(({ typename, rows }) => ({ typename, rows }))).toEqual([
+          { typename: 'org.dxos.type.organization', rows: 200 },
+          { typename: 'org.dxos.type.person', rows: 2_000 },
+        ]);
+        expect(stats[0].cached).toBe(organizations.objects.length);
+        expect(stats[1].cached).toBe(0);
         expect(organizations.objects).toHaveLength(10);
         const [organization] = organizations.objects;
         expect(Obj.instanceOf(Organization.Organization, organization)).toBe(true);

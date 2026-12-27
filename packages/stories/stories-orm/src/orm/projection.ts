@@ -30,6 +30,16 @@ export type QueryRun<T> = {
   resident: number;
 };
 
+/** What the mount holds for one mapped type. */
+export type TypeStats = {
+  typename: string;
+  table: string;
+  /** Rows in the foreign table. */
+  rows: number;
+  /** Rows that are live objects now; the rest exist only in the database. */
+  cached: number;
+};
+
 export type Projection = {
   readonly mount: Mount;
   /** Runs an ECHO query against the foreign database and returns live ECHO objects. */
@@ -42,6 +52,8 @@ export type Projection = {
   cached(id: string): Obj.Unknown | undefined;
   /** Fetches the row behind an id the mount has issued. */
   load(id: string): Effect.Effect<Obj.Unknown | undefined, SqlError.SqlError>;
+  /** Row and live-object counts for each mapped type. */
+  stats(): Effect.Effect<TypeStats[], SqlError.SqlError>;
 };
 
 const setPath = (target: Record<string, any>, path: string, value: unknown) => {
@@ -184,6 +196,27 @@ export const makeProjection = (mount: Mount): Effect.Effect<Projection, never, S
             [known.key],
           );
           return row ? materialize(known.mapping, row) : undefined;
+        }),
+      stats: () =>
+        Effect.gen(function* () {
+          const cached = new Map<TypeMapping, number>();
+          for (const [id, reference] of objects) {
+            const mapping = keys.get(id)?.mapping;
+            if (mapping && reference.deref()) {
+              cached.set(mapping, (cached.get(mapping) ?? 0) + 1);
+            }
+          }
+          const stats: TypeStats[] = [];
+          for (const mapping of mount.types) {
+            const [count] = yield* sql.unsafe<{ total: number }>(`SELECT count(*) AS total FROM "${mapping.table}"`);
+            stats.push({
+              typename: mapping.typename,
+              table: mapping.table,
+              rows: Number(count?.total ?? 0),
+              cached: cached.get(mapping) ?? 0,
+            });
+          }
+          return stats;
         }),
     };
   });

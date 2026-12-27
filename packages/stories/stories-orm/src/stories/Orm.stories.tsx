@@ -19,7 +19,7 @@ import { TagIndex } from '@dxos/schema';
 import * as SqliteClient from '@dxos/sql-sqlite/SqliteClient';
 import { Organization, Person } from '@dxos/types';
 
-import { type Annotations, type Label, OrmBrowser } from '../components/OrmBrowser/index.ts';
+import { type Annotations, type Label, OrmBrowser, type SpaceTypeStats } from '../components/OrmBrowser/index.ts';
 import {
   type FixtureStats,
   type Projection,
@@ -81,6 +81,13 @@ const DefaultStory = ({ companies, employees }: StoryArgs) => {
     [session],
   );
 
+  const loadStats = useCallback((): Promise<SpaceTypeStats[]> => {
+    if (!session) {
+      return Promise.resolve([]);
+    }
+    return session.runtime.runPromise(session.projection.stats());
+  }, [session]);
+
   if (error) {
     return (
       <Layout.Flex center classNames='h-full text-fg-muted' role='alert'>
@@ -103,7 +110,7 @@ const DefaultStory = ({ companies, employees }: StoryArgs) => {
         {session.stats.employees.toLocaleString('en-US')} employees, built in {Math.round(session.stats.elapsedMs)} ms.
         Mapped onto Organization and Person.
       </Layout.Flex>
-      <OrmBrowser runQuery={runQuery} />
+      <OrmBrowser runQuery={runQuery} loadStats={loadStats} />
     </Layout.Flex>
   );
 };
@@ -228,6 +235,25 @@ const SpaceStory = ({ companies, employees }: StoryArgs) => {
     [session, space],
   );
 
+  const loadStats = useCallback(async (): Promise<SpaceTypeStats[]> => {
+    if (!session || !space) {
+      return [];
+    }
+    const mapped = await session.runtime.runPromise(session.projection.stats());
+    // A query that names no type does not reach the mount, so this counts replicated objects only.
+    const replicated = new Map<string, number>();
+    for (const object of await space.db.query(Query.select(Filter.everything())).run()) {
+      const typename = Obj.getTypename(object) ?? 'unknown';
+      replicated.set(typename, (replicated.get(typename) ?? 0) + 1);
+    }
+    const typenames = new Set([...mapped.map((entry) => entry.typename), ...replicated.keys()]);
+    return [...typenames].map((typename) => ({
+      typename,
+      ...mapped.find((entry) => entry.typename === typename),
+      replicated: replicated.get(typename) ?? 0,
+    }));
+  }, [session, space]);
+
   if (error) {
     return (
       <Layout.Flex center classNames='h-full text-fg-muted' role='alert'>
@@ -250,7 +276,7 @@ const SpaceStory = ({ companies, employees }: StoryArgs) => {
         {session.stats.employees.toLocaleString('en-US')} employees. Every list is space.db.query; stars and labels are
         kept in a tag index in the space.
       </Layout.Flex>
-      <OrmBrowser runQuery={runQuery} annotations={annotations} />
+      <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={annotations} />
     </Layout.Flex>
   );
 };

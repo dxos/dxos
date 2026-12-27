@@ -245,3 +245,7 @@ values, so 10,000 unique ones are composed from two last names and a suffix.
   number to stay correct; the spec's `Mounts.page` cursor (F-4.7) is the real answer.
 - **Not built:** the keyset cursor, a filter for starred rows (F-13.4), and cleanup of tags on rows that
   have gone (F-13.5).
+- **Later additions.** The organization list is windowed (`Listbox` with `virtual='measured'`) and fetches the
+  next page when its last row, a loading indicator, mounts. A third column lists the space's types with
+  rows in the source, rows that are live objects, and replicated objects; with 350 organizations loaded,
+  357 of 110,000 rows were objects.

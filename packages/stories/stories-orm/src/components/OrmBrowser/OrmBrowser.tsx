@@ -46,8 +46,23 @@ export type Annotations = {
   labels: readonly Label[];
 };
 
+/** What a space holds of one type: rows a mount maps, how many are live objects, and replicated objects. */
+export type SpaceTypeStats = {
+  typename: string;
+  /** The foreign table, when a mount maps the type. */
+  table?: string;
+  rows?: number;
+  cached?: number;
+  /** Objects of the type the space replicates; absent when no space is mounted. */
+  replicated?: number;
+};
+
+const STATS_INTERVAL_MS = 2_000;
+
 export type OrmBrowserProps = {
   runQuery: RunQuery;
+  /** Counts for the metadata column; read again as queries run and on an interval, since objects are collected. */
+  loadStats?: () => Promise<SpaceTypeStats[]>;
   /** Absent when no space is mounted: rows then show no stars or labels. */
   annotations?: Annotations;
 };
@@ -164,10 +179,12 @@ const formatCount = (value: number) => value.toLocaleString('en-US');
 
 type QueryStatusProps = {
   paged: PagedQuery<unknown>;
+  /** Shows a button for the next page; a list that pages as it scrolls needs none. */
+  pager?: boolean;
 };
 
 /** Shows what the query cost: rows loaded of rows matched, SQL time, the statement and SQLite's plan for it. */
-const QueryStatus = ({ paged: { objects, run, error, hasMore, loadMore } }: QueryStatusProps) => {
+const QueryStatus = ({ paged: { objects, run, error, hasMore, loadMore }, pager }: QueryStatusProps) => {
   if (error) {
     return (
       <Layout.Flex classNames='p-2 text-sm text-fg-muted' role='alert'>
@@ -185,13 +202,106 @@ const QueryStatus = ({ paged: { objects, run, error, hasMore, loadMore } }: Quer
           {formatCount(objects.length)} of {formatCount(run.total)} rows · SQL {run.sqlMs.toFixed(1)} ms · map{' '}
           {run.mapMs.toFixed(1)} ms · {formatCount(run.resident)} objects in memory
         </span>
-        <Button.Root label='Next page' disabled={!hasMore} onClick={loadMore} data-testid='orm.next' />
+        {pager && <Button.Root label='Next page' disabled={!hasMore} onClick={loadMore} data-testid='orm.next' />}
       </Layout.Flex>
       <code className='truncate'>{run.sql}</code>
       <code className='truncate' data-testid='orm.plan'>
         {run.plan.join('; ')}
       </code>
     </Layout.Flex>
+  );
+};
+
+type LoadingRowProps = {
+  /** Rows loaded so far; the next page is asked for again each time it grows. */
+  count: number;
+  onReached: () => void;
+};
+
+/**
+ * The last row of a list that has more pages. A windowed list mounts it only when the view nears the
+ * end, so mounting it is the signal to fetch the next page.
+ */
+const LoadingRow = ({ count, onReached }: LoadingRowProps) => {
+  useEffect(() => {
+    onReached();
+  }, [count, onReached]);
+  return (
+    <Layout.Flex gap='sm' align='center' classNames='p-2 text-sm text-fg-muted' role='status' data-testid='orm.loading'>
+      <Icon.Icon icon='ph--spinner--regular' classNames='animate-spin' />
+      Loading…
+    </Layout.Flex>
+  );
+};
+
+type SpaceMetadataProps = {
+  loadStats: () => Promise<SpaceTypeStats[]>;
+  /** Changes when a query has run, so the counts are read again at once. */
+  revision: number;
+};
+
+/** The types of the space, with what each holds: rows in the source, live objects, and replicated objects. */
+const SpaceMetadata = ({ loadStats, revision }: SpaceMetadataProps) => {
+  const [stats, setStats] = useState<SpaceTypeStats[]>([]);
+  useEffect(() => {
+    let current = true;
+    const read = () =>
+      loadStats().then(
+        (next) => current && setStats(next),
+        () => undefined,
+      );
+    void read();
+    const timer = setInterval(read, STATS_INTERVAL_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [loadStats, revision]);
+
+  const sum = (pick: (entry: SpaceTypeStats) => number | undefined) =>
+    stats.reduce((total, entry) => total + (pick(entry) ?? 0), 0);
+  const items = useMemo(
+    () =>
+      stats.map((entry) => ({
+        value: entry.typename,
+        label: entry.table ? `${entry.typename} (${entry.table})` : entry.typename,
+        icon: entry.table ? 'ph--database--regular' : 'ph--cube--regular',
+        description: [
+          entry.rows !== undefined && `${formatCount(entry.rows)} rows`,
+          entry.cached !== undefined && `${formatCount(entry.cached)} cached`,
+          entry.replicated !== undefined && `${formatCount(entry.replicated)} replicated`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      })),
+    [stats],
+  );
+
+  return (
+    <Panel.Root>
+      <Panel.Header>
+        <Layout.Flex classNames='p-2 text-sm text-fg-muted' data-testid='orm.metadata.summary'>
+          {formatCount(stats.length)} types · {formatCount(sum((entry) => entry.rows))} rows ·{' '}
+          {formatCount(sum((entry) => entry.cached))} cached · {formatCount(sum((entry) => entry.replicated))}{' '}
+          replicated
+        </Layout.Flex>
+      </Panel.Header>
+      <Panel.Body>
+        <Listbox.Root items={items}>
+          <Listbox.Viewport>
+            <Listbox.Content aria-label='Types' data-testid='orm.metadata'>
+              {items.map((item) => (
+                <Listbox.Item key={item.value} id={item.value}>
+                  <Listbox.ItemIcon />
+                  <Listbox.ItemText />
+                  <Listbox.ItemDescription />
+                </Listbox.Item>
+              ))}
+            </Listbox.Content>
+          </Listbox.Viewport>
+        </Listbox.Root>
+      </Panel.Body>
+    </Panel.Root>
   );
 };
 
@@ -338,7 +448,7 @@ const OrganizationHeader = ({ organization }: OrganizationHeaderProps) => {
  * Master-detail browser over a mounted database: organizations in a list on the left, the people who
  * reference the selected organization as cards on the right. Each is one ECHO query, fetched a page at a time.
  */
-export const OrmBrowser = ({ runQuery, annotations }: OrmBrowserProps) => {
+export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps) => {
   const [organizationText, setOrganizationText] = useState('');
   const [personText, setPersonText] = useState('');
   const [selectedId, setSelectedId] = useState<string>();
@@ -378,15 +488,11 @@ export const OrmBrowser = ({ runQuery, annotations }: OrmBrowserProps) => {
       setSelectedId(id);
       setPersonText('');
     }
-    // Reaching the last loaded row fetches the next page, so the arrow keys walk the whole table.
-    if (id === organizations.objects.at(-1)?.id) {
-      organizations.loadMore();
-    }
   };
 
   return (
     <AnnotationsContext.Provider value={annotations}>
-      <Layout.Grid cols={[1, 2]} grow classNames='divide-x divide-separator'>
+      <Layout.Grid cols={loadStats ? [3, 5, 4] : [1, 2]} grow classNames='divide-x divide-separator'>
         <SearchList.Root onSearch={setOrganizationText}>
           <Panel.Root>
             <Panel.Header>
@@ -395,6 +501,8 @@ export const OrmBrowser = ({ runQuery, annotations }: OrmBrowserProps) => {
             <Panel.Body>
               <Listbox.Root
                 items={options}
+                // Rows are mounted only near the view; `measured` because the loading row is shorter than the rest.
+                virtual='measured'
                 value={selectedId ?? ''}
                 onValueChange={select}
                 // A keyboard move selects, while a pointer only highlights the rows it passes.
@@ -419,9 +527,16 @@ export const OrmBrowser = ({ runQuery, annotations }: OrmBrowserProps) => {
                         <StarButton object={organization} name={organization.name ?? organization.id} />
                       </Listbox.Item>
                     ))}
-                    <Listbox.Empty>No organizations match.</Listbox.Empty>
+                    {organizations.hasMore && (
+                      <LoadingRow
+                        key='loading'
+                        count={organizations.objects.length}
+                        onReached={organizations.loadMore}
+                      />
+                    )}
                   </Listbox.Content>
                 </Listbox.Viewport>
+                <Listbox.Empty>No organizations match.</Listbox.Empty>
               </Listbox.Root>
             </Panel.Body>
             <Panel.Footer>
@@ -449,10 +564,13 @@ export const OrmBrowser = ({ runQuery, annotations }: OrmBrowserProps) => {
               </Masonry.Root>
             </Panel.Body>
             <Panel.Footer>
-              <QueryStatus paged={people} />
+              <QueryStatus paged={people} pager />
             </Panel.Footer>
           </Panel.Root>
         </SearchList.Root>
+        {loadStats && (
+          <SpaceMetadata loadStats={loadStats} revision={organizations.objects.length + people.objects.length} />
+        )}
       </Layout.Grid>
     </AnnotationsContext.Provider>
   );
