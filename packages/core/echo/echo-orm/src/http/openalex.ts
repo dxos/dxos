@@ -21,6 +21,11 @@ const COMPARISON = /^[<>]/;
 /** What the body of a 403 names when the refusal passes with time, unlike one for a key or a plan. */
 const LIMIT = /budget|credit|quota|rate limit/i;
 
+/** The body of a refused request; `message` says what the service does not take. */
+const ErrorBody = Schema.Struct({ message: Schema.String });
+
+const decodeError = Schema.decodeUnknownEffect(Schema.fromJsonString(ErrorBody));
+
 const ListBody = Schema.Struct({
   meta: Schema.Struct({
     count: Schema.optional(Schema.Number),
@@ -40,6 +45,9 @@ const decodeBody = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Union
 
 const unsupported = (message: string) => Result.fail(new SourceAdapter.UnsupportedQueryError({ message }));
 
+/** Text is compared whole, and OpenAlex takes a space in it only between quotes. */
+const spellOperand = (value: ServiceProfile.Scalar): string => (typeof value === 'string' ? `"${value}"` : `${value}`);
+
 const spellFilter = ({
   param,
   op,
@@ -58,16 +66,20 @@ const spellFilter = ({
   if (values.some((value) => typeof value === 'string' && COMPARISON.test(value))) {
     return unsupported(`Filter on ${param} holds a value that starts with < or >`);
   }
+  const isEquality = op === 'eq' || op === 'neq' || op === 'in';
+  if (isEquality && values.some((value) => typeof value === 'string' && value.includes('"'))) {
+    return unsupported(`Filter ${op} on ${param} holds a value with a "`);
+  }
 
   const [value] = values;
   switch (op) {
-    case 'eq':
     case 'search':
       return Result.succeed(`${param}:${value}`);
+    case 'eq':
     case 'in':
-      return Result.succeed(`${param}:${values.join('|')}`);
+      return Result.succeed(`${param}:${values.map(spellOperand).join('|')}`);
     case 'neq':
-      return Result.succeed(`${param}:!${value}`);
+      return Result.succeed(`${param}:!${spellOperand(value)}`);
     case 'gt':
       return Result.succeed(`${param}:>${value}`);
     case 'lt':
@@ -142,6 +154,18 @@ const response: ServiceProfile.ServiceProfile['response'] = (response) =>
     if (status === 403) {
       const reason = yield* text.pipe(Effect.mapError((cause) => toError(' with an unreadable body', cause)));
       return LIMIT.test(reason) ? 'limited' : yield* Effect.fail(toError(''));
+    }
+    if (status === 401) {
+      // OpenAlex serves the first page without a key, so a reader may never have needed one before.
+      return yield* Effect.fail(toError(': a valid API key is needed to page past the first page'));
+    }
+    if (status === 400) {
+      const reason = yield* text.pipe(
+        Effect.flatMap(decodeError),
+        Effect.map(({ message }) => `: ${message}`),
+        Effect.orElseSucceed(() => ''),
+      );
+      return yield* Effect.fail(toError(reason));
     }
     if (!response.ok) {
       return yield* Effect.fail(toError(''));

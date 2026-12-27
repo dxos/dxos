@@ -13,6 +13,12 @@ import type * as Mount from '../Mount.ts';
 /** The rows of each collection. */
 export type OpenAlexSize = { institutions: number; authors: number; works: number };
 
+/** What sets one service apart from another over the same rows. */
+export type OpenAlexServiceOptions = {
+  /** Refuses the second page of a cursor to a request without a key, as the live service does. */
+  keyless?: boolean;
+};
+
 /** An OpenAlex in the test's process, as strict as the live one about what it is asked. */
 export type OpenAlexService = {
   fetch: (request: Request) => Promise<Response>;
@@ -37,6 +43,8 @@ const mappedType = (type: Type.AnyEntity) => ({
   version: Type.getVersion(type),
   writable: false,
 });
+
+const COUNTRY_CODES = ['US', 'GB', 'DE'];
 
 const PREFIX = 'https://openalex.org/';
 
@@ -130,6 +138,8 @@ type Definition<Row extends Item> = {
   /** The fields `select` may name, given apart from the rows as there may be none. */
   columns: readonly (keyof Row & string)[];
   texts: Record<string, (row: Row) => readonly string[]>;
+  /** The values that the text filters which take only some of them take. */
+  codes?: Record<string, readonly string[]>;
   /** Each is a filter and a sort. */
   numbers: Record<string, (row: Row) => number>;
   searches: Record<string, (row: Row) => string>;
@@ -168,6 +178,21 @@ const compareValues = (left: Value, right: Value): number => (left < right ? -1 
 /** Unlike UTF-8 bytes, which put every capital before `a`. */
 const fold = (value: Value): Value => (typeof value === 'string' ? value.toLowerCase() : value);
 
+/** The text a filter value stands for; quotes are needed around a space, and in a list. */
+const parseText = (name: string, value: string, listed: boolean): string => {
+  const [, quoted] = /^"([^"]*)"$/.exec(value) ?? [];
+  if (quoted !== undefined) {
+    return quoted;
+  }
+  if (value.includes('"') || listed) {
+    throw new RefusedError(400, `Invalid value for ${name}: ${value}.`);
+  }
+  if (/\s/.test(value)) {
+    throw new RefusedError(400, `A space in a filter value means AND; put the value of ${name} in double quotes.`);
+  }
+  return value;
+};
+
 const readInteger = (params: URLSearchParams, name: string, fallback: number): number => {
   const text = params.get(name);
   if (text === null) {
@@ -181,7 +206,7 @@ const readInteger = (params: URLSearchParams, name: string, fallback: number): n
 
 const makeCollection = <Row extends Item>(rows: readonly Row[], definition: Definition<Row>): Collection => {
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const { texts, numbers, searches } = definition;
+  const { texts, codes = {}, numbers, searches } = definition;
   const columns: Record<string, string> = Object.fromEntries(definition.columns.map((column) => [column, column]));
   const sorts: Record<string, (row: Row) => Value> = { ...numbers, display_name: ({ display_name }) => display_name };
 
@@ -212,7 +237,12 @@ const makeCollection = <Row extends Item>(rows: readonly Row[], definition: Defi
     }
     if (Object.hasOwn(texts, name)) {
       // Text has no ranges, so a value with a leading `>` or `<` matches nothing.
-      const keys = new Set(values.map(shorten));
+      const operands = values.map((value) => parseText(name, value, values.length > 1));
+      const unknown = operands.find((value) => Object.hasOwn(codes, name) && !codes[name].includes(value));
+      if (unknown !== undefined) {
+        throw new RefusedError(400, `${unknown} is not a valid value for ${name}.`);
+      }
+      const keys = new Set(operands.map(shorten));
       return (row) => texts[name](row).some((value) => keys.has(shorten(value)));
     }
     if (!Object.hasOwn(numbers, name)) {
@@ -325,7 +355,7 @@ const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
       id: `${PREFIX}I${index}`,
       // Lowercase names make the order of the service differ from that of UTF-8 bytes.
       display_name: index % 7 === 0 ? name.toLowerCase() : name,
-      country_code: random.helpers.arrayElement(['US', 'GB', 'DE']),
+      country_code: random.helpers.arrayElement(COUNTRY_CODES),
       homepage_url: index % 5 === 0 ? null : `https://institution-${index}.example.com`,
       works_count: random.number.int({ min: 0, max: 1_000 }),
       cited_by_count: random.number.int({ min: 0, max: 10_000 }),
@@ -367,6 +397,7 @@ const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
         display_name: ({ display_name }) => [display_name],
         country_code: ({ country_code }) => [country_code],
       },
+      codes: { country_code: COUNTRY_CODES },
       numbers: {
         works_count: ({ works_count }) => works_count,
         cited_by_count: ({ cited_by_count }) => cited_by_count,
@@ -405,7 +436,10 @@ const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
 };
 
 /** A service over generated rows, which are the same for the same size. */
-export const makeOpenAlexService = (size: OpenAlexSize): OpenAlexService => {
+export const makeOpenAlexService = (
+  size: OpenAlexSize,
+  { keyless = false }: OpenAlexServiceOptions = {},
+): OpenAlexService => {
   const collections = makeCollections(size);
   const requests: string[] = [];
   let refusal: { status: number; after: number } | undefined;
@@ -424,6 +458,10 @@ export const makeOpenAlexService = (size: OpenAlexSize): OpenAlexService => {
         throw refuseName('parameter', param, [...PARAMS]);
       }
     }
+    const cursor = searchParams.get('cursor');
+    if (keyless && cursor !== null && cursor !== '*' && !searchParams.has('api_key')) {
+      throw new RefusedError(401, 'An API key is required to page past the first page.');
+    }
     return id === undefined ? collections[name].list(searchParams) : collections[name].record(id, searchParams);
   };
 
@@ -441,7 +479,7 @@ export const makeOpenAlexService = (size: OpenAlexSize): OpenAlexService => {
       return Response.json(answer(request));
     } catch (error) {
       if (error instanceof RefusedError) {
-        return Response.json({ error: error.message }, { status: error.status });
+        return Response.json({ error: 'Refused.', message: error.message }, { status: error.status });
       }
       throw error;
     }

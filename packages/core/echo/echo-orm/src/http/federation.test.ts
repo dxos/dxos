@@ -302,7 +302,9 @@ describe('Federator over a web API', () => {
       const pages = yield* walk(federator, orders.reference('contact'), 7);
       expect([...idsOf(pages)].sort()).toEqual([...contacts].sort());
       expect(new Set(mountsOf(pages))).toEqual(new Set(['openalex']));
-      expect(service.requests.every((request) => paramsOf(request).get('filter')?.startsWith('openalex:A'))).toBe(true);
+      expect(service.requests.every((request) => paramsOf(request).get('filter')?.startsWith('openalex:"A'))).toBe(
+        true,
+      );
 
       const [contact] = contacts;
       const back = Query.select(Filter.id(EntityId.make(contact))).referencedBy(SalesOrder, 'contact');

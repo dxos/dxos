@@ -137,7 +137,7 @@ describe('HttpAdapter', () => {
       expect(service.requests).toHaveLength(1);
       const params = paramsOf(service.requests[0]);
       expect(params.get('select')).toBe('id,display_name,homepage_url,country_code,works_count');
-      expect(params.get('filter')).toBe('country_code:US');
+      expect(params.get('filter')).toBe('country_code:"US"');
       expect(params.get('sort')).toBe('works_count:desc');
 
       expect(answer.objects).toHaveLength(50);
@@ -163,6 +163,34 @@ describe('HttpAdapter', () => {
       const answer = yield* ask(organizations.orderBy(Order.property('name', 'asc')), { limit: 20 });
       expect(answer.objects).toHaveLength(20);
       expect(answer.state.sourceOrder).toBe(true);
+    }),
+  );
+
+  it.effect('text with a space is matched whole', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup();
+      const all = yield* ask(organizations);
+      const name =
+        all.objects.map(({ name }) => String(name)).find((name) => /^[^,|!:+"]* [^,|!:+"]*$/.test(name)) ?? '';
+      const expected = all.objects.filter((object) => object.name === name).map(({ id }) => id);
+      const answer = yield* ask(Query.select(Filter.type(Organization.Organization, { name })));
+      expect(answer.objects.map(({ id }) => id)).toEqual(expected);
+      expect(expected.length).toBeGreaterThan(0);
+    }),
+  );
+
+  it.effect('a second page without a key fails, and says that one is needed', ({ expect }) =>
+    Effect.gen(function* () {
+      const service = makeOpenAlexService(size, { keyless: true });
+      const { ask } = setup({}, { fetch: service.fetch });
+      expect((yield* ask(organizations, { limit: 200 })).objects).toHaveLength(200);
+      const error = yield* Effect.flip(ask(organizations, { limit: 201 }));
+      expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+      expect(error.message).toContain('API key is needed to page past the first page');
+      expect(error.message).not.toContain('http');
+      expect((yield* setup({}, { fetch: service.fetch, key: 'test-key' }).ask(organizations)).objects).toHaveLength(
+        250,
+      );
     }),
   );
 
@@ -299,7 +327,7 @@ describe('HttpAdapter', () => {
       expect(answer.objects.map(({ id }) => id)).toEqual(ids);
       const filters = service.requests.map((request) => paramsOf(request).get('filter') ?? '');
       expect(filters.map((filter) => filter.split('|').length)).toEqual([100, 100, 50]);
-      expect(filters.every((filter) => filter.startsWith('openalex:I'))).toBe(true);
+      expect(filters.every((filter) => filter.startsWith('openalex:"I'))).toBe(true);
 
       expect(keysOf(...(yield* walk(query, { limit: 70 })))).toEqual(keys);
       expect(keysOf(yield* ask(query.skip(20), { limit: 5 }))).toEqual(keys.slice(20, 25));
@@ -334,7 +362,7 @@ describe('HttpAdapter', () => {
         Query.select(Filter.and(Filter.type(Work), Filter.id(...ids), Filter.props({ year: value })));
       expect(keysOf(yield* ask(ofYear(Number(year))))).toEqual([key]);
       expect(keysOf(yield* ask(ofYear(1900)))).toEqual([]);
-      expect(service.requests.every((request) => paramsOf(request).get('filter')?.includes('openalex:W'))).toBe(true);
+      expect(service.requests.every((request) => paramsOf(request).get('filter')?.includes('openalex:"W'))).toBe(true);
     }),
   );
 
@@ -352,7 +380,7 @@ describe('HttpAdapter', () => {
     Effect.gen(function* () {
       const { service, ask } = setup();
       const answer = yield* ask(people, { constrain: { field: 'organization', keys: [[7n]] } });
-      expect(paramsOf(service.requests[0]).get('filter')).toBe('last_known_institutions.id:I7');
+      expect(paramsOf(service.requests[0]).get('filter')).toBe('last_known_institutions.id:"I7"');
       expect(keysOf(answer).sort((left, right) => left - right)).toEqual([7, 257]);
       const [organization] = yield* encodeIds(institutions, [7]);
       for (const object of answer.objects) {

@@ -1,0 +1,235 @@
+{
+  "meta": {
+    "count": 301612698,
+    "page": 1,
+    "per_page": 2
+  },
+  "results": [
+    {
+      "id": "https://openalex.org/W1775749144",
+      "title": "PROTEIN MEASUREMENT WITH THE FOLIN PHENOL REAGENT",
+      "publication_year": 1951,
+      "cited_by_count": 331584,
+      "type": "article",
+      "doi": "https://doi.org/10.1016/s0021-9258(19)52451-6",
+      "authorships": [
+        {
+          "author_position": "first",
+          "author": {
+            "id": "https://openalex.org/A5110258031",
+            "display_name": "Oliver H. Lowry",
+            "type": null,
+            "orcid": null,
+            "observed_orcids": []
+          },
+          "acted_on_behalf_of": [],
+          "institutions": [
+            {
+              "id": "https://openalex.org/I204465549",
+              "display_name": "Washington University in St. Louis",
+              "ror": "https://ror.org/01yc7t268",
+              "country_code": "US",
+              "type": "education",
+              "lineage": ["https://openalex.org/I204465549"]
+            }
+          ],
+          "countries": ["US"],
+          "is_corresponding": false,
+          "contributor_roles": [],
+          "raw_author_name": "OliverH. Lowry",
+          "raw_affiliation_strings": ["Washington University School of Medicine St. Louis, Missouri"],
+          "raw_orcid": null,
+          "affiliations": [
+            {
+              "raw_affiliation_string": "Washington University School of Medicine St. Louis, Missouri",
+              "institution_ids": ["https://openalex.org/I204465549"]
+            }
+          ]
+        },
+        {
+          "author_position": "middle",
+          "author": {
+            "id": "https://openalex.org/A5032482932",
+            "display_name": "NiraJ. Rosebrough",
+            "type": null,
+            "orcid": null,
+            "observed_orcids": []
+          },
+          "acted_on_behalf_of": [],
+          "institutions": [
+            {
+              "id": "https://openalex.org/I204465549",
+              "display_name": "Washington University in St. Louis",
+              "ror": "https://ror.org/01yc7t268",
+              "country_code": "US",
+              "type": "education",
+              "lineage": ["https://openalex.org/I204465549"]
+            }
+          ],
+          "countries": ["US"],
+          "is_corresponding": false,
+          "contributor_roles": [],
+          "raw_author_name": "NiraJ. Rosebrough",
+          "raw_affiliation_strings": ["Washington University School of Medicine St. Louis, Missouri"],
+          "raw_orcid": null,
+          "affiliations": [
+            {
+              "raw_affiliation_string": "Washington University School of Medicine St. Louis, Missouri",
+              "institution_ids": ["https://openalex.org/I204465549"]
+            }
+          ]
+        },
+        {
+          "author_position": "middle",
+          "author": {
+            "id": "https://openalex.org/A5004071084",
+            "display_name": "A. Lewis Farr",
+            "type": null,
+            "orcid": null,
+            "observed_orcids": []
+          },
+          "acted_on_behalf_of": [],
+          "institutions": [
+            {
+              "id": "https://openalex.org/I204465549",
+              "display_name": "Washington University in St. Louis",
+              "ror": "https://ror.org/01yc7t268",
+              "country_code": "US",
+              "type": "education",
+              "lineage": ["https://openalex.org/I204465549"]
+            }
+          ],
+          "countries": ["US"],
+          "is_corresponding": false,
+          "contributor_roles": [],
+          "raw_author_name": "A. Lewis Farr",
+          "raw_affiliation_strings": [
+            "the Department of Pharmacology , Washington University School oj Medicine , St. Louis , Missouri",
+            "Washington University School of Medicine St. Louis, Missouri"
+          ],
+          "raw_orcid": null,
+          "affiliations": [
+            {
+              "raw_affiliation_string": "the Department of Pharmacology , Washington University School oj Medicine , St. Louis , Missouri",
+              "institution_ids": ["https://openalex.org/I204465549"]
+            },
+            {
+              "raw_affiliation_string": "Washington University School of Medicine St. Louis, Missouri",
+              "institution_ids": ["https://openalex.org/I204465549"]
+            }
+          ]
+        },
+        {
+          "author_position": "last",
+          "author": {
+            "id": "https://openalex.org/A5109894513",
+            "display_name": "RoseJ. Randall",
+            "type": null,
+            "orcid": null,
+            "observed_orcids": []
+          },
+          "acted_on_behalf_of": [],
+          "institutions": [
+            {
+              "id": "https://openalex.org/I204465549",
+              "display_name": "Washington University in St. Louis",
+              "ror": "https://ror.org/01yc7t268",
+              "country_code": "US",
+              "type": "education",
+              "lineage": ["https://openalex.org/I204465549"]
+            }
+          ],
+          "countries": ["US"],
+          "is_corresponding": false,
+          "contributor_roles": [],
+          "raw_author_name": "RoseJ. Randall",
+          "raw_affiliation_strings": ["Washington University School of Medicine St. Louis, Missouri"],
+          "raw_orcid": null,
+          "affiliations": [
+            {
+              "raw_affiliation_string": "Washington University School of Medicine St. Louis, Missouri",
+              "institution_ids": ["https://openalex.org/I204465549"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "https://openalex.org/W1979290264",
+      "title": "Using thematic analysis in psychology",
+      "publication_year": 2006,
+      "cited_by_count": 322860,
+      "type": "article",
+      "doi": "https://doi.org/10.1191/1478088706qp063oa",
+      "authorships": [
+        {
+          "author_position": "first",
+          "author": {
+            "id": "https://openalex.org/A5054729605",
+            "display_name": "Virginia Braun",
+            "type": null,
+            "orcid": "https://orcid.org/0000-0002-3435-091X",
+            "observed_orcids": ["https://orcid.org/0000-0002-3435-091X"]
+          },
+          "acted_on_behalf_of": [],
+          "institutions": [
+            {
+              "id": "https://openalex.org/I154130895",
+              "display_name": "University of Auckland",
+              "ror": "https://ror.org/03b94tp07",
+              "country_code": "NZ",
+              "type": "education",
+              "lineage": ["https://openalex.org/I154130895"]
+            }
+          ],
+          "countries": ["NZ"],
+          "is_corresponding": true,
+          "contributor_roles": [],
+          "raw_author_name": "Virginia Braun",
+          "raw_affiliation_strings": ["University of Auckland"],
+          "raw_orcid": null,
+          "affiliations": [
+            {
+              "raw_affiliation_string": "University of Auckland",
+              "institution_ids": ["https://openalex.org/I154130895"]
+            }
+          ]
+        },
+        {
+          "author_position": "last",
+          "author": {
+            "id": "https://openalex.org/A5045921227",
+            "display_name": "Victoria Clarke",
+            "type": null,
+            "orcid": "https://orcid.org/0000-0001-9405-7363",
+            "observed_orcids": ["https://orcid.org/0000-0001-9405-7363"]
+          },
+          "acted_on_behalf_of": [],
+          "institutions": [
+            {
+              "id": "https://openalex.org/I178535277",
+              "display_name": "University of the West of England",
+              "ror": "https://ror.org/02nwg5t34",
+              "country_code": "GB",
+              "type": "education",
+              "lineage": ["https://openalex.org/I178535277"]
+            }
+          ],
+          "countries": ["GB"],
+          "is_corresponding": false,
+          "contributor_roles": [],
+          "raw_author_name": "Victoria Clarke",
+          "raw_affiliation_strings": ["University of the West of England"],
+          "raw_orcid": null,
+          "affiliations": [
+            {
+              "raw_affiliation_string": "University of the West of England",
+              "institution_ids": ["https://openalex.org/I178535277"]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "group_by": []
+}

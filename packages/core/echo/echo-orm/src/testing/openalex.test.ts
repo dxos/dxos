@@ -47,7 +47,7 @@ describe('in-process OpenAlex service', () => {
 
   test('refuses what the live service refuses', async ({ expect }) => {
     const service = makeOpenAlexService(size);
-    const values = (count: number) => Array.from({ length: count }, (_, index) => `I${index}`).join('|');
+    const values = (count: number) => Array.from({ length: count }, (_, index) => `"I${index}"`).join('|');
     for (const query of [
       'per-page=201',
       'per-page=0',
@@ -61,7 +61,13 @@ describe('in-process OpenAlex service', () => {
       'filter=display_name',
       'filter=display_name:',
       'filter=works_count:many',
-      'filter=display_name:a|!b',
+      'filter=display_name:"a"|!"b"',
+      'filter=display_name:stanford university',
+      'filter=display_name:"stanford',
+      'filter=display_name:a|b',
+      'filter=openalex:I1|I2',
+      'filter=works_count:"1"',
+      'filter=country_code:"nosuch"',
       'sort=nosuch',
       'sort=works_count:up',
       'select=nosuch',
@@ -128,12 +134,35 @@ describe('in-process OpenAlex service', () => {
     expect(await matching('publication_year:>2005,publication_year:<2015')).toHaveLength(
       count((work) => year(work) > 2005 && year(work) < 2015),
     );
-    expect(await matching('openalex:W1|W2|https://openalex.org/W3')).toHaveLength(3);
+    expect(await matching('openalex:"W1"|"W2"|"https://openalex.org/W3"')).toHaveLength(3);
 
     const word = String(all[0].title).slice(0, 5);
     const found = await matching(`title.search:${encodeURIComponent(word.toUpperCase())}`);
     expect(found).toHaveLength(count((work) => String(work.title).toLowerCase().includes(word.toLowerCase())));
     expect(found.length).toBeGreaterThan(0);
+  });
+
+  test('text is matched whole and in its own case, quoted or not', async ({ expect }) => {
+    const service = makeOpenAlexService(size);
+    const { results } = await list(service, 'institutions?per-page=200');
+    const name = results.map((item) => String(item.display_name)).find((name) => /^[A-Z]\S* \S/.test(name)) ?? '';
+    const matching = async (value: string) =>
+      (await list(service, `institutions?filter=display_name:${encodeURIComponent(value)}`)).results;
+    const found = await matching(`"${name}"`);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((item) => item.display_name === name)).toBe(true);
+    expect(await matching(`"${name.toLowerCase()}"`)).toEqual([]);
+    expect(await matching(name.split(' ')[0])).toEqual([]);
+  });
+
+  test('without a key, only the first page of a cursor is served', async ({ expect }) => {
+    const service = makeOpenAlexService(size, { keyless: true });
+    const { meta } = await list(service, 'institutions?per-page=10&cursor=*');
+    const next = `institutions?per-page=10&cursor=${encodeURIComponent(meta.next_cursor ?? '')}`;
+    const refused = await send(service, next);
+    expect(refused.status).toBe(401);
+    expect(await refused.text()).toContain('API key');
+    expect((await send(service, `${next}&api_key=test-key`)).status).toBe(200);
   });
 
   test('a filter on a list matches any of its elements', async ({ expect }) => {

@@ -6,7 +6,14 @@ import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
+import * as Row from '../Row.ts';
+import * as RowId from '../RowId.ts';
+import { openAlexMount } from '../testing/index.ts';
+import authors from '../testing/openalex-records/authors.json';
+import institutions from '../testing/openalex-records/institutions.json';
+import works from '../testing/openalex-records/works.json';
 import { profile } from './openalex.ts';
+import { selectOf, toRow } from './record.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
 
 const BASE = 'https://api.openalex.org';
@@ -60,15 +67,33 @@ describe('openalex profile', () => {
         order: [{ param: 'works_count', direction: 'desc' }],
         select: ['id', 'display_name'],
       }),
-      `${BASE}/institutions?filter=country_code:US,works_count:>100000&sort=works_count:desc&select=id,display_name&per-page=50&cursor=*`,
+      `${BASE}/institutions?filter=country_code:"US",works_count:>100000&sort=works_count:desc&select=id,display_name&per-page=50&cursor=*`,
     );
   });
 
   it('spells in, neq, lt and search', () => {
-    expectUrl(spelled('openalex', 'in', 'I1', 'I2'), listUrl('openalex:I1|I2'));
-    expectUrl(spelled('country_code', 'neq', 'US'), listUrl('country_code:!US'));
+    expectUrl(spelled('openalex', 'in', 'I1', 'I2'), listUrl('openalex:"I1"|"I2"'));
+    expectUrl(spelled('country_code', 'neq', 'US'), listUrl('country_code:!"US"'));
     expectUrl(spelled('works_count', 'lt', 10), listUrl('works_count:<10'));
     expectUrl(spelled('display_name.search', 'search', 'michigan'), listUrl('display_name.search:michigan'));
+  });
+
+  it('quotes the text it compares for equality, and nothing else', () => {
+    expectUrl(spelled('display_name', 'eq', 'Stanford University'), listUrl('display_name:"Stanford+University"'));
+    expectUrl(spelled('display_name', 'neq', 'Stanford University'), listUrl('display_name:!"Stanford+University"'));
+    expectUrl(spelled('display_name', 'in', 'A B', 'C'), listUrl('display_name:"A+B"|"C"'));
+    expectUrl(spelled('publication_year', 'in', 2020, 2021), listUrl('publication_year:2020|2021'));
+    expectUrl(spelled('is_oa', 'eq', true), listUrl('is_oa:true'));
+    expectUrl(
+      spelled('display_name.search', 'search', 'stanford university'),
+      listUrl('display_name.search:stanford+university'),
+    );
+  });
+
+  it('fails for text with a double quote, which has no escape', ({ expect }) => {
+    for (const op of ['eq', 'neq', 'in'] as const) {
+      expect(Result.isFailure(filtered('display_name', op, 'The "Institute"')), op).toBe(true);
+    }
   });
 
   it('spells inclusive bounds of integers as exclusive ones', () => {
@@ -105,7 +130,7 @@ describe('openalex profile', () => {
         expect(Result.isFailure(filtered('display_name', op, value))).toBe(true);
       }
     }
-    expectUrl(spelled('display_name', 'eq', 'a>b'), listUrl('display_name:a>b'));
+    expectUrl(spelled('display_name', 'eq', 'a>b'), listUrl('display_name:"a>b"'));
   });
 
   it('fails for a filter with the wrong number of values', ({ expect }) => {
@@ -172,6 +197,71 @@ describe('openalex profile', () => {
       const error = yield* Effect.flip(answer({ error: 'Plan upgrade required', message: 'Not on this plan' }, 403));
       expect(error._tag).toBe('SourceError');
       expect(error.message).toContain('403');
+    }),
+  );
+
+  it.effect('says that a key is needed when it is refused for the lack of one', ({ expect }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(answer({ error: 'Unauthorized', message: 'Get an API key' }, 401));
+      expect(error._tag).toBe('SourceError');
+      expect(error.message).toBe('OpenAlex answered 401: a valid API key is needed to page past the first page');
+    }),
+  );
+
+  it.effect('fails with what the service says about a request it does not take', ({ expect }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(answer({ error: 'Invalid query', message: 'nosuch is not valid' }, 400));
+      expect(error.message).toBe('OpenAlex answered 400: nosuch is not valid');
+      for (const body of ['<html>', { error: 'Invalid query' }, { message: 7 }]) {
+        expect((yield* Effect.flip(answer(body, 400))).message).toBe('OpenAlex answered 400');
+      }
+    }),
+  );
+
+  it.effect('reads the recorded records of the live service', ({ expect }) =>
+    Effect.gen(function* () {
+      const objects: Record<string, Row.EchoJson[]> = {};
+      const recordings: Record<string, unknown> = { institutions, authors, works };
+      for (const mapping of openAlexMount.types) {
+        const page = yield* answer(recordings[mapping.table]);
+        if (page === 'limited') {
+          return expect.fail('The recording is a refusal');
+        }
+        expect(page.records).toHaveLength(2);
+        expect(page.total).toBeGreaterThan(100_000);
+        for (const record of page.records) {
+          expect(Object.keys(record)).toEqual(expect.arrayContaining(selectOf(mapping)));
+        }
+        objects[mapping.table] = yield* Effect.forEach(page.records, (record) =>
+          Row.toEchoJson(openAlexMount, mapping, toRow(mapping, record), { mounts: [openAlexMount] }),
+        );
+      }
+
+      const metaOf = (table: string, ...ids: string[]) =>
+        ids.map((id) => ({ '@meta': { keys: [{ source: `openalex/${table}`, id }] } }));
+      expect(objects.institutions).toMatchObject(metaOf('institutions', '1294671590', '142606810'));
+      expect(objects.authors).toMatchObject(metaOf('authors', '5146805289', '5066405480'));
+      expect(objects.works).toMatchObject(metaOf('works', '1775749144', '1979290264'));
+      expect(objects.institutions).toMatchObject([
+        { name: 'Centre National de la Recherche Scientifique', website: 'https://www.cnrs.fr' },
+        { name: 'Pacific Northwest National Laboratory', website: 'https://www.pnnl.gov/' },
+      ]);
+      expect(objects.authors.map(({ fullName }) => fullName)).toEqual([
+        'Royal Botanic Garden Edinburgh',
+        'Leho Tedersoo',
+      ]);
+      expect(objects.works.map(({ year, citations }) => [year, citations])).toEqual([
+        [1951, 331584],
+        [2006, 322860],
+      ]);
+      expect(objects.works.every(({ title }) => typeof title === 'string' && title.length > 0)).toBe(true);
+
+      // A ref is the ECHO id of the row that the record names.
+      const encode = (index: number, key: bigint) => RowId.encode(openAlexMount, openAlexMount.types[index], [key]);
+      expect(JSON.stringify(objects.authors[0].organization)).toContain(yield* encode(0, 167261309n));
+      expect(JSON.stringify(objects.authors[1].organization)).toContain(yield* encode(0, 28022161n));
+      expect(objects.works.map(({ authors }) => (Array.isArray(authors) ? authors.length : 0))).toEqual([4, 2]);
+      expect(JSON.stringify(objects.works[1].authors)).toContain(yield* encode(1, 5045921227n));
     }),
   );
 
