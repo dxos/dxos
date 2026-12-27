@@ -101,6 +101,9 @@ const Conversation = ({
   );
 };
 
+/** The frame of the conversation's own tiles, so the cards after them read as one column with them. */
+const TILE = { grid: true, border: false, classNames: 'dx-attention-surface overflow-hidden rounded-md' };
+
 /** A row of two lines: what it is, and what it says. */
 const DetailRow = ({ icon, label, text, testId }: { icon: string; label: string; text: string; testId?: string }) => (
   <Card.Row icon={icon} align='start' data-testid={testId}>
@@ -136,7 +139,7 @@ const Details = ({ task, client, draft }: { task: Task.Task; client?: ClientKey;
   const reason = reasonOf(task);
   const citations = draft ? citationsOf(draft) : [];
   return (
-    <Card.Root grid data-testid='desk.task.details'>
+    <Card.Root {...TILE} data-testid='desk.task.details'>
       <Card.Header>
         <Card.Title>Details</Card.Title>
       </Card.Header>
@@ -189,11 +192,14 @@ export const TaskDetail = ({ task: selected, version }: TaskDetailProps) => {
         {task ? (
           <Conversation key={task.id} task={task} drafts={drafts}>
             {threads.map((thread) => (
-              <Card.Root key={thread.question.id} data-testid='desk.task.question'>
+              <Card.Root key={thread.question.id} {...TILE} data-testid='desk.task.question'>
                 <Card.Body>
-                  <Card.Row>
-                    <TaskQuestion thread={thread} onAnswer={(text) => answer(task, text)} />
-                  </Card.Row>
+                  <TaskQuestion
+                    // On the card's own rails, so its icon and text line up with the other cards'.
+                    classNames='col-span-full grid-cols-subgrid gap-x-[inherit]'
+                    thread={thread}
+                    onAnswer={(text) => answer(task, text)}
+                  />
                 </Card.Body>
               </Card.Root>
             ))}

@@ -104,8 +104,8 @@ The wall between clients is real and works in one page. Two things DESIGN.md ass
   `Scene`, which is built for one shared space.
 - `TaskList` with `groups` and `hierarchical`, and `TaskQuestion` (`ui/react-ui-task`); `Gantt`
   (`ui/react-ui-trace`); `FactViewer` (`ui/react-ui-rdf`).
-- `Mailbox` (`plugins/plugin-inbox`) for Desk. Messages need a `threadId` or the mailbox list hides them
-  (`stories/stories-inbox/src/testing/seed.ts`).
+- `Mailbox` (`plugins/plugin-inbox`) for Desk. A `threadId` groups a conversation; a message
+  without one is listed on its own.
 
 #### Add
 

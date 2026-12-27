@@ -11,6 +11,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -65,6 +66,9 @@ export const DeskProvider = ({ pace = 400, interval = 2_500, initial = 0, childr
   const [published, setPublished] = useState(false);
   const [error, setError] = useState<string>();
 
+  /** Ends what the current desk is still doing when it is reset, so nothing of it reaches the next one. */
+  const actionsRef = useRef(new AbortController());
+
   const perform = useCallback((effect: Effect.Effect<unknown, DeskError>, done?: () => void) => {
     setError(undefined);
     Effect.runFork(
@@ -72,11 +76,14 @@ export const DeskProvider = ({ pace = 400, interval = 2_500, initial = 0, childr
         Effect.tap(() => Effect.sync(() => done?.())),
         Effect.catch((cause) => Effect.sync(() => setError(cause.message))),
       ),
+      { signal: actionsRef.current.signal },
     );
   }, []);
 
   useEffect(() => {
     const next = new ClientDesk({ pace });
+    const actions = new AbortController();
+    actionsRef.current = actions;
     const fiber = Effect.runFork(
       next.open().pipe(
         Effect.andThen(Effect.forEach(Array.from({ length: initial }), () => next.sendNext())),
@@ -95,6 +102,7 @@ export const DeskProvider = ({ pace = 400, interval = 2_500, initial = 0, childr
       ),
     );
     return () => {
+      actions.abort();
       setDesk(undefined);
       setPlaying(false);
       setPublished(false);

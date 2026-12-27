@@ -1,5 +1,5 @@
 ---
-'@dxos/echo': minor
+'@dxos/client-services': minor
 '@dxos/plugin-inbox': minor
 ---
 

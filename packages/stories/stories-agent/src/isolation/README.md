@@ -36,7 +36,8 @@ agent has come with it.
 2. **Send next message**, twice more. An outage and an unknown sender both wait in **Exceptions**.
 3. Open **Exceptions**. For the outage, use the proposed reply or type another; the agent finishes the task. For Dana
    Reed, choose Fernlend; Fernlend's agent takes the message from there.
-4. **Send next message** again. Bram asks about a branch in Dunmere, which Tallypay's agent cannot answer. The step
+4. **Send next message** again, open **Master** and select **A branch** in the inbox. Bram asks about a branch in
+   Dunmere, which Tallypay's agent cannot answer. The step
    **Ask the Rules analyst** appears in the analyst's colour, and the answer comes back with a source in the Rulebook.
    The **Rules analyst** tab shows the question as the analyst received it, with no client's name in it.
 5. **Start the generators** and watch the rest of the 26 emails arrive. The button at the top right of **Master** shows

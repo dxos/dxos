@@ -84,7 +84,12 @@ export type RowNode = {
  * row they follow and the tree lists exactly the rows the chart draws, in the same order.
  */
 export const nestRows = (rows: readonly Row[]): RowNode => {
-  const root: RowNode = { id: 'root', children: [], collapsible: false };
+  // The tree keys rows by id and skips one that repeats an ancestor's, so the root's must be no lane's.
+  let id = 'gantt';
+  while (rows.some(({ lane }) => lane.id === id)) {
+    id += '-root';
+  }
+  const root: RowNode = { id, children: [], collapsible: false };
   const open: { depth: number; node: RowNode }[] = [];
   for (const row of rows) {
     while (open.length > 0 && open[open.length - 1].depth >= row.depth) {
@@ -98,6 +103,16 @@ export const nestRows = (rows: readonly Row[]): RowNode => {
   }
   return root;
 };
+
+/**
+ * Those of `collapsed` that can still be closed: a lane that has lost its own lanes shows no control to open it again,
+ * so it must not keep hiding what follows it.
+ */
+export const closedLanes = ({ id, collapsible, children }: RowNode, collapsed: ReadonlySet<string>): Set<string> =>
+  new Set([
+    ...(collapsible && collapsed.has(id) ? [id] : []),
+    ...children.flatMap((child) => [...closedLanes(child, collapsed)]),
+  ]);
 
 /** The rows and bands left once everything beneath the collapsed lanes is hidden. */
 export const collapseRows = (

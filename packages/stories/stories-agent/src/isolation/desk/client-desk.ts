@@ -4,6 +4,7 @@
 
 import { create } from '@bufbuild/protobuf';
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 
 import { Client } from '@dxos/client';
 import { MemoryEdgeFeeds } from '@dxos/client-services/testing';
@@ -100,7 +101,8 @@ export class ClientDesk {
   /** When the desk's newest event happened, in the demo's own time. */
   #clock = KNOWLEDGE_DATE;
   #published = false;
-  #publishing = false;
+  /** One publication at a time: a call made during another waits, and publishes only if that one failed. */
+  readonly #publishing = Semaphore.makeUnsafe(1);
   /** Tasks whose answer is being carried out, by id, so a second answer meanwhile does nothing. */
   readonly #answering = new Set<string>();
 
@@ -292,10 +294,9 @@ export class ClientDesk {
    */
   publish(): Effect.Effect<void, DeskError> {
     return Effect.gen({ self: this }, function* () {
-      if (this.#published || this.#publishing) {
+      if (this.#published) {
         return;
       }
-      this.#publishing = true;
       const { operator, knowledge, clients } = this.#ready;
       const date = latest(this.#clock, PUBLICATION.date);
       this.#clock = date;
@@ -322,7 +323,7 @@ export class ClientDesk {
         TaskSet.addTaskToSet(taskSet, task);
       }
       this.#published = true;
-    }).pipe(Effect.ensuring(Effect.sync(() => (this.#publishing = false))));
+    }).pipe(this.#publishing.withPermit);
   }
 
   //
@@ -338,18 +339,24 @@ export class ClientDesk {
   #deliver(message: Message.Message, key: ClientKey, by: 'rule' | 'operator'): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       const { space, feed } = this.client(key);
-      yield* append(
-        space,
-        feed,
-        Message.make({
-          [Obj.Meta]: { keys: [{ source: DESK_MESSAGE_KEY, id: message.id }] },
-          created: message.created,
-          sender: { role: 'user', name: message.sender.name, email: message.sender.email },
-          threadId: message.threadId,
-          blocks: [{ _tag: 'text', text: Message.extractText(message) }],
-          properties: { subject: message.properties?.subject },
-        }),
+      // A retry may follow an attempt that failed only after the message was in the mailbox.
+      const delivered = yield* Feed.query(feed, Filter.type(Message.Message)).run.pipe(
+        Effect.provide(Database.layer(space.db)),
       );
+      if (!delivered.some((copy) => keyOf(copy, DESK_MESSAGE_KEY) === message.id)) {
+        yield* append(
+          space,
+          feed,
+          Message.make({
+            [Obj.Meta]: { keys: [{ source: DESK_MESSAGE_KEY, id: message.id }] },
+            created: message.created,
+            sender: { role: 'user', name: message.sender.name, email: message.sender.email },
+            threadId: message.threadId,
+            blocks: [{ _tag: 'text', text: Message.extractText(message) }],
+            properties: { subject: message.properties?.subject },
+          }),
+        );
+      }
       this.#ready.desk.db.add(Obj.make(Route, { message: message.id, client: key, by }));
     });
   }

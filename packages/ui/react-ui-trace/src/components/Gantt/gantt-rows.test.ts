@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { type RowNode, collapseRows, nestRows, orderRows } from './gantt-rows.ts';
+import { type RowNode, closedLanes, collapseRows, nestRows, orderRows } from './gantt-rows.ts';
 import { type GanttGroup, type GanttLane } from './Gantt.tsx';
 
 const lane = (id: string, rest: Partial<GanttLane> = {}): GanttLane => ({
@@ -165,5 +165,23 @@ describe('collapseRows', () => {
     const { rows } = orderRows(groups, [lane('last', { groupId: 'one' }), lane('nested', { groupId: 'one:a' })]);
     expect(nestRows(rows).children.map(({ id, collapsible }) => [id, collapsible])).toEqual([['last', false]]);
     expect(nestRows(orderRows(groups, lanes).rows).children[0].collapsible).toBe(true);
+  });
+
+  test("the root's id is no lane's", ({ expect }) => {
+    const { rows } = orderRows([], [lane('gantt'), lane('gantt-root'), lane('root')]);
+    const tree = nestRows(rows);
+    expect(tree.children.map(({ id }) => id)).toEqual(['gantt', 'gantt-root', 'root']);
+    expect(tree.children.map(({ id }) => id)).not.toContain(tree.id);
+  });
+
+  test('a closed lane that loses its own lanes opens again', ({ expect }) => {
+    const parent = lane('parent', { groupId: 'one' });
+    const child = lane('child', { groupId: 'one', parentId: 'parent' });
+    const nested = lane('nested', { groupId: 'one:a' });
+    const closed = (lanes: GanttLane[]) => [
+      ...closedLanes(nestRows(orderRows(groups, lanes).rows), new Set(['parent'])),
+    ];
+    expect(closed([parent, child, nested])).toEqual(['parent']);
+    expect(closed([parent, nested])).toEqual([]);
   });
 });

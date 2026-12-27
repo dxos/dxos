@@ -28,7 +28,7 @@ import * as Util from '@dxos/react-ui/Util';
 import { type Hue, mx } from '@dxos/ui-theme';
 
 import { translationKey } from '../../translations.ts';
-import { type Band, type Row, type RowNode, collapseRows, nestRows, orderRows } from './gantt-rows.ts';
+import { type Band, type Row, type RowNode, closedLanes, collapseRows, nestRows, orderRows } from './gantt-rows.ts';
 import { type GanttAxis, type GanttScale, formatElapsed, timeScale, unitScale } from './gantt-scale.ts';
 import { useEnter } from './useEnter.ts';
 import { useRangeTween } from './useRangeTween.ts';
@@ -324,10 +324,10 @@ const GanttRoot = Util.composable<HTMLDivElement, GanttRootProps>(
     );
     const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     const [legendWidth, setLegendWidth] = useState(0);
-    const [collapsed, setCollapsedState] = useState<ReadonlySet<string>>(new Set());
+    const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(new Set());
     const setCollapsed = useCallback(
       (laneId: string, collapsed: boolean) =>
-        setCollapsedState((previous) => {
+        setCollapsedIds((previous) => {
           const next = new Set(previous);
           if (collapsed) {
             next.add(laneId);
@@ -340,6 +340,7 @@ const GanttRoot = Util.composable<HTMLDivElement, GanttRootProps>(
     );
     const ordered = useMemo(() => orderRows(groups, lanes), [groups, lanes]);
     const tree = useMemo(() => nestRows(ordered.rows), [ordered]);
+    const collapsed = useMemo(() => closedLanes(tree, collapsedIds), [tree, collapsedIds]);
     const { rows, bands } = useMemo(() => collapseRows(ordered, collapsed), [ordered, collapsed]);
     const rowById = useMemo(() => new Map(rows.map((row) => [row.lane.id, row])), [rows]);
     const markerById = useMemo(() => new Map(markers.map((marker) => [marker.id, marker])), [markers]);
@@ -472,7 +473,7 @@ const GanttLegend = Util.composable<HTMLDivElement, GanttLegendProps>(({ childre
         {children}
       </div>
       <Tree.Root
-        id='gantt'
+        id={tree.id}
         model={model}
         // One row is as tall as a lane of the chart (`ROW_HEIGHT`).
         size='sm'
@@ -837,6 +838,17 @@ const GanttChart = forwardRef<SVGSVGElement, GanttChartProps>(({ classNames }, f
     [markers, nodeIdPrefix],
   );
   const current = currentId === undefined ? undefined : markerById.get(currentId);
+  // Closing a lane hides its nodes, and the arrow keys have nowhere to go from one that is not drawn.
+  const isHidden = (id: string | undefined): boolean => {
+    const marker = id === undefined ? undefined : markerById.get(id);
+    return marker !== undefined && !rowById.has(marker.laneId);
+  };
+  if (isHidden(currentId)) {
+    setCurrentId(undefined);
+  }
+  if (isHidden(openId)) {
+    setOpenId(undefined);
+  }
 
   /** The node an arrow key moves to from `from`; `from` itself where there is nowhere further to go. */
   const neighbour = (from: GanttMarker, key: string): GanttMarker => {

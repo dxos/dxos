@@ -955,7 +955,10 @@ export const TestLegendTree: Story = {
   args: {
     inspect: false,
     axis: 'time',
-    lanes: lanes.map((lane) => (lane.id === 'a:triage' || lane.id === 'a:docs' ? { ...lane, parentId: 'a' } : lane)),
+    lanes: [
+      ...lanes.map((lane) => (lane.id === 'a:triage' || lane.id === 'a:docs' ? { ...lane, parentId: 'a' } : lane)),
+      { id: 'gantt', label: 'A lane named as the tree is', status: 'done' },
+    ],
   },
   play: async ({ canvasElement }) => {
     const { userEvent } = await import('vitest/browser');
@@ -989,6 +992,23 @@ export const TestLegendTree: Story = {
     await expect(chart.getBoundingClientRect().height).toBe(height - (count - legendRows().length) * 24);
     await userEvent.keyboard('{ArrowRight}');
     await waitFor(() => expect(legendRows()).toHaveLength(count));
+
+    // A node hidden with its lane is no longer the current one, so the keyboard still moves over the chart.
+    const node = chart.querySelector('[data-lane-id="a:triage"][data-marker-id]');
+    if (!node) {
+      throw new Error('No node on the nested lane.');
+    }
+    await userEvent.click(node);
+    await waitFor(() => expect(chart.getAttribute('aria-activedescendant')).toBe(node.id));
+    await userEvent.click(branch);
+    await userEvent.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(chart.getAttribute('aria-activedescendant')).toBeNull());
+    chart.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => {
+      const active = chart.getAttribute('aria-activedescendant');
+      return expect(active && chart.querySelector(`[id="${active}"]`)).toBeTruthy();
+    });
   },
 };
 

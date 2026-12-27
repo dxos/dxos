@@ -278,6 +278,47 @@ describe('ClientDesk', () => {
     expect(waiting.status).toBe('done');
   });
 
+  test('a message is delivered once when the answer is given again', { timeout: 60_000 }, async ({ expect }) => {
+    const desk = await openDesk();
+    let waiting: Task.Task | undefined;
+    while (!waiting) {
+      await EffectEx.runPromise(desk.sendNext());
+      waiting = (await deskTasks(desk)).find(isWaiting);
+    }
+    const { space, feed } = desk.client('fernlend');
+    const count = async () =>
+      (
+        await EffectEx.runPromise(
+          Feed.query(feed, Filter.type(Message.Message)).run.pipe(Effect.provide(Database.layer(space.db))),
+        )
+      ).length;
+    const before = await count();
+    // Fails where the route is recorded, which is after the message is in the client's mailbox.
+    vi.spyOn(desk.deskSpace.db, 'add').mockImplementationOnce(() => {
+      throw new Error('offline');
+    });
+    await expect(EffectEx.runPromise(desk.answer(waiting, 'Fernlend'))).rejects.toThrow('offline');
+    expect(await count()).toBe(before + 1);
+    expect(isWaiting(waiting)).toBe(true);
+    await EffectEx.runPromise(desk.answer(waiting, 'Fernlend'));
+    expect(await count()).toBe(before + 1);
+    expect(waiting.status).toBe('done');
+  });
+
+  test('overlapping publications give each client one assessment', { timeout: 60_000 }, async ({ expect }) => {
+    const desk = await openDesk();
+    vi.spyOn(desk.operator, 'memory').mockImplementationOnce(() => {
+      throw new Error('offline');
+    });
+    const results = await Promise.allSettled([1, 2, 3].map(() => EffectEx.runPromise(desk.publish())));
+    // The first fails, the second waited for it and publishes, and the third finds it done.
+    expect(results.map(({ status }) => status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);
+    for (const { key } of CLIENTS) {
+      const tasks = await desk.client(key).space.db.query(Filter.type(Task.Task)).run();
+      expect(tasks.filter((task) => keyOf(task, ASSESSMENT_KEY))).toHaveLength(1);
+    }
+  });
+
   test('a notice and its assessments survive a failed attempt', { timeout: 60_000 }, async ({ expect }) => {
     const desk = await openDesk();
     const offline = () => {
