@@ -19,5 +19,6 @@ export const WelcomeContainer = ({ invitation }: WelcomeContainerProps) => {
   const hubUrl = getEnvString(client.config, 'DX_HUB_URL');
   invariant(hubUrl, 'Hub URL not found');
 
-  return <WelcomeScreen hubUrl={hubUrl} invitation={invitation} />;
+  // Keyed, since the form is filled in from the invitation once and a link can be opened while it is up.
+  return <WelcomeScreen key={invitation?.code} hubUrl={hubUrl} invitation={invitation} />;
 };

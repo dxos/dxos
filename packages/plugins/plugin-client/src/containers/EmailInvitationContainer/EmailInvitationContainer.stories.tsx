@@ -22,22 +22,18 @@ import { ClientCapabilities } from '#types';
 
 import { EmailInvitationContainer } from './EmailInvitationContainer.tsx';
 
-/** A Hub with one invitation left, where only `member@example.com` has an account. */
+/** A Hub where nobody else has an account yet. */
 const createHub = () => {
-  let invitationsRemaining = 1;
   const hub = Account.createHubClient('https://hub.example.com/');
   hub.getAccount = async () => ({
     identityDid: 'did:halo:me',
     email: 'me@example.com',
     emailVerified: true,
     createdAt: new Date(0).toISOString(),
-    invitationsRemaining,
+    invitationsRemaining: 1,
   });
-  hub.checkEmailExists = async (_ctx, { email }) => ({ exists: email === 'member@example.com' });
-  hub.issueAccountInvitation = async () => {
-    invitationsRemaining--;
-    return { code: 'XK4F9P2A' };
-  };
+  hub.checkEmailExists = async () => ({ exists: false });
+  hub.issueAccountInvitation = async () => ({ code: 'XK4F9P2A' });
   return hub;
 };
 
@@ -92,22 +88,18 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
-/** Only the link for someone new carries an account invitation. */
 export const Test: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const email = await canvas.findByTestId('emailInvitation.email', undefined, { timeout: 10_000 });
-
-    await userEvent.type(email, 'member@example.com{Enter}');
-    await expect(await canvas.findByTestId('emailInvitation.link')).toHaveValue(
-      'https://composer.space/?spaceInvitationCode=space',
-    );
-
-    await userEvent.clear(email);
-    await expect(canvas.queryByTestId('emailInvitation.link')).toBeNull();
     await userEvent.type(email, 'guest@example.com{Enter}');
     await expect(await canvas.findByTestId('emailInvitation.link')).toHaveValue(
       'https://composer.space/?spaceInvitationCode=space&accountInvitationCode=XK4F9P2A&email=guest%40example.com',
     );
+    // A second press would spend another account invitation on the same person.
+    await expect(canvas.getByTestId('emailInvitation.create')).toBeDisabled();
+
+    await userEvent.type(email, 'x');
+    await expect(canvas.queryByTestId('emailInvitation.link')).toBeNull();
   },
 };

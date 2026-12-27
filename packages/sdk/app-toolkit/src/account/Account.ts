@@ -112,6 +112,9 @@ export const isAccountMissing = (error: unknown): boolean => {
   return type === 'no_account' || type === 'identity_not_associated_with_account';
 };
 
+/** Bounds a lookup so an unresponsive hub cannot leave the signup flow pending. */
+const LOOKUP_TIMEOUT_MS = 10_000;
+
 /** `unknown` when Hub could not be asked, which says nothing either way. */
 export type AccountStatus = 'present' | 'missing' | 'unknown';
 
@@ -120,6 +123,10 @@ export const getStatus = Effect.fn(function* ({ hub }: { hub: HubHttpClient }) {
   return yield* Effect.tryPromise(() => hub.getAccount(DxContext.default())).pipe(
     Effect.map((): AccountStatus => 'present'),
     Effect.catch((error) => Effect.succeed<AccountStatus>(isAccountMissing(error) ? 'missing' : 'unknown')),
+    Effect.timeoutOrElse({
+      duration: Duration.millis(LOOKUP_TIMEOUT_MS),
+      orElse: () => Effect.succeed<AccountStatus>('unknown'),
+    }),
   );
 });
 
@@ -187,14 +194,11 @@ export const checkAccessCode = Effect.fn(function* ({ hub, code }: { hub: HubHtt
  */
 export type EmailProbeResult = 'exists' | 'available' | 'unavailable';
 
-/** Bounds the probe so an unresponsive hub cannot leave the signup flow pending. */
-const EMAIL_PROBE_TIMEOUT_MS = 10_000;
-
 /** Probe whether an address already has an Account. Failures resolve to `unavailable` — never throws. */
 export const probeEmail = Effect.fn(function* ({ hub, email }: { hub: HubHttpClient; email: string }) {
   return yield* Effect.tryPromise(() => hub.checkEmailExists(DxContext.default(), { email })).pipe(
     Effect.timeoutOrElse({
-      duration: Duration.millis(EMAIL_PROBE_TIMEOUT_MS),
+      duration: Duration.millis(LOOKUP_TIMEOUT_MS),
       orElse: () => Effect.fail(new EmailProbeUnavailableError({ message: 'Email probe timed out.' })),
     }),
     Effect.map(({ exists }): EmailProbeResult => (exists ? 'exists' : 'available')),
@@ -255,17 +259,22 @@ export const redeemAccessCode = Effect.fn(function* ({
  *
  * `ensureIdentity` is injected so the caller's operation invoker creates the identity (firing
  * `IdentityCreated`, which provisions the identity's spaces).
+ *
+ * A redemption given up on after `redemptionTimeout` can still go through, so a caller that sets it has to look for the
+ * account after a failure.
  */
 export const signUpWithEmail = Effect.fn(function* <E>({
   hub,
   email,
   code,
   ensureIdentity,
+  redemptionTimeout = Duration.infinity,
 }: {
   hub: HubHttpClient;
   email: string;
   code?: string;
   ensureIdentity: Effect.Effect<Identity, E>;
+  redemptionTimeout?: Duration.Input;
 }) {
   const probe = yield* probeEmail({ hub, email });
   if (probe === 'exists') {
@@ -276,7 +285,12 @@ export const signUpWithEmail = Effect.fn(function* <E>({
   }
 
   const identity = yield* ensureIdentity;
-  return yield* redeemAccessCode({ hub, identity, email, code });
+  return yield* redeemAccessCode({ hub, identity, email, code }).pipe(
+    Effect.timeoutOrElse({
+      duration: redemptionTimeout,
+      orElse: () => Effect.fail(new AccountRedemptionError({ message: 'Hub did not answer.' })),
+    }),
+  );
 });
 
 //
@@ -291,11 +305,19 @@ export const withAccountInvitation = (link: string, { code, email }: { code: str
   return url.toString();
 };
 
+/** The account invitation a link carries, if any; reads what {@link withAccountInvitation} writes. */
+export const readAccountInvitation = (url: URL): { code: string; email: string } | undefined => {
+  const code = url.searchParams.get('accountInvitationCode');
+  const email = url.searchParams.get('email');
+  return code && email ? { code, email } : undefined;
+};
+
 /**
  * Make `createLink`'s link work for the person at `email` whether or not they have an account yet: someone without one
  * can also create it from the link, which spends one of the caller's account invitations.
  *
- * `createLink` runs before the invitation is issued, since an issued one cannot be taken back if the link fails.
+ * `createLink` runs before the invitation is issued, since an issued one cannot be taken back if the link fails. The
+ * quota is checked before either, so that running out leaves no unused link behind.
  */
 export const createInvitationLink = Effect.fn(function* <E>({
   hub,
@@ -311,11 +333,20 @@ export const createInvitationLink = Effect.fn(function* <E>({
     return yield* Effect.fail(new EmailProbeUnavailableError());
   }
 
-  const link = yield* createLink;
   if (probe === 'exists') {
-    return { link };
+    return { link: yield* createLink };
   }
 
+  const { invitationsRemaining } = yield* Effect.tryPromise({
+    try: () => hub.getAccount(DxContext.default()),
+    catch: InvitationIssueError.wrap(),
+  });
+  if (invitationsRemaining <= 0) {
+    const type: AccountErrorType = 'no_invitations_remaining';
+    return yield* Effect.fail(new InvitationIssueError({ context: { type } }));
+  }
+
+  const link = yield* createLink;
   const { code } = yield* Effect.tryPromise({
     try: () => hub.issueAccountInvitation(DxContext.default()),
     catch: InvitationIssueError.wrap(),

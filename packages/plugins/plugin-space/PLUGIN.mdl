@@ -2355,6 +2355,14 @@ decision D-156: The guest confirms the address before anything is redeemed, and 
   why: A copied link does not prove who holds the mailbox, and EDGE replicates nothing to an identity without an account.
 ```
 
+```mdl
+decision D-157: A link that carries both invitations offers sign-up by email only. Atmosphere sign-up stays everywhere else, and can be added here later.
+  date: 2026-12-26
+  by: user:wittjosiah
+  affects: [F-2.6]
+  why: An Atmosphere sign-up finishes in another tab, and until it does the two tabs cannot tell it from a sign-up yet to start.
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl

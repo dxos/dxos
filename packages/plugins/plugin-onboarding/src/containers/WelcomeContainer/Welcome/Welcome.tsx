@@ -116,6 +116,7 @@ export const Welcome = ({
   // The invitation brings its own code, so confirming the address is all that is left.
   const invitationEnabled = !!invitation && (!!onCreateAccount || !!onCreateAccountWithOAuth);
   const signupEnabled = codeSignupEnabled || waitlistEnabled || invitationEnabled;
+  const loginEnabled = !!onEmailLogin || !!onPasskey || !!onJoinIdentity || !!onRecoverIdentity || !!onRecoverWithOAuth;
   const initialSignupStep: SignupStep = invitationEnabled ? 'auth' : 'collect';
   const defaultSignupMode: SignupMode = codeSignupEnabled ? 'code' : 'waitlist';
 
@@ -136,6 +137,8 @@ export const Welcome = ({
   // atproto handle (e.g. `you.bsky.social`) forwarded to the OAuth flow as a login hint.
   const [atmosphereHandle, setAtmosphereHandle] = useState('');
   const [pending, setPending] = useState(false);
+  // Narrower than `pending`: whatever else the form waits for, the user can leave without an account.
+  const [entering, setEntering] = useState(false);
   // Separate from `pending`, whose call resolves as soon as the provider's page opens — this stays
   // set for the part the user actually waits on.
   const [oauthPending, setOauthPending] = useState(false);
@@ -270,17 +273,33 @@ export const Welcome = ({
   }, [code, onValidateInvitationCode, t]);
 
   const handleCreateAccount = useCallback(async () => {
+    if (formPending) {
+      return;
+    }
     if (!validEmail(email)) {
       emailRef.current?.focus();
       return;
     }
     setPending(true);
+    setEntering(true);
     try {
       await onCreateAccount?.({ code, email });
     } finally {
       setPending(false);
+      setEntering(false);
     }
-  }, [code, email, onCreateAccount]);
+  }, [formPending, code, email, onCreateAccount]);
+
+  const handleSkipAccount = useCallback(async () => {
+    setPending(true);
+    setEntering(true);
+    try {
+      await onSkipAccount?.();
+    } finally {
+      setPending(false);
+      setEntering(false);
+    }
+  }, [onSkipAccount]);
 
   // Signup-specific failures report under the signup email field rather than as a
   // generic delivery error.
@@ -289,7 +308,11 @@ export const Welcome = ({
     error === 'account-exists' ||
     error === 'email-check-unavailable' ||
     error === 'invitation-invalid'
-      ? t(errorMessageKeys[error])
+      ? t(
+          error === 'account-exists' && !loginEnabled
+            ? 'account-exists-no-login-error.message'
+            : errorMessageKeys[error],
+        )
       : null;
 
   const handleSwitchToEmailLogin = useCallback(() => {
@@ -402,13 +425,15 @@ export const Welcome = ({
       <Layout.Flex column gap='2xl' classNames='z-10 p-8 md:px-16'>
         <ComposerLogoMark classNames='text-[80px] leading-[1.5]' />
 
-        {state === WelcomeState.INIT && !signupEnabled && loginTab}
+        {state === WelcomeState.INIT &&
+          !signupEnabled &&
+          (loginEnabled || !invitation ? loginTab : <h2 className='text-2xl'>{t('signup-invitation.title')}</h2>)}
 
         {state === WelcomeState.INIT && signupEnabled && (
           <Tabs.Root
             orientation='horizontal'
             classNames='flex flex-col gap-6'
-            value={tab}
+            value={loginEnabled ? tab : 'signup'}
             onValueChange={(value) => {
               const next = value as Tab;
               setTab(next);
@@ -418,14 +443,16 @@ export const Welcome = ({
               }
             }}
           >
-            <Tabs.List classNames='p-0 gap-1 border-b border-neutral-700'>
-              <Tabs.Trigger value='login' classNames={tabClassNames}>
-                {t('login-tab.label')}
-              </Tabs.Trigger>
-              <Tabs.Trigger value='signup' classNames={tabClassNames}>
-                {t('signup-tab.label')}
-              </Tabs.Trigger>
-            </Tabs.List>
+            {loginEnabled && (
+              <Tabs.List classNames='p-0 gap-1 border-b border-neutral-700'>
+                <Tabs.Trigger value='login' classNames={tabClassNames}>
+                  {t('login-tab.label')}
+                </Tabs.Trigger>
+                <Tabs.Trigger value='signup' classNames={tabClassNames}>
+                  {t('signup-tab.label')}
+                </Tabs.Trigger>
+              </Tabs.List>
+            )}
 
             <Tabs.Content value='login'>{loginTab}</Tabs.Content>
 
@@ -505,7 +532,7 @@ export const Welcome = ({
                         onSubmit={handleCreateAccount}
                         validation={signupEmailError}
                       />
-                      {error === 'account-exists' && (
+                      {error === 'account-exists' && onEmailLogin && (
                         <SwapLink onClick={handleSwitchToEmailLogin}>{t('log-in-instead-link.label')}</SwapLink>
                       )}
                     </>
@@ -548,9 +575,6 @@ export const Welcome = ({
                   {codeSignupEnabled && (!invitationEnabled || error === 'invitation-invalid') && (
                     <SwapLink onClick={() => setSignupStep('collect')}>{t('use-different-code-link.label')}</SwapLink>
                   )}
-                  {onSkipAccount && !pending && (
-                    <SwapLink onClick={onSkipAccount}>{t('skip-account-link.label')}</SwapLink>
-                  )}
                 </Layout.Flex>
               )}
             </Tabs.Content>
@@ -578,6 +602,9 @@ export const Welcome = ({
             </Layout.Container>
           </Layout.Flex>
         )}
+
+        {/* Outside every step: with an identity and a shut gate, it can be the only way on. */}
+        {onSkipAccount && !entering && <SwapLink onClick={handleSkipAccount}>{t('skip-account-link.label')}</SwapLink>}
 
         <Layout.Flex column classNames='z-[11] mt-auto'>
           <a href='https://dxos.org' target='_blank' rel='noreferrer'>

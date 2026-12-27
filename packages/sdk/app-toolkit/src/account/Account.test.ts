@@ -3,11 +3,14 @@
 //
 
 import * as Effect from 'effect/Effect';
-import { describe, test } from 'vitest';
+import { describe, onTestFinished, test, vi } from 'vitest';
 
 import { Config } from '@dxos/client';
 import { DEFAULT_HUB_URL } from '@dxos/client-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { PublicKey } from '@dxos/keys';
+import { buf, fromPublicKey } from '@dxos/protocols/buf';
+import { IdentitySchema } from '@dxos/protocols/buf/dxos/client/services_pb';
 
 import * as Account from './Account.ts';
 
@@ -85,80 +88,116 @@ describe('accountErrorType', () => {
 
 describe('createInvitationLink', () => {
   const LINK = 'https://composer.space/?spaceInvitationCode=space';
+  const EMAIL = 'guest+1@example.com';
 
   /** Records the order of the calls that cost something: making the link and issuing an invitation. */
-  const setup = (checkEmailExists: () => Promise<{ exists: boolean }>) => {
+  const setup = ({ exists = false, invitationsRemaining = 1 } = {}) => {
     const calls: string[] = [];
     const hub = Account.createHubClient('https://hub.test/');
-    hub.checkEmailExists = checkEmailExists;
+    hub.getAccount = async () => makeAccount(invitationsRemaining);
+    hub.checkEmailExists = async () => ({ exists });
     hub.issueAccountInvitation = async () => {
       calls.push('issue');
       return { code: 'ABCD2345' };
     };
-    const create = (link: () => Promise<string> = async () => LINK) =>
-      EffectEx.runAndForwardErrors(
-        Account.createInvitationLink({
-          hub,
-          email: 'guest+1@example.com',
-          createLink: Effect.tryPromise(() => {
-            calls.push('link');
-            return link();
-          }),
-        }),
-      );
-    return { calls, create };
+    const createLink = Effect.sync(() => {
+      calls.push('link');
+      return LINK;
+    });
+    const create = () => EffectEx.runAndForwardErrors(Account.createInvitationLink({ hub, email: EMAIL, createLink }));
+    return { hub, calls, create };
   };
 
   test('lets someone without an account sign up from the link', async ({ expect }) => {
-    const { calls, create } = setup(async () => ({ exists: false }));
-    const { link, code } = await create();
-    expect(code).toBe('ABCD2345');
-    expect(Object.fromEntries(new URL(link).searchParams)).toEqual({
-      spaceInvitationCode: 'space',
-      accountInvitationCode: 'ABCD2345',
-      email: 'guest+1@example.com',
-    });
+    const { calls, create } = setup();
+    const url = new URL((await create()).link);
+    expect(url.searchParams.get('spaceInvitationCode')).toBe('space');
+    expect(Account.readAccountInvitation(url)).toEqual({ code: 'ABCD2345', email: EMAIL });
+    // An issued invitation cannot be taken back if the link then fails.
     expect(calls).toEqual(['link', 'issue']);
   });
 
   test('spends no invitation on someone who has an account', async ({ expect }) => {
-    const { calls, create } = setup(async () => ({ exists: true }));
+    const { calls, create } = setup({ exists: true });
     expect(await create()).toEqual({ link: LINK });
     expect(calls).toEqual(['link']);
   });
 
-  test('spends nothing when the address cannot be checked or the link fails', async ({ expect }) => {
-    const unavailable = setup(() => Promise.reject(new Error('offline')));
-    await expect(unavailable.create()).rejects.toThrow(Account.EmailProbeUnavailableError);
-    expect(unavailable.calls).toEqual([]);
+  test('makes no link when the address cannot be checked or no invitation is left', async ({ expect }) => {
+    const unchecked = setup();
+    unchecked.hub.checkEmailExists = () => Promise.reject(new Error('offline'));
+    await expect(unchecked.create()).rejects.toThrow(Account.EmailProbeUnavailableError);
+    expect(unchecked.calls).toEqual([]);
 
-    const broken = setup(async () => ({ exists: false }));
-    await expect(broken.create(() => Promise.reject(new Error('no link')))).rejects.toThrow();
-    expect(broken.calls).toEqual(['link']);
+    const spent = setup({ invitationsRemaining: 0 });
+    const error = await spent.create().catch((error: unknown) => error);
+    expect(Account.accountErrorType(error)).toBe('no_invitations_remaining');
+    expect(spent.calls).toEqual([]);
   });
 });
 
 describe('getStatus', () => {
-  const getStatus = (error?: Error) => {
+  test.for([
+    { hub: 'has the account', getAccount: async () => makeAccount(), status: 'present' },
+    {
+      hub: 'has no account',
+      getAccount: () => Promise.reject(Object.assign(new Error('not found'), { data: { type: 'no_account' } })),
+      status: 'missing',
+    },
+    { hub: 'fails', getAccount: () => Promise.reject(new Error('offline')), status: 'unknown' },
+    { hub: 'does not answer', getAccount: () => new Promise<never>(() => {}), status: 'unknown' },
+  ])('is $status when Hub $hub', async ({ getAccount, status }, { expect }) => {
+    useFakeTimers();
     const hub = Account.createHubClient('https://hub.test/');
-    hub.getAccount = async () => {
-      if (error) {
-        throw error;
-      }
-      return {
-        identityDid: 'did:halo:me',
-        email: 'me@example.com',
-        emailVerified: true,
-        createdAt: new Date(0).toISOString(),
-        invitationsRemaining: 0,
-      };
-    };
-    return EffectEx.runAndForwardErrors(Account.getStatus({ hub }));
-  };
+    hub.getAccount = getAccount;
+    const settled = vi.fn();
+    void EffectEx.runAndForwardErrors(Account.getStatus({ hub })).then(settled);
 
-  test('tells an identity without an account from a Hub that did not answer', async ({ expect }) => {
-    expect(await getStatus()).toBe('present');
-    expect(await getStatus(Object.assign(new Error('not found'), { data: { type: 'no_account' } }))).toBe('missing');
-    expect(await getStatus(new Error('offline'))).toBe('unknown');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(settled).toHaveBeenCalledWith(status);
   });
 });
+
+describe('signUpWithEmail', () => {
+  test.for([
+    // The CLI answers a failure by telling the user to delete the identity, which could own the account by then.
+    { redemptionTimeout: undefined, ended: false },
+    { redemptionTimeout: '30 seconds', ended: true },
+  ] as const)('a redemption with a limit of $redemptionTimeout gives up: $ended', async (options, { expect }) => {
+    useFakeTimers();
+    const hub = Account.createHubClient('https://hub.test/');
+    hub.checkEmailExists = async () => ({ exists: false });
+    hub.redeemInvitationCode = () => new Promise(() => {});
+    const ensureIdentity = Effect.succeed(
+      buf.create(IdentitySchema, { did: 'did:halo:me', identityKey: fromPublicKey(PublicKey.random()) }),
+    );
+    const failed = vi.fn();
+    void EffectEx.runAndForwardErrors(
+      Account.signUpWithEmail({
+        hub,
+        email: 'me@example.com',
+        code: 'XK4F9P2A',
+        ensureIdentity,
+        redemptionTimeout: options.redemptionTimeout,
+      }),
+    ).catch(failed);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(failed).toHaveBeenCalledTimes(options.ended ? 1 : 0);
+  });
+});
+
+const makeAccount = (invitationsRemaining = 0) => ({
+  identityDid: 'did:halo:me',
+  email: 'me@example.com',
+  emailVerified: true,
+  createdAt: new Date(0).toISOString(),
+  invitationsRemaining,
+});
+
+const useFakeTimers = () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+};

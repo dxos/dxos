@@ -20,9 +20,9 @@ await Harness.preload({ plugins: [ClientPlugin.make({}), SpacePlugin.make({})] }
 
 describe('SpaceOperation.GetShareLink', () => {
   test('admits anyone as an administrator unless the caller narrows it', async ({ expect }) => {
-    const harness = await Harness.createComposerTestApp({ plugins: [ClientPlugin.make({}), SpacePlugin.make({})] });
-    await using _harness = harness;
-
+    await using harness = await Harness.createComposerTestApp({
+      plugins: [ClientPlugin.make({}), SpacePlugin.make({})],
+    });
     const client = harness.get(ClientCapabilities.Client);
     await EffectEx.runAndForwardErrors(initializeIdentity(client));
     await harness.waitForEvent(ClientEvents.SpacesAvailable);

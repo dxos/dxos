@@ -19,6 +19,15 @@ describe('PendingSpaceInvitation', () => {
     expect(await new PendingSpaceInvitation(storage).take()).toBeUndefined();
   });
 
+  test('an invitation that waits for an account is claimed only once that is settled', async ({ expect }) => {
+    const pending = new PendingSpaceInvitation(createMemoryStorage());
+    pending.stash('space-code', { code: 'XK4F9P2A', email: 'guest@example.com' });
+    expect(await pending.take()).toBeUndefined();
+
+    pending.settleAccount();
+    expect(await pending.take()).toBe('space-code');
+  });
+
   test('an invitation held past a day is dropped', async ({ expect }) => {
     vi.useFakeTimers();
     onTestFinished(() => {

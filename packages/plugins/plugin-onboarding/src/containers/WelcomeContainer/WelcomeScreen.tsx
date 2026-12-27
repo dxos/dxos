@@ -55,6 +55,7 @@ export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProp
   const { invokePromise } = Hooks.useOperationInvoker();
   const [state, setState] = useState<WelcomeState>(WelcomeState.INIT);
   const [error, setError] = useState<WelcomeError | null>(null);
+  const [signUpStarted, setSignUpStarted] = useState(false);
   const pendingRef = useRef(false);
   const hub = useMemo(() => Account.createHubClient(hubUrl), [hubUrl]);
 
@@ -97,6 +98,8 @@ export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProp
           // already local. The onboarding manager dismisses this dialog off the back of the new identity;
           // closing it here as well would dismiss a space-join dialog the manager opened after it.
           void invokePromise(ClientOperation.CreateAgent);
+          // It looked for the account when the identity appeared, which was before this one was created.
+          void manager.recheckAccount();
           return;
         }
 
@@ -112,7 +115,7 @@ export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProp
         pendingRef.current = false;
       }
     },
-    [hubUrl, client, invokePromise, error],
+    [hubUrl, client, invokePromise, manager, error],
   );
 
   // `invokePromise` resolves with `{ error }` rather than rejecting, so a failed redemption is
@@ -164,7 +167,10 @@ export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProp
   );
 
   const handleValidateInvitationCode = useCallback(
-    (code: string) => EffectEx.runPromise(Account.checkAccessCode({ hub, code })),
+    (code: string) => {
+      setError(null);
+      return EffectEx.runPromise(Account.checkAccessCode({ hub, code }));
+    },
     [hub],
   );
 
@@ -177,6 +183,7 @@ export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProp
         setError(null);
       }
       pendingRef.current = true;
+      setSignUpStarted(true);
       try {
         // On success the manager dismisses this dialog.
         const failure = await manager.signUp(account);
@@ -252,6 +259,10 @@ export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProp
     [hubUrl, identity],
   );
 
+  // An identity can still lack its account: it was invited to create one, or a sign-up failed after creating the identity.
+  const accountPending = invitation !== undefined || signUpStarted;
+  const canSignUp = !passkeyOnly && (!identity || accountPending);
+
   return (
     <Theme.Provider tx={Theme.defaultTx} themeMode='dark' resourceExtensions={translations}>
       <Welcome
@@ -259,16 +270,18 @@ export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProp
         error={error}
         identity={identity}
         invitation={invitation}
-        onEmailLogin={emailLoginEnabled ? handleLogin : undefined}
+        onEmailLogin={!identity && emailLoginEnabled ? handleLogin : undefined}
         onPasskey={!identity ? handlePasskey : undefined}
         onJoinIdentity={!identity && !passkeyOnly ? handleJoinIdentity : undefined}
         onRecoverIdentity={!identity && !passkeyOnly ? handleRecoverIdentity : undefined}
         onRecoverWithOAuth={!identity && !passkeyOnly ? handleRecoverWithOAuth : undefined}
-        onValidateInvitationCode={!identity && !passkeyOnly ? handleValidateInvitationCode : undefined}
-        // An identity can still lack the account it was invited to create.
-        onCreateAccount={(!identity || invitation) && !passkeyOnly ? handleCreateAccount : undefined}
-        onSkipAccount={identity && invitation ? () => manager.skipSignUp() : undefined}
-        onCreateAccountWithOAuth={!identity && !passkeyOnly ? handleCreateAccountWithOAuth : undefined}
+        onValidateInvitationCode={canSignUp ? handleValidateInvitationCode : undefined}
+        onCreateAccount={canSignUp ? handleCreateAccount : undefined}
+        onSkipAccount={identity && accountPending ? () => manager.skipSignUp() : undefined}
+        onCreateAccountWithOAuth={
+          // It finishes in another tab, and until then both would go on asking for the account.
+          !identity && !passkeyOnly && !invitation ? handleCreateAccountWithOAuth : undefined
+        }
         onJoinWaitlist={!passkeyOnly ? handleJoinWaitlist : undefined}
       />
     </Theme.Provider>

@@ -254,40 +254,36 @@ describe('OnboardingManager', () => {
   });
 
   describe('a link that carries both a space and an account invitation', () => {
+    const ACCOUNT = { email: 'guest@example.com', code: 'XK4F9P2A' };
     const LINK = {
       hubUrl: 'https://hub.example.com',
       spaceInvitationCode: 'space-code',
-      accountInvitationCode: 'XK4F9P2A',
-      email: 'guest@example.com',
+      accountInvitationCode: ACCOUNT.code,
+      email: ACCOUNT.email,
     };
+    const OTHER = { spaceCode: 'other-space', accountCode: 'ZZ4F9P2A', email: ACCOUNT.email };
 
     test('asks for the address first, then joins once the account exists', async ({ expect }) => {
       const redeeming = new Trigger();
       const hub = stubHub({ redeem: () => redeeming.wait() });
       const { manager, client, calls, getCalls } = await createManager(LINK);
       await manager.initialize();
-      expect(getCalls(LayoutOperation.UpdateDialog)).toEqual([
-        expect.objectContaining({
-          input: expect.objectContaining({
-            subject: WELCOME_SCREEN,
-            props: { invitation: { email: 'guest@example.com', code: 'XK4F9P2A' } },
-          }),
-        }),
+      expect(getCalls(LayoutOperation.UpdateDialog)).toMatchObject([
+        { input: { subject: WELCOME_SCREEN, props: { invitation: ACCOUNT } } },
       ]);
       expect(getCalls(ClientOperation.CreateIdentity)).toHaveLength(0);
 
-      const signUp = manager.signUp({ email: 'mine@example.com', code: 'XK4F9P2A' });
+      const signingUp = manager.signUp({ ...ACCOUNT, email: 'mine@example.com' });
       await expect.poll(() => hub.redeemed).toEqual(['mine@example.com']);
+      await manager.skipSignUp();
       expect(client.halo.identity.get()).not.toBeNull();
       expect(closes(calls)).toBe(0);
       expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
 
       redeeming.wake();
-      expect(await signUp).toBeUndefined();
+      expect(await signingUp).toBeUndefined();
       expect(closes(calls)).toBe(1);
-      expect(getCalls(SpaceOperation.Join)).toEqual([
-        expect.objectContaining({ input: { invitationCode: 'space-code' } }),
-      ]);
+      expect(getCalls(SpaceOperation.Join)).toMatchObject([{ input: { invitationCode: 'space-code' } }]);
     });
 
     test('a spent invitation creates no identity', async ({ expect }) => {
@@ -295,56 +291,188 @@ describe('OnboardingManager', () => {
       const { manager, getCalls } = await createManager(LINK);
       await manager.initialize();
 
-      expect(await manager.signUp({ email: 'guest@example.com', code: 'XK4F9P2A' })).toBe('invitation-invalid');
+      expect(await manager.signUp(ACCOUNT)).toBe('invitation-invalid');
       expect(getCalls(ClientOperation.CreateIdentity)).toHaveLength(0);
     });
 
-    test('a failed redemption keeps the gate shut until a retry succeeds', async ({ expect }) => {
-      let offline = true;
-      const hub = stubHub({ redeem: () => (offline ? Promise.reject(new Error('offline')) : undefined) });
+    test('a failed redemption keeps the gate shut until there is an account', async ({ expect }) => {
+      stubHub({ redeem: () => Promise.reject(new Error('connection reset')) });
+      let accountStatus: Account.AccountStatus = 'missing';
+      const { manager, calls, getCalls } = await createManager({ ...LINK, accountStatus: () => accountStatus });
+      await manager.initialize();
+      expect(await manager.signUp(ACCOUNT)).toBe('signup');
+      expect(closes(calls)).toBe(0);
+
+      // Hub can have created it without its response arriving.
+      accountStatus = 'present';
+      expect(await manager.signUp(ACCOUNT)).toBeUndefined();
+      expect(getCalls(ClientOperation.CreateIdentity)).toHaveLength(1);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
+
+      await manager.openInvitation(OTHER);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(2);
+    });
+
+    test.for([
+      { silent: 'validate', identity: false },
+      { silent: 'redeem', identity: true },
+    ])('a sign-up ends if Hub never answers $silent', async ({ silent, identity }, { expect }) => {
+      stubHub({ [silent]: () => new Promise(() => {}) });
+      const { manager } = await createManager({ ...LINK, identity, accountStatus: 'missing' });
+      await manager.initialize();
+
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const ended = vi.fn();
+      void manager.signUp(ACCOUNT).then(ended);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(ended).toHaveBeenCalledWith('signup');
+    });
+
+    test('a sign-up that crashes ends, and can be skipped', async ({ expect }) => {
+      stubHub();
+      const { manager, client, getCalls } = await createManager({ ...LINK, identity: true, accountStatus: 'missing' });
+      await manager.initialize();
+      vi.spyOn(client.halo.identity, 'get').mockImplementationOnce(() => {
+        throw new Error('crash');
+      });
+      expect(await manager.signUp(ACCOUNT)).toBe('signup');
+
+      await manager.skipSignUp();
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
+      expect(getCalls(ClientOperation.CreateAgent)).toHaveLength(1);
+    });
+
+    test.for([
+      { accountStatus: 'present', asked: false },
+      { accountStatus: 'missing', asked: true },
+      { accountStatus: 'unknown', asked: true },
+    ] as const)(
+      'someone signed in whose account is $accountStatus is asked for one: $asked',
+      async ({ accountStatus, asked }, { expect }) => {
+        const { manager, calls, getCalls } = await createManager({ ...LINK, identity: true, accountStatus });
+        await manager.initialize();
+
+        expect(dialogSubjects(calls).includes(WELCOME_SCREEN)).toBe(asked);
+        expect(getCalls(SpaceOperation.Join)).toHaveLength(asked ? 0 : 1);
+      },
+    );
+
+    test('a login without an account is asked for one, and let in once it is reported', async ({ expect }) => {
+      let accountStatus: Account.AccountStatus = 'missing';
+      const { manager, client, calls, getCalls } = await createManager({ ...LINK, accountStatus: () => accountStatus });
+      await manager.initialize();
+      await client.halo.createIdentity();
+      // Joining from another device or with a recovery code replaces the first welcome screen with its own dialog.
+      await expect.poll(() => dialogSubjects(calls)).toEqual([WELCOME_SCREEN, WELCOME_SCREEN]);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
+
+      accountStatus = 'present';
+      await manager.recheckAccount();
+      expect(closes(calls)).toBe(1);
+      await expect.poll(() => getCalls(SpaceOperation.Join)).toHaveLength(1);
+      // Prompted for one now, a user who has a passkey would be asked to set it up again.
+      expect(getCalls(ClientOperation.CreateAgent)).toHaveLength(0);
+    });
+
+    test('a sign-up that ends in a hidden tab sets up without waiting for the user to come back', async ({
+      expect,
+    }) => {
+      stubHub();
+      const { manager, getCalls } = await createManager(LINK);
+      await manager.initialize();
+      stubHiddenPage();
+
+      void manager.signUp(ACCOUNT);
+      await expect.poll(() => getCalls(ClientOperation.CreateAgent)).toHaveLength(1);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
+    });
+
+    test('an account made with a link of its own is the one the held invitation waits for', async ({ expect }) => {
+      stubHub();
+      const storage = createMemoryStorage();
+      new PendingSpaceInvitation(storage).stash('space-code', { code: OTHER.accountCode, email: OTHER.email });
+      const { manager, getCalls } = await createManager({ ...LINK, spaceInvitationCode: undefined, storage });
+      await manager.initialize();
+
+      await expect.poll(() => getCalls(SpaceOperation.Join)).toHaveLength(1);
+    });
+
+    test('is taken out of the URL when opened, and survives a reload', async ({ expect }) => {
+      const page = stubLocation(
+        'https://composer.space/?a=1&spaceInvitationCode=space-code&accountInvitationCode=XK4F9P2A&email=guest%40example.com',
+      );
+      const storage = createMemoryStorage();
+      const { manager } = await createManager({ ...LINK, storage });
+      await manager.initialize();
+      expect(page.href).toBe('https://composer.space/?a=1');
+
+      const reloaded = await createManager({ hubUrl: LINK.hubUrl, storage });
+      await reloaded.manager.initialize();
+      expect(reloaded.getCalls(LayoutOperation.UpdateDialog)).toMatchObject([
+        { input: { props: { invitation: ACCOUNT } } },
+      ]);
+    });
+
+    test('another tab stays shut until the account exists, and leaves the rest to this one', async ({ expect }) => {
+      const notifyTabs = stubStorageEvents();
+      const redeeming = new Trigger();
+      stubHub({ redeem: () => redeeming.wait() });
+      const shared = { storage: createMemoryStorage(), accountStatus: 'missing' } as const;
+      const link = await createManager({ ...LINK, ...shared });
+      const other = await createManager({ ...shared, client: link.client, hubUrl: LINK.hubUrl });
+      await link.manager.initialize();
+      await other.manager.initialize();
+
+      const signingUp = link.manager.signUp(ACCOUNT);
+      await expect.poll(() => dialogSubjects(other.calls)).toEqual([WELCOME_SCREEN, WELCOME_SCREEN]);
+
+      redeeming.wake();
+      await signingUp;
+      notifyTabs();
+      await expect.poll(() => closes(other.calls)).toBe(1);
+      for (const operation of [SpaceOperation.Join, ClientOperation.CreateAgent]) {
+        expect(link.getCalls(operation)).toHaveLength(1);
+        expect(other.getCalls(operation)).toHaveLength(0);
+      }
+    });
+
+    test('a link opened while the app runs is asked about, and used once there is an account', async ({ expect }) => {
+      let accountStatus: Account.AccountStatus = 'missing';
+      const { manager, getCalls } = await createManager({
+        ...LINK,
+        identity: true,
+        accountStatus: () => accountStatus,
+      });
+      await manager.initialize();
+      await manager.openInvitation(OTHER);
+      expect(getCalls(LayoutOperation.UpdateDialog).at(-1)).toMatchObject({
+        input: { props: { invitation: { code: OTHER.accountCode } } },
+      });
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
+
+      accountStatus = 'present';
+      await manager.openInvitation(OTHER);
+      expect(getCalls(SpaceOperation.Join)).toMatchObject([{ input: { invitationCode: OTHER.spaceCode } }]);
+      expect(getCalls(ClientOperation.CreateAgent)).toHaveLength(1);
+    });
+
+    test('a link opened during a sign-up is asked about once that sign-up fails', async ({ expect }) => {
+      stubHub({ redeem: () => Promise.reject(new Error('connection reset')) });
       const { manager, calls, getCalls } = await createManager({ ...LINK, accountStatus: 'missing' });
       await manager.initialize();
 
-      expect(await manager.signUp({ email: 'guest@example.com', code: 'XK4F9P2A' })).toBe('signup');
-      expect(closes(calls)).toBe(0);
-
-      offline = false;
-      expect(await manager.signUp({ email: 'guest@example.com', code: 'XK4F9P2A' })).toBeUndefined();
-      expect(hub.redeemed).toHaveLength(2);
-      expect(getCalls(ClientOperation.CreateIdentity)).toHaveLength(1);
-      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
-    });
-
-    test('a redemption whose response was lost still lets the user in', async ({ expect }) => {
-      stubHub({ redeem: () => Promise.reject(new Error('connection reset')) });
-      const { manager, getCalls } = await createManager({ ...LINK, accountStatus: 'present' });
-      await manager.initialize();
-
-      expect(await manager.signUp({ email: 'guest@example.com', code: 'XK4F9P2A' })).toBeUndefined();
-      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
-    });
-
-    test('someone signed in with an account goes straight to the space', async ({ expect }) => {
-      const hub = stubHub();
-      const { manager, calls, getCalls } = await createManager({ ...LINK, identity: true, accountStatus: 'present' });
-      await manager.initialize();
-
-      expect(hub.redeemed).toEqual([]);
-      expect(dialogSubjects(calls)).not.toContain(WELCOME_SCREEN);
-      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
-    });
-
-    test('someone signed in without an account confirms the address, or skips it', async ({ expect }) => {
-      const hub = stubHub();
-      const { manager, calls, getCalls } = await createManager({ ...LINK, identity: true, accountStatus: 'missing' });
-      await manager.initialize();
-      expect(hub.redeemed).toEqual([]);
+      const signingUp = manager.signUp(ACCOUNT);
+      await manager.openInvitation(OTHER);
+      // Shown at once, it could start a second sign-up over the first.
       expect(dialogSubjects(calls)).toEqual([WELCOME_SCREEN]);
-      expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
 
-      await manager.skipSignUp();
-      expect(hub.redeemed).toEqual([]);
-      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
+      await signingUp;
+      expect(getCalls(LayoutOperation.UpdateDialog).at(-1)).toMatchObject({
+        input: { props: { invitation: { code: OTHER.accountCode } } },
+      });
     });
   });
 
@@ -429,7 +557,11 @@ const stubEmailProbe = (outcome: 'exists' | 'available' | 'unavailable') => {
 };
 
 /** Stubs the hub routes a sign-up calls, for an address that is free. `redeem` settles the redemption. */
-const stubHub = ({ valid = true, redeem }: { valid?: boolean; redeem?: () => Promise<unknown> | undefined } = {}) => {
+const stubHub = ({
+  valid = true,
+  validate,
+  redeem,
+}: { valid?: boolean; validate?: () => Promise<unknown>; redeem?: () => Promise<unknown> | undefined } = {}) => {
   const redeemed: string[] = [];
   const reply = (data: unknown) =>
     new Response(JSON.stringify({ success: true, data }), { headers: { 'Content-Type': 'application/json' } });
@@ -438,6 +570,7 @@ const stubHub = ({ valid = true, redeem }: { valid?: boolean; redeem?: () => Pro
       case '/account/email/exists':
         return reply({ exists: false });
       case '/account/invitation-code/validate':
+        await validate?.();
         return reply({ valid });
       case '/account/invitation-code/redeem': {
         redeemed.push(JSON.parse(String(init?.body)).email);
@@ -477,6 +610,33 @@ const stubHiddenPage = () => {
   };
 };
 
+/** A page at `href`, which follows `history.replaceState`. */
+const stubLocation = (href: string) => {
+  const location = new URL(href);
+  vi.stubGlobal('window', { location });
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { title: '', visibilityState: 'visible' }));
+  vi.stubGlobal('history', {
+    replaceState: (_state: unknown, _title: string, next: string) => {
+      location.href = next;
+    },
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return location;
+};
+
+/** Delivers the `storage` event a browser sends when another tab has changed the held invitation. */
+const stubStorageEvents = () => {
+  const target = new EventTarget();
+  vi.stubGlobal('addEventListener', target.addEventListener.bind(target));
+  vi.stubGlobal('removeEventListener', target.removeEventListener.bind(target));
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return () => target.dispatchEvent(Object.assign(new Event('storage'), { key: PENDING_SPACE_INVITATION_KEY }));
+};
+
 /** Web Locks that hold each request until `grant` runs the oldest. */
 const stubHeldLocks = () => {
   const requests: (() => void)[] = [];
@@ -514,6 +674,8 @@ const createMemoryStorage = (): PendingSpaceInvitationStorage => {
 };
 
 const createManager = async (options: {
+  /** Shares another manager's client, as a second tab does. */
+  client?: Client;
   identity?: boolean;
   deviceInvitationCode?: string;
   spaceInvitationCode?: string;
@@ -525,9 +687,9 @@ const createManager = async (options: {
   redeemTokenError?: Error;
   storage?: PendingSpaceInvitationStorage;
   pendingSpaceInvitation?: PendingSpaceInvitation;
-  accountStatus?: Account.AccountStatus;
+  accountStatus?: Account.AccountStatus | (() => Account.AccountStatus);
 }) => {
-  const client = await createClient();
+  const client = options.client ?? (await createClient());
   if (options.identity) {
     await client.halo.createIdentity();
   }
@@ -555,7 +717,8 @@ const createManager = async (options: {
     token: options.token,
     email: options.email,
     accountInvitationCode: options.accountInvitationCode,
-    getAccountStatus: async () => options.accountStatus ?? 'unknown',
+    getAccountStatus: async () =>
+      typeof options.accountStatus === 'function' ? options.accountStatus() : (options.accountStatus ?? 'unknown'),
   });
   onTestFinished(() => manager.destroy());
   return { manager, client, getCalls, calls, toastIds };

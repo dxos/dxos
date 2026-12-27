@@ -100,21 +100,93 @@ export const Invitation: Story = {
   args: {
     ...signupArgs,
     invitation: { email: 'guest@example.com', code: 'XK4F9P2A' },
-    onCreateAccount: fn(),
-    onPasskey: () => console.log('passkey'),
+    onCreateAccount: fn(() => new Promise(() => {})),
+    onSkipAccount: fn(),
   },
   play: async ({ args }) => {
     const email = await screen.findByDisplayValue('guest@example.com', undefined, { timeout: 10_000 });
     await userEvent.clear(email);
-    await userEvent.type(email, 'mine@example.com{Enter}');
+    await userEvent.type(email, 'mine@example.com{Enter}{Enter}');
+    await expect(args.onCreateAccount).toHaveBeenCalledTimes(1);
     await expect(args.onCreateAccount).toHaveBeenCalledWith({ email: 'mine@example.com', code: 'XK4F9P2A' });
+    // The space would open empty before the account exists.
+    await expect(screen.queryByText('Continue without an account')).toBeNull();
+  },
+};
+
+/** The same link on iOS, where nobody can sign up, opened by someone who has an identity but no account. */
+export const InvitationPasskeyOnly: Story = {
+  decorators: [withClientProvider({ createIdentity: true })],
+  args: {
+    onEmailLogin: undefined,
+    invitation: { email: 'guest@example.com', code: 'XK4F9P2A' },
+    onSkipAccount: fn(() => new Promise(() => {})),
+  },
+  play: async ({ args }) => {
+    await expect(await screen.findByText("You're invited to a space", undefined, { timeout: 10_000 })).toBeVisible();
+    await expect(screen.queryByText(/Passkey login isn't available/)).toBeNull();
+    await userEvent.click(screen.getByText('Continue without an account'));
+    await expect(args.onSkipAccount).toHaveBeenCalled();
+    await expect(screen.queryByText('Continue without an account')).toBeNull();
+  },
+};
+
+/** Hub can take forever over anything but the sign-up itself, and that must not keep the user here. */
+export const LeaveWhileWaiting: Story = {
+  decorators: [withClientProvider({ createIdentity: true })],
+  args: {
+    ...signupArgs,
+    onEmailLogin: undefined,
+    onValidateInvitationCode: fn(() => new Promise<boolean>(() => {})),
+    onSkipAccount: fn(),
+  },
+  play: async ({ args }) => {
+    await userEvent.type(
+      await screen.findByPlaceholderText('XXXX-XXXX', undefined, { timeout: 10_000 }),
+      'XK4F9P2A{Enter}',
+    );
+    await expect(args.onValidateInvitationCode).toHaveBeenCalled();
+    await userEvent.click(screen.getByText('Continue without an account'));
+    await expect(args.onSkipAccount).toHaveBeenCalled();
+  },
+};
+
+/** Someone who has an identity cannot log in to the account that has the address. */
+export const InvitationAddressTaken: Story = {
+  decorators: [withClientProvider({ createIdentity: true })],
+  args: {
+    onEmailLogin: undefined,
+    onCreateAccount: fn(),
+    error: 'account-exists',
+    invitation: { email: 'guest@example.com', code: 'XK4F9P2A' },
+    onSkipAccount: fn(),
+  },
+  play: async () => {
+    await expect(await screen.findByText(/Try a different address/, undefined, { timeout: 10_000 })).toBeVisible();
+    await expect(screen.queryByText('Log in with this email')).toBeNull();
+  },
+};
+
+/** On desktop there is no email login, but the other ways to log in are a tab away. */
+export const InvitationAddressTakenOnDesktop: Story = {
+  decorators: [withClientProvider()],
+  args: {
+    onEmailLogin: undefined,
+    onPasskey: () => console.log('passkey'),
+    onCreateAccount: fn(),
+    error: 'account-exists',
+    invitation: { email: 'guest@example.com', code: 'XK4F9P2A' },
+  },
+  play: async () => {
+    await expect(await screen.findByText(/Log in instead/, undefined, { timeout: 10_000 })).toBeVisible();
   },
 };
 
 export const WithIdentity: Story = {
   decorators: [withClientProvider({ createIdentity: true })],
-  // Mirrors what the screen passes once an identity exists: email login plus the waitlist.
+  // Mirrors what the screen passes once an identity exists: the waitlist alone.
   args: {
+    onEmailLogin: undefined,
     onJoinWaitlist: () => console.log('join waitlist'),
   },
 };

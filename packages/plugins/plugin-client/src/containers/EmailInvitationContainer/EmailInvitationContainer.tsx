@@ -110,7 +110,7 @@ export const EmailInvitationContainer = ({ space, createLink }: EmailInvitationC
             />
             <Button.Root
               type='submit'
-              disabled={!canAdmit || pending || !email.trim()}
+              disabled={!canAdmit || pending || created !== undefined || !email.trim()}
               data-testid='emailInvitation.create'
             >
               {t('email-invitation-create.label')}

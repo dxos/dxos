@@ -14,7 +14,10 @@ import * as Account from '@dxos/plugin-client/Account';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 
 import { OnboardingManager } from '../onboarding-manager.ts';
+import { whenDeviceKnown } from '../util.ts';
 import { OnboardingCapabilities } from './capabilities.ts';
+
+const DEVICE_TIMEOUT = 5_000;
 
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -36,6 +39,7 @@ export default Capability.makeModule(
       accountInvitationCode: searchProps.get('accountInvitationCode') ?? undefined,
       email: searchProps.get('email') ?? undefined,
       getAccountStatus: async () => {
+        await whenDeviceKnown(client, { timeout: DEVICE_TIMEOUT });
         const edgeIdentity = Option.getOrUndefined(identityService.getEdgeIdentity());
         if (!hubUrl || !edgeIdentity) {
           return 'unknown';

@@ -103,3 +103,27 @@ export const whenPageVisible = (ctx: Context): Promise<void> =>
     document.addEventListener('visibilitychange', onChange);
     const removeDispose = ctx.onDispose(done);
   });
+
+/**
+ * Resolves once the local device is known, or after `timeout`. The device arrives separately from the identity, and
+ * nothing can be signed for Hub without it.
+ */
+export const whenDeviceKnown = (client: Client, { timeout }: { timeout: number }): Promise<void> =>
+  new Promise((resolve) => {
+    if (client.halo.device) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      subscription.unsubscribe();
+      resolve();
+    };
+    const timer = setTimeout(done, timeout);
+    const subscription = client.halo.devices.subscribe(() => {
+      if (client.halo.device) {
+        // Deferred, since the first call comes before `subscription` is assigned.
+        queueMicrotask(done);
+      }
+    });
+  });

@@ -57,6 +57,9 @@ const config: Plugin.PluginConfig<OnboardingOptions> = Plugin.config<OnboardingO
       },
       () => import('./src/capabilities/migrate-demo-space.ts', { with: { type: 'module-url' } }),
     ),
+    AppCapability.navigationHandler(
+      () => import('./src/capabilities/navigation-handler.ts', { with: { type: 'module-url' } }),
+    ),
     Capability.lazyModule(
       'OAuthRecoveryRedirect',
       { provides: [] },
