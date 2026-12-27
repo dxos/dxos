@@ -518,6 +518,56 @@ describe('OnboardingManager', () => {
         .toEqual([{ invitationCode: 'space-code' }, { invitationCode: OTHER.spaceCode }]);
     });
 
+    test('a link opened over a join dialog waits for it to close', async ({ expect }) => {
+      const joined = new Trigger();
+      let accountStatus: Account.AccountStatus = 'present';
+      const { manager, calls } = await createManager({
+        ...LINK,
+        identity: true,
+        accountStatus: () => accountStatus,
+        whenDialogClosed: () => joined.wait(),
+      });
+      await manager.initialize();
+      await expect.poll(() => joins(calls)).toEqual([{ invitationCode: 'space-code' }]);
+
+      accountStatus = 'missing';
+      const opening = manager.openInvitation(OTHER);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(dialogSubjects(calls)).toEqual([]);
+
+      joined.wake();
+      await opening;
+      expect(dialogSubjects(calls)).toEqual([WELCOME_SCREEN]);
+    });
+
+    test('an account made for an identity that has since been replaced lets nobody in', async ({ expect }) => {
+      const redeeming = new Trigger();
+      const hub = stubHub({ redeem: () => redeeming.wait() });
+      const { manager, client, calls } = await createManager({ ...LINK, accountStatus: 'missing' });
+      await manager.initialize();
+      const signingUp = manager.signUp(ACCOUNT);
+      await expect.poll(() => hub.redeemed).toHaveLength(1);
+      await client.halo.deleteIdentity();
+      await client.halo.createIdentity();
+
+      redeeming.wake();
+      await signingUp;
+      expect(joins(calls)).toEqual([]);
+      expect(dialogSubjects(calls).at(-1)).toBe(WELCOME_SCREEN);
+    });
+
+    test('a space link merged into the URL of one that was not stored opens by itself', async ({ expect }) => {
+      const { manager, calls } = await createManager({
+        ...LINK,
+        identity: true,
+        accountStatus: 'missing',
+        storage: makeFullStorage(),
+      });
+      await manager.initialize();
+      await manager.openInvitation({ spaceCode: 'plain', accountCode: ACCOUNT.code, email: ACCOUNT.email });
+      expect(joins(calls)).toEqual([{ invitationCode: 'plain' }]);
+    });
+
     test('a link opened during a sign-up is asked about once that sign-up fails', async ({ expect }) => {
       stubHub({ redeem: () => Promise.reject(new Error('connection reset')) });
       const { manager, calls, getCalls } = await createManager({ ...LINK, accountStatus: 'missing' });

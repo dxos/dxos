@@ -107,24 +107,25 @@ export const whenPageVisible = (ctx: Context): Promise<void> =>
     const removeDispose = ctx.onDispose(done);
   });
 
-/** Resolves once `predicate` holds for the atom's value. */
+/** Resolves once `predicate` holds for the atom's value, or when `ctx` is disposed. */
 export const whenAtom = <T>(
+  ctx: Context,
   registry: Registry.AtomRegistry,
   atom: Atom.Atom<T>,
   predicate: (value: T) => boolean,
 ): Promise<void> =>
   new Promise((resolve) => {
-    const unsubscribe = registry.subscribe(
-      atom,
-      (value) => {
-        if (predicate(value)) {
-          resolve();
-          // Deferred, since the first call comes before `unsubscribe` is assigned.
-          queueMicrotask(() => unsubscribe());
-        }
-      },
-      { immediate: true },
-    );
+    if (ctx.disposed || predicate(registry.get(atom))) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      unsubscribe();
+      removeDispose();
+      resolve();
+    };
+    const unsubscribe = registry.subscribe(atom, (value) => predicate(value) && done());
+    const removeDispose = ctx.onDispose(done);
   });
 
 /**

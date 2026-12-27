@@ -149,6 +149,18 @@ describe('createInvitationLink', () => {
     expect(failed).toHaveBeenCalledWith(expect.any(Account.InvitationIssueError));
     expect(made.calls).toEqual(calls);
   });
+
+  test('says so when the unused link could not be cancelled, and still why it was not used', async ({ expect }) => {
+    const { hub } = setup();
+    hub.issueAccountInvitation = () =>
+      Promise.reject(Object.assign(new Error('refused'), { data: { type: 'no_invitations_remaining' } }));
+    const createLink = Effect.succeed({ link: LINK, cancel: () => Promise.reject(new Error('offline')) });
+    const error = await EffectEx.runAndForwardErrors(
+      Account.createInvitationLink({ hub, email: EMAIL, createLink }),
+    ).catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(Account.InvitationCleanupError);
+    expect(Account.accountErrorType(error)).toBe('no_invitations_remaining');
+  });
 });
 
 describe('getStatus', () => {

@@ -73,6 +73,12 @@ export class InvitationIssueError extends BaseError.extend(
   'Could not issue an account invitation.',
 ) {}
 
+/** Why an invitation could not be issued is the cause; on top of that, the link made for it still works. */
+export class InvitationCleanupError extends BaseError.extend(
+  'InvitationCleanupError',
+  'Could not cancel an unused invitation link.',
+) {}
+
 /** Edge refused to complete OAuth recovery registration. */
 export class OAuthRegistrationError extends BaseError.extend(
   'OAuthRegistrationError',
@@ -369,10 +375,14 @@ export const createInvitationLink = Effect.fn(function* <E>({
       orElse: () => Effect.fail(new InvitationIssueError({ message: 'Hub did not answer.' })),
     }),
     // Nobody gets to see the link, which would still let whoever holds it into the space.
-    Effect.onError(() =>
+    Effect.catch((cause) =>
       Effect.tryPromise(cancel).pipe(
         Effect.timeout('10 seconds'),
-        Effect.catch((error) => Effect.sync(() => log.warn('could not cancel unused invitation link', { error }))),
+        Effect.catch((error) => {
+          log.warn('could not cancel unused invitation link', { error });
+          return Effect.fail(new InvitationCleanupError({ cause }));
+        }),
+        Effect.andThen(Effect.fail(cause)),
       ),
     ),
   );

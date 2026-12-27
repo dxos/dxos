@@ -2,13 +2,15 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Atom from 'effect/reactivity/Atom';
+import * as Registry from 'effect/reactivity/AtomRegistry';
 import { describe, onTestFinished, test, vi } from 'vitest';
 
 import { Client } from '@dxos/client';
 import { TestBuilder } from '@dxos/client/testing';
 import { Context } from '@dxos/context';
 
-import { whenDeviceKnown, whenPageVisible } from './util.ts';
+import { whenAtom, whenDeviceKnown, whenPageVisible } from './util.ts';
 
 describe('whenPageVisible', () => {
   test('a hidden page resolves at once when the context is already disposed', async ({ expect }) => {
@@ -20,6 +22,16 @@ describe('whenPageVisible', () => {
     await ctx.dispose();
 
     await expect(whenPageVisible(ctx)).resolves.toBeUndefined();
+  });
+});
+
+describe('whenAtom', () => {
+  test('stops waiting when the context is disposed', async ({ expect }) => {
+    const ctx = new Context();
+    const waiting = whenAtom(ctx, Registry.make(), Atom.make(true), (open) => !open);
+    await ctx.dispose();
+
+    await expect(waiting).resolves.toBeUndefined();
   });
 });
 

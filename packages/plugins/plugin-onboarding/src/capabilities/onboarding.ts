@@ -51,7 +51,7 @@ export default Capability.makeModule(
         hub.setIdentity(edgeIdentity);
         return EffectEx.runPromise(ToolkitAccount.getStatus({ hub }));
       },
-      whenDialogClosed: () => whenAtom(registry, layoutAtom, ({ dialogOpen }) => !dialogOpen),
+      whenDialogClosed: (ctx) => whenAtom(ctx, registry, layoutAtom, ({ dialogOpen }) => !dialogOpen),
     });
 
     // Don't block the `Startup` activation event on `initialize()`. The manager

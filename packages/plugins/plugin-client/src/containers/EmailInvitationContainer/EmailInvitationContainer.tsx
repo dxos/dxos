@@ -78,12 +78,18 @@ export const EmailInvitationContainer = ({ space, createLink }: EmailInvitationC
       }
       setCreated({ link, email: address, newAccount: code !== undefined });
     } catch (err) {
-      if (Account.accountErrorType(err) === 'no_invitations_remaining') {
-        setError(t('email-invitation-exhausted.message', { email: address }));
-      } else {
+      const exhausted = Account.accountErrorType(err) === 'no_invitations_remaining';
+      if (!exhausted) {
         log.catch(err);
-        setError(t('email-invitation-failed.message'));
       }
+      const message = exhausted
+        ? t('email-invitation-exhausted.message', { email: address })
+        : t('email-invitation-failed.message');
+      setError(
+        err instanceof Account.InvitationCleanupError
+          ? `${message} ${t('email-invitation-leftover.message')}`
+          : message,
+      );
     } finally {
       setPending(false);
     }

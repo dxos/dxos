@@ -46,6 +46,8 @@ const pluginTranslations = [
         'email-invitation-exhausted.message':
           '{{email}} does not have an account, and you have no account invitations left.',
         'email-invitation-failed.message': 'The link could not be created. Try again in a minute.',
+        'email-invitation-leftover.message':
+          'The space invitation made for it is still active. You can remove it under Invitations.',
         'role-editor.label': 'Editor',
         'role-viewer.label': 'Viewer',
         'role-admin.label': 'Admin',

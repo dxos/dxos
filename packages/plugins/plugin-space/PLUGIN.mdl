@@ -520,6 +520,9 @@ feat F-2: Membership and Sharing
   req F-2.8:
     when: the account invitation for an email address cannot be issued
     then: the space invitation made for its link is cancelled
+  req F-2.9:
+    when: that space invitation cannot be cancelled either
+    then: the inviter is told that it is still active and where to remove it
 ```
 
 ```mdl
@@ -2398,6 +2401,15 @@ decision D-160: Builds on [D-155]. The space invitation is made before the accou
   affects: [F-2.5, F-2.8]
   why: An issued account invitation cannot be taken back, while a space invitation nobody received would still admit an editor.
   rejected: Issuing the account invitation first.
+```
+
+```mdl
+decision D-161: Builds on [D-159] and [D-160]. A link that arrives while another dialog is open waits for that dialog to close. An inviter whose unused space invitation could not be cancelled is told to remove it from the list of invitations.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.7, F-2.9]
+  why: Asking about the new link at once replaced the join dialog of the one before it, whose invitation was already used up. An invitation left active admits an editor.
 ```
 
 ## Appendix: Extension Definitions

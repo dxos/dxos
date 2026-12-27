@@ -55,8 +55,8 @@ export type OnboardingManagerProps = {
   pendingSpaceInvitation?: PendingSpaceInvitation;
   /** Whether the local identity has an account. */
   getAccountStatus?: () => Promise<ToolkitAccount.AccountStatus>;
-  /** Resolves once no dialog is open. */
-  whenDialogClosed?: () => Promise<void>;
+  /** Resolves once no dialog is open, or when `ctx` is disposed. */
+  whenDialogClosed?: (ctx: Context) => Promise<void>;
 };
 
 /** The two halves of a link that invites someone to a space and to an account at once. */
@@ -80,11 +80,13 @@ export class OnboardingManager {
   private readonly _email?: string;
   private readonly _pendingSpaceInvitation: PendingSpaceInvitation;
   private readonly _getAccountStatus: () => Promise<ToolkitAccount.AccountStatus>;
-  private readonly _whenDialogClosed: () => Promise<void>;
+  private readonly _whenDialogClosed: (ctx: Context) => Promise<void>;
   /** Held while join dialogs open one after another, since a second one would replace the first. */
   private readonly _joining = new Mutex();
 
   private _identity: Identity | null = null;
+  /** Whether the open dialog, if any, is the gate's to close: the welcome screen or another way to sign in. */
+  private _gateShut: boolean;
   /** The link left in the URL because it could not be stored. */
   private _unsavedLink?: Invitation;
   /** Whether the welcome screen is up to ask for the account a held space invitation waits for. */
@@ -143,6 +145,7 @@ export class OnboardingManager {
     }
 
     this._identity = this._client.halo.identity.get();
+    this._gateShut = this._identity === null;
 
     const subscription = this._client.halo.identity.subscribe((identity) => {
       if (this._destroyed) {
@@ -150,6 +153,7 @@ export class OnboardingManager {
       }
       const wasNull = this._identity === null;
       this._identity = identity;
+      this._gateShut ||= identity === null;
 
       // The gate is identity-presence, except during a sign-up, which opens it once the account exists.
       if (identity && wasNull && !this._gateHeld) {
@@ -288,6 +292,7 @@ export class OnboardingManager {
     invariant(this._hubUrl, 'hubUrl required for sign-up');
     const hub = ToolkitAccount.createHubClient(this._hubUrl);
     this._gateHeld = true;
+    const signedUp: { did?: string } = {};
 
     // Each call to Hub has its own time limit. One around the attempt could end it while the identity is being created.
     const attempt = Effect.gen({ self: this }, function* () {
@@ -304,7 +309,9 @@ export class OnboardingManager {
         hub,
         email,
         code,
-        ensureIdentity: this._ensureIdentity({ displayName: email.split('@')[0] }),
+        ensureIdentity: this._ensureIdentity({ displayName: email.split('@')[0] }).pipe(
+          Effect.tap(({ did }) => Effect.sync(() => Object.assign(signedUp, { did }))),
+        ),
         redemptionTimeout: '30 seconds',
       });
       return undefined;
@@ -332,7 +339,11 @@ export class OnboardingManager {
     }
 
     this._askingForAccount = false;
-    await this._pendingSpaceInvitation.settleAccount();
+    // An identity that has replaced the one with the account meanwhile is asked for its own.
+    const owner = failure ? this._identity?.did : signedUp.did;
+    if (this._client.halo.identity.get()?.did === owner) {
+      await this._pendingSpaceInvitation.settleAccount();
+    }
     this._gateHeld = false;
     await this._enter();
     return undefined;
@@ -358,6 +369,13 @@ export class OnboardingManager {
     if (this._destroyed || this._skipAuth) {
       return;
     }
+    const unsaved = this._unsavedLink;
+    if (unsaved?.accountCode === invitation.accountCode && unsaved.spaceCode !== invitation.spaceCode) {
+      // Merged into the URL, a native space link picks up the account of the link that was left there.
+      removeFromUrl(invitation);
+      await this._openSpaceLink(invitation.spaceCode);
+      return;
+    }
     this._hold(invitation);
     if (this._gateHeld) {
       // The sign-up under way deals with what is held when it ends. A new screen now could start a second one.
@@ -366,8 +384,16 @@ export class OnboardingManager {
     if (!this._identity) {
       await this._showWelcome();
     } else {
-      // An earlier link can have kept the set-up from the user until now.
-      await this._enter();
+      const admitted = await this._joining.executeSynchronized(async () => {
+        if (!this._gateShut) {
+          await this._whenDialogClosed(this._ctx);
+        }
+        return this._admit();
+      });
+      if (admitted) {
+        // An earlier link can have kept the set-up from the user until now.
+        await this._setUp();
+      }
     }
   }
 
@@ -543,6 +569,7 @@ export class OnboardingManager {
   private async _showWelcome(): Promise<void> {
     const { account } = this._pendingSpaceInvitation;
     this._askingForAccount = account !== undefined;
+    this._gateShut = true;
     // NOTE: Active parts cannot contain '/' characters currently.
     await this._invokePromise(LayoutOperation.UpdateDialog, {
       subject: WELCOME_SCREEN,
@@ -598,13 +625,25 @@ export class OnboardingManager {
     }
   }
 
+  /** Opens a link that carries a space invitation only, once there is an identity to use it with. */
+  private async _openSpaceLink(spaceCode: string): Promise<void> {
+    if (this._identity && !this._gateHeld) {
+      await this._openJoinSpace(spaceCode);
+    } else {
+      this._pendingSpaceInvitation.stash(spaceCode);
+    }
+  }
+
   private async _passGate(): Promise<void> {
     if (this._destroyed) {
       return;
     }
     this._admission++;
     this._askingForAccount = false;
-    await this._invokePromise(LayoutOperation.UpdateDialog, { state: false });
+    if (this._gateShut) {
+      this._gateShut = false;
+      await this._invokePromise(LayoutOperation.UpdateDialog, { state: false });
+    }
     // Not awaited, since it waits for the page to be visible.
     void this._openHeldInvitations();
   }
@@ -637,7 +676,7 @@ export class OnboardingManager {
             removeFromUrl(this._unsavedLink);
           }
           await this._openJoinSpace(code);
-          await this._whenDialogClosed();
+          await this._whenDialogClosed(this._ctx);
         }
         done = !code && !hidden;
       }

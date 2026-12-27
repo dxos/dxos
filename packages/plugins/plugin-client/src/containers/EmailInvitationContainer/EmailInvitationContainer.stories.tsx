@@ -22,8 +22,9 @@ import { ClientCapabilities } from '#types';
 
 import { EmailInvitationContainer } from './EmailInvitationContainer.tsx';
 
-/** A Hub where nobody else has an account yet. */
+/** A Hub where nobody else has an account yet, and which issues one invitation. */
 const createHub = () => {
+  let issued = false;
   const hub = Account.createHubClient('https://hub.example.com/');
   hub.getAccount = async () => ({
     identityDid: 'did:halo:me',
@@ -33,7 +34,13 @@ const createHub = () => {
     invitationsRemaining: 1,
   });
   hub.checkEmailExists = async () => ({ exists: false });
-  hub.issueAccountInvitation = async () => ({ code: 'XK4F9P2A' });
+  hub.issueAccountInvitation = async () => {
+    if (issued) {
+      throw new Error('offline');
+    }
+    issued = true;
+    return { code: 'XK4F9P2A' };
+  };
   return hub;
 };
 
@@ -51,7 +58,7 @@ const DefaultStory = () => {
             space={space}
             createLink={async () => ({
               link: 'https://composer.space/?spaceInvitationCode=space',
-              cancel: async () => {},
+              cancel: () => Promise.reject(new Error('offline')),
             })}
           />
         </Form.Content>
@@ -104,5 +111,8 @@ export const Test: Story = {
 
     await userEvent.type(email, 'x');
     await expect(canvas.queryByTestId('emailInvitation.link')).toBeNull();
+
+    await userEvent.type(email, '{Enter}');
+    await expect(await canvas.findByTestId('emailInvitation.error')).toHaveTextContent(/still active/);
   },
 };
