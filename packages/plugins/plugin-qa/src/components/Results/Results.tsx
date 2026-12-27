@@ -12,7 +12,16 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { type DashboardProps, type Flow, type ResultNode, findNode, fitView, flowStates, viewTree } from '#model';
+import {
+  type DashboardProps,
+  type Flow,
+  type ResultNode,
+  findNode,
+  fitView,
+  flowStates,
+  groupByDay,
+  viewTree,
+} from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { DashboardControls } from '../DashboardControls/index.ts';
@@ -91,10 +100,17 @@ export const Results = ({
   const matrix = useMemo(() => (flows ? results : withoutDemos(results)), [results, flows]);
   const view = useMemo(() => fitView(requested, matrix), [requested, matrix]);
   const { kind, onlyTroubled } = view;
+  // By metrics, a column is the latest run that measured one, and no day.
+  const isByDay = view.groupByDay && view.axis === 'runs';
+  const byDay = useMemo(() => (isByDay ? groupByDay(matrix) : undefined), [matrix, isByDay]);
   // Not on the view itself: another measure or axis does not change the tree, which is thousands of nodes.
-  const tree = useMemo(
+  const runTree = useMemo(
     () => viewTree(matrix, { ...view, kind, onlyTroubled }, flows),
     [matrix, kind, onlyTroubled, flows],
+  );
+  const tree = useMemo(
+    () => (byDay ? viewTree(byDay.matrix, { ...view, kind, onlyTroubled }, flows) : runTree),
+    [byDay, runTree, kind, onlyTroubled, flows],
   );
   const states = useMemo(() => flows && flowStates(matrix, flows), [matrix, flows]);
   // A filter can hide the node, and then everything that is left is shown.
@@ -125,9 +141,12 @@ export const Results = ({
           {!isEmptyFlow && (
             <div className='dx-grow'>
               <ResultsTable
-                matrix={matrix}
+                matrix={byDay?.matrix ?? matrix}
+                days={byDay?.days}
                 view={view}
+                onViewChange={onViewChange}
                 tree={shown}
+                runTree={byDay && runTree}
                 toggled={toggled}
                 focusId={node?.id}
                 onFocus={setChosenId}

@@ -11,7 +11,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 
-import { type Design, type Flow } from '#model';
+import { type DashboardView, type Design, type Flow } from '#model';
 
 import { FLOWS } from '../../model/flow-index.ts';
 import { QaNamespace } from '../../namespace.ts';
@@ -37,16 +37,33 @@ export type QaDashboardProps = {
 type LoadedProps = Required<Pick<QaDashboardProps, 'client' | 'flows'>> &
   Pick<QaDashboardProps, 'onOpen'> & { design: Exclude<Design, 'demos'>; matrix: Matrix; actions: ReactNode };
 
+/** The reader's own choices, with every branch shown after they came from the overview until they choose again. */
+const useView = (client: QaService.Reader): [DashboardView, (view: DashboardView) => void] => {
+  const [saved, save] = useAtom(savedView);
+  const [everyBranch, setEveryBranch] = useAtom(queriesOf(client).everyBranch);
+  const view = useMemo(() => ({ ...saved, onlyMain: saved.onlyMain && !everyBranch }), [saved, everyBranch]);
+  const change = (next: DashboardView) => {
+    if (next.onlyMain === view.onlyMain) {
+      save({ ...next, onlyMain: saved.onlyMain });
+    } else {
+      setEveryBranch(false);
+      save(next);
+    }
+  };
+  return [view, change];
+};
+
 const Loaded = ({ client, design, flows, matrix, actions, onOpen }: LoadedProps) => {
   const registry = useContext(RegistryContext);
   const queries = queriesOf(client);
-  const [view, setView] = useAtom(savedView);
+  const [view, setView] = useView(client);
   const [selection, setSelection] = useAtom(queries.selection(design));
   const [runId, setRunId] = useAtom(queries.chosenRun);
   const [saved, save] = useAtom(savedLayout);
   const layout = useMemo(() => overviewLayout(saved), [saved]);
   const handleOpen = (next: Design, nodeId?: string) => {
     registry.set(queries.chosen(next), nodeId);
+    registry.set(queries.everyBranch, true);
     onOpen?.(next);
   };
   return (
@@ -89,13 +106,21 @@ const Loaded = ({ client, design, flows, matrix, actions, onOpen }: LoadedProps)
   );
 };
 
-/** The dashboards of results; each reads the same matrix. */
+/** The dashboards of results: the overview of every branch, and the others of those the reader chose. */
 const ResultsDashboard = ({ client, design, onOpen, flows }: Omit<LoadedProps, 'matrix' | 'actions'>) => {
   const { t } = useTranslation(QaNamespace.key);
+  const { matrix, mainMatrix } = queriesOf(client);
+  const [{ onlyMain }] = useView(client);
+  const isMain = onlyMain && design !== 'overview';
   return (
-    <Reading atom={queriesOf(client).matrix} title={t('dashboard.error.title')} describe={QaService.describeFailure}>
+    <Reading
+      atom={isMain ? mainMatrix : matrix}
+      title={t('dashboard.error.title')}
+      describe={QaService.describeFailure}
+    >
       {(matrix, actions) =>
-        matrix.runs.length === 0 ? (
+        // Without runs of main, the table is still there to choose the other branches in.
+        matrix.runs.length === 0 && !isMain ? (
           <Status.Empty icon='ph--check-square-offset--regular'>{t('dashboard.empty.message')}</Status.Empty>
         ) : (
           <CommitsProvider client={client} runs={matrix.runs}>

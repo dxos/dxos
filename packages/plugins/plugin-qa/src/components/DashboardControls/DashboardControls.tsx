@@ -10,13 +10,27 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { AXES, type Axis, type DashboardView, FIXED_MEASURES, measuresOf } from '#model';
+import { AXES, type Axis, type DashboardView, FIXED_MEASURES, type Measure, measuresOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { KIND_ICON } from '../NodeLabel/index.ts';
 
 const AXIS_ICON: Record<Axis, string> = {
   runs: 'ph--clock-counter-clockwise--regular',
   metrics: 'ph--gauge--regular',
+};
+
+const measureIcon = (measure: Measure): string => {
+  switch (measure) {
+    case 'status':
+      return 'ph--check-circle--regular';
+    case 'score':
+      return 'ph--percent--regular';
+    case 'durationMs':
+      return 'ph--timer--regular';
+    default:
+      return 'ph--chart-line--regular';
+  }
 };
 
 const ANY = 'any';
@@ -25,7 +39,7 @@ const TROUBLED = 'troubled';
 type ChoiceProps<T extends string> = {
   label: string;
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; icon: string }[];
   onChange: (value: T) => void;
 };
 
@@ -65,15 +79,16 @@ export const DashboardControls = ({ matrix, view, onViewChange, end }: Dashboard
       measuresOf(matrix).map((value) => ({
         value,
         label: FIXED_MEASURES.some((fixed) => fixed === value) ? t(`measure.${value}.label`) : value,
+        icon: measureIcon(value),
       })),
     [matrix, t],
   );
   const kinds = useMemo(
     () => [
-      { value: ANY, label: t('kind.any.label') },
+      { value: ANY, label: t('kind.any.label'), icon: 'ph--squares-four--regular' },
       ...TestKind.literals
         .filter((value) => value !== 'demo' || matrix.rows.some(({ kind }) => kind === value))
-        .map((value) => ({ value, label: t(`kind.${value}.label`) })),
+        .map((value) => ({ value, label: t(`kind.${value}.label`), icon: KIND_ICON[value] })),
     ],
     [matrix, t],
   );
