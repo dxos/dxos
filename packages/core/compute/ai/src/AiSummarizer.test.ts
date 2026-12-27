@@ -42,34 +42,33 @@ describe('AiSummarizer', () => {
     ),
   );
 
-  const requests: string[] = [];
   it.effect(
     'reads a conversation longer than the window in parts, each with the summary of those before it',
-    Effect.fnUntraced(
-      function* (_) {
-        const summary = yield* AiSummarizer.summarize([
-          message('user', `FIRST ${'word '.repeat(20_000)}LAST`),
-          message('assistant', 'It shipped on the 3rd.'),
-        ]).pipe(Effect.provideService(Model.CurrentLimits, { contextWindow: 20_000, maxTokens: 2_000 }));
+    Effect.fnUntraced(function* (_) {
+      const requests: string[] = [];
+      const summary = yield* AiSummarizer.summarize([
+        message('user', `FIRST ${'word '.repeat(20_000)}LAST`),
+        message('assistant', 'It shipped on the 3rd.'),
+      ]).pipe(
+        Effect.provideService(Model.CurrentLimits, { contextWindow: 20_000, maxTokens: 2_000 }),
+        Effect.provide(
+          ScriptedLanguageModel.layer((request) => ({
+            parts: [ScriptedLanguageModel.text(`Part ${requests.push(request.text) - 1}.`)],
+          })),
+        ),
+      );
 
-        expect(requests.length).toBeGreaterThan(1);
-        for (const request of requests) {
-          expect(request.split(' ').length).toBeLessThan(16_000);
-        }
-        // Nothing is left out where a message is cut to fit; a cut may fall inside a word.
-        expect(requests.join(' ').match(/\bword\b/g)?.length).toBeGreaterThan(20_000 - requests.length);
-        expect(requests.join(' ')).toContain('LAST');
-        expect(requests[1]).toContain('Part 0.');
-        expect(requests.at(-1)).toContain('It shipped on the 3rd.');
-        expect(summary.blocks[0]).toMatchObject({ content: `Part ${requests.length - 1}.` });
-      },
-      Effect.provide(
-        ScriptedLanguageModel.layer((request) => ({
-          parts: [ScriptedLanguageModel.text(`Part ${requests.push(request.text) - 1}.`)],
-        })),
-      ),
-      TestHelpers.provideTestContext,
-    ),
+      expect(requests.length).toBeGreaterThan(1);
+      for (const request of requests) {
+        expect(request.split(' ').length).toBeLessThan(16_000);
+      }
+      // Nothing is left out where a message is cut to fit; a cut may fall inside a word.
+      expect(requests.join(' ').match(/\bword\b/g)?.length).toBeGreaterThan(20_000 - requests.length);
+      expect(requests.join(' ')).toContain('LAST');
+      expect(requests[1]).toContain('Part 0.');
+      expect(requests.at(-1)).toContain('It shipped on the 3rd.');
+      expect(summary.blocks[0]).toMatchObject({ content: `Part ${requests.length - 1}.` });
+    }, TestHelpers.provideTestContext),
   );
 
   it.effect(
