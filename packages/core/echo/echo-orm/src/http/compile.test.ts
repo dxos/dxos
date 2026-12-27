@@ -418,6 +418,15 @@ describe('compile', () => {
     expect(isUnsupported(Query.select(organizationType).orderBy(Order.natural()))).toBe(true);
   });
 
+  it('an order by an enum is refused, with or without a sort parameter', ({ expect }) => {
+    for (const sort of [undefined, 'type']) {
+      const status: Mount.FieldMapping = { kind: 'enum', field: 'status', column: 'type', values: ['active'], sort };
+      const query = Query.select(organizationType).orderBy(Order.property('status', 'asc'));
+      const options = { mount: { ...mount, types: [{ ...organizations, fields: [status] }] } };
+      expect(isUnsupported(query, options), String(sort)).toBe(true);
+    }
+  });
+
   it.effect('ids are keys as the service spells them', ({ expect }) =>
     Effect.gen(function* () {
       const first = yield* RowId.encode(mount, organizations, [27837315n]);

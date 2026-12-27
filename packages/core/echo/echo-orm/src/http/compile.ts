@@ -201,12 +201,16 @@ const compileOrder = (
   }
   const { property, direction } = order;
   const field = findField(mapping, property);
+  if (field?.kind === 'enum') {
+    // The service orders by code and ECHO by literal, so a merge with other sources would be wrong.
+    return unsupported(`Query order names an enum field: ${property}`);
+  }
   if (!field || field.kind === 'const' || field.sort === undefined) {
     return unsupported(`Query order names a field with no sort parameter: ${property}`);
   }
   return Result.succeed({
     param: field.sort,
-    path: field.kind === 'column' || field.kind === 'enum' ? field.column : field.columns[0],
+    path: field.kind === 'column' ? field.column : field.columns[0],
     direction,
     integer: false,
     text:
