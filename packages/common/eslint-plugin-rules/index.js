@@ -6,6 +6,7 @@ import fs from 'node:fs';
 
 import comment from './rules/comment.js';
 import consistentUpdateParam from './rules/consistent-update-param.js';
+import declaredDependencies from './rules/declared-dependencies.js';
 import dxosPackageImports from './rules/dxos-package-imports.js';
 import dxosSubpathEntrypoints from './rules/dxos-subpath-entrypoints.js';
 import dxosSubpathExports from './rules/dxos-subpath-exports.js';
@@ -35,6 +36,7 @@ const plugin = {
   rules: {
     comment,
     'consistent-update-param': consistentUpdateParam,
+    'declared-dependencies': declaredDependencies,
     'dxos-package-imports': dxosPackageImports,
     'dxos-subpath-entrypoints': dxosSubpathEntrypoints,
     'dxos-subpath-exports': dxosSubpathExports,

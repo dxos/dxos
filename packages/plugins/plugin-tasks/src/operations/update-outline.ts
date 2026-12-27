@@ -5,7 +5,8 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Obj } from '@dxos/echo';
+import { Database } from '@dxos/echo';
+import { updateText } from '@dxos/echo-client';
 import { Outline } from '@dxos/types';
 
 import { OutlineOperation } from '#types';
@@ -32,9 +33,8 @@ const handler: Operation.WithHandler<typeof OutlineOperation.UpdateOutline> = Ou
 
       const outline = yield* Database.load(outlineRef);
       const text = yield* Database.load(outline.content);
-      Obj.update(text, (text) => {
-        text.content = apply(text.content);
-      });
+      // A diff, since assigning the string would orphan the cursors that comments and pending items hold into it.
+      updateText(text, ['content'], apply(text.content));
 
       return { id: outline.id, content: text.content };
     }),

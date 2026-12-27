@@ -105,6 +105,9 @@ export const candidateGraphs = (query: Pattern, predicates?: ReadonlySet<string>
   if (query.source) {
     patterns.push(`?g ${iriRef(`${Vocab.PROV}wasDerivedFrom`)} ${JSON.stringify(query.source)} .`);
   }
+  if (query.conversation) {
+    patterns.push(`?g ${iriRef(Vocab.SIOC_HAS_CONTAINER)} ${JSON.stringify(query.conversation)} .`);
+  }
   if (query.entity) {
     patterns.push(
       `{ GRAPH ?g { ?es ?ep ?eo } ${statementFilter('?g', '?ep', '?eo')} FILTER(${isEntity('?es', query.entity)} || ${isEntity('?eo', query.entity)}) }`,
@@ -112,6 +115,10 @@ export const candidateGraphs = (query: Pattern, predicates?: ReadonlySet<string>
   }
   return patterns.length === 0 ? `?g ${iriRef(Vocab.RDF_TYPE)} ${iriRef(Vocab.SX_GRAPH)} .` : patterns.join('\n');
 };
+
+/** Group pattern binding `?g` to the graphs of every fact read from one of `sources`. */
+export const sourceGraphs = (sources: readonly string[]): string =>
+  `VALUES ?source { ${sources.map((source) => JSON.stringify(source)).join(' ')} } ?g ${iriRef(`${Vocab.PROV}wasDerivedFrom`)} ?source .`;
 
 /** Group pattern binding `?g` to exactly the given graph IRIs. */
 export const graphValues = (graphs: readonly string[]): string => `VALUES ?g { ${graphs.map(iriRef).join(' ')} }`;
@@ -170,6 +177,7 @@ export const statementMatches = (fact: Fact.Fact, query: Pattern, predicates?: R
       (fact.assertion.object.kind === 'entity' && object === query.entity)) &&
     (predicates === undefined || predicates.has(fact.assertion.predicateIri ?? '')) &&
     (query.source === undefined || fact.attribution.source === query.source) &&
+    (query.conversation === undefined || fact.attribution.conversation === query.conversation) &&
     (query.minConfidence === undefined || (fact.factuality.confidence ?? 0) >= query.minConfidence)
   );
 };

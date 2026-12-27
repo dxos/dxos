@@ -34,7 +34,7 @@ const openWith = async (peer: EchoTestPeer, writer: DatabaseImpl, workingSet: Wo
 };
 
 describe('a database with a working set', () => {
-  test('opens from the rows it is given, and snapshots nothing back for what it only reads', async ({ expect }) => {
+  test("loads the rows' objects from the host, and reports nothing for what it only reads", async ({ expect }) => {
     const { peer, writer } = await setup();
     const task = writer.add(Obj.make(TestSchema.Task, { title: 'held' }));
     await writer.flush({ indexes: false });
@@ -46,18 +46,32 @@ describe('a database with a working set', () => {
     expect(workingSet.puts.flatMap((put) => put.rows)).toEqual([]);
   });
 
-  test('snapshots a write when it closes, from the heads it was given', async ({ expect }) => {
+  test('reads an object as the host stores it, not as its row holds it', async ({ expect }) => {
     const { peer, writer } = await setup();
     const task = writer.add(Obj.make(TestSchema.Task, { title: 'held' }));
     await writer.flush({ indexes: false });
-    const seeded = writer.exportWorkingSet({ maxBytes: MAX_BYTES });
-    const row = seeded.find((entry) => entry.objectId === task.id);
+    const rows = writer.exportWorkingSet({ maxBytes: MAX_BYTES });
+    const stale = rows.map((row) =>
+      row.objectId === task.id ? { ...row, objectJson: row.objectJson?.replace('"held"', '"stale"') } : row,
+    );
+    const workingSet = makeTestWorkingSet(stale);
+
+    const database = await openWith(peer, writer, workingSet.service);
+    expect(database.getObjectById<TestSchema.Task>(task.id)?.title).toBe('held');
+  });
+
+  test('reports a write when it closes, from the heads it was given', async ({ expect }) => {
+    const { peer, writer } = await setup();
+    const task = writer.add(Obj.make(TestSchema.Task, { title: 'held' }));
+    await writer.flush({ indexes: false });
+    const given = writer.exportWorkingSet({ maxBytes: MAX_BYTES });
+    const row = given.find((entry) => entry.objectId === task.id);
     invariant(row, 'the task is not exported');
-    const workingSet = makeTestWorkingSet(seeded);
+    const workingSet = makeTestWorkingSet(given);
 
     const database = await openWith(peer, writer, workingSet.service);
     const copy = database.getObjectById<TestSchema.Task>(task.id);
-    invariant(copy, 'the task is not seeded');
+    invariant(copy, 'the task is not loaded');
     Obj.update(copy, (copy) => {
       copy.title = 'changed';
     });
@@ -68,7 +82,7 @@ describe('a database with a working set', () => {
     expect(put?.rows.find(({ documentId }) => documentId === row.documentId)?.heads).not.toEqual(row.heads);
   });
 
-  test("snapshots a new object's document and the space root that links it", async ({ expect }) => {
+  test("reports a new object's document, never the space root", async ({ expect }) => {
     const { peer, writer } = await setup();
     const workingSet = makeTestWorkingSet();
     const database = await openWith(peer, writer, workingSet.service);
@@ -77,8 +91,29 @@ describe('a database with a working set', () => {
     await database.close();
 
     const sent = workingSet.puts.flatMap((put) => put.rows);
-    expect(sent.some((row) => row.objectId === task.id)).toBe(true);
-    expect(sent.some((row) => `automerge:${row.documentId}` === database.rootUrl)).toBe(true);
+    expect(sent.map((row) => row.objectId)).toEqual([task.id]);
+    expect(sent.some((row) => `automerge:${row.documentId}` === database.rootUrl)).toBe(false);
+  });
+
+  test('reports only the documents it wrote, also after a flush', async ({ expect }) => {
+    const { peer, writer } = await setup();
+    const read = writer.add(Obj.make(TestSchema.Task, { title: 'read' }));
+    const written = writer.add(Obj.make(TestSchema.Task, { title: 'written' }));
+    await writer.flush({ indexes: false });
+    const workingSet = makeTestWorkingSet(writer.exportWorkingSet({ maxBytes: MAX_BYTES }));
+
+    const database = await openWith(peer, writer, workingSet.service);
+    expect(database.getObjectById<TestSchema.Task>(read.id)?.title).toBe('read');
+    const copy = database.getObjectById<TestSchema.Task>(written.id);
+    invariant(copy, 'the task is not loaded');
+    Obj.update(copy, (copy) => {
+      copy.title = 'changed';
+    });
+    // A flush that asks for the index says nothing on EDGE, whose data service does not index on demand.
+    await database.flush();
+    await database.close();
+
+    expect(workingSet.puts.flatMap((put) => put.rows).map((row) => row.objectId)).toEqual([written.id]);
   });
 
   test("counts the working set's objects among its unindexed writes, also after a flush", async ({ expect }) => {

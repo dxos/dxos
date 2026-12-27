@@ -69,8 +69,8 @@ const usePickerState = ({
       options.map(({ id, label, description, detail, icon, iconHue }) => ({
         value: id,
         label,
-        description,
-        detail,
+        // As the label's trailing detail rather than `description`, which `Combobox` stacks on a second line.
+        detail: [detail, description].filter((text) => text).join(' · ') || undefined,
         icon,
         iconHue: hues.find((hue) => hue === iconHue),
       })),
@@ -141,7 +141,7 @@ export type ObjectPickerProps = PickerBaseProps & {
 
 /**
  * Picks one object with `Combobox` in trigger mode: a button showing the selection opens a popup whose search
- * field narrows the options (each with its description). Choosing the create row swaps the list for a create form.
+ * field narrows the options (each one line: its label, then its description muted and cut short first). Choosing the create row swaps the list for a create form.
  */
 export const ObjectPicker = ({
   value,

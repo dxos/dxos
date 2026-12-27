@@ -63,6 +63,16 @@ describe('Feed', () => {
     });
   });
 
+  test('compareCursors orders cursors by append order, START first', ({ expect }) => {
+    const [first, second, tenth] = ['0', '1', '9'].map((position) => Feed.Cursor.make(position));
+    expect(Feed.compareCursors(first, second)).toBeLessThan(0);
+    expect(Feed.compareCursors(tenth, second)).toBeGreaterThan(0);
+    expect(Feed.compareCursors(second, Feed.Cursor.make('1'))).toBe(0);
+    expect(Feed.compareCursors(Feed.START, first)).toBeLessThan(0);
+    // Positions compare as numbers, not strings.
+    expect(Feed.compareCursors(Feed.Cursor.make('10'), tenth)).toBeGreaterThan(0);
+  });
+
   describe('getParent / setParent', () => {
     test('an item has no explicit parent by default', ({ expect }) => {
       expect(Feed.getParent(Obj.make(TestSchema.Task, { title: 'm1' }))).toBeUndefined();

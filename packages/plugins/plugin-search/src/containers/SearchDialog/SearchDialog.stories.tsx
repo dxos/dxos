@@ -115,7 +115,7 @@ export const Test: Story = {
     const body = within(document.body);
 
     // Wait for the dialog to render and the search input to appear.
-    const searchInput = await body.findByRole('textbox', undefined, { timeout: 10_000 });
+    const searchInput = await body.findByRole('combobox', undefined, { timeout: 10_000 });
     await expect(searchInput).toBeInTheDocument();
 
     // Type a 3+ char term (FTS trigram minimum) the seeded fixture object contains.
@@ -136,7 +136,7 @@ export const Test: Story = {
 export const QueryAction: Story = {
   play: async () => {
     const body = within(document.body);
-    const searchInput = await body.findByRole('textbox', undefined, { timeout: 10_000 });
+    const searchInput = await body.findByRole('combobox', undefined, { timeout: 10_000 });
 
     // The row is built from the text alone, so it is offered before any search result could be.
     await userEvent.type(searchInput, 'dxos/dxos#1234');

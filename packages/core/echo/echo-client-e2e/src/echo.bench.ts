@@ -3,7 +3,7 @@
 //
 
 import { rmSync } from 'node:fs';
-import { bench, describe } from 'vitest';
+import { describe, test } from 'vitest';
 
 import { Feed, Filter, Obj, Query } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
@@ -68,43 +68,36 @@ const defineOperationBenches = (
     return seedPromise;
   };
 
-  bench(
-    'insert',
-    async () => {
+  test('insert', async ({ bench }) => {
+    await bench('insert', async () => {
       const { db, feed } = await ensureEcho();
       await makeVariant(db, feed).insert(10_000_000 + insertCounter++);
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
   // hz below is batches/sec (one invocation inserts BATCH_SIZE objects), not items/sec — divide
   // the reported mean by BATCH_SIZE to compare against `insert`'s per-item latency.
-  bench(
-    `insert (batched x${BATCH_SIZE}, single flush)`,
-    async () => {
+  test(`insert (batched x${BATCH_SIZE}, single flush)`, async ({ bench }) => {
+    await bench(`insert (batched x${BATCH_SIZE}, single flush)`, async () => {
       const { db, feed } = await ensureEcho();
       const base = 30_000_000 + batchInsertCounter;
       batchInsertCounter += BATCH_SIZE;
       const values = Array.from({ length: BATCH_SIZE }, (unusedValue, index) => base + index);
       await makeVariant(db, feed).insertBatch(values);
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    'select (point, by id)',
-    async () => {
+  test('select (point, by id)', async ({ bench }) => {
+    await bench('select (point, by id)', async () => {
       const { db, feed } = await ensureEcho();
       const { seeded } = await ensureSeed();
       const obj = seeded[Math.floor(Math.random() * seeded.length)];
       await db.query(makeVariant(db, feed).scope(Filter.id(obj.id))).run();
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    'select (filtered scan)',
-    async () => {
+  test('select (filtered scan)', async ({ bench }) => {
+    await bench('select (filtered scan)', async () => {
       const { db, feed } = await ensureEcho();
       await ensureSeed();
       const lo = Math.floor(Math.random() * SEED_COUNT * 0.9);
@@ -113,13 +106,11 @@ const defineOperationBenches = (
         Filter.props({ value: Filter.between(lo, lo + SEED_COUNT / 10) }),
       );
       await db.query(makeVariant(db, feed).scope(range)).run();
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    'update (point, by id)',
-    async () => {
+  test('update (point, by id)', async ({ bench }) => {
+    await bench('update (point, by id)', async () => {
       const { db } = await ensureEcho();
       const { seeded } = await ensureSeed();
       const obj = seeded[Math.floor(Math.random() * seeded.length)];
@@ -127,13 +118,11 @@ const defineOperationBenches = (
         obj.value = Math.floor(Math.random() * 1_000_000);
       });
       await db.flush();
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    'delete (point, by id)',
-    async () => {
+  test('delete (point, by id)', async ({ bench }) => {
+    await bench('delete (point, by id)', async () => {
       const { db, feed } = await ensureEcho();
       const { deletePool } = await ensureSeed();
       // The pool is finite; a bench can outrun it once warmup iterations are included.
@@ -142,9 +131,8 @@ const defineOperationBenches = (
       }
       const obj = deletePool[deleteCounter++];
       await makeVariant(db, feed).remove(obj);
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 };
 
 describe('echo benchmarks (feed objects vs automerge objects)', { tags: ['manual'], timeout: 300_000 }, () => {

@@ -6,12 +6,15 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 
-import { Alarm, Legacy, TrajectoryCache, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Legacy, Steps, TrajectoryCache, TrajectoryStore } from '@dxos/assistant';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
-import { Annotation, type Database, type Feed, Obj } from '@dxos/echo';
+import { Annotation, type Database, Feed, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
+import { type TurnInfo } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
+
+import { recordBlock, recordTurn } from './block-info.ts';
 
 /**
  * What the chat renders from its feed: messages as the thread shows them, the alarms still waiting, and how many
@@ -30,6 +33,8 @@ export type TrajectoryView = {
   readonly laneOf: ReadonlyMap<string, string>;
   /** Every fork of the chat, which main shows as a marker at the message it forks at. */
   readonly forks: readonly Reducer.Lane[];
+  /** The steps the agent keeps for the chat, and the time spent on them and on the chat's tasks. */
+  readonly steps: Steps.View;
 };
 
 export const EMPTY_VIEW: TrajectoryView = {
@@ -40,6 +45,7 @@ export const EMPTY_VIEW: TrajectoryView = {
   lanes: [],
   laneOf: new Map(),
   forks: [],
+  steps: Steps.EMPTY,
 };
 
 /**
@@ -95,8 +101,12 @@ export const selectThread = (view: TrajectoryView, thread?: Trajectory.ThreadId)
 export type ViewBase = {
   readonly thread: Reducer.Checkpoint<Reducer.ThreadView>;
   readonly session: Reducer.Checkpoint<Reducer.SessionState>;
+  /** Absent in a base built before steps were folded: they then start from none. */
+  readonly steps?: Reducer.Checkpoint<Steps.View>;
   readonly cursor?: Feed.LocalCursor;
 };
+
+const NO_STEPS = Reducer.run(Steps.reducer, []);
 
 /** A view of an empty feed. */
 export const EMPTY_BASE: ViewBase = {
@@ -118,8 +128,14 @@ export const loadViewBase = Effect.fnUntraced(function* (
   for (let attempt = 0; attempt < ALIGN_ATTEMPTS; attempt++) {
     const thread = yield* TrajectoryCache.loadAt(feed, Reducer.thread);
     const session = yield* TrajectoryCache.loadAt(feed, Reducer.session);
-    if (thread.cursor === session.cursor) {
-      return { thread: thread.checkpoint, session: session.checkpoint, cursor: thread.cursor };
+    const steps = yield* TrajectoryCache.loadAt(feed, Steps.reducer);
+    if (thread.cursor === session.cursor && thread.cursor === steps.cursor) {
+      return {
+        thread: thread.checkpoint,
+        session: session.checkpoint,
+        steps: steps.checkpoint,
+        cursor: thread.cursor,
+      };
     }
   }
   return EMPTY_BASE;
@@ -128,9 +144,10 @@ export const loadViewBase = Effect.fnUntraced(function* (
 /** What a view folded: the checkpoints it started from, and every item after them it has folded since. */
 type Fold = {
   readonly base: ViewBase;
-  readonly items: readonly unknown[];
+  readonly items: Source['items'];
   readonly thread: Reducer.Checkpoint<Reducer.ThreadView>;
   readonly session: Reducer.Checkpoint<Reducer.SessionState>;
+  readonly steps: Reducer.Checkpoint<Steps.View>;
 };
 
 export type CachedViewProps = {
@@ -193,13 +210,21 @@ const viewOf = (source: (get: Atom.AtomContext) => Source | undefined): Atom.Ato
       return EMPTY_VIEW;
     }
     last = fold(next, last);
+    const blockOf = blocksOf(last);
+    const turns = new Map<string, TurnInfo>(
+      last.thread.state.lanes.flatMap((lane) => (lane.kind === 'turn' ? [[lane.id, toTurn(lane)]] : [])),
+    );
     return {
       messages: last.thread.state.items.flatMap((item) => {
-        const view = item.status === 'rewound' ? undefined : toView(item, views);
+        const view = item.status === 'rewound' ? undefined : toView(item, blockOf(item), views);
+        const turn = item.lane === undefined ? undefined : turns.get(item.lane);
+        if (view && turn) {
+          recordTurn(view, turn);
+        }
         return view ? [view] : [];
       }),
       discarded: last.thread.state.items.flatMap((item) => {
-        const view = item.status === 'rewound' ? toView(item, views) : undefined;
+        const view = item.status === 'rewound' ? toView(item, blockOf(item), views) : undefined;
         return view ? [view] : [];
       }),
       alarms: [...last.session.state.alarms]
@@ -208,6 +233,7 @@ const viewOf = (source: (get: Atom.AtomContext) => Source | undefined): Atom.Ato
       selfWakes: last.session.state.selfWakes,
       lanes: last.thread.state.lanes,
       forks: last.thread.state.lanes.filter((lane) => lane.kind === 'fork'),
+      steps: last.steps.state,
       laneOf: new Map(last.thread.state.items.flatMap((item) => (item.lane ? [[item.id, item.lane]] : []))),
     };
   });
@@ -226,7 +252,25 @@ const fold = ({ base, items }: Source, previous: Fold | undefined): Fold => {
     items,
     thread: Reducer.run(Reducer.thread, tail, resumable ? previous.thread : base.thread),
     session: Reducer.run(Reducer.session, tail, resumable ? previous.session : base.session),
+    steps: Reducer.run(Steps.reducer, tail, resumable ? previous.steps : (base.steps ?? NO_STEPS)),
   };
+};
+
+/**
+ * The feed block of each thread item. An event this client just wrote is folded before the store names its block, and
+ * is not folded again once it does, so an item without one asks the event it came from.
+ */
+const blocksOf = ({ items, thread }: Fold): ((item: Reducer.ThreadItem) => string | undefined) => {
+  const unnamed = new Set<string>(thread.state.items.flatMap((item) => (item.block === undefined ? [item.id] : [])));
+  const named = new Map(
+    unnamed.size === 0
+      ? []
+      : items.flatMap((item) => {
+          const block = unnamed.has(item.id) ? Feed.getBlockId(item) : undefined;
+          return block === undefined ? [] : [[item.id, block] as const];
+        }),
+  );
+  return (item) => item.block ?? named.get(item.id);
 };
 
 const isEvent = (item: Obj.Unknown): item is Trajectory.Event => Obj.instanceOf(Trajectory.Event, item);
@@ -237,11 +281,16 @@ const isItem = (item: Obj.Unknown): item is Trajectory.Event | Legacy.Record => 
  * A thread item as the message the chat components render, reused while the item is unchanged so rows keep their
  * identity. A cancelled prompt is gone from the thread.
  */
-const toView = (item: Reducer.ThreadItem, views: Map<string, Message.Message>): Message.Message | undefined => {
+const toView = (
+  item: Reducer.ThreadItem,
+  block: string | undefined,
+  views: Map<string, Message.Message>,
+): Message.Message | undefined => {
   if (item.status === 'cancelled') {
     return undefined;
   }
-  const key = `${item.id}:${item.status}`;
+  // The block is part of the key so a row re-renders once the store names it.
+  const key = `${item.id}:${item.status}:${block ?? ''}`;
   const cached = views.get(key);
   if (cached) {
     return cached;
@@ -255,9 +304,16 @@ const toView = (item: Reducer.ThreadItem, views: Map<string, Message.Message>): 
   if (item.status === 'queued') {
     Obj.update(view, (view) => Annotation.set(view, Legacy.QueuedAnnotation, true));
   }
+  recordBlock(view, block);
   views.set(key, view);
   return view;
 };
+
+const toTurn = ({ id, created, status }: Reducer.Lane): TurnInfo => ({
+  id,
+  started: created,
+  status: status === 'done' || status === 'failed' ? status : 'running',
+});
 
 const alarmView = (alarm: Reducer.Alarm, views: Map<string, Alarm.Alarm>): Alarm.Alarm => {
   const cached = views.get(alarm.id);

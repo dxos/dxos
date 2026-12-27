@@ -46,6 +46,7 @@
     "@dxos/react-ui-dnd": "workspace:*",
     "@dxos/react-ui-editor": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
+    "@dxos/react-ui-pickers": "workspace:*",
     "@dxos/ui-editor": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@dxos/util": "workspace:*"
@@ -57,6 +58,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "effect": "catalog:",
+    "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "vite": "catalog:"
@@ -70,5 +72,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "ui"
 }

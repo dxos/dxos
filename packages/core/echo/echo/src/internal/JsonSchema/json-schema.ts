@@ -30,6 +30,7 @@ import {
   JSON_SCHEMA_ECHO_REF_ID,
   type JsonSchemaReferenceInfo,
   createEchoReferenceSchema,
+  createEchoUnionReferenceSchema,
   isRefIdentifier,
 } from '../Ref/index.ts';
 import { CustomAnnotations, DecodedAnnotations, EchoAnnotations } from './annotations.ts';
@@ -590,6 +591,16 @@ const refToEffectSchema = (root: any): Schema.Codec<any, any> => {
   const reference: JsonSchemaReferenceInfo = root.reference;
   if (typeof reference !== 'object') {
     throw new Error('Invalid reference field in ref schema');
+  }
+
+  if ('anyOf' in reference.schema) {
+    return createEchoUnionReferenceSchema(
+      reference.schema.anyOf.map(({ $ref }) => {
+        const target = DXN.tryMake($ref);
+        invariant(target, `Expected a type DXN, got: ${$ref}`);
+        return { typename: DXN.getName(target), version: DXN.getVersion(target) ?? '' };
+      }),
+    );
   }
 
   const ref = reference.schema.$ref;

@@ -9,7 +9,7 @@ import { Filter, Obj, Query, Ref, Relation } from '@dxos/echo';
 import { getTextInRange, toCursor } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { Doc } from '@dxos/echo-doc';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 import { File, PullRequest, Task } from '@dxos/types';
 

@@ -24,12 +24,13 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import type * as Tracer from 'effect/Tracer';
 
+import * as Budget from '@dxos/compute/Budget';
 import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
 import { Annotation, Database, DXN } from '@dxos/echo';
@@ -41,6 +42,7 @@ import { type Grant } from '@dxos/permission';
 import { markWork } from '@dxos/util';
 
 import * as Consent from './Consent.ts';
+import { isInMemory, markInMemory } from './in-memory-process.ts';
 import { type ProcessIdGenerator, UUIDProcessIdGenerator } from './process-id.ts';
 import { ProcessManagerService } from './process-manager-service.ts';
 import { type PersistedProcess, ProcessStore } from './process-store.ts';
@@ -54,11 +56,11 @@ import * as Verifier from './Verifier.ts';
 /** The optional services that resolve; one the runtime cannot provide is left out rather than failing the process. */
 const resolveOptional = (
   tags: readonly Context.Key<any, unknown>[],
-  context: ServiceResolver.ResolutionContext,
-): Effect.Effect<Context.Context<never>, never, Scope.Scope | ServiceResolver.ServiceResolver> =>
+  context: ServiceBroker.ResolutionContext,
+): Effect.Effect<Context.Context<never>, never, Scope.Scope | ServiceBroker.ServiceBroker> =>
   Effect.map(
     Effect.forEach(tags, (tag) =>
-      ServiceResolver.resolveAll([tag], context).pipe(Effect.orElseSucceed(() => Context.empty())),
+      ServiceBroker.resolveAll([tag], context).pipe(Effect.orElseSucceed(() => Context.empty())),
     ),
     (contexts): Context.Context<never> => Context.mergeAll(Context.empty(), ...contexts),
   );
@@ -107,43 +109,52 @@ const processDefinition = <I, O, Rpcs extends Rpc.Any>(
 
 const scriptHandler = <I, O>(
   op: Operation.ScriptDefinition<I, O>,
-): Operation.Durable<I, O, ScriptRunner.Service | Operation.ScriptRequirements> =>
+): Operation.Durable<I, O, ScriptRunner.Requirements> =>
   Operation.makeDurable({
     key: DXN.getName(op.meta.key),
     name: op.meta.name ?? String(op.meta.key),
     // The operation's own codecs, so the process is typed as the operation a caller invoked.
     input: op.input,
     output: op.output,
-    // The backend, plus what it runs the script against: a script's calls and children are its own
-    // process's, which is what `Operation.ScriptRequirements` names.
-    services: [ScriptRunner.Service, Operation.Service, Process.ManagerService],
-    // A script interrupted mid-run cannot be resumed: its evaluation state belonged to the runtime
-    // that was running it, which a restart has already lost.
-    resumable: false,
+    // What the script runs against: its calls, its children and what it prints are its own
+    // process's, which is what `ScriptRunner.Requirements` names.
+    services: [Operation.Service, Process.ManagerService, ServiceBroker.ServiceBroker, Trace.TraceService],
+    // Optional so a caller that hands its scripts a backend (`ScriptRunner.Override`) runs them on a
+    // runtime that installs none.
+    optionalServices: [ScriptRunner.Service],
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
-        const runner = yield* ScriptRunner.Service;
+        const installed = yield* Effect.serviceOption(ScriptRunner.Service);
+        const runner = Option.orElse(yield* ScriptRunner.Override, () => installed);
         return {
-          onInput: (input: I) =>
-            Effect.gen(function* () {
+          onInput: Effect.fnUntraced(
+            function* (input: I) {
               yield* Trace.write(Trace.OperationStart, {
                 key: String(op.meta.key),
                 name: op.meta.name,
                 icon: op.meta.icon,
               });
-              // The script's own process, so what its code invokes and spawns belongs to this
+              // Here rather than where a script is invoked, since one can be spawned directly.
+              yield* Verifier.refuseRestricted(`Script operation "${op.meta.key}"`);
+              if (Option.isNone(runner)) {
+                return yield* Effect.fail(
+                  new Operation.ScriptError({
+                    message: `Script operation '${op.meta.key}' cannot run: this runtime has no script backend.`,
+                  }),
+                );
+              }
+              // The script's own process, so what its code invokes, spawns and prints belongs to this
               // process rather than to whoever asked for the script.
-              const context = yield* Effect.context<Operation.ScriptRequirements>();
-              const result = yield* runner.run(Operation.scriptRequest(op, input), { context });
-              // Decoded against the operation's declared output, which defaults to
-              // `Operation.ScriptResult`: an operation that declares something else is declaring a
-              // value no backend produces, and this is where that is said rather than inferred.
-              const output = yield* Schema.decodeUnknownEffect(Schema.toType(op.output))(result).pipe(
+              const context = yield* Effect.context<ScriptRunner.Requirements>();
+              const value = yield* runner.value.run(ScriptRunner.request(op, input), { context });
+              // Decoded against the operation's declared output: a script that answers with another
+              // value is told so here rather than its caller reading a mistyped one.
+              const output = yield* Schema.decodeUnknownEffect(Schema.toType(op.output))(value).pipe(
                 Effect.mapError(
                   (error) =>
-                    new Operation.ScriptError({
-                      message: `Script operation '${op.meta.key}' declares an output its run does not produce: ${String(error)}`,
+                    new Operation.ScriptFailure({
+                      message: `Script operation '${op.meta.key}' declares an output its run did not produce: ${String(error)}`,
                     }),
                 ),
               );
@@ -153,18 +164,28 @@ const scriptHandler = <I, O>(
                 key: String(op.meta.key),
                 name: op.meta.name,
                 icon: op.meta.icon,
-                outcome: result.error === undefined ? 'success' : 'failure',
-                ...(result.error !== undefined ? { error: result.error } : {}),
+                outcome: 'success',
               });
-            }).pipe(
-              // A backend failure (no runner for the dialect, a source that will not resolve) is the
-              // deployment's fault, not the script's, so it fails the process rather than being
-              // reported as output a caller would read as the script's own error.
-              Effect.catchTag('ScriptError', (error) => Effect.die(error)),
+            },
+            // A script that failed and one that could not be run both fail the process, as a
+            // handler's failure does: the caller reads the cause, and a trigger retries the run.
+            Effect.orDie,
+            Effect.catchDefect((defect) =>
+              Trace.write(Trace.OperationEnd, {
+                key: String(op.meta.key),
+                name: op.meta.name,
+                icon: op.meta.icon,
+                outcome: 'failure',
+                error: defect instanceof Error ? defect.message : String(defect),
+                ...(defect instanceof Error ? { errorCode: defect.name } : {}),
+              }).pipe(Effect.andThen(Effect.die(defect))),
             ),
+          ),
         };
       }),
     ),
+    // A script interrupted mid-run cannot be resumed: its evaluation state belonged to the runtime that ran it.
+    markInMemory,
   );
 
 const FINISHED_PROCESS_RETENTION = 200;
@@ -284,7 +305,7 @@ export interface ImplOpts {
   verifier: Verifier.Api;
   kvStore: KeyValueStore.KeyValueStore;
   traceSink: Trace.Sink;
-  serviceResolver?: ServiceResolver.ServiceResolver;
+  serviceBroker?: ServiceBroker.ServiceBroker;
   handlerSet?: OperationHandlerSet.OperationHandlerSet;
   idGenerator?: ProcessIdGenerator;
 
@@ -322,10 +343,12 @@ export class Impl implements Manager {
   readonly #handles = new Map<Process.ID, ProcessHandle.Impl<any, any, any>>();
   /** Authorities of live processes: each one's own (which {@link grant} extends) and those it inherited. */
   readonly #authorities = new Map<Process.ID, HeldAuthorities>();
+  /** The tool call each process runs for; a child runs for its parent's unless its spawn names one. */
+  readonly #toolCalls = new Map<Process.ID, string>();
   readonly #verifier: Verifier.Api;
   /**
    * Live processes kept out of the durable store, each with the clear of its storage in {@link #memoryKvStore}; see
-   * {@link Operation.DurableProps.resumable}.
+   * {@link markInMemory}.
    */
   readonly #inMemory = new Map<Process.ID, Effect.Effect<void>>();
   readonly #memoryKvStore = Effect.runSync(
@@ -335,7 +358,7 @@ export class Impl implements Manager {
   );
   readonly #registry: Registry.AtomRegistry;
   readonly #kvStore: KeyValueStore.KeyValueStore;
-  readonly #serviceResolver: ServiceResolver.ServiceResolver;
+  readonly #serviceBroker: ServiceBroker.ServiceBroker;
   readonly #handlerSet: OperationHandlerSet.OperationHandlerSet | undefined;
   readonly #traceSink: Trace.Sink;
   readonly #runtimeName: Trace.RuntimeName | undefined;
@@ -358,7 +381,7 @@ export class Impl implements Manager {
     this.#registry = opts.registry;
     this.#verifier = opts.verifier;
     this.#kvStore = opts.kvStore;
-    this.#serviceResolver = opts.serviceResolver ?? ServiceResolver.empty;
+    this.#serviceBroker = opts.serviceBroker ?? ServiceBroker.empty;
     this.#handlerSet = opts.handlerSet;
     this.#traceSink = opts.traceSink;
     this.#runtimeName = opts.runtimeName;
@@ -494,6 +517,7 @@ export class Impl implements Manager {
     const authorities = this.#authoritiesOf(pid);
     this.#handles.delete(pid);
     this.#authorities.delete(pid);
+    this.#toolCalls.delete(pid);
     const clearStorage = this.#inMemory.get(pid);
     this.#inMemory.delete(pid);
     if (clearStorage) {
@@ -602,16 +626,53 @@ export class Impl implements Manager {
   }
 
   /**
+   * The broker, bound to this process's resolution context, for a definition that declares it: code a
+   * process runs (a script, a code-mode `eval`) resolves services it cannot name up front. Only when
+   * declared, so an ordinary handler still states every service it uses.
+   */
+  #brokerService(
+    definition: { readonly services: readonly Context.Key<any, any>[] },
+    context: ServiceBroker.ResolutionContext,
+    metering: Budget.MeterOptions,
+  ): Context.Context<never> {
+    // Metered here rather than by the code that calls, so a call an operation makes for that code is priced too.
+    return definition.services.some((tag) => tag.key === ServiceBroker.ServiceBroker.key)
+      ? Context.make(
+          ServiceBroker.ServiceBroker,
+          Budget.meter(ServiceBroker.bind(this.#serviceBroker, context), metering),
+        )
+      : Context.empty();
+  }
+
+  /** What the calls of process `pid` are metered under: its trace, its tool call, and the session it works for. */
+  #metering(pid: Process.ID, writer: Trace.Writer, annotations: Annotation.Dictionary): Budget.MeterOptions {
+    const toolCallId = this.#toolCalls.get(pid);
+    const subject = Annotation.getDictionary(annotations, Process.SessionAnnotation);
+    return {
+      writer,
+      ...(toolCallId !== undefined ? { toolCallId } : {}),
+      ...(Option.isSome(subject) ? { subject: String(subject.value) } : {}),
+    };
+  }
+
+  /**
    * The admission check of a process: every authority it is held to must admit a call that declares requirements. A
    * refusal of a consentable requirement is put to the process's {@link Consent.Service}, when one resolves; granted
    * permissions are added to the refusing authority's owner, so they hold for later calls too.
    */
-  #admission(pid: Process.ID, scope: Scope.Scope, context: ServiceResolver.ResolutionContext): Verifier.AdmissionApi {
+  #admission(pid: Process.ID, scope: Scope.Scope, context: ServiceBroker.ResolutionContext): Verifier.AdmissionApi {
     const deny = (op: Operation.Definition.Any, message: string, details: Record<string, unknown> = {}) =>
       Effect.die(new Operation.OperationDeniedError({ message, context: { key: op.meta.key, ...details } }));
+    const withholds = (mutation: Operation.Mutation) =>
+      this.#authoritiesOf(pid).some(({ withhold }) => withhold?.includes(mutation));
     return {
+      isRestricted: () => this.#authoritiesOf(pid).some(({ withhold }) => !!withhold?.length),
       admit: (op, input) =>
         Effect.gen({ self: this }, function* () {
+          const mutation = Operation.getMutationOf(op);
+          if (mutation !== undefined && withholds(mutation)) {
+            return yield* deny(op, `Operation "${op.meta.key}" is ${mutation}, which is not allowed here`);
+          }
           if (Operation.getRequirements(op).length === 0) {
             return;
           }
@@ -637,8 +698,8 @@ export class Impl implements Manager {
                 return yield* deny(op, verdict.message, refusal);
               }
               asked.add(verdict.index);
-              const consent = yield* ServiceResolver.resolve(Consent.Service, context).pipe(
-                Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+              const consent = yield* ServiceBroker.resolve(Consent.Service, context).pipe(
+                Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
                 Effect.provideService(Scope.Scope, scope),
                 Effect.option,
               );
@@ -709,9 +770,7 @@ export class Impl implements Manager {
 
       // A child follows its parent, so a persisted parent still hears back from it after a restart.
       const persisted =
-        options?.parentProcessId !== undefined
-          ? !this.#inMemory.has(options.parentProcessId)
-          : definition.resumable !== false;
+        options?.parentProcessId !== undefined ? !this.#inMemory.has(options.parentProcessId) : !isInMemory(definition);
       const storage = storageServiceLayer(persisted ? this.#kvStore : this.#memoryKvStore, `process/${id}/`);
       if (!persisted) {
         this.#inMemory.set(id, storage.clear());
@@ -797,30 +856,38 @@ export class Impl implements Manager {
       // local counterpart of the EDGE-provided Cancellation service.
       const cancellation = new AbortController();
       const origin = resolveOrigin(environment, options?.origin);
+      const trace = createProcessTraceService({
+        pid: id,
+        parentPid: options?.parentProcessId,
+        processName: params.name ?? undefined,
+        traceMeta: options?.traceMeta,
+        runtimeName: this.#runtimeName,
+        space: environment.space,
+        sink: this.#traceSink,
+        onEphemeral: (message) => {
+          handleRef?.pushEphemeral(message);
+          this.#pushEphemeralToHub(message);
+        },
+      });
+      const toolCallId =
+        options?.traceMeta?.toolCallId ??
+        (options?.parentProcessId !== undefined ? this.#toolCalls.get(options.parentProcessId) : undefined);
+      if (toolCallId !== undefined) {
+        this.#toolCalls.set(id, toolCallId);
+      }
       let builtinCtx = originContext(origin).pipe(
         Context.add(Process.EnvironmentService, environment),
         Context.add(StorageService.StorageService, storage),
         Context.add(Scope.Scope, scope),
         Context.add(Cancellation.Service, { signal: cancellation.signal }),
-        Context.add(
-          Trace.TraceService,
-          createProcessTraceService({
-            pid: id,
-            parentPid: options?.parentProcessId,
-            processName: params.name ?? undefined,
-            traceMeta: options?.traceMeta,
-            runtimeName: this.#runtimeName,
-            space: environment.space,
-            sink: this.#traceSink,
-            onEphemeral: (message) => {
-              handleRef?.pushEphemeral(message);
-              this.#pushEphemeralToHub(message);
-            },
-          }),
-        ),
+        Context.add(Trace.TraceService, trace),
       );
 
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));
+      builtinCtx = Context.merge(
+        builtinCtx,
+        this.#brokerService(definition, resolutionContext, this.#metering(id, trace, annotations)),
+      );
       builtinCtx = Context.merge(builtinCtx, this.#childServices(id, origin, tracer));
 
       const builtinTagKeys = new Set([
@@ -833,13 +900,14 @@ export class Impl implements Manager {
         Process.ManagerService.key,
         OperationHandlerSet.OperationHandlerProvider.key,
         Cancellation.Service.key,
+        ServiceBroker.ServiceBroker.key,
       ]);
       const externalServices = definition.services.filter((tag: Context.Key<any, any>) => !builtinTagKeys.has(tag.key));
 
       let serviceCtx: Context.Context<never> = Context.empty() as Context.Context<never>;
       if (externalServices.length > 0) {
-        serviceCtx = yield* ServiceResolver.resolveAll(externalServices, resolutionContext).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+        serviceCtx = yield* ServiceBroker.resolveAll(externalServices, resolutionContext).pipe(
+          Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
           Effect.provideService(Scope.Scope, scope),
           Effect.orDie,
         );
@@ -847,7 +915,7 @@ export class Impl implements Manager {
       serviceCtx = Context.merge(
         serviceCtx,
         yield* resolveOptional(definition.optionalServices ?? [], resolutionContext).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+          Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
           Effect.provideService(Scope.Scope, scope),
         ),
       );
@@ -1031,26 +1099,24 @@ export class Impl implements Manager {
 
       const cancellation = new AbortController();
       const origin = resolveOrigin(environment, record.origin);
+      const trace = createProcessTraceService({
+        pid: id,
+        parentPid: record.parentId ?? undefined,
+        processName: params.name ?? undefined,
+        runtimeName: this.#runtimeName,
+        space: environment.space,
+        sink: this.#traceSink,
+        onEphemeral: (message) => {
+          handleRef?.pushEphemeral(message);
+          this.#pushEphemeralToHub(message);
+        },
+      });
       let builtinCtx = originContext(origin).pipe(
         Context.add(Process.EnvironmentService, environment),
         Context.add(StorageService.StorageService, storage),
         Context.add(Scope.Scope, scope),
         Context.add(Cancellation.Service, { signal: cancellation.signal }),
-        Context.add(
-          Trace.TraceService,
-          createProcessTraceService({
-            pid: id,
-            parentPid: record.parentId ?? undefined,
-            processName: params.name ?? undefined,
-            runtimeName: this.#runtimeName,
-            space: environment.space,
-            sink: this.#traceSink,
-            onEphemeral: (message) => {
-              handleRef?.pushEphemeral(message);
-              this.#pushEphemeralToHub(message);
-            },
-          }),
-        ),
+        Context.add(Trace.TraceService, trace),
       );
 
       // Authorities are data, so a rehydrated process is held to the same ones; which process owned an inherited one is
@@ -1062,6 +1128,10 @@ export class Impl implements Manager {
         });
       }
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));
+      builtinCtx = Context.merge(
+        builtinCtx,
+        this.#brokerService(definition, resolutionContext, this.#metering(id, trace, params.annotations)),
+      );
       builtinCtx = Context.merge(builtinCtx, this.#childServices(id, origin, tracer));
 
       const builtinTagKeys = new Set([
@@ -1074,13 +1144,14 @@ export class Impl implements Manager {
         Process.ManagerService.key,
         OperationHandlerSet.OperationHandlerProvider.key,
         Cancellation.Service.key,
+        ServiceBroker.ServiceBroker.key,
       ]);
       const externalServices = definition.services.filter((tag: Context.Key<any, any>) => !builtinTagKeys.has(tag.key));
 
       let serviceCtx: Context.Context<never> = Context.empty() as Context.Context<never>;
       if (externalServices.length > 0) {
-        serviceCtx = yield* ServiceResolver.resolveAll(externalServices, resolutionContext).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+        serviceCtx = yield* ServiceBroker.resolveAll(externalServices, resolutionContext).pipe(
+          Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
           Effect.provideService(Scope.Scope, scope),
           Effect.orDie,
         );
@@ -1088,7 +1159,7 @@ export class Impl implements Manager {
       serviceCtx = Context.merge(
         serviceCtx,
         yield* resolveOptional(definition.optionalServices ?? [], resolutionContext).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+          Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
           Effect.provideService(Scope.Scope, scope),
         ),
       );
@@ -1417,7 +1488,7 @@ class DormantHandle<I, O> implements Process.Process<I, O, any> {
  * {@link UnifiedProcessManager.layer}, which dispatches across this local manager and the remote
  * ({@link RemoteProcessManager.Service}) one.
  *
- * Requires KeyValueStore, ServiceResolver, OperationHandlerSet.OperationHandlerProvider,
+ * Requires KeyValueStore, ServiceBroker, OperationHandlerSet.OperationHandlerProvider,
  * and Registry.AtomRegistry from the environment.
  */
 export const layer = (opts?: {
@@ -1432,7 +1503,7 @@ export const layer = (opts?: {
   never,
   | Verifier.Service
   | KeyValueStore.KeyValueStore
-  | ServiceResolver.ServiceResolver
+  | ServiceBroker.ServiceBroker
   | OperationHandlerSet.OperationHandlerProvider
   | Registry.AtomRegistry
   | Trace.TraceSink
@@ -1440,7 +1511,7 @@ export const layer = (opts?: {
   Layer.effectContext(
     Effect.gen(function* () {
       const kvStore = yield* KeyValueStore.KeyValueStore;
-      const serviceResolver = yield* ServiceResolver.ServiceResolver;
+      const serviceBroker = yield* ServiceBroker.ServiceBroker;
 
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const registry = yield* Registry.AtomRegistry;
@@ -1452,7 +1523,7 @@ export const layer = (opts?: {
         verifier,
         kvStore,
         traceSink,
-        serviceResolver,
+        serviceBroker,
         handlerSet,
         idGenerator: opts?.idGenerator,
         runtimeName: opts?.runtimeName,

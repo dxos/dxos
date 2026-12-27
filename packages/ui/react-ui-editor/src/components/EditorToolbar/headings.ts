@@ -5,7 +5,7 @@
 import { type EditorView } from '@codemirror/view';
 
 import type { ActionGroupBuilderFn, ToolbarMenuActionGroupProperties } from '@dxos/react-ui-menu';
-import { setHeading } from '@dxos/ui-editor';
+import { addCodeblock, getFormatting, removeCodeblock, setHeading } from '@dxos/ui-editor';
 
 import { translationKey } from '#translations';
 
@@ -24,11 +24,14 @@ const headingIcons: Record<string, string> = {
 
 const computeHeadingValue = (state: EditorToolbarState) => {
   const blockType = state ? state.blockType : 'paragraph';
+  if (blockType === 'codeblock') {
+    return blockType;
+  }
   const heading = blockType && /heading(\d)/.exec(blockType);
   return heading ? heading[1] : blockType === 'paragraph' || !blockType ? '0' : '';
 };
 
-/** Add heading actions to the builder. */
+/** Add the block styles to the builder: paragraph, headings and code block. */
 export const addHeadings =
   (state: EditorToolbarState, getView: () => EditorView): ActionGroupBuilderFn =>
   (builder) => {
@@ -45,6 +48,7 @@ export const addHeadings =
         // TODO(wittjosiah): Remove? Not sure this does anything.
         value: headingValue,
         disabled: isReadonly(state),
+        testId: 'editor.toolbar.heading',
       } as ToolbarMenuActionGroupProperties,
       (group) => {
         for (const [levelStr, icon] of Object.entries(headingIcons)) {
@@ -57,9 +61,31 @@ export const addHeadings =
               checked: levelStr === headingValue,
               disabled: isReadonly(state),
             },
-            () => setHeading(level)(getView()),
+            () => {
+              const view = getView();
+              // A heading's markup would be literal text within the fence.
+              if (getFormatting(view.state).blockType === 'codeblock') {
+                removeCodeblock(view);
+              }
+              setHeading(level)(view);
+            },
           );
         }
+        group.action(
+          'heading--codeblock',
+          {
+            label: ['block.codeblock.label', { ns: translationKey }],
+            icon: 'ph--code-block--regular',
+            checked: headingValue === 'codeblock',
+            disabled: isReadonly(state),
+          },
+          () => {
+            const view = getView();
+            if (getFormatting(view.state).blockType !== 'codeblock') {
+              addCodeblock(view);
+            }
+          },
+        );
       },
     );
   };

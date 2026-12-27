@@ -68,7 +68,7 @@ const FeatureKanbanCard = ({ data: feature, location, draggable, binding }: Mosa
       data-testid='feature-kanban.card'
     >
       {/* The card is the board's arrow-key item, selected as the board's `itemProps` say. */}
-      <Focus.Item asChild data-focus-click selected={binding?.['aria-selected']}>
+      <Focus.Item asChild selected={binding?.['aria-selected']}>
         <FeatureCard.Root
           feature={feature}
           lookup={lookup}
@@ -117,9 +117,11 @@ const FeatureKanbanColumn = ({ data: status, location }: MosaicTileProps<Feature
         void cb(source.data);
       },
       onDrop: ({ source }) => {
-        if (isFeatureModel(source.data) && source.data.status !== status) {
-          onChange?.(source.data.id, { status });
+        if (!onChange || !isFeatureModel(source.data) || source.data.status === status) {
+          return false;
         }
+        onChange(source.data.id, { status });
+        return true;
       },
     }),
     [status, onChange],

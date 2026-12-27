@@ -11,9 +11,7 @@ import { IbkrOperation } from '#types';
 export const IbkrOperationHandlerSet = OperationHandlerSet.lazy([
   IbkrOperation.SyncPortfolioReport.pipe(Operation.lazyHandler(() => import('./sync-portfolio.ts'))),
   IbkrOperation.ImportPortfolioReport.pipe(Operation.lazyHandler(() => import('./import-portfolio.ts'))),
+  IbkrOperation.MaterializeReport.pipe(Operation.lazyHandler(() => import('./materialize-report.ts'))),
   IbkrOperation.GetPortfolio.pipe(Operation.lazyHandler(() => import('./get-portfolio.ts'))),
   IbkrOperation.GetTrades.pipe(Operation.lazyHandler(() => import('./get-trades.ts'))),
-  IbkrOperation.MaterializeInstrument.pipe(Operation.lazyHandler(() => import('./materialize-instrument.ts'))),
-  IbkrOperation.GetInstrumentFundamentals.pipe(Operation.lazyHandler(() => import('./get-instrument-fundamentals.ts'))),
-  IbkrOperation.SyncLots.pipe(Operation.lazyHandler(() => import('./sync-lots.ts'))),
 ]);

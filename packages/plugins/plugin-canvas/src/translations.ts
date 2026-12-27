@@ -12,6 +12,7 @@ export const translations = [
       [CanvasNamespace.key]: {
         'plugin.name': 'Canvas',
         'variant.label': 'Canvas',
+        'whiteboard.label': 'Whiteboard',
         'lock-drawing.label': 'Read only',
         'unlock-drawing.label': 'Edit drawing',
         'tool.select.label': 'Select',

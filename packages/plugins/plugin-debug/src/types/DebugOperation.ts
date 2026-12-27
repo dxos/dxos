@@ -9,15 +9,18 @@ import * as Schema from 'effect/Schema';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as Operation from '@dxos/compute/Operation';
-import { DXN } from '@dxos/echo';
+import { Database, DXN, Ref } from '@dxos/echo';
 // Connection and Message are referenced in SendSampleMail's inferred type (via MailSend); importing them
 // lets TypeScript name them in the emitted .d.ts.
 // eslint-disable-next-line unused-imports/no-unused-imports
 import { type Connection } from '@dxos/link';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
+import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as MailSend from '@dxos/plugin-inbox/MailSend';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
 // eslint-disable-next-line unused-imports/no-unused-imports
 import { type Message } from '@dxos/types';
+
+import { DebugNamespace } from '../namespace.ts';
 
 /**
  * Fills the document with placeholder prose from the slash menu — the cheapest way to get a
@@ -35,6 +38,21 @@ export const InsertLoremIpsum = Operation.make({
   // The handler resolves the live EditorView from a capability, which is the only route from the
   // operation layer to the editor.
   services: [Capability.Service],
+});
+
+/**
+ * Upper-cases the word or selection the editor's right-click menu was opened on; the reference contribution for
+ * `MarkdownCapabilities.ContextMenuExtension`. It returns the replacement, so it works in either editor.
+ */
+export const Uppercase = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.debug.convertToUppercase'),
+    name: 'Uppercase',
+    description: 'Returns the given word or selection in upper case.',
+    icon: 'ph--text-aa--regular',
+  },
+  input: MarkdownOperation.EditorContextInput,
+  output: MarkdownOperation.EditorContextOutput,
 });
 
 /**
@@ -242,6 +260,39 @@ export const CreateSpaceFromTemplate = Operation.make({
   }),
 }).pipe(Operation.mutation('write'));
 
+/**
+ * Gives the identity a throwaway account, so services that serve account holders only (calls, function upload) admit it
+ * without an invitation. The account's service allows this in dev and preview environments only.
+ */
+export const CreateTestAccount = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.debug.createTestAccount'),
+    name: 'Create test account',
+    description:
+      'Creates a DXOS test account for the current identity, for features that need an account, such as calls. ' +
+      'Works in dev and preview environments only. An identity that already has an account keeps it.',
+    icon: 'ph--user-circle-plus--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    email: Schema.optional(Schema.String.check(Schema.isPattern(/^test\+[^@\s]+@dxos\.org$/))).annotate({
+      description:
+        'Address of the account, as `test+<name>@dxos.org`. Omit for one unique to the identity: reusing an address ' +
+        'moves its account to this identity, away from the one that had it.',
+    }),
+  }),
+  output: Schema.Struct({
+    email: Schema.String,
+    created: Schema.Boolean.annotate({ description: 'False when the identity already had an account.' }),
+  }),
+}).pipe(Operation.mutation('write'));
+
+/** What a control that runs {@link CreateTestAccount} tells the user. */
+export const CREATE_TEST_ACCOUNT_NOTIFY: Operation.NotifyOptions = {
+  success: ['create-test-account.success.message', { ns: DebugNamespace.key }],
+  error: ['create-test-account.error.message', { ns: DebugNamespace.key }],
+};
+
 /** Connector id of the sample spaces' local mail account, which delivers nowhere. */
 export const SAMPLE_MAIL_CONNECTOR_ID = 'org.dxos.plugin-debug.connector.sampleMail';
 
@@ -259,3 +310,44 @@ export const SendSampleMail = Operation.make({
   input: MailSend.Input,
   output: MailSend.Output,
 });
+
+/** The sample spaces whose mail {@link AddSampleMail} draws on, by the space each comes from. */
+export const SampleMailDataset = Schema.Literals(['triage', 'follow-ups', 'crm', 'fieldstone']).annotate({
+  description:
+    'Which sample mail to draw on: `triage` (Inbox triage), `follow-ups` (Follow-ups), `crm` (Northwind Sales) or ' +
+    '`fieldstone` (the Fieldstone inbox).',
+});
+
+export type SampleMailDataset = Schema.Schema.Type<typeof SampleMailDataset>;
+
+/** Appended when the caller gives no count: enough to see a pipeline run, few enough to read. */
+export const DEFAULT_SAMPLE_MAIL_COUNT = 10;
+
+/** Caps one call, so a typo cannot write a feed too large to open. */
+export const MAX_SAMPLE_MAIL_COUNT = 1_000;
+
+/**
+ * Appends realistic mail from a sample space's dataset to a mailbox's feed, re-dated to the last hours or days, so a
+ * pipeline or trigger watching the feed sees new messages.
+ */
+export const AddSampleMail = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.debug.addSampleMail'),
+    name: 'Add sample mail',
+    description:
+      "Appends `count` messages from a sample mail dataset to the mailbox's feed, re-dated to the recent past and " +
+      'tagged for the inbox. Cycles through the dataset when `count` exceeds it, suffixing repeated subjects.',
+    icon: 'ph--envelope-simple--regular',
+  },
+  input: Schema.Struct({
+    mailbox: Ref.Ref(Mailbox.Mailbox).annotate({ description: 'The mailbox whose feed receives the messages.' }),
+    dataset: SampleMailDataset,
+    count: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_SAMPLE_MAIL_COUNT })).annotate({
+      description: `How many messages to append (1 to ${MAX_SAMPLE_MAIL_COUNT}).`,
+    }),
+  }),
+  output: Schema.Struct({
+    ids: Schema.Array(Schema.String).annotate({ description: 'Ids of the appended messages, oldest first.' }),
+  }),
+  services: [Database.Service],
+}).pipe(Operation.mutation('write'));

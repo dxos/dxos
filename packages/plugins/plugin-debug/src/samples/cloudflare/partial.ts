@@ -21,7 +21,7 @@ export type Provides = {
 
 /** The studio diagrams as canvas drawings, each built from its `.dx` text, and the deck whose slides embed them. */
 export const Partial: SampleSpace.Partial<Provides> = SampleSpace.partial('studio', {
-  schemas: [...Architecture.canvasDrawingSchemas, Presentation.Presentation, Presentation.Slide],
+  schemas: [...Architecture.canvasDrawingSchemas, Presentation.Presentation, Presentation.Slide, Presentation.Template],
   run: () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service;

@@ -4,7 +4,6 @@
 
 // @import-as-namespace
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -22,11 +21,11 @@ const operations = [
   MemoryOperation.Remember,
 ];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 // TODO(dmaretskyi): Remove once `thread.openDirect` reaches another bundle's channel backend; until then a bundled
 //   `SendMessage` to a Discord recipient fails with ChannelBackendNotFoundError. Named by key: no plugin-discord dependency.
-const DISCORD_DIRECT_MESSAGE = Operation.toolNameFromKey('org.dxos.operation.discord.sendDirectMessage');
+const DISCORD_DIRECT_MESSAGE = Skill.toolNameFromKey('org.dxos.operation.discord.sendDirectMessage');
 
 export const key = 'org.dxos.skill.relay';
 

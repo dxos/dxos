@@ -83,7 +83,7 @@ DX_UPDATE_MODEL_FIXTURES=1 moon run <package-name>:test
 ```
 
 Packages that use model-fixture (tag in `moon.yml`): `ai`, `agent-runtime`,
-`assistant`, `assistant-toolkit`, `plugin-markdown`, `plugin-magazine`,
+`assistant`, `assistant-toolkit`, `plugin-document`, `plugin-magazine`,
 `plugin-commerce`, `plugin-assistant`, `assistant-e2e`.
 
 ## Regenerate one test file

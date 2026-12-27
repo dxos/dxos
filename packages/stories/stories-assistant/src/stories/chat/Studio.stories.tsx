@@ -12,8 +12,8 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { AiContext } from '@dxos/assistant';
-import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, DXN, Filter, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
@@ -28,7 +28,7 @@ import { type Space } from '@dxos/react-client/echo';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import { createDecorators, storyParameters, submitPrompt } from '../../testing/index.ts';
 
 const { text, toolCall, promptIncludes } = ScriptedLanguageModel;
@@ -162,6 +162,9 @@ const makeStoryOptions = (provider: 'higgsfield' | 'mock') => ({
   onChatCreated: bindProject,
 });
 
+/** The request that has the assistant work the project's starter task. */
+const CHECKLIST_REQUEST = "Do the task on this project's checklist.";
+
 const sharedArgs = {
   layout: [[StoryRole.Project], [StoryRole.Chat], [AppSurface.deckCompanion('trace')]],
 };
@@ -172,13 +175,19 @@ const sharedArgs = {
  *
  * Test:
  * 1. Wait for the chat prompt to activate (the context chip shows "Studio").
- * 2. Send "Do the task on this project's checklist." — the assistant lists providers, creates a
+ * 2. Pick the suggestion above the prompt (do the task) — the assistant lists providers, creates a
  *    storyboard, appends three video frames and generates each.
  * 3. The project's Artifacts show the storyboard; opening it shows three frames with their prompts.
  */
 export const Default: Story = {
   decorators: createDecorators(makeStoryOptions('higgsfield')),
-  args: sharedArgs,
+  args: {
+    layout: [
+      [StoryRole.Project],
+      [{ type: StoryRole.Chat, data: { suggestions: [CHECKLIST_REQUEST] } satisfies ChatModuleData }],
+      [AppSurface.deckCompanion('trace')],
+    ],
+  },
 };
 
 /**
@@ -191,7 +200,7 @@ export const TestStoryboard: Story = {
   // Live model + provider: opt in with `DX_RUN_MANUAL_TESTS=1` (see stories-assistant/moon.yml).
   tags: ['manual'],
   play: async ({ canvasElement }) => {
-    await submitPrompt(canvasElement, "Do the task on this project's checklist.");
+    await submitPrompt(canvasElement, CHECKLIST_REQUEST);
     await waitForStoryboard(async (_storyboard, frames) => frames.length >= 3, { timeout: 300_000 });
     // Each frame is a Soul still animated by DoP (minutes each, run in order); wait for the clips
     // and print their URLs — the evidence a reader of the run wants.
@@ -252,10 +261,10 @@ export const TestStoryboardScripted: Story = {
         name: 'studio',
         match: () => true,
         turns: [
-          { parts: [toolCall(Operation.toolName(StudioOperation.ListProviders), { kind: 'video' })] },
+          { parts: [toolCall(Skill.toolName(StudioOperation.ListProviders), { kind: 'video' })] },
           {
             parts: [
-              toolCall(Operation.toolName(StudioOperation.CreateStoryboard), {
+              toolCall(Skill.toolName(StudioOperation.CreateStoryboard), {
                 name: 'How Studio works',
                 frames: FRAMES.map((frame) => ({
                   ...frame,

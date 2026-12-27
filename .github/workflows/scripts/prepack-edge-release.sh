@@ -6,12 +6,7 @@
 
 set -euo pipefail
 
+# `check-edge-release` leaves no `dist/plugin` when it fails, so there is no unchecked bundle to remove.
 if ! moon exec --on-failure continue '#edge-release:prepack-edge-release'; then
-  # A bundle whose check failed keeps its maps, since `prepack-edge-release` did not run; it ships none.
-  for bundle in packages/plugins/*/dist/plugin; do
-    if [ -n "$(find "$bundle" -name '*.map' -print -quit)" ]; then
-      rm -rf "$bundle"
-      echo "::warning::$bundle failed check-edge-release; its package publishes without an EDGE bundle."
-    fi
-  done
+  echo "::warning::Some plugins failed check-edge-release; their packages publish without an EDGE bundle."
 fi

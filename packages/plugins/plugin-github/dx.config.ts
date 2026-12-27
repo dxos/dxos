@@ -8,12 +8,13 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as CrxCapabilities from '@dxos/plugin-crx/CrxCapabilities';
 import * as CrxEvents from '@dxos/plugin-crx/CrxEvents';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownEvents from '@dxos/plugin-markdown/MarkdownEvents';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 import * as PreviewCapabilities from '@dxos/plugin-preview/PreviewCapabilities';
 import * as PreviewEvents from '@dxos/plugin-preview/PreviewEvents';
 import * as SearchCapabilities from '@dxos/plugin-search/SearchCapabilities';
@@ -92,11 +93,16 @@ const config: Plugin.PluginConfig = Plugin.config({
     Capability.lazyModule(
       'MarkdownExtension',
       {
-        provides: [MarkdownCapabilities.ExtensionProvider],
+        provides: [MarkdownCapabilities.ExtensionProvider, MarkdownCapabilities.RenderExtension],
         activatesOn: MarkdownEvents.Start,
         environments: ['browser', 'tauri'],
       },
       () => import('./src/capabilities/markdown-extension.ts', { with: { type: 'module-url' } }),
+    ),
+    // Not at idle: the deck dispatches the page's URL once, at boot.
+    AppCapability.navigationHandler(
+      () => import('./src/capabilities/navigation-handler.ts', { with: { type: 'module-url' } }),
+      { requires: [Capabilities.OperationInvoker, ClientCapabilities.Client] },
     ),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),

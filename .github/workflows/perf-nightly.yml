@@ -35,7 +35,9 @@ env:
   MOON_CACHE_CLIENT_KEY: ${{ secrets.MOON_CACHE_CLIENT_KEY }}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A manual run is its own group: GitHub keeps one waiting run per group, so of several started for more data points all
+  # but two would be dropped.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
   # Never cancelled mid-flight: a half-run flow writes rows for some stages and not others, which
   # reads as a regression on whichever stages are missing.
   cancel-in-progress: false
@@ -155,6 +157,16 @@ jobs:
           fi
           node packages/apps/composer-app/scripts/score-perf.ts score --publish --summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+
       # The artifacts — a `.cpuprofile` per stage per realm, one screenshot per stage, and the
       # screencast's first/last frames in `diagnose` — are what a regression is read with. Not
       # committed anywhere; a run comes to ~19MB.
@@ -222,6 +234,16 @@ jobs:
           fi
           node packages/core/echo/echo-client-e2e/src/bench-score/cli.ts score \
             --results test-results/echo-bench/results.json --publish --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
 
       # The raw results, so a budget can be recalibrated from the runner it is scored on:
       # `node src/bench-score/cli.ts calibrate --results <downloaded results.json>`.
@@ -297,6 +319,16 @@ jobs:
           fi
           # Scores blank and busy into one `chat` suite; a busy run that wrote nothing scores at the floor.
           node packages/core/compute/assistant-e2e/scripts/score-perf.ts score --publish --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
 
       - name: Upload artifacts
         if: always()
@@ -375,6 +407,16 @@ jobs:
           fi
           node packages/apps/composer-app/scripts/score-perf.ts score --counters --publish --summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v7
@@ -442,6 +484,16 @@ jobs:
             exit 0
           fi
           node packages/core/compute/assistant-e2e/scripts/score-perf.ts score --counters --publish --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
 
       - name: Upload artifacts
         if: always()

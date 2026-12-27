@@ -19,7 +19,8 @@ a retry, not a round trip.
 (`/recovery.html`) port and everything storage-level — export, import, SQLite, Automerge,
 compaction. [`composer-qa`](../composer-qa/SKILL.md) runs the `test` / `suite` blocks of `.mdl`
 specs on a disposable dev server it starts itself — mutating by design, with its own consent
-model. This skill covers the **running app on the user's own profile**: the live client, plugins
+model. [`composer-cli`](../composer-cli/SKILL.md) reads and writes the app's data with `dx eval`, which
+needs no debug port. This skill covers the **running app on the user's own profile**: the live client, plugins
 and operations, read-only unless told otherwise. Same wire protocol, same `composer-recovery.js`,
 different scope.
 
@@ -166,7 +167,7 @@ server instead of grepping:
    definition with `meta.key`, `input`, `output` and `services`.
 
 Search `<Plugin>Operation` regardless of how the plugin structures it — `plugin-space` uses a
-`namespace`, `plugin-markdown` a module of top-level exports, and `find_symbol` finds both.
+`namespace`, `plugin-document` a module of top-level exports, and `find_symbol` finds both.
 
 `services` is the payoff: a definition listing `Database.Service` needs a `spaceId` that
 `composer.invoke` does not pass (gotcha 2), and the key alone never tells you that. Note that
@@ -348,7 +349,7 @@ Each of these cost a retry in practice; they are why this file exists.
 5. **Keys are DXN-form.** `operations()` prints `dxn:org.dxos.plugin.layout.operation.select`.
    `invoke` accepts that or the bare NSID.
 6. **An operation's key namespace is not its owning plugin.** That `layout` key is contributed
-   by `plugin-attention`, and `plugin-markdown` keys its LLM-facing operations
+   by `plugin-attention`, and `plugin-document` keys its LLM-facing operations
    `org.dxos.function.markdown.*` while its UI ones are `org.dxos.plugin.markdown.operation.*` —
    `update` and `create` live in different namespaces in the same file. Trust `pluginId`, which is
    derived from the contributing module.

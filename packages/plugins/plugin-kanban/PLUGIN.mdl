@@ -425,6 +425,82 @@ test QA-2: Showcase clip
       expect: the object responds to each click
 ```
 
+```mdl
+test QA-3: Move leads along a sales pipeline
+  desc: |
+    A board over organizations, pivoted on their sales stage: dragging a card changes the stage, and the same
+    organizations opened as a table show it. The sales-pipeline demo flow drives it [D-5].
+  actors: human
+  covers: [F-2.1, F-5.3]
+  status: unverified        # driven by the sales-pipeline demo flow
+  given:
+    - an identity exists
+    - space: a space made from the Bramble Coffee Roasters template, with its Database collection
+    - Olive & Vine is a Prospect and Hatch Bakery is Qualified, as the template makes them
+  before: []
+  steps:
+    - name: Open the pipeline board
+      do: Expand Database and Organizations in the navtree and open Kanban.
+      expect: the board shows organizations in columns by sales stage, Olive & Vine among them
+    - name: Move a lead to the next stage
+      do: Drag Olive & Vine onto the top of the Qualified column.
+      expect: Olive & Vine sits in Qualified
+    - name: Win a customer
+      do: Drag Hatch Bakery onto the top of the Active column.
+      expect: Hatch Bakery sits in Active
+    - name: Open the same organizations as a table
+      do: Open Table under Organizations.
+      expect: the table lists Olive & Vine with the stage the board gave it
+  after:
+    - name: Put the leads back
+      do: On the board, drag Olive & Vine back to Prospect and Hatch Bakery back to Qualified.
+      expect: both sit where the template put them
+      note: NO `invoke` — moving a card is a board gesture, not a registered op.
+```
+
+```mdl
+test QA-4: Make a board over tasks
+  desc: |
+    A new board over the space's tasks: choose the field its columns come from, hide the uncategorized column,
+    then move work between stages. The tasks-board demo flow drives it [D-5].
+  actors: human
+  covers: [F-2.1, F-4.1]
+  status: unverified        # driven by the tasks-board demo flow
+  given:
+    - an identity exists
+    - space: a space made from the Bramble Coffee Roasters template, with its tasks
+    - collection: the space's root collection, where Add to space puts the board
+    - "Schedule launch cuppings (Oakland + remote)" is To do and "Finalize roast curve (v3)" is Started, as the
+      template makes them
+    - no Kanban named "Roastery board" exists — ABORT rather than deleting one this test did not create
+    - board: the Kanban "Roastery board" this test creates — no create op exists (human-only step), so the runner
+      binds this once that step completes
+  before: []
+  steps:
+    - name: Create a board over tasks
+      do: Choose Add to space, pick Kanban, name it "Roastery board" and choose Task as the card type.
+      expect: the board opens and asks for a pivot column
+    - name: Choose the field the columns come from
+      do: Open the board's properties, choose status as the column field and hide the uncategorized column.
+      expect: one column per status, with "Schedule launch cuppings (Oakland + remote)" on the board
+    - name: Start a task
+      do: Drag "Schedule launch cuppings (Oakland + remote)" onto the top of Started.
+      expect: the task sits in Started
+    - name: Send work for review
+      do: Drag "Finalize roast curve (v3)" into In Review.
+      expect: the task sits in In Review
+  after:
+    - name: Put the tasks back
+      do: Drag "Schedule launch cuppings (Oakland + remote)" back to To do and "Finalize roast curve (v3)" back to
+        Started.
+      expect: both tasks have the status the template gave them
+      note: NO `invoke` — moving a card is a board gesture, not a registered op.
+    - name: Delete the board
+      do: Right-click "Roastery board" in the navtree and choose Delete.
+      invoke: org.dxos.operation.space.removeObjects { objects: [$given.board], target: $given.collection }
+      expect: the row leaves the navtree
+```
+
 ## Changelog
 
 ```mdl
@@ -462,6 +538,24 @@ decision D-4: When the host contributes `ReadOnly`, the board is inert as before
   supersedes: D-2
   affects: [F-8.1, KanbanArticle, KanbanSettings]
   why: Moving a card writes its pivot field and the board's arrangement, Add to collection writes the collection, and the properties panel and pivot picker write the board's settings, so each is withheld rather than left to fail; opening a card writes nothing.
+```
+
+```mdl
+decision D-5: The sales-pipeline and tasks-board demo flows each have a QA test, QA-3 and QA-4, that their `@mdl` names.
+  date: 2026-12-15
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.1, F-4.1, F-5.3]
+  why: A flow's `@mdl` names the test its steps were written from, so a reviewer can check the take against it; these two flows named only the spec.
+```
+
+```mdl
+decision D-6: QA-3 and QA-4 put the template's values back in `after`: QA-3 returns Olive & Vine to Prospect and Hatch Bakery to Qualified, and QA-4 returns its two tasks to To do and Started and deletes the Roastery board it made.
+  date: 2026-12-15
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-3, QA-4]
+  why: Both tests start from the template's stages and statuses. A run that leaves its moves in place, or a second Roastery board, makes the next run's `given` false.
 ```
 
 ---

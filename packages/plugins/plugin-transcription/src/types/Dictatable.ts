@@ -5,6 +5,6 @@
 // @import-as-namespace
 
 import * as Agent from '@dxos/compute/Agent';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 
 export const types = [Markdown.Document, Agent.Session];

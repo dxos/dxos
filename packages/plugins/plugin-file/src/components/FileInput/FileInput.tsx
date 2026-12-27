@@ -11,18 +11,19 @@ import { mx } from '@dxos/ui-theme';
 import { FileNamespace } from '../../namespace.ts';
 
 export type FileInputProps = {
-  onChange: (file: File) => void;
+  /** Every file of the latest drop or pick, in the order the browser gave them. */
+  onChange: (files: File[]) => void;
 };
 
 export const FileInput = ({ onChange }: FileInputProps) => {
   const { t } = Hooks.useTranslation(FileNamespace.key);
 
-  const onDropAccepted = useCallback((files: File[]) => onChange?.(files[0]), [onChange]);
+  const onDropAccepted = useCallback((files: File[]) => onChange?.(files), [onChange]);
 
   // No client-side size or type filter: the active backend determines the size limit (inline is
   // capped, edge/wnfs are not) and `op:Create` enforces it; every type is accepted.
   const { acceptedFiles, getRootProps, getInputProps, isFocused, isDragAccept, isDragReject } = useDropzone({
-    multiple: false,
+    multiple: true,
     onDropAccepted,
   });
 
@@ -37,7 +38,15 @@ export const FileInput = ({ onChange }: FileInputProps) => {
       )}
     >
       <input {...getInputProps()} />
-      {acceptedFiles[0] ? <p>{acceptedFiles[0].name}</p> : <p>{t('file-input.placeholder')}</p>}
+      {acceptedFiles.length > 0 ? (
+        <ul className='flex flex-col items-center'>
+          {acceptedFiles.map((file, index) => (
+            <li key={`${index}-${file.name}`}>{file.name}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>{t('file-input.placeholder')}</p>
+      )}
     </div>
   );
 };

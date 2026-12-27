@@ -11,7 +11,7 @@
 // `vi.useFakeTimers()` or step through the batches directly; production code wouldn't use
 // this module at all.
 
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import type { ConversationUtterance, ParsedConversation } from './conversation-parser.ts';
 
@@ -45,8 +45,8 @@ export type SimulatedBatch = {
   speaker: string;
   /** ms offset from the conversation start when this batch is delivered. */
   offsetMs: number;
-  /** Whisper-shaped transcript blocks (raw text, no enrichment). */
-  blocks: ContentBlock.Transcript[];
+  /** What was heard, on the conversation's clock. */
+  utterances: Transcript.Utterance[];
 };
 
 /**
@@ -73,7 +73,6 @@ export const simulateStream = (
     throw new Error(`simulateStream: batchSeconds must be a finite number >= 0 (got ${batchSeconds}).`);
   }
 
-  const conversationStart = Date.UTC(2024, 0, 1, 12, 0, 0); // deterministic, ignored by callers
   let cursorMs = 0;
   const batches: SimulatedBatch[] = [];
 
@@ -104,18 +103,22 @@ export const simulateStream = (
 
   for (const group of grouped) {
     const startMs = cursorMs;
-    const blocks: ContentBlock.Transcript[] = [];
+    const utterances: Transcript.Utterance[] = [];
     let segmentCursorMs = cursorMs;
     for (const u of group.utterances) {
       const durationMs = Math.max(500, (utteranceWordCount(u.text) / wordsPerSecond) * 1_000);
-      blocks.push({
-        _tag: 'transcript',
-        started: new Date(conversationStart + segmentCursorMs).toISOString(),
+      utterances.push({
+        _tag: 'utterance',
+        id: `${group.speaker}-${segmentCursorMs}`,
+        final: true,
         text: u.text,
+        start: segmentCursorMs,
+        end: segmentCursorMs + durationMs,
+        speaker: { id: group.speaker },
       });
       segmentCursorMs += durationMs;
     }
-    batches.push({ speaker: group.speaker, offsetMs: startMs, blocks });
+    batches.push({ speaker: group.speaker, offsetMs: startMs, utterances });
     cursorMs = segmentCursorMs + gapSeconds * 1_000;
   }
 

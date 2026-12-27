@@ -28,7 +28,7 @@ describe('conversation fixture', () => {
 
     expect(batches.length).toBe(conversation.utterances.length);
     expect(batches[0].offsetMs).toBe(0);
-    expect(batches.every((batch) => batch.blocks.length > 0)).toBe(true);
+    expect(batches.every((batch) => batch.utterances.length > 0)).toBe(true);
     // Offsets are strictly increasing (chronological delivery).
     for (let index = 1; index < batches.length; index++) {
       expect(batches[index].offsetMs).toBeGreaterThan(batches[index - 1].offsetMs);
@@ -48,6 +48,6 @@ describe('conversation fixture', () => {
     // A large window coalesces the two consecutive A turns into one batch (A, B).
     const merged = simulateStream(conversation, { batchSeconds: 60 });
     expect(merged.length).toBe(2);
-    expect(merged[0].blocks.length).toBe(2);
+    expect(merged[0].utterances.length).toBe(2);
   });
 });

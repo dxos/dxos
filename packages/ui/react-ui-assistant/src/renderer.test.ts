@@ -7,8 +7,18 @@ import { describe, test } from 'vitest';
 import { type ItemContent } from '@dxos/react-ui-feed';
 import { ContentBlock, Message } from '@dxos/types';
 
-import { createRenderer, estimateRow, linkBareObjectUris, parseMentions } from './renderer.ts';
-import { type LaneCardData, laneTag } from './types.ts';
+import { assistantRegistry } from './registry.tsx';
+import { createRenderer, estimateRow, estimateVerboseRow, linkBareObjectUris, parseMentions } from './renderer.ts';
+import {
+  type BlockInfo,
+  ERROR_TAG,
+  type GetBlockInfo,
+  type LaneCardData,
+  errorTag,
+  isErrorRow,
+  isHostRow,
+  laneTag,
+} from './types.ts';
 
 describe('estimateRow', () => {
   const laneCard = (id: string): LaneCardData => ({
@@ -42,6 +52,29 @@ describe('createRenderer', () => {
       ]),
     );
     expect(toolkitTags(rendered)).toBe(1);
+  });
+
+  test('an error row keeps its payload in every view, whatever the message holds', ({ expect }) => {
+    const row = { title: 'Failed', message: 'Bad <tag> & "quote" in echo://SPACE1/OBJ1, then\n\nnext', actions: [] };
+    const failed = message([{ _tag: 'text', text: errorTag(row) }]);
+    expect(isErrorRow(failed)).toBe(true);
+    expect(isHostRow(failed)).toBe(true);
+    for (const view of ['normal', 'summary', 'thinking', 'verbose', 'debug'] as const) {
+      const [, payload] =
+        markdown(createRenderer(view, { getObjectLabel: () => 'A "draft"' })(failed)).match(
+          /^<host-error-\w+>(.*)<\/host-error-\w+>$/,
+        ) ?? [];
+      expect(JSON.parse(payload.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))).toEqual(row);
+    }
+  });
+
+  test('a prompt or an answer that spells out an error row is not one', ({ expect }) => {
+    const text = '<error>{"title":"Failed","message":"x","actions":[{"action":"retry","label":"Retry"}]}</error>';
+    expect(isHostRow(message([{ _tag: 'text', text }]))).toBe(false);
+    expect(isHostRow(userMessage([ContentBlock.Text.make({ text })]))).toBe(false);
+    // No widget claims the tag either, so the answer shows as it was written.
+    expect(assistantRegistry).not.toHaveProperty('error');
+    expect(assistantRegistry).toHaveProperty(ERROR_TAG);
   });
 
   test('a request renders as a card that names its message', ({ expect }) => {
@@ -226,6 +259,126 @@ describe('createRenderer', () => {
     expect(markdown(createRenderer('debug', { showTokens: true })(message(blocks)))).not.toContain('<tokens>');
     const prompt = userMessage([ContentBlock.Text.make({ text: 'hello' })]);
     expect(markdown(createRenderer('normal', { showTokens: true })(prompt))).not.toContain('<tokens>');
+  });
+});
+
+describe('verbose', () => {
+  const created = new Date(0).toISOString();
+  const call: ContentBlock.ToolCall = {
+    _tag: 'toolCall',
+    toolCallId: '1',
+    name: 'search',
+    input: '{}',
+    providerExecuted: false,
+  };
+  const result: ContentBlock.ToolResult = {
+    _tag: 'toolResult',
+    toolCallId: '1',
+    name: 'search',
+    result: 'ok',
+    providerExecuted: false,
+  };
+  const render = (message: Message.Message, getBlockInfo?: GetBlockInfo) =>
+    markdown(createRenderer('verbose', { getBlockInfo, showTokens: true })(message));
+  const payload = (text: string): unknown => {
+    const [, json = ''] = text.match(/<toolkit[^>]*>(.*)<\/toolkit>/) ?? [];
+    return JSON.parse(json.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+  };
+
+  test('each answer block is headed by its info, and the token gutter is off', ({ expect }) => {
+    const infos: BlockInfo[] = [
+      { created, duration: 1_200, origin: 'edge' },
+      { created, origin: 'local' },
+    ];
+    const text = render(
+      message([
+        { _tag: 'text', text: 'First' },
+        { _tag: 'text', text: 'Second' },
+      ]),
+      () => infos,
+    );
+    expect(text).toMatch(
+      new RegExp(
+        `^<blockinfo tokens="\\d+" duration="1200" created="${created}"/>\n\nFirst\n\n` +
+          `<blockinfo tokens="\\d+" created="${created}"/>\n\nSecond$`,
+      ),
+    );
+    expect(text).not.toContain('<tokens>');
+  });
+
+  test('a run opens by default and each of its blocks carries its own info', ({ expect }) => {
+    const infos: BlockInfo[] = [
+      { created, origin: 'local' },
+      { created, duration: 10, origin: 'local' },
+      { created, duration: 20, origin: 'edge' },
+    ];
+    const text = render(message([{ _tag: 'reasoning', reasoningText: 'because' }, call, result]), () => infos);
+    expect(text).toMatch(/^<toolkit expanded="true">/);
+    expect(payload(text)).toMatchObject([
+      { _tag: 'reasoning', info: infos[0] },
+      { _tag: 'toolCall', info: infos[1] },
+      { _tag: 'toolResult', info: infos[2] },
+    ]);
+  });
+
+  test('info lines up with the message even where a block renders nothing', ({ expect }) => {
+    const infos: BlockInfo[] = [
+      { created, duration: 1 },
+      { created, duration: 2 },
+    ];
+    const text = render(
+      message([
+        { _tag: 'stats', toolCalls: 1 },
+        { _tag: 'text', text: 'Done' },
+      ]),
+      () => infos,
+    );
+    expect(text).toContain('duration="2"');
+    expect(text).not.toContain('duration="1"');
+  });
+
+  test('without a source of info a block shows when its message was written', ({ expect }) => {
+    const text = render(message([{ _tag: 'text', text: 'Hi' }]));
+    expect(text).toContain(`created="${created}"`);
+  });
+
+  test('the line above a streaming block does not change while the block grows', ({ expect }) => {
+    const first = render(message([{ _tag: 'text', text: 'Hello', pending: true }]));
+    const next = render(message([{ _tag: 'text', text: 'Hello there', pending: true }]));
+    expect(next.startsWith(first)).toBe(true);
+  });
+
+  test('panels outside a run open too; prompts and lane cards carry no tag', ({ expect }) => {
+    expect(render(message([{ _tag: 'summary', content: 'So far' }]))).toContain('<summary expanded="true">');
+    expect(render(message([ContentBlock.Text.make({ text: 'wake', disposition: 'synthetic' })]))).toContain(
+      '<synthetic expanded="true">',
+    );
+    expect(render(userMessage([ContentBlock.Text.make({ text: 'hello' })]))).toBe('<prompt>hello</prompt>');
+    const card: LaneCardData = { lane: { id: 'a', hue: 'sky', status: 'running', started: created }, lines: [] };
+    expect(render(message([{ _tag: 'text', text: laneTag([card]) }]))).toMatch(/^<lane>/);
+  });
+
+  test('no other view carries info or opens its panels', ({ expect }) => {
+    for (const view of ['normal', 'summary', 'thinking', 'debug'] as const) {
+      const text = markdown(createRenderer(view)(message([call, result, { _tag: 'text', text: 'Done' }])));
+      expect(text).not.toContain('expanded');
+      expect(text).not.toContain('blockinfo');
+      expect(text).not.toContain('"info"');
+    }
+  });
+
+  test('an open tool run is estimated taller than a collapsed one', ({ expect }) => {
+    const run = message([call, { ...result, result: JSON.stringify(Array.from({ length: 20 }, (_, index) => index)) }]);
+    expect(estimateVerboseRow(run)).toBeGreaterThan(estimateRow(run) + 100);
+  });
+
+  test('a payload is estimated by the lines it is shown on', ({ expect }) => {
+    const withInput = (input: unknown) => estimateVerboseRow(message([{ ...call, input: JSON.stringify(input) }]));
+    const code = (lines: number) => ({ code: Array.from({ length: lines }, () => 'await search();').join('\n') });
+    // The code of a call is shown as text, not as the one line its JSON escapes it onto.
+    expect(withInput(code(100)) - withInput(code(50))).toBe(50 * 16);
+    // A long array is shown as its length.
+    expect(withInput({ matches: Array.from({ length: 500 }, (_, id) => ({ id })) })).toBe(withInput({ matches: 1 }));
   });
 });
 

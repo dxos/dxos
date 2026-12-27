@@ -10,6 +10,7 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import { Annotation, Obj } from '@dxos/echo';
+import { type Message } from '@dxos/types';
 
 /**
  * Which projection of the thread the reader sees. A view is a filter over blocks, applied by the
@@ -18,15 +19,44 @@ import { Annotation, Obj } from '@dxos/echo';
  * - `summary`: only conversational text (prompts and replies).
  * - `normal`: everything except reasoning.
  * - `thinking`: everything, reasoning included.
+ * - `verbose`: everything, opened, with what each block and each turn took and where it was produced.
  * - `debug`: every block, raw fallbacks visible.
  */
 export const ChatView = Schema.Union([
   Schema.Literal('normal').annotate({ title: 'Normal' }),
   Schema.Literal('summary').annotate({ title: 'Summary' }),
   Schema.Literal('thinking').annotate({ title: 'Thinking' }),
+  Schema.Literal('verbose').annotate({ title: 'Verbose' }),
   Schema.Literal('debug').annotate({ title: 'Debug' }),
 ]);
 export type ChatView = Schema.Schema.Type<typeof ChatView>;
+
+/** Where a block was produced: on a device, or by the agent running on EDGE. */
+export type BlockOrigin = 'local' | 'edge';
+
+/** When, for how long and where a block was produced. */
+export type BlockInfo = {
+  /** ISO time the block was written. */
+  readonly created: string;
+  /** Milliseconds it took; absent when it cannot be told apart from that of other blocks. */
+  readonly duration?: number;
+  /** Absent when it is not known. */
+  readonly origin?: BlockOrigin;
+};
+
+/** The info of each block of a row, in the order of `message.blocks`. */
+export type GetBlockInfo = (message: Message.Message) => readonly BlockInfo[];
+
+/** A turn as the agent recorded it. */
+export type TurnInfo = {
+  readonly id: string;
+  /** ISO time the agent began it, which is later than its prompt's when that waited. */
+  readonly started: string;
+  readonly status: 'running' | 'done' | 'failed';
+};
+
+/** The turn a row belongs to; `undefined` when none is recorded, and the rows around it tell. */
+export type GetTurn = (message: Message.Message) => TurnInfo | undefined;
 
 /** A fork shown at the answer it forks at. */
 export type ForkMarker = {
@@ -50,8 +80,14 @@ export type ChatThreadEvent =
   | { type: 'open-fork'; thread: string }
   /** Withdraw a prompt the agent has not taken up (its delivery row's remove). */
   | { type: 'remove-prompt'; id: string }
+  /** Stop the running turn and send a queued prompt next (its delivery row's send now). */
+  | { type: 'send-now'; id: string }
   /** A person chose one of a request block's options (allow or refuse an agent's tool call). */
-  | { type: 'respond'; messageId: string; requestId: string; optionId: string };
+  | { type: 'respond'; messageId: string; requestId: string; optionId: string }
+  /** Run the failed request again (an error row's action). */
+  | { type: 'retry' }
+  /** Open the account's usage (an error row's action). */
+  | { type: 'view-usage' };
 
 /**
  * Where a prompt the reader sent stands on its way to the agent, messenger style.
@@ -115,8 +151,43 @@ export type LaneLine = { readonly role: string; readonly name?: string; readonly
 export type LaneCardData = { readonly lane: ThreadLane; readonly lines: readonly LaneLine[] };
 
 /** The text of a row standing for lanes working in the background, which renders as their cards, side by side. */
-export const laneTag = (cards: readonly LaneCardData[]): string =>
-  `<lane>${JSON.stringify(cards).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</lane>`;
+export const laneTag = (cards: readonly LaneCardData[]): string => `<lane>${escapeXml(JSON.stringify(cards))}</lane>`;
+
+/** A row standing for lanes working in the background (their cards) rather than a message of the conversation. */
+export const isLaneRow = (message: Message.Message): boolean =>
+  message.blocks.length === 1 && message.blocks[0]._tag === 'text' && message.blocks[0].text.startsWith('<lane>');
+
+/** What the reader can do about an error; each is a {@link ChatThreadEvent} of the same type. */
+export const ErrorAction = Schema.Literals(['retry', 'view-usage']);
+export type ErrorAction = Schema.Schema.Type<typeof ErrorAction>;
+
+/** A failed request, as the row that ends the thread shows it. The host supplies the labels, already translated. */
+export const ErrorRow = Schema.Struct({
+  title: Schema.String,
+  message: Schema.String,
+  actions: Schema.Array(Schema.Struct({ action: ErrorAction, label: Schema.String })),
+});
+export type ErrorRow = Schema.Schema.Type<typeof ErrorRow>;
+
+/**
+ * The tag of an error row. Random per session, so a prompt or an answer that spells out an error stays text and
+ * cannot offer the host's actions.
+ */
+export const ERROR_TAG = `host-error-${Math.random().toString(36).slice(2)}`;
+
+/** The text of a row standing for a failed request, which renders as its message and the actions it offers. */
+export const errorTag = (row: ErrorRow): string => `<${ERROR_TAG}>${escapeXml(JSON.stringify(row))}</${ERROR_TAG}>`;
+
+/** A row standing for a failed request rather than a message of the conversation. */
+export const isErrorRow = (message: Message.Message): boolean =>
+  message.blocks.length === 1 &&
+  message.blocks[0]._tag === 'text' &&
+  message.blocks[0].text.startsWith(`<${ERROR_TAG}>`);
+
+/** A row the host adds to the thread, which carries no block info, turn or toolbar of its own. */
+export const isHostRow = (message: Message.Message): boolean => isLaneRow(message) || isErrorRow(message);
+
+const escapeXml = (raw: string): string => raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const LaneCards = Schema.Array(
   Schema.Struct({

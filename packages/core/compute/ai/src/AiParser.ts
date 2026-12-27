@@ -329,6 +329,7 @@ export const parseResponse =
                 input: '',
                 pending: true,
                 providerExecuted: part.providerExecuted,
+                ...(Object.keys(part.metadata).length > 0 ? { providerMetadata: part.metadata } : {}),
               } satisfies ContentBlock.ToolCall;
               yield* emitPartialContentBlock(block, out);
               break;

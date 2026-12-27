@@ -8,8 +8,10 @@
   :root {
     --dx-focus-ring-color: var(--color-focus, oklch(70.5% 0.213 47.604));
     --dx-focus-ring-width: 2px;
-    /* The selected item's edge in every collection; neutral, so a selection that has lost focus never reads as focus. */
-    --dx-selected-color: var(--color-focus-ring-subtle);
+    /* An item's edge in every collection: neutral for the one with focus, so it never reads as the selected one.
+       Not the neutral border, which is under the 3:1 a focus indicator needs. */
+    --dx-focused-color: light-dark(var(--color-neutral-500), var(--color-neutral-400));
+    --dx-selected-color: var(--color-focus);
     /* One timing for every open/close: content arriving decelerates, content leaving accelerates away. */
     --dx-disclosure-duration: var(--duration-tree-disclosure, 200ms);
     --dx-disclosure-ease-open: ease-out;
@@ -1046,15 +1048,53 @@
   .dx-toolbar > .dx-tabs-list {
     margin-inline: var(--dx-control-inset);
   }
+  .dx-toolbar[aria-orientation='vertical'] {
+    flex-direction: column;
+  }
+  /* As wide with a rule as without, and twice as far from its neighbours as they are from each other. */
+  .dx-toolbar-gap {
+    flex-shrink: 0;
+    align-self: stretch;
+    width: 1px;
+    margin-inline: calc(3 * var(--dx-control-inset));
+  }
+  .dx-toolbar[aria-orientation='vertical'] > .dx-toolbar-gap {
+    width: auto;
+    height: 1px;
+    margin-inline: 0;
+    margin-block: calc(3 * var(--dx-control-inset));
+  }
+  .dx-toolbar[data-framed] {
+    --dx-toolbar-frame-inset: 0.25rem;
+    gap: var(--dx-toolbar-frame-inset);
+    padding: var(--dx-toolbar-frame-inset);
+    border: 1px solid var(--color-separator);
+    border-radius: var(--radius-sm, 0.25rem);
+    background-color: var(--color-modal-surface);
+    box-shadow: var(--shadow-sm);
+  }
+  /* Out over the frame's inset, so that the rule meets the border. */
+  .dx-toolbar[data-framed] > .dx-toolbar-gap {
+    margin-block: calc(-1 * var(--dx-toolbar-frame-inset));
+    background: var(--color-separator);
+  }
+  .dx-toolbar[data-framed][aria-orientation='vertical'] > .dx-toolbar-gap {
+    margin-block: calc(3 * var(--dx-control-inset));
+    margin-inline: calc(-1 * var(--dx-toolbar-frame-inset));
+  }
   /*
    * A visible edge at either end of the toolbar starts one gap in, whether it is a labelled control or a square icon
    * button, so the two ends match. A Block is a cell of its own, even when empty (a Board column's place for a drag
-   * handle it does not have).
+   * handle it does not have). A vertical toolbar's ends are its top and bottom.
    */
-  .dx-toolbar:has(> :first-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-gap)) {
+  .dx-toolbar:not([aria-orientation='vertical'], [data-framed]):has(
+      > :first-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-spacer)
+    ) {
     padding-inline-start: calc(var(--dx-gap-size) - var(--dx-control-inset));
   }
-  .dx-toolbar:has(> :last-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-gap)) {
+  .dx-toolbar:not([aria-orientation='vertical'], [data-framed]):has(
+      > :last-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-spacer)
+    ) {
     padding-inline-end: calc(var(--dx-gap-size) - var(--dx-control-inset));
   }
   .dx-toolbar > .dx-input {
@@ -1067,7 +1107,7 @@
   .dx-toolbar > .dx-select > .dx-select-trigger {
     width: fit-content;
   }
-  .dx-toolbar-gap {
+  .dx-toolbar-spacer {
     flex: 1;
     min-width: 0;
   }

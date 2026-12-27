@@ -8,9 +8,12 @@ import { EntityId } from '@dxos/keys';
 
 import { EchoTestBuilder } from '../testing/index.ts';
 
+/** The fallback of the wait for a space-root link, `ROOT_LINK_WAIT_TIMEOUT`. */
+const LINK_WAIT_TIMEOUT = 2_000;
+
 describe('EchoClient', () => {
   afterEach(() => {
-    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   // An index hit carries no document id when the host's result omits one, and a close settles the
@@ -21,10 +24,11 @@ describe('EchoClient', () => {
       await builder.open();
       const { peer, db } = await builder.createDatabase();
 
-      // The fallback timer resolves the wait on its own, so only the timer's disappearance shows
-      // that the close is what settled it.
-      vi.useFakeTimers();
-      const timersBeforeWait = vi.getTimerCount();
+      // The fallback timer resolves the wait on its own, so only its cancellation shows that the close
+      // is what settled it. Spied on, not faked: a `sleep` in flight never wakes once the clock is frozen,
+      // and the teardown would wait on it.
+      const armed = vi.spyOn(globalThis, 'setTimeout');
+      const cleared = vi.spyOn(globalThis, 'clearTimeout');
 
       // An id the space root does not route anywhere parks the load on `_waitForObjectLink`.
       const pending = peer.client['_loadObjectFromDocument']({
@@ -34,10 +38,12 @@ describe('EchoClient', () => {
       });
       // The load awaits the same trigger before arming the wait, so once this resolves it is armed.
       await db.opened.wait();
+      const fallbackTimers = armed.mock.results.filter((_, index) => armed.mock.calls[index][1] === LINK_WAIT_TIMEOUT);
+      expect(fallbackTimers).toHaveLength(1);
 
       await db.close();
 
-      expect(vi.getTimerCount()).toBe(timersBeforeWait);
+      expect(cleared).toHaveBeenCalledWith(fallbackTimers[0].value);
       // Before the close was wired in, the wait's timer outlived the database and asserted on the
       // released space root handle instead.
       await expect(pending).resolves.toBeUndefined();

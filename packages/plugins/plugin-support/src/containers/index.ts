@@ -8,6 +8,7 @@ export const DiscordPanel: ComponentType<any> = lazy(() => import('./DiscordPane
 export const FeedbackPanel: ComponentType<any> = lazy(() => import('./FeedbackPanel/index.ts'));
 export const GuidedTourContainer: ComponentType<any> = lazy(() => import('./GuidedTourContainer/index.ts'));
 export const HelpMenu: ComponentType<any> = lazy(() => import('./HelpMenu/index.ts'));
+export const ReportIssueDialog: ComponentType<any> = lazy(() => import('./ReportIssueDialog/index.ts'));
 export const ShortcutsDialogContent: ComponentType<any> = lazy(() => import('./ShortcutsDialogContent/index.ts'));
 export const ShortcutsHints: ComponentType<any> = lazy(() => import('./ShortcutsHints/index.ts'));
 export const ShortcutsList: ComponentType<any> = lazy(() => import('./ShortcutsList/index.ts'));

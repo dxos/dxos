@@ -38,7 +38,7 @@ import * as SupportPlugin from '@dxos/plugin-support/SupportPlugin';
 import * as ThemePlugin from '@dxos/plugin-theme/ThemePlugin';
 import { isTruthy } from '@dxos/util';
 
-import { downloadLogs } from './util/index.ts';
+import { type ScriptedScene, downloadLogs } from './util/index.ts';
 
 const APP_LINK_ORIGIN = new URL('https://' + NativePasskey.APP_DOMAIN).origin;
 
@@ -70,8 +70,8 @@ export type PluginConfig = State & {
   isStrict?: boolean;
   isPopover?: boolean;
   isMobile?: boolean;
-  /** Replaces the assistant's language models with the offline scripted model (`?model=scripted`). */
-  scriptedModel?: boolean;
+  /** Replaces the assistant's language models with an offline scripted scene (`?model=scripted[:<scene>]`). */
+  scriptedModel?: ScriptedScene;
 };
 
 /**

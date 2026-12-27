@@ -164,7 +164,7 @@ describe.runIf(process.env.DX_ANTHROPIC_API_KEY || PRESET === 'edge-remote')(
     });
 
     test('show me the ECHO package exports', async ({ expect }) => {
-      // Starts from unrelated packages (plugin-markdown, app-framework): "show me" replaces what is there.
+      // Starts from unrelated packages (plugin-document, app-framework): "show me" replaces what is there.
       const unrelated = SAMPLE_GRAPH.nodes.slice(0, 2);
       const graph = CodeGraph.make({ nodes: unrelated, edges: [] });
       const { elapsedMs } = await run(graph, 'show me the ECHO package exports');
@@ -187,7 +187,7 @@ describe.runIf(process.env.DX_ANTHROPIC_API_KEY || PRESET === 'edge-remote')(
 
     test('a follow-up command keeps the graph it starts from', async ({ expect }) => {
       const graph = CodeGraph.make({ nodes: SAMPLE_GRAPH.nodes.slice(0, 1), edges: [] });
-      await run(graph, 'add the packages plugin-markdown depends on');
+      await run(graph, 'add the packages plugin-document depends on');
       expect(graph.nodes[0].id).toBe(SAMPLE_GRAPH.nodes[0].id);
       expect(graph.edges.filter(({ from }) => from === SAMPLE_GRAPH.nodes[0].id).length).toBeGreaterThan(3);
     });

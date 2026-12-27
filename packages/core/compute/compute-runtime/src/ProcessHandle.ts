@@ -93,7 +93,8 @@ const failingValue = (cause: Cause.Cause<unknown>): unknown =>
  *
  * A user dismissing an interactive prompt (a passkey ceremony, an aborted signal) fails the process
  * but is not a defect, so it reports at `info` — at `error` it swamps the production error stream
- * and hides real regressions (DX-1281).
+ * and hides real regressions (DX-1281). Likewise a script that ran and failed (`Operation.ScriptFailure`):
+ * the failure is the script's answer, which its caller reads.
  *
  * The failing value is passed as `error` rather than only as pretty-printed text because the log
  * pipeline walks its `cause` chain, while `Cause.pretty` flattens to the outermost reason — the same
@@ -104,6 +105,8 @@ const logFailure = (pid: Process.ID, key: string, cause: Cause.Cause<unknown>): 
   const entry = { pid, key, error, cause: Cause.pretty(cause) };
   if (isCancellation(error)) {
     log.info('lifecycle: cancelled', entry);
+  } else if (Operation.ScriptFailure.is(error)) {
+    log.info('lifecycle: script failed', entry);
   } else {
     log.error('lifecycle: failed', entry);
   }
@@ -340,6 +343,15 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
         const snapshot = replay ? [...this.#ephemeralBuffer.buffer] : [];
         const queue = yield* Queue.unbounded<Option.Option<Trace.Message>>();
         this.#ephemeralSubscribers.push(queue);
+        // A process outlives its readers, and would go on filling the queue of one that left.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            const index = this.#ephemeralSubscribers.indexOf(queue);
+            if (index !== -1) {
+              this.#ephemeralSubscribers.splice(index, 1);
+            }
+          }),
+        );
         return Stream.concat(
           Stream.fromIterable(snapshot),
           Stream.fromQueue(queue).pipe(Stream.takeWhile(Option.isSome), Stream.map(Option.getOrThrow)),
@@ -483,7 +495,7 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
     }).pipe(Effect.scoped);
   }
 
-  runUntilSettled(): Effect.Effect<void> {
+  runUntilSettled({ waitForFutureAlarms = true }: Process.RunUntilSettledOptions = {}): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       const deferred = yield* Deferred.make<void>();
       const unsubscribe = this.#registry.subscribe(
@@ -504,7 +516,9 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
             // queued (no pending alarm, none mid-dispatch); remaining hybernation is only background
             // children, which we intentionally do not wait for.
             case Process.State.HYBERNATING:
-              return this.#alarmFiber === null && !this.#alarmDispatching
+              return !this.#alarmDispatching &&
+                (this.#alarmFiber === null ||
+                  (!waitForFutureAlarms && this.#alarmDueAt !== null && this.#alarmDueAt > Date.now()))
                 ? Effect.runSync(Deferred.succeed(deferred, undefined))
                 : Effect.void;
             case Process.State.FAILED: {
@@ -620,6 +634,9 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
       if (this.#finished) {
         return;
       }
+      // The alarm is work the process owes, so it supersedes an earlier `succeed`: a handler that finished beside this
+      // one decided before it, and completing on that decision would drop the alarm with the input behind it.
+      this.#succeedRequested = false;
       yield* this.#clearAlarm();
       const delay = timeout ?? 0;
       const dueAt = Date.now() + delay;

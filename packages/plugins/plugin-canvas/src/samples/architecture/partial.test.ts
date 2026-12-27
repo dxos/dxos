@@ -8,8 +8,8 @@ import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Collection, Filter, Obj } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetUtil from '@dxos/plugin-sheet/SheetUtil';
 
@@ -65,7 +65,7 @@ afterEach(async () => {
 
 // Seeding lays out every diagram, which takes a few seconds alone and several times that on a loaded CI shard.
 describe('the architecture partial', { timeout: 60_000 }, () => {
-  test('seeds every diagram, and Composer, DXOS and EDGE documents that link and embed them', async ({ expect }) => {
+  test('seeds every diagram, and the seven documents that link and embed them', async ({ expect }) => {
     const definition = SampleSpace.make({
       space: { name: 'Architecture' },
       partials: { architecture: Partial },
@@ -88,6 +88,10 @@ describe('the architecture partial', { timeout: 60_000 }, () => {
       'Composer',
       'DXOS',
       'EDGE',
+      'HALO',
+      'MESH',
+      'Plugins',
+      'Agents',
       'ECHO design',
       'Overview',
       'CF Workers',
@@ -122,17 +126,27 @@ describe('the architecture partial', { timeout: 60_000 }, () => {
     // The root document links the other two by id and embeds the Composer drawing.
     const docs = await db.query(Filter.type(Markdown.Document)).run();
     const byName = (name: string) => docs.find((doc) => doc.name === name);
-    const [composer, dxos, edge] = ['Composer', 'DXOS', 'EDGE'].map(byName);
+    const [composer, dxos, edge, halo, mesh, plugins, agents] = [
+      'Composer',
+      'DXOS',
+      'EDGE',
+      'HALO',
+      'MESH',
+      'Plugins',
+      'Agents',
+    ].map(byName);
     const content = (await composer?.content.load())?.content ?? '';
     const composerDrawing = drawings.find((drawing) => drawing.name === 'Overview');
     expect(content).toContain(`React UI, on the [DXOS](echo:///${dxos?.id}) SDK`);
 
     // Every paragraph is one line: a line break inside one renders as a break in the editor. Fenced code (the sequence
     // diagram) is lines by nature, so it is left out.
-    for (const doc of [composer, dxos, edge]) {
+    const texts = new Map<string, string>();
+    for (const doc of [composer, dxos, edge, halo, mesh, plugins, agents]) {
       const text = ((await doc?.content.load())?.content ?? '').replace(/^```[^\n]*\n[\s\S]*?^```$/gm, '');
       const broken = text.split(/\n{2,}/).filter((paragraph) => paragraph.trim().includes('\n'));
       expect(broken).toEqual([]);
+      texts.set(doc?.name ?? '', text);
     }
     expect(content).toContain(`[EDGE](echo:///${edge?.id})`);
     expect(content).toContain(`![Composer architecture](echo:///${composerDrawing?.id})`);
@@ -144,5 +158,53 @@ describe('the architecture partial', { timeout: 60_000 }, () => {
     // The EDGE document draws a device connecting the same way.
     const edgeContent = (await edge?.content.load())?.content ?? '';
     expect(edgeContent).toMatch(/^```mermaid\n%%[^\n]*\nsequenceDiagram\n/m);
+
+    // Each layer document is a summary and three to five sections, short enough to read whole, and names its mechanisms.
+    const drawingId = (name: string) => drawings.find((drawing) => drawing.name === name)?.id;
+    const layers = [
+      {
+        name: 'HALO',
+        sections: 4,
+        contains: ['`Identity.share`', '`Identity.recover`', `[EDGE](echo:///${edge?.id})`],
+      },
+      {
+        name: 'MESH',
+        sections: 4,
+        contains: [
+          'MMST',
+          '`dxos.mesh.teleport.auth`',
+          `![ECHO replication](echo:///${drawingId('ECHO replication')})`,
+        ],
+      },
+      {
+        name: 'Plugins',
+        sections: 5,
+        contains: [
+          '`Capability.makeSingleton`',
+          `[Composer](echo:///${composer?.id})`,
+          `![Plugin anatomy](echo:///${drawingId('Plugin Anatomy')})`,
+        ],
+      },
+      {
+        name: 'Agents',
+        sections: 5,
+        contains: [
+          '`AgentChannels`',
+          '`AgentMailbox`',
+          `[Plugins](echo:///${plugins?.id})`,
+          `![Compute](echo:///${drawingId('Compute')})`,
+        ],
+      },
+    ];
+    for (const { name, sections, contains } of layers) {
+      const text = texts.get(name) ?? '';
+      expect(text.match(/^## /gm)).toHaveLength(sections);
+      const words = text.split(/\s+/).filter(Boolean).length;
+      expect(words).toBeGreaterThanOrEqual(250);
+      expect(words).toBeLessThanOrEqual(450);
+      for (const fragment of contains) {
+        expect(text).toContain(fragment);
+      }
+    }
   });
 });

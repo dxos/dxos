@@ -31,5 +31,6 @@
   },
   "devDependencies": {
     "@types/ws": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

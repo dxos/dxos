@@ -589,28 +589,28 @@ export class EchoReactiveHandler implements ReactiveHandler<ProxyTarget> {
     assertMutable(target, 'pop', createArrayMethodError);
     const fullPath = this._getPropertyMountPath(target, path);
 
-    let returnValue: any | undefined;
+    const [removed] = this.#readForRemoval(target, path, (stored) => stored.slice(-1));
     target[symbolInternals].change((doc: any) => {
       const array = getDeep(doc, fullPath);
       invariant(Array.isArray(array));
-      returnValue = array.pop();
+      array.pop();
     });
 
-    return returnValue;
+    return removed;
   }
 
   arrayShift(target: ProxyTarget, path: Doc.KeyPath): any {
     assertMutable(target, 'shift', createArrayMethodError);
     const fullPath = this._getPropertyMountPath(target, path);
 
-    let returnValue: any | undefined;
+    const [removed] = this.#readForRemoval(target, path, (stored) => stored.slice(0, 1));
     target[symbolInternals].change((doc: any) => {
       const array = getDeep(doc, fullPath);
       invariant(Array.isArray(array));
-      returnValue = array.shift();
+      array.shift();
     });
 
-    return returnValue;
+    return removed;
   }
 
   arrayUnshift(target: ProxyTarget, path: Doc.KeyPath, ...items: any[]): number {
@@ -637,19 +637,21 @@ export class EchoReactiveHandler implements ReactiveHandler<ProxyTarget> {
     const fullPath = this._getPropertyMountPath(target, path);
     const encodedItems = this._encodeForArray(target, path, validatedItems);
 
-    let deletedElements: any[] | undefined;
+    const removed = this.#readForRemoval(target, path, (stored) =>
+      deleteCount != null ? [...stored].splice(start, deleteCount) : [...stored].splice(start),
+    );
     target[symbolInternals].change((doc: any) => {
       const array = getDeep(doc, fullPath);
       invariant(Array.isArray(array));
       if (deleteCount != null) {
-        deletedElements = array.splice(start, deleteCount, ...encodedItems);
+        // Automerge throws for a start past the end, where a JS array appends.
+        array.splice(Math.min(start, array.length), deleteCount, ...encodedItems);
       } else {
-        deletedElements = array.splice(start);
+        array.splice(start);
       }
     });
 
-    invariant(deletedElements);
-    return deletedElements;
+    return removed;
   }
 
   arraySort(target: ProxyTarget, path: Doc.KeyPath, compareFn?: (v1: any, v2: any) => number): any[] {
@@ -816,6 +818,27 @@ export class EchoReactiveHandler implements ReactiveHandler<ProxyTarget> {
       trimmedArray.length = newLength;
       setDeep(doc, fullPath, trimmedArray);
     });
+  }
+
+  /**
+   * The elements a removal is about to take out, copied by value with their references as `Ref`s (or as tags),
+   * because the stored form of a reference fails validation when the caller puts the element back.
+   */
+  #readForRemoval(target: ProxyTarget, path: Doc.KeyPath, select: (stored: readonly unknown[]) => unknown[]): any[] {
+    const core = target[symbolInternals];
+    const namespace = getNamespace(target);
+    const holdsTags = isTagsPath(namespace, path);
+    // Only the tags need the upgrade of older documents, which decodes the whole array.
+    const stored = holdsTags ? core.getDecoded([namespace, ...path]) : core.getRaw([namespace, ...path]);
+    invariant(Array.isArray(stored));
+    return select(stored).map((element) =>
+      deepMapValues(core.decode(element), (value, recurse) => {
+        if (isEncodedReference(value)) {
+          return holdsTags ? resolveStrongDep(core, value) : lookupRef(target, value);
+        }
+        return recurse(value);
+      }),
+    );
   }
 
   private _validateForArray(target: ProxyTarget, path: Doc.KeyPath, items: any[], start: number) {

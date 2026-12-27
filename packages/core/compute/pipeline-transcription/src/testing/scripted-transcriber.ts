@@ -3,14 +3,13 @@
 //
 
 import { sleep } from '@dxos/async';
-import { type ContentBlock } from '@dxos/types';
 
 import { type CreateTranscriber, type Transcriber, type TranscriberCallbacks } from '../asr/index.ts';
-import { type ScriptedBlock } from './scripted-source.ts';
+import { type ScriptedUtterance } from './scripted-source.ts';
 
 export type ScriptedTranscriberOptions = {
   /** Segments delivered in order, one per {@link ScriptedTranscriberOptions.intervalMs}, while started. */
-  readonly segments: readonly ScriptedBlock[];
+  readonly segments: readonly ScriptedUtterance[];
   /** Pause before each segment, standing in for the time it took to say. Default: 1000. */
   readonly intervalMs?: number;
 };
@@ -25,15 +24,20 @@ export const createScriptedTranscriber =
     new ScriptedTranscriber(segments, intervalMs, callbacks);
 
 class ScriptedTranscriber implements Transcriber {
+  #startedAt?: number;
   #next = 0;
   #running = false;
   #playing: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly _segments: readonly ScriptedBlock[],
+    private readonly _segments: readonly ScriptedUtterance[],
     private readonly _intervalMs: number,
     private readonly _callbacks: TranscriberCallbacks,
   ) {}
+
+  get startedAt(): number | undefined {
+    return this.#startedAt;
+  }
 
   async open(): Promise<void> {}
 
@@ -46,6 +50,8 @@ class ScriptedTranscriber implements Transcriber {
       return;
     }
     this.#running = true;
+    const [first] = this._segments;
+    this.#startedAt ??= first?.started ? Date.parse(first.started) : Date.now();
     this.#playing = this.#play();
   }
 
@@ -68,13 +74,16 @@ class ScriptedTranscriber implements Transcriber {
       if (!this.#running) {
         return;
       }
-      const block = this._segments[this.#next++];
-      const segment: ContentBlock.Transcript = {
-        _tag: 'transcript',
-        started: block.started ?? new Date().toISOString(),
-        text: block.text,
-      };
-      await this._callbacks.onSegments([segment]);
+      const index = this.#next++;
+      const { started, text } = this._segments[index];
+      const at = started ? Date.parse(started) : Date.now();
+      await this._callbacks.onUtterance({
+        _tag: 'utterance',
+        id: `scripted-${index}`,
+        final: true,
+        text,
+        start: at - (this.#startedAt ?? at),
+      });
     }
   }
 }

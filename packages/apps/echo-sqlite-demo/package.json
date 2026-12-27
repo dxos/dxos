@@ -52,5 +52,6 @@
     "@vitejs/plugin-react": "catalog:",
     "vite": "catalog:",
     "vite-plugin-wasm": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

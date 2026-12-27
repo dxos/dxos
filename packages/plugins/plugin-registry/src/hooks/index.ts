@@ -10,3 +10,4 @@ export * from './usePluginActions.ts';
 export * from './useRegistryPlugins.ts';
 export * from './useUpdateAvailable.ts';
 export * from './useVersionPicker.ts';
+export * from './useServices.ts';

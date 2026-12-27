@@ -475,9 +475,9 @@ const SYSTEM = trim`
 
   Examples:
   \`\`\`sparql
-  # The @dxos packages plugin-markdown depends on.
+  # The @dxos packages plugin-document depends on.
   SELECT ?from ?to WHERE {
-    BIND(<${Iri.PACKAGE}@dxos/plugin-markdown> AS ?from)
+    BIND(<${Iri.PACKAGE}@dxos/plugin-document> AS ?from)
     ?from deus:usesPackage ?to . ?to deus:name ?name . FILTER(STRSTARTS(?name, "@dxos/"))
   }
   # A package's exports: the modules its package.json exports, as arrows from the package.

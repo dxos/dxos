@@ -7,6 +7,7 @@
 import { Menu as MenuPrimitive, useMenuContext } from '@ark-ui/react/menu';
 import { Portal } from '@ark-ui/react/portal';
 import React, {
+  Children,
   type ComponentPropsWithoutRef,
   type ReactNode,
   type RefObject,
@@ -219,6 +220,18 @@ const MenuContent = forwardRef<HTMLDivElement, MenuContentProps>(
       [menu.getTriggerProps().id, menu.getContextTriggerProps().id],
       'md',
     );
+
+    // Nothing to choose from: opening would show an empty popup, so the menu stays shut.
+    const empty = Children.toArray(children).length === 0;
+    useEffect(() => {
+      if (empty && menu.open) {
+        menu.setOpen(false);
+      }
+    }, [empty, menu.open, menu.setOpen]);
+    if (empty) {
+      return null;
+    }
+
     return (
       <Portal container={container}>
         <MenuPrimitive.Positioner>

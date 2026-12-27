@@ -5,7 +5,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,7 +14,7 @@ import { log } from '@dxos/log';
 
 import { Shell } from '#shell';
 
-import { fail, hostOf, isLoopback } from './shell-middleware.ts';
+import { type AnyRequest, type AnyResponse, fail, hostHeader, hostOf, isLoopback } from './shell-middleware.ts';
 
 // Raw promises: like the shell route, this is the node platform boundary inside a dev-server request handler.
 
@@ -136,7 +135,7 @@ export const make = ({
     endpoint().catch((error) => log.warn('agent host failed to start', { error }));
   };
 
-  const middleware = async (req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> => {
+  const middleware = async (req: AnyRequest, res: AnyResponse, next: () => void): Promise<void> => {
     if (req.method !== 'POST' || !req.url?.startsWith(path)) {
       return next();
     }
@@ -147,7 +146,7 @@ export const make = ({
       return fail(res, 415, 'content-type must be application/json');
     }
     const origin = req.headers.origin;
-    if (origin && hostOf(origin) !== req.headers.host) {
+    if (origin && hostOf(origin) !== hostHeader(req)) {
       return fail(res, 403, 'cross-origin request');
     }
 

@@ -40,7 +40,7 @@ Definitions in `plugin-inbox/src/types/InboxOperation.ts`; handlers under
 | `ExtractContactFromMessage`                                       | message                          | Person (via `@dxos/extractor-lib`)                                          | Registered as `ContactMessageExtractor`.                                                                                                                                                                                      |
 | `ExtractSummaryFromMessage`                                       | message                          | `Markdown.Document`                                                         | AI summary; diverges from pipeline-email's `summarizeStage` (which appends a text block instead) — noted in `pipeline-email/DESIGN.md`.                                                                                       |
 | `ExtractMailbox` _(deprecated)_ / `ExtractContact` _(deprecated)_ | feed                             | extracted objects                                                           | Fan-out and avatar-button paths.                                                                                                                                                                                              |
-| `AnalyzeMailbox`                                                  | feed                             | `FactStore` (advisory RDF), **feed `Cursor`**                               | The cursored pipeline precedent: `Cursor.makeFeed` + `runFactPipeline` (§3.2).                                                                                                                                                |
+| `AnalyzeMailbox`                                                  | feed                             | the space's memory (advisory RDF)                                           | `analyze` from `@dxos/pipeline-conversation`; the memory keeps a hash per message.                                                                                                                                                |
 | `CreateProjectFromMessage`                                        | thread messages                  | `Project` + `AnchoredTo`                                                    |                                                                                                                                                                                                                               |
 | `UnsubscribeSender`                                               | message                          | `Mailbox.ignoreSender`, RFC 8058 POST                                       |                                                                                                                                                                                                                               |
 | `GenerateReply` (handler in plugin-brain)                         | thread + FactStore               | draft reply                                                                 |                                                                                                                                                                                                                               |
@@ -91,9 +91,8 @@ plugin-crm itself writes Person/Organization only via LLM prose (templates) and 
   (`generateGmailDataset`, `random.seed(42)`) + `seedSenderOrganizations` (to pass the
   allow-list), run the real sync, assert one `Person` per distinct sender and idempotency on
   re-run. Deterministic, in CI.
-- `plugin-inbox/src/operations/analyze/analyze-mailbox.test.ts` — the cursored feed pipeline
-  (`runFactPipeline`) with a stubbed extractor: facts stored, cursor advanced, re-run processes 0.
-  **The template for any new cursored feed-consumer test.**
+- `pipeline-conversation/src/analyze.test.ts` — fact extraction over a feed with a scripted model: facts stored, a
+  re-run reads nothing, edits replace and deletions forget.
 - `extractor-lib/src/{identity,selection,contact}.test.ts` — unit coverage of gate/dedup/build.
 - Gated (not CI): `pipeline-email/src/testing/email-pipeline.test.ts` (Enron corpus + live
   Ollama, asserts Persons/Organizations).
@@ -110,7 +109,7 @@ Gap closed by this change: a deterministic, fixture-driven test of the **CRM** p
 | Cursor                                         | Owner                                | Key                                                                                   | Persistence                  |
 | ---------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------- |
 | External sync cursor (`spec.kind: 'external'`) | mail sync                            | provider positions + `token` (historyId/JMAP state)                                   | ECHO `Cursor` object         |
-| Feed pipeline cursor (`Cursor.makeFeed`)       | `AnalyzeMailbox` → `runFactPipeline` | `message.created` epoch-ms (workaround: ECHO's native `Feed.cursor` is stubbed)       | ECHO `Cursor` object         |
+| Feed pipeline cursor (`Cursor.makeFeed`)       | `ProcessMailbox`                     | `message.created` epoch-ms (workaround: ECHO's native `Feed.cursor` is stubbed)       | ECHO `Cursor` object         |
 | Trigger feed cursor                            | `TriggerDispatcher`                  | feed queue position (`KEY_QUEUE_POSITION`), advances only past successful invocations | foreign key on the `Trigger` |
 
 Trigger surfaces: the mailbox toolbar "Analyze" action (plugin-brain `mailbox-action.ts`) invokes
@@ -217,8 +216,8 @@ research? }`; output `{ processed, contacts, profiles }`. Services: `[Database.S
      feed). Disambiguated from `AnalyzeMailbox`'s cursor on the same feed by a foreign key on the
      cursor object (`Obj.getMeta(cursor).keys`: `{ source: 'org.dxos.plugin-crm', id:
 'process-mailbox' }`) — same idiom as the trigger dispatcher's cursor key.
-  2. Query feed messages; coarse-skip `created < cursorKey` (same documented workaround as
-     `runFactPipeline` — ECHO's native feed cursor is stubbed).
+  2. Query feed messages; coarse-skip `created < cursorKey` (a documented workaround:
+     ECHO's native feed cursor is stubbed).
   3. Per message: `buildContactFromActor(sender, db, { signals, index })` with a run-scoped
      `overlayIdentityIndex` — same gate + dedup as production sync. New contacts are `db.add`ed
      and recorded via `Mailbox.recordExtraction` (feed messages cannot be relation endpoints).
@@ -299,8 +298,8 @@ proxy) with a regression test in `plugin-inbox/src/types/Mailbox.test.ts`.
   through `SpaceOperation.AddObject`; if profiles should appear in a collection (e.g. project
   artifacts), the agentic routine files them — revisit when the deterministic path needs UI
   placement.
-- **Native feed cursor**: both `runFactPipeline` and `ProcessMailbox` key on `message.created`
-  pending ECHO's real `Feed.cursor`; replace both when it lands.
+- **Native feed cursor**: `ProcessMailbox` keys on `message.created`
+  pending ECHO's real `Feed.cursor`; replace it when it lands.
 - **Allow-list**: deterministic capture inherits the "known Organization domains only" gate;
   the sent-mail-recipients fix lives in the `mailbox-research` project.
 - **Edge execution**: `ProcessMailbox` uses only `Database.Service` and is edge-compatible by

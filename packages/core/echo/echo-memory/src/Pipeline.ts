@@ -56,10 +56,14 @@ export type Stage = Schema.Schema.Type<typeof Stage>;
  * far, its stages in order, the models each called and at what cost, how long it took and how many facts it wrote.
  */
 export const State = Schema.Struct({
+  /** Tells runs of the same name apart: the URI of the conversation a run reads; the name when absent. */
+  id: Schema.optional(Schema.String),
   name: Schema.String,
   status: Schema.String,
   startedAt: Schema.optional(Schema.String),
   endedAt: Schema.optional(Schema.String),
+  /** Time spent working, for a pipeline that runs again whenever its source grows. */
+  activeMs: Schema.optional(Schema.Number),
   sources: Schema.Array(Source),
   stages: Schema.Array(Stage),
   facts: Schema.optional(Schema.Number),
@@ -72,12 +76,15 @@ export const GRAPH = `${Vocab.GRAPH}pipeline`;
 /** The predicate carrying the state, as one JSON literal: it is read whole, never queried field by field. */
 export const STATE = `${Vocab.SX}pipelineState`;
 
-const JSON_DATATYPE = `${Vocab.RDF}JSON`;
+export const JSON_DATATYPE = `${Vocab.RDF}JSON`;
 
-/** The quad storing `state`; importing it into a store replaces nothing, so a store holds one state per run name. */
+/** The node a run's state hangs from. */
+export const iriOf = ({ id, name }: Pick<State, 'id' | 'name'>): string => `${GRAPH}/${encodeURIComponent(id ?? name)}`;
+
+/** The quad storing `state`; importing it into a store replaces nothing, so a store holds one state per run. */
 export const toQuads = (state: State): Rdf.Quad[] => [
   Rdf.quad(
-    Rdf.namedNode(`${GRAPH}/${encodeURIComponent(state.name)}`),
+    Rdf.namedNode(iriOf(state)),
     Rdf.namedNode(STATE),
     Rdf.literal(JSON.stringify(state), Rdf.namedNode(JSON_DATATYPE)),
     Rdf.namedNode(GRAPH),

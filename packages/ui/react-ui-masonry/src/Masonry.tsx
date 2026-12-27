@@ -324,7 +324,7 @@ const MasonryViewportInner = Util.composable<HTMLDivElement, MasonryViewportProp
               return (
                 // The tile is the collection's item: the shared focus ring marks it when current (by click or arrows),
                 // and the shared selected edge when selected — drawn on an overlay above an opaque tile (a card).
-                <Focus.Item key={id} asChild selected={selectable ? selected : undefined} data-focus-click>
+                <Focus.Item key={id} asChild selected={selectable ? selected : undefined}>
                   <div
                     // Let the tile clamp its card: a card's own min-width must not exceed
                     // the column, or a narrow (single-column, mobile) container overflows

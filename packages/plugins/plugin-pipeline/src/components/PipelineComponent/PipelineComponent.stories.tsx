@@ -170,26 +170,21 @@ const meta = {
       createIdentity: true,
       createSpace: true,
       onCreateSpace: async ({ space }) => {
-        // Create a view for contacts.
-        const view = ViewModel.make({
-          name: 'Contacts',
-          query: Query.select(Filter.type(Person.Person)),
-          jsonSchema: JsonSchema.toJsonSchema(Person.Person),
-          fields: ['fullName'],
+        const makeColumn = (name: string) => ({
+          name,
+          view: Ref.make(
+            ViewModel.make({
+              name,
+              query: Query.select(Filter.type(Person.Person)),
+              jsonSchema: JsonSchema.toJsonSchema(Person.Person),
+              fields: ['fullName'],
+            }),
+          ),
+          order: [],
         });
 
-        // Create a pipeline with columns.
-        space.db.add(
-          Pipeline.make({
-            columns: [
-              {
-                name: 'Contacts',
-                view: Ref.make(view),
-                order: [],
-              },
-            ],
-          }),
-        );
+        // Several columns, so that they can be reordered.
+        space.db.add(Pipeline.make({ columns: ['Contacts', 'Qualified', 'Closed'].map(makeColumn) }));
 
         // Generate random contacts.
         const factory = createObjectFactory(space.db, random as any);

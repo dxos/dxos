@@ -35,7 +35,7 @@ export default Capability.makeModule(() =>
         id: 'thread',
         filter: AppSurface.object(AppSurface.Article, Thread.Thread),
         component: ThreadArticle,
-        props: ({ data: { subject } }) => ({ thread: subject }),
+        props: ({ data: { subject, attendableId } }) => ({ thread: subject, attendableId }),
       }),
     ]),
   ),

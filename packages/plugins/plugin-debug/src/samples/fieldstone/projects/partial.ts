@@ -12,7 +12,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Feed, Obj, Ref } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Message, Milestone, Outline, Repo, Task, TaskSet } from '@dxos/types';
 
 import { type Provides as TeamProvides } from '../team/index.ts';
@@ -20,6 +20,7 @@ import { makeDocs } from './docs.ts';
 import { makeHistory, planRuns } from './history.ts';
 import { type InboxCrmLinks, makeProjects, threadSubject } from './projects.ts';
 import { makeRoutines } from './routines.ts';
+import { makeThreadSummaries } from './summaries.ts';
 import { makeTasks } from './tasks.ts';
 
 export type { InboxCrmLinks } from './projects.ts';
@@ -78,6 +79,9 @@ export const Partial: SampleSpace.Partial<Provides, Requires> = SampleSpace.part
         task.artifacts = [Ref.make(artifacts.offsiteAgenda)];
       });
       const projects = yield* makeProjects({ team, taskSets, artifacts, inboxCrm });
+      if (inboxCrm) {
+        yield* makeThreadSummaries({ team, inboxCrm, artifacts });
+      }
       yield* makeRoutines({ team, projects, inboxCrm });
       const { chats } = yield* makeHistory({ team, projects, tasks, plan });
       return { projects, taskSets, tasks, chats, artifacts };

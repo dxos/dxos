@@ -4,7 +4,7 @@ name: Assistant
 version: 0.1.0
 ---
 
-Conventions for what goes into an agent's conversation that a linter cannot express. Each `rule`
+Conventions for how work reaches an agent, and what goes into its conversation, that a linter cannot express. Each `rule`
 block below is discovered by the agentic-review harness.
 
 ## Extensions
@@ -19,7 +19,7 @@ block below is discovered by the agentic-review harness.
 rule machine-written-prompt-text-is-synthetic: Text the reader did not write goes into a conversation as synthetic
   A user-role message is drawn as the reader's own words, so text that code places there on
   anyone else's behalf must carry `disposition: 'synthetic'`, which the chat draws as context
-  instead of a user bubble. Flag a text block built for `submitPrompt`, `enqueueMessage`,
+  instead of a user bubble. Flag a text block built for `Agent.sendEvent`,
   `Agent.delegate`'s `message`, `RunPromptInChat`, or a feed append with a user sender when its
   text comes from another session or agent (delegation, a relay), a trigger, a resumed question,
   a recovered tool result, or a runtime note such as "You have been assigned the task below.",
@@ -34,12 +34,149 @@ rule machine-written-prompt-text-is-synthetic: Text the reader did not write goe
   files:
     - packages/**/src/**/*.ts
     - packages/**/src/**/*.tsx
-  grep: submitPrompt|enqueueMessage|delegate\(|RunPromptInChat|_tag: 'text'|Text\.make\(
+  grep: sendEvent|submitPrompt|enqueueMessage|delegate\(|RunPromptInChat|_tag: 'text'|Text\.make\(
   unit: file
   context: diff
   system-one: on
   severity: warn
   question: Does this change put text the reader did not write into a conversation as a user-role text block without `disposition: 'synthetic'`?
+```
+
+```mdl
+rule standing-instructions-live-in-skills: What an agent is told to do every time is a skill, not text in the prompt
+  A prompt that code builds for an agent (a routine's or trigger's run, a channel message handed
+  to an agent, a delegation, a resumed turn) holds what happened: the event and its data, as a
+  synthetic block (see `machine-written-prompt-text-is-synthetic`). How the agent handles it (its
+  role, the steps to follow, the tools to use, what to answer from, the output format) is a skill
+  bound to the session before the turn: a `Skill` whose `instructions` template says it, listed
+  in the routine's `Instructions.skills`, the agent's instructions, or the session's context.
+  The procedure is then in the system prompt, cached across turns, drawn in the chat as a bound
+  skill and not as a message, and shared by every run instead of being pasted into each one.
+  Flag code that builds prompt text containing a procedure or role ("You are ...", numbered
+  steps, "use the ... tool", "always/never ...") and submits it with
+  `Agent.sendEvent`, `RunPromptInChat`, `createRequest`, `Agent.delegate` or a feed append. Flag a
+  routine or trigger seed whose `Instructions.text` is such a procedure when the same change
+  could put it in a skill, and a template that interpolates the event's data into a paragraph of
+  instructions. Do not flag a one-line statement of what happened ("A message has arrived in the
+  support inbox."), text the reader typed or chose, a skill's own `instructions` template, a
+  system prompt assembled by the session from bound skills, the fixed protocol text of a runner
+  (`RunInstructions`' completion contract), or an eval or test fixture that stands in for a
+  reader. Fix: move the procedure into a skill (see
+  `packages/stories/stories-meeting/src/stories/product-demo/support/SupportInboxSkill.ts`),
+  bind it where the run's context is set up, and leave the prompt the event and its data.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+    - packages/**/src/**/*.tsx
+  grep: sendEvent|submitPrompt|enqueueMessage|RunPromptInChat|createRequest|delegate\(|Instructions\.make\(|makeRoutine\(
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+  question: Does this change put standing instructions for an agent (its role, steps, tools or format) into a prompt or a routine's text instead of a skill bound to the session?
+```
+
+```mdl
+rule plugins-trigger-an-agent-with-send-event: A plugin hands work to an agent with one `Agent.sendEvent`, not by running a session itself
+  `Agent.sendEvent` (`@dxos/compute/Agent`) is the one way work reaches an agent: it starts what the
+  app needs, finds or makes the session, gives it its context and model, and queues the turn. A
+  plugin that does any of these itself gets a session without the app's skills, or one the
+  companion panel does not show. Flag plugin code that, to get an agent to do something, makes a
+  session or its feed (`Agent.makeSession`, `TrajectoryStore.makeFeed`, `CreateChat`) and then
+  prompts it, builds an `AiSession` or an agent process, appends a user message to a session's
+  feed, or adds a capability or a runner whose only job is to pass a prompt on to the assistant.
+  Do not flag plugin-assistant's own chat UI and runners, a session made for a person to open that
+  nothing is sent to, a plain model call with no conversation (`LanguageModel`), work one agent
+  gives another (`Agent.delegate`), or a test or story. Fix: an operation that makes one
+  `Agent.sendEvent` call; what happened goes in `content` as a synthetic block, and what the person
+  asked as a plain one (see `packages/plugins/plugin-tasks/src/operations/assign-item.ts`; spec
+  `org.dxos.compute.agent-service`).
+  scope: repo
+  files:
+    - packages/plugins/**/src/**/*.ts
+    - packages/plugins/**/src/**/*.tsx
+  grep: makeSession\(|makeFeed\(|CreateChat|AiSession|submitPrompt|createSession\(|AgentRunner
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+  question: Does this plugin code start or prompt an agent by making the session, feed, process or a runner itself instead of one `Agent.sendEvent` call?
+```
+
+```mdl
+rule agent-event-names-its-object: An event about an object targets the object, and the router finds the session
+  Which session works on an object is decided in one place, the agent service's `EventRouter`. A
+  caller that looks the session up itself copies that decision, and the copies disagree once the
+  routing changes. Flag code that queries for an object's sessions (its children of type
+  `Agent.Session`, the sessions with it on their `tasks`, a companion chat cache) or makes one when
+  there is none, only to send to it with `target: { kind: 'session' }`. Flag a custom `EventRouter`
+  that matches a session because the object is in its context, since anything dropped in a chat
+  lands there. Do not flag a caller that already holds the session (the chat on screen, the current
+  session, the asker of an answered question), a conversation tied to one session by design (a
+  comment thread, a channel, a bridged Discord thread), or code that lists sessions to show them.
+  Fix: `target: { kind: 'object', object }`, with `kind: 'new'` only when the work must not join an
+  existing conversation.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+    - packages/**/src/**/*.tsx
+  grep: sendEvent|EventRouter|kind: 'session'
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+  question: Does this change find or create an object's session itself in order to send it an event, instead of targeting the object?
+```
+
+```mdl
+rule agent-trigger-declares-the-service: An operation that triggers an agent declares `Agent.Service` and starts nothing
+  `Agent.Service` is a contract in `@dxos/compute`, so a plugin can trigger an agent without
+  depending on plugin-assistant, and the service itself starts the assistant before the first event
+  (`AgentService.Options.onStart`). Flag an operation definition (`Operation.make`) whose handler
+  calls an `Agent` verb and which does not list `Agent.Service` in its `services`, a handler that
+  reads it with `Effect.serviceOption`, code outside plugin-assistant that activates
+  `AssistantEvents.Start` or takes `Plugin.Service` in order to send an event, and a plugin that
+  adds a dependency on `@dxos/plugin-assistant` only to invoke `RunPromptInChat`. Do not flag a file
+  that holds only the handler, since the definition with its `services` is usually in another one
+  (`types/*Operation.ts`, `definitions.ts`), a module's `activatesOn: AssistantEvents.Start`, code
+  that offers a UI control only where some plugin provides the service, or a handler that uses only
+  the functions of the current session, which need `Process.ManagerService`. Fix: `services:
+  [Agent.Service, ...]` on the operation and `yield* Agent.sendEvent(...)` in its handler.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+    - packages/**/src/**/*.tsx
+  grep: Agent\.(Service|sendEvent|open|delegate)|AssistantEvents\.Start|RunPromptInChat
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+  question: Does this change define an operation that triggers an agent without `Agent.Service` in its `services`, read that service optionally, or trigger an agent by starting the assistant or depending on plugin-assistant itself?
+```
+
+```mdl
+rule assistant-stories-offer-prompt-suggestions: A story with a live assistant chat offers the prompts it is meant to be driven with
+  A reader opening a story should be able to drive it with a click rather than retype the
+  request its doc comment describes. Flag a story that renders an assistant chat the reader
+  prompts (a `StoryRole.Chat` cell, a chat column, a `Chat.Prompt`) and whose doc comment,
+  walkthrough steps or seeded scenario names one or more requests to send, when the chat carries
+  no `suggestions` (the cell's `ChatModuleData`, a chat column's or `Chat.Suggestions`'
+  `suggestions`). The suggestions are the walkthrough's requests, in the order it sends them,
+  since they are offered one at a time; and the doc comment refers to them rather than quoting
+  them again. Do not flag a story whose chat is driven by a play function or a scripted model
+  alone, one where the reader is meant to type freely and no request makes sense (an empty
+  playground with nothing seeded), a story that shows no prompt, or a component story of the
+  chat itself. Fix: put the requests in the chat cell's `data: { suggestions }` (see
+  `packages/stories/stories-assistant/src/stories/chat/Pipeline.stories.tsx`).
+  scope: repo
+  files:
+    - packages/**/*.stories.tsx
+  grep: StoryRole\.Chat|ChatModuleData|Chat\.Prompt|ChatColumn|createDecorators
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+  question: Does this story render an assistant chat the reader prompts, and name a request to send, without offering it as a prompt suggestion?
 ```
 
 ## Appendix

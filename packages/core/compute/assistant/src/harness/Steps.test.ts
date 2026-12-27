@@ -1,0 +1,138 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, test } from 'vitest';
+
+import * as Reducer from '@dxos/compute/Reducer';
+import * as Trajectory from '@dxos/compute/Trajectory';
+import { Obj } from '@dxos/echo';
+import { Task } from '@dxos/types';
+
+import * as Steps from './Steps.ts';
+
+const START = Date.parse('2026-01-01T00:00:00.000Z');
+
+/** An event written `seconds` after {@link START}. */
+const event = (seconds: number, type: string, data: unknown) =>
+  Trajectory.make({
+    created: new Date(START + seconds * 1_000).toISOString(),
+    payload: { _tag: 'custom', type, visible: false, data },
+    sender: { role: 'assistant' },
+  });
+
+const step = (seconds: number, id: string, status: Steps.Status, parent?: string) =>
+  event(seconds, Steps.EVENT_TYPE, { id, title: id, status, refs: [], ...(parent ? { parent } : {}) });
+
+const task = (seconds: number, id: string, status?: Task.Status) =>
+  event(seconds, Steps.TASK_EVENT_TYPE, { id, ...(status ? { status } : {}) });
+
+const fold = (...events: Trajectory.Event[]) => Reducer.run(Steps.reducer, events).state;
+
+/** Seconds spent on `id` by `seconds` after {@link START}. */
+const spent = (view: Steps.View, id: string, seconds: number) =>
+  view.timings[id] && Steps.elapsed(view.timings[id], START + seconds * 1_000) / 1_000;
+
+describe('Steps', () => {
+  test('time counts while a step is started and freezes when it is finished', ({ expect }) => {
+    const running = fold(step(0, 's1', 'todo'), step(10, 's1', 'started'));
+    expect(spent(running, 's1', 15)).toBe(5);
+    expect(spent(running, 's1', 25)).toBe(15);
+
+    for (const status of ['done', 'cancelled', 'failed'] as const) {
+      const finished = fold(step(0, 's1', 'todo'), step(10, 's1', 'started'), step(30, 's1', status));
+      expect(spent(finished, 's1', 1_000)).toBe(20);
+    }
+  });
+
+  test('time adds up over the stretches a step was worked on', ({ expect }) => {
+    const view = fold(
+      step(0, 's1', 'started'),
+      step(10, 's1', 'blocked'),
+      step(100, 's1', 'started'),
+      step(105, 's1', 'done'),
+    );
+    expect(spent(view, 's1', 1_000)).toBe(15);
+  });
+
+  test('a step never started has no time', ({ expect }) => {
+    const view = fold(step(0, 's1', 'todo'), step(10, 's1', 'done'));
+    expect(view.timings).toEqual({});
+  });
+
+  test('a parent runs while any step beneath it does, and overlapping steps count once', ({ expect }) => {
+    const view = fold(
+      step(0, 's1', 'todo'),
+      step(0, 's2', 'started', 's1'),
+      step(5, 's3', 'started', 's1'),
+      step(10, 's2', 'done', 's1'),
+      step(20, 's3', 'done', 's1'),
+    );
+    expect(spent(view, 's2', 100)).toBe(10);
+    expect(spent(view, 's3', 100)).toBe(15);
+    expect(spent(view, 's1', 100)).toBe(20);
+  });
+
+  test('a task is timed from its status and from the steps under it', ({ expect }) => {
+    const view = fold(
+      task(0, 'T1', 'started'),
+      step(5, 's1', 'started', 'T1'),
+      step(10, 's1', 'done', 'T1'),
+      task(30, 'T1', 'done'),
+    );
+    expect(spent(view, 'T1', 100)).toBe(30);
+    expect(spent(view, 's1', 100)).toBe(5);
+
+    const left = fold(task(0, 'T1', 'started'), task(12, 'T1'));
+    expect(spent(left, 'T1', 100)).toBe(12);
+  });
+
+  test('a task finished while no agent ran is frozen at the date in its log', ({ expect }) => {
+    const finished = Task.make({
+      title: 'Task',
+      status: 'done',
+      history: [
+        {
+          event: 'updated',
+          date: new Date(START + 40_000).toISOString(),
+          description: 'Status changed from started to done.',
+        },
+        // A later change of something else is not when it finished.
+        { event: 'updated', date: new Date(START + 90_000).toISOString(), description: 'Priority set to high.' },
+      ],
+    });
+    const view = fold(task(0, finished.id, 'started'));
+    expect(spent(view, finished.id, 100)).toBe(100);
+    expect(spent(Steps.withTasks(view, [finished]), finished.id, 100)).toBe(40);
+  });
+
+  test('goals written before the rename are read as steps', ({ expect }) => {
+    const goal = (seconds: number, state: string) =>
+      event(seconds, Steps.LEGACY_EVENT_TYPE, { id: 'g1', title: 'Goal', state, refs: [], note: 'Sent.' });
+    const view = fold(goal(0, 'active'), goal(7, 'completed'));
+    expect(view.steps).toEqual([{ id: 'g1', title: 'Goal', status: 'done', refs: [], note: 'Sent.' }]);
+    expect(spent(view, 'g1', 100)).toBe(7);
+
+    // A step update takes over a goal kept under its old id.
+    expect(fold(goal(0, 'active'), step(3, 'g1', 'cancelled')).steps.map(({ status }) => status)).toEqual([
+      'cancelled',
+    ]);
+  });
+
+  test('the list shows steps under their task and step, and marks the tasks', ({ expect }) => {
+    const parent = Task.make({ title: 'Launch', status: 'started' });
+    const { steps } = fold(
+      step(0, 's1', 'started', parent.id),
+      step(0, 's2', 'todo', 's1'),
+      step(0, 's3', 'todo'),
+      step(0, 's4', 'todo', 'missing'),
+    );
+    expect(Steps.format(steps, [parent]).split('\n')).toEqual([
+      `- task [started] ${Obj.getURI(parent)}: Launch`,
+      '  - [started] s1: s1',
+      '    - [todo] s2: s2',
+      '- [todo] s3: s3',
+      '- [todo] s4: s4',
+    ]);
+  });
+});

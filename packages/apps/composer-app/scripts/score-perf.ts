@@ -26,12 +26,15 @@ import { parseArgs } from 'node:util';
 import {
   type Budget,
   COSTED_WORK_METRICS,
+  type FlowSource,
   type MeasureOptions,
   WORK_GROUP,
   type WorkMetric,
   assertNotFrozen,
+  bundleStageRun,
   calibrateStageRuns,
   groupOfId,
+  measuredFlows,
   parseBudgets,
   renderBudgetTables,
   replaceWorkBudgets,
@@ -47,11 +50,27 @@ const DOCS_FILE = path.join(APP_ROOT, 'spec/PERF-BUDGETS.md');
 /** The flow and scale the budgets were calibrated on; another flow's rows are not scored. */
 const FLOW = 'projects-tasks';
 
-type Pass = { budgetsFile: string; suite: string; title: string; measure?: MeasureOptions; work?: WorkMetric[] };
+/** What a bundle tells its reader about where the flow is. */
+const sourceOf = (spec: string): FlowSource => ({
+  package: '@dxos/composer-app',
+  file: path.join('packages/apps/composer-app/src/playwright', spec),
+  command: 'moon run composer-app:e2e-perf',
+});
+
+type Pass = {
+  /** Set for a run that is not the flow's normal one. */
+  name?: string;
+  budgetsFile: string;
+  suite: string;
+  title: string;
+  measure?: MeasureOptions;
+  work?: WorkMetric[];
+};
 
 const DEFAULT_PASS: Pass = { budgetsFile: BUDGETS_FILE, suite: 'composer', title: 'Composer performance' };
 
 const COUNTERS_PASS: Pass = {
+  name: 'counters',
   budgetsFile: COUNTERS_BUDGETS_FILE,
   suite: 'composer-work',
   title: 'Composer work counters (counters-on pass)',
@@ -137,6 +156,8 @@ const pass = values.counters ? COUNTERS_PASS : DEFAULT_PASS;
 
 if (command === 'score') {
   scoreStageRun({
+    source: { ...sourceOf('perf-projects.spec.ts'), mdl: 'packages/apps/composer-app/spec/PERF.mdl test QA-1' },
+    pass: pass.name,
     workspaceRoot: WORKSPACE_ROOT,
     dir: path.resolve(values.dir),
     flow: FLOW,
@@ -148,6 +169,19 @@ if (command === 'score') {
     publish: values.publish,
     summary: values.summary,
   });
+  // The nightly's scenarios have no budgets yet; their timings are still worth keeping.
+  for (const flow of measuredFlows(path.resolve(values.dir)).filter((flow) => flow !== FLOW)) {
+    const bundle = bundleStageRun({
+      workspaceRoot: WORKSPACE_ROOT,
+      dir: path.resolve(values.dir),
+      flow,
+      suite: pass.suite,
+      title: flow,
+      source: sourceOf(`scenarios/perf-${flow}.spec.ts`),
+      pass: pass.name,
+    });
+    console.log(`bundle: ${path.relative(WORKSPACE_ROOT, bundle)}`);
+  }
 } else if (command === 'calibrate') {
   if (values.run.length < 2) {
     throw new Error('calibrate needs --run for at least two runs; one night cannot show a spread');

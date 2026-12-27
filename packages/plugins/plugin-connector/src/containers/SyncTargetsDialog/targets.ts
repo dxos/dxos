@@ -1,0 +1,68 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Connection, type Cursor } from '@dxos/link';
+
+import { type ConnectorSpec } from '#types';
+
+import * as Binding from '../../Binding.ts';
+
+/** What the user changed, by target id: true to sync the target, false to stop. */
+export type TargetEdits = ReadonlyMap<string, boolean>;
+
+/**
+ * Adds changes to the edits. Selecting a target that is already bound is no change, and drops an earlier one: as an
+ * edit, it would bind the target anew if its binding were removed before the save.
+ */
+export const applyChanges = (
+  edits: TargetEdits,
+  bound: ReadonlyMap<string, string | undefined>,
+  changes: TargetEdits,
+): TargetEdits => {
+  const next = new Map(edits);
+  for (const [id, selected] of changes) {
+    if (selected && bound.has(id)) {
+      next.delete(id);
+    } else {
+      next.set(id, selected);
+    }
+  }
+  return next;
+};
+
+/** Remote targets that the connection syncs now, by id, with the label recorded for each. */
+export const getBoundTargets = (
+  cursors: readonly Cursor.Cursor[],
+  connection: Connection.Connection,
+): ReadonlyMap<string, string | undefined> =>
+  new Map(
+    cursors.flatMap((cursor) =>
+      Binding.isForConnection(cursor, connection) && cursor.spec.externalId
+        ? [[cursor.spec.externalId, cursor.spec.label] as const]
+        : [],
+    ),
+  );
+
+/** Bound targets that the service does not list, so that the user can still see and stop them. */
+export const getUnlistedTargets = (
+  availableTargets: readonly ConnectorSpec.RemoteTarget[],
+  bound: ReadonlyMap<string, string | undefined>,
+): ConnectorSpec.RemoteTarget[] => {
+  const available = new Set(availableTargets.map(({ id }) => id));
+  return [...bound].filter(([id]) => !available.has(id)).map(([id, name]) => ({ id, name: name ?? id }));
+};
+
+/**
+ * What to save: only what the user changed. The coordinator leaves every other binding alone, so one that someone else
+ * adds or removes during the save is not undone.
+ */
+export const resolveChanges = (
+  availableTargets: readonly ConnectorSpec.RemoteTarget[],
+  edits: TargetEdits,
+): { selected: { externalId: string; name?: string }[]; stopped: string[] } => ({
+  selected: availableTargets
+    .filter(({ id }) => edits.get(id) === true)
+    .map(({ id, name }) => ({ externalId: id, name })),
+  stopped: [...edits].filter(([, selected]) => !selected).map(([id]) => id),
+});

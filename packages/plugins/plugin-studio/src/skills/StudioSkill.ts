@@ -17,6 +17,8 @@ const operations = [
   StudioOperation.CreateStoryboard,
   StudioOperation.AppendFrame,
   StudioOperation.Generate,
+  StudioOperation.ListVideoGenerators,
+  StudioOperation.GenerateClip,
 ];
 
 /**
@@ -56,6 +58,11 @@ export const make = (): Skill.Skill =>
            (credentials, credits, moderation), keep the frame — its prompt is the work — and say
            what failed and what would fix it.
         5. Finish with a short summary: the storyboard's name and each frame's title and prompt.
+
+        When the task gives a budget for clips rather than a storyboard, work from prices: call
+        list-video-generators to see the models on offer and what each costs per second, then
+        generate-clip per clip with what is left of the budget. Subtract each clip's cost yourself,
+        never pass more than remains, and report the model, the cost and the balance after each.
       `,
     }),
   });

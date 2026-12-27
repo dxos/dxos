@@ -3,13 +3,14 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { type ComponentPropsWithoutRef } from 'react';
+import React, { type ComponentPropsWithoutRef, type ReactNode } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
+import { type MenuActions, MenuToolbarItem, useMenuItems } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -26,12 +27,18 @@ import { CallsNamespace } from '../../namespace.ts';
 
 export type ToolbarProps = Util.ThemedClassName<{
   channel?: Channel.Channel;
+  /** Other plugins' items (e.g. transcription), drawn after screen share. */
+  menu?: MenuActions;
   participants?: number;
+  /** The control that invites people to this call, drawn beside the count in the lobby and in the call. */
+  invite?: ReactNode;
   autoHideControls?: boolean;
   isInRoom?: boolean;
   onJoin?: () => void;
   /** Calls service unconfigured: the join control renders disabled rather than doing nothing. */
   joinDisabled?: boolean;
+  /** Replaces the join control's label, e.g. with why it is disabled. */
+  joinLabel?: string;
   onLeave?: () => void;
 }>;
 
@@ -39,11 +46,14 @@ export type ToolbarProps = Util.ThemedClassName<{
 export const Toolbar = ({
   classNames,
   channel,
+  menu,
   participants,
+  invite,
   autoHideControls = true,
   isInRoom,
   onJoin,
   joinDisabled,
+  joinLabel,
   onLeave,
 }: ToolbarProps) => {
   const { t } = UiHooks.useTranslation(CallsNamespace.key);
@@ -77,6 +87,7 @@ export const Toolbar = ({
     >
       <UiToolbar.Root classNames={['p-2 dx-modal-surface rounded-md shadow-md', classNames]}>
         <ToggleButton
+          testId='call.toolbar.microphone'
           active={audioEnabled}
           state={{
             on: {
@@ -93,6 +104,7 @@ export const Toolbar = ({
           }}
         />
         <ToggleButton
+          testId='call.toolbar.camera'
           active={videoEnabled}
           state={{
             on: {
@@ -113,7 +125,8 @@ export const Toolbar = ({
             <Icon.Icon icon='ph--users--regular' />
             <div>{participants}</div>
           </Layout.Flex>
-        )) || <UiToolbar.Separator variant='gap' />}
+        )) || <UiToolbar.Spacer />}
+        {invite}
 
         {inRoom && (
           <>
@@ -133,6 +146,8 @@ export const Toolbar = ({
                 },
               }}
             />
+
+            {menu && <ContributedItems menu={menu} />}
 
             {/* Companion actions. */}
             {actions
@@ -170,13 +185,14 @@ export const Toolbar = ({
             variant='destructive'
             icon='ph--phone-x--regular'
             label={t('leave-call.button')}
+            data-testid='call.toolbar.leave'
             onClick={onLeave}
           />
         ) : (
           <Button.Root
             variant='primary'
             icon='ph--phone-incoming--regular'
-            label={t('join-call.button')}
+            label={joinLabel ?? t('join-call.button')}
             disabled={joinDisabled}
             onClick={onJoin}
           />
@@ -188,12 +204,25 @@ export const Toolbar = ({
 
 Toolbar.displayName = 'MeetingToolbar';
 
+/** Other plugins' items, each drawn by the menu toolbar's own renderer so every item variant behaves as it does there. */
+const ContributedItems = ({ menu }: { menu: MenuActions }) => {
+  const items = useMenuItems(menu);
+  return (
+    <>
+      {items?.map((item) => (
+        <MenuToolbarItem key={item.id} menu={menu} item={item} />
+      ))}
+    </>
+  );
+};
+
 type ButtonProps = ComponentPropsWithoutRef<typeof Button.Root>;
 
 type ToggleButtonState = Pick<ButtonProps, 'icon' | 'label' | 'onClick'> & { classNames?: string };
 
 type ToolbarButtonProps = Pick<ButtonProps, 'disabled'> & {
   active?: boolean;
+  testId?: string;
   state: {
     on: ToggleButtonState;
     off: ToggleButtonState;
@@ -205,10 +234,11 @@ const defaultButtonProps = {
   iconOnly: true,
 } as const satisfies Partial<ButtonProps>;
 
-const ToggleButton = ({ active, disabled, state }: ToolbarButtonProps) => (
+const ToggleButton = ({ active, disabled, testId, state }: ToolbarButtonProps) => (
   <Button.Root
     {...defaultButtonProps}
     disabled={disabled}
+    data-testid={testId}
     classNames={[active ? (state.on.classNames ?? 'bg-accent-bg') : state.off.classNames]}
     icon={active ? state.on.icon : state.off.icon}
     label={active ? state.on.label : state.off.label}

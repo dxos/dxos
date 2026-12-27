@@ -107,6 +107,7 @@ type ThreadPlaneProps = {
   db: Database.Database;
   chat: Agent.Session;
   chatModel: ChatModel;
+  compact?: boolean;
 };
 
 /** How long a finished subagent's column stays open, so its result can be read before it closes. */
@@ -117,7 +118,7 @@ const CLOSE_DELAY = 6_000;
  * subagent reports, leaving the result in the agent's chat. The columns keep their width, so the strip scrolls sideways
  * once they outgrow it.
  */
-const ThreadPlane = ({ db, chat, chatModel }: ThreadPlaneProps) => {
+const ThreadPlane = ({ db, chat, chatModel, compact }: ThreadPlaneProps) => {
   const view = useAtomValue(chatModel.trajectory);
   const lanes = useMemo(() => view.lanes.filter((lane) => lane.kind === 'fresh'), [view.lanes]);
   const hues = useMemo(() => Chat.laneHues(view.lanes), [view.lanes]);
@@ -171,7 +172,12 @@ const ThreadPlane = ({ db, chat, chatModel }: ThreadPlaneProps) => {
 
   return (
     <Dnd.Root>
-      <ChatPlane.Root value={selected} onValueChange={setCurrent} align='start'>
+      <ChatPlane.Root
+        classNames={compact && '[--chat-plane-width:min(22vw,32rem)]'}
+        value={selected}
+        onValueChange={setCurrent}
+        align='start'
+      >
         <ChatPlane.Viewport>
           <ChatPlane.Columns items={items}>
             {(id) => {
@@ -190,7 +196,7 @@ const ThreadPlane = ({ db, chat, chatModel }: ThreadPlaneProps) => {
 };
 
 /** The subagent threads of the space's newest chat, one column each while it runs. */
-export const ThreadColumns = ({ db }: { db: Database.Database }) => {
+export const ThreadColumns = ({ db, compact }: { db: Database.Database; compact?: boolean }) => {
   const chats = useQuery(db, Filter.type(Agent.Session));
   const chat = chats.at(-1);
   const chatModel = useThreadModel(db, chat);
@@ -198,5 +204,5 @@ export const ThreadColumns = ({ db }: { db: Database.Database }) => {
     return null;
   }
 
-  return <ThreadPlane db={db} chat={chat} chatModel={chatModel} />;
+  return <ThreadPlane db={db} chat={chat} chatModel={chatModel} compact={compact} />;
 };

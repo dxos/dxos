@@ -3,6 +3,7 @@
 //
 
 import { type Database, Obj } from '@dxos/echo';
+import { type Template } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import { Presentation } from '#types';
@@ -11,11 +12,12 @@ import { Presentation } from '#types';
  * One slide of a deck: an owned Text, a linked object, raw markdown (with the database its embeds resolve in), or a
  * slide whose content has not loaded yet. A presentation's sources carry their `Slide` (whose id is theirs); a
  * previewed document's markdown slides have none.
+ * Raw markdown may name the page it is laid out on, as a thumbnail of a page does.
  */
 export type SlideSource =
   | { kind: 'text'; id: string; text: Text.Text; slide?: Presentation.Slide }
   | { kind: 'object'; id: string; object: Obj.Unknown; slide?: Presentation.Slide }
-  | { kind: 'markdown'; id: string; content: string; db?: Database.Database }
+  | { kind: 'markdown'; id: string; content: string; db?: Database.Database; template?: Template }
   | { kind: 'pending'; id: string; slide?: Presentation.Slide };
 
 /** A presentation's slide with its content resolved; `content` is undefined until it loads. */

@@ -8,7 +8,7 @@ import { expect, fn, userEvent, waitFor } from 'storybook/test';
 
 import { Text as EchoText, Obj } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import * as Button from '@dxos/react-ui/Button';
 import * as Panel from '@dxos/react-ui/Panel';

@@ -13,6 +13,8 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { type Space } from '@dxos/react-client/echo';
 import * as Hooks from '@dxos/react-ui/Hooks';
 
+import { sessionDefaultSkills } from '../util/session-skills.ts';
+
 export const useContextBinder = (
   space: Space | undefined,
   feed: Feed.Feed | undefined,
@@ -29,7 +31,7 @@ export const useContextBinder = (
     const runtime = await EffectEx.runAndForwardErrors(
       Effect.context<Database.Service>().pipe(Effect.provide(Database.layer(space.db))),
     );
-    const binder = new AiContext.Binder({ feed, runtime, registry });
+    const binder = new AiContext.Binder({ feed, runtime, registry, defaultSkills: sessionDefaultSkills });
     await binder.open();
     setBinder(binder);
 

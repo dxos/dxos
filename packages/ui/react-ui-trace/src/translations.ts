@@ -21,6 +21,12 @@ export const translations = [
         'trace.label': 'Trace',
         'trace-processes.label': 'Processes',
         'trace-details.label': 'Details',
+        'trace-sessions.label': 'Sessions',
+
+        'session-companion.label': 'Companion',
+        'session-context.label': 'Context',
+        'session-task.label': 'Task',
+        'sessions-empty.message': 'No sessions',
 
         'trace-filter.menu': 'Filter processes',
         'trace-clear-selection.label': 'Clear process selection',
@@ -29,6 +35,11 @@ export const translations = [
         'trace-environment-app.label': 'App',
         'trace-environment-space.label': 'Space',
         'trace-environment-conversation.label': 'Conversation',
+
+        'process-remote.label': 'Runs on EDGE ({{runtime}})',
+        'process-edge.label': 'Runs on EDGE',
+        'process-traced.label': 'Known from the trace; not running in this client',
+        'process-lost.label': 'Lost: no end was recorded',
       },
     },
   },

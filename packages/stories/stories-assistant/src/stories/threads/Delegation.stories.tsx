@@ -11,7 +11,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 
 import {
@@ -114,9 +114,10 @@ export const Scripted: Story = {
       timeout: 30_000,
     });
 
-    // The reader keeps talking while they work.
+    // The reader keeps talking while they work. The answer is scripted to take a second, but it renders beside three
+    // streaming subagents, which a CPU-starved CI runner slows several times over.
     await userEvent.click(await canvas.findByRole('button', { name: SAVINGS_PROMPTS.quick }, { timeout: 30_000 }));
-    await canvas.findAllByText(/17 × 23 = 391/, {}, { timeout: 30_000 });
+    await canvas.findAllByText(/17 × 23 = 391/, {}, { timeout: 90_000 });
 
     // Every column closes once its subagent reports, and the comparison lands in the agent's chat.
     await canvas.findAllByText(/two extra points a year/, {}, { timeout: 120_000 });

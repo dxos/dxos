@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { type Type } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { random } from '@dxos/random';
 import { Client, ClientProvider } from '@dxos/react-client';
 import { type Space } from '@dxos/react-client/echo';

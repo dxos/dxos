@@ -49,9 +49,19 @@ export type Drag =
    * Moving the selection; `anchor` is the pressed node's top-left, which is what snaps to the grid,
    * and `delta` the resulting scene-space offset applied transiently to every selected node. With
    * `copy` (⌘ held) the originals stay and copies land at `delta` instead. `raw` is the pointer's own offset, which
-   * the nodes follow while the drag is in flight; `delta` is where they land.
+   * the nodes follow while the drag is in flight; `delta` is where they land. `into` is the hull the pointer is over
+   * (`hull` unset: none), which the drop puts the nodes in; absent (⌥ held, or a copy), the drop keeps their hulls.
    */
-  | { kind: 'move'; ids: NodeId[]; origin: Point; anchor: Point; delta: Point; raw?: Point; copy?: boolean }
+  | {
+      kind: 'move';
+      ids: NodeId[];
+      origin: Point;
+      anchor: Point;
+      delta: Point;
+      raw?: Point;
+      copy?: boolean;
+      into?: { hull?: NodeId };
+    }
   /** Resizing one node by a handle; `bounds` is the transient result. */
   | { kind: 'resize'; id: NodeId; handle: Handle; start: Bounds; bounds: Bounds }
   /**
@@ -191,6 +201,8 @@ export type CanvasAtoms = {
    * of the scene is drawn faded behind them. Unlike isolation this moves no camera and opens no view.
    */
   inside: Atom.Writable<Inside | undefined>;
+  /** Counts the cuts navigation made rather than zooming (a long jump), so the view fades the new scene in on each. */
+  cut: Atom.Writable<number>;
 };
 
 /**
@@ -221,4 +233,5 @@ export const createCanvasAtoms = (root: ViewId): CanvasAtoms => ({
   clock: createClock(),
   isolation: Atom.keepAlive(Atom.make<Isolation | undefined>(undefined)),
   inside: Atom.keepAlive(Atom.make<Inside | undefined>(undefined)),
+  cut: Atom.keepAlive(Atom.make<number>(0)),
 });

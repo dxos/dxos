@@ -10,5 +10,6 @@ export * as Alarm from './Alarm.ts';
 export * as SessionLink from './SessionLink.ts';
 export { type PendingState, type SessionState, SessionStore, type SetAlarmProps } from './SessionStore.ts';
 export * as Legacy from './Legacy.ts';
+export * as ThreadToolkit from './ThreadToolkit.ts';
 export * as TrajectoryCache from './TrajectoryCache.ts';
 export * as TrajectoryStore from './TrajectoryStore.ts';

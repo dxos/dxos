@@ -36,7 +36,9 @@ import {
   type Marker,
   type Node,
   type NodeId,
+  type Scene,
   type StyleMap,
+  type ViewId,
   isDiagramNode,
   isGeneratorNode,
   isInstanceNode,
@@ -95,13 +97,16 @@ import {
   elementLayer,
   fitHulls,
   fontFamily,
+  frameBorderWidth,
   frameClasses,
+  frameRing,
   frameStyle,
   grooveBounds,
   grooveHeads,
   grooveTrim,
   instancePlacement,
   isMultiline,
+  lineBorderClass,
   lineClasses,
   lineColor,
   markerFrame,
@@ -183,6 +188,8 @@ export type SceneLayerProps = {
   handlers?: ElementHandlers;
   /** The scene's lattice, when it has one: smart links route through its gutters. */
   lattice?: LatticeSpec;
+  /** The scene as a move in flight will land it: links route where its shapes land, stretched to where they are drawn. */
+  landed?: RenderList2D;
   /** Scene px of one nominal unit (the drawing's major grid cell); a nested layer inherits its parent's. */
   cell?: number;
   /** What the scene's generator nodes drew, and when; drawn in a generator layer per scene layer (ANIMATION.md §7.1). */
@@ -211,6 +218,7 @@ export const SceneLayer = memo(
     debug,
     handlers,
     lattice: latticeProp,
+    landed: landedProp,
     cell: cellProp,
     generated,
   }: SceneLayerProps) => {
@@ -228,9 +236,23 @@ export const SceneLayer = memo(
       () => fitHulls(visibleView(sceneProp), lattice, cell / MAJOR_GRID_RATIO),
       [sceneProp, lattice, cell],
     );
+    const landed = useMemo(
+      () => landedProp && fitHulls(visibleView(landedProp), lattice, cell / MAJOR_GRID_RATIO),
+      [landedProp, lattice, cell],
+    );
     const links = useMemo(
-      () => viewLinkGeometry(scene, registry, sortByZ(Object.values(scene.links)), lattice, cell / MAJOR_GRID_RATIO),
-      [scene, registry, lattice, cell],
+      () =>
+        landed
+          ? viewLinkGeometry(
+              landed,
+              registry,
+              sortByZ(Object.values(scene.links)),
+              lattice,
+              cell / MAJOR_GRID_RATIO,
+              scene,
+            )
+          : viewLinkGeometry(scene, registry, sortByZ(Object.values(scene.links)), lattice, cell / MAJOR_GRID_RATIO),
+      [scene, landed, registry, lattice, cell],
     );
     // Paint order is the layers', bottom first, so an upper layer covers a lower one whole. Within a layer it is one
     // order over the nodes and the links together, by `z`: a shape drawn over a link covers it and a link drawn over a
@@ -264,7 +286,7 @@ export const SceneLayer = memo(
     );
     const inkOf = (id: LinkId): LineInk => inks.get(lines.get(id)?.color) ?? defaultInk(look);
     const weight = lineWeight(depth, zoom);
-    const linkWidth = look.styleSet.link.width * weight;
+    const linkWidth = (id: LinkId) => (lines.get(id)?.lineWidth ?? look.styleSet.link.width) * weight;
     // End markers keep the line's own weight whatever the set draws the link as, so an arrowhead stays crisp.
     const markerWidth = LINK_WIDTH * weight;
     const canvasFill = canvasFillClass(look, 'opaque');
@@ -311,13 +333,13 @@ export const SceneLayer = memo(
                     >
                       {run.links.map(({ link, path, diagram }) => (
                         <g key={link.id} style={faded?.has(link.id) ? OUTSIDE : undefined}>
-                          {/* A wide transparent twin makes the thin stroke easy to press. */}
+                          {/* A wide transparent twin makes a thin stroke easy to press, and covers a thick one. */}
                           {handlers && (
                             <path
                               d={path}
                               className='fill-none stroke-transparent pointer-events-auto cursor-pointer'
                               style={{ pointerEvents: 'stroke' }}
-                              strokeWidth={12 * unit}
+                              strokeWidth={Math.max(12 * unit, linkWidth(link.id))}
                               onPointerDown={(event) => handlers.onLinkPointerDown?.(link, event)}
                               onPointerEnter={() => handlers.onLinkHover?.(link.id)}
                               onPointerLeave={() => handlers.onLinkHover?.(undefined)}
@@ -362,7 +384,7 @@ export const SceneLayer = memo(
                                   : undefined
                               }
                               emphasis={!plain && (selected?.has(link.id) || hoveredLink === link.id)}
-                              width={linkWidth}
+                              width={linkWidth(link.id)}
                               dash={strokeDash(lines.get(link.id)?.stroke)}
                               linkId={link.id}
                               ends={linkMarkers(link)}
@@ -623,6 +645,9 @@ export const lineWeight = (depth: number, zoom: number): number =>
 
 /** Scene px of a nominal unit for the layers below a `SceneLayer` given one, so nested scenes draw alike. */
 const CellContext = createContext(DEFAULT_CELL);
+
+/** How the Views a scene places scale their scenes into their frames, by that scene, as the canvas drills into them. */
+export const ViewScaleContext = createContext<(container: ViewId) => Scene.ViewScale>(() => 'fit');
 
 /** The lattice smart links route on, inherited by nested layers. */
 const LatticeContext = createContext<LatticeSpec | undefined>(undefined);
@@ -1059,6 +1084,17 @@ const LinkText = ({ path, text, backdrop, textClass, fontSize }: LinkTextProps) 
       setAt({ x, y, room: horizontalRun(element, length) });
     }
   }, [path]);
+  // A caption mounted in a hidden tab measures as nothing, so it is measured again once it is laid out.
+  const [laidOut, setLaidOut] = useState(0);
+  useLayoutEffect(() => {
+    const element = measureRef.current;
+    if (!element || !at) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setLaidOut(element.getComputedTextLength()));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [at]);
   // On a horizontal run the caption fits between the run's ends, clear of the arrowheads, so a long one is shortened.
   useLayoutEffect(() => {
     const element = measureRef.current;
@@ -1079,20 +1115,24 @@ const LinkText = ({ path, text, backdrop, textClass, fontSize }: LinkTextProps) 
       count--;
     }
     setShown(`${text.slice(0, count).trimEnd()}…`);
-  }, [at, text, fontSize]);
+  }, [at, text, fontSize, laidOut]);
   // The backdrop fits the text as set, so it is measured once the text is placed.
   useLayoutEffect(() => {
     const element = textRef.current;
     if (element && at) {
       const { x, y, width, height } = element.getBBox();
-      setBox({
-        x: x - LINK_TEXT_PAD.x,
-        y: y - LINK_TEXT_PAD.y,
-        width: width + LINK_TEXT_PAD.x * 2,
-        height: height + LINK_TEXT_PAD.y * 2,
-      });
+      setBox(
+        width > 0
+          ? {
+              x: x - LINK_TEXT_PAD.x,
+              y: y - LINK_TEXT_PAD.y,
+              width: width + LINK_TEXT_PAD.x * 2,
+              height: height + LINK_TEXT_PAD.y * 2,
+            }
+          : undefined,
+      );
     }
-  }, [at, shown, fontSize]);
+  }, [at, shown, fontSize, laidOut]);
   return (
     <>
       <path ref={ref} d={path} className='fill-none stroke-none' />
@@ -1211,7 +1251,8 @@ const NodeFrame = memo(
     const look = useSceneLook();
     const variant = nodeVariant(drawn, look);
     const nominal = variant.borderWidth;
-    const border = nominal * lineWeight(props.depth, props.zoom);
+    // The variant's class draws its own width, so any other (the element's own, or thickened) is set inline.
+    const border = frameBorderWidth(nominal, drawn.overrides?.lineWidth, lineWeight(props.depth, props.zoom));
     const thick = border !== nominal;
     // A bare kind drawing no fill or border has no frame at all: the frame clips its contents, so a transparent border
     // would shave the drawing (a 4px rule drew 2px) and a rounded corner would cut a glyph's sharp corners.
@@ -1230,17 +1271,20 @@ const NodeFrame = memo(
     const line = def?.editor === 'vertices';
     const focused = !props.opening && marked && selected && !line;
     const hinted = !props.opening && marked && hovered && !(line && selected);
+    // The border keeps the shape's own colour and width while selected or hovered: the focus ring is an outline round it.
     const frameLook = props.opening
       ? frameClasses(drawn, false, false, def?.ellipse, look).slice(1)
-      : frameClasses(drawn, focused, hinted, def?.ellipse, look);
+      : frameClasses(drawn, false, false, def?.ellipse, look);
     // A literal colour is no class: stated inline wherever the look's classes go, less the fill a frame being entered
-    // drops and the border the focus colour takes.
+    // drops.
     const literal = frameStyle(drawn, look);
     const literalLook: CSSProperties | undefined = literal && {
       ...literal,
       ...(props.opening ? { backgroundColor: undefined } : {}),
-      ...(focused || hinted ? { borderColor: undefined } : {}),
     };
+    const ring = frameRing({ selected: focused, hovered: hinted, framed }, hairline);
+    // A circle-fit shape draws its ring on the circle inside it, not round its square frame.
+    const outlineRing = circled ? undefined : ring;
     // A guide's title reads in the default text colour, whatever its own is; a fading frame's contents keep theirs.
     const textLiteral = drawn.overrides?.guide || chromeFade ? undefined : textStyleColor(drawn.overrides, look).css;
     const boxStyle: CSSProperties & Record<`--${string}`, string> = {
@@ -1260,8 +1304,8 @@ const NodeFrame = memo(
       ...(padding?.y !== undefined ? { [TEXT_PAD_Y]: `${padding.y}px` } : {}),
       ...(thick ? (chromeFade ? { padding: border } : { borderWidth: border }) : {}),
       ...(borderless ? { borderWidth: 0, borderRadius: 0 } : {}),
-      // An outline, so the frame's layout is untouched; a screen pixel at any zoom.
-      ...(framed && !circled ? { outlineWidth: hairline, outlineStyle: 'solid' } : {}),
+      // An outline, so the frame's layout is untouched; screen pixels at any zoom.
+      ...(outlineRing ? { outlineWidth: outlineRing.width, outlineStyle: 'solid' } : {}),
       ...fade,
       ...nodeOpacity(drawn, fade),
     };
@@ -1300,7 +1344,7 @@ const NodeFrame = memo(
                 : [BORDER_CLASSES[nominal].border, ...frameLook]),
             interactive && !node.locked && 'cursor-grab',
             ghost && 'opacity-50 border-dashed pointer-events-none',
-            framed && !circled && 'outline-focus/40',
+            outlineRing?.outline,
           )}
           style={boxStyle}
           data-node-id={node.id}
@@ -1327,7 +1371,10 @@ const NodeFrame = memo(
           )}
           {silhouette ? (
             // The look's classes on a box-less wrapper, so the silhouette's layers inherit its colours.
-            <div className={mx('contents', ...frameLook)} style={literalLook}>
+            <div
+              className={mx('contents', ...frameLook, !silhouetteFilled && lineBorderClass(drawn, look))}
+              style={literalLook}
+            >
               <Silhouette
                 outline={silhouette}
                 filled={silhouetteFilled}
@@ -1344,12 +1391,15 @@ const NodeFrame = memo(
           ) : (
             <Component {...props} node={drawn} editing={editing} onOpen={onOpen} />
           )}
-          {(framed || selected) && circled && (
+          {circled && ring && (
             // Inside the frame, which clips: the circle the shape fits, as wide as the frame's shorter side.
             <div
               aria-hidden
-              className='absolute top-1/2 left-1/2 -translate-1/2 aspect-square rounded-full border-solid border-focus/40 pointer-events-none'
-              style={{ height: Math.min(bounds.width, bounds.height), borderWidth: hairline }}
+              className={mx(
+                'absolute top-1/2 left-1/2 -translate-1/2 aspect-square rounded-full border-solid pointer-events-none',
+                ring.border,
+              )}
+              style={{ height: Math.min(bounds.width, bounds.height), borderWidth: ring.width }}
             />
           )}
           {debug && (
@@ -1419,7 +1469,9 @@ const Silhouette = ({ outline, filled, fill = true, node, border, radius, dash: 
         `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}' viewBox='0 0 ${width} ${height}'>${body}</svg>`,
       )}")`;
     return {
-      fill: image(`<path d='${path}' fill='white'/>`),
+      // Out to the stroke's outer edge, as a box's background runs under its border: a fill ending on the stroke's
+      // centre line would show a translucent border in two tones.
+      fill: image(`<path d='${path}' fill='white' stroke='white' stroke-width='${border}'/>`),
       stroke: image(
         `<path d='${path}' fill='none' stroke='white' stroke-width='${border}'${dash ? ` stroke-dasharray='${dash}' stroke-linecap='round'` : ''}/>`,
       ),
@@ -1654,12 +1706,16 @@ export const NoteNodeView = ({ node, editing }: NodeViewProps) => {
  * preview, then the live scene as it grows on screen), and a zoom-in control at the top-right.
  */
 export const ViewNodeView = (props: NodeViewProps) => {
-  const { node, lists, registry, zoom, depth, liveDepth, opening, editing, onOpen } = props;
+  const { node, scene, lists, registry, zoom, depth, liveDepth, opening, editing, onOpen } = props;
   const child = useAtomValue(lists.view(isViewNode(node) ? node.scene : ''));
   const contents = opening || (isViewNode(node) && showsContents(node));
   // Being entered, the portal is already the child scene on the canvas: live.
   const tier = !child ? 'dot' : opening ? 'live' : tierFor(node, zoom, depth, liveDepth);
-  const bounds = useMemo(() => (child ? portalFrame(node, contentBounds(child)) : undefined), [node, child]);
+  const viewScale = useContext(ViewScaleContext)(scene.id);
+  const bounds = useMemo(
+    () => (child ? portalFrame(node, contentBounds(child), viewScale) : undefined),
+    [node, child, viewScale],
+  );
   // A scene named by no one shows no title, rather than its id.
   const title = (isViewNode(node) ? node.label : undefined) ?? child?.name ?? '';
   // Too small to show anything inside (or with no child yet), it reads as a closed scene: frame and title.

@@ -161,6 +161,42 @@ describe('RemoteProcessManager control verbs', () => {
     expect(tree.map((info) => info.key)).toEqual([TEST_KEY]);
   });
 
+  test('the monitor tree says each process runs on EDGE in its space', async ({ expect }) => {
+    // A reader of the aggregate tree cannot otherwise tell this half from the local one.
+    const tree = await runWithMonitor(
+      Effect.gen(function* () {
+        const manager = yield* remoteManager;
+        yield* manager.startup();
+        const remote = yield* RemoteProcessManager.Service;
+        return yield* remote.processTree;
+      }),
+      makeFakeHost({ existing: true }),
+    );
+    expect(tree.map((info) => Annotation.getDictionary(info.params.annotations, Process.LocationAnnotation))).toEqual([
+      Option.some({ kind: 'edge', space: TEST_SPACE }),
+    ]);
+  });
+
+  test('refreshing one space keeps the processes of other spaces in the monitor tree', async ({ expect }) => {
+    // A trace panel re-reads the space it shows; another space's processes on EDGE stay running meanwhile.
+    const [first, second] = [SpaceId.random(), SpaceId.random()];
+    const tree = await runWithMonitor(
+      Effect.gen(function* () {
+        const remote = yield* RemoteProcessManager.Service;
+        const { refreshProcessTree } = remote;
+        if (!refreshProcessTree) {
+          return yield* Effect.die('remote manager has no process control');
+        }
+        yield* refreshProcessTree(first);
+        yield* refreshProcessTree(second);
+        yield* refreshProcessTree(second);
+        return yield* remote.processTree;
+      }),
+      makePerSpaceHost(),
+    );
+    expect(tree.map((info) => info.pid).toSorted()).toEqual([`pid-${first}`, `pid-${second}`].toSorted());
+  });
+
   test('terminate drops the process from the monitor tree', async ({ expect }) => {
     const host = makeFakeHost();
     const tree = await runWithMonitor(
@@ -353,6 +389,30 @@ const makeFakeHost = (
     readEvents: ({ cursor }) =>
       Effect.sync(() => ({ events: events.slice(cursor), cursor: events.length, truncated: false, snapshot: info() })),
     makeRpcClient: () => Effect.die('not used'),
+  };
+};
+
+/** A host running one process in every space it is asked about. */
+const makePerSpaceHost = (): RemoteProcessManager.Control => {
+  const fake = makeFakeHost();
+  return {
+    ...fake,
+    list: ({ spaceId }) =>
+      Effect.succeed([
+        {
+          pid: Schema.decodeUnknownSync(Process.ID)(`pid-${spaceId}`),
+          parentPid: null,
+          key: TEST_KEY,
+          params: { name: 'test', annotations: {} },
+          environment: { space: spaceId },
+          state: Process.State.RUNNING,
+          alarmDueAt: null,
+          error: null,
+          startedAt: 0,
+          completedAt: Option.none(),
+          metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
+        },
+      ]),
   };
 };
 

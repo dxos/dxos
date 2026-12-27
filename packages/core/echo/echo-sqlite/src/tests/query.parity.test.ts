@@ -2333,6 +2333,21 @@ describe('Query', () => {
       expect(objects).toMatchObject([{ name: 'Alice' }]);
     });
 
+    test('traverse outbound references held in a map', async () => {
+      db.add(
+        Obj.make(TestSchema.Expando, {
+          name: 'Directory',
+          entries: { first: Ref.make(person1), note: 'not a ref' },
+        }),
+      );
+      await db.flush();
+
+      const objects = await db
+        .query(Query.select(Filter.type(TestSchema.Expando, { name: 'Directory' })).reference('entries'))
+        .run();
+      expect(objects).toMatchObject([{ name: 'Alice' }]);
+    });
+
     test('traverse inbound references', async () => {
       const objects = await db
         .query(

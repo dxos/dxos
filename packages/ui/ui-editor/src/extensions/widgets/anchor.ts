@@ -6,6 +6,40 @@ import { EditorView, WidgetType } from '@codemirror/view';
 
 import { getSize } from '@dxos/ui-theme';
 
+/** What an anchor's target says about itself once loaded; a field left out keeps what the chip already shows. */
+export type AnchorTarget = {
+  label?: string;
+  icon?: string;
+  /** Styles the icon, e.g. with the hue of the status it stands for. */
+  iconClassNames?: string;
+  /** Names the icon when it says something the label does not, e.g. a task's status. */
+  iconLabel?: string;
+};
+
+/** Reports what the chip's target says about itself, now and on every change, until the returned function is called. */
+export type AnchorWatch = (onChange: (target: AnchorTarget) => void) => () => void;
+
+const DESTROY_EVENT = 'dx-widget-destroy';
+
+/** Runs `cleanup` once `destroyWidget` is called for `dom`; kept by the element, since CodeMirror moves one between equal widgets. */
+export const onWidgetDestroy = (dom: HTMLElement, cleanup: () => void) =>
+  dom.addEventListener(DESTROY_EVENT, cleanup, { once: true });
+
+export const destroyWidget = (dom: HTMLElement) => dom.dispatchEvent(new Event(DESTROY_EVENT));
+
+/** The leading icon of an anchor chip, sized to the chip's text. */
+export const createAnchorIcon = (icon: string, classNames?: string, label?: string): HTMLElement => {
+  // An icon element carries no text, so the anchor's `textContent` stays the label it reports.
+  const element = document.createElement('dx-icon');
+  element.setAttribute('icon', icon);
+  element.className = ['inline-block align-[-0.125em] me-1', getSize(4), classNames].filter(Boolean).join(' ');
+  if (label) {
+    element.setAttribute('role', 'img');
+    element.setAttribute('aria-label', label);
+  }
+  return element;
+};
+
 /**
  * Inline widget for echo/eid links (e.g., `[Label](echo:///123)`).
  * The <dx-anchor> tag is a web component that renders a link chip and popover.
@@ -16,10 +50,12 @@ export class AnchorWidget extends WidgetType {
     readonly _dxn: string,
     /** Overrides the element's default (`hover`) preview trigger. */
     readonly _trigger?: 'hover' | 'click',
-    /** Resolves a display label asynchronously (e.g. the object's name for a bare `#` link). */
-    readonly _resolveLabel?: () => Promise<string | undefined>,
+    /** Resolves the target asynchronously: its name (e.g. for a bare `#` link) and its icon. */
+    readonly _resolve?: () => Promise<AnchorTarget | undefined>,
     /** Leading icon, e.g. `{ icon: 'ph--git-pull-request--regular', classNames: 'text-green-500' }`. */
     readonly _icon?: { icon: string; classNames?: string },
+    /** Follows the target for as long as the chip is mounted; takes the place of `_resolve`. */
+    readonly _watch?: AnchorWatch,
   ) {
     super();
   }
@@ -31,7 +67,8 @@ export class AnchorWidget extends WidgetType {
       this._dxn === other._dxn &&
       this._label === other._label &&
       this._trigger === other._trigger &&
-      !!this._resolveLabel === !!other._resolveLabel &&
+      !!this._resolve === !!other._resolve &&
+      !!this._watch === !!other._watch &&
       this._icon?.icon === other._icon?.icon &&
       this._icon?.classNames === other._icon?.classNames
     );
@@ -44,24 +81,38 @@ export class AnchorWidget extends WidgetType {
     if (this._trigger) {
       root.setAttribute('trigger', this._trigger);
     }
-    if (this._icon) {
-      // An icon element carries no text, so the anchor's `textContent` stays the label it reports.
-      const icon = root.appendChild(document.createElement('dx-icon'));
-      icon.setAttribute('icon', this._icon.icon);
-      icon.className = ['inline-block align-[-0.125em] me-1', getSize(4), this._icon.classNames]
-        .filter(Boolean)
-        .join(' ');
-    }
+    let icon = this._icon && root.appendChild(createAnchorIcon(this._icon.icon, this._icon.classNames));
     // The label lives in its own node so a resolved label replaces it without removing the icon.
     const label = root.appendChild(document.createTextNode(this._label));
-    if (this._resolveLabel) {
-      void this._resolveLabel().then((resolved) => {
+    const show = (target: AnchorTarget) => {
+      if (target.label) {
+        label.textContent = target.label;
+      }
+      // An icon the link itself declares (a pull request's state) says more than the target's type.
+      if (target.icon && !this._icon) {
+        const next = createAnchorIcon(target.icon, target.iconClassNames, target.iconLabel);
+        if (icon) {
+          icon.replaceWith(next);
+        } else {
+          root.insertBefore(next, label);
+        }
+        icon = next;
+      }
+    };
+    if (this._watch) {
+      onWidgetDestroy(root, this._watch(show));
+    } else if (this._resolve) {
+      void this._resolve().then((resolved) => {
         // The widget may have been culled/replaced; only retouch a live element.
         if (resolved && root.isConnected) {
-          label.textContent = resolved;
+          show(resolved);
         }
       });
     }
     return root;
+  }
+
+  override destroy(dom: HTMLElement) {
+    destroyWidget(dom);
   }
 }

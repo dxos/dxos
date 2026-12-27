@@ -33,7 +33,7 @@ export default Capability.makeModule(
   Effect.fnUntraced(function* ({ generateDemoSpace }: OnboardingOptions) {
     const { Annotation, Obj, Ref } = yield* Effect.tryPromise(() => import('@dxos/echo'));
     const { ClientCapabilities } = yield* Effect.tryPromise(() => import('@dxos/plugin-client'));
-    const { Markdown } = yield* Effect.tryPromise(() => import('@dxos/plugin-markdown'));
+    const { Markdown } = yield* Effect.tryPromise(() => import('@dxos/plugin-document'));
     const { RootCollectionAnnotation } = yield* Effect.tryPromise(() => import('@dxos/app-toolkit/AppAnnotation'));
 
     const operationInvoker = yield* Capabilities.OperationInvoker;

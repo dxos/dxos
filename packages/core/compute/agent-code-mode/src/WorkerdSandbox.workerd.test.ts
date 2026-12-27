@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-// Runs INSIDE the Cloudflare Workers runtime via `@cloudflare/vitest-pool-workers`, opted in with
+// Runs INSIDE the Cloudflare Workers runtime via `@cloudflare/vitest-plugin`, opted in with
 // `workerd` in this package's vite config. That is the point rather than a detail: `WorkerdSandbox`
 // loads the model's code through the `worker_loaders` binding, which exists in no other runtime,
 // and the loaded isolate calls back over Workers RPC into this test's invocation. Nothing here is

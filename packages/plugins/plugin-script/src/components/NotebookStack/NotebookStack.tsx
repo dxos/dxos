@@ -2,10 +2,10 @@
 // Copyright 2025 DXOS.org
 //
 
-import React, { useCallback, useId, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 
 import { Obj } from '@dxos/echo';
-import { type DndContainerHandler } from '@dxos/react-ui-dnd';
+import { moveItems, useContainerId, useMove } from '@dxos/react-ui-dnd';
 import { Mosaic, type MosaicTileProps } from '@dxos/react-ui-mosaic';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -14,7 +14,6 @@ import * as Menu from '@dxos/react-ui/Menu';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
-import { arrayMove } from '@dxos/util';
 
 import { Notebook } from '#types';
 
@@ -55,42 +54,21 @@ export const NotebookStack = Util.composable<HTMLDivElement, NotebookStackProps>
       [db, graph, promptResults, onCellInsert, onCellDelete, env],
     );
 
-    // Per-instance discriminator so the same notebook opened twice doesn't collide in the Mosaic registry.
-    const instanceId = useId();
-
-    // Reorder cells in place; placeholder/tile locations are 1-based with half-step placeholders between
-    // tiles, so the floor of the drop location is the destination array index (see Mosaic.Stack).
-    const eventHandler = useMemo<DndContainerHandler<Notebook.Cell>>(
-      () => ({
-        id: `notebook:${notebook?.id ?? 'anon'}:${instanceId}`,
-        // Only the notebook's own cells are droppable; onDrop only reorders within this notebook.
-        canDrop: ({ source }) => !!notebook && notebook.cells.some((cell) => cell.id === source.id),
-        onDrop: ({ source, target }) => {
-          if (!notebook || !target) {
-            return;
-          }
-
-          const to =
-            target.type === 'tile' || target.type === 'placeholder'
-              ? target.location
-              : target.type === 'container'
-                ? notebook.cells.length
-                : -1;
-          const insertIndex = typeof to === 'number' && to >= 0 ? Math.floor(to) : -1;
-          if (insertIndex < 0) {
-            return;
-          }
-
+    const listId = `notebook:${notebook?.id ?? 'anon'}`;
+    const eventHandler = useMove<Notebook.Cell>({
+      id: useContainerId(listId),
+      listId,
+      ids: notebook?.cells.map(getCellId) ?? [],
+      onMove: (move) => {
+        let moved = false;
+        if (notebook) {
           Obj.update(notebook, (notebook) => {
-            const from = notebook.cells.findIndex((cell) => cell.id === source.id);
-            if (from !== -1) {
-              arrayMove(notebook.cells, from, insertIndex);
-            }
+            moved = moveItems(notebook.cells, { getId: getCellId, move });
           });
-        },
-      }),
-      [notebook, instanceId],
-    );
+        }
+        return moved;
+      },
+    });
 
     return (
       <Mosaic.Container

@@ -14,7 +14,8 @@ import { type IncomingMessage, type ServerResponse } from 'node:http';
 
 import { Sandbox } from '@dxos/agent-code-mode';
 import * as Operation from '@dxos/compute/Operation';
-import type * as Skill from '@dxos/compute/Skill';
+import * as Process from '@dxos/compute/Process';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, type Registry } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { SpaceId } from '@dxos/keys';
@@ -65,8 +66,8 @@ export type StartMcpHostOptions = {
    */
   readonly uploads?: LocalUpload.Stage;
   /**
-   * Serves `runScript` too, evaluated in process against the `Database.Service` in {@link context}, as
-   * `dx mcp serve --code-mode` does.
+   * Serves `runScript` too, each script a process of the harness's manager, evaluated in process against the
+   * `Database.Service` in {@link context}.
    */
   readonly codeMode?: boolean;
 };
@@ -142,7 +143,9 @@ export const registerSkills = (registry: Registry.Registry, skills: readonly Ski
         .flatMap((definition) => definition.operations ?? [])
         .filter((operation) => !registered(String(operation.meta.key))),
     ),
-    ...skills.filter((definition) => !registered(String(definition.key))).map((definition) => definition.make()),
+    ...skills
+      .filter((definition) => !registered(String(definition.key)))
+      .flatMap((definition) => Skill.registryEntities(definition.make())),
   ]);
 };
 
@@ -299,6 +302,12 @@ const dispatch = async (
         // against its client's: the eval grades the path a real client takes.
         const host = yield* McpServer.host({ skills, spaceIds });
         const database = yield* Effect.serviceOption(Database.Service);
+        const processes = yield* Effect.serviceOption(Process.ManagerService);
+        if (Option.isNone(processes)) {
+          return yield* Effect.fail(
+            McpServer.failure('invalid_request', `${name} needs the harness's process manager to spawn the script.`),
+          );
+        }
         const result = yield* McpServer.runScript(
           registry,
           Option.isSome(database) ? { ...host, database: () => Effect.succeed(database.value.db) } : host,
@@ -310,7 +319,7 @@ const dispatch = async (
               ? args.skillTokens.filter((token): token is string => typeof token === 'string')
               : [],
           },
-          { sandbox: Sandbox.inProcess },
+          { sandbox: Sandbox.inProcess, processes: processes.value },
         );
         return new ScriptAnswer(result);
       }

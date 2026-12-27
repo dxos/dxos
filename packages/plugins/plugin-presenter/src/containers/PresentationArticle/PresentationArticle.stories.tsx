@@ -7,7 +7,7 @@ import React from 'react';
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test';
 
 import { Filter } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory } from '@dxos/react-client/testing';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
@@ -63,8 +63,10 @@ const LOAD_TIMEOUT = { timeout: 10_000 };
 const tile = (canvas: ReturnType<typeof within>, index: number) =>
   canvas.findByTestId(`presenter.slide-gallery.${index}`, undefined, LOAD_TIMEOUT);
 
+export const Default: Story = {};
+
 /** Every slide is a thumbnail; the toolbar's add button and the ghost tile after the last slide each add a tile. */
-export const Default: Story = {
+export const AddSlideTest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await tile(canvas, 3);

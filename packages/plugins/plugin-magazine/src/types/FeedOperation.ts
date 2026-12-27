@@ -146,4 +146,4 @@ export const ClearMagazine = Operation.make({
   }),
   output: Schema.Void,
   services: [Database.Service],
-}).pipe(Operation.visible);
+}).pipe(Operation.visible, Operation.mutation('destructive'));

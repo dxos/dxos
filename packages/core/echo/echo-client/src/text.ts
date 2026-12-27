@@ -45,7 +45,29 @@ export const fromCursor = (accessor: Doc.Accessor, cursor: A.Cursor): number => 
   }
 
   // NOTE: Slice is needed because getCursor mutates the array.
-  return A.getCursorPosition(doc, accessor.path.slice(), cursor);
+  const position = A.getCursorPosition(doc, accessor.path.slice(), cursor);
+  return cursor.startsWith('-') ? resolveEndCursor(doc, accessor.path, cursor, position) : position;
+};
+
+/**
+ * A `-`-prefixed cursor marks the end of a range that ends the text: it holds the range's last character, so appended
+ * text stays outside the range. Automerge resolves it to that character's index, `position`; the end is just after it.
+ */
+const resolveEndCursor = (doc: A.Doc<unknown>, path: Doc.KeyPath, cursor: A.Cursor, position: number): number => {
+  const value = getDeep(doc, path);
+  if (typeof value !== 'string') {
+    return position;
+  }
+  // A deleted character resolves to the one before it; the cursor without its `-` then resolves to the one after.
+  const present = A.getCursor(doc, path.slice(), position, 'before') === cursor;
+  const precedes = present || A.getCursorPosition(doc, path.slice(), cursor.slice(1)) > position;
+  return precedes ? position + charWidth(value, position) : position;
+};
+
+/** The UTF-16 width of the character starting at `index`: two for a surrogate pair. */
+const charWidth = (value: string, index: number): number => {
+  const code = value.charCodeAt(index);
+  return code >= 0xd800 && code <= 0xdbff && index + 1 < value.length ? 2 : index < value.length ? 1 : 0;
 };
 
 /**

@@ -277,6 +277,8 @@ Not working:
   pass locally on chromium; webkit peers have been measured failing with
   `connection.ts "timeout waiting 10s for transport to connect"` on both sides, cause unisolated
   (webkit WebRTC vs. environment).
+- **`cloudflared`.** It needs port 7844, which is refused even with unrestricted network access. To share a dev
+  server, use hostc, which works → `dev-tunnel` skill.
 - **`calls.dxos.network`** — the egress gateway answers 502 to the CONNECT (policy denial), so calls
   and transcription are unavailable.
 - **`api.ipfs.dxos.network`, `gateway.ipfs.dxos.network`** — CONNECT is allowed but the origin

@@ -160,6 +160,8 @@ export class BootCacheStore {
       req.onsuccess = () => {
         // Steps aside for another tab opening a different version, which would otherwise wait on this one.
         req.result.onversionchange = () => req.result.close();
+        // The browser closes the connection itself when its storage backend dies; the next call reopens it.
+        req.result.onclose = () => (this.#db = undefined);
         resolve(req.result);
       };
       req.onerror = () => reject(req.error);

@@ -2,17 +2,20 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
-import { describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as Operation from '@dxos/compute/Operation';
 import { Message, request } from '@dxos/crx-protocol';
 import { createMockPeer } from '@dxos/crx-protocol/testing';
 import { DXN } from '@dxos/keys';
 
-import { PageAction } from '#types';
+import { CrxCapabilities, PageAction } from '#types';
 
-import { handleInvokeEvent, handleListEvent } from './page-actions.ts';
+import { handleInvokeEvent, handleListEvent, installPageActionListeners } from './page-actions.ts';
 
 const TestOp = Operation.make({
   meta: { key: DXN.make('com.example.operation.test.pageAction'), name: 'Test' },
@@ -144,6 +147,45 @@ describe('page-actions', () => {
     const ack = handleListEvent({ version: 1, id: 'list-2' }, () => [pickerAction]);
     expect(ack.ok).toBe(true);
     expect(ack.ok && ack.actions[0].contexts).toEqual(['picker']);
+  });
+});
+
+describe('installPageActionListeners', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test('announces the page again when a plugin contributes an action later', ({ expect }) => {
+    const page = new EventTarget();
+    vi.stubGlobal('window', page);
+    const registry = Registry.make();
+    const capabilities = CapabilityManager.make({ registry });
+    capabilities.contribute({ interface: Capabilities.AtomRegistry, implementation: registry, module: 'registry' });
+
+    // The extension caches the list it reads on each announcement.
+    let cached: string[] | undefined;
+    let announced = 0;
+    page.addEventListener(PageAction.LIST_ACK_EVENT, (event) => {
+      const ack: PageAction.ListAck = (event as CustomEvent).detail;
+      cached = ack.ok ? ack.actions.map(({ id }) => id) : undefined;
+    });
+    page.addEventListener(PageAction.READY_EVENT, () => {
+      announced++;
+      page.dispatchEvent(new CustomEvent(PageAction.LIST_EVENT, { detail: { version: 1, id: 'list' } }));
+    });
+
+    const dispose = installPageActionListeners(capabilities, { invokePromise: async () => ({}) });
+    expect(cached).toEqual([]);
+
+    capabilities.contribute({ interface: CrxCapabilities.PageAction, implementation: [action], module: 'late' });
+    expect(cached).toEqual([action.id]);
+
+    dispose();
+    const before = announced;
+    capabilities.contribute({
+      interface: CrxCapabilities.PageAction,
+      implementation: [{ ...action, id: 'after' }],
+      module: 'later',
+    });
+    expect(announced).toBe(before);
   });
 });
 

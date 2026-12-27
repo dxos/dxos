@@ -25,9 +25,11 @@ export type Definition = {
 
   /**
    * When the hook fires. `end-request` is after the model has driven a request to completion: the
-   * series of agent/tool turns a prompt starts.
+   * series of agent/tool turns a prompt starts. `failed-request` is when one of its turns fails with an
+   * error instead (not when it is stopped), which ends the request with no end-request hooks; a
+   * `followUp` from it is ignored, since the agent process ends with the failure.
    */
-  event: 'end-request';
+  event: 'end-request' | 'failed-request';
 
   /** Key of a skill that must be bound to the conversation for the hook to fire; absent ⇒ every conversation. */
   skill?: string;

@@ -6,10 +6,11 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import { describe, expect, test } from 'vitest';
 
-import { BundleError, bundleRoot, loadBundle, manifestOf, rebaseManifest } from './bundle.ts';
-import { type Manifest } from './types.ts';
+import { type Autocue } from '@dxos/qa';
 
-const manifest: Manifest = {
+import { BundleError, bundleRoot, loadBundle, manifestOf, rebaseManifest } from './bundle.ts';
+
+const manifest: Autocue.Manifest = {
   format: 'autocue@1',
   title: 'Chess',
   archive: 'bundle.zip',
@@ -102,7 +103,18 @@ describe('loadBundle', () => {
     expect(error.reason).toBe('not an autocue@1 manifest');
   });
 
-  test('a demo with no video sources fails with a BundleError', async () => {
+  test('a measured flow needs no video', async () => {
+    const result = { path: ['a'], kind: 'perf', status: 'passed', durationMs: 1, score: 1, metrics: {} };
+    const demo = { ...manifest.demos[0], videos: [], perfcue: { result } };
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ ...manifest, demos: [demo] }));
+    const loaded = await Effect.runPromiseExit(loadBundle('https://dx.pub/demo/chess/')).finally(() => {
+      globalThis.fetch = fetch;
+    });
+    expect(Exit.isSuccess(loaded) && loaded.value.demos[0].videos).toEqual([]);
+  });
+
+  test('a demo with neither video nor metrics fails with a BundleError', async () => {
     const demo = { ...manifest.demos[0], videos: [] };
     const error = await load('https://dx.pub/demo/chess/', { ...manifest, demos: [demo] });
     expect(error.reason).toBe('not an autocue@1 manifest');

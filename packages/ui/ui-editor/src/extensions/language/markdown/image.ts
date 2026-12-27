@@ -18,6 +18,12 @@ export type ImageOptions = {
    * replaced by an `<img>` widget.
    */
   skip?: (node: ImageNodeData) => boolean;
+
+  /**
+   * What stands in for an image that fails to load. `hide` (the default) leaves no hole for a blocked mail tracker;
+   * `link` keeps the address in reach, for text a reader cannot open as source.
+   */
+  brokenImage?: 'hide' | 'link';
 };
 
 /**
@@ -99,7 +105,7 @@ const buildDecorations = (state: EditorState, from: number, to: number, options:
           decorations.push(
             Decoration.replace({
               block: true, // Prevent cursor from entering.
-              widget: new ImageWidget(url),
+              widget: new ImageWidget(url, options.brokenImage),
             }).range(hide ? node.from : node.to, node.to),
           );
         }
@@ -123,12 +129,15 @@ const preloadImage = (url: string) => {
 };
 
 class ImageWidget extends WidgetType {
-  constructor(readonly _url: string) {
+  constructor(
+    readonly _url: string,
+    readonly _broken: ImageOptions['brokenImage'] = 'hide',
+  ) {
     super();
   }
 
   override eq(other: this) {
-    return this._url === other._url;
+    return this._url === other._url && this._broken === other._broken;
   }
 
   override toDOM(view: EditorView) {
@@ -148,10 +157,29 @@ class ImageWidget extends WidgetType {
     }
     // Error (e.g., blocked tracker URL): also collapse so we don't leave a hole.
     img.onerror = () => collapseLine(img);
+    if (this._broken === 'hide') {
+      return img;
+    }
 
-    return img;
+    // CodeMirror holds on to the element returned here, so the image is swapped inside a container.
+    const container = document.createElement('div');
+    container.append(img);
+    img.onerror = () => container.replaceChildren(createLink(this._url));
+    return container;
   }
 }
+
+const createLink = (url: string) => {
+  const link = document.createElement('a');
+  link.className = 'cm-link';
+  link.href = url;
+  link.rel = 'noreferrer';
+  link.target = '_blank';
+  link.tabIndex = -1;
+  // The theme colours the span inside a link, which the highlighter supplies for text in the document.
+  link.appendChild(document.createElement('span')).textContent = url;
+  return link;
+};
 
 /**
  * Tracking pixels are commonly 1×1 (or 0×0) transparent images embedded by mail senders.

@@ -12,6 +12,9 @@ import { invariant } from '@dxos/invariant';
 /** Where a plugin package's bundle is built, relative to the package. */
 export const BUNDLE_DIR = 'dist/plugin';
 
+/** Where `check-release` builds the bundle it has yet to check; outside `dist`, so a package never ships it. */
+export const UNCHECKED_BUNDLE_DIR = 'node_modules/.cache/dx-plugin-unchecked';
+
 /**
  * The entry of the `@dxos/plugin-host-cloudflare` this package installs: the host EDGE starts a plugin with. Its
  * `source` when this module runs from source in tests and tools, since the host's build may not exist then.

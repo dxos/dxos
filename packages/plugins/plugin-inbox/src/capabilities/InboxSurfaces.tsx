@@ -44,6 +44,8 @@ export type EventArticleSurfaceProps = {
   subject: Event.Event;
   attendableId: string;
   nodeId?: string;
+  /** The calendar the surface data names; otherwise resolved from the event's parent graph node. */
+  companionTo?: unknown;
 };
 
 /** Resolves the calendar an event belongs to; renders nothing when none is found. */
@@ -52,10 +54,15 @@ export const EventArticleSurface = ({
   subject,
   attendableId,
   nodeId = attendableId,
+  companionTo,
 }: EventArticleSurfaceProps) => {
   const { graph } = Hooks.useAppGraph();
   const parentNode = GraphHooks.useNode(graph, GraphNode.parentId(nodeId));
-  const calendar = Calendar.instanceOf(parentNode?.data) ? parentNode.data : undefined;
+  const calendar = Calendar.instanceOf(companionTo)
+    ? companionTo
+    : Calendar.instanceOf(parentNode?.data)
+      ? parentNode.data
+      : undefined;
   if (!calendar) {
     return null;
   }

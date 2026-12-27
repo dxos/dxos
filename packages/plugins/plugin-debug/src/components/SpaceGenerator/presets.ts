@@ -15,9 +15,9 @@ import { invariant } from '@dxos/invariant';
 import { DXN, EID } from '@dxos/keys';
 import { Connection, Cursor } from '@dxos/link';
 import * as Binding from '@dxos/plugin-connector/Binding';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as GoogleOperation from '@dxos/plugin-google/GoogleOperation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { type Space } from '@dxos/react-client/echo';
 import {
   CanvasBoard,

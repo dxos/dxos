@@ -22,5 +22,6 @@
   },
   "devDependencies": {
     "vite": "catalog:"
-  }
+  },
+  "slice": "tooling"
 }

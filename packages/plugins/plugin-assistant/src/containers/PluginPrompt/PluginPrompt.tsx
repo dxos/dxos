@@ -23,6 +23,11 @@ export type PluginPromptProps = {
   plugin?: string;
 };
 
+/** The turn reporting an approval: the plugin's skills exist only now, so the agent is told to go enable them. */
+const pluginEnabledMessage = (pluginId: string): string =>
+  `Enabled the plugin \`${pluginId}\`. Its skills are now available: find them and enable the ones you need with ` +
+  'enable-skills, then continue.';
+
 /**
  * Agent-facing plugin prompt: rendered when the assistant needs a capability that an installed but
  * disabled plugin provides. Enabling changes the user's workspace, so the agent may only ask —
@@ -57,7 +62,7 @@ export const PluginPrompt = ({ plugin: pluginId }: PluginPromptProps) => {
         setFailed(true);
       } else {
         // The agent is waiting on a click it cannot observe, so the outcome is reported as a turn.
-        submit(`Enabled the plugin \`${pluginId}\`. Continue.`);
+        submit(pluginEnabledMessage(pluginId));
       }
     } catch {
       setFailed(true);

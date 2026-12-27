@@ -10,7 +10,9 @@ import { Annotation, Feed, Obj } from '@dxos/echo';
 import { DeliveryAnnotation, type DeliveryStatus, type ThreadLane } from '@dxos/react-ui-assistant/types';
 import { type Actor, type ContentBlock, Message } from '@dxos/types';
 
+import { recordSources, recordStarts } from './block-info.ts';
 import { type OutboxEntry } from './outbox.ts';
+import { type TrajectoryView } from './trajectory-view.ts';
 
 /**
  * Append order for {@link Feed.history}, which walks lineage positionally rather than by time.
@@ -53,8 +55,12 @@ export type ThreadProjection = {
   queued: number;
   /** How many rows at the end of {@link messages} are prompts not yet in the history. */
   tail: number;
+  /** The lane of each message, with those the feed has not recorded yet in the lane they continue. */
+  laneOf?: ReadonlyMap<string, string>;
   /** The lane of each row shown in a lane's gutter, when the chat ran several requests at once. */
   lanes?: ReadonlyMap<string, ThreadLane>;
+  /** The id of the row of cards for lanes working out of view: a row of the view, not a message. */
+  laneCards?: string;
 };
 
 /** A chat with nothing in it yet. */
@@ -84,6 +90,7 @@ export const projectThread = ({
   discarded = [],
   sender,
   laneOf,
+  streamedLanes,
 }: {
   feedMessages: readonly Message.Message[];
   /** Messages a rewind discarded: neither they nor a prompt that became one come back as rows. */
@@ -98,6 +105,8 @@ export const projectThread = ({
   sender?: Actor.Actor;
   /** The lane of each message, when the chat runs several requests at once: a folded tool run stays in its lane. */
   laneOf?: ReadonlyMap<string, string>;
+  /** The lane of each streamed message whose stream named it, for one the feed has not recorded yet. */
+  streamedLanes?: ReadonlyMap<string, string>;
 }): ThreadProjection => {
   const all = Array.dedupeWith([...feedMessages, ...pendingMessages], ({ id: a }, { id: b }) => a === b);
   // A turn's messages that the feed has not caught up with yet continue from the thread's head, so
@@ -116,7 +125,7 @@ export const projectThread = ({
   const sorted = feedMessages.filter((message) => !Legacy.isQueued(message));
   const entries = all.filter((message) => Legacy.isQueued(message));
 
-  const history = projectHistory(sorted, unrecorded, rewindFrom, laneOf);
+  const { messages: history, lanes } = projectHistory(sorted, unrecorded, rewindFrom, laneOf, streamedLanes);
   // The turn's own user message may still be only in the streaming turn, ahead of the feed.
   const turnCandidates = [...sorted, ...unrecorded];
   const claimed = new Set<string>();
@@ -150,7 +159,11 @@ export const projectThread = ({
             ? 'failed'
             : 'sent';
 
-    const row = deliveryRow(entry.id, turn ?? queueEntry ?? entry, entry.created, status, sender);
+    const copy = turn ?? queueEntry;
+    const row = deliveryRow(entry.id, copy ?? entry, entry.created, status, sender);
+    if (copy) {
+      recordSources(row, [copy]);
+    }
     delivery.set(entry.id, { status, outboxId: entry.id, entryId: queueEntry?.id, turnId: turn?.id });
     if (turn) {
       turns.set(turn.id, row);
@@ -163,7 +176,9 @@ export const projectThread = ({
   // Waiting entries this chat did not send (another device, or a reload) — they predate the outbox.
   for (const entry of entries) {
     if (!claimed.has(entry.id) && !Legacy.isConsumed(entry) && !Legacy.isInFlight(entry)) {
-      tail.push(deliveryRow(entry.id, entry, entry.created, 'delivered', undefined));
+      const row = deliveryRow(entry.id, entry, entry.created, 'delivered', undefined);
+      recordSources(row, [entry]);
+      tail.push(row);
       delivery.set(entry.id, { status: 'delivered', entryId: entry.id });
     }
   }
@@ -175,31 +190,101 @@ export const projectThread = ({
     return status === 'sent' || status === 'delivered';
   }).length;
 
-  return { messages, delivery, queued, tail: tail.length };
+  return { messages, delivery, queued, tail: tail.length, ...(lanes ? { laneOf: lanes } : {}) };
 };
 
 const projectHistory = (
   sorted: readonly Message.Message[],
   unrecorded: readonly Message.Message[],
   rewindFrom: string | undefined,
-  laneOf?: ReadonlyMap<string, string>,
-): Message.Message[] => {
+  recordedLanes?: ReadonlyMap<string, string>,
+  streamedLanes?: ReadonlyMap<string, string>,
+): { messages: Message.Message[]; lanes?: ReadonlyMap<string, string> } => {
+  const collapse = (history: readonly Message.Message[]) => {
+    const lanes = withUnrecordedLanes(history, unrecorded, recordedLanes, streamedLanes);
+    recordStarts(history, lanes);
+    return { messages: collapseToolRuns(history, lanes), lanes };
+  };
   if (rewindFrom !== undefined) {
     const index = sorted.findIndex((message) => message.id === rewindFrom);
     if (index === 0) {
       // Rewound to the first turn: nothing precedes it.
-      return collapseToolRuns(unrecorded, laneOf);
+      return collapse(unrecorded);
     }
     // Once a recorded message continues from the rewind head the fork is lineage, whether or not the
     // pointer has been cleared yet.
     if (index > 0 && !sorted.slice(index + 1).some((message) => Feed.getParent(message) === sorted[index - 1].id)) {
-      return collapseToolRuns([...Feed.history(sorted, { head: sorted[index - 1].id }).items, ...unrecorded], laneOf);
+      return collapse(interleave(Feed.history(sorted, { head: sorted[index - 1].id }).items, unrecorded));
     }
     // Not present — a stale pointer (e.g. the message never replicated) — or already continued; fall
     // through to the feed's own lineage rather than blanking the thread.
   }
 
-  return collapseToolRuns([...Feed.history(sorted).items, ...unrecorded], laneOf);
+  return collapse(interleave(Feed.history(sorted).items, unrecorded));
+};
+
+/**
+ * `history` with each message the feed has not recorded before the first agent message written after it. An interrupted
+ * request leaves blocks the feed never records, which at the end would sit below every later turn. Prompts are passed
+ * over: they carry the time they were typed, on another clock, not the time the agent took them up.
+ */
+const interleave = (
+  history: readonly Message.Message[],
+  unrecorded: readonly Message.Message[],
+): readonly Message.Message[] => {
+  const merged = [...history];
+  for (const message of unrecorded) {
+    const index = merged.findIndex((other) => other.sender.role !== 'user' && other.created > message.created);
+    merged.splice(index === -1 ? merged.length : index, 0, message);
+  }
+  return merged;
+};
+
+/**
+ * The lanes, with each message the feed has not recorded yet in the lane its stream named, or else in the lane of the
+ * message before it. The trajectory
+ * names a message's lane only once the feed records it, and without one the turn's newest call, still only in the
+ * stream, would render as a row of its own below the run it belongs to.
+ */
+const withUnrecordedLanes = (
+  history: readonly Message.Message[],
+  unrecorded: readonly Message.Message[],
+  laneOf: ReadonlyMap<string, string> | undefined,
+  streamedLanes: ReadonlyMap<string, string> | undefined,
+): ReadonlyMap<string, string> | undefined => {
+  if (laneOf === undefined || unrecorded.length === 0) {
+    return laneOf;
+  }
+
+  const pending = new Set(unrecorded.map((message) => message.id));
+  const lanes = new Map(laneOf);
+  let previous: string | undefined;
+  for (const message of history) {
+    const lane =
+      lanes.get(message.id) ?? (pending.has(message.id) ? (streamedLanes?.get(message.id) ?? previous) : undefined);
+    if (lane !== undefined) {
+      lanes.set(message.id, lane);
+    }
+    previous = lane;
+  }
+  return lanes;
+};
+
+/**
+ * The lane of each streamed message, from the thread its stream named: a lane, or the prompt a turn on main answers,
+ * whose lane the feed records when the turn takes it up.
+ */
+export const streamedLanes = (
+  threads: ReadonlyMap<string, string>,
+  { lanes, laneOf }: Pick<TrajectoryView, 'lanes' | 'laneOf'>,
+): ReadonlyMap<string, string> => {
+  const ids = new Set<string>(lanes.map((lane) => lane.id));
+  return new Map(
+    [...threads].flatMap(([message, thread]) => {
+      const lane = ids.has(thread) ? thread : laneOf.get(thread);
+      return lane !== undefined ? [[message, lane] as const] : [];
+    }),
+  );
 };
 
 /**
@@ -283,6 +368,7 @@ const foldRun = (run: readonly Message.Message[]): Message.Message => {
 
   const folded = { ...first, blocks: run.flatMap((entry) => entry.blocks) } as Message.Message;
   foldedRuns.set(first, { run, folded });
+  recordSources(folded, run);
   return folded;
 };
 

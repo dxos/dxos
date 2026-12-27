@@ -101,6 +101,7 @@
     "@dxos/log": "workspace:*",
     "@dxos/plugin-claude": "workspace:*",
     "@dxos/plugin-projects": "workspace:*",
+    "@dxos/react-ui-form": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/util": "workspace:*",
     "effect": "catalog:"
@@ -110,7 +111,13 @@
     "@dxos/echo-client": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/schema": "workspace:*",
+    "@types/react": "catalog:",
+    "react": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "peerDependencies": {
+    "react": "catalog:"
+  },
+  "slice": "plugin-shell"
 }

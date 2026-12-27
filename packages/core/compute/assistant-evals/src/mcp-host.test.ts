@@ -8,7 +8,9 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { describe, onTestFinished, test } from 'vitest';
 
+import { makeProcessManager } from '@dxos/agent-code-mode/testing';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Database } from '@dxos/echo';
@@ -121,6 +123,8 @@ describe('startMcpHost', () => {
     const builder = await new EchoTestBuilder().open();
     onTestFinished(async () => void (await builder.close()));
     const { db } = await builder.createDatabase();
+    const { manager, dispose } = await makeProcessManager();
+    onTestFinished(dispose);
 
     await EffectEx.runPromise(
       Effect.gen(function* () {
@@ -128,8 +132,12 @@ describe('startMcpHost', () => {
         const { url } = yield* startMcpHost({
           skills: [definition],
           spaceIds: [db.spaceId],
-          // The script runs against the database in the harness's context.
-          context: () => Context.add(context, Database.Service, Database.makeService(db)),
+          // The script runs against the database in the harness's context, spawned through its process manager.
+          context: () =>
+            context.pipe(
+              Context.add(Database.Service, Database.makeService(db)),
+              Context.add(Process.ManagerService, manager),
+            ),
           registry: () => registry,
           codeMode: true,
         });

@@ -4,6 +4,7 @@
 
 import { addDays, startOfDay, startOfWeek } from 'date-fns';
 import React, {
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
@@ -38,6 +39,8 @@ const CALENDAR_WEEK_NAME = 'CalendarWeek';
 const HOUR_HEIGHT = 48; // px per hour.
 const GUTTER_WIDTH = 56; // px, hour-label column.
 const RESIZE_HANDLE = 6; // px, top/bottom hit zone for resizing.
+const LINE_WIDTH = 1; // px, the hour and day lines.
+const EVENT_GAP = 1; // px, between an event and the lines around it.
 const MIN_DURATION = SNAP_MINUTES; // Minimum event duration (minutes).
 const INITIAL_HOUR = 8; // Hour scrolled into view on mount.
 
@@ -412,6 +415,21 @@ const formatTime = (date: Date): string => {
   return `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
 };
 
+/**
+ * Places a block between the lines of its slot, with the same gap on every side. A day's line is outside its column's
+ * padding box, but an hour's line is inside the slot it starts, so only the top makes room for one.
+ */
+const slotStyle = (start: Date, end: Date, columnIndex = 0, columnCount = 1): CSSProperties => {
+  const width = 100 / columnCount;
+  const height = minutesToY(minutesOfDay(end) - minutesOfDay(start), HOUR_HEIGHT);
+  return {
+    top: minutesToY(minutesOfDay(start), HOUR_HEIGHT) + LINE_WIDTH + EVENT_GAP,
+    height: Math.max(height, RESIZE_HANDLE * 2) - LINE_WIDTH - EVENT_GAP * 2,
+    left: `calc(${columnIndex * width}% + ${EVENT_GAP}px)`,
+    width: `calc(${width}% - ${EVENT_GAP * 2}px)`,
+  };
+};
+
 type EventBlockProps = {
   event: CalendarEvent;
   start: Date;
@@ -433,19 +451,11 @@ const EventBlock = ({
   onResizeStart,
   onResizeEnd,
 }: EventBlockProps) => {
-  const top = minutesToY(minutesOfDay(start), HOUR_HEIGHT);
-  const height = Math.max(minutesToY(minutesOfDay(end) - minutesOfDay(start), HOUR_HEIGHT), RESIZE_HANDLE * 2);
-  // Leave a 1px gutter between side-by-side columns.
-  const widthPct = 100 / columnCount;
   return (
     <div
       className='absolute rounded-sm bg-primary-500/80 text-inverse-fg overflow-hidden cursor-move shadow-sm'
-      style={{
-        top,
-        height,
-        left: `calc(${columnIndex * widthPct}% + 1px)`,
-        width: `calc(${widthPct}% - 2px)`,
-      }}
+      style={slotStyle(start, end, columnIndex, columnCount)}
+      data-testid='calendar.week.event'
       onPointerDown={onMoveStart}
     >
       <div
@@ -473,12 +483,10 @@ const EventBlock = ({
 //
 
 const PendingBlock = ({ start, end }: { start: Date; end: Date }) => {
-  const top = minutesToY(minutesOfDay(start), HOUR_HEIGHT);
-  const height = minutesToY(minutesOfDay(end) - minutesOfDay(start), HOUR_HEIGHT);
   return (
     <div
-      className='absolute inset-x-0 rounded bg-primary-500/40 border border-primary-500 pointer-events-none'
-      style={{ top, height }}
+      className='absolute rounded-sm bg-primary-500/40 border border-primary-500 pointer-events-none'
+      style={slotStyle(start, end)}
     >
       <div className='px-1 py-0.5 text-xs tabular-nums text-inverse-fg'>
         {formatTime(start)}–{formatTime(end)}

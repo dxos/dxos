@@ -11,9 +11,14 @@ import { Organization, Person } from '@dxos/types';
 /** The schemas `companies` writes. */
 export const companySchemas = [Organization.Organization, Person.Person];
 
-type Company = { name: string; status: Organization.Organization['status']; description: string; people: string[] };
+export type CompanyRecord = {
+  name: string;
+  status: Organization.Organization['status'];
+  description: string;
+  people: string[];
+};
 
-const COMPANIES: Company[] = [
+export const COMPANIES: CompanyRecord[] = [
   {
     name: 'Northwind Labs',
     status: 'prospect',

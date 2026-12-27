@@ -60,11 +60,34 @@ export type FetchMessages = {
   readonly limit: number;
 };
 
+/** A Discord API request as plain data: `path` is relative to the API base, which the host chooses. */
+export type HttpRequest = {
+  readonly method: string;
+  readonly path: string;
+  readonly headers: Readonly<Record<string, string>>;
+  /** Base64, so a binary upload crosses unchanged. */
+  readonly body?: string;
+};
+
+export const HttpResponse = Schema.Struct({
+  status: Schema.Number,
+  statusText: Schema.String,
+  headers: Schema.Record(Schema.String, Schema.String),
+  /** Base64. */
+  body: Schema.String,
+});
+export interface HttpResponse extends Schema.Schema.Type<typeof HttpResponse> {}
+
 export interface Service {
   /** Text and announcement channels of the servers in which the space has connected a channel. */
   readonly listChannels: (bot: Bot) => Effect.Effect<readonly Channel[], DiscordServiceError>;
   /** At most `limit` messages of a channel or thread after `after`, oldest first; refused outside those servers. */
   readonly fetchMessages: (bot: Bot, request: FetchMessages) => Effect.Effect<readonly Message[], DiscordServiceError>;
+  /**
+   * Sends a Discord API request, for a host that holds the network path to Discord itself (EDGE's discord-service,
+   * which also points its own test stack at a fake Discord). Absent where the client fetches the API itself.
+   */
+  readonly fetch?: (request: HttpRequest) => Effect.Effect<unknown, Error>;
 }
 
 export class DiscordService extends Context.Service<DiscordService, Service>()('@dxos/plugin-discord/DiscordService') {}

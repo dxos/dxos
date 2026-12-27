@@ -7,15 +7,16 @@ import * as Effect from 'effect/Effect';
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin';
 import { type Client, type Config } from '@dxos/client';
+import { type ClientServicesProvider } from '@dxos/client-protocol';
 import { Blob } from '@dxos/echo';
 import type * as Observability from '@dxos/observability/Observability';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as ChessPlugin from '@dxos/plugin-chess/ChessPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as ObservabilityPlugin from '@dxos/plugin-observability/ObservabilityPlugin';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as RegistryPlugin from '@dxos/plugin-registry/RegistryPlugin';
@@ -27,6 +28,8 @@ import { File } from '@dxos/types';
 
 export type PluginConfig = {
   config?: Config;
+  /** Client services to use instead of starting the CLI's own. */
+  services?: ClientServicesProvider;
   namespace: string;
   observability: () => Promise<Observability.Observability>;
   isDev?: boolean;
@@ -66,14 +69,14 @@ export const getDefaults = (): string[] => [
   ConnectorPlugin.meta.profile.key,
   IllustratorPlugin.meta.profile.key,
   InboxPlugin.meta.profile.key,
-  MarkdownPlugin.meta.profile.key,
+  DocumentPlugin.meta.profile.key,
   ObservabilityPlugin.meta.profile.key,
   ProjectsPlugin.meta.profile.key,
   RoutinePlugin.meta.profile.key,
   TasksPlugin.meta.profile.key,
 ];
 
-export const getPlugins = ({ config, namespace, observability, identify }: PluginConfig): Plugin.Plugin[] => {
+export const getPlugins = ({ config, services, namespace, observability, identify }: PluginConfig): Plugin.Plugin[] => {
   return [
     // Declared in Projects' `dependsOn`; the manager refuses to resolve Projects without it.
     AssistantPlugin.make(),
@@ -84,6 +87,7 @@ export const getPlugins = ({ config, namespace, observability, identify }: Plugi
     // without them `file.createFromUpload` from `dx mcp serve` fails with `Schema not registered`.
     ClientPlugin.make({
       config,
+      services,
       initializeOnUse: true,
       types: [File.File, Blob.Blob],
       onClientInitialized: identify ? ({ client }) => Effect.promise(() => identify(client)) : undefined,
@@ -91,7 +95,7 @@ export const getPlugins = ({ config, namespace, observability, identify }: Plugi
     ConnectorPlugin.make(),
     IllustratorPlugin.make(),
     InboxPlugin.make(),
-    MarkdownPlugin.make(),
+    DocumentPlugin.make(),
     ObservabilityPlugin.make({ namespace, observability }),
     ProcessManagerPlugin.make(),
     ProjectsPlugin.make(),

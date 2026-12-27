@@ -3,9 +3,12 @@
 //
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
+import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
+import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
 import { trim } from '@dxos/util';
 
@@ -24,13 +27,24 @@ const config: Plugin.PluginConfig = Plugin.config({
 
       Plans are authored and results are pushed over the DXOS MCP surface, so the plan a human
       reads in Composer is the one an agent reports against.
+
+      Connected to the QA service, it also shows the results of every CI and local run: what broke, what is
+      flaky, and how performance moves.
     `,
     source: 'https://github.com/dxos/dxos/tree/main/packages/plugins/plugin-qa',
     icon: { key: 'ph--check-square-offset--regular', hue: 'green' },
     spec: 'PLUGIN.mdl',
-    tags: ['labs'],
+    tags: ['labs', 'connector'],
   },
   modules: [
+    AppCapability.appGraphBuilder(
+      () => import('./src/capabilities/app-graph-builder.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
+      'QaConnector',
+      { provides: [ConnectorSpec.Connector], activatesOn: ConnectorEvents.Start },
+      () => import('./src/capabilities/connector.ts', { with: { type: 'module-url' } }),
+    ),
     // The spec is package data rather than a module, so it is read relative to the package root.
     SpaceCapability.createObject(() => import('./src/capabilities/create-object.ts', { with: { type: 'module-url' } })),
     AppCapability.operationHandler(

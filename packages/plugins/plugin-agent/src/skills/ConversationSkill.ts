@@ -45,7 +45,23 @@ export const EnsureReplySent = Operation.make({
   output: Hook.Output,
 });
 
-const tool = Operation.toolName;
+/**
+ * The skill's failed-request hook: tells a channel conversation that its request failed, when the request ended in an
+ * error before it replied there. Posts a fixed notice without the model, which may be what failed.
+ */
+export const SendFailureNotice = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.agent.sendFailureNotice'),
+    name: 'Send failure notice',
+    description: 'Tells a channel conversation that the agent could not finish its request.',
+    icon: 'ph--warning--regular',
+  },
+  services: [Agent.Service, Process.ManagerService, Database.Service, Capability.Service],
+  input: Schema.Struct({}),
+  output: Hook.Output,
+});
+
+const tool = Skill.toolName;
 
 export const key = 'org.dxos.skill.agentConversation';
 
@@ -79,4 +95,10 @@ export const make = (): Skill.Skill =>
 
 export const hooks: Hook.Declaration[] = [
   { key: 'org.dxos.hook.agent.ensureReplySent', event: 'end-request', skill: key, operation: EnsureReplySent },
+  {
+    key: 'org.dxos.hook.agent.sendFailureNotice',
+    event: 'failed-request',
+    skill: key,
+    operation: SendFailureNotice,
+  },
 ];

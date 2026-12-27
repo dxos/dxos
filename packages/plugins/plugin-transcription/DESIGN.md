@@ -11,7 +11,7 @@ primitives live in peer packages.
 | `@dxos/pipeline-transcription` | Engine (env-agnostic): `Transcriber`, `runAsrPipeline`, `Stage`, `CommitFn`, `EntityLookup`. |
 | `@dxos/react-ui-transcription` | Browser + React: `MediaStreamRecorder`, `createTranscriber`, hooks, `Transcription` view.    |
 | `@dxos/app-framework`          | Capability + plugin runtime (`Capability.make` / `contributes` / `get`).                     |
-| `@dxos/plugin-markdown`        | Editor surface the driver attaches to (`EditorViews`, pending-text decorations).             |
+| `@dxos/plugin-document`        | Editor surface the driver attaches to (`EditorViews`, pending-text decorations).             |
 | `@dxos/plugin-client`          | `ClientCapabilities.Client` — space, edge client, identity for the manager.                  |
 | `@dxos/plugin-meeting`         | **Consumer** — creates a `TranscriptionManager` via the capability.                          |
 | `@dxos/plugin-assistant`       | **Consumer** — reads `RecordingSession` + `Settings` for chat voice input.                   |

@@ -3,7 +3,7 @@
 //
 
 /**
- * Link a hosted autocue bundle into a space as a Demo, play it, and step through its chapters from the keyboard.
+ * Link a hosted autocue bundle into a space as a Flow, play it, and step through its chapters from the keyboard.
  *
  * @title Link a demo bundle and play it
  * @mdl packages/plugins/plugin-autocue/PLUGIN.mdl test QA-1
@@ -37,7 +37,7 @@ const PLUGIN_ID = 'org.dxos.plugin.autocue';
 
 const article = (page) => page.locator('[data-testid="deck.plank"]').last();
 
-/** The playhead of the Demo's video. */
+/** The playhead of the Flow's video. */
 const playhead = (page) =>
   article(page)
     .locator('video')
@@ -49,7 +49,7 @@ const chapterAt = (time) => CHAPTERS.findLastIndex((at) => time >= at - 0.05);
 
 export const steps = [
   {
-    name: 'Prep (off camera): dismiss notices, enable Demos, close the help panel',
+    name: 'Prep (off camera): dismiss notices, enable Autocue, close the help panel',
     setup: true,
     done: ({ page }) =>
       page.evaluate((id) => composer.plugins().some((plugin) => plugin.id === id && plugin.active), PLUGIN_ID),
@@ -80,16 +80,16 @@ export const steps = [
     },
   },
   {
-    name: 'Create the demo',
+    name: 'Create the flow',
     narration: 'Link a recorded demo into your space by its URL.',
     done: async ({ page }) => (await article(page).locator('video').count()) > 0,
     run: async ({ demo, page }) => {
       await demo.click({ selector: '[data-testid="spacePlugin.createObject"] >> nth=0', label: 'Add to space' });
       await demo.click({
-        selector: '[data-testid="create-object-form.type.org.dxos.type.autocue.demo"]',
-        label: 'Demo',
+        selector: '[data-testid="create-object-form.type.org.dxos.type.autocue.flow"]',
+        label: 'Flow',
       });
-      await demo.type({ selector: '[role="dialog"] input[data-testid="name"]', value: 'QA Demo', label: 'Name' });
+      await demo.type({ selector: '[role="dialog"] input[data-testid="name"]', value: 'QA Flow', label: 'Name' });
       await demo.type({ selector: '[role="dialog"] input[data-testid="url"]', value: BUNDLE_URL, label: 'URL' });
       await demo.click({ selector: '[role="dialog"] [data-testid="save-button"]', label: 'Save' });
       await article(page).locator('video').first().waitFor({ state: 'visible', timeout: 30_000 });

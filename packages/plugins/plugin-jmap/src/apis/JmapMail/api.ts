@@ -231,6 +231,21 @@ export const emailSetUpdate = Effect.fn('emailSetUpdate')(function* (
 });
 
 /**
+ * Patches many emails in one `Email/set`. A per-email rejection comes back in `notUpdated` rather than
+ * failing the call, so a caller can settle each email on its own outcome.
+ */
+export const emailSetUpdates = Effect.fn('emailSetUpdates')(function* (
+  target: Target,
+  updates: Record<string, Record<string, unknown>>,
+) {
+  const response = yield* jmapRequest(target.apiUrl, {
+    using: MAIL_CAPABILITIES,
+    methodCalls: [['Email/set', { accountId: target.accountId, update: updates }, '0']],
+  });
+  return yield* getMethodResponse(response, '0', EmailSetResult);
+});
+
+/**
  * Creates a draft and submits it for delivery in a single batched request. Not retried (a retry
  * could double-send). Returns the created email's id and thread id.
  */

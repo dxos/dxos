@@ -6,6 +6,8 @@ import { type StaticTreeModel, createStaticTreeModel } from '@dxos/react-ui-list
 import { Task } from '@dxos/types';
 import { type Label } from '@dxos/ui-types';
 
+import { type TaskStep } from './steps.ts';
+
 /**
  * Adapts a set's tasks to the `Tree`'s model.
  *
@@ -17,8 +19,10 @@ import { type Label } from '@dxos/ui-types';
  */
 export type TaskNode = {
   id: string;
-  /** Absent on the synthetic root and on a status group, neither of which is a task. */
+  /** Absent on the synthetic root, a group and a step, none of which is a task. */
   task?: Task.Task;
+  /** Set on a session's step, which stands in the tree as a task does. */
+  step?: TaskStep;
   /** Set on a status group, whose children are the tasks in that status. */
   status?: Task.Status;
   /** Set on a host-defined group (see {@link TaskGroup}), whose row is a collapsible header. */
@@ -69,36 +73,67 @@ export const buildTaskGroups = (groups: readonly TaskGroup[], hierarchical = tru
 export const TASK_TREE_ROOT_ID = 'tasks';
 
 /**
- * Builds the task forest. Cycle-safe: a malformed parent loop is visited once and then
- * skipped, so a corrupt set renders short rather than hanging.
+ * Builds the task forest, each step under the task or the step it is part of, after a task's own sub-tasks.
+ * Cycle-safe: a malformed parent loop is visited once and then skipped, so a corrupt set renders short rather than
+ * hanging.
  */
-export const buildTaskForest = (tasks: readonly Task.Task[]): TaskNode => {
+export const buildTaskForest = (tasks: readonly Task.Task[], steps: readonly TaskStep[] = []): TaskNode => {
   const childrenOf = Task.childIndex(tasks);
+  const present = new Set([...tasks, ...steps].map(({ id }) => id));
+  const stepsOf = new Map<string | undefined, TaskStep[]>();
+  for (const step of steps) {
+    const parent = step.parent !== undefined && present.has(step.parent) ? step.parent : undefined;
+    stepsOf.set(parent, [...(stepsOf.get(parent) ?? []), step]);
+  }
   const seen = new Set<string>();
 
+  const visitStep = (step: TaskStep): TaskNode => {
+    seen.add(step.id);
+    return { id: step.id, step, children: visitSteps(step.id) };
+  };
+  const visitSteps = (parent: string | undefined): TaskNode[] =>
+    (stepsOf.get(parent) ?? []).filter((step) => !seen.has(step.id)).map(visitStep);
   const visit = (task: Task.Task): TaskNode => {
     seen.add(task.id);
     const children = childrenOf(task).filter((child) => !seen.has(child.id));
-    return { id: task.id, task, children: children.map(visit) };
+    return { id: task.id, task, children: [...children.map(visit), ...visitSteps(task.id)] };
   };
 
   return {
     id: TASK_TREE_ROOT_ID,
-    children: Task.rootTasks(tasks)
-      .filter((task) => !seen.has(task.id))
-      .map(visit),
+    children: [
+      ...Task.rootTasks(tasks)
+        .filter((task) => !seen.has(task.id))
+        .map(visit),
+      ...visitSteps(undefined),
+    ],
   };
 };
 
+/** `root` cut down to the subtree at `anchor`, its own row included; empty when the tree does not hold it. */
+export const anchorTree = (root: TaskNode, anchor: string): TaskNode => {
+  const find = (nodes: readonly TaskNode[]): TaskNode | undefined => {
+    for (const node of nodes) {
+      const found = node.id === anchor ? node : find(node.children);
+      if (found) {
+        return found;
+      }
+    }
+    return undefined;
+  };
+  const node = find(root.children);
+  return { ...root, children: node ? [node] : [] };
+};
+
 /**
- * Path to each task, keyed by id and including the synthetic root — what `Tree` addresses rows by.
+ * Path to each task and step, keyed by id and including the synthetic root — what `Tree` addresses rows by.
  * Unambiguous because a task has exactly one parent, so it appears at exactly one path.
  */
 export const buildTaskPaths = (root: TaskNode): Map<string, string[]> => {
   const paths = new Map<string, string[]>();
   const visit = (node: TaskNode, path: string[]): void => {
     const next = [...path, node.id];
-    if (node.task) {
+    if (node.task || node.step) {
       paths.set(node.id, next);
     }
     node.children.forEach((child) => visit(child, next));
@@ -130,6 +165,10 @@ export type TaskTreeModelOptions = {
    * tree of depth one rather than a second rendering path.
    */
   hierarchical?: boolean;
+  /** Steps to show among the tasks. Only a hierarchy has a place for them, so grouped and flat lists leave them out. */
+  steps?: readonly TaskStep[];
+  /** Show only the subtree at this task or step; hierarchy only, as `steps` is. */
+  anchor?: string;
 };
 
 /** Every task as a root: the flat list, expressed as a tree of depth one. */
@@ -162,20 +201,30 @@ export const buildTaskTree = (
     groups,
     groupByStatus,
     hierarchical = true,
-  }: Pick<TaskTreeModelOptions, 'groups' | 'groupByStatus' | 'hierarchical'> = {},
-): TaskNode =>
-  groups
-    ? buildTaskGroups(groups, hierarchical)
-    : groupByStatus
-      ? buildStatusGroups(tasks, groupByStatus)
-      : hierarchical
-        ? buildTaskForest(tasks)
-        : buildFlatList(tasks);
+    steps,
+    anchor,
+  }: Pick<TaskTreeModelOptions, 'groups' | 'groupByStatus' | 'hierarchical' | 'steps' | 'anchor'> = {},
+): TaskNode => {
+  if (groups) {
+    return buildTaskGroups(groups, hierarchical);
+  }
+  if (groupByStatus) {
+    return buildStatusGroups(tasks, groupByStatus);
+  }
+  if (!hierarchical) {
+    return buildFlatList(tasks);
+  }
+  const forest = buildTaskForest(tasks, steps);
+  return anchor === undefined ? forest : anchorTree(forest, anchor);
+};
 
-/** A task's title, a group's label or translated status, or the synthetic root's id. */
+/** A task's or a step's title, a group's label or translated status, or the synthetic root's id. */
 const groupLabel = (node: TaskNode, translationKey?: string): Label => {
   if (node.task) {
     return node.task.title ?? node.id;
+  }
+  if (node.step) {
+    return node.step.title;
   }
   if (node.group) {
     return node.group.label;
@@ -196,9 +245,9 @@ const groupLabel = (node: TaskNode, translationKey?: string): Label => {
  */
 export const createTaskTreeModel = (
   tasks: readonly Task.Task[],
-  { collapsed, groups, groupByStatus, translationKey, hierarchical = true }: TaskTreeModelOptions = {},
+  { collapsed, groups, groupByStatus, translationKey, hierarchical = true, steps, anchor }: TaskTreeModelOptions = {},
 ): StaticTreeModel<TaskNode> =>
-  createStaticTreeModel(buildTaskTree(tasks, { groups, groupByStatus, hierarchical }), {
+  createStaticTreeModel(buildTaskTree(tasks, { groups, groupByStatus, hierarchical, steps, anchor }), {
     getChildren: (node) => node.children,
     getProps: (node) => ({
       label: groupLabel(node, translationKey),
@@ -210,7 +259,7 @@ export const createTaskTreeModel = (
           ? // A branch (its children make it one) rather than a `group` disposition: a section
             // header cannot be collapsed, and folding away the `Done` group is half the point.
             { testId: 'taskList.group' }
-          : { testId: 'taskList.item' }),
+          : { testId: node.step ? 'taskList.step' : 'taskList.item' }),
     }),
     isOpen: (node) => !collapsed?.has(node.id),
   });

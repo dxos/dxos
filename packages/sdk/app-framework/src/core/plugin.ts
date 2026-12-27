@@ -21,6 +21,7 @@ import * as Environment from '#environment';
 import * as ActivationEvent from './activation-event.ts';
 import * as Capability from './capability.ts';
 import * as HotModules from './hot-modules.ts';
+import * as ModuleImport from './module-import.ts';
 import type * as PluginManager from './plugin-manager/index.ts';
 import * as Stylesheet from './stylesheet.ts';
 
@@ -630,15 +631,15 @@ type LazyPayload = { loader: LazyLoader<any>; options: unknown };
  *
  * @example
  * ```ts
- * // plugin-markdown/src/index.ts
+ * // plugin-document/src/index.ts
  * import * as Plugin from '@dxos/app-framework/Plugin';
  * import { meta } from './meta';
  *
- * export const MarkdownPlugin = Plugin.lazy(meta, () => import('./MarkdownPlugin'));
+ * export const DocumentPlugin = Plugin.lazy(meta, () => import('./DocumentPlugin'));
  *
- * // plugin-markdown/src/MarkdownPlugin.tsx
- * export const MarkdownPlugin = Plugin.define(meta).pipe(...heavy modules..., Plugin.make);
- * export default MarkdownPlugin;
+ * // plugin-document/src/DocumentPlugin.tsx
+ * export const DocumentPlugin = Plugin.define(meta).pipe(...heavy modules..., Plugin.make);
+ * export default DocumentPlugin;
  * ```
  */
 export function lazy<T = void>(meta: Meta, loader: LazyLoader<T>): PluginFactory<T>;
@@ -848,10 +849,9 @@ export const resolveLazy = (plugin: Plugin): Effect.Effect<Plugin, LazyPluginErr
     }
     const id = plugin.meta.profile.key;
     const { loader, options } = (plugin as unknown as { [LazyTag]: LazyPayload })[LazyTag];
-    const mod = yield* Effect.tryPromise({
-      try: loader,
-      catch: (error) => new LazyPluginError({ context: { id, reason: 'load-failed' }, cause: error }),
-    });
+    const mod = yield* ModuleImport.load(loader, { id, source: 'plugin' }).pipe(
+      Effect.mapError((error) => new LazyPluginError({ context: { id, reason: 'load-failed' }, cause: error })),
+    );
     if (!mod || typeof mod.default !== 'function') {
       return yield* Effect.fail(new LazyPluginError({ context: { id, reason: 'missing-default' } }));
     }

@@ -13,7 +13,7 @@ import * as GraphNode from '@dxos/graph/GraphNode';
 
 import { DebugNodes } from '#types';
 
-import { createDebugExtension, createDebugRootExtension } from './app-graph-builder.ts';
+import { createDebugExtension, createDebugRootExtension, createTestAccountExtension } from './app-graph-builder.ts';
 
 describe('debug graph extensions', () => {
   const setup = async () => {
@@ -41,5 +41,13 @@ describe('debug graph extensions', () => {
       `${DebugNodes.DEBUG_NODE_ID}/${DebugNodes.nodeId(DebugNodes.Logs)}`,
       `${DebugNodes.DEBUG_NODE_ID}/${DebugNodes.nodeId(DebugNodes.SpaceType)}`,
     ]);
+  });
+
+  test('offers creating a test account from anywhere', async ({ expect }) => {
+    const extensions = await EffectEx.runPromise(createTestAccountExtension());
+    const { graph, expand } = setupGraphBuilder({ extensions });
+    await expand(GraphNode.RootId);
+    const actions = AppGraph.getActions(graph, GraphNode.RootId);
+    expect(actions.map(({ properties }) => properties.testId)).toEqual(['debugPlugin.createTestAccount']);
   });
 });

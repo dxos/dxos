@@ -10,10 +10,11 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as CanvasCapabilities from '@dxos/plugin-canvas/CanvasCapabilities';
+import * as ClientSurface from '@dxos/plugin-client/ClientSurface';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import * as IllustratorEvents from '@dxos/plugin-illustrator/IllustratorEvents';
 import * as InboxCapabilities from '@dxos/plugin-inbox/InboxCapabilities';
 import * as InboxEvents from '@dxos/plugin-inbox/InboxEvents';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
 import { trim } from '@dxos/util';
 
 import { DebugNamespace } from './src/namespace.ts';
@@ -89,7 +90,10 @@ const config: Plugin.PluginConfig<Debug.DebugPluginOptions> = Plugin.config<Debu
     ),
     Capability.lazyModule(
       'MarkdownMenu',
-      { provides: [MarkdownCapabilities.MenuExtension], activatesOn: DebugEvents.Start },
+      {
+        provides: [MarkdownCapabilities.MenuExtension, MarkdownCapabilities.ContextMenuExtension],
+        activatesOn: DebugEvents.Start,
+      },
       () => import('./src/capabilities/markdown-menu.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.operationHandler(
@@ -104,6 +108,7 @@ const config: Plugin.PluginConfig<Debug.DebugPluginOptions> = Plugin.config<Debu
     }),
     AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
       roles: [
+        ClientSurface.AccountMissing,
         DebugSurface.ObjectPanel,
         DebugSurface.Page,
         DebugSurface.Stats,
@@ -116,6 +121,9 @@ const config: Plugin.PluginConfig<Debug.DebugPluginOptions> = Plugin.config<Debu
       ],
       requires: [Capabilities.AtomRegistry, Debug.DebugCapabilities.Settings, AppCapabilities.FileUploader],
     }),
+    AppCapability.skillDefinition(
+      () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.spaceTemplates(
       () => import('./src/capabilities/space-templates.ts', { with: { type: 'module-url' } }),
     ),

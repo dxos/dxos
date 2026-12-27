@@ -12,6 +12,8 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Obj } from '@dxos/echo';
 import { AccessToken } from '@dxos/link';
+import * as ClientSurface from '@dxos/plugin-client/ClientSurface';
+import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Position from '@dxos/util/Position';
 
 import {
@@ -20,7 +22,9 @@ import {
   DebugPanelStatus,
   DebugStatus,
   LoggerPanel,
+  SampleMailPanel,
   StatsPanel,
+  TestAccountField,
   TriggerStatePanel,
   Wireframe,
 } from '#containers';
@@ -63,6 +67,17 @@ export default Capability.makeModule(
         filter: Surface.makeFilter(DebugSurface.ObjectPanel, ({ object }) => Obj.instanceOf(Trigger.Trigger, object)),
         component: TriggerStatePanel,
         props: ({ data: { object } }) => ({ object }),
+      }),
+      Surface.create({
+        id: 'sampleMailPanel',
+        filter: Surface.makeFilter(DebugSurface.ObjectPanel, ({ object }) => Obj.instanceOf(Mailbox.Mailbox, object)),
+        component: SampleMailPanel,
+        props: ({ data: { object } }) => ({ object }),
+      }),
+      Surface.create({
+        id: 'testAccount',
+        filter: Surface.makeFilter(ClientSurface.AccountMissing),
+        component: TestAccountField,
       }),
       Surface.create({
         id: 'space',

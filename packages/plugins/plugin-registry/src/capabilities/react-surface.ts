@@ -18,10 +18,17 @@ import {
   PublicRegistryArticle,
   RegistrySettingsContainer,
   SpacePluginsSettings,
+  SpaceServicesRegistries,
+  SpaceServicesSettings,
 } from '#containers';
 import { LOAD_PLUGIN_DIALOG, type RegistryPluginOptions } from '#types';
 
-import { DISABLE_DEPENDENTS_DIALOG, SPACE_SETTINGS_TYPE } from '../constants.ts';
+import {
+  DISABLE_DEPENDENTS_DIALOG,
+  SPACE_SERVICES_REGISTRIES_DATA,
+  SPACE_SERVICES_TYPE,
+  SPACE_SETTINGS_TYPE,
+} from '../constants.ts';
 import { RegistryNamespace } from '../namespace.ts';
 import { RegistryCategoryArticle } from './RegistryCategoryArticle.tsx';
 
@@ -55,6 +62,21 @@ export default Capability.makeModule(({ externalPlugins = true }: RegistryPlugin
         id: 'spaceSettings',
         filter: AppSurface.literal(AppSurface.Article, SPACE_SETTINGS_TYPE),
         component: SpacePluginsSettings,
+      }),
+      // The services panel in a space's settings section: the registries its agents reach, searched as the space.
+      Surface.create({
+        id: 'spaceServices',
+        filter: AppSurface.literal(AppSurface.Article, SPACE_SERVICES_TYPE),
+        component: SpaceServicesSettings,
+      }),
+      // Its companion: the registries the search reaches.
+      Surface.create({
+        id: 'spaceServicesRegistries',
+        filter: AppSurface.allOf(
+          AppSurface.literal(AppSurface.Article, SPACE_SERVICES_REGISTRIES_DATA),
+          AppSurface.companion(AppSurface.Article, SPACE_SERVICES_TYPE),
+        ),
+        component: SpaceServicesRegistries,
       }),
       Surface.create({
         id: 'bundled',

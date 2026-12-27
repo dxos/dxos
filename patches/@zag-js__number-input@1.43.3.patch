@@ -1,0 +1,58 @@
+diff --git a/dist/number-input.machine.js b/dist/number-input.machine.js
+index cf45ba548f35bad8ea3b2a393fbef8f31072111f..2fde8645bc7d0dcf73154dee18a29c0ee2ca006f 100644
+--- a/dist/number-input.machine.js
++++ b/dist/number-input.machine.js
+@@ -42,6 +42,7 @@ var import_number_input = require("./number-input.translations.js");
+ var import_number_input2 = require("./number-input.utils.js");
+ var { choose, guards, createMachine } = (0, import_core.setup)();
+ var { not, and } = guards;
++var pendingSync = /* @__PURE__ */ new WeakMap();
+ var machine = createMachine({
+   props({ props }) {
+     const step = (0, import_number_input2.getDefaultStep)(props.step, props.formatOptions);
+@@ -432,10 +433,15 @@ var machine = createMachine({
+         const value = event.type.endsWith("CHANGE") ? context.get("value") : computed("formattedValue");
+         const inputEl = dom.getInputEl(scope);
+         const sel = event.selection ?? (0, import_cursor.recordCursor)(inputEl, scope);
+-        (0, import_dom_query.raf)(() => {
++        if (inputEl) pendingSync.get(inputEl)?.();
++        const scheduledText = inputEl?.value;
++        const cancelSync = (0, import_dom_query.raf)(() => {
++          if (inputEl) pendingSync.delete(inputEl);
++          if (inputEl && inputEl.value !== scheduledText) return;
+           (0, import_dom_query.setElementValue)(inputEl, value);
+           (0, import_cursor.restoreCursor)(inputEl, sel, scope);
+         });
++        if (inputEl) pendingSync.set(inputEl, cancelSync);
+       },
+       setFormattedValue({ context, computed, action }) {
+         context.set("value", computed("formattedValue"));
+diff --git a/dist/number-input.machine.mjs b/dist/number-input.machine.mjs
+index 27e7ece79a33c0734fd4a18271992b548de3eaa3..7a2cca2554fcbc83ddb22c5cb5c3eb627675d854 100644
+--- a/dist/number-input.machine.mjs
++++ b/dist/number-input.machine.mjs
+@@ -25,6 +25,7 @@ import { defaultTranslations } from "./number-input.translations.mjs";
+ import { createFormatter, createParser, formatValue, getDefaultStep, parseValue } from "./number-input.utils.mjs";
+ var { choose, guards, createMachine } = setup();
+ var { not, and } = guards;
++var pendingSync = /* @__PURE__ */ new WeakMap();
+ var machine = createMachine({
+   props({ props }) {
+     const step = getDefaultStep(props.step, props.formatOptions);
+@@ -415,10 +416,15 @@ var machine = createMachine({
+         const value = event.type.endsWith("CHANGE") ? context.get("value") : computed("formattedValue");
+         const inputEl = dom.getInputEl(scope);
+         const sel = event.selection ?? recordCursor(inputEl, scope);
+-        raf(() => {
++        if (inputEl) pendingSync.get(inputEl)?.();
++        const scheduledText = inputEl?.value;
++        const cancelSync = raf(() => {
++          if (inputEl) pendingSync.delete(inputEl);
++          if (inputEl && inputEl.value !== scheduledText) return;
+           setElementValue(inputEl, value);
+           restoreCursor(inputEl, sel, scope);
+         });
++        if (inputEl) pendingSync.set(inputEl, cancelSync);
+       },
+       setFormattedValue({ context, computed, action }) {
+         context.set("value", computed("formattedValue"));

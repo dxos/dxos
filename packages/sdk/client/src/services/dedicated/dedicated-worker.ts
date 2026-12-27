@@ -27,6 +27,8 @@ export type RunDedicatedWorkerOptions = {
   onStart?: (stack: LayerStack.LayerStack) => Promise<void>;
   /** Storage for the runtime; OPFS-backed SQLite by default. */
   sqliteLayer?: Layer.Layer<SqlClient.SqlClient | SqlExport.SqlExport, unknown>;
+  /** Whether the app is a native one, which the worker cannot tell: Tauri's globals do not reach it. */
+  isNativeApp?: boolean;
 };
 
 const OPFS_PROBE_FILE = '.dxos-opfs-probe';
@@ -89,6 +91,7 @@ export const runDedicatedWorker = (options: RunDedicatedWorkerOptions = {}): voi
             }),
           automaticallyConnectWebrtc: false,
           sqliteLayer: options.sqliteLayer,
+          isNativeApp: options.isNativeApp,
           onIndexStatus: reportStatus,
         });
         log('dedicated-worker: WorkerRuntime started');

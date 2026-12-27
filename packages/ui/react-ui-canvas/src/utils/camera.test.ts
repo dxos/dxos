@@ -4,7 +4,7 @@
 
 import { type ExpectStatic, describe, test, vi } from 'vitest';
 
-import { type Bounds, type ViewNode } from '@dxos/scene';
+import { type Bounds, MAJOR_GRID, type ViewNode } from '@dxos/scene';
 
 import { type Camera } from '../model/index.ts';
 import {
@@ -142,6 +142,36 @@ describe('camera', () => {
     // So a shape inside keeps its size through the drill-in: entering maps the zoom one to one.
     const camera = { x: 0, y: 0, zoom: 0.79 };
     expect(enterPortal(camera, portal, empty).zoom).toBeCloseTo(0.79);
+  });
+
+  test("in grid mode the frame scales by a power of 4 and its grid lines land on the parent's", ({ expect }) => {
+    const square: ViewNode = { ...portal, center: { x: 144, y: 144 }, size: { width: 288, height: 288 } };
+    // A child just over twice the portal's width: centred, its origin would map 6 px off the parent's 12 px grid.
+    const content = { x: 0, y: 0, width: 624, height: 288 };
+    const frame = portalFrame(square, content, 'grid');
+    expect(frame.width).toBe(288 * 4);
+    expect(frame.x).toBe(-240);
+    // The child's origin, and so each of its major lines, maps onto a parent grid line, with the content still inside.
+    const placed = [
+      { portal: square, content },
+      { portal: { ...square, center: { x: 150, y: -30 } }, content: { x: 7, y: -101, width: 900, height: 333 } },
+      { portal: { ...square, size: { width: 300, height: 180 } }, content: { x: -13, y: 5, width: 290, height: 170 } },
+    ];
+    for (const { portal: node, content: bounds } of placed) {
+      const region = portalFrame(node, bounds, 'grid');
+      const factor = region.width / nodeBounds(node).width;
+      expect(Math.log(factor) / Math.log(4)).toBeCloseTo(Math.round(Math.log(factor) / Math.log(4)));
+      const origin = { x: nodeBounds(node).x - region.x / factor, y: nodeBounds(node).y - region.y / factor };
+      const pitch = MAJOR_GRID / factor;
+      expect(Math.abs(Math.round(origin.x / pitch) * pitch - origin.x)).toBeLessThan(1e-9);
+      expect(Math.abs(Math.round(origin.y / pitch) * pitch - origin.y)).toBeLessThan(1e-9);
+      expect(region.x).toBeLessThanOrEqual(bounds.x);
+      expect(region.x + region.width).toBeGreaterThanOrEqual(bounds.x + bounds.width);
+      expect(region.y).toBeLessThanOrEqual(bounds.y);
+      expect(region.y + region.height).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+      // A frame is its own frame here too.
+      expect(portalFrame(node, region, 'grid')).toEqual(region);
+    }
   });
 
   test('interpolateCamera starts and ends on its cameras and zooms monotonically between them', ({ expect }) => {

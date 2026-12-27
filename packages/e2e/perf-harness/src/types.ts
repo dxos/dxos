@@ -439,6 +439,10 @@ export type StageRow = {
   iteration: number;
   ok: boolean;
   error?: string;
+  /** ISO 8601; absent from rows written before it was recorded. */
+  startedAt?: string;
+  /** Where the stage is in the iteration's recording; `file` is relative to the directory of the rows. */
+  video?: { file: string; offsetMs: number };
 
   wallMs: number;
 

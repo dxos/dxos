@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -51,6 +51,32 @@ export type RunDxResult = {
   home: string;
 };
 
+const resolveEnvironment = (options: RunDxOptions): { home: string; env: NodeJS.ProcessEnv } => {
+  const home =
+    options.home ??
+    (options.isolateHome ? fs.mkdtempSync(path.join(os.tmpdir(), 'dx-test-')) : (process.env.HOME ?? ''));
+
+  return {
+    home,
+    env: {
+      ...process.env,
+      HOME: home,
+      // Preserve proto so the `./bin/dx` bash wrapper can resolve `bun`.
+      PROTO_HOME: process.env.PROTO_HOME ?? path.join(process.env.HOME ?? '', '.proto'),
+      PATH: process.env.PATH ?? '',
+      DX_DEBUG: 'error',
+      // A developer's own setting would send every one of these tests to their running app.
+      DX_HOST: '',
+      NO_COLOR: '1',
+      // These assertions are about the CLI's own stdout: proto's shims switch to an NDJSON
+      // reporter when they detect an agent environment (`AI_AGENT`) and announce that on stdout,
+      // once per HOME — which every isolated HOME here is.
+      PROTO_REPORTER: 'text',
+      ...options.env,
+    },
+  };
+};
+
 /**
  * Spawn `./bin/dx` with the given args. Returns a plain result struct so the
  * caller can assert on exit code + streams without dealing with Effect.
@@ -60,30 +86,12 @@ export type RunDxResult = {
  * If cleanup is inconvenient, wrap the call in a `try/finally`.
  */
 export const runDx = (args: string[], options: RunDxOptions = {}): RunDxResult => {
-  const home =
-    options.home ??
-    (options.isolateHome ? fs.mkdtempSync(path.join(os.tmpdir(), 'dx-test-')) : (process.env.HOME ?? ''));
-
-  // Preserve proto so the `./bin/dx` bash wrapper can resolve `bun`.
-  const protoHome = process.env.PROTO_HOME ?? path.join(process.env.HOME ?? '', '.proto');
-
+  const { home, env } = resolveEnvironment(options);
   const result = spawnSync(dxBin, args, {
     encoding: 'utf8',
     timeout: options.timeout ?? 30_000,
     input: options.input,
-    env: {
-      ...process.env,
-      HOME: home,
-      PROTO_HOME: protoHome,
-      PATH: process.env.PATH ?? '',
-      DX_DEBUG: 'error',
-      NO_COLOR: '1',
-      // These assertions are about the CLI's own stdout: proto's shims switch to an NDJSON
-      // reporter when they detect an agent environment (`AI_AGENT`) and announce that on stdout,
-      // once per HOME — which every isolated HOME here is.
-      PROTO_REPORTER: 'text',
-      ...options.env,
-    },
+    env,
   });
 
   return {
@@ -92,6 +100,17 @@ export const runDx = (args: string[], options: RunDxOptions = {}): RunDxResult =
     status: result.status,
     home,
   };
+};
+
+/** {@link runDx} without blocking this process, for a test that serves what the command connects to. */
+export const runDxAsync = (args: string[], options: Omit<RunDxOptions, 'input'> = {}): Promise<RunDxResult> => {
+  const { home, env } = resolveEnvironment(options);
+  return new Promise((resolve) => {
+    execFile(dxBin, args, { timeout: options.timeout ?? 30_000, env }, (error, stdout, stderr) => {
+      const status = !error ? 0 : typeof error.code === 'number' ? error.code : null;
+      resolve({ stdout, stderr, status, home });
+    });
+  });
 };
 
 /**

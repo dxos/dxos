@@ -221,7 +221,7 @@ export const SpaceSettingsContainer = ({ space }: AppSurface.SpaceArticleProps) 
   // Wired to an onClick handler: must resolve (never reject) so it can't trigger an unhandled rejection.
   const handleDelete = useCallback(async () => {
     try {
-      await invokePromise(SpaceOperation.Delete, { space });
+      await invokePromise(SpaceOperation.Delete, { spaceId: space.id });
       setDeleteConfirmOpen(false);
       const defaultSpace = AppSpace.getDefaultSpace(client);
       if (defaultSpace) {

@@ -20,8 +20,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI_PATH = join(__dirname, '..', 'cli.ts');
 const FIXTURE_ROOT = join(__dirname, '..', '..', '..', 'introspect', 'src', '__fixtures__');
 
-// Pick a high port that's unlikely to collide with a running dev tool.
-const PORT = 39476;
 // Force IPv4 — `localhost` resolves to ::1 first on Linux containers, which
 // breaks fetch() if the server bound to 127.0.0.1 (or vice versa).
 const HOST = '127.0.0.1';
@@ -34,24 +32,30 @@ describe('http integration', () => {
     const tsx = join(FIXTURE_ROOT, '..', '..', '..', '..', '..', 'node_modules', '.bin', 'tsx');
     serverProcess = spawn(
       tsx,
-      ['--conditions=source', CLI_PATH, '--root', FIXTURE_ROOT, '--http', String(PORT), '--host', HOST],
+      ['--conditions=source', CLI_PATH, '--root', FIXTURE_ROOT, '--http', '0', '--host', HOST],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );
 
-    // Wait for the "HTTP server listening" line on stderr.
-    await new Promise<void>((resolveListen, rejectListen) => {
-      const onErr = (chunk: Buffer) => {
-        if (chunk.toString().includes('HTTP server listening')) {
-          serverProcess.stderr?.off('data', onErr);
-          resolveListen();
+    // The server picks a free port and names it in its "HTTP server listening" line on stderr.
+    const url = await new Promise<string>((resolveListen, rejectListen) => {
+      let output = '';
+      const timer = setTimeout(() => rejectListen(new Error(`server did not start within 30s: ${output}`)), 30_000);
+      serverProcess.stderr?.on('data', (chunk: Buffer) => {
+        output += chunk.toString();
+        const listening = output.match(/HTTP server listening on (\S+)\n/)?.[1];
+        if (listening) {
+          clearTimeout(timer);
+          resolveListen(listening);
         }
-      };
-      serverProcess.stderr?.on('data', onErr);
+      });
       serverProcess.once('error', rejectListen);
-      setTimeout(() => rejectListen(new Error('server did not start within 30s')), 30_000);
+      serverProcess.once('exit', (code) => {
+        clearTimeout(timer);
+        rejectListen(new Error(`server exited with code ${code}: ${output}`));
+      });
     });
 
-    const transport = new StreamableHTTPClientTransport(new URL(`http://${HOST}:${PORT}/mcp`));
+    const transport = new StreamableHTTPClientTransport(new URL(url));
     client = new Client({ name: 'http-probe', version: 'test' }, { capabilities: {} });
     await client.connect(transport);
   }, 60_000);

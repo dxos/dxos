@@ -4,7 +4,13 @@
 
 import React, { type PropsWithChildren } from 'react';
 
-import { type EditorCatalog, SceneEditor, SceneRadialMenu } from '@dxos/react-ui-canvas-editor';
+import {
+  type EditorCatalog,
+  type EditorProfile,
+  FULL_PROFILE,
+  SceneEditor,
+  SceneRadialMenu,
+} from '@dxos/react-ui-canvas-editor';
 
 import { Settings } from '#types';
 
@@ -12,20 +18,26 @@ import { Settings } from '#types';
 export const SceneEditorParts = ({
   catalogs,
   contextMenu = Settings.DEFAULT_CONTEXT_MENU,
+  profile = FULL_PROFILE,
   children,
-}: PropsWithChildren<{ catalogs?: readonly EditorCatalog[]; contextMenu?: Settings.ContextMenuChoice }>) => (
+}: PropsWithChildren<{
+  catalogs?: readonly EditorCatalog[];
+  contextMenu?: Settings.ContextMenuChoice;
+  profile?: EditorProfile;
+}>) => (
   <>
     <SceneEditor.Viewport>
       {children}
       <SceneEditor.Navigation />
       <SceneEditor.Tools />
-      <SceneEditor.Actions />
+      <SceneEditor.Actions actions={profile.actions} />
       <SceneEditor.Camera />
       <SceneEditor.Display />
       {contextMenu === 'radial' ? <SceneRadialMenu /> : <SceneEditor.ContextMenu />}
       <SceneEditor.Notice />
       <SceneEditor.Timeline />
+      {profile.inspector === 'card' && <SceneEditor.Properties group={profile.propertyGroup} />}
     </SceneEditor.Viewport>
-    <SceneEditor.Inspector catalogs={catalogs} />
+    {profile.inspector !== 'card' && <SceneEditor.Inspector catalogs={catalogs} />}
   </>
 );

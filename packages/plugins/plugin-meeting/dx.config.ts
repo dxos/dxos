@@ -11,16 +11,19 @@ import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsEvents from '@dxos/plugin-calls/CallsEvents';
-import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
+import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
+import * as RoutineEvents from '@dxos/plugin-routine/RoutineEvents';
+import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
 import { trim } from '@dxos/util';
 
 import { MeetingNamespace } from './src/namespace.ts';
 import * as MeetingCapabilities from './src/types/MeetingCapabilities.ts';
 import * as MeetingEvents from './src/types/MeetingEvents.ts';
+import type * as Settings from './src/types/Settings.ts';
 
 // Annotated: the capability modules import `meta` from here, so inferring it would be circular.
-const config: Plugin.PluginConfig = Plugin.config({
+const config: Plugin.PluginConfig<Settings.MeetingOptions> = Plugin.config<Settings.MeetingOptions>({
   plugin: {
     key: MeetingNamespace.key,
     name: 'Meetings',
@@ -39,6 +42,8 @@ const config: Plugin.PluginConfig = Plugin.config({
     icon: { key: 'ph--handshake--regular', hue: 'yellow' },
     spec: 'PLUGIN.mdl',
     tags: ['labs'],
+    // The call, the transcript it creates and the notes and summary editors come from these plugins.
+    dependsOn: ['org.dxos.plugin.calls', 'org.dxos.plugin.transcription', 'org.dxos.plugin.markdown'],
     // TODO(wittjosiah): Needs new screenshots.
     screenshots: [{ dark: 'https://media.dxos.network/plugin-details-calls-dark.png' }],
   },
@@ -48,18 +53,46 @@ const config: Plugin.PluginConfig = Plugin.config({
       {
         // Call manager read optionally in the body (absence-guarded atom) — see plugin-thread's note.
         requires: [MeetingCapabilities.State, Capabilities.OperationInvoker],
+        // It reads the meeting state, which only the app has (see `MeetingState`).
+        environments: ['browser', 'node', 'tauri'],
       },
     ),
     Capability.lazyModule(
       'CallExtension',
       {
-        requires: [MeetingCapabilities.State, CallsCapabilities.Manager, ClientCapabilities.IdentityService],
-        provides: [],
+        requires: [MeetingCapabilities.State, CallsCapabilities.Manager],
+        provides: [CallsCapabilities.ParticipantStatus],
         // The module subscribes to the call manager, which rides the client-initialized event, so the two
         // features starting is not enough for the pull to find it.
         activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
+        // It needs the app's meeting state and plays cues, neither of which EDGE's plugin host has.
+        environments: ['browser', 'node', 'tauri'],
       },
       () => import('./src/capabilities/call-extension.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
+      'MeetingCallMenu',
+      {
+        requires: [CallsCapabilities.Manager, Capabilities.OperationInvoker],
+        provides: [CallsCapabilities.CallMenu],
+        activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
+      },
+      () => import('./src/capabilities/call-menu.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
+      'AutoTranscription',
+      {
+        requires: [
+          CallsCapabilities.Manager,
+          CallsCapabilities.MediaService,
+          MeetingCapabilities.SettingsAtom,
+          Capabilities.OperationInvoker,
+        ],
+        provides: [],
+        activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
+        environments: ['browser', 'node', 'tauri'],
+      },
+      () => import('./src/capabilities/auto-transcription.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
       'MeetingSettings',
@@ -72,14 +105,35 @@ const config: Plugin.PluginConfig = Plugin.config({
         requires: [Capabilities.AtomRegistry],
         provides: [MeetingCapabilities.State],
         activatesOn: MeetingEvents.Start,
+        // The app's meeting state needs the app's atom registry, which EDGE's plugin host does not provide.
+        environments: ['browser', 'node', 'tauri'],
       },
       () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
     ),
+    // EDGE hosts the meeting participant in this bundle, and serves it calls-service through the adapter.
+    AppCapability.durableOperation(
+      () => import('./src/capabilities/durable-operation.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
+      'MeetingCallsWire',
+      {
+        provides: [Capabilities.HostServiceAdapter],
+        activatesOn: ActivationEvents.Startup,
+        environments: ['workerd'],
+      },
+      () => import('./src/capabilities/calls-wire.ts', { with: { type: 'module-url' } }),
+    ),
+    SpaceCapability.createObject(() => import('./src/capabilities/create-object.ts', { with: { type: 'module-url' } })),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
       {
         activatesOn: ActivationEvents.Idle,
       },
+    ),
+    Capability.lazyModule(
+      'RoutineTemplates',
+      { provides: [RoutineCapabilities.Template], activatesOn: RoutineEvents.Start },
+      () => import('./src/capabilities/routine-templates.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.pluginAsset({
       pluginId: MeetingNamespace.key,
@@ -91,6 +145,9 @@ const config: Plugin.PluginConfig = Plugin.config({
       roles: [AppSurface.Article],
     }),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
+    AppCapability.skillDefinition(
+      () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
   ],
 });

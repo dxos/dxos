@@ -5,7 +5,7 @@
 import React, { useCallback } from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import type * as Markdown from '@dxos/plugin-markdown/Markdown';
+import type * as Markdown from '@dxos/plugin-document/Markdown';
 import { Form } from '@dxos/react-ui-form';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';

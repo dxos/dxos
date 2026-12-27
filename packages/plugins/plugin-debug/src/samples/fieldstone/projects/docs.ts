@@ -5,7 +5,7 @@
 import * as Effect from 'effect/Effect';
 
 import { Database, EID, type Obj } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { trim } from '@dxos/util';
 
 import { type InboxCrmLinks } from './projects.ts';

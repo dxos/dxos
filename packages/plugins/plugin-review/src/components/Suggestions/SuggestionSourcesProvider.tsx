@@ -4,7 +4,7 @@
 
 import React, { useCallback } from 'react';
 
-import type * as Markdown from '@dxos/plugin-markdown/Markdown';
+import type * as Markdown from '@dxos/plugin-document/Markdown';
 import { type SuggestionSource } from '@dxos/ui-editor';
 
 import { buildSuggestionSources } from '#hooks';

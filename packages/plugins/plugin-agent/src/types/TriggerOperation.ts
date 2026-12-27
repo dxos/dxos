@@ -169,7 +169,7 @@ export const ResetBrain = Operation.make({
     agent: Ref.Ref(Agent.Agent).annotate({ description: 'The agent.' }),
   }),
   output: Schema.Struct({}),
-});
+}).pipe(Operation.mutation('destructive'));
 
 /** Reads the agent's brain as stored, for the debug view; it changes nothing. */
 export const InspectBrain = Operation.make({

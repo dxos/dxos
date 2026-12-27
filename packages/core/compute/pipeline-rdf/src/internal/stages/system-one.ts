@@ -608,13 +608,15 @@ export const extractSystemOne = (
           return Effect.succeed([]);
         }
         const rules = [...(options?.rules ?? []), ...(doc.context ? [contextRule(doc.context)] : [])];
+        // The context is already in the rules.
+        const { context: _context, ...message } = doc;
         const request =
           analysis.whole === undefined
             ? extractChunk(
-                { ...doc, text: analysis.fallback.join('\n') },
+                { ...message, text: analysis.fallback.join('\n') },
                 { ...options, rules: [...rules, claimsRule(analysis.text)] },
               )
-            : extractChunk({ ...doc, text: analysis.text }, { ...options, rules });
+            : extractChunk({ ...message, text: analysis.text }, { ...options, rules });
         return request.pipe(
           AiUsage.withStage('system-one-fallback'),
           Effect.map(({ facts }) => facts),

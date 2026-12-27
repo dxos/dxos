@@ -3,61 +3,64 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useState } from 'react';
+import React, { useMemo } from 'react';
+import { expect, fn, userEvent, within } from 'storybook/test';
 
-import * as Hooks from '@dxos/react-ui/Hooks';
+import { Obj } from '@dxos/echo';
+import { ChatThread, type ChatThreadEvent } from '@dxos/react-ui-assistant';
+import { translations as threadTranslations } from '@dxos/react-ui-assistant/translations';
+import { useFeedModel } from '@dxos/react-ui-feed';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
-import * as Toast from '@dxos/react-ui/Toast';
+import { Message } from '@dxos/types';
 
-import { meta as pluginMeta } from '#meta';
 import { translations } from '#translations';
 
 import { AiUsageQuotaError, parseError } from '../../chat-model/index.ts';
+import { useErrorRow } from './useErrorRow.ts';
 
-type FailureToastProps = {
+type FailureThreadProps = {
   /**
    * Raw failure exactly as it reaches {@link parseError}. The agent runs in a separate process and its
    * failure cause is rendered to a string before it returns, so production typically surfaces a string
    * here (not a typed error); the scenarios below mirror that.
    */
   rawError: unknown;
+  onEvent?: (event: ChatThreadEvent) => void;
 };
 
 /**
- * Renders the failure toast that `Chat.Thread` shows when a request fails: the title comes from the
- * `ai-service-error.label` translation and the description is the message produced by {@link parseError}.
- * Driving the real {@link parseError} keeps the displayed text identical to production for each failure
- * class. The toast is held open (controlled) so it can be reviewed; production auto-dismisses after 20s.
+ * A thread whose last request failed, ended by the row `Chat.Thread` adds. Driving the real {@link parseError} and
+ * {@link useErrorRow} keeps the text and the actions identical to production for each failure class.
  */
-const FailureToast = ({ rawError }: FailureToastProps) => {
-  const { t } = Hooks.useTranslation(pluginMeta.profile.key);
-  const [open, setOpen] = useState(true);
-  const error = parseError(rawError);
-  const action = error instanceof AiUsageQuotaError ? error.action : undefined;
-
+const FailureThread = ({ rawError, onEvent }: FailureThreadProps) => {
+  const error = useMemo(() => parseError(rawError), [rawError]);
+  const errorRow = useErrorRow({ error, retryable: !(error instanceof AiUsageQuotaError), viewUsage: true });
+  const messages = useMemo(
+    () => [
+      Obj.make(Message.Message, {
+        created: new Date().toISOString(),
+        sender: { role: 'user' },
+        blocks: [{ _tag: 'text', text: 'Expand each bullet.' }],
+      }),
+      ...(errorRow ? [errorRow] : []),
+    ],
+    [errorRow],
+  );
+  const model = useFeedModel(messages, { stops: 'prompt' });
   return (
-    <Toast.Provider>
-      <Toast.Toaster />
-      {/* Long, 32-bit-safe duration keeps the toast up for review; larger values overflow setTimeout and fire immediately. */}
-      <Toast.Root open={open} duration={24 * 60 * 60 * 1000} onOpenChange={setOpen}>
-        <Toast.Header icon='ph--warning--regular'>{t('ai-service-error.label')}</Toast.Header>
-        <Toast.Description>{error.message}</Toast.Description>
-        {action && (
-          <Toast.Footer>
-            <Toast.ActionTrigger onClick={() => setOpen(false)}>{t(action.labelKey)}</Toast.ActionTrigger>
-          </Toast.Footer>
-        )}
-      </Toast.Root>
-    </Toast.Provider>
+    <ChatThread.Root model={model} onEvent={onEvent}>
+      <ChatThread.Viewport />
+    </ChatThread.Root>
   );
 };
 
 const meta = {
   title: 'plugins/plugin-assistant/components/Error',
-  render: FailureToast,
-  decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
-  parameters: { translations },
-} satisfies Meta<typeof FailureToast>;
+  render: FailureThread,
+  decorators: [withTheme(), withLayout({ layout: 'column' })],
+  parameters: { layout: 'fullscreen', translations: [...translations, ...threadTranslations] },
+  args: { onEvent: fn() },
+} satisfies Meta<typeof FailureThread>;
 
 export default meta;
 
@@ -85,7 +88,7 @@ export const ModelUnavailable: Story = {
 
 /**
  * The model resolver chain rejecting the configured model before the request leaves the browser —
- * the user's fix is to pick a different model in settings, so the toast names the one that failed.
+ * the user's fix is to pick a different model in settings, so the error names the one that failed.
  */
 export const ModelNotResolved: Story = {
   args: {
@@ -97,5 +100,11 @@ export const ModelNotResolved: Story = {
 export const UnexpectedError: Story = {
   args: {
     rawError: 'something unexpected blew up',
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('assistant.error', undefined, { timeout: 10_000 })).toBeVisible();
+    await userEvent.click(await canvas.findByTestId('assistant.error.retry'));
+    await expect(args.onEvent).toHaveBeenCalledWith({ type: 'retry' });
   },
 };

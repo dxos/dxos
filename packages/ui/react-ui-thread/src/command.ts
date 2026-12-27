@@ -2,42 +2,23 @@
 // Copyright 2024 DXOS.org
 //
 
-import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { type Extension } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { Decoration, EditorView } from '@codemirror/view';
 
-import { mentionPills, tags } from '@dxos/ui-editor';
+import { mentionPills } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
 import { type Mention } from './types.ts';
 
-/**
- * Highlights leading slash-commands (e.g. `/resolve`) in the message composer; `@mention`s render as atomic pills
- * ({@link mentionPills}).
- * https://github.com/codemirror/stream-parser/blob/main/test/test-stream-parser.ts
- */
-const parser = StreamLanguage.define<{ count: number }>({
-  startState: () => ({ count: 0 }),
-  token: (stream, state) => {
-    state.count++;
-    if (stream.eatSpace()) {
-      return null;
-    }
-    // Leading slash-command (first token only).
-    if (state.count === 1 && stream.match(/^\/\w+/)) {
-      return 'tagName';
-    }
-    stream.next();
-    return null;
-  },
-});
+const SLASH_COMMAND = /^\/\w+/;
 
-const styles = HighlightStyle.define([
-  {
-    tag: tags.tagName,
-    class: mx('dx-tag dx-tag-inline dx-tag-indigo mx-0.5'),
-  },
-]);
+const slashCommandMark = Decoration.mark({ class: mx('dx-tag dx-tag-inline dx-tag-indigo mx-0.5') });
+
+/** Highlights a leading slash-command (e.g. `/resolve`); a decoration, as an editor has only one language. */
+const slashCommand = EditorView.decorations.compute(['doc'], (state) => {
+  const match = SLASH_COMMAND.exec(state.doc.line(1).text);
+  return match ? Decoration.set(slashCommandMark.range(0, match[0].length)) : Decoration.none;
+});
 
 // Center the inline `.dx-tag` pills on the text line. An inline tag is an inline box
 // with vertical padding, so on a CodeMirror line it baseline-aligns and rides
@@ -49,12 +30,19 @@ const theme = EditorView.theme({
   },
 });
 
-export const command = ({ mentions }: { mentions?: readonly Mention[] } = {}): Extension => [
-  parser,
-  syntaxHighlighting(styles),
+export type CommandOptions = {
+  mentions?: readonly Mention[];
+  /** Only the listed `mentions` render as pills. */
+  strictMentions?: boolean;
+};
+
+/** Highlights a leading slash-command; `@mention`s render as atomic pills ({@link mentionPills}). */
+export const command = ({ mentions, strictMentions }: CommandOptions = {}): Extension => [
+  slashCommand,
   mentionPills({
     names: mentions?.map(({ name }) => name),
     hue: (name) => mentions?.find((mention) => mention.name.toLowerCase() === name.toLowerCase())?.hue,
+    strict: strictMentions,
   }),
   theme,
 ];

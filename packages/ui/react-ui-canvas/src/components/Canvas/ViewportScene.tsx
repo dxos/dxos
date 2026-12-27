@@ -46,6 +46,8 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
     measured,
     createFrame,
     landing,
+    dropHull,
+    landedScene,
     handlers,
     opening,
     onHandlePointerDown,
@@ -76,6 +78,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
   const time = useAtomValue(timeAspect.atoms.time);
   const drag = useAtomValue(atoms.drag);
   const inside = useAtomValue(atoms.inside);
+  const cut = useAtomValue(atoms.cut);
   const { generated } = timeAspect;
   // Inside an Object the drawing around it goes back: what the scene holds that is not one of its parts. The parts
   // are the elements the composite contributes, which the draw scene has already put in place of the Instance.
@@ -97,10 +100,13 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
   const frameUnit = 1 / Math.max(camera.zoom, MIN_ZOOM);
   // Handles and ports belong to what is drawn: a hidden layer's elements show none.
   const shownScene = useMemo(() => visibleView(displayScene), [displayScene]);
+  const shownLanded = useMemo(() => landedScene && visibleView(landedScene), [landedScene]);
 
   return (
     <div
-      className={mx('absolute pointer-events-none', !measured && 'invisible')}
+      // Keyed on the cuts, so a long jump remounts the scene and it fades in rather than appearing at once.
+      key={cut}
+      className={mx('absolute pointer-events-none', !measured && 'invisible', cut > 0 && 'animate-fade-in')}
       style={{ transform: cameraTransform(camera), transformOrigin: '0 0' }}
       // The time the scene below was sampled at, committed with it: a frame renderer waits until it matches.
       data-frame-time={frameTimeAttribute(time)}
@@ -119,6 +125,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
           liveDepth={liveDepth}
           selected={selection}
           plain={isMoving(drag)}
+          landed={isMoving(drag) ? landedScene : undefined}
           hover={hover}
           hoveredLink={linkHover}
           opening={opening}
@@ -151,6 +158,8 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
           capabilities={capabilities}
           createFrame={createFrame}
           landing={landing}
+          dropHull={dropHull}
+          landed={dropHull ? shownLanded : undefined}
           blocked={blocked}
           lattice={draw.lattice}
           grid={grid}

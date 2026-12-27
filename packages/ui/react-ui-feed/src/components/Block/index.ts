@@ -8,3 +8,4 @@ export * from './widget-state.tsx';
 
 export * from './HtmlBlock.tsx';
 export * from './MarkdownBlock.tsx';
+export { type BlockMarkdownOptions } from './extensions.ts';

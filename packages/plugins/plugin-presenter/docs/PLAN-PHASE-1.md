@@ -113,7 +113,7 @@ SpaceCapability.createObject(…, { environments: ['browser', 'node', 'tauri'] }
 - Consumes: `Presentation.make` (Task 1).
 - Produces: `CreateObjectEntry { id: Type.getTypename(Presentation.Presentation), createObject }` that invokes
   `SpaceOperation.AddObject { object: Presentation.make(props), target: options.target }` — same shape as
-  plugin-markdown `create-object.ts`.
+  plugin-document `create-object.ts`.
 
 - [ ] **Step 1:** Extend `plugin.test.ts`: assert active modules include `${meta.profile.key}.module.Schema`; assert
       `CreateObject` is registered (activate `SpaceEvents.CreateObjectRequested` in the harness, then read

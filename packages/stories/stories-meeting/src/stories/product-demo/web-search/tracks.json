@@ -1,0 +1,44 @@
+{
+  "hash": "02a35c309457bedcb6e4",
+  "style": "talking",
+  "duration": 41.36,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Before we write to Okapi about the seats they dropped, I want to know where the company stands.",
+      "start": 1.5,
+      "end": 6.91
+    },
+    {
+      "speaker": "kofi",
+      "text": "I heard they raised money last month, but I do not have the numbers.",
+      "start": 7.36,
+      "end": 11.33
+    },
+    {
+      "speaker": "astrid",
+      "text": "Kai, can you search the web for the latest funding round of Okapi Payments?",
+      "start": 11.78,
+      "end": 16.64
+    },
+    {
+      "speaker": "kofi",
+      "text": "If they just raised, then cutting twelve seats was not about money.",
+      "start": 17.09,
+      "end": 21.55
+    },
+    {
+      "speaker": "kai",
+      "job": "search",
+      "text": "Okapi Payments closed a 40 million dollar Series B on September 9, led by Tidewater Ventures. They say it pays for expanding into Brazil, and they plan to grow from 120 people to 200.",
+      "start": 26.64,
+      "end": 38.91
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/02a35c309457bedcb6e4",
+  "tracks": {
+    "astrid": 4777045,
+    "kofi": 4845789,
+    "kai": 146026
+  }
+}

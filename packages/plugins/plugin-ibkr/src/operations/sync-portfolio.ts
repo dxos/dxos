@@ -6,14 +6,14 @@ import * as Effect from 'effect/Effect';
 
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Feed, Obj } from '@dxos/echo';
+import { Database } from '@dxos/echo';
 
-import { Ibkr, IbkrOperation } from '#types';
+import { IbkrOperation } from '#types';
 
 import { IBKR_SOURCE } from '../constants.ts';
-import { IbkrConnectionError, IbkrSyncError } from '../errors.ts';
-import { fetchFlexReportXml, parseCash, parsePositions, parseTrades } from '../services/index.ts';
-import { getOrCreatePortfolioFeed } from './feed.ts';
+import { IbkrConnectionError, IbkrSyncError, IbkrUnexpectedFormatError } from '../errors.ts';
+import { fetchFlexReportXml } from '../services/index.ts';
+import { storeReport } from './portfolio.ts';
 
 const getCredential = Effect.gen(function* () {
   const credential = yield* Credential.CredentialsService.getCredential({ service: IBKR_SOURCE });
@@ -27,23 +27,15 @@ const getCredential = Effect.gen(function* () {
 
 const handler: Operation.WithHandler<typeof IbkrOperation.SyncPortfolioReport> = IbkrOperation.SyncPortfolioReport.pipe(
   Operation.withHandler(
-    Effect.fn(function* () {
+    Effect.fn(function* ({ portfolio: portfolioRef }) {
+      const portfolio = yield* Database.load(portfolioRef);
       const { token, queryId } = yield* getCredential;
       const xml = yield* Effect.tryPromise({
         try: () => fetchFlexReportXml({ token, queryId }),
-        catch: (cause) => new IbkrSyncError(cause),
+        // Kept unwrapped so the caller sees a query-configuration fault, not a failed fetch.
+        catch: (cause) => (cause instanceof IbkrUnexpectedFormatError ? cause : new IbkrSyncError(cause)),
       });
-      const fetchedAt = new Date().toISOString();
-      const feed = yield* getOrCreatePortfolioFeed;
-      yield* Feed.append(feed, [Obj.make(Ibkr.Report, { xml, fetchedAt })]).pipe(
-        Effect.provideService(Database.Origin, 'system'),
-      );
-      return {
-        fetchedAt,
-        positions: parsePositions(xml).length,
-        trades: parseTrades(xml).length,
-        cash: parseCash(xml).length,
-      };
+      return yield* storeReport(portfolio, xml);
     }),
   ),
   Operation.opaqueHandler,

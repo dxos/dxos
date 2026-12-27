@@ -250,8 +250,8 @@ export const MediaArtifactForm = ({
         );
       }
 
-      // Gap pushes the connect/generate + overflow to the right end of the toolbar.
-      builder.separator('gap');
+      // The spacer pushes the connect/generate + overflow to the right end of the toolbar.
+      builder.spacer();
 
       if (connected) {
         builder.action(

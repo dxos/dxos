@@ -41,7 +41,7 @@ const config: Plugin.PluginConfig = Plugin.config({
     icon: { key: 'ph--discord-logo--regular', hue: 'indigo' },
     spec: 'PLUGIN.mdl',
     tags: ['labs', 'connector'],
-    dependsOn: ['org.dxos.plugin.thread'],
+    dependsOn: ['org.dxos.plugin.brain', 'org.dxos.plugin.thread'],
   },
   modules: [
     AppCapability.appGraphBuilder(

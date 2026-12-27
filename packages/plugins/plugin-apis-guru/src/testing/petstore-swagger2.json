@@ -1,0 +1,26 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Swagger Petstore", "version": "1.0.0" },
+  "host": "petstore.example.com",
+  "basePath": "/v2",
+  "schemes": ["http", "https"],
+  "securityDefinitions": { "api_key": { "type": "apiKey", "name": "api_key", "in": "header" } },
+  "security": [{ "api_key": [] }],
+  "parameters": { "petId": { "name": "petId", "in": "path", "required": true, "type": "integer" } },
+  "paths": {
+    "/pet/{petId}": {
+      "parameters": [{ "$ref": "#/parameters/petId" }],
+      "get": {
+        "operationId": "getPetById",
+        "summary": "Find pet by ID",
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/pet": {
+      "post": {
+        "parameters": [{ "name": "pet", "in": "body", "required": true, "schema": { "type": "object" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  }
+}

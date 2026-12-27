@@ -104,8 +104,8 @@ class Snapshot<I, O, Rpcs extends Rpc.Any> implements Process.Process<I, O, Rpcs
     return Effect.suspend(() => this.#process.runToCompletion());
   }
 
-  runUntilSettled(): Effect.Effect<void> {
-    return Effect.suspend(() => this.#process.runUntilSettled());
+  runUntilSettled(options?: Process.RunUntilSettledOptions): Effect.Effect<void> {
+    return Effect.suspend(() => this.#process.runUntilSettled(options));
   }
 
   runAndExit(options: { readonly inputs: readonly I[] }): Stream.Stream<O> {

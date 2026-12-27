@@ -9,15 +9,15 @@ import { evalite } from 'evalite';
 import { Model } from '@dxos/ai';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import { Config } from '@dxos/client';
-import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
+import * as Skill from '@dxos/compute/Skill';
 import { EDGE_URLS } from '@dxos/config';
 import { Blob, Collection, Database, Filter, Obj, Ref } from '@dxos/echo';
 import { AccessToken, Connection } from '@dxos/link';
 import * as WeatherSpace from '@dxos/plugin-debug/WeatherSpace';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as Sandbox from '@dxos/plugin-sandbox/Sandbox';
@@ -148,8 +148,8 @@ const SCORERS = [
     name: 'shell-was-used',
     description: 'The session opened a sandbox and ran commands in it.',
     score: (invocations) =>
-      invocations.some(({ name }) => name === Operation.toolName(SandboxOperation.CreateSandbox)) &&
-      invocations.some(({ name }) => name === Operation.toolName(SandboxOperation.Exec)),
+      invocations.some(({ name }) => name === Skill.toolName(SandboxOperation.CreateSandbox)) &&
+      invocations.some(({ name }) => name === Skill.toolName(SandboxOperation.Exec)),
   }),
   Scorer.duration({
     name: 'called-fast',
@@ -171,7 +171,7 @@ const task = createEvalRunner({
     Ref.make(ProjectSkill.make()),
     Ref.make(SandboxSkill.make()),
   ],
-  plugins: [ProjectsPlugin.make(), TasksPlugin.make(), MarkdownPlugin.make(), SandboxPlugin.make()],
+  plugins: [ProjectsPlugin.make(), TasksPlugin.make(), DocumentPlugin.make(), SandboxPlugin.make()],
   types: [
     ...WeatherSpace.make().schemas,
     Collection.Collection,

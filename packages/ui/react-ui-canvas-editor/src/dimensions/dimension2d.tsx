@@ -37,6 +37,7 @@ import {
   type NodeRegistry,
   type PartSelection,
   SceneLayer,
+  type Tool,
   type ViewPlace,
   chainEdits,
   compositeBounds,
@@ -83,12 +84,16 @@ import {
   type EngineEdit,
   type MenuAnchor,
   type MenuLeadSection,
+  type ViewState,
   drawnGrid,
   keep,
+  useSceneDocument,
   useSceneLook,
+  viewAspects,
 } from '../editor/index.ts';
 import { CameraShare, FOLLOW_GLIDE_MS } from './camera-share.ts';
-import { fromTool2D, toTool2D } from './tools2d.ts';
+import { camera2D } from './camera2d.ts';
+import { fromTool2D, toolId, toTool2D } from './tools2d.ts';
 
 /** The shortcuts the shared editor's command table handles, which the 2D engine leaves to it. */
 const HOST_KEYS: ReadonlySet<KeyAction> = new Set<KeyAction>([
@@ -163,7 +168,7 @@ const ObjectThumbnail = ({ id }: { id: ViewId }) => {
  */
 export type Canvas2DHostProps = Pick<
   CanvasRootProps,
-  'drift' | 'onViewChange' | 'refitKey' | 'refitDuration' | 'frame' | 'fitZoom'
+  'drift' | 'onViewChange' | 'refitKey' | 'refitDuration' | 'frame' | 'fitZoom' | 'viewScale'
 >;
 
 const Canvas2DHostContext = createContext<Canvas2DHostProps>({});
@@ -178,7 +183,7 @@ export type Dimension2DOptions = {
   atoms?: CanvasAtoms;
   /**
    * The engine keeps its own shortcuts, undo, clipboard and context menu, for a host that gives the editor no history or
-   * codec (`CanvasEditor`).
+   * codec (`Editor2D`).
    */
   standalone?: boolean;
   /**
@@ -274,7 +279,7 @@ export const createDimension2D =
     const percent = Atom.keepAlive(
       Atom.make((get) => {
         const authored = get(camera.authored);
-        return authored ? Math.round((get(canvas.camera).zoom / authored.zoom) * 100) : undefined;
+        return authored ? camera2D.percent(get(canvas.camera), authored) : undefined;
       }),
     );
     const move = (command: (controller: CanvasController) => void) =>
@@ -285,10 +290,18 @@ export const createDimension2D =
         return isolation ? { path: get(canvas.path), isolate: isolation.composite } : { path: get(canvas.path) };
       }),
     );
+    // The view state over the engine's own atoms, filled as `createViewState`'s is, so the aspects are built the same way.
+    const view: ViewState = {
+      atoms: { selection, tool, editing: path, parts },
+      select: (ids) => registry.set(selection, ids),
+      setTool: (next) => registry.set(tool, next),
+      open: (next) => engine.controller?.navigation.openView(next.length > 0 ? next : [root], { select: [] }),
+      setParts: (next) => registry.set(parts, next),
+    };
     const navigation: EditorNavigation = {
-      atoms: { path, place, zoomable, percent },
+      atoms: { path: view.atoms.editing, place, zoomable, percent },
       commands: {
-        open: (next) => engine.controller?.navigation.openView(next.length > 0 ? next : [root], { select: [] }),
+        open: view.open,
         openPlace: (next, select = []) => engine.controller?.navigation.openPlace(next, { animate: false, select }),
         fit: () => move((controller) => controller.navigation.fit()),
         actual: () => move((controller) => controller.navigation.resetZoom()),
@@ -358,45 +371,58 @@ export const createDimension2D =
       elements.flatMap((element) => (element === undefined || isLink(element) ? [] : [element]));
     const editable = (engine: CanvasServices) =>
       engine.capabilities.create === true && engine.capabilities.delete === true;
-    const edits: Dimension['edits'] = options.standalone
-      ? ({
-          'undo': { enabled: history('canUndo'), run: run((engine) => engine.document.undo()) },
-          'redo': { enabled: history('canRedo'), run: run((engine) => engine.document.redo()) },
-          'cut': { enabled: selected(() => true), run: run((engine) => engine.controller.editing.cut()) },
-          'copy': { enabled: selected(() => true), run: run((engine) => void engine.controller.editing.copy()) },
-          'paste': {
-            enabled: Atom.keepAlive(Atom.make((get) => get(canvas.clipboard) !== undefined && get(canCreate))),
-            run: run((engine) => engine.controller.editing.paste()),
-          },
-          'duplicate': {
-            enabled: selected(() => true),
-            // No offset: the engine steps by the major cell its own grid draws, not by the default one.
-            run: run((engine) => void engine.controller.document.duplicate(registry.get(canvas.selection))),
-          },
-          'delete': { enabled: selected(() => true), run: run((engine) => void engine.controller.selection.delete()) },
-          // Restacking is an update, which `document.order` refuses without: the command shows what it can do.
-          'bring-to-front': {
-            enabled: selected((_elements, engine) => engine.capabilities.update === true),
-            run: run((engine) => void engine.controller.document.order(registry.get(canvas.selection), 'front')),
-          },
-          'send-to-back': {
-            enabled: selected((_elements, engine) => engine.capabilities.update === true),
-            run: run((engine) => void engine.controller.document.order(registry.get(canvas.selection), 'back')),
-          },
-          // A locked node may not leave its View, so a selection holding one is not grouped.
-          'group': {
-            enabled: selected((elements, engine) => {
-              const shapes = nodes(elements);
-              return editable(engine) && shapes.length > 0 && shapes.every((node) => !node.locked);
-            }),
-            run: run((engine) => void engine.controller.selection.group()),
-          },
-          'ungroup': {
-            enabled: selected((elements, engine) => editable(engine) && nodes(elements).some(isInstanceNode)),
-            run: run((engine) => void engine.controller.selection.ungroup()),
-          },
-        } satisfies Partial<Record<string, EngineEdit>>)
-      : undefined;
+    const edits: Dimension['edits'] = {
+      // The engine's in every host: it knows each type's minimum size and whether it resizes.
+      'snap-to-grid': {
+        enabled: selected(
+          (elements, engine) =>
+            engine.capabilities.move === true && elements.some((element) => element && !element.locked),
+        ),
+        run: run((engine) => engine.document.snapToGrid()),
+      },
+      ...(options.standalone
+        ? ({
+            'undo': { enabled: history('canUndo'), run: run((engine) => engine.document.undo()) },
+            'redo': { enabled: history('canRedo'), run: run((engine) => engine.document.redo()) },
+            'cut': { enabled: selected(() => true), run: run((engine) => engine.controller.editing.cut()) },
+            'copy': { enabled: selected(() => true), run: run((engine) => void engine.controller.editing.copy()) },
+            'paste': {
+              enabled: Atom.keepAlive(Atom.make((get) => get(canvas.clipboard) !== undefined && get(canCreate))),
+              run: run((engine) => engine.controller.editing.paste()),
+            },
+            'duplicate': {
+              enabled: selected(() => true),
+              // No offset: the engine steps by the major cell its own grid draws, not by the default one.
+              run: run((engine) => void engine.controller.document.duplicate(registry.get(canvas.selection))),
+            },
+            'delete': {
+              enabled: selected(() => true),
+              run: run((engine) => void engine.controller.selection.delete()),
+            },
+            // Restacking is an update, which `document.order` refuses without: the command shows what it can do.
+            'bring-to-front': {
+              enabled: selected((_elements, engine) => engine.capabilities.update === true),
+              run: run((engine) => void engine.controller.document.order(registry.get(canvas.selection), 'front')),
+            },
+            'send-to-back': {
+              enabled: selected((_elements, engine) => engine.capabilities.update === true),
+              run: run((engine) => void engine.controller.document.order(registry.get(canvas.selection), 'back')),
+            },
+            // A locked node may not leave its View, so a selection holding one is not grouped.
+            'group': {
+              enabled: selected((elements, engine) => {
+                const shapes = nodes(elements);
+                return editable(engine) && shapes.length > 0 && shapes.every((node) => !node.locked);
+              }),
+              run: run((engine) => void engine.controller.selection.group()),
+            },
+            'ungroup': {
+              enabled: selected((elements, engine) => editable(engine) && nodes(elements).some(isInstanceNode)),
+              run: run((engine) => void engine.controller.selection.ungroup()),
+            },
+          } satisfies Partial<Record<string, EngineEdit>>)
+        : {}),
+    };
 
     // The standalone engine keeps its layers and composites itself: no edit of either reaches its host as an intent.
     const engineLayers = Atom.keepAlive(
@@ -567,6 +593,12 @@ export const createDimension2D =
 
     const Root: Dimension['Root'] = ({ Frame, children }) => {
       const { display, options: look } = useSceneLook('SceneEditor.Root2D');
+      const { config } = useSceneDocument('SceneEditor.Root2D');
+      // A profile's rail leaves tools out, and their keys must not pick them either.
+      const allowTool = useMemo(() => {
+        const ids = new Set(config.tools.map(({ id }) => id));
+        return (tool: Tool) => ids.has(toolId(tool));
+      }, [config.tools]);
       const drawn = useDrawnDocument(useAtomValue(atoms.shown));
       const scene = useAtomValue(atoms.scene);
       const open = useAtomValue(atoms.layout);
@@ -632,6 +664,7 @@ export const createDimension2D =
           initialCamera={initialCamera}
           onCameraChange={report}
           hostKeys={options.standalone ? undefined : HOST_KEYS}
+          allowTool={allowTool}
           onContextMenu={picture || (options.standalone && !options.hostMenu) ? undefined : onContextMenu}
           shell={Frame}
           generators={options.generators}
@@ -658,19 +691,7 @@ export const createDimension2D =
 
     return {
       navigation,
-      selection: {
-        atoms: { selection, parts },
-        commands: {
-          select: (ids) => registry.set(selection, ids),
-          setParts: (next) => registry.set(parts, next),
-        },
-      },
-      tools: {
-        atoms: { tool },
-        commands: {
-          setTool: (next) => registry.set(tool, next),
-        },
-      },
+      ...viewAspects(view),
       Root,
       Viewport,
       shortcuts: !options.standalone,

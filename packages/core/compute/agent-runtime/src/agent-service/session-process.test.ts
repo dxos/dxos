@@ -5,11 +5,13 @@
 import { describe, it } from '@effect/vitest';
 import * as Schema from 'effect/Schema';
 
-import { Alarm } from '@dxos/assistant';
+import { Alarm, Harness } from '@dxos/assistant';
 import * as Process from '@dxos/compute/Process';
 import { Message } from '@dxos/types';
 
-import { AgentInput, computeAlarmDelay, isAgentWorkPending, makeInputMessage } from './session-process.ts';
+import { AgentInput, makeInputMessage } from './session-process.ts';
+
+const { computeAlarmDelay, isAgentWorkPending } = Harness;
 
 describe('makeInputMessage', () => {
   it('keeps a bare string prompt as a plain user message', ({ expect }) => {

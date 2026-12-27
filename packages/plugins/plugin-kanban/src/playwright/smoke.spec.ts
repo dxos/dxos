@@ -11,6 +11,9 @@ import { BoardManager } from './board-manager.ts';
 const PORT = 9011;
 const STORY_URL = storybookUrl('plugins-plugin-kanban-containers-kanban--mutable-schema', PORT);
 
+// Clear of the tile's midline, which decides the side that a drop lands on.
+const SIDE_OFFSET = 80;
+
 test.describe('Kanban MutableSchema', () => {
   let page: Page;
   let board: BoardManager;
@@ -41,7 +44,7 @@ test.describe('Kanban MutableSchema', () => {
     expect(col1Label).not.toBeNull();
     expect(col2Label).not.toBeNull();
 
-    await board.column(1).dragTo(board.column(2).header());
+    await board.column(1).dragTo(board.column(2).header(), { x: SIDE_OFFSET, y: 0 });
 
     await expect(board.column(1).title()).toHaveText(col2Label!);
     await expect(board.column(2).title()).toHaveText(col1Label!);

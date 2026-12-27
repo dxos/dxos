@@ -27,5 +27,6 @@
   "devDependencies": {
     "@types/picomatch": "catalog:",
     "@types/yargs": "catalog:"
-  }
+  },
+  "slice": "tooling"
 }

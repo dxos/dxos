@@ -55,7 +55,7 @@ const parseArgs = (argv: string[]): Args => {
           break;
         case '--http':
           httpPort = Number.parseInt(value, 10);
-          if (!Number.isFinite(httpPort) || httpPort <= 0) {
+          if (!Number.isFinite(httpPort) || httpPort < 0) {
             console.error(`Error: --http expects a port number, got "${value}".`);
             process.exit(1);
           }
@@ -108,7 +108,7 @@ const printUsage = (): void => {
       'Options:',
       '  --root <path>       Monorepo root (default: discovered from cwd via pnpm-workspace.yaml)',
       '  --log-path <path>   Append-only JSONL log of tool calls (default: stderr-silent)',
-      '  --http <port>       Run as HTTP server on the given port (default: stdio)',
+      '  --http <port>       Run as HTTP server on the given port, or on any free one for 0 (default: stdio)',
       '  --host <addr>       HTTP bind address (default: localhost)',
       '  --api-key <token>   Require `Authorization: Bearer <token>` on HTTP requests',
       '  -h, --help          Show this help',
@@ -260,7 +260,9 @@ const runHttp = async (serverFactory: () => Awaited<ReturnType<typeof createServ
   await new Promise<void>((resolveListen, rejectListen) => {
     httpServer.once('error', rejectListen);
     httpServer.listen(args.httpPort, args.host, () => {
-      console.error(`[introspect-mcp] HTTP server listening on http://${args.host}:${args.httpPort}/mcp`);
+      const address = httpServer.address();
+      const port = typeof address === 'object' && address ? address.port : args.httpPort;
+      console.error(`[introspect-mcp] HTTP server listening on http://${args.host}:${port}/mcp`);
       if (args.apiKey) {
         console.error('[introspect-mcp] auth: Authorization: Bearer <token> required');
       } else {

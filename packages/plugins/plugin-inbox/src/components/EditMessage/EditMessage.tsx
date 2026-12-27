@@ -298,11 +298,10 @@ export const EditMessage = Util.composable<HTMLDivElement, EditMessageProps>(
                 </>
               )}
 
-              <Field.Root>
+              <Field.Root classNames='col-span-3'>
                 <Field.Label srOnly>{t('draft-subject.label')}</Field.Label>
                 <Input.Root
                   ref={subjectRef}
-                  classNames='col-span-3'
                   placeholder={t('draft-subject.placeholder')}
                   defaultValue={message.properties?.subject}
                   onChange={(event) => updateField('subject', event.target.value)}

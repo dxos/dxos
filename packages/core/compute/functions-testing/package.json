@@ -30,7 +30,6 @@
     "src"
   ],
   "dependencies": {
-    "@dxos/assistant": "workspace:*",
     "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/async": "workspace:*",
     "@dxos/client": "workspace:*",
@@ -54,5 +53,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "beast": {}
+  "beast": {},
+  "slice": "testing"
 }

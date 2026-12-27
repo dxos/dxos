@@ -7,7 +7,7 @@
  *
  * @mdl packages/ui/react-ui-canvas/SPEC.mdl test QA-1 (step "Move and snap")
  * @app react-ui-canvas-editor storybook via `pnpm storybook dev --port=9006 --config-dir=.storybook` in the package, story
- *   `ui-react-ui-canvas-editor-components-canvaseditor--docked`
+ *   `ui-react-ui-canvas-editor-components-2d-editor2d--docked`
  */
 
 // Reads the selected node's edges from the docked properties form, which edits the centre and the size.

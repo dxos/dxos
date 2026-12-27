@@ -11,7 +11,7 @@ import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Feed, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EntityId } from '@dxos/keys';
@@ -72,7 +72,7 @@ describe('Agent prompt (composer plugin harness)', () => {
 
           expect(messageCountAfter).toBeGreaterThan(messageCountBefore);
           expect(result).toBe('ack');
-        }).pipe(Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, Database.Service))),
+        }).pipe(Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, Database.Service))),
         { timeout: 30_000 },
       );
     },

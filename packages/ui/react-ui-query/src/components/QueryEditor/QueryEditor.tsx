@@ -41,6 +41,8 @@ export type QueryEditorProps = Util.ThemedClassName<
      * its own placeholder turns it off, since the two otherwise render run together.
      */
     commandHint?: boolean;
+    /** Shown while the text is empty, in place of one that names tags. */
+    placeholder?: string;
   } & (CompletionOptions & Omit<EditorViewProps, 'initialValue'> & Pick<EditorMenuProviderProps, 'numItems'>)
 >;
 
@@ -49,7 +51,7 @@ export type QueryEditorProps = Util.ThemedClassName<
  */
 export const QueryEditor = forwardRef<EditorController, QueryEditorProps>(
   (
-    { db, tags, value, readonly, numItems = 8, commandHint = true, onChange, onFilterChange, ...props },
+    { db, tags, value, readonly, numItems = 8, commandHint = true, placeholder, onChange, onFilterChange, ...props },
     forwardedRef,
   ) => {
     const { t } = Hooks.useTranslation(translationKey);
@@ -93,7 +95,7 @@ export const QueryEditor = forwardRef<EditorController, QueryEditorProps>(
         createBasicExtensions({
           readOnly: readonly,
           lineWrapping: false,
-          placeholder: t('query-editor.placeholder'),
+          placeholder: placeholder ?? t('query-editor.placeholder'),
           // A single-line query gains nothing from bracket matching, and CodeMirror's default paints
           // `.cm-matchingBracket` with a background while focused — a coloured wash over the braces of
           // an object literal the moment the caret reaches it.
@@ -114,7 +116,7 @@ export const QueryEditor = forwardRef<EditorController, QueryEditorProps>(
         ),
       ],
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [readonly, themeMode, tagsKey],
+      [readonly, themeMode, tagsKey, placeholder],
     );
 
     return (

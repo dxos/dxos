@@ -150,7 +150,7 @@ export const UnbindChannel = Operation.make({
   services: [Database.Service, Capability.Service],
   input: Schema.Struct({ applicationId: Bot.applicationId, discordChannelId: Schema.String }),
   output: Schema.Struct({}),
-});
+}).pipe(Operation.mutation('destructive'));
 
 /**
  * Lets the space read a server's history as the bot, for a back-index, or withdraws that: EDGE grants it only when the

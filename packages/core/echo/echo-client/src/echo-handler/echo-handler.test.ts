@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { Context } from '@dxos/context';
 import { Annotation, DXN, Entity, Filter, Obj, Query, Ref, Relation, Tag, Type } from '@dxos/echo';
+import { TestReplicationNetwork } from '@dxos/echo-host/testing';
 import { EncodedReference } from '@dxos/echo-protocol';
 import {
   ATTR_RELATION_SOURCE,
@@ -22,6 +23,7 @@ import { invariant } from '@dxos/invariant';
 import { EID, EntityId, PublicKey, SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { openAndClose } from '@dxos/test-utils';
+import { arrayMove } from '@dxos/util';
 
 import { Doc } from '../automerge/index.ts';
 import { EchoTestBuilder, createTmpPath } from '../testing/index.ts';
@@ -819,6 +821,61 @@ describe('Reactive Object with ECHO database', () => {
     });
   });
 
+  describe('keyed annotations', () => {
+    // Resolves once both replicas of an object reach the same heads. The database barrier covers only
+    // the space root document, and each object lives in a linked document of its own.
+    const converged = (obj1: Obj.Unknown, obj2: Obj.Unknown): Promise<void> =>
+      new Promise((resolve) => {
+        const heads = (obj: Obj.Unknown) => [...getObjectCore(obj).getHeads()].sort().join();
+        const check = () => {
+          if (heads(obj1) === heads(obj2)) {
+            unsubscribe1();
+            unsubscribe2();
+            resolve();
+          }
+        };
+        const unsubscribe1 = Obj.subscribe(obj1, check);
+        const unsubscribe2 = Obj.subscribe(obj2, check);
+        check();
+      });
+
+    const Scores = Annotation.make({
+      id: 'com.example.annotation.scores',
+      schema: Schema.Record(Schema.String, Schema.Struct({ score: Schema.Number })),
+      keyed: true,
+    });
+
+    test('first entries written concurrently by two peers both survive the merge', async () => {
+      const [spaceKey] = PublicKey.randomSequence();
+      await using network = await new TestReplicationNetwork().open();
+      await using peer1 = await builder.createPeer();
+      await using peer2 = await builder.createPeer();
+      await peer1.host.addReplicator(Context.default(), await network.createReplicator());
+      await peer2.host.addReplicator(Context.default(), await network.createReplicator());
+
+      await using db1 = await peer1.createDatabase(spaceKey);
+      const obj1 = db1.add(Obj.make(TestSchema.Expando, {}));
+      await db1.flush();
+      await using db2 = await peer2.openDatabase(spaceKey, db1.rootUrl!);
+      await db2.waitUntilHeadsReplicated(await db1.getDocumentHeads());
+      await db2._entityManager.loadObjectCoreById(obj1.id);
+      const obj2 = db2.getObjectById<TestSchema.Expando>(obj1.id)!;
+
+      // Same tick: neither peer can have received the other's write.
+      Annotation.update(obj1, Scores, (scores) => {
+        scores.alice = { score: 1 };
+      });
+      Annotation.update(obj2, Scores, (scores) => {
+        scores.bob = { score: 2 };
+      });
+      await converged(obj1, obj2);
+
+      const expected = { alice: { score: 1 }, bob: { score: 2 } };
+      expect(Annotation.get(obj1, Scores).pipe(Option.getOrThrow)).to.deep.eq(expected);
+      expect(Annotation.get(obj2, Scores).pipe(Option.getOrThrow)).to.deep.eq(expected);
+    });
+  });
+
   describe('isDeleted', () => {
     test.skip('throws when accessing meta of a non-reactive-proxy', async () => {
       expect(() => Obj.isDeleted({} as any)).to.throw();
@@ -992,6 +1049,79 @@ describe('Reactive Object with ECHO database', () => {
       expect(Obj.isDeleted(task)).to.be.false;
       expect(Obj.getMeta(task).tags[1]).to.eq(urgent);
       expect(Obj.isDeleted(Obj.getMeta(task).tags[1])).to.be.true;
+    });
+
+    describe('elements removed from an array', () => {
+      const Item = Type.makeObject(DXN.make('com.example.type.testArrayItem', '0.1.0'))(
+        Schema.Struct({ name: Schema.String }),
+      );
+      const List = Type.makeObject(DXN.make('com.example.type.testArrayList', '0.1.0'))(
+        Schema.Struct({
+          refs: Schema.Array(Ref.Ref(Item)),
+          entries: Schema.Array(Schema.Struct({ name: Schema.String, item: Ref.Ref(Item) })),
+        }),
+      );
+
+      const setup = async () => {
+        const { db } = await builder.createDatabase({ types: [Item, List] });
+        const items = ['a', 'b', 'c'].map((name) => db.add(Obj.make(Item, { name })));
+        const list = db.add(
+          Obj.make(List, {
+            refs: items.map((item) => Ref.make(item)),
+            entries: items.map((item) => ({ name: item.name, item: Ref.make(item) })),
+          }),
+        );
+        return { db, items, list };
+      };
+
+      test('come back as refs that resolve', async () => {
+        const { items, list } = await setup();
+        Obj.update(list, (list) => {
+          const removed = [...list.refs.splice(1, 1), list.refs.pop(), list.refs.shift()];
+          expect(removed.every((ref) => Ref.isRef(ref))).to.be.true;
+          expect(removed.map((ref) => ref?.target)).to.deep.eq([items[1], items[2], items[0]]);
+
+          const [entry] = list.entries.splice(0, 1);
+          expect(entry.name).to.eq('a');
+          expect(entry.item.target).to.eq(items[0]);
+        });
+      });
+
+      test('can be put back, so an in-place move keeps every element', async () => {
+        const { db, list } = await setup();
+        Obj.update(list, (list) => {
+          arrayMove(list.refs, 0, 2);
+          arrayMove(list.entries, 2, 0);
+        });
+        await db.flush();
+        expect(list.refs.map((ref) => ref.target?.name)).to.deep.eq(['b', 'c', 'a']);
+        expect(list.entries.map(({ name, item }) => [name, item.target?.name])).to.deep.eq([
+          ['c', 'c'],
+          ['a', 'a'],
+          ['b', 'b'],
+        ]);
+      });
+
+      test('are not lost when the position to put them back at is past the end', async () => {
+        const { list } = await setup();
+        Obj.update(list, (list) => {
+          arrayMove(list.refs, 0, list.refs.length);
+        });
+        expect(list.refs.map((ref) => ref.target?.name)).to.deep.eq(['b', 'c', 'a']);
+      });
+
+      test('come back as tags from the tags of an object', async () => {
+        const { db } = await builder.createDatabase({ types: [Tag.Tag] });
+        const [first, second] = ['first', 'second'].map((label) => db.add(Tag.make({ label })));
+        const task = db.add(Obj.make(TestSchema.Expando, { title: 'A' }));
+        Obj.update(task, (task) => {
+          Obj.addTag(task, first);
+          Obj.addTag(task, second);
+          const { tags } = Obj.getMeta(task);
+          tags.push(...tags.splice(0, 1));
+        });
+        expect(Obj.getMeta(task).tags).to.deep.eq([second, first]);
+      });
     });
 
     test('object with meta pushed to array', async () => {

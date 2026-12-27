@@ -5,7 +5,7 @@
 import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
-import { type Database, DXN, Entity, Filter, JsonSchema, Obj, Query, Scope, Type } from '@dxos/echo';
+import { Annotation, type Database, DXN, Entity, Filter, JsonSchema, Obj, Query, Scope, Type } from '@dxos/echo';
 import { RegistryImpl, type RegistrySource } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { PublicKey, type URI } from '@dxos/keys';
@@ -458,6 +458,45 @@ describe('registry sources', () => {
     expect(registry.requests).toHaveLength(1);
   });
 
+  test('queried objects of an unregistered type have their type, asked for once', async ({ expect }) => {
+    const { reader } = await setupReader(['First', 'Second']);
+    const registry = makeMockRegistry();
+    reader.graph.registerRegistrySource(registry.source);
+
+    const objects = await reader.query(Query.select(Filter.type(DXN.make(TYPENAME, VERSION)))).run();
+    expect(objects.map((object) => Obj.getLabel(object)).sort()).toEqual(['First', 'Second']);
+    expect(objects.every((object) => Obj.getType(object) !== undefined)).toBe(true);
+    expect(registry.requests).toHaveLength(1);
+  });
+
+  test('an object whose type no source supplies is still returned, and a later load asks again', async ({ expect }) => {
+    const { reader, written } = await setupReader(['First', 'Second']);
+    const failing = makeMockRegistry({ fail: true });
+    const unregister = reader.graph.registerRegistrySource(failing.source);
+
+    const query = () => reader.query(Query.select(Filter.id(written[0].id))).run();
+    const [first] = await query();
+    expect(first?.id).toBe(written[0].id);
+    expect(Obj.getType(first)).toBeUndefined();
+    expect(failing.requests).toHaveLength(1);
+
+    unregister();
+    reader.graph.registerRegistrySource(makeMockRegistry().source);
+    const second = await reader.makeRef(Obj.getURI(written[1])).load();
+    expect(Obj.getLabel(second)).toBe('Second');
+    // The type is the registry's now, so the object loaded without it has it too.
+    expect(Obj.getLabel(first)).toBe('First');
+  });
+
+  test('a stalled source does not withhold a queried object', async ({ expect }) => {
+    const { reader, written } = await setupReader(['First']);
+    reader.graph.registerRegistrySource({ resolve: () => new Promise(() => {}) });
+
+    const [object] = await reader.query(Query.select(Filter.id(written[0].id))).run({ timeout: 10_000 });
+    expect(object?.id).toBe(written[0].id);
+    expect(Obj.getType(object)).toBeUndefined();
+  });
+
   test('loading an object of a registered type does not ask the source', async ({ expect }) => {
     const { db } = await setup();
     db.graph.registry.add([Remote]);
@@ -472,7 +511,9 @@ describe('registry sources', () => {
 });
 
 /** A type another plugin publishes; this database never registers it and sees only its JSON Schema. */
-class Remote extends Type.makeObject<Remote>(DXN.make(TYPENAME, VERSION))(Schema.Struct({ title: Schema.String })) {}
+class Remote extends Type.makeObject<Remote>(DXN.make(TYPENAME, VERSION))(
+  Schema.Struct({ title: Schema.String }).pipe(Annotation.LabelAnnotation.set(['title'])),
+) {}
 
 /** The JSON Schema a bundle's catalog carries for the type, which is what EDGE's type registry returns. */
 const remoteJsonSchema = JsonSchema.toJsonSchema(Remote);
@@ -525,6 +566,16 @@ const setup = async () => {
   const peer = await builder.createPeer();
   const db = await peer.createDatabase(PublicKey.random());
   return { db, peer };
+};
+
+/** A database holding objects of `Remote`, and a second client of it, as another bundle's isolate is, that lacks the type. */
+const setupReader = async (titles: readonly string[]) => {
+  const { db, peer } = await setup();
+  db.graph.registry.add([Remote]);
+  const written = titles.map((title) => db.add(Obj.make(Remote, { title })));
+  await db.flush({ indexes: true });
+  const reader = await peer.openDatabase(db.spaceKey, db.rootUrl, { client: await peer.createClient() });
+  return { written, reader };
 };
 
 /** The registrations of a typename; the registry asks the registry sources for what it lacks. */

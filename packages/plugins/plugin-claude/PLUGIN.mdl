@@ -340,7 +340,8 @@ feat F-9: Claude Code (cloud)
     then: |
       the Software group of its Config section holds the project's code
       folder on this device, below the project's repositories, as a path the
-      user types or, in the desktop app, chooses with the folder picker
+      user types or, in the desktop app and under a dev server, chooses in the
+      system's folder dialog
 ```
 
 ## Acceptance
@@ -798,6 +799,13 @@ decision D-18: The dependency is the `dependsOn` this plugin already declares on
   for: user:wittjosiah
   affects: [F-9.6, F-9.7]
   why: Fields from two plugins in one group keep plugin load order, which puts this plugin's ahead of plugin-code's.
+```
+
+```mdl
+decision D-19: The code folder field uses the form toolkit's directory field (`DirectoryAnnotation`) rather than an action of its own, and its folder dialog also opens in a Composer served by a dev server. Replaces the action and the desktop-only limit of [D-16].
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-9.6]
 ```
 
 ## Appendix: Extension Definitions

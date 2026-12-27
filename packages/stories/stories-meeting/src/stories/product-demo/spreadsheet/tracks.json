@@ -1,0 +1,44 @@
+{
+  "hash": "225166ad81a78dd01883",
+  "style": "talking",
+  "duration": 59.2,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Thanks for joining, Kofi. Before the board update I want to go through third quarter revenue.",
+      "start": 1.5,
+      "end": 7.01
+    },
+    {
+      "speaker": "kofi",
+      "text": "Sure. Northpine is still our largest account. Okapi paid the September invoice, but they dropped twelve seats.",
+      "start": 7.46,
+      "end": 14.99
+    },
+    {
+      "speaker": "astrid",
+      "text": "The Stripe receipts are all in my inbox. Kai, can you put together a report of third quarter sales by customer?",
+      "start": 15.44,
+      "end": 23.12
+    },
+    {
+      "speaker": "kofi",
+      "text": "While that is running: Lumen Biotech signed in September, which helps.",
+      "start": 23.57,
+      "end": 28.27
+    },
+    {
+      "speaker": "kai",
+      "job": "report",
+      "text": "The report is ready: Q3 sales by customer. Revenue was $173,400. Northpine Robotics leads at $84,000, and Okapi Payments fell 20 percent in September.",
+      "start": 43.12,
+      "end": 56.75
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/225166ad81a78dd01883",
+  "tracks": {
+    "astrid": 6870975,
+    "kofi": 6882048,
+    "kai": 164233
+  }
+}

@@ -53,7 +53,7 @@ const lastUserText = (request: ScriptedLanguageModel.ScriptedRequest): string =>
 
 /** A watch on a person's work, as the goals skill asks the model to set one up. */
 const watchWork = (refs: Refs, requester: 'alice' | 'bob', subject: string) =>
-  toolCall(Operation.toolName(TriggerOperation.WatchFacts), {
+  toolCall(Skill.toolName(TriggerOperation.WatchFacts), {
     agent: refs.agent,
     requester: refs[requester],
     request: requester === 'alice' ? SCENARIO.alice.ask : SCENARIO.bob.ask,

@@ -4,53 +4,30 @@
 
 import * as Effect from 'effect/Effect';
 
-import { Obj } from '@dxos/echo';
-import { type ContentBlock, type Transcript } from '@dxos/types';
+import { Database, Feed } from '@dxos/echo';
+import { Transcript } from '@dxos/types';
 
-import { type StageWrite } from '../types/index.ts';
 import { type CommitFn } from './PipelineRuntime.ts';
 
 /**
- * In-memory commit sink: records every {@link StageWrite} for assertions and testbench rendering.
+ * In-memory commit sink: records every annotation for assertions and testbench rendering.
  */
 export type CaptureCommit = {
   readonly commit: CommitFn;
-  readonly writes: StageWrite[];
+  readonly annotations: Transcript.Annotation[];
 };
 
 export const captureCommit = (): CaptureCommit => {
-  const writes: StageWrite[] = [];
-  const commit: CommitFn = (write) =>
+  const annotations: Transcript.Annotation[] = [];
+  const commit: CommitFn = (added) =>
     Effect.sync(() => {
-      writes.push(write);
+      annotations.push(...added);
     });
-  return { commit, writes };
+  return { commit, annotations };
 };
 
-/**
- * ECHO commit: applies a stage's output to live objects. Block patches are applied to the block
- * objects in the window slice the stage was invoked with (the runtime passes that slice); the
- * transcript patch is applied to the `Transcript` object. Mutating a live ECHO object propagates
- * via reactivity; a containing `Obj.update` transaction (when present) batches the writes.
- */
+/** ECHO commit: appends a stage's annotations to a transcript's feed. */
 export const makeEchoCommit =
-  (transcript: Transcript.Transcript): CommitFn =>
-  (write, window) =>
-    Effect.sync(() => {
-      for (const update of write.blockUpdates ?? []) {
-        const block: ContentBlock.Transcript | undefined = window[update.index];
-        if (!block) {
-          continue;
-        }
-        const { index: _index, ...patch } = update;
-        // Live ECHO objects must be mutated inside Obj.update; plain blocks (testbench) assign directly.
-        if (Obj.isObject(block)) {
-          Obj.update(block, (block) => Object.assign(block, patch));
-        } else {
-          Object.assign(block, patch);
-        }
-      }
-      if (write.transcriptUpdate) {
-        Obj.update(transcript, (transcript) => Object.assign(transcript, write.transcriptUpdate));
-      }
-    });
+  (db: Database.Database, feed: Feed.Feed): CommitFn =>
+  (annotations) =>
+    Feed.append(feed, annotations.map(Transcript.makeEntry)).pipe(Effect.provide(Database.layer(db)), Effect.orDie);

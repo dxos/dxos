@@ -14,3 +14,4 @@ export * as StoryboardView from './StoryboardView.ts';
 export * as StudioOperation from './StudioOperation.ts';
 export * as StudioSurface from './StudioSurface.ts';
 export * as Variant from './Variant.ts';
+export * as VideoGenerator from './VideoGenerator.ts';

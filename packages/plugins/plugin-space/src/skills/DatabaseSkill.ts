@@ -4,7 +4,6 @@
 
 // @import-as-namespace
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -46,13 +45,13 @@ export const make = (): Skill.Skill =>
 
         # Finding things
         - Query before you write: an object the user refers to usually exists already.
-        - Given a Composer link, resolve it with the ${Operation.toolName(SpaceOperation.ResolveUrl)} tool
+        - Given a Composer link, resolve it with the ${Skill.toolName(SpaceOperation.ResolveUrl)} tool
           to get references to the objects it shows.
         - To point someone at an object somewhere that cannot follow a reference (a chat, an email),
-          send the link the ${Operation.toolName(SpaceOperation.GetObjectLink)} tool returns.
+          send the link the ${Skill.toolName(SpaceOperation.GetObjectLink)} tool returns.
         - Query by typename to narrow, by text to search, or by neither to list everything.
         - Query returns identifiers only unless you pass includeContent; read the ones you need with
-          the ${Operation.toolName(SpaceOperation.GetObjects)} tool, passing every reference in one
+          the ${Skill.toolName(SpaceOperation.GetObjects)} tool, passing every reference in one
           call rather than one at a time.
         - Queue-backed content (mailbox email, calendar events) is invisible to a plain query: pass
           includeQueues, or scope with 'in' to the feed that holds it.

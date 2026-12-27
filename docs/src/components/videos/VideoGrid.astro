@@ -1,0 +1,40 @@
+---
+import VideoCard from './VideoCard.astro';
+import { type DemoVideo } from '../../videos/catalog.ts';
+
+interface Props {
+  videos: readonly DemoVideo[];
+}
+
+const { videos } = Astro.props;
+---
+
+<div class="video-grid">
+  {videos.map((video) => <VideoCard video={video} />)}
+</div>
+
+<style>
+  /*
+   * Hairline rules between cards, as the Webflow feature grids draw them. Each card's 1px shadow fills half the gap
+   * it shares with its neighbour, so an incomplete last row leaves no grey cells.
+   */
+  .video-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    padding: 1px;
+  }
+  @media (max-width: 991px) {
+    .video-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 639px) {
+    .video-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .video-grid > :global(*) {
+    box-shadow: 0 0 0 1px var(--base-color-neutral--neutral-mid);
+  }
+</style>

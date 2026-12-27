@@ -82,6 +82,11 @@
       "types": "./dist/types/src/skills/CalendarSkill.d.ts",
       "import": "./dist/lib/CalendarSkill.mjs"
     },
+    "./Components": {
+      "source": "./src/Components.ts",
+      "types": "./dist/types/src/Components.d.ts",
+      "import": "./dist/lib/ns/Components.mjs"
+    },
     "./Containers": {
       "source": "./src/Containers.ts",
       "types": "./dist/types/src/Containers.d.ts",
@@ -190,6 +195,11 @@
       "types": "./dist/types/src/types/SystemTags.d.ts",
       "import": "./dist/lib/SystemTags.mjs"
     },
+    "./Topics": {
+      "source": "./src/types/Topics.ts",
+      "types": "./dist/types/src/types/Topics.d.ts",
+      "import": "./dist/lib/Topics.mjs"
+    },
     "./testing": {
       "source": "./src/testing/index.ts",
       "types": "./dist/types/src/testing/index.d.ts",
@@ -241,6 +251,9 @@
       ],
       "SystemTags": [
         "dist/types/src/types/SystemTags.d.ts"
+      ],
+      "Topics": [
+        "dist/types/src/types/Topics.d.ts"
       ]
     }
   },
@@ -280,8 +293,8 @@
     "@dxos/pipeline-email": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-connector": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/plugin-graph": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-settings": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
@@ -303,6 +316,7 @@
     "@dxos/ui-types": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/atom-react": "catalog:",
+    "@lezer/markdown": "catalog:",
     "date-fns": "catalog:"
   },
   "devDependencies": {
@@ -316,7 +330,6 @@
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-dnd": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
-    "@dxos/ui-types": "workspace:*",
     "@effect/vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
@@ -336,5 +349,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "plugin-features"
 }

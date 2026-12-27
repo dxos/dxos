@@ -41,6 +41,8 @@ export class SpaceStateManager extends Resource {
   /** Re-runs a space's document-list check; the anchor documents enter the list only once refs exist. */
   private readonly _documentListCheck = new Map<SpaceId, () => void>();
 
+  /** Emitted when a space this host did not store is first assigned a root, once it is persisted and in {@link spaceIds}. */
+  public readonly spaceAdded = new Event<SpaceId>();
   public readonly spaceDocumentListUpdated = new Event<SpaceDocumentListUpdatedEvent>();
 
   constructor({ runtime }: SpaceStateManagerProps) {
@@ -289,6 +291,11 @@ export class SpaceStateManager extends Resource {
     ctx.onDispose(root.changed.on(triggerCheckOnChange));
 
     documentListCheckScheduler.trigger();
+
+    // The space can be removed while it is being saved.
+    if (!prevRootId && this._rootBySpace.has(spaceId)) {
+      this.spaceAdded.emit(spaceId);
+    }
 
     return root;
   }

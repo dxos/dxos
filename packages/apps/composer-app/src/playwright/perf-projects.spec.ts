@@ -282,6 +282,8 @@ const runFlow = async (mode: Mode, scale: Scale, iteration: number) => {
       VIDEO ? { recordVideo: { dir: path.join(artifactDir, 'video'), size: { width: 1280, height: 720 } } } : {},
     );
     const page = await context.newPage();
+    const recordingFrom = Date.now();
+    const recording = await page.video()?.path();
     const network = trackNetwork(page);
 
     const comparability: Comparability = {
@@ -313,6 +315,14 @@ const runFlow = async (mode: Mode, scale: Scale, iteration: number) => {
       snapshotDir,
       counters: COUNTERS,
       counterDir: path.join(artifactDir, 'counters'),
+      ...(recording
+        ? {
+            video: {
+              file: path.relative(path.join(WORKSPACE_ROOT, 'test-results', 'perf'), recording),
+              startedAt: recordingFrom,
+            },
+          }
+        : {}),
     });
 
     // `boot` is its own stage and the profiler cannot start before it: there is no target to attach

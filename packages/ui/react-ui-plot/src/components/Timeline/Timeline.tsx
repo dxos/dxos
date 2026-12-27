@@ -106,23 +106,27 @@ const DIMMED_OPACITY = 0.3;
 
 const DOT_RADIUS = 3.5;
 const CURRENT_DOT_RADIUS = 7;
-const FONT_SIZE = 13;
+
+// The theme's `text-xs`, as the axis is secondary to the events.
+const FONT_SIZE = 12;
 
 // Labels shrink to fit their lane between these sizes; LINE_HEIGHT holds the largest.
 const MIN_LABEL_SIZE = 10;
-const MAX_LABEL_SIZE = 15;
+// The largest is the theme's `text-sm`, which dense lists use.
+const MAX_LABEL_SIZE = 14;
 
 // Room kept beyond the measured width, which does not apply the bold weight.
 const LABEL_MARGIN = 8;
 
 // Dates sit in a fixed-width column beside the spine, smaller than the titles.
-const DATE_FONT_SIZE = 11;
+const DATE_FONT_SIZE = 12;
 const DATE_GAP = 6;
 
 // Text and spacing grow together, so a larger font also spreads the timeline out.
 const FONT_SCALES: Record<Exclude<TimelineFontSize, 'auto'>, number> = { xs: 0.7, sm: 0.85, md: 1, lg: 1.25, xl: 1.5 };
 
-// At this width the automatic size is medium; it scales in proportion, between extra small and extra large.
+// From this width up the automatic size is medium, as other components do not grow with their width; below it the size
+// shrinks in proportion, to extra small.
 const AUTO_FONT_WIDTH = 640;
 
 /** Sizes that follow the font size. */
@@ -140,7 +144,7 @@ type Metrics = {
 const metricsFor = (fontSize: TimelineFontSize = 'auto', width: number): Metrics => {
   const scale =
     fontSize === 'auto'
-      ? Math.min(FONT_SCALES.xl, Math.max(FONT_SCALES.xs, width / AUTO_FONT_WIDTH))
+      ? Math.min(FONT_SCALES.md, Math.max(FONT_SCALES.xs, width / AUTO_FONT_WIDTH))
       : FONT_SCALES[fontSize];
   return {
     font: FONT_SIZE * scale,

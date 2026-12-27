@@ -25,10 +25,16 @@
   "scripts": {
     "build": "tsc"
   },
+  "dependencies": {
+    "ws": "catalog:"
+  },
   "devDependencies": {
-    "@playwright/test": "catalog:"
+    "@dxos/qa": "workspace:*",
+    "@playwright/test": "catalog:",
+    "@types/ws": "catalog:"
   },
   "publishConfig": {
     "access": "restricted"
-  }
+  },
+  "slice": "tooling"
 }

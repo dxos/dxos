@@ -121,7 +121,9 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
       setActiveLocation,
     } = useMosaicContainerContext(MOSAIC_STACK_NAME);
     const selectable = useSelectable(items, getId, itemProps);
-    const visibleItems = useVisibleItems({ id, items, dragging: dragging?.source.data, getId });
+    // An item that is only linked elsewhere is not taken out.
+    const draggingSource = dragging?.link ? undefined : dragging?.source.data;
+    const visibleItems = useVisibleItems({ id, items, dragging: draggingSource, getId });
     invariant(orientation === 'vertical' || orientation === 'horizontal', `Invalid orientation: ${orientation}`);
 
     // Reserve the dragged item's slot the instant it leaves `visibleItems`. The source is removed a frame
@@ -129,7 +131,6 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
     // has fired), which collapses the stack by the item's height and flickers the following tiles upward.
     // Activating the source-slot placeholder (location `index + 0.5`) in a layout effect fills the gap in
     // the same commit, before paint.
-    const draggingSource = dragging?.source.data;
     const sourceIndex = useMemo(() => {
       if (!items || !draggingSource || draggingSource.containerId !== id) {
         return -1;
@@ -268,7 +269,12 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
     const { id, dragging, currentId, itemProps, registerScrollTo } =
       useMosaicContainerContext(MOSAIC_VIRTUAL_STACK_NAME);
     const selectable = useSelectable(items, getId, itemProps);
-    const visibleItems = useVisibleItems({ id, items, dragging: dragging?.source.data, getId });
+    const visibleItems = useVisibleItems({
+      id,
+      items,
+      dragging: dragging?.link ? undefined : dragging?.source.data,
+      getId,
+    });
     // In draggable mode virtual indices alternate: even=placeholder, odd=tile.
     // Wrap estimateSize so placeholders get 0 (their actual negligible height) and
     // tile slots receive the caller's estimate at the correct tile index.

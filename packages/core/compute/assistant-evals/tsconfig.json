@@ -42,6 +42,9 @@
       "path": "../../../plugins/plugin-attention"
     },
     {
+      "path": "../../../plugins/plugin-brain"
+    },
+    {
       "path": "../../../plugins/plugin-client"
     },
     {
@@ -51,16 +54,19 @@
       "path": "../../../plugins/plugin-debug"
     },
     {
+      "path": "../../../plugins/plugin-document"
+    },
+    {
       "path": "../../../plugins/plugin-file"
+    },
+    {
+      "path": "../../../plugins/plugin-finance"
     },
     {
       "path": "../../../plugins/plugin-illustrator"
     },
     {
       "path": "../../../plugins/plugin-inbox"
-    },
-    {
-      "path": "../../../plugins/plugin-markdown"
     },
     {
       "path": "../../../plugins/plugin-presenter"
@@ -73,6 +79,9 @@
     },
     {
       "path": "../../../plugins/plugin-sandbox"
+    },
+    {
+      "path": "../../../plugins/plugin-script"
     },
     {
       "path": "../../../plugins/plugin-sheet"

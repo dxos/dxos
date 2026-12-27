@@ -58,6 +58,11 @@ export type Definition = {
   choices?: AssistantCapabilities.AgentChoices;
   /** The permission mode a chat that chose none runs in. */
   mode?: (chat: Agent.Session) => string | undefined;
+  /**
+   * An account credential the agent runs with in place of the machine's own login, read from the chat's space;
+   * undefined leaves the agent on the machine's login.
+   */
+  credential?: Effect.Effect<string | undefined, never, Database.Service>;
 };
 
 /** The MCP server a session gets Composer's tools from. */
@@ -204,11 +209,20 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
             readOnlyTools: ComposerMcp.READ_ONLY_TOOLS,
             chat,
           })),
-      connect: (cwd, toolsToken) => {
+      connect: (cwd, toolsToken, chat) => {
         const current = helper();
-        return current
-          ? current.connect(definition.id, cwd, toolsToken)
-          : Effect.fail(new AgentError({ message: `${definition.label} ${NO_HOST}.` }));
+        if (!current) {
+          return Effect.fail(new AgentError({ message: `${definition.label} ${NO_HOST}.` }));
+        }
+        // Read per start, so a credential connected or replaced since the last agent is the one it gets.
+        const db = Obj.getDatabase(chat);
+        const credential =
+          definition.credential && db
+            ? definition.credential.pipe(Effect.provideService(Database.Service, Database.makeService(db)))
+            : Effect.succeed(undefined);
+        return credential.pipe(
+          Effect.flatMap((credential) => current.connect(definition.id, cwd, toolsToken, credential)),
+        );
       },
       workspace: (chat) =>
         Effect.gen(function* () {

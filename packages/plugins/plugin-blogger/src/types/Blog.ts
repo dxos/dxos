@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import * as ConnectorAnnotations from '@dxos/plugin-connector/ConnectorAnnotations';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 
 import { PublisherService } from './BloggerCapabilities.ts';

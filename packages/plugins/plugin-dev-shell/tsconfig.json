@@ -17,7 +17,8 @@
   ],
   "include": [
     "dx.config.ts",
-    "src/**/*.ts"
+    "src/**/*.ts",
+    "src/**/*.tsx"
   ],
   "references": [
     {
@@ -55,6 +56,9 @@
     },
     {
       "path": "../../sdk/types"
+    },
+    {
+      "path": "../../ui/react-ui-form"
     },
     {
       "path": "../plugin-claude"

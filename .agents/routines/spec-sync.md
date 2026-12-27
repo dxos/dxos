@@ -41,7 +41,7 @@ You are in the Claude Code cloud sandbox: read `.agents/skills/cloud-sandbox/SKI
 `packages/reflect/deus/docs/DESIGN.md`, `packages/reflect/deus/lang/qa.mdl` (the `op@1.1` section
 and the naming: `scenario` is given/when/then, `test` is executable), and
 `.agents/skills/composer-plugins/SKILL.md` §`PLUGIN.mdl`. The template is
-`packages/reflect/deus/lang/PLUGIN-.template.mdl`; `packages/plugins/plugin-markdown/PLUGIN.mdl`
+`packages/reflect/deus/lang/PLUGIN-.template.mdl`; `packages/plugins/plugin-document/PLUGIN.mdl`
 is the reference for a current spec.
 
 Mode and selection:

@@ -172,13 +172,13 @@
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-github"
     },
     {
       "path": "../plugin-inbox"
-    },
-    {
-      "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-preview"

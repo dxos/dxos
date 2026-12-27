@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { type Identity } from '@dxos/halo';
 import { log } from '@dxos/log';
-import type * as Markdown from '@dxos/plugin-markdown/Markdown';
+import type * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 import { type EditorViewMode } from '@dxos/ui-editor/types';
 import { Branch } from '@dxos/versioning';
@@ -55,7 +55,7 @@ export type VersionedEditor = {
  * binding for core branches, the forked Text for legacy ones); a checkpoint/fork/base renders a
  * detached read-only snapshot; Ambient Suggesting binds to the CURRENT USER's own suggestion branch
  * (find-or-create) so typed edits accrue there for review rather than mutating main. Concentrates
- * plugin-markdown's dependency on the versioning model for the editor-binding concern.
+ * plugin-document's dependency on the versioning model for the editor-binding concern.
  */
 export const useVersionedEditor = ({
   object,

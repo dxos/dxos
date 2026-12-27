@@ -85,6 +85,9 @@
       "path": "../../core/echo/echo-client"
     },
     {
+      "path": "../../core/echo/echo-doc"
+    },
+    {
       "path": "../../core/echo/echo-react"
     },
     {
@@ -211,6 +214,9 @@
       "path": "../plugin-deck"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-file"
     },
     {
@@ -218,9 +224,6 @@
     },
     {
       "path": "../plugin-map"
-    },
-    {
-      "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-observability"

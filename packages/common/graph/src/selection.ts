@@ -24,7 +24,8 @@ export class SelectionModel {
 
   constructor({ mode = 'multi' }: SelectionModelProps = {}) {
     this._registry = Registry.make();
-    this._selected = Atom.make<Set<string>>(new Set<string>());
+    // The registry drops the value of an atom that nothing subscribes to.
+    this._selected = Atom.keepAlive(Atom.make<Set<string>>(new Set<string>()));
     this._mode = mode;
   }
 

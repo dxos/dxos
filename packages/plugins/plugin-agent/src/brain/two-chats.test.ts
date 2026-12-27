@@ -208,7 +208,7 @@ const makeScript =
       const [line, { requester, outcome, when, ongoing }] = watch;
       return {
         parts: [
-          toolCall(Operation.toolName(TriggerOperation.WatchFacts), {
+          toolCall(Skill.toolName(TriggerOperation.WatchFacts), {
             agent: refs.agent,
             requester: refs[requester],
             request: line,

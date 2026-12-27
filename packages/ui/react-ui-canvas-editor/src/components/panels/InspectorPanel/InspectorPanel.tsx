@@ -213,9 +213,8 @@ const Slot = ({
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 /**
- * The panel itself, wherever the host places it: a toolbar with the dock toggle above a padded scroll area of the
- * sections that show, each a bordered frame as tall as its inspector, any number open. Nothing (and no space) while
- * none shows.
+ * The panel itself, wherever the host places it: a toolbar with the dock toggle above a scroll area of the sections
+ * that show, edge to edge and each as tall as its inspector, any number open. Nothing (and no space) while none shows.
  */
 /** The upper half's share of the height until the seam is dragged; the least either half may be dragged to, in rem. */
 const UPPER_PANE_SHARE = 0.6;
@@ -265,13 +264,12 @@ const InspectorPanelContent = () => {
   const upper = visible.filter((section) => section.pane === 'upper');
   const lower = visible.filter((section) => section.pane !== 'upper');
 
-  // One half's sections: a scroll area of bordered frames, each as tall as its inspector, any number open.
+  // One half's sections: a scroll area of sections, edge to edge, each as tall as its inspector, any number open.
   const list = (sections: readonly InspectorSectionDef[]) => (
     <ScrollArea.Root>
       <ScrollArea.Viewport>
         <Accordion.Root
           border={false}
-          classNames='gap-2 p-2'
           onPointerDown={stop}
           onPointerMove={stop}
           onPointerUp={stop}
@@ -289,14 +287,8 @@ const InspectorPanelContent = () => {
           }
         >
           {sections.map((section) => (
-            // Each section is its own bordered frame, clipped so its rows' fills stay inside the rounded border; its
-            // header holds only the label and disclosure.
-            <Accordion.Item
-              key={section.id}
-              value={section.id}
-              classNames='rounded-sm border border-separator overflow-clip'
-              data-testid={`dock-section-${section.id}`}
-            >
+            // The header holds only the label and disclosure.
+            <Accordion.Item key={section.id} value={section.id} data-testid={`dock-section-${section.id}`}>
               <Accordion.ItemTrigger icon={section.icon} classNames='bg-toolbar-surface'>
                 {section.title}
               </Accordion.ItemTrigger>
@@ -320,8 +312,8 @@ const InspectorPanelContent = () => {
           : // The docked panel's surface, so the inspectors look the same wherever the panel sits. Clipped rather than
             // hidden: a hidden box still scrolls, so focusing a control (a switch's input) would scroll the whole panel.
             mx(
-              // As tall as its sections, and never past the bottom toolbars, so they stay reachable.
-              'absolute top-2 right-2 z-10 w-80 max-w-[calc(100%-1rem)] h-auto max-h-[calc(100%-4.25rem)] overflow-clip',
+              // As tall as its sections, and never past the view.
+              'absolute top-2 right-2 z-10 w-80 max-w-[calc(100%-1rem)] h-auto max-h-[calc(100%-1rem)] overflow-clip',
               FLOATING_PANEL,
               'bg-base-surface',
             ),
@@ -331,9 +323,10 @@ const InspectorPanelContent = () => {
     >
       {(actions || onDockedChange || compact) && (
         <Panel.Header asChild>
-          <Toolbar.Root data-testid='dock-toolbar'>
+          {/* No side padding, so its first and last icons line up with the sections' icons and carets. */}
+          <Toolbar.Root classNames='px-0' data-testid='dock-toolbar'>
             {actions}
-            <Toolbar.Separator variant='gap' />
+            <Toolbar.Spacer />
             {compact ? (
               <Button.Root
                 variant='ghost'
@@ -398,7 +391,7 @@ export type InspectorPanelFrameProps = Util.ThemedClassName<
   }>
 >;
 
-/** The narrowest view, in px, that keeps its bottom bars beside a docked panel (`w-80`); narrower, the panel folds to a button. */
+/** The narrowest view, in px, that keeps a usable canvas beside a docked panel (`w-80`); narrower, the panel folds to a button. */
 const COMPACT_WIDTH = 320 + 480;
 
 /**
@@ -423,6 +416,13 @@ const InspectorPanelFrame = ({ classNames, transparent, children }: InspectorPan
 
 InspectorPanelFrame.displayName = 'InspectorPanel.Frame';
 
+/** Renders the sections below where they are placed rather than into the enclosing panel, which then shows none of them. */
+const InspectorPanelDetached = ({ children }: PropsWithChildren) => (
+  <InspectorPanelContext.Provider value={undefined}>{children}</InspectorPanelContext.Provider>
+);
+
+InspectorPanelDetached.displayName = 'InspectorPanel.Detached';
+
 /** Whether the enclosing panel is docked; outside a panel, false. */
 const useInspectorPanelDocked = (): boolean => usePanelState(useContext(InspectorPanelContext))?.docked ?? false;
 
@@ -430,6 +430,7 @@ export const InspectorPanel = {
   Root: InspectorPanelRoot,
   Frame: InspectorPanelFrame,
   Content: InspectorPanelContent,
+  Detached: InspectorPanelDetached,
   useDocked: useInspectorPanelDocked,
 };
 

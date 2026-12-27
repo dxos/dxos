@@ -203,9 +203,16 @@ export const useFollow = ({
   // the tail, by any means, opts back in.
   const lastOffset = useRef(0);
   const gestureAt = useRef(0);
+  const viewportSize = useRef(0);
   const readerLeft = useCallback(
-    (current: number) => current < lastOffset.current - 1 && performance.now() - gestureAt.current < GESTURE_WINDOW,
-    [],
+    (current: number) => {
+      const scroller = scrollerRef.current;
+      const size = (axis === 'block' ? scroller?.clientHeight : scroller?.clientWidth) ?? 0;
+      // A viewport that gets longer pulls the offset back with it, which can be seen here before its observer runs.
+      const pulled = Math.max(0, size - viewportSize.current);
+      return current < lastOffset.current - pulled - 1 && performance.now() - gestureAt.current < GESTURE_WINDOW;
+    },
+    [axis, scrollerRef],
   );
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -356,6 +363,43 @@ export const useFollow = ({
     requestAnimationFrame(verify);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, count, extent, placement, axis, glide, follower, endTarget, scrollerRef.current]);
+
+  // A viewport that gets shorter (a composer below it grows) hides the tail without moving the content, so neither the
+  // correction above nor a scroll event hears of it.
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !enabled) {
+      return;
+    }
+
+    const read = () => (axis === 'block' ? scroller.clientHeight : scroller.clientWidth);
+    viewportSize.current = read();
+    const observer = new ResizeObserver(() => {
+      const previous = viewportSize.current;
+      const size = read();
+      viewportSize.current = size;
+      // A viewport that gets longer pulls the offset back by at most what it gained, which is not the reader scrolling
+      // away. Not read off the extent alone: content that arrived since has already added to it.
+      const extent = axis === 'block' ? scroller.scrollHeight : scroller.scrollWidth;
+      const offset = axis === 'block' ? scroller.scrollTop : scroller.scrollLeft;
+      const pulled = Math.max(offset, lastOffset.current - Math.max(0, size - previous));
+      lastOffset.current = Math.min(lastOffset.current, extent - size, pulled);
+      if (size >= previous || !following.current) {
+        return;
+      }
+
+      const target = endTarget();
+      const current = axis === 'block' ? scroller.scrollTop : scroller.scrollLeft;
+      if (target - current > 1 && !readerLeft(current)) {
+        placement.scrollTo(target);
+        lastOffset.current = target;
+        scroller.scrollTo(axis === 'block' ? { top: target } : { left: target });
+      }
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollerRef.current, enabled, axis, placement, endTarget, readerLeft]);
 
   const onNavigate = useCallback(
     (index: number) => {

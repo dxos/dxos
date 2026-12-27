@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Support } from '../types/index.ts';
+import { type Facts, type Support } from '@dxos/pipeline-support';
 
 /** An external person who writes to the inbox. */
 export type Actor = {
@@ -54,20 +54,6 @@ export const ACTORS = {
 
 export type ActorKey = keyof typeof ACTORS;
 
-/**
- * One fact as an extraction of the message recorded it. A question or request carries the sentence; a statement
- * carries its triple as well.
- */
-export type RecordedFact =
-  | { readonly kind: 'question' | 'request'; readonly text: string }
-  | {
-      readonly kind: 'statement';
-      readonly text: string;
-      readonly subject: string;
-      readonly predicate: string;
-      readonly object: string;
-    };
-
 /** What the pipeline must produce for one question or request of a message. */
 export type ExpectedOutcome =
   | { readonly kind: 'draft'; readonly document: string }
@@ -80,15 +66,15 @@ export type CorpusMessage = {
   readonly created: string;
   readonly subject: string;
   readonly text: string;
-  readonly facts: readonly RecordedFact[];
+  readonly facts: readonly Facts.RecordedFact[];
   /** A stage made to fail for this message, to show a failed row. */
   readonly fault?: Support.StageId;
   /** One entry per question and request, in the order of `facts`. */
   readonly expected: readonly ExpectedOutcome[];
 };
 
-const question = (text: string): RecordedFact => ({ kind: 'question', text });
-const request = (text: string): RecordedFact => ({ kind: 'request', text });
+const question = (text: string): Facts.RecordedFact => ({ kind: 'question', text });
+const request = (text: string): Facts.RecordedFact => ({ kind: 'request', text });
 
 /** The messages the generators send, in the order they are sent. */
 export const CORPUS: readonly CorpusMessage[] = [

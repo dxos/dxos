@@ -44,7 +44,9 @@ export const DraftEmail = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.inbox.draftEmail'),
     name: 'Draft email',
-    description: 'Creates a new email draft.',
+    description:
+      'Creates an email draft. With `replyTo` the draft answers that message: it joins its thread, and an empty `to` ' +
+      'or `subject` takes the sender and a `Re:` subject from it.',
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
@@ -69,6 +71,41 @@ export const DraftEmail = Operation.make({
   }),
   services: [Database.Service],
 }).pipe(Operation.visible);
+
+/**
+ * Saves a summary of one message where the app shows it: an annotation on the mailbox, which the message view and
+ * the contact's related mail read. A message keeps its first summary unless `replace` is set.
+ */
+export const AddSummary = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.inbox.addSummary'),
+    name: 'Add summary',
+    description:
+      "Saves a summary under one message, shown with it and in its sender's related mail; a conversation's summary " +
+      'goes under its newest message, and the thread opens on it. Summaries are ' +
+      "Messages in the mailbox's `annotations` feed whose `parentMessage` is the summarized message's id; read them " +
+      'first to skip messages already summarized rather than writing a summary that is not saved.',
+    icon: 'ph--text-align-left--regular',
+  },
+  services: [Database.Service],
+  input: Schema.Struct({
+    mailbox: Ref.Ref(Mailbox.Mailbox).annotate({
+      description: 'Mailbox the message is in.',
+    }),
+    message: Schema.String.annotate({
+      description: "The summarized message's id.",
+    }),
+    text: Schema.String.annotate({
+      description: 'The summary: a sentence or two of plain text.',
+    }),
+    replace: Schema.optional(Schema.Boolean).annotate({
+      description: 'Save it even when the message already has a summary; the newest one is shown.',
+    }),
+  }),
+  output: Schema.Struct({
+    added: Schema.Boolean.annotate({ description: 'False when the message already had a summary.' }),
+  }),
+});
 
 /**
  * Replies to a message and sends the reply through the mailbox's mail provider. Declares the

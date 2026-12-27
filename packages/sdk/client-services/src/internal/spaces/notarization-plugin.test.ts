@@ -2,14 +2,18 @@
 // Copyright 2023 DXOS.org
 //
 
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { create } from '@bufbuild/protobuf';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { Context } from '@dxos/context';
 import { CredentialGenerator } from '@dxos/credentials';
+import { EdgeHttpClient } from '@dxos/edge-client';
 import { MockHypercoreWriter } from '@dxos/feed-store/testing';
 import { Keyring } from '@dxos/keyring';
 import { SpaceId } from '@dxos/keys';
-import { log } from '@dxos/log';
+import { type LogConfig, type LogEntry, LogLevel, log } from '@dxos/log';
+import { EdgeCallFailedError, FeedProtocol } from '@dxos/protocols';
+import { Runtime_Client_EdgeFeaturesSchema } from '@dxos/protocols/buf/dxos/config_pb';
 import { type Credential } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 import { AdmittedFeed_Designation } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 import { TestBuilder, type TestConnection, TestPeer } from '@dxos/teleport/testing';
@@ -83,5 +87,65 @@ describe('NotarizationPlugin', () => {
 
     expect(peer1.feed.messages.map((c) => c.id)).to.deep.eq([credential.id]);
     expect(peer2.feed.messages.map((c) => c.id)).to.deep.eq([credential.id]);
+  });
+
+  describe('edge polling', () => {
+    const pollingInterval = 1_000;
+
+    const openPolling = async (error: EdgeCallFailedError) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const spaceId = SpaceId.random();
+      const edgeClient = new EdgeHttpClient('http://localhost');
+      const getCredentials = vi.spyOn(edgeClient, 'getCredentialsForNotarization').mockRejectedValue(error);
+      const errors: string[] = [];
+      onTestFinished(
+        log.addProcessor((_config: LogConfig, entry: LogEntry) => {
+          if (entry.level === LogLevel.ERROR) {
+            errors.push(entry.message ?? '');
+          }
+        }),
+      );
+      const plugin = new NotarizationPlugin({
+        spaceId,
+        edgeClient,
+        edgeFeatures: create(Runtime_Client_EdgeFeaturesSchema, { feedReplicator: true }),
+        activeEdgePollingInterval: pollingInterval,
+      });
+      plugin.setWriter(new MockHypercoreWriter<Credential>());
+      plugin.setActiveEdgePollingEnabled(true);
+      await plugin.open();
+      onTestFinished(async () => {
+        await plugin.close();
+      });
+      return { plugin, getCredentials, errors };
+    };
+
+    test('stops for good once edge reports the space deleted, without logging an error', async () => {
+      const { plugin, getCredentials, errors } = await openPolling(
+        new EdgeCallFailedError({
+          message: 'space deleted',
+          status: 410,
+          data: { type: FeedProtocol.ErrorCode.SPACE_DELETED },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(pollingInterval);
+      const calls = getCredentials.mock.calls.length;
+      expect(calls).toBeGreaterThan(0);
+
+      // The agent manager re-enables polling whenever a space changes.
+      plugin.setActiveEdgePollingEnabled(true);
+      await vi.advanceTimersByTimeAsync(5 * pollingInterval);
+      expect(getCredentials.mock.calls.length).toBe(calls);
+      expect(errors).toEqual([]);
+    });
+
+    test('continues after a failure that may pass', async () => {
+      const { getCredentials } = await openPolling(new EdgeCallFailedError({ message: 'unavailable', status: 503 }));
+      await vi.advanceTimersByTimeAsync(5 * pollingInterval);
+      expect(getCredentials.mock.calls.length).toBeGreaterThanOrEqual(5);
+    });
   });
 });

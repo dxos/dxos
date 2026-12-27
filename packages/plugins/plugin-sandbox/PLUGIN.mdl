@@ -26,16 +26,20 @@ minutes runs in one call; a request answered only at the end lost its connection
 
 ## Backends
 
-The operations run against `SandboxService.Service`, which the plugin contributes to the process
-runtime as an `application` service provider. Sandboxes run on EDGE's sandbox-service unless the
-plugin's **Backend** setting is `local`, its default in the desktop app (`DX_SANDBOX_BACKEND=local|edge`
-overrides it under Node or Bun). Local sandboxes are processes confined by the OS sandbox (bubblewrap on Linux, Seatbelt on
+The plugin serves sandboxes as machines of `MachineService` (`@dxos/compute`): it contributes the
+`sandbox` machine provider, and every operation reaches its sandbox as a `Machine` addressed by space
+and sandbox id. Sandboxes run on EDGE's sandbox-service unless the plugin's **Backend** setting is
+`local`, its default in the desktop app (`DX_SANDBOX_BACKEND=local|edge` overrides it under Node or
+Bun); a caller may name the location per call instead. The provider lists the sandboxes on this machine,
+and none of EDGE's, which the service cannot enumerate. Local sandboxes are processes confined by the OS sandbox (bubblewrap on Linux, Seatbelt on
 macOS) via `@carderne/sandbox-runtime`:
 
 - **Where they run**: in-process under Node or Bun. In the desktop app, whose webview cannot spawn
   processes, the plugin starts `dx-sandbox` (this package's `compile-sidecar` output) and the
   webview reaches it on a loopback port with a per-launch token passed over stdin. The launcher is
   annotated `environments: ['tauri']`, so only the Tauri (desktop and iOS) bundles carry it.
+  A page a vite dev server serves reaches the same helper: `SandboxVitePlugin` starts it in the dev
+  server and answers the page's same-origin request with its port and token.
 - **Filesystem**: each sandbox is `$DX_SANDBOX_ROOT/<id>/` (default `~/.local/state/dxos/sandboxes`).
   Commands write only its `workspace/` (their cwd and `$HOME`) and `tmp/`; the user's home directory
   and other sandboxes are unreadable. `/workspace/…` paths in file operations map onto `workspace/`.
@@ -406,4 +410,27 @@ decision D-4: QA-2 creates its repository through `createRepository`, asked of t
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [QA-2, createRepository]
+```
+
+```mdl
+decision D-5: The operations reach sandboxes through `MachineService`, to which the plugin contributes the `sandbox` machine provider; the plugin's own `SandboxService` is removed.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [createSandbox, exec, uploadFile, downloadFile, exposePort, attachRepository, publishFiles]
+```
+
+```mdl
+decision D-6: `createSandbox` stores the sandbox object only once its machine exists, so a backend that refuses it (a local sandbox asked for repositories) leaves no object behind. Fills in [D-5].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [createSandbox]
+  why: The refusal moved into the provider, which runs after the object is made; storing first would leave an orphan.
+```
+
+```mdl
+decision D-7: A page a vite dev server serves runs local sandboxes through the `dx-sandbox` helper, which the dev server starts and points the page to.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [createSandbox, exec]
 ```

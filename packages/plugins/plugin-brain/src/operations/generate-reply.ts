@@ -11,8 +11,10 @@ import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Feed, Filter, Obj } from '@dxos/echo';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
+import { forgetDeleted } from '@dxos/pipeline-conversation';
 import { normalizeEntityId } from '@dxos/pipeline-rdf';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
+import * as ReplyGeneration from '@dxos/plugin-inbox/ReplyGeneration';
 import { DraftMessage, Message } from '@dxos/types';
 import { trim } from '@dxos/util';
 
@@ -64,9 +66,7 @@ const factLine = (fact: Fact.Fact): string => {
 const generatePrompt = (options: { thread: string; facts: string; sender: string }): string => trim`
   Draft a reply to the email thread below, addressed to ${options.sender}.
   ${options.facts.length > 0 ? 'Use the known facts where relevant, hedging non-certain ones (factuality codes: CT certain, PR probable, PS possible; trailing "-" means negated).' : ''}
-  Match the tone of the thread, be concise, and answer any questions the last message asks.
-  Do not invent commitments or information that is not grounded in the thread or the facts.
-  Respond with ONLY the reply body text — no subject line, no salutation placeholders like [Name].
+  ${ReplyGeneration.INSTRUCTIONS}
 
   ${options.facts.length > 0 ? `Known facts about the participants:\n${options.facts}\n` : ''}
   Thread (oldest first):
@@ -121,17 +121,21 @@ export const generateReply = (options: {
       .join('\n---\n');
 
     // Facts about the participants (sender + thread senders), deduped, bounded. Advisory: a failing
-    // store must not block drafting.
+    // store must not block drafting, and one that could not forget deleted messages is not read.
     const memory = yield* MemoryService.MemoryService;
-    const participants = [
-      ...new Set([senderLabel(message), ...thread.map(senderLabel)].filter((label) => label !== undefined)),
-    ];
+    const current = yield* forgetDeleted().pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    const participants = current
+      ? [...new Set([senderLabel(message), ...thread.map(senderLabel)].filter((label) => label !== undefined))]
+      : [];
     const factsById = new Map<string, Fact.Fact>();
     for (const participant of participants) {
       const facts = yield* memory
         .query(MemoryQuery.facts({ entity: Fact.EntityKey.make(normalizeEntityId(participant)) }))
         .pipe(Effect.orElseSucceed((): readonly Fact.Fact[] => []));
-      for (const fact of facts) {
+      for (const fact of facts.filter((fact) => !Fact.isMention(fact))) {
         factsById.set(fact.id, fact);
       }
     }

@@ -68,11 +68,11 @@
     "@dxos/keys": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/plugin-illustrator": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
     "@dxos/plugin-kanban": "workspace:*",
     "@dxos/plugin-map": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-sheet": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
@@ -89,7 +89,6 @@
     "@fontsource/poiret-one": "catalog:",
     "@tldraw/store": "catalog:",
     "@tldraw/tlschema": "catalog:",
-    "@tldraw/utils": "catalog:",
     "date-fns": "catalog:"
   },
   "devDependencies": {
@@ -97,6 +96,7 @@
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@storybook/react-vite": "catalog:",
+    "@tldraw/utils": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "effect": "catalog:",
@@ -110,5 +110,6 @@
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
-  }
+  },
+  "slice": "plugin-shell"
 }

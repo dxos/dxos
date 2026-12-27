@@ -8,3 +8,4 @@ export * from './selection.ts';
 export * from './contact.ts';
 export * from './resolver.ts';
 export * from './contact-extractor.ts';
+export * from './correspondence.ts';

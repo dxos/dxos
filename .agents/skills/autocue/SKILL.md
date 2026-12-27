@@ -2,7 +2,7 @@
 name: autocue
 description: >-
   Record a demo of the running app that the agent drives itself — a `.mdl` QA test or an ad-hoc
-  walkthrough — trimmed of dead air and shipped as an autocue bundle on dx.pub (`pack.mjs --upload`):
+  walkthrough — trimmed of dead air and shipped as an autocue bundle on dx.pub and to the QA service (`pack.mjs --upload`):
   a player page with chapters, the spec, where it was recorded and a prompt to record it again.
   Use when asked to demo a feature, show a flow working in the real app, produce a video or
   screenshots of the UI, or execute a flow whose steps have no operation behind them. Also covers
@@ -104,8 +104,9 @@ run, edit the script when the user steers, and read the result.
 
 Check for a committed flow first: one that has already run end to end lives in an `autocue/` folder at the
 root of the package it exercises (`packages/apps/composer-app/autocue/`, or a plugin's own), and running it
-in place beats rewriting it. [DEMOS.md](DEMOS.md) lists every committed flow and its published video; add a
-row when you commit one.
+in place beats rewriting it. [DEMOS.md](DEMOS.md) lists every committed flow, its latest video and every
+bundle on dx.pub. It is generated: after you commit a flow, run `node .agents/skills/autocue/scripts/index.mjs` and
+commit DEMOS.md with it. Never add a row by hand; to change a row's Shows text, edit it and run the script again.
 
 **Otherwise the `.mdl` test comes first, and the script second.** A flow binds a spec; it is not one. The
 test carries the intent a reviewer checks — `given`, each step's `do:`/`expect:`, and every product fact the
@@ -435,7 +436,7 @@ C '{"op":"stop"}'          # closes the context — this is what writes the vide
 ```
 
 Ops: `goto` `cut` `click` `fill` `type` `press` `keys` `hover` `drag` `waitFor` `text` `count` `eval` `invoke`
-`caption` `clearCaption` `title` `speed` `sleep` `screenshot` `run` `steps` `status` `abort` `stop`. In manual mode `stop` leaves the browser open, and `run` executes a flow script (see "Drive it from a flow script"). `invoke` takes `key`, `input` and an optional
+`caption` `clearCaption` `title` `thumbnail` `speed` `sleep` `screenshot` `run` `steps` `status` `abort` `stop`. In manual mode `stop` leaves the browser open, and `run` executes a flow script (see "Drive it from a flow script"). `invoke` takes `key`, `input` and an optional
 `spaceId`, and runs the operation through `composer.invoke`. `selector` takes any Playwright selector; `text` selects
 by visible text instead. Every op answers `{ok:true,...}` or `{ok:false,error}` and never kills the
 driver.
@@ -476,6 +477,7 @@ encoder is a fixed 1 Mbit realtime VP8, so asking it for a bigger frame only sme
 | `--width`          | `1728`          | CSS viewport (with `--height 1080`); sets the layout, not sharpness — `1280`/`800` for a small-laptop look                        |
 | `--crf`            | `28`            | VP9 quality, lower is better and larger                                                                                           |
 | `--fps`            | `25`            | cap on frames kept during motion; still stretches cost one frame whatever this is                                                 |
+| `--capture`        | `screencast`    | `x11` runs Chromium headed on its own Xvfb screen and grabs it with ffmpeg at a steady `--fps` (Linux; see below)                 |
 | `--quality`        | `92`            | JPEG quality of the screencast frames                                                                                             |
 | `--theme`          | `dark`          | emulated `prefers-color-scheme`; `light` for a light recording                                                                    |
 | `--action-timeout` | `5000`          | ms a gesture (or a flow script's raw locator) waits for its target; a wrong selector fails fast                                   |
@@ -485,6 +487,19 @@ encoder is a fixed 1 Mbit realtime VP8, so asking it for a bigger frame only sme
 | `--persist`        | `off`           | `on` records from `--profile`, signed in during a manual session, instead of a fresh browser                                      |
 | `--headed`         | `off`           | `on` shows a recording's window, so a person can watch the take as it is recorded                                                 |
 | `--idle-timeout`   | `300000`        | ms with no op in flight before the recorder holds its last frame; `0` never holds                                                 |
+
+**For smooth motion, capture the screen, not the screencast.** Chromium's screencast sends a frame only after the
+previous one is acknowledged, and each is a JPEG encoded on the browser's own threads, so its rate falls as the frame
+grows: on a 4-core cloud sandbox it measured 34 fps at 1x and 8 fps at 2x, whatever `--fps` asks for. `--capture x11`
+runs Chromium headed on an Xvfb screen, finds the page's rectangle below the window's chrome, and has ffmpeg grab it at
+`--fps` into a fast H.264 file that `stop` transcodes to VP9. Rendering is in software there too, so the frame size
+still sets the rate: `--capture x11 --scale 1 --fps 60` measured 50–60 distinct frames a second through a Composer take
+at 1920x1080, where 2x managed about 3. Trim it with the same `--fps 60`, since `trim-static.mjs` resamples to its own
+`--fps` (15 by default), and check the result with
+`ffprobe -v error -select_streams v -show_entries stream=avg_frame_rate <video>`. That reports the encoded rate,
+repeated frames included; count distinct frames (`ffmpeg -i <video> -vf mpdecimate -f null -`) to judge smoothness.
+It needs Xvfb (`apt-get install -y xvfb`) and an ffmpeg with `x11grab` and `libx264`; the driver refuses
+`--capture x11` without them. Without `libvpx-vp9` it warns and records at 1x through Playwright instead.
 
 **`deviceScaleFactor` alone does not make the video 2x.** The page renders at 2x (`devicePixelRatio`
 reads 2, screenshots are sharp), but Chromium's screencast still captures at CSS size, so the frames
@@ -530,7 +545,9 @@ C '{"op":"caption","value":"Step 2 — Play 1. e4: drag the e2 pawn to e4","subt
 ```
 
 `"position"` (`top`, `middle` or `bottom`) on a caption moves it, and the captions after it, off whatever the
-step shows: `--caption-position` is only where they start.
+step shows: `--caption-position` is only where they start. `"quiet": true` paints nothing and clears the banner,
+but still records the line, with its `hold`, in the timeline: the subtitles and the trimmer's reading windows keep it,
+so a spoken line can pace a take without being shown.
 
 When running a `.mdl` test, the caption is the step's `do:` text verbatim and the subtitle is where it
 came from. A viewer then sees the spec and the app agreeing, which is the whole point of the artifact.
@@ -583,6 +600,9 @@ Motion with no content in it, such as an agent's spinner and scrolling tool call
 the cap cannot remove it. Wrap it in `await demo.speed({ factor: 10 })` … `await demo.speed({ factor: 1 })`:
 the trimmer keeps every tenth frame of that stretch, and a `⏩ 10×` badge is shown while it plays, so
 the viewer knows time was skipped.
+`demo.speed({ factor: 0 })` drops what follows from the cut entirely, with no badge, until the next
+`speed`: use it for a retry that is not part of the story, such as sending a broken build back to the
+agent, so the take carries on instead of being recorded again from the start.
 
 ### Tuning the motion metric
 
@@ -642,6 +662,12 @@ node .agents/skills/autocue/scripts/trim-static.mjs --in /tmp/demo/session.webm 
   offline and agents collaborating alongside people.
 - **Finish typing in a document with one blank line** (two Enters at the end of the text), so it never stops
   mid-line on camera.
+- **Pick the thumbnail.** The step whose screen shows what the demo is about calls `await demo.thumbnail()` once that
+  screen is up (`{ caption: false }` clears the caption first). It is the still that the player, dx.pub and the QA
+  dashboard show before play. Choose the frame a person would recognise the feature from: the result with its data in,
+  never a menu, a spinner or an empty state. With no mark, `pack.mjs` takes the end of the last chapter; to change the
+  still of a finished take, pack it again with `--poster <seconds>`. Look at the `poster.jpg` in the bundle before you
+  upload.
 - **No action feed.** Recordings leave the top-right feed of gestures off (`--pills on` restores it); the cursor
   and click ripple still show what is clicked.
 
@@ -651,7 +677,7 @@ This upload is not how a demo is shared; that is the bundle (§5). It exists so 
 post can embed one video file. The finished video (the narrated MP4 when there is one) is uploaded to the Composer media bucket as
 `demos/<yyyy-mm-dd>-<name>.<ext>` and served from `https://assets.composer.space` (the bucket's dev URL is
 `https://pub-343732155ecd4a85bba38961213b0515.r2.dev`). `<name>` is the package the flow lives in, e.g.
-`plugin-markdown`, taken from the flow path the driver writes to `timeline.json`; `--name` overrides it,
+`plugin-document`, taken from the flow path the driver writes to `timeline.json`; `--name` overrides it,
 `--folder` replaces `demos` (blog post videos use `--folder blog --name <post-slug>`), and `--upload off` skips
 the upload. The bucket is `composer` (`AUTOCUE_R2_BUCKET` to change it). It uses
 `hosting-artifacts`' `upload-artifact.mjs`, so it needs R2 keys. Generate a gitignored `.env` once with
@@ -725,6 +751,16 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
 
 - **Share the dx.pub link it prints**, `https://dx.pub/demo/<date>-<slug>/`. `pack.mjs` checks that the page
   answers before printing it, and prints the bucket's r2.dev URL instead only when dx.pub does not.
+- **The QA service gets the demo too.** After the upload, `pack.mjs` sends each demo's video, still and chapters to
+  the QA service, as a test of kind `demo` that names the `.mdl` test it shows, so Composer's Testing › Flows has the
+  recording beside that flow's tests. Check that it printed `qa: pushed.`; when it says that there is no
+  token, ask the user to run `pnpm qa login` once per machine, and send it without packing again:
+  `node packages/common/qa/bin/qa.ts push --bundle <out> --url <dx.pub link>`. The service deletes a demo after 90
+  days and the dx.pub page stays, so dx.pub is still the link to share. `--qa off` skips it.
+- **Update the index after every upload.** Run `node .agents/skills/autocue/scripts/index.mjs`: it lists the bucket
+  with the same R2 keys, reads each bundle's `autocue.json`, and links the new take from its flow's row in
+  [DEMOS.md](DEMOS.md). Commit the change with the flow's PR, or in a follow-up when the upload came after the merge.
+  After a flow commit in a session without R2 keys, `--offline` skips the bucket and keeps the links DEMOS.md has.
 - **Only committed flows are packed.** Record the take with `run` on the flow's own path
   (`packages/<package>/autocue/<name>.mjs`), committed and unchanged; a take of `/tmp/demo/flow.mjs` is a rehearsal
   and `pack.mjs` refuses it, since no one else can check it out. Push the branch before you share the link: the
@@ -744,6 +780,21 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
   a bundle.
 
 The trimmer's `<name>.html` viewer is for reviewing a take locally before you pack it, not for sharing.
+
+### Takes the website shows
+
+dxos.org plays a take in a dialog under its title, with a seek bar cut into its chapters and the summary below
+(`docs/src/videos/catalog.ts` picks them; `docs/SPEC.mdl` F-23 is the contract). The page already says what the take
+is, so an intro or outro only takes up seconds and chapters. A take the site links meets all of these:
+
+- **Recorded in Composer**, never in Storybook (§1). The site sells the app.
+- **Dark.** Keep the driver's default `--theme dark` and the default caption colours.
+- **No countdown.** Run the flow with `"countdown": false`.
+- **No intro.** The flow issues no `title` op, so the take opens on the app with the first step's caption.
+- **No outro.** Trim with no `--ident`, `--open` or `--close`. The last chapter is the flow's closing step: the
+  finished result on screen.
+
+A take that misses one of these stays on dx.pub, but the site does not link it until it is recorded again.
 
 ## 5b. Attaching a demo to a PR
 

@@ -5,6 +5,12 @@
 /** `Connector.id` for the JMAP mail connector (RFC 8620/8621); stored as `Connection.connectorId`. */
 export const JMAP_MAIL_CONNECTOR_ID = 'jmap-mail';
 
+/** `Connector.id` for JMAP calendars (JMAP Calendars, or CalDAV when the account offers no JMAP calendars). */
+export const JMAP_CALENDAR_CONNECTOR_ID = 'jmap-calendar';
+
+/** `Connector.id` for JMAP contacts (RFC 9610). */
+export const JMAP_CONTACTS_CONNECTOR_ID = 'jmap-contacts';
+
 /**
  * Default JMAP server host pre-filled in the credential form. Fastmail is the canonical JMAP
  * provider; the session is discovered at `https://${host}/.well-known/jmap`.

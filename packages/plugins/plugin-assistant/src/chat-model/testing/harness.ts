@@ -17,7 +17,7 @@ import { ProcessManager } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Registry } from '@dxos/echo';
 
 import { type SpaceServices } from '../chat-model.ts';
@@ -44,6 +44,18 @@ export const makeSpaceLayer: Effect.Effect<Layer.Layer<SpaceServices>, never, Sp
   return Layer.mergeAll(base, Layer.succeed(Agent.Service, agentService));
 });
 
+/**
+ * The chat model's space layer over the real agent service as `decorate` returns it, so a test can
+ * hold one of its verbs open and observe the chat model while the agent is still on its way.
+ */
+export const makeDecoratedSpaceLayer = Effect.fnUntraced(function* (
+  decorate: (service: Agent.ServiceApi) => Agent.ServiceApi,
+) {
+  const base = yield* pickBaseServices;
+  const agentService = yield* Agent.Service;
+  return Layer.mergeAll(base, Layer.succeed(Agent.Service, decorate(agentService)));
+});
+
 /** The chat model's space layer with a stub agent service, to script the trace stream directly. */
 export const makeStubSpaceLayer = (
   agentService: Agent.ServiceApi,
@@ -58,11 +70,9 @@ export const makeStubSpaceLayer = (
 export const makeTestRuntime: Effect.Effect<
   Capabilities.ProcessManagerRuntime,
   never,
-  ProcessManager.Service | Operation.Service | ServiceResolver.ServiceResolver | Scope.Scope
+  ProcessManager.Service | Operation.Service | ServiceBroker.ServiceBroker | Scope.Scope
 > = Effect.gen(function* () {
-  const services = yield* Effect.context<
-    ProcessManager.Service | Operation.Service | ServiceResolver.ServiceResolver
-  >();
+  const services = yield* Effect.context<ProcessManager.Service | Operation.Service | ServiceBroker.ServiceBroker>();
   const manager = PluginManager.make({
     pluginLoader: (id: string) => Effect.die(new Error(`No plugins in test runtime: ${id}`)),
     plugins: [],

@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as fs from 'node:fs/promises';
 
 import { CommandConfig } from '@dxos/cli-util';
+import { ConfigService } from '@dxos/client';
 import {
   DEFAULT_PROFILE,
   DX_CACHE,
@@ -84,6 +85,15 @@ export const reset = Command.make(
   ({ hard }) =>
     Effect.gen(function* () {
       const { profile, json } = yield* CommandConfig;
+      const config = yield* ConfigService;
+
+      if (config.values.runtime?.client?.remoteSource) {
+        return yield* Effect.fail(
+          new CliError({
+            message: 'Refusing to run with DX_HOST set: this command deletes local files, not the data of the app.',
+          }),
+        );
+      }
 
       if (!hard) {
         yield* Console.error(

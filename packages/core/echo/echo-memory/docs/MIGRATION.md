@@ -73,7 +73,7 @@ two together over native SQLite for the CLI and tests. The package depends on no
 - [ ] EDGE: `FeedSpace` accepts `facts`, which joins its space deletion (`FEED_SPACE_NAMESPACES`), backups
       (`FEED_NAMESPACES`) and `QueueSubspaceTag`; its `MemoryObject` follows the feed as a replica (D-59).
 - [ ] Space archives: export and import map every non-trace namespace to `data`; keep `facts` as `facts`.
-- [x] Operations get `MemoryService` and `RdfStore` for their space from plugin-client's space-affinity layers,
+- [x] Operations get `MemoryService` and `RdfStore` for their space from plugin-brain's space-affinity layers,
       like `Database.Service` [F-1.5].
 - [x] plugin-brain: operations declare `MemoryService`; `FactStoreRegistry` and the `FactStore` layer are over the
       space memory (D-52, D-55).
@@ -139,7 +139,7 @@ two together over native SQLite for the CLI and tests. The package depends on no
       require `MemoryService`; remove `src/store` once empty. (Type imports already point at echo-memory.)
       `fact-graph.ts` (graph view over facts) moves to echo-memory if it stays pure, else to react-ui-rdf.
 - [x] `@dxos/brain`: `Encoding` and the evaluator take `Fact` from echo-memory.
-- [ ] `@dxos/pipeline-email` (`fact-pipeline.ts`, `corpus/ledger.ts`, `stages/extract-facts.ts`),
+- [ ] `@dxos/pipeline-email` (`corpus/ledger.ts`, `stages/extract-facts.ts`),
       `@dxos/pipeline-discord` (`pipeline.ts`, `stages/*`, `testing`), `@dxos/crawler`
       (`stages/extract-facts.ts`, `stages/topics.ts`, `testing`).
 - [x] `@dxos/react-ui-rdf`: fact type imports. (`SparqlRow` still from pipeline-rdf.)

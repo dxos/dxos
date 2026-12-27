@@ -72,6 +72,9 @@ const config: Plugin.PluginConfig<NativeOptions> = Plugin.config<NativeOptions>(
       content: () => import('./PLUGIN.mdl?raw', { with: { type: 'module-url' } }),
       mimeType: 'application/x-mdl',
     }),
+    AppCapability.reactContext(() => import('./src/capabilities/react-context.tsx', { with: { type: 'module-url' } }), {
+      environments: ['tauri'],
+    }),
     AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
       roles: [AppSurface.Article],
     }),

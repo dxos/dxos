@@ -2,19 +2,21 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Meta, type StoryObj } from '@storybook/react-vite';
+import { type Decorator, type Meta, type StoryObj } from '@storybook/react-vite';
+import React from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type ContentMap, DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
 import { type Database, Obj, Ref } from '@dxos/echo';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import { random } from '@dxos/random';
 import { DEFAULT_CELL, fromRenderLists2D } from '@dxos/react-ui-canvas';
+import { type EditorProfile } from '@dxos/react-ui-canvas-editor';
 import { linkKey, nodeKey } from '@dxos/react-ui-canvas/headless';
 import { createNestedDeepTree } from '@dxos/react-ui-canvas/testing';
 import { type Scene, toEcho } from '@dxos/scene';
@@ -29,6 +31,7 @@ import { Canvas } from '#types';
 
 import types from '../../capabilities/schema.ts';
 import { addTestCanvas, addUnloadedCanvas } from '../../testing/canvas.ts';
+import { CanvasProfileContext, WHITEBOARD_PROFILE } from './profile.ts';
 
 random.seed(1234);
 
@@ -43,7 +46,7 @@ const withDrawing = (
 ) =>
   StoryHarness.decorators({
     types: [Drawing.Drawing, Drawing.Canvas, Markdown.Document, ...types],
-    plugins: [IllustratorPlugin.make(), CanvasPlugin.make(), MarkdownPlugin.make()],
+    plugins: [IllustratorPlugin.make(), CanvasPlugin.make(), DocumentPlugin.make()],
     onInit: async ({ space }) => {
       const canvas = addTestCanvas(space.db, (content, root) => seed(space.db, content, root));
       const drawing = space.db.add(Drawing.make({ name: 'Canvas', canvas }));
@@ -138,6 +141,23 @@ const seedBasic: Seed = (_db, content, scene) => {
 
 export const Default: Story = {
   decorators: withDrawing(seedBasic),
+};
+
+/** Asks the canvas articles in the story for `profile`'s editor. */
+const withProfile =
+  (profile: EditorProfile): Decorator =>
+  (Story) => (
+    <CanvasProfileContext.Provider value={profile}>
+      <Story />
+    </CanvasProfileContext.Provider>
+  );
+
+/**
+ * A whiteboard (`WHITEBOARD_PROFILE`): no hull or view tools, and the selection's style in a floating card in place
+ * of the inspector panel.
+ */
+export const Whiteboard: Story = {
+  decorators: [...withDrawing(seedBasic), withProfile(WHITEBOARD_PROFILE)],
 };
 
 /**
@@ -345,7 +365,7 @@ let describeEmbedTarget: (() => Promise<string>) | undefined;
 export const MarkdownEmbed: Story = {
   decorators: StoryHarness.decorators({
     types: [Drawing.Drawing, Drawing.Canvas, Markdown.Document, ...types],
-    plugins: [IllustratorPlugin.make(), CanvasPlugin.make(), MarkdownPlugin.make()],
+    plugins: [IllustratorPlugin.make(), CanvasPlugin.make(), DocumentPlugin.make()],
     onInit: async ({ space }) => {
       const drawing = addDocumentDrawing(space.db, DSL.readScenes(EXEMPLARS.subscene).document);
       describeEmbedTarget = async () => {

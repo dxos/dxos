@@ -101,6 +101,78 @@ describe('FeedDataSource', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('reports positions assigned to blocks it already read, once', () =>
+    Effect.gen(function* () {
+      const { source, append, spaceId, feedStore, feedIds } = yield* setup;
+      const data = FeedProtocol.WellKnownNamespaces.data;
+      yield* append(data, 2);
+      const first = yield* source.getChangedObjects(Context.default(), [], { limit: 50 });
+      expect(first.objects.map((object) => object.queuePosition)).toEqual([null, null]);
+      expect(first.positions).toEqual([]);
+
+      const blocks = (yield* feedStore.query({ spaceId, feedNamespace: data, unpositionedOnly: true })).blocks;
+      yield* feedStore.setPosition({
+        spaceId,
+        blocks: blocks.map((block, index) => ({
+          feedId: feedIds.data,
+          feedNamespace: data,
+          actorId: block.actorId,
+          sequence: block.sequence,
+          position: 10 + index,
+        })),
+      });
+      const next = yield* source.getChangedObjects(Context.default(), first.cursors, { limit: 50 });
+      expect(next.objects).toEqual([]);
+      expect(next.positions).toEqual(
+        blocks.map((block, index) => ({
+          spaceId,
+          queueId: feedIds.data,
+          insertionId: block.insertionId,
+          position: 10 + index,
+        })),
+      );
+
+      const after = yield* withoutBlocks(source.getChangedObjects(Context.default(), next.cursors, { limit: 50 }));
+      expect(after.positions).toEqual([]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('reports positions a new server assigns below those it already reported', () =>
+    Effect.gen(function* () {
+      const { source, append, spaceId, feedStore, feedIds } = yield* setup;
+      const data = FeedProtocol.WellKnownNamespaces.data;
+      yield* append(data, 2);
+      const blocks = (yield* feedStore.query({ spaceId, feedNamespace: data, unpositionedOnly: true })).blocks;
+      const assign = (start: number) =>
+        feedStore.setPosition({
+          spaceId,
+          blocks: blocks.map((block, index) => ({
+            feedId: feedIds.data,
+            feedNamespace: data,
+            actorId: block.actorId,
+            sequence: block.sequence,
+            position: start + index,
+          })),
+        });
+      yield* feedStore.setSyncState({ spaceId, feedNamespace: data, lastPulledPosition: -1, serverToken: 'old' });
+      const first = yield* source.getChangedObjects(Context.default(), [], { limit: 50 });
+      yield* assign(10);
+      const assigned = yield* source.getChangedObjects(Context.default(), first.cursors, { limit: 50 });
+      expect(assigned.positions?.map(({ position }) => position)).toEqual([10, 11]);
+
+      // The server was replaced: the reset clears every position, and a pass runs before new ones arrive.
+      yield* feedStore.resetSyncState({ spaceId, feedNamespace: data, serverToken: 'new' });
+      const cleared = yield* source.getChangedObjects(Context.default(), assigned.cursors, { limit: 50 });
+      expect(cleared.positions).toEqual([]);
+      yield* assign(0);
+      const reassigned = yield* source.getChangedObjects(Context.default(), cleared.cursors, { limit: 50 });
+      expect(reassigned.positions?.map(({ position }) => position)).toEqual([0, 1]);
+
+      const after = yield* source.getChangedObjects(Context.default(), reassigned.cursors, { limit: 50 });
+      expect(after.positions).toEqual([]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('shares one read between the legs of a pass', () =>
     Effect.gen(function* () {
       const { source, append } = yield* setup;

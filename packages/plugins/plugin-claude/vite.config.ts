@@ -14,6 +14,7 @@ export default defineConfig({
     'translations': 'src/translations.ts',
     'ClaudeAgentOperation': 'src/types/ClaudeAgentOperation.ts',
     'ClaudeAgentSession': 'src/types/ClaudeAgentSession.ts',
+    'ClaudeCodeOperation': 'src/types/ClaudeCodeOperation.ts',
     'ClaudeEvents': 'src/types/ClaudeEvents.ts',
     'ClaudeManagedAgent': 'src/types/ClaudeManagedAgent.ts',
     'types': 'src/types/index.ts',

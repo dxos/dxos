@@ -20,6 +20,7 @@ Objects can be dragged between columns and the pipeline state persists collabora
 | `op`        | `org.dxos.mdl.op@1.0`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
 | `step`      | `org.dxos.mdl.step@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
 
 ## Types
 
@@ -83,7 +84,7 @@ component PipelineComponent
   sub-components:
     Root      # context provider for Item renderer and onAddColumn callback
     Content   # wraps Board.Root with the board model
-    Columns   # renders Board.Content with PipelineColumn tiles; handles drag-drop via useEventHandlerAdapter
+    Columns   # renders Board.Content with PipelineColumn tiles; handles drag-drop via useMove
     Toolbar   # single "+" IconButton gated by attention; triggers onAddColumn
 ```
 
@@ -172,7 +173,7 @@ feat F-2: Manage Columns
 
   req F-2.4:
     when: user deletes a column
-    then: Column removed from pipeline.columns; associated ViewModel ECHO object removed from db
+    then: Column removed from pipeline.columns; associated ViewModel ECHO object removed from db, except as in [F-4.8]
 
   req F-2.5:
     when: user drags a column to a new position
@@ -202,7 +203,7 @@ feat F-4: Drag and Drop
 
   req F-4.1:
     when: user drags a Column tile
-    then: pipeline.columns reordered; change persisted via Obj.update
+    then: the column lands in the gap shown; change persisted via Obj.update
 
   req F-4.2:
     when: user drags an item between columns
@@ -210,6 +211,26 @@ feat F-4: Drag and Drop
     note: The item itself is not moved to a different ECHO location; only the order array changes.
 
   req F-4.3: Only Pipeline.Column objects are accepted as column drop targets (isColumn guard).
+
+  req F-4.4:
+    when: user drags a Column tile to another pipeline in the same space
+    then: the column leaves the first pipeline, also when the other one already holds it
+
+  req F-4.5:
+    when: user drags a Column tile between two views of one pipeline
+    then: pipeline.columns is reordered; the column is not removed
+
+  req F-4.6:
+    when: user drags a Column tile to a pipeline in another space
+    then: the drop is refused; both pipelines stay as they were
+
+  req F-4.7:
+    when: user deletes a column in the object settings
+    then: the column leaves the pipeline at once, before its view is loaded; a column added back after that stays
+
+  req F-4.8:
+    when: user deletes a column in the object settings while another pipeline in the space has the same view
+    then: the column is removed; the view is kept
 ```
 
 ```mdl
@@ -264,7 +285,7 @@ scenario T-3: Rename column
 
 ```mdl
 scenario T-4: Delete column
-  given: a pipeline with one column
+  given: a pipeline with one column, whose view no other pipeline has
   when: user deletes the column
   then:
     - pipeline.columns is empty
@@ -333,6 +354,63 @@ test QA-1: Create a Pipeline and add a column
 ```
 
 ---
+
+## Changelog
+
+```mdl
+decision D-1: A column dropped on the leading half of another column lands before it, in the gap that was shown.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-4.1]
+```
+
+```mdl
+decision D-2: |
+    A column dragged to another pipeline that already holds it is removed from the first one. Two views of one pipeline
+    only reorder it.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-4.4, F-4.5]
+```
+
+```mdl
+decision D-3: A pipeline refuses a column whose view is in another space. Narrows [D-2].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.4, F-4.6]
+  why: The column refers to its view, and a reader without access to that space would see no column.
+  rejected: Copying the view into the target space, which would leave two views to keep in step.
+```
+
+```mdl
+decision D-4: Deleting a column removes its view only when the pipeline still has the column.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: After a drag to another pipeline, that pipeline shows the same view.
+```
+
+```mdl
+decision D-5: Deleting a column keeps its view while any pipeline in the space still has it. Fills in [D-4].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: Two pipelines are separate documents, so a peer can receive a dragged column in the second before it leaves the first.
+  rejected: Never deleting the view, which also covers a peer that has seen neither change but leaves unused views behind.
+```
+
+```mdl
+decision D-6: Deleting a column removes it from the pipeline first, and only then loads and checks its view.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-4
+  affects: [F-2.4, F-4.7]
+  why: A column that left and came back during the load was deleted, and a failed load left the column in place.
+```
 
 ## Appendix: Extension Definitions
 

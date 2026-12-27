@@ -27,6 +27,16 @@ export const SpecView: Story = {
   args: { manifest: sampleManifest, initialView: 'spec' },
 };
 
+/** A performance flow's take: what each step measured, beside its chapter. */
+export const MetricsView: Story = {
+  args: { manifest: sampleManifest, initialView: 'metrics' },
+};
+
+/** A flow that was measured and not recorded: its metrics take the picture's place. */
+export const WithoutVideo: Story = {
+  args: { manifest: { ...sampleManifest, demos: sampleManifest.demos.map((demo) => ({ ...demo, videos: [] })) } },
+};
+
 /** As a Composer article shows it: filling a bounded container, with keys only while focus is inside. */
 export const Embedded: Story = {
   decorators: [withLayout({ layout: 'column' })],

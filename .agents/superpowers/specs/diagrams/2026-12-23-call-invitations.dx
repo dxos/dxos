@@ -1,0 +1,17 @@
+diagram kind=sequence
+node Alice role=actor
+node Calls "Alice: calls"
+node Inbox "EDGE inbox"
+node Messenger "Bob: messenger"
+node BobCalls "Bob: calls"
+node Bob role=actor
+edge Alice -> Calls "invite Bob"
+edge Calls sends Inbox "invitation"
+edge Inbox sends Messenger "deliver"
+note Messenger "stores it in the feed"
+edge Messenger calls BobCalls "announce"
+edge BobCalls returns Messenger "toast"
+edge Messenger -> Bob "ring"
+edge Bob -> BobCalls "Join"
+edge BobCalls -> Messenger "mark read"
+edge BobCalls sends Calls "joins the room"

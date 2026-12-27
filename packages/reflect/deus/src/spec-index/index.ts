@@ -4,3 +4,4 @@
 
 export * from './spec-index.ts';
 export * from './parse.ts';
+export * from './qa.ts';

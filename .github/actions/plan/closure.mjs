@@ -5,7 +5,7 @@
 //
 
 // Prints every task the given targets depend on, transitively, without the targets themselves: what a
-// browser cell builds at full concurrency before it runs its tests one at a time.
+// browser or e2e cell builds at full concurrency before it runs its tests one at a time.
 //
 //   node .github/actions/plan/closure.mjs plugin-board:test-storybook react-ui:test-browser
 

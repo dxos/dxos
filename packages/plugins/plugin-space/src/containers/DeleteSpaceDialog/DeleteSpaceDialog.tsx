@@ -27,7 +27,7 @@ export const DeleteSpaceDialog = ({ space }: DeleteSpaceDialogProps) => {
   // Wired to an onClick handler: must resolve (never reject) so it can't trigger an unhandled rejection.
   const handleDelete = useCallback(async () => {
     await invokePromise(LayoutOperation.UpdateDialog, { state: false });
-    const { error } = await invokePromise(SpaceOperation.Delete, { space });
+    const { error } = await invokePromise(SpaceOperation.Delete, { spaceId: space.id });
     if (error) {
       log.catch(error, { stage: 'delete space', spaceId: space.id });
       void invokePromise(LayoutOperation.AddToast, {

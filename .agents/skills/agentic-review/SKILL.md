@@ -231,15 +231,30 @@ Each run's `REVIEW.md` opens with a `## Index` ledger — one bullet per issue:
 ```text
 - e8ad2af114-1 - unresolved - no-casts - packages/foo/bar.ts:42:7
 - e8ad2af114-2 - resolved - harness-script-hygiene - .agents/skills/…/store.ts:99
-- e8ad2af114-3 - ignored - no-sleep-in-test - packages/foo/x.test.ts:12
+- e8ad2af114-3 - ignored:pre-existing - no-sleep-in-test - packages/foo/x.test.ts:12
 ```
 
 Fields: `<id> - <status> - <ruleId> - <file:line[:col]>`. Statuses:
-`unresolved` | `ignored` | `resolved`. Finalize seeds every issue as
+`unresolved` | `resolved` | `ignored:<reason>`. Finalize seeds every issue as
 `unresolved`. Agents update the status field in place as they fix or dismiss
 findings (do not delete a diagnostic to clear an issue — flip the status instead).
 The index holds only these bullets; a rationale or other note goes under
 `## Appendix`, or the index stops parsing.
+
+A dismissal must name its reason — pick exactly one (`IGNORE_REASONS` in `lib/resolution.ts`):
+
+| Reason           | Use when                                                                 |
+| ---------------- | ------------------------------------------------------------------------ |
+| `false-positive` | The finding is wrong: the code does not break the rule.                  |
+| `pre-existing`   | The code predates this change; the PR did not introduce it.              |
+| `out-of-scope`   | Real, but belongs in a separate change.                                  |
+| `intentional`    | A deliberate exception: the rule's constraint does not hold here.        |
+| `duplicate`      | Another index row already reports the same problem.                      |
+| `other`          | None of the above. Add an appendix note that names the issue id and why. |
+
+An unknown reason makes the index unparseable. Bare `ignored` (the pre-reason form) still
+parses so old stores stay readable, but `check-pr.ts` rejects it in a PR's own stores, as it
+does an `ignored:other` row whose id the appendix never mentions.
 
 ### 6. List unresolved issues
 
@@ -273,12 +288,12 @@ is unsure of, and `system-one: off` rules, are counted in the appendix and left 
 that is the intended trade, not a gap to fill: a PR review, and in particular one the CI check
 asked for, never spawns subagents for them. Only an explicit request from the user for a full
 review runs the subagent workflow above. Then fix or dismiss each issue, set its index row to
-`resolved` or `ignored`, and commit the store with the fixes.
+`resolved` or `ignored:<reason>`, and commit the store with the fixes.
 
 - **One store per PR.** `fast.ts` reviews the whole PR diff from its merge-base with main, then
   deletes every earlier `mode: fast` store the PR added; commit those deletions with the new
   store. A full or `--pr-only` store stays, because it also judged rules a fast run skips.
-  - An `ignored` row carries into the new index when its rule and location match, or its rule
+  - An `ignored` row carries into the new index, reason included, when its rule and location match, or its rule
     and file when that pair is unique on both sides. A `resolved` finding raised again is a
     regression, so it stays `unresolved`.
   - An earlier store whose index does not parse stops the run before it reviews anything, so its
@@ -290,7 +305,7 @@ review runs the subagent workflow above. Then fix or dismiss each issue, set its
   starts from a prior review only if it was made on this branch (not already on main).
 - **CI (`.github/workflows/agentic-review.yml`, advisory — never a required check).**
   `check-pr.ts` fails when the PR's diff adds no finalized review store, when any issue in
-  those stores is still `unresolved`, or when drift exceeds 20%:
+  those stores is still `unresolved` or ignored without a reason, or when drift exceeds 20%:
   `LOC(non-merge first-parent commits since the newest review) / LOC(diff merge-base..HEAD)`,
   both without lockfiles, `linguist-generated` paths, binaries and `.agents/reviews/`. A PR
   that changes only such files passes without a review. Its failure message tells the agent

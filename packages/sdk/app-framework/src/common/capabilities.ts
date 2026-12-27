@@ -17,11 +17,13 @@ import type {
   ProcessManager as ProcessManager$,
   RemoteTraceMonitor as RemoteTraceMonitor$,
 } from '@dxos/compute-runtime';
+import type * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import type * as Service from '@dxos/compute/Service';
-import * as ComputeServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ComputeServiceBroker from '@dxos/compute/ServiceBroker';
+import type * as ComputeServiceRegistry from '@dxos/compute/ServiceRegistry';
 import * as Trace from '@dxos/compute/Trace';
 import { OperationInvoker as OperationInvoker$ } from '@dxos/operation';
 
@@ -121,7 +123,7 @@ export const Layer = Capability$.make<Layer$.Layer<any, any, never>>()('org.dxos
  * A provider of a service: a contract, which the host serves to other hosts, or a plain Effect tag,
  * which stays in the host. A host builds each provider for its lifecycle, from the tags it requires.
  *
- * The process-manager module collects them into the `LayerStack` behind its service resolver.
+ * The process-manager module collects them into the `LayerStack` behind its service broker.
  *
  * @category Capability
  */
@@ -130,16 +132,36 @@ export const ServiceProvider = Capability$.make<Service.AnyProvider>()(
 );
 
 /**
+ * A catalog of services too large to enumerate, such as an API marketplace. A broker never lists a registry's
+ * services; it searches every contributed registry and resolves the listings they return.
+ *
+ * @category Capability
+ */
+export const ServiceRegistry = Capability$.make<ComputeServiceRegistry.ServiceRegistry>()(
+  'org.dxos.app-framework.capability.serviceRegistry',
+);
+
+/**
+ * A source of machines (the host, sandboxes). The process manager merges every contribution into the one
+ * `MachineService` each compute process resolves, building each per process so what it spawns ends with it.
+ *
+ * @category Capability
+ */
+export const MachineProvider = Capability$.make<MachineService.ProviderFactory>()(
+  'org.dxos.app-framework.capability.machineProvider',
+);
+
+/**
  * Context passed to {@link TraceSinkFactory} implementations when the
  * process-manager capability materialises contributed sinks.
  */
 export interface TraceSinkFactoryContext {
   /**
-   * Service resolver backing the shared {@link ProcessManagerRuntime}. Use it
+   * Service broker backing the shared {@link ProcessManagerRuntime}. Use it
    * to resolve per-space (or per-process) services like `FeedTraceSink` when
    * building a routing sink.
    */
-  readonly resolver: ComputeServiceResolver.ServiceResolver;
+  readonly resolver: ComputeServiceBroker.ServiceBroker;
 }
 
 /**
@@ -155,7 +177,7 @@ export type TraceSinkFactory = (ctx: TraceSinkFactoryContext) => Trace.Sink;
  *
  * Plugins contribute {@link TraceSinkFactory} functions; the process-manager
  * capability invokes each factory with the runtime's
- * {@link ServiceResolver$.ServiceResolver}, collects the resulting
+ * {@link ServiceBroker$.ServiceBroker}, collects the resulting
  * {@link Trace$.Sink}s, merges them via {@link Trace$.mergeSinks}, and
  * installs the merged sink as {@link Trace$.TraceSink} in the runtime layer
  * so every process writes to every contributed sink.
@@ -177,19 +199,19 @@ export const RemoteTraceMonitor = Capability$.make<RemoteTraceMonitor$.Monitor>(
 );
 
 /**
- * Service resolver backing the shared {@link ProcessManagerRuntime}.
+ * Service broker backing the shared {@link ProcessManagerRuntime}.
  *
  * Contributed by the process-manager capability module. Consumers can combine
- * it with {@link ServiceResolver$.provide} to build space-scoped layers without
+ * it with {@link ServiceBroker$.provide} to build space-scoped layers without
  * having to go through the process-manager runtime:
  *
  * @example
  * ```ts
- * const resolver = yield* Capability.get(Capabilities.ServiceResolver);
+ * const resolver = yield* Capability.get(Capabilities.ServiceBroker);
  * yield* effect.pipe(
  *   Effect.provide(
- *     ServiceResolver.provide({ space }, Database.Service).pipe(
- *       Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, resolver)),
+ *     ServiceBroker.provide({ space }, Database.Service).pipe(
+ *       Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, resolver)),
  *     ),
  *   ),
  * );
@@ -197,8 +219,8 @@ export const RemoteTraceMonitor = Capability$.make<RemoteTraceMonitor$.Monitor>(
  *
  * @category Capability
  */
-export const ServiceResolver = Capability$.makeSingleton<ComputeServiceResolver.ServiceResolver>()(
-  'org.dxos.app-framework.capability.serviceResolver',
+export const ServiceBroker = Capability$.makeSingleton<ComputeServiceBroker.ServiceBroker>()(
+  'org.dxos.app-framework.capability.serviceBroker',
 );
 
 /**
@@ -220,7 +242,7 @@ export type ProcessManagerRuntimeServices =
   | Plugin$.Service
   | ProcessManager$.ProcessManagerService
   | Operation.Service
-  | ComputeServiceResolver.ServiceResolver;
+  | ComputeServiceBroker.ServiceBroker;
 
 /**
  * Runtime that runs effects requiring a fixed set of capability-manager and
@@ -267,6 +289,15 @@ export const ManagedRuntime = Capability$.makeSingleton<ManagedRuntime>()(
 
 export const OperationHandler = Capability$.make<OperationHandlerSet.OperationHandlerSet>()(
   'org.dxos.app-framework.capability.operationHandler',
+);
+
+/**
+ * A durable operation (`Operation.Durable`) a plugin contributes, which a host spawns as a process by its key. On EDGE
+ * each process runs in a Durable Object facet of the plugin's bundle.
+ * @category Capability
+ */
+export const DurableOperation = Capability$.make<Operation.Durable.Any>()(
+  'org.dxos.app-framework.capability.durableOperation',
 );
 
 /** A service a host serves to a plugin's operations: every method takes and returns plain data. */

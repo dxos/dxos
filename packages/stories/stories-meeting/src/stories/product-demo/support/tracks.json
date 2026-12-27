@@ -1,0 +1,50 @@
+{
+  "hash": "4a35060ed186a072c7a6",
+  "style": "talking",
+  "duration": 49.85,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "The importer plugin takes forever to start on my machine. Sometimes it never shows up at all.",
+      "start": 1.5,
+      "end": 7.46
+    },
+    {
+      "speaker": "kofi",
+      "text": "It loads a large index when it activates. I think the app gives up on it, but I do not know when.",
+      "start": 7.91,
+      "end": 14.07
+    },
+    {
+      "speaker": "astrid",
+      "text": "Kai, what happens when a plugin module takes too long to activate?",
+      "start": 14.52,
+      "end": 19.43
+    },
+    {
+      "speaker": "kofi",
+      "text": "If there is a limit, we should make that module lazy and load the index later.",
+      "start": 19.88,
+      "end": 25.05
+    },
+    {
+      "speaker": "kai",
+      "job": "activation",
+      "text": "A module that fails, or does not finish activating within 30 seconds, goes on the plugin manager's failed list, and its plugin is disabled. That is in the Plugins document, under Activation.",
+      "start": 31.43,
+      "end": 42.98
+    },
+    {
+      "speaker": "astrid",
+      "text": "Thirty seconds explains it. Let us make the index lazy.",
+      "start": 43.43,
+      "end": 47.4
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/4a35060ed186a072c7a6",
+  "tracks": {
+    "astrid": 5877438,
+    "kofi": 5772058,
+    "kai": 144699
+  }
+}

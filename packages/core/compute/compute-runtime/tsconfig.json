@@ -44,6 +44,9 @@
       "path": "../../mesh/edge-client"
     },
     {
+      "path": "../../mesh/rpc"
+    },
+    {
       "path": "../../protocols"
     },
     {

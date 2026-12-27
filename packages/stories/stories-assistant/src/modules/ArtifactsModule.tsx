@@ -10,7 +10,7 @@ import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as Hooks from '@dxos/app-toolkit/Hooks';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
 import { Filter, Obj, type Ref } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Presentation from '@dxos/plugin-presenter/Presentation';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import { type Space, useObject, useQuery } from '@dxos/react-client/echo';

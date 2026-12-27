@@ -4,6 +4,8 @@
 
 import * as Schema from 'effect/Schema';
 
+import { Tracks } from './tracks.ts';
+
 export const Size = Schema.Struct({
   width: Schema.Number,
   height: Schema.Number,
@@ -33,6 +35,9 @@ export const BoardLayout = Schema.Struct({
 
   // v4 restricts `mutable` to arrays; a mutable object property is expressed per key.
   cells: Schema.mutableKey(Schema.Record(Schema.String, CellLayout)),
+
+  /** Column and row track sizes in rem; absent for a board whose cells are all the default size. */
+  tracks: Schema.optional(Tracks),
 });
 
 export type BoardLayout = Schema.Schema.Type<typeof BoardLayout>;

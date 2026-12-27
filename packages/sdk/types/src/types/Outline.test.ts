@@ -89,6 +89,15 @@ describe('Outline', () => {
       expect(next.split('\n')).to.deep.eq(['intro', '- [x] First', '- [ ] Second', '- [ ] Third']);
     });
 
+    test('upsert keeps a nested line where it is', ({ expect }) => {
+      const markdown = ['- Plan', '  - [ ] First', '  * [x] Second'].join('\n');
+      const next = Outline.upsertChecklistItems(markdown, [
+        { title: 'First', done: true },
+        { title: 'Second', done: false },
+      ]);
+      expect(next.split('\n')).to.deep.eq(['- Plan', '  - [x] First', '  * [ ] Second']);
+    });
+
     test('hasOpenItems', ({ expect }) => {
       expect(Outline.hasOpenItems('- [ ] a')).to.eq(true);
       expect(Outline.hasOpenItems('- [x] a')).to.eq(false);

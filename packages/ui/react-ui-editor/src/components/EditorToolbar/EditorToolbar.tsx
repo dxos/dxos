@@ -24,7 +24,8 @@ import { translationKey } from '#translations';
 import { addBlocks } from './blocks.ts';
 import { addFormatting } from './formatting.ts';
 import { addHeadings } from './headings.ts';
-import { addImageUpload } from './image.ts';
+import { addHistory } from './history.ts';
+import { addImage } from './image.ts';
 import { addLists } from './lists.ts';
 import { isReadonly } from './readonly.ts';
 import { addSearch } from './search.ts';
@@ -46,11 +47,19 @@ export type EditorToolbarFeatureFlags = Partial<{
   showHeadings: boolean;
   showFormatting: boolean;
   showLists: boolean;
+  /** Offer the task list among the lists (default true); off where what draws the text has no checkboxes. */
+  showTaskList: boolean;
   showBlocks: boolean;
+  /** Offer the table among the blocks (default true). */
+  showTable: boolean;
+  /** Offer an image among the blocks (default true): opens the host's picker with `onImage`, or inserts the markup to fill in. */
+  showImage: boolean;
+  /** Offer undo and redo (default true); off where the host undoes more than the text. */
+  showHistory: boolean;
   showSearch: boolean;
 
   // TODO(wittjosiah): Factor out (depends on plugin-level capabilities.)
-  onImageUpload: () => void;
+  onImage: () => void;
   onViewModeChange: (mode: EditorViewMode) => void;
   /** Override the view-mode dropdown entries (default: the three built-in modes). See {@link ViewModeItem}. */
   viewModes: ViewModeItem[];
@@ -67,18 +76,33 @@ export type EditorToolbarProps = Util.ThemedClassName<
   {
     role?: string;
     attendableId?: string;
+    /** Draw the toolbar as active whatever has attention, for a toolbar that is shown only while its editor is in use. */
+    alwaysActive?: boolean;
     /** Handler for executing actions. Required when customActions use Operation.invoke. */
     onAction?: (action: MenuAction, params: AppGraphNode.InvokeProps) => void;
   } & (EditorToolbarActionGraphProps & EditorToolbarFeatureFlags)
 >;
 
-export const EditorToolbar = memo(({ classNames, role, attendableId, onAction, ...props }: EditorToolbarProps) => {
-  const menuActions = useMarkdownMenuActions(props);
+export const EditorToolbar = memo(
+  ({ classNames, role, attendableId, alwaysActive, onAction, ...props }: EditorToolbarProps) => {
+    const menuActions = useMarkdownMenuActions(props);
 
-  return <ActionToolbar {...menuActions} attendableId={attendableId} onAction={onAction} classNames={classNames} />;
-});
+    return (
+      <ActionToolbar
+        {...menuActions}
+        attendableId={attendableId}
+        alwaysActive={alwaysActive}
+        onAction={onAction}
+        classNames={classNames}
+      />
+    );
+  },
+);
 
-export type EditorToolbarMenuProps = Omit<EditorToolbarProps, 'role' | 'attendableId' | 'classNames'> & {
+export type EditorToolbarMenuProps = Omit<
+  EditorToolbarProps,
+  'role' | 'attendableId' | 'alwaysActive' | 'classNames'
+> & {
   /** The trigger. */
   children: ReactNode;
 };
@@ -111,9 +135,13 @@ const useMarkdownMenuActions = ({ state, getView, customActions, ...features }: 
       features?.showHeadings,
       features?.showFormatting,
       features?.showLists,
+      features?.showTaskList,
       features?.showBlocks,
+      features?.showTable,
+      features?.showImage,
+      features?.showHistory,
       features?.showSearch,
-      features?.onImageUpload,
+      features?.onImage,
       features?.onViewModeChange,
       features?.viewModes,
     ],
@@ -162,13 +190,20 @@ export const createEditorToolbarActions = ({
         },
         (group) =>
           group
-            .subgraph(features?.showLists !== false && addLists(stateSnapshot, getView))
-            .subgraph(features?.showBlocks !== false && addBlocks(stateSnapshot, getView))
-            .subgraph(features?.onImageUpload && addImageUpload(features.onImageUpload, readonly)),
+            .subgraph(
+              features?.showLists !== false &&
+                addLists(stateSnapshot, getView, { task: features?.showTaskList !== false }),
+            )
+            .subgraph(
+              features?.showBlocks !== false &&
+                addBlocks(stateSnapshot, getView, { table: features?.showTable !== false }),
+            )
+            .subgraph(features?.showImage !== false && addImage(stateSnapshot, getView, features?.onImage)),
       );
 
     return builder
-      .separator('gap')
+      .spacer()
+      .subgraph(features?.showHistory !== false && addHistory(stateSnapshot, getView))
       .subgraph(customActions && get(customActions))
       .subgraph(features?.showSearch !== false && addSearch(getView))
       .subgraph(features?.onViewModeChange && addViewMode(stateSnapshot, features.onViewModeChange, features.viewModes))

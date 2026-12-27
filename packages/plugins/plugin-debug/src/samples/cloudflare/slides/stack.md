@@ -3,9 +3,9 @@ title: 'The Stack'
 layout: 'default'
 ---
 
-<Grid cols="4" rows="2">
+::a1+b1::
 
-<Card colSpan="2">
+<Card>
 
 ![ECHO](https://assets.dxos.org/brand/backgrounds/cards/echo-2x.svg)
 
@@ -14,6 +14,9 @@ layout: 'default'
 Realtime graph database: the context memory for teams and agents. Plugins add CRDTs, blobs, hierarchical feeds and RDF.
 
 </Card>
+
+::c1::
+
 <Card>
 
 ![HALO](https://assets.dxos.org/brand/backgrounds/cards/halo-1x.svg)
@@ -23,6 +26,9 @@ Realtime graph database: the context memory for teams and agents. Plugins add CR
 Decentralized identity, with keys on your devices.
 
 </Card>
+
+::d1::
+
 <Card>
 
 ![MESH](https://assets.dxos.org/brand/backgrounds/cards/mesh-1x.svg)
@@ -32,6 +38,9 @@ Decentralized identity, with keys on your devices.
 Peer-to-peer networking that links devices directly.
 
 </Card>
+
+::a2::
+
 <Card>
 
 ![PLEX](https://assets.dxos.org/brand/backgrounds/cards/plex-1x.svg)
@@ -41,6 +50,9 @@ Peer-to-peer networking that links devices directly.
 Extensible app framework where everything is a plugin.
 
 </Card>
+
+::b2::
+
 <Card>
 
 ![TILE](https://assets.dxos.org/brand/backgrounds/cards/tile-1x.svg)
@@ -50,6 +62,9 @@ Extensible app framework where everything is a plugin.
 Design system of accessible, reactive components.
 
 </Card>
+
+::c2::
+
 <Card>
 
 ![EDGE](https://assets.dxos.org/brand/backgrounds/cards/kube-1x.svg)
@@ -59,6 +74,9 @@ Design system of accessible, reactive components.
 Always-on cloud peer for sync, backup and compute.
 
 </Card>
+
+::d2::
+
 <Card>
 
 ![SAGE](https://assets.dxos.org/brand/backgrounds/cards/dxns-1x.svg)
@@ -68,5 +86,3 @@ Always-on cloud peer for sync, backup and compute.
 AI agents with their own identity, tools and skills.
 
 </Card>
-
-</Grid>

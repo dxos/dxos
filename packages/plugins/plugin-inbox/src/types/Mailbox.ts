@@ -81,6 +81,13 @@ export class Mailbox extends Type.makeObject<Mailbox>(DXN.make('org.dxos.type.ma
     tags: Ref.Ref(TagIndex.TagIndex).pipe(Annotation.SetParent.set(), Annotation.FormInputAnnotation.set(false)),
 
     /**
+     * TOPICS, in board column order: local {@link Tag}s the user sorts conversations into on the
+     * mailbox's board layout. Membership lives in {@link tags} like any other tag; this list only
+     * says which tags are topics (so provider labels never become columns) and in what order.
+     */
+    topics: Schema.Array(Ref.Ref(Tag.Tag)).pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
+
+    /**
      * Which contributed object extractors run over this mailbox, and the confidence a match must
      * clear before its result is kept.
      */

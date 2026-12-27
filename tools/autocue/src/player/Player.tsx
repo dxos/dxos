@@ -6,14 +6,17 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import React, {
   type CSSProperties,
   type PropsWithChildren,
+  type Ref,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from 'react';
 
 import * as Pane from '@dxos/plugin-deck/Pane';
+import { type Autocue } from '@dxos/qa';
 import { Attention, RootAttentionProvider } from '@dxos/react-ui-attention';
 import { ResizeHandle, resizeAttributes } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
@@ -22,21 +25,13 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { mx } from '@dxos/ui-theme';
 
-import { ChapterList } from './ChapterList.tsx';
-import { CopyBlock, Slate, useCopy } from './Details.tsx';
+import { useCopy } from './Details.tsx';
+import { MetricsView } from './MetricsView.tsx';
+import { PLAYER_VIEW_TABS, PlayerTabs, type PlayerView, hasView } from './PlayerPanel.tsx';
 import { Shortcuts, useKeyboard } from './Shortcuts.tsx';
-import { SpecView } from './SpecView.tsx';
 import { Timeline } from './Timeline.tsx';
 import { type Download, Transport } from './Transport.tsx';
-import { type Demo, type Manifest } from './types.ts';
 import { formatClock, usePlayback } from './usePlayback.ts';
-
-export const PLAYER_VIEWS = ['chapters', 'spec', 'recording', 'prompt', 'script'] as const;
-
-export type PlayerView = (typeof PLAYER_VIEWS)[number];
-
-export const isPlayerView = (value: unknown): value is PlayerView =>
-  typeof value === 'string' && PLAYER_VIEWS.some((view) => view === value);
 
 /**
  * `page`: the player owns the window (a bundle's `index.html`) — full viewport height, keys on the document.
@@ -44,8 +39,21 @@ export const isPlayerView = (value: unknown): value is PlayerView =>
  */
 export type PlayerLayout = 'page' | 'embedded';
 
+/** What a host showing the side panel itself (as companions) follows: the demo on screen and its current chapter. */
+export type PlayerState = {
+  demo: Autocue.Demo;
+  /** Index of the chapter under the playhead; -1 is the intro. */
+  chapter: number;
+};
+
+/** What a host showing the side panel itself drives the player with. */
+export type PlayerController = {
+  /** Seeks to a chapter of the demo on screen; -1 seeks to the start. */
+  seekChapter: (index: number) => void;
+};
+
 export type PlayerProps = {
-  manifest: Manifest;
+  manifest: Autocue.Manifest;
   layout?: PlayerLayout;
   /** The demo to open on, by id; the first otherwise. */
   initialDemo?: string;
@@ -62,30 +70,24 @@ export type PlayerProps = {
    * then read as current while the host is attended, as a companion's do. Without it the player owns its attention.
    */
   attendableId?: string;
+  /** Whether the player shows its side panel; a host that shows the views elsewhere (as companions) turns it off. */
+  panel?: boolean;
+  /** Called as the demo or the chapter under the playhead changes, for a host showing the side panel itself. */
+  onStateChange?: (state: PlayerState) => void;
+  controllerRef?: Ref<PlayerController>;
 };
 
 /** The player is one plank that always has the reader's attention, so its sigil, title and tabs read as current. */
 const ATTENDABLE_ID = 'autocue';
 
-const SIDE_TABS: (Pane.Tab & { id: PlayerView })[] = [
-  { id: 'chapters', icon: 'ph--list-numbers--regular', label: 'Chapters' },
-  { id: 'spec', icon: 'ph--file-code--regular', label: 'Spec' },
-  { id: 'recording', icon: 'ph--info--regular', label: 'Recording' },
-  { id: 'prompt', icon: 'ph--robot--regular', label: 'Prompt' },
-  { id: 'script', icon: 'ph--code--regular', label: 'Script' },
-];
-
 /** The side panel's width in rem: the default, and the range a drag keeps it in. */
 const PANEL_SIZE = { default: 24, min: 18, max: 48 };
 
 /** The tabs a demo has content for; the recording is always there. */
-const tabsFor = (demo: Demo | undefined) =>
-  SIDE_TABS.filter(
-    ({ id }) => (id !== 'spec' || demo?.spec) && (id !== 'prompt' || demo?.prompt) && (id !== 'script' || demo?.script),
-  );
+const tabsFor = (demo: Autocue.Demo | undefined) => PLAYER_VIEW_TABS.filter(({ id }) => hasView(demo, id));
 
 /** A bundle path, or the hosted copy of it when the page cannot reach the file itself (inside an Artifact). */
-const resolve = (manifest: Manifest, path: string) =>
+const resolve = (manifest: Autocue.Manifest, path: string) =>
   manifest.hosted && !/^[a-z]+:/i.test(path) ? new URL(path, manifest.hosted).href : path;
 
 /**
@@ -103,6 +105,9 @@ export const Player = ({
   initialPanelSize,
   onPanelSizeChange,
   attendableId: hostAttendableId,
+  panel = true,
+  onStateChange,
+  controllerRef,
 }: PlayerProps) => {
   const demos = manifest.demos;
   const [index, setIndex] = useState(() =>
@@ -112,7 +117,8 @@ export const Player = ({
     ),
   );
   const demo = demos[index];
-  const playback = usePlayback(demo?.chapters ?? [], demo?.duration);
+  const hasVideo = !!demo?.videos.length;
+  const playback = usePlayback(demo?.chapters ?? [], demo?.duration, hasVideo);
   const tabs = tabsFor(demo);
   const [chosenView, setView] = useState<PlayerView>(initialView ?? 'chapters');
   // A demo without the chosen tab's content (no spec, say) falls back to its chapters.
@@ -121,7 +127,7 @@ export const Player = ({
   const [help, setHelp] = useState(false);
   const attendableId = hostAttendableId ?? ATTENDABLE_ID;
   const attention = useMemo(() => new Attention.AttentionManager(Registry.make(), [ATTENDABLE_ID]), []);
-  const { copied, copy } = useCopy();
+  const { copy } = useCopy();
   const screenRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const embedded = layout === 'embedded';
@@ -137,6 +143,13 @@ export const Player = ({
     },
     [demos, onDemoChange],
   );
+
+  useImperativeHandle(controllerRef, () => ({ seekChapter: playback.seekChapter }), [playback.seekChapter]);
+  useEffect(() => {
+    if (demo) {
+      onStateChange?.({ demo, chapter: playback.chapter });
+    }
+  }, [demo, playback.chapter, onStateChange]);
 
   // A new demo is a new source on the same element, so its listeners survive; reload it explicitly.
   useEffect(() => {
@@ -165,7 +178,7 @@ export const Player = ({
       playback,
       previousDemo: () => selectDemo(index - 1),
       nextDemo: () => selectDemo(index + 1),
-      nextView: () => changeView(tabs[(tabs.findIndex((tab) => tab.id === view) + 1) % tabs.length].id),
+      nextView: () => panel && changeView(tabs[(tabs.findIndex((tab) => tab.id === view) + 1) % tabs.length].id),
       copyPrompt: () => {
         if (demo?.prompt) {
           void copy('prompt', demo.prompt);
@@ -176,7 +189,7 @@ export const Player = ({
       showHelp: () => setHelp(true),
       disabled: help,
     }),
-    [playback, selectDemo, index, demo, tabs, view, changeView, copy, fullscreen, help],
+    [playback, selectDemo, index, demo, tabs, view, changeView, panel, copy, fullscreen, help],
   );
   useKeyboard(keyboard, embedded ? rootRef : undefined);
 
@@ -222,7 +235,8 @@ export const Player = ({
         {/* The first screen is a plank and its companion, as in Composer's deck; the details are below the fold. */}
         <div
           className={mx(
-            'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_var(--panel-size)]',
+            'grid grid-cols-1',
+            panel && 'lg:grid-cols-[minmax(0,1fr)_var(--panel-size)]',
             embedded ? 'h-full overflow-y-auto lg:overflow-hidden' : 'lg:h-dvh',
           )}
           style={gridStyle}
@@ -245,13 +259,15 @@ export const Player = ({
                   onValueChange={(id) => selectDemo(demos.findIndex((item) => item.id === id))}
                 />
               )}
-              <Button.Root
-                variant='ghost'
-                icon='ph--info--regular'
-                label='Recording'
-                iconOnly
-                onClick={() => changeView('recording')}
-              />
+              {panel && (
+                <Button.Root
+                  variant='ghost'
+                  icon='ph--info--regular'
+                  label='Recording'
+                  iconOnly
+                  onClick={() => changeView('recording')}
+                />
+              )}
               <Button.Root
                 variant='ghost'
                 icon='ph--keyboard--regular'
@@ -269,13 +285,25 @@ export const Player = ({
                     preload='metadata'
                     poster={demo.poster}
                     onClick={playback.toggle}
-                    className='dx-cover dx-fill object-contain'
+                    className={mx('dx-cover dx-fill object-contain', !hasVideo && 'hidden')}
                   >
                     {demo.videos.map((video) => (
                       <source key={video.src} src={video.src} type={video.type} />
                     ))}
                   </video>
-                  {!playback.playing && playback.time < 0.05 && (
+                  {!hasVideo && demo.perfcue && (
+                    <ScrollArea.Root orientation='vertical' classNames='dx-cover bg-base-surface'>
+                      <ScrollArea.Viewport>
+                        <MetricsView
+                          perfcue={demo.perfcue}
+                          chapters={demo.chapters}
+                          current={playback.chapter}
+                          onSelect={playback.seekChapter}
+                        />
+                      </ScrollArea.Viewport>
+                    </ScrollArea.Root>
+                  )}
+                  {hasVideo && !playback.playing && playback.time < 0.05 && (
                     <Layout.Flex center classNames='pointer-events-none dx-cover'>
                       <Button.Root
                         variant='primary'
@@ -313,70 +341,44 @@ export const Player = ({
                     chapters={demo.chapters}
                     downloads={downloads}
                     onFullscreen={fullscreen}
+                    hasVideo={hasVideo}
                   />
                 </div>
               </Layout.Flex>
             </Pane.Content>
           </Pane.Root>
 
-          <Pane.Root
-            {...resizeAttributes}
-            classNames='h-[60vh] min-h-0 border-t border-separator lg:h-auto lg:border-s lg:border-t-0'
-          >
-            <ResizeHandle
-              side='inline-start'
-              classNames='hidden lg:flex'
-              size={panelSize}
-              fallbackSize={PANEL_SIZE.default}
-              minSize={PANEL_SIZE.min}
-              maxSize={PANEL_SIZE.max}
-              onSizeChange={(size, commit) => {
-                if (typeof size === 'number') {
-                  setPanelSize(size);
-                  if (commit) {
-                    onPanelSizeChange?.(size);
+          {panel && (
+            <Pane.Root
+              {...resizeAttributes}
+              classNames='h-[60vh] min-h-0 border-t border-separator lg:h-auto lg:border-s lg:border-t-0'
+            >
+              <ResizeHandle
+                side='inline-start'
+                classNames='hidden lg:flex'
+                size={panelSize}
+                fallbackSize={PANEL_SIZE.default}
+                minSize={PANEL_SIZE.min}
+                maxSize={PANEL_SIZE.max}
+                onSizeChange={(size, commit) => {
+                  if (typeof size === 'number') {
+                    setPanelSize(size);
+                    if (commit) {
+                      onPanelSizeChange?.(size);
+                    }
                   }
-                }
-              }}
-            />
-            <Pane.Toolbar>
-              <Pane.Tabs
-                attendableId={attendableId}
-                tabs={tabs}
-                // Past three, inactive tabs show their icon only, as Composer's companion does, so all stay in view.
-                maxTabs={3}
-                value={view}
-                onValueChange={(id) => isPlayerView(id) && changeView(id)}
+                }}
               />
-            </Pane.Toolbar>
-            <Pane.Content asChild>
-              <ScrollArea.Root orientation='vertical'>
-                <ScrollArea.Viewport>
-                  {view === 'spec' && demo.spec ? (
-                    <SpecView spec={demo.spec} current={playback.chapter} onSelect={playback.seekChapter} />
-                  ) : view === 'recording' ? (
-                    <Slate demo={demo} />
-                  ) : view === 'prompt' && demo.prompt ? (
-                    <CopyBlock
-                      title='Run it yourself'
-                      text={demo.prompt}
-                      copied={copied === 'prompt'}
-                      onCopy={() => void copy('prompt', demo.prompt ?? '')}
-                    />
-                  ) : view === 'script' && demo.script ? (
-                    <CopyBlock
-                      title={demo.script.path}
-                      text={demo.script.source}
-                      copied={copied === 'script'}
-                      onCopy={() => void copy('script', demo.script?.source ?? '')}
-                    />
-                  ) : (
-                    <ChapterList chapters={demo.chapters} current={playback.chapter} onSelect={playback.seekChapter} />
-                  )}
-                </ScrollArea.Viewport>
-              </ScrollArea.Root>
-            </Pane.Content>
-          </Pane.Root>
+              <PlayerTabs
+                demo={demo}
+                view={view}
+                onViewChange={changeView}
+                chapter={playback.chapter}
+                onSelectChapter={playback.seekChapter}
+                attendableId={attendableId}
+              />
+            </Pane.Root>
+          )}
         </div>
 
         <Shortcuts open={help} onOpenChange={setHelp} />

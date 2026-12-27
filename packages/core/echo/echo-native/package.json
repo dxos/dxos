@@ -41,5 +41,6 @@
   "devDependencies": {
     "@dxos/random": "workspace:*",
     "@dxos/util": "workspace:*"
-  }
+  },
+  "slice": "runtime-shared"
 }

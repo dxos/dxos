@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import { type Extension, Prec } from '@codemirror/state';
+import { type Extension, Prec, Transaction } from '@codemirror/state';
 import { type EditorView, keymap } from '@codemirror/view';
 
 export type SubmitOptions = {
@@ -32,6 +32,8 @@ export const submit = ({ fireIfEmpty = false, onSubmit }: SubmitOptions = {}): E
                     to: view.state.doc.length,
                     insert: '',
                   },
+                  // Undo must not bring back a message that was sent.
+                  annotations: Transaction.addToHistory.of(false),
                 });
               }
             }
@@ -44,7 +46,7 @@ export const submit = ({ fireIfEmpty = false, onSubmit }: SubmitOptions = {}): E
           preventDefault: true,
           run: (view) => {
             // Replace the selection (handles ranges and multiple cursors), not just the main head.
-            view.dispatch(view.state.replaceSelection('\n'));
+            view.dispatch(view.state.replaceSelection('\n'), { scrollIntoView: true });
             return true;
           },
         },

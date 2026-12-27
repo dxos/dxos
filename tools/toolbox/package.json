@@ -39,5 +39,6 @@
     "@types/lodash.defaultsdeep": "catalog:",
     "@types/lodash.sortby": "catalog:"
   },
-  "executors": "./executors.json"
+  "executors": "./executors.json",
+  "slice": "tooling"
 }

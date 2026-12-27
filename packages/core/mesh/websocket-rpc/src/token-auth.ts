@@ -7,16 +7,11 @@
 
 import WebSocket from 'isomorphic-ws';
 
-import { log } from '@dxos/log';
-
 export class WebSocketWithTokenAuth extends WebSocket {
   constructor(url: string, token: string) {
     const encodedToken = Buffer.from(token).toString('base64').replace(/=*$/, '');
 
     const wsProtocols = [`base64url.bearer.authorization.dxos.org.${encodedToken}`];
     super(url, wsProtocols);
-    log('encodedToken', {
-      encodedToken,
-    });
   }
 }

@@ -53,6 +53,9 @@ const storedMessages = async (space: Space) => {
   );
 };
 
+/** Delivery crosses the sender, the inbox relay and the materializer: past `expect.poll`'s 1 s on a loaded CI. */
+const DELIVERY = { timeout: 5_000 };
+
 describe('Sender', () => {
   test('delivers a message to a contact’s notifications feed', async ({ expect }) => {
     const { alice, bob, inboxRelay } = await createClients();
@@ -66,7 +69,7 @@ describe('Sender', () => {
     });
     onTestFinished(stop);
 
-    await expect.poll(() => alice.halo.contacts.get().length).toEqual(1);
+    await expect.poll(() => alice.halo.contacts.get().length, DELIVERY).toEqual(1);
     const bobDid = bob.halo.identity.get()?.did;
     invariant(bobDid);
     const sender = makeSender(() => alice.halo);
@@ -74,13 +77,13 @@ describe('Sender', () => {
       sender.send(bobDid, Message.make({ sender: { name: 'Alice' }, blocks: [{ _tag: 'text', text: 'Review this' }] })),
     );
 
-    await expect.poll(async () => (await storedMessages(bobSpace)).length).toEqual(1);
+    await expect.poll(async () => (await storedMessages(bobSpace)).length, DELIVERY).toEqual(1);
     const [stored] = await storedMessages(bobSpace);
     expect(Message.extractText(stored)).toEqual('Review this');
     expect(stored.sender.identityDid).toEqual(alice.halo.identity.get()?.did);
     expect(written.map((message) => message.id)).toEqual([stored.id]);
     // Acked once stored, so the relay holds nothing more for Bob.
-    await expect.poll(() => [...inboxRelay.notices.values()].flat().length).toEqual(0);
+    await expect.poll(() => [...inboxRelay.notices.values()].flat().length, DELIVERY).toEqual(0);
   });
 
   test('fails with a typed error for a non-contact or an oversized message', async ({ expect }) => {

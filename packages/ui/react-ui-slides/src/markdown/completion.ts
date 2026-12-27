@@ -2,7 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type Template, templateRegionKeys } from '../template/index.ts';
+import { frontmatterLayout } from './edit.ts';
 import { FRONTMATTER_KEYS, FRONTMATTER_VALUES, type FrontmatterKey, type LayoutName, isLayout } from './frontmatter.ts';
+import { layoutTemplate } from './layout-templates.ts';
+import { DEFAULT_REGION } from './regions.ts';
 import { slideTokens } from './tokens.ts';
 
 /** What the caret is in the middle of: a key on its own line, or the value after one. */
@@ -109,3 +113,62 @@ export const frontmatterCompletion = (content: string, pos: number): Frontmatter
  */
 export const layoutOptions = (completion: FrontmatterCompletion): readonly LayoutName[] | undefined =>
   completion.kind === 'value' && completion.key === 'layout' ? completion.options.filter(isLayout) : undefined;
+
+/**
+ * The names a slide can write in a `::name::` marker: the regions of `template`, the page it is laid out on, or, with
+ * none, of the built-in layout its frontmatter names, whose first region is written `::left::` as Slidev's is.
+ */
+export const regionNames = (content: string, template?: Template): string[] => {
+  if (template) {
+    return templateRegionKeys(template);
+  }
+  const written = frontmatterLayout(content);
+  const page = layoutTemplate(written && isLayout(written) ? written : 'default');
+  const keys = page ? templateRegionKeys(page) : [];
+  return keys.includes('left') ? keys : keys.map((key) => (key === DEFAULT_REGION ? 'left' : key));
+};
+
+/** A region marker being typed at the start of a line: the names already joined by `+`, then the one being typed. */
+const MARKER = /^ {0,3}::((?:[a-z0-9-]+\+)*)([a-z0-9-]*)$/;
+
+export type RegionCompletion = {
+  /** Start of the text the completion replaces. */
+  from: number;
+  /** End of it: the rest of the name after the caret. */
+  to: number;
+  /** The text typed so far, which the options are filtered by. */
+  prefix: string;
+  options: readonly string[];
+  /** Whether the marker still needs its closing `::`, which accepting a name then writes. */
+  close: boolean;
+};
+
+/**
+ * The completion for a `::name::` marker at `pos`, outside the frontmatter and the notes: the region names in
+ * `names` that start with what is typed, less those the marker already joins.
+ */
+export const regionCompletion = (content: string, pos: number, names: readonly string[]): RegionCompletion | null => {
+  const outside = slideTokens(content).every(
+    (token) => (token.kind !== 'frontmatter' && token.kind !== 'notes') || pos < token.from || pos > token.to,
+  );
+  const lineStart = content.lastIndexOf('\n', pos - 1) + 1;
+  const marker = outside ? MARKER.exec(content.slice(lineStart, pos)) : null;
+  if (!marker) {
+    return null;
+  }
+  const [, joined, prefix] = marker;
+  const to = wordEnd(content, pos);
+  // What the marker joins after the name being typed, and whether it is closed after them.
+  const lineEnd = content.indexOf('\n', to);
+  const [, following = '', closer] =
+    /^((?:\+[a-z0-9-]*)*)(::)?/.exec(content.slice(to, lineEnd < 0 ? undefined : lineEnd)) ?? [];
+  const used = [...joined.split('+'), ...following.split('+')].filter((name) => name.length > 0);
+  return {
+    from: pos - prefix.length,
+    to,
+    prefix,
+    options: names.filter((name) => name.startsWith(prefix) && !used.includes(name)),
+    // Only a name that ends the marker closes it; one followed by `+name` leaves the rest as written.
+    close: following.length === 0 && closer === undefined,
+  };
+};

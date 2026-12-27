@@ -14,6 +14,7 @@ import { chunk } from '../internal/stages/chunk.ts';
 import {
   DEFAULT_MODEL,
   type ExtractedFact,
+  type ExtractedName,
   type TranscriptFact,
   extractChunk,
   extractTranscript,
@@ -177,12 +178,50 @@ const toFact = (
           : {}),
       ...(doc.agent && doc.author ? { agentLabel: doc.author } : {}),
       source: Fact.SourceUri.make(doc.source),
+      ...(doc.conversation ? { conversation: Fact.SourceUri.make(doc.conversation) } : {}),
       generatedAtTime: doc.date ?? context.recordedAt,
     },
     recordedAt: context.recordedAt,
     extractor,
     sourceHash: Hash.text(doc.text),
   };
+};
+
+const NAMED_KINDS: ReadonlySet<string> = new Set(['person', 'org', 'place', 'event']);
+
+/** Graph label of the `mentions` facts, which no statement the model emits shares. */
+const MENTIONS_GRAPH = 'mentions';
+
+/** Part of a word in a script that puts spaces between words and seldom inflects names; others attach to a name. */
+const WORD_PART = String.raw`[\p{Script=Latin}\p{N}]`;
+
+/** Whether the text holds the name as a whole, so that "Ann" is not found in "Joanna". */
+const holdsName = (text: string, name: string): boolean =>
+  new RegExp(`(?<!${WORD_PART})${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!${WORD_PART})`, 'u').test(text);
+
+/** A `mentions` fact of the document's conversation for each name its text holds; a name it does not hold is dropped. */
+const toMentions = (
+  names: readonly ExtractedName[],
+  doc: ExtractDocument,
+  context: FactContext,
+): Array<readonly [Fact.Fact, string]> => {
+  const text = normalizeText(doc.text);
+  const seen = new Set<string>();
+  return names.flatMap(({ label, kind }) => {
+    const name = normalizeText(label);
+    if (!kind || !NAMED_KINDS.has(kind) || !name || seen.has(name) || !holdsName(text, name)) {
+      return [];
+    }
+    seen.add(name);
+    const about = doc.conversation ?? doc.source;
+    const fact = toFact(
+      { subject: about, predicate: Fact.MENTIONS, object: label, objectType: kind, factuality: 'CT+', polarity: '+' },
+      doc,
+      context,
+    );
+    const subject: Fact.EntityTerm = { kind: 'entity', entity: Fact.EntityKey.make(about) };
+    return fact ? [[{ ...fact, assertion: { ...fact.assertion, subject } }, MENTIONS_GRAPH] as const] : [];
+  });
 };
 
 /** Place one document's facts in their graphs: statements that share provenance and the model's graph label share one. */
@@ -220,17 +259,29 @@ const extractLlmDocFacts = (
     const context = yield* factContext(options);
     // The graph label the model gave each statement.
     const labelled: Array<readonly [Fact.Fact, string]> = [];
+    const names: ExtractedName[] = [];
     for (const chunkText of chunk(doc.text)) {
       const payload = yield* extractChunk({ ...doc, text: chunkText }, options);
       for (const candidate of payload.facts) {
+        if (doc.context && !quotes(candidate, doc)) {
+          continue;
+        }
         const fact = toFact(candidate, doc, context);
         if (fact) {
           labelled.push([fact, candidate.graph ?? '']);
         }
       }
+      names.push(...((options?.names && payload.names) || []));
     }
+    labelled.push(...toMentions(names, doc, context));
     return placeFacts(doc, labelled, context.ontology);
   });
+
+/** Whether the candidate quotes the document: shown earlier messages too, the model may state a fact from those. */
+const quotes = (candidate: ExtractedFact, doc: ExtractDocument): boolean => {
+  const quote = candidate.quote ? normalizeText(candidate.quote) : '';
+  return quote.length > 0 && normalizeText(doc.text).includes(quote);
+};
 
 /** What System One extraction of one document produced, with how each claim was routed. */
 export type SystemOneDocFacts = { readonly facts: Fact.Fact[]; readonly report: SystemOneReport };
@@ -259,6 +310,10 @@ export const extractSystemOneDocFacts = (
       version: '1',
     };
     const labelled = candidates.flatMap(({ fact: candidate, via }) => {
+      // System One reads the document alone; the model it falls back to is shown the earlier messages too.
+      if (via === 'fallback' && doc.context && !quotes(candidate, doc)) {
+        return [];
+      }
       const fact = toFact(candidate, doc, context, via === 'system-one' ? systemOne : fallback);
       return fact ? [[fact, `${via}:${candidate.graph ?? ''}`] as const] : [];
     });
@@ -348,7 +403,8 @@ const attribute = (candidate: TranscriptFact, docs: readonly TaggedDoc[]): Tagge
  * become one transcript, each message tagged with its author and date so references across them resolve, and every
  * fact is attributed back to the message it cites (see {@link TRANSCRIPT_RULE}), taking that message's source, author
  * and date. Pure derivation like {@link extractDocFacts}: no store, no cursor. Returns one entry per document, in
- * order, including documents that yielded no facts.
+ * order, including documents that yielded no facts. The documents are consecutive messages, so a `context` they carry
+ * is what came before the first of them.
  */
 export const extractTranscriptFacts = (
   docs: readonly ExtractDocument[],
@@ -383,16 +439,31 @@ const extractLlmTranscriptFacts = (
     const context = yield* factContext(options);
     const tagged = docs.map((doc, index): TaggedDoc => ({ tag: `m${index + 1}`, doc }));
     const labelled = new Map<TaggedDoc, Array<readonly [Fact.Fact, string]>>(tagged.map((entry) => [entry, []]));
+    const names: ExtractedName[] = [];
+    // The first messages of a conversation have none before them, but a later request of the same batch does.
+    const hasContext = docs.some((doc) => doc.context || doc.conversation);
     for (const transcript of packTranscripts(tagged, options?.maxTranscriptChars ?? DEFAULT_MAX_TRANSCRIPT_CHARS)) {
+      const first = tagged.indexOf(transcript.docs[0]);
+      // A batch split over several requests shows each one the messages that ended the one before.
+      const earlier = hasContext
+        ? withContext(docs[first], docs.slice(Math.max(0, first - CONTEXT_MESSAGES), first)).context
+        : undefined;
       const label = transcript.docs.map(({ doc }) => doc.source).join(',');
-      const payload = yield* extractTranscript(transcript.text, label, options);
+      const payload = yield* extractTranscript(transcript.text, label, { ...options, context: earlier });
       for (const candidate of payload.facts) {
+        if (earlier && !transcript.docs.some(({ doc }) => quotes(candidate, doc))) {
+          continue;
+        }
         const target = attribute(candidate, transcript.docs);
         const fact = toFact(candidate, target.doc, context);
         if (fact) {
           labelled.get(target)?.push([fact, candidate.graph ?? '']);
         }
       }
+      names.push(...((options?.names && payload.names) || []));
+    }
+    for (const [{ doc }, facts] of labelled) {
+      facts.push(...toMentions(names, doc, context));
     }
     return tagged.map((entry) => ({
       doc: entry.doc,

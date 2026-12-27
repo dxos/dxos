@@ -8,7 +8,7 @@ import * as Layer from 'effect/Layer';
 import { type DependencyList, use, useCallback, useMemo } from 'react';
 
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import type { SpaceId } from '@dxos/keys';
 
@@ -23,7 +23,7 @@ export const useProcessManagerRuntime = (): Capabilities.ProcessManagerRuntime =
 
 /**
  * Build a callback that runs an effect on the {@link Capabilities.ProcessManagerRuntime}
- * with space-scoped services resolved via {@link ServiceResolver.provide}.
+ * with space-scoped services resolved via {@link ServiceBroker.provide}.
  *
  * Arguments passed to the returned callback are forwarded to `fn`, and the effect's result comes
  * back as the callback's promise — rejecting with the effect's failure (`E`), with
@@ -32,7 +32,7 @@ export const useProcessManagerRuntime = (): Capabilities.ProcessManagerRuntime =
  *
  * The `tags` tuple must list every service the effect requires (beyond the
  * fixed {@link Capabilities.ProcessManagerRuntimeServices}); these services are
- * resolved for the given `spaceId` through the runtime's service resolver.
+ * resolved for the given `spaceId` through the runtime's service broker.
  *
  * Nested `Operation.invoke` / `Operation.schedule` calls within the effect
  * inherit `spaceId` as a default {@link Operation.InvokeOptions} so that
@@ -60,11 +60,11 @@ export const useSpaceCallback = <
         throw new TypeError('Space not provided to useSpaceCallback');
       }
       const layer = Layer.merge(
-        ServiceResolver.provide({ space: spaceId }, ...tags),
+        ServiceBroker.provide({ space: spaceId }, ...tags),
         Operation.withInvocationOptions({ spaceId }),
       );
       return runtime.runPromise(
-        fn(...args).pipe(Effect.provide(layer)) as Effect.Effect<T, E | ServiceResolver.ServiceNotAvailableError, any>,
+        fn(...args).pipe(Effect.provide(layer)) as Effect.Effect<T, E | ServiceBroker.ServiceNotAvailableError, any>,
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -74,7 +74,7 @@ export const useSpaceCallback = <
 
 /**
  * Suspensefully resolve a single space-scoped service via the
- * {@link Capabilities.ProcessManagerRuntime}'s service resolver.
+ * {@link Capabilities.ProcessManagerRuntime}'s service broker.
  */
 export const useSpaceService = <T extends Context.Key<any, any>>(
   tag: T,
@@ -85,7 +85,7 @@ export const useSpaceService = <T extends Context.Key<any, any>>(
     if (spaceId === undefined) {
       return undefined;
     }
-    const layer = ServiceResolver.provide({ space: spaceId }, tag);
+    const layer = ServiceBroker.provide({ space: spaceId }, tag);
     const effect = Effect.flatMap(tag, (service) => Effect.succeed(service)).pipe(Effect.provide(layer));
     return runtime.runPromiseExit(effect as Effect.Effect<Context.Service.Shape<T>, any, any>);
   }, [runtime, spaceId, tag]);

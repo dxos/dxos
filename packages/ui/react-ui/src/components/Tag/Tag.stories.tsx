@@ -190,3 +190,58 @@ export const Test: Story = {
     await expect(clicks).toHaveTextContent('3');
   },
 };
+
+const ICONS: Tag.TagIconItem[] = [
+  { id: 'company', icon: 'ph--buildings--regular', label: 'Company', hue: 'blue' },
+  { id: 'person', icon: 'ph--user--regular', label: 'Person', hue: 'green' },
+  { id: 'task', icon: 'ph--check-circle--regular', label: 'Task', hue: 'amber' },
+];
+
+/** Icons alone, each on its hue: every tag is square, apart from the next, and named by its icon. */
+export const IconGroup: Story = {
+  render: () => (
+    <Group>
+      <Tag.IconGroup items={ICONS} aria-label='Filled' />
+      <Tag.IconGroup items={ICONS} variant='outline' aria-label='Outlined' />
+    </Group>
+  ),
+  play: async ({ canvasElement }) => {
+    const list = within(canvasElement).getByRole('list', { name: 'Filled' });
+    const tags = within(list).getAllByRole('listitem');
+    await expect(tags).toHaveLength(ICONS.length);
+    const rects = tags.map((tag) => tag.getBoundingClientRect());
+    for (const [index, { label }] of ICONS.entries()) {
+      await expect(within(tags[index]).getByRole('img', { name: label })).toBeVisible();
+      await expect(rects[index].width).toBeCloseTo(rects[index].height, 0);
+      await expect(getComputedStyle(tags[index]).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+      if (index > 0) {
+        await expect(rects[index].left).toBeGreaterThan(rects[index - 1].right);
+      }
+    }
+  },
+};
+
+const IconToggles = () => {
+  const [value, setValue] = useState(['company', 'person']);
+  return <Tag.IconGroup items={ICONS} value={value} onValueChange={setValue} aria-label='Kinds' />;
+};
+
+/** Icons as toggles: one that is off is neutral, and a click or a key turns only that one on or off. */
+export const IconToggleGroup: Story = {
+  render: () => <IconToggles />,
+  play: async ({ canvasElement }) => {
+    const group = within(within(canvasElement).getByRole('group', { name: 'Kinds' }));
+    const pressed = () => group.getAllByRole('button').map((button) => button.getAttribute('aria-pressed'));
+    const task = group.getByRole('button', { name: 'Task' });
+    await expect(pressed()).toEqual(['true', 'true', 'false']);
+    await expect(task).toHaveAttribute('data-hue', 'neutral');
+
+    await userEvent.click(task);
+    await expect(pressed()).toEqual(['true', 'true', 'true']);
+    await expect(task).toHaveAttribute('data-hue', 'amber');
+
+    group.getByRole('button', { name: 'Company' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(pressed()).toEqual(['false', 'true', 'true']);
+  },
+};

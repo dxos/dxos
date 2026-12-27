@@ -6,7 +6,7 @@ import { type EditorView } from '@codemirror/view';
 
 import type * as Theme from '@dxos/react-ui/Theme';
 import { insertAtCursor } from '@dxos/ui-editor';
-import { type ChromaticPalette } from '@dxos/ui-types';
+import { type ChromaticPalette, type MenuActionProperties } from '@dxos/ui-types';
 import { type MaybePromise } from '@dxos/util';
 
 export type EditorMenuGroup = {
@@ -20,6 +20,8 @@ export type EditorMenuItem = {
   label: Theme.Label;
   icon?: string;
   iconHue?: ChromaticPalette;
+  /** Shown beside the label as a hint; the menu does not bind it. */
+  keyBinding?: MenuActionProperties['keyBinding'];
   onSelect?: (event: { view: EditorView; head: number }) => MaybePromise<void>;
 };
 

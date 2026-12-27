@@ -337,7 +337,7 @@ test QA-1: Expose a nested document and select it
     NavTree itself is system-tagged and force-enabled (never a user-facing toggle — see
     `getCorePlugins` in `plugin-defs.core.tsx`). Its own `expose` op resolves to
     `LayoutOperation.Expose`, owned by `app-toolkit` and keyed
-    `org.dxos.operation.appToolkit.expose` — the same namespace `plugin-markdown`'s worked
+    `org.dxos.operation.appToolkit.expose` — the same namespace `plugin-document`'s worked
     example uses for `open`. The core round-trip: collapse the tree, create a document nested two
     levels deep, then expose it and confirm every ancestor expands and the row becomes visible.
   actors: both

@@ -35,6 +35,8 @@ const handler: Operation.WithHandler<typeof MeetingOperation.Create> = MeetingOp
         transcript: Ref.make(transcript),
         notes: Ref.make(Text.make()),
         summary: Ref.make(Text.make()),
+        // Present from the start, so two peers' first attachments both land in one array.
+        attachments: [],
         ...(event ? { event } : {}),
       });
 

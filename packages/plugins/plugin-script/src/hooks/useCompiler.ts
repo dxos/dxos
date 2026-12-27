@@ -2,10 +2,11 @@
 // Copyright 2025 DXOS.org
 //
 
+import { useEffect } from 'react';
+
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import * as UiHooks from '@dxos/react-ui/Hooks';
 
 import { ScriptCapabilities, ScriptEvents } from '#types';
 
@@ -17,8 +18,10 @@ import type { Compiler } from '../compiler/index.ts';
  */
 export const useCompiler = (): Compiler | undefined => {
   const manager = PluginManagerProvider.usePluginManager();
-  UiHooks.useAsyncEffect(async () => {
-    await manager.activate(ScriptEvents.SetupCompiler).pipe(EffectEx.runAndForwardErrors);
+  useEffect(() => {
+    // Detached: the plugin manager interrupts activation when it shuts down under a mounted editor, which is not an
+    // error; a real failure still surfaces.
+    EffectEx.runDetached(manager.activate(ScriptEvents.SetupCompiler));
   }, [manager]);
   const [compiler] = Hooks.useCapabilities(ScriptCapabilities.Compiler);
   return compiler;

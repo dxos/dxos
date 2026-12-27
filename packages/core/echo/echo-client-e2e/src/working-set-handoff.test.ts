@@ -20,11 +20,11 @@ import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /**
- * One client writes and exports its working set; a second client of the same host seeds from it and must read those
- * writes through queries while the index does not hold them (EDGE's working set hands invocations off this way).
+ * One client writes and exports its working set; a second client of the same host takes it and must read those writes
+ * through queries while the index does not hold them (EDGE's working set hands invocations off this way).
  */
 describe('working set handoff', () => {
-  test('a seeded client queries an object the index does not hold', async ({ expect }) => {
+  test('a client given the working set queries an object the index does not hold', async ({ expect }) => {
     const { peer, openReader } = await setup();
     const writer = await peer.createDatabase();
     const indexed = writer.add(Obj.make(TestSchema.Task, { title: 'a' }));
@@ -55,11 +55,11 @@ describe('working set handoff', () => {
     const full = await reader.query(Query.select(Filter.type(TestSchema.Task)).limit(1)).run();
     expect(full.map((task) => task.id)).toEqual([indexed.id]);
 
-    // Only reading what it was seeded with, it sends no document back.
+    // Only reading, it reports no document.
     expect(workingSet.puts.flatMap((put) => put.rows)).toEqual([]);
   });
 
-  test('a held copy overrules the index row of an object the writer changed', async ({ expect }) => {
+  test('an object of the working set is matched as the host stores it, over its index row', async ({ expect }) => {
     const { peer, openReader } = await setup();
     const writer = await peer.createDatabase();
     const task = writer.add(Obj.make(TestSchema.Task, { title: 'original' }));
@@ -72,7 +72,7 @@ describe('working set handoff', () => {
 
     const reader = await openReader(writer, new Set(), workingSet.service);
 
-    // Whether or not the index has caught up, the held copy decides both.
+    // Whether or not the index has caught up, the copy loaded from the host decides both.
     expect(await reader.query(Filter.type(TestSchema.Task, { title: 'original' })).run()).toEqual([]);
     const changed = await reader.query(Filter.type(TestSchema.Task, { title: 'changed' })).run();
     expect(changed.map((entry) => entry.id)).toEqual([task.id]);

@@ -1,0 +1,18 @@
+diagram flow=down
+group callers "Callers" {
+  node Outliner "Assign to Kai" ref="packages/plugins/plugin-tasks/src/operations/assign-item.ts"
+  node ChatUI "Chat, runners" below Outliner ref="packages/plugins/plugin-assistant/src/capabilities"
+}
+group runtime "agent-runtime" {
+  node Service "AgentService" ref="packages/core/compute/agent-runtime/src/agent-service/AgentService.ts"
+  node Router "EventRouter"
+  node Process "SessionProcess" ref="packages/core/compute/agent-runtime/src/agent-service/session-process.ts"
+}
+group app "plugin-assistant" {
+  node Options "ServiceOptions" ref="packages/plugins/plugin-assistant/src/capabilities/agent-service.ts"
+}
+edge Outliner -> Service "about an object"
+edge ChatUI -> Service "to a session"
+edge Service -> Router "route"
+edge Service -> Process "submit a turn"
+edge Options -> Service "injected"

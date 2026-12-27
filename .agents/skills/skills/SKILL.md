@@ -20,7 +20,7 @@ A skill has three parts:
 | `operations` | `OperationHandlerSet.OperationHandlerSet` | Handler set for runtime invocation.                 |
 | `make`       | `() => Skill.Skill`                       | Factory that creates the Skill instance with tools. |
 
-Example (see `packages/plugins/plugin-markdown/src/skills/markdown-skill.ts`):
+Example (see `packages/plugins/plugin-document/src/skills/markdown-skill.ts`):
 
 ```ts
 import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';

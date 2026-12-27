@@ -8,7 +8,7 @@ import * as Result from 'effect/Result';
 import { AiContext } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
-import { Ref } from '@dxos/echo';
+import { Database, Filter } from '@dxos/echo';
 
 import { EnableSkills } from './definitions.ts';
 
@@ -31,13 +31,14 @@ export default EnableSkills.pipe(
           rejected.push({ key, reason: 'Skill does not allow agent auto-enable (agentCanEnable is not set).' });
           continue;
         }
-        const dbSkill = yield* Skill.upsert(key).pipe(Effect.orDie);
-        enabled.push(dbSkill);
+        // A space copy wins, as in the skill picker: it is a fork that carries the user's edits.
+        const [fork] = yield* Database.query(Filter.and(Filter.type(Skill.Skill), Filter.key(key))).run;
+        enabled.push(fork ?? result.success);
       }
 
       if (enabled.length > 0) {
         yield* AiContext.bindCurrent({
-          skills: enabled.map(Ref.make),
+          skills: enabled.map(Skill.makeRef),
         });
       }
 

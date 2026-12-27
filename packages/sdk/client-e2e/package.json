@@ -39,5 +39,6 @@
     "@dxos/compute": "workspace:*",
     "@dxos/feed-store": "workspace:*",
     "@dxos/network-manager": "workspace:*"
-  }
+  },
+  "slice": "testing"
 }

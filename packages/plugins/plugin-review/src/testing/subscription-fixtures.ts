@@ -42,7 +42,7 @@ const makeHostPlugin = (client: Client, sender: AppCapabilities.InboxSender) =>
 
 export const preloadSubscriptionHarness = () => Harness.preload({ plugins: [ReviewPlugin.make()] });
 
-export const createSubscriptionHarness = async (options: ReviewPluginOptions = {}) => {
+export const createSubscriptionHarness = async (options: ReviewPluginOptions = {}, plugins: Plugin.Plugin[] = []) => {
   const testBuilder = new TestBuilder();
   onTestFinished(() => testBuilder.destroy());
   const [alice, bob] = await Promise.all(
@@ -67,7 +67,7 @@ export const createSubscriptionHarness = async (options: ReviewPluginOptions = {
     send: (recipientDid, message) => Effect.sync(() => void sent.push({ recipientDid, message })),
   };
   const harness = await Harness.createComposerTestApp({
-    plugins: [makeHostPlugin(alice, sender)(), ReviewPlugin.make(options)],
+    plugins: [makeHostPlugin(alice, sender)(), ReviewPlugin.make(options), ...plugins],
   });
   onTestFinished(() => harness[Symbol.asyncDispose]());
 

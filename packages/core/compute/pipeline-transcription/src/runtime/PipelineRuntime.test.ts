@@ -3,20 +3,19 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Stream from 'effect/Stream';
 import { describe, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { makeCorrectionStage, makeSummarizationStage } from '../stages/index.ts';
 import { SAMPLE_MEETING, scriptedSource } from '../testing/index.ts';
-import { type Stage, StageWrite, TranscriptEvent } from '../types/index.ts';
+import { type Stage } from '../types/index.ts';
 import { captureCommit } from './dispatch.ts';
 import { PipelineRuntime, type TelemetryEvent } from './PipelineRuntime.ts';
 
 describe('PipelineRuntime', () => {
-  test('runs correction per block and summarizes on silence', async ({ expect }) => {
-    const { commit, writes } = captureCommit();
+  test('runs correction per utterance and summarizes on silence', async ({ expect }) => {
+    const { commit, annotations } = captureCommit();
     await EffectEx.runPromise(
       PipelineRuntime.run({
         source: scriptedSource(SAMPLE_MEETING),
@@ -25,15 +24,16 @@ describe('PipelineRuntime', () => {
       }),
     );
 
-    const corrected = writes.flatMap((write) => write.blockUpdates ?? []).map((update) => update.corrected);
-    expect(corrected).toContain('So i think we should ship munich on friday.');
-
-    const summaries = writes.map((write) => write.transcriptUpdate?.summary).filter(Boolean);
-    expect(summaries.length).toBeGreaterThan(0);
+    expect(annotations).toContainEqual({
+      _tag: 'correction',
+      utterance: 'scripted-0',
+      text: 'So i think we should ship munich on friday.',
+    });
+    expect(annotations).toContainEqual(expect.objectContaining({ _tag: 'outline', through: 'scripted-2' }));
   });
 
   test('honours disabled stage config', async ({ expect }) => {
-    const { commit, writes } = captureCommit();
+    const { commit, annotations } = captureCommit();
     await EffectEx.runPromise(
       PipelineRuntime.run({
         source: scriptedSource(SAMPLE_MEETING),
@@ -42,26 +42,22 @@ describe('PipelineRuntime', () => {
         commit,
       }),
     );
-    expect(writes).toHaveLength(0);
+    expect(annotations).toHaveLength(0);
   });
 
   test('latest-wins coalesces stale work under load without interrupting', async ({ expect }) => {
     const telemetry: TelemetryEvent[] = [];
-    // A slow stage over three synchronously-delivered blocks: sliding overflow replaces stale queued
+    // A slow stage over three synchronously-delivered utterances: sliding overflow replaces stale queued
     // work with the latest (rather than interrupting the in-flight run), so fewer than three runs
     // commit and every reported outcome is a clean commit (no interrupt/error signal).
     const slow: Stage<{ window: any[] }> = {
       id: 'slow',
-      trigger: 'per-block',
+      trigger: 'per-utterance',
       concurrency: 'latest-wins',
-      run: () => Effect.sleep('50 millis').pipe(Effect.as(StageWrite.empty())),
+      run: () => Effect.sleep('50 millis').pipe(Effect.as([])),
     };
     const { commit } = captureCommit();
-    const source = Stream.fromIterable([
-      TranscriptEvent.block({ _tag: 'transcript', started: 's', text: 'one' }),
-      TranscriptEvent.block({ _tag: 'transcript', started: 's', text: 'two' }),
-      TranscriptEvent.block({ _tag: 'transcript', started: 's', text: 'three' }),
-    ]);
+    const source = scriptedSource([{ text: 'one' }, { text: 'two' }, { text: 'three' }], { silence: false });
     await EffectEx.runPromise(
       PipelineRuntime.run({ source, stages: [slow], commit, onTelemetry: (event) => telemetry.push(event) }),
     );

@@ -7,7 +7,9 @@ import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import type * as HttpClient from 'effect/http/HttpClient';
 import * as Stream from 'effect/Stream';
 
-import * as SandboxService from '../types/SandboxService.ts';
+import * as MachineService from '@dxos/compute/MachineService';
+
+import * as SandboxBackend from '../types/SandboxBackend.ts';
 import { encodeExecCommand } from './exec-command.ts';
 import { type EdgeContext, createSandboxClient } from './sandbox-url.ts';
 import { type ProcessState, type SandboxClient, type SandboxRequestError } from './SandboxClient.ts';
@@ -17,12 +19,12 @@ import { type ProcessState, type SandboxClient, type SandboxRequestError } from 
  * from config that may be missing, which is then an error of the call rather than of the runtime.
  * `resolve` is read per call for the same reason: the client arrives after the runtime is built.
  */
-export const makeEdgeBackend = (resolve: () => EdgeContext): SandboxService.Backend => {
-  const toSandboxError = (cause: unknown) => new SandboxService.SandboxError({ message: describeError(cause), cause });
+export const makeEdgeBackend = (resolve: () => EdgeContext): SandboxBackend.Backend => {
+  const toSandboxError = (cause: unknown) => new MachineService.MachineError({ message: describeError(cause), cause });
 
   const request = <T>(
     send: (sandboxClient: SandboxClient) => Effect.Effect<T, SandboxRequestError, HttpClient.HttpClient>,
-  ): Effect.Effect<T, SandboxService.SandboxError> =>
+  ): Effect.Effect<T, MachineService.MachineError> =>
     Effect.try({
       try: () => createSandboxClient(resolve()),
       catch: toSandboxError,
@@ -33,7 +35,7 @@ export const makeEdgeBackend = (resolve: () => EdgeContext): SandboxService.Back
     );
 
   // A job is its id: every call re-resolves the client, so a handle stays usable across invocations.
-  const job = (spaceId: string, sandboxId: string, jobId: string): SandboxService.Job => ({
+  const job = (spaceId: string, sandboxId: string, jobId: string): SandboxBackend.Job => ({
     id: jobId,
     output: (from) =>
       Stream.unwrap(
@@ -41,7 +43,7 @@ export const makeEdgeBackend = (resolve: () => EdgeContext): SandboxService.Back
           Effect.map((sandboxClient) => sandboxClient.processOutput(spaceId, sandboxId, jobId, from)),
         ),
       ).pipe(
-        Stream.map((event): SandboxService.JobEvent =>
+        Stream.map((event): SandboxBackend.JobEvent =>
           event.type === 'exit' ? { type: 'exit', exitCode: event.exitCode, success: event.success } : event,
         ),
         Stream.mapError(toSandboxError),
@@ -89,7 +91,7 @@ export const makeEdgeBackend = (resolve: () => EdgeContext): SandboxService.Back
   };
 };
 
-const toJobState = ({ status, exitCode }: ProcessState): SandboxService.JobState => ({
+const toJobState = ({ status, exitCode }: ProcessState): SandboxBackend.JobState => ({
   status,
   ...(exitCode !== undefined && { exitCode }),
 });

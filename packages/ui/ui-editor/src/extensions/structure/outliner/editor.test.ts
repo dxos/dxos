@@ -7,7 +7,7 @@ import { type ChangeSpec, EditorSelection, EditorState, Prec } from '@codemirror
 import { EditorView } from '@codemirror/view';
 import { describe, test } from 'vitest';
 
-import { commands, exitEmptyItem } from './commands.ts';
+import { commands, exitEmptyItem, indentItemLess, indentItemMore } from './commands.ts';
 import { editor } from './editor.ts';
 import { outlinerTree, treeFacet } from './tree.ts';
 
@@ -113,6 +113,18 @@ describe('editor', () => {
     // still turns that into removing the item, distinct from Enter which leaves the blank line.
     test('Backspace on an empty item still deletes it and joins', ({ expect }) => {
       expect(applyChange('- [ ] A\n- [ ] ', 14, { from: 8, to: 14 })).to.eq('- [ ] A');
+    });
+  });
+
+  describe('empty item', () => {
+    test('Tab nests an empty item and Shift-Tab takes it back', ({ expect }) => {
+      expect(runCommand('- [ ] A\n- [ ] ', 14, indentItemMore)).to.eq('- [ ] A\n  - [ ] ');
+      expect(runCommand('- [ ] A\n  - [ ] ', 16, indentItemLess)).to.eq('- [ ] A\n- [ ] ');
+      expect(runCommand('- A\n- ', 6, indentItemMore)).to.eq('- A\n  - ');
+    });
+
+    test('does not take a line break', ({ expect }) => {
+      expect(applyChange('- [ ] A\n- [ ] ', 14, { from: 14, insert: '\n' })).to.eq('- [ ] A\n- [ ] ');
     });
   });
 

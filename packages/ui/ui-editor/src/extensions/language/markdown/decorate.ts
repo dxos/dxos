@@ -14,9 +14,9 @@ import { type RenderCallback } from '../../../types/index.ts';
 import { wrapWithCatch } from '../../../util/index.ts';
 import { isWidgetLink } from '../../widgets/link-widgets.ts';
 import { adjustChanges } from './changes.ts';
-import { image } from './image.ts';
-import { bulletListIndentationWidth, formattingStyles, orderedListIndentationWidth } from './styles.ts';
-import { table } from './table.ts';
+import { type ImageOptions, image } from './image.ts';
+import { bulletListIndent, formattingStyles, orderedListIndent } from './styles.ts';
+import { type TableOptions, table } from './table.ts';
 
 /** The anchor every link form renders as, so a bare address is styled like a bracketed one. */
 const linkMark = (url: string, withButton = false) =>
@@ -43,7 +43,10 @@ export type NodeData =
       url: string;
     };
 
-export interface DecorateOptions {
+/** Source the host keeps from being a link, which the highlighter would otherwise colour and underline as one. */
+const skippedLink = Decoration.mark({ class: 'cm-link-skipped' });
+
+export interface DecorateOptions extends Pick<ImageOptions, 'brokenImage'> {
   /**
    * Prevents triggering decorations as the cursor moves through the document.
    */
@@ -70,6 +73,12 @@ export interface DecorateOptions {
  * bundles image, table, adjustChanges, and formattingStyles.
  */
 export const decorateMarkdown = (options: DecorateOptions = {}) => {
+  const { skip, nodes, renderLinkButton } = options;
+  const skipLink: TableOptions['skipLink'] =
+    skip || nodes
+      ? (node, url) => (nodes !== undefined && !nodes.includes(node)) || !!skip?.({ name: 'Link', url })
+      : undefined;
+
   return [
     ViewPlugin.fromClass(
       class {
@@ -129,9 +138,14 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
       },
     ),
     ...(!options.nodes || options.nodes.includes('Image')
-      ? [image({ skip: options.skip ? (node) => !!options.skip?.(node) : undefined })]
+      ? [
+          image({
+            skip: options.skip ? (node) => !!options.skip?.(node) : undefined,
+            brokenImage: options.brokenImage,
+          }),
+        ]
       : []),
-    ...(!options.nodes || options.nodes.includes('Table') ? [table()] : []),
+    ...(!options.nodes || options.nodes.includes('Table') ? [table({ skipLink, renderLinkButton })] : []),
     adjustChanges(),
     formattingStyles,
   ];
@@ -146,7 +160,6 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
 const Unicode = {
   emDash: '\u2014',
   bullet: '\u2022',
-  bulletSmall: '\u2219',
   bulletSquare: '\u2b1d',
 };
 
@@ -412,8 +425,8 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
 
         // Set indentation.
         const list = getCurrentListLevel();
-        const width = list.type === 'OrderedList' ? orderedListIndentationWidth : bulletListIndentationWidth;
-        const offset = (options?.listPaddingLeft ?? 0) + ((list.level ?? 0) + 1) * width;
+        const indent = list.type === 'OrderedList' ? orderedListIndent : bulletListIndent;
+        const levels = (list.level ?? 0) + 1;
         if (node.from === line.to - 1) {
           // Abort if only the hyphen is typed.
           return false;
@@ -427,7 +440,7 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
           deco: Decoration.line({
             class: 'cm-list-item',
             attributes: {
-              style: `padding-left: ${offset}px; text-indent: -${width}px;`,
+              style: `padding-left: calc(${options?.listPaddingLeft ?? 0}px + ${levels} * ${indent}); text-indent: calc(-1 * ${indent});`,
             },
           }),
         });
@@ -446,7 +459,7 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
         }
 
         // TODO(burdon): Option to make hierarchical; or a), i), etc.
-        const label = list.type === 'OrderedList' ? `${++list.number}.` : Unicode.bulletSmall;
+        const label = list.type === 'OrderedList' ? `${++list.number}.` : Unicode.bullet;
         const line = state.doc.lineAt(node.from);
         const to = state.doc.sliceString(node.to, node.to + 1) === ' ' ? node.to + 1 : node.to;
         atomicDecoRanges.push({
@@ -573,7 +586,11 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
         const editing = editingRange(state, node, focus);
         if (urlNode && marks.length >= 2) {
           const url = state.sliceDoc(urlNode.from, urlNode.to);
-          if (isWidgetLink(state, url) || options.skip?.({ name: 'Link', url })) {
+          if (isWidgetLink(state, url)) {
+            break;
+          }
+          if (options.skip?.({ name: 'Link', url })) {
+            decoRanges.push({ from: node.from, to: node.to, deco: skippedLink });
             break;
           }
           if (!editing) {

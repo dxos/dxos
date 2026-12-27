@@ -9,6 +9,7 @@ import {
   easeSinOut,
   geoEquirectangular,
   geoMercator,
+  geoNaturalEarth1,
   geoOrthographic,
   geoPath,
   geoTransverseMercator,
@@ -104,7 +105,7 @@ const defaultStyles: Record<ThemeMode, StyleSet> = {
   },
 };
 
-export type ProjectionType = 'orthographic' | 'mercator' | 'transverse-mercator' | 'equirectangular';
+export type ProjectionType = 'orthographic' | 'mercator' | 'transverse-mercator' | 'equirectangular' | 'natural-earth';
 
 const projectionMap: Record<ProjectionType, () => GeoProjection> = {
   'orthographic': geoOrthographic,
@@ -112,6 +113,8 @@ const projectionMap: Record<ProjectionType, () => GeoProjection> = {
   'transverse-mercator': geoTransverseMercator,
   // The flat plate-carrée map (longitude and latitude straight to x and y), as a world-clock backdrop.
   'equirectangular': geoEquirectangular,
+  // The whole world in a rounded outline, with little distortion of shape or area.
+  'natural-earth': geoNaturalEarth1,
 };
 
 const SPHERE = { type: 'Sphere' } as const;

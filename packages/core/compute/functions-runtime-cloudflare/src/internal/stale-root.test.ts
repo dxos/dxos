@@ -15,7 +15,7 @@ import { TestSchema } from '@dxos/echo/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { PublicKey, SpaceId, URI } from '@dxos/keys';
 import { type EdgeFunctionEnv, type WorkingSetRow, makeInProcessClient } from '@dxos/protocols';
-import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
+import { FeedService, QueryService } from '@dxos/protocols/rpc';
 
 import { ServiceContainer } from './service-container.ts';
 
@@ -102,7 +102,7 @@ const openDatabase = async (
   const scope = Effect.runSync(Scope.make());
   const [dataService, queryService, feedService] = await EffectEx.runPromise(
     Effect.all([
-      makeInProcessClient(DataService.Rpcs, services.dataService),
+      services.dataService.makeClient(),
       makeInProcessClient(QueryService.Rpcs, services.queryService),
       makeInProcessClient(FeedService.Rpcs, services.queueService),
     ]).pipe(Effect.provideService(Scope.Scope, scope)),

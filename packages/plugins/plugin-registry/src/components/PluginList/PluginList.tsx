@@ -6,8 +6,8 @@ import React from 'react';
 
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import type * as PluginManager from '@dxos/app-framework/PluginManager';
-import * as Layout from '@dxos/react-ui/Layout';
 
+import { CardGrid } from '../CardGrid/index.ts';
 import { PluginItem, type PluginItemProps } from './PluginItem.tsx';
 
 export type PluginListProps = Omit<PluginItemProps, 'plugin' | 'extraTags' | 'hasUpdate' | 'failure'> & {
@@ -40,14 +40,7 @@ export const PluginList = ({
   ...props
 }: PluginListProps) => {
   return (
-    <Layout.Container
-      layout='row'
-      columns='repeat(auto-fill, minmax(18rem, 1fr))'
-      gap='lg'
-      align='stretch'
-      role='list'
-      aria-label='plugins'
-    >
+    <CardGrid label='plugins'>
       {plugins.map((plugin) => (
         <PluginItem
           key={plugin.meta.profile.key}
@@ -59,6 +52,6 @@ export const PluginList = ({
           {...props}
         />
       ))}
-    </Layout.Container>
+    </CardGrid>
   );
 };

@@ -255,7 +255,7 @@ test QA-1: Open search and find an object
     - space: a space is open
     - collection: a collection in that space, to create into
     - doc: a Markdown document named "QA Search Target" exists in the collection (created via
-      plugin-markdown's [op:createDraft] and placed with `space.addObject`, per its own QA-1)
+      plugin-document's [op:createDraft] and placed with `space.addObject`, per its own QA-1)
   steps:
     - name: Open the search dialog
       do: Press ⌘K (or click the search icon).

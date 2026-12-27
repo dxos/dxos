@@ -4,6 +4,7 @@
 //
 
 import { type StorybookConfig } from '@storybook/react-vite';
+import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type InlineConfig, type Plugin } from 'vite';
@@ -19,6 +20,7 @@ import { reactCompilerOptions } from '../../../react-compiler.config.ts';
 import { withRetry } from './indexers.ts';
 import { isPerfBundle, perfBundlePlugin, slimWasmPlugin } from './perf-bundle.ts';
 import { specFilesPlugin } from './spec-files.ts';
+import { transcribeProxyPlugin } from './transcribe-proxy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -365,7 +367,8 @@ export const createConfig = (
   managerEntries: [resolve(__dirname, './manager.tsx')],
   staticDirs: [
     staticDir,
-    { from: sketchAssetsDir, to: '/assets/plugin-tldraw' },
+    // Present only once plugin-tldraw is built; a missing static dir fails the server's static-file setup.
+    ...(existsSync(sketchAssetsDir) ? [{ from: sketchAssetsDir, to: '/assets/plugin-tldraw' }] : []),
     // The ident's logo, sound and font, which Remotion's \`staticFile\` resolves from the root (autocue's ident story).
     { from: identPublicDir, to: '/' },
   ],
@@ -544,6 +547,9 @@ export const createConfig = (
           },
 
           !isVitestRun && rearmWatchPlugin(),
+
+          // Lets the direct transcription stories stream audio to Workers AI; it spends real tokens, so no test run mounts it.
+          isInteractiveDev && transcribeProxyPlugin({ rootDir }),
 
           // Ahead of `importSource`, which would otherwise resolve the automerge packages first.
           slimWasmPlugin(),

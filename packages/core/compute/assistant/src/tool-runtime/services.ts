@@ -17,6 +17,7 @@ import * as Stream from 'effect/Stream';
 import { AiToolNotFoundError, ToolExecutionService, ToolResolverService } from '@dxos/ai';
 import { OpaqueToolkit } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { todo } from '@dxos/debug';
 import { Filter, Ref, Registry } from '@dxos/echo';
 import * as EchoJsonSchema from '@dxos/echo/JsonSchema';
@@ -42,7 +43,7 @@ export const makeToolResolverFromOperations = <R = never>({
       const toolkitProvider = yield* OpaqueToolkit.OpaqueToolkitProvider;
       const registry = yield* Registry.Service;
 
-      // Tool names derive from operation keys lossily (`Operation.toolNameFromKey`), so a record is
+      // Tool names derive from operation keys lossily (`Skill.toolNameFromKey`), so a record is
       // matched by re-deriving its name rather than by reconstructing a key — which rules out the
       // indexed key lookup and would otherwise mean scanning every operation per resolution.
       let index: Map<string, Operation.PersistentOperation[]> | undefined;
@@ -75,7 +76,7 @@ export const makeToolResolverFromOperations = <R = never>({
             }
             // Non-throwing: a record's key is untrusted, and one that cannot derive a valid name must
             // cost only its own tool rather than every registry-backed tool in the index.
-            const name = Operation.tryToolNameFromKey(key);
+            const name = Skill.tryToolNameFromKey(key);
             if (name == null) {
               log.warn('operation key cannot derive a valid tool name; not indexed', { key });
               continue;
@@ -279,7 +280,7 @@ export const projectFunctionToTool = (fn: Operation.Definition.Any): Tool.Any =>
 
   const fields = createStructFieldsFromSchema(fn.input);
   const parametersSchema = Object.keys(fields).length === 0 ? EMPTY_PARAMETERS_SCHEMA : Schema.Struct(fields);
-  const tool = Tool.dynamic(Operation.toolName(fn), {
+  const tool = Tool.dynamic(Skill.toolName(fn), {
     description: fn.meta.description,
     // A dynamic tool's JSON Schema is passed to the provider verbatim (`Tool.getJsonSchema` returns
     // it before any transformer runs), which is the only way to keep what the model is told and what

@@ -22,11 +22,11 @@ document is the mechanism; the mailbox is the first consumer.
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `Trigger` (`email`/`feed`/`subscription`/`timer`/`webhook`; `remote`; `concurrency`; `runnable`; `input`) | `packages/core/compute/compute/src/Trigger.ts`                                | Fires a runnable on a schedule/query/event; `remote` picks edge vs client; `concurrency` bounds parallel firings. |
 | `TriggerStateStore` (`processedVersions: Record<EntityId, version>`)                                      | `packages/core/compute/functions-runtime/src/triggers/trigger-state-store.ts` | **Durable per-trigger cursor** — which objects (and at what version) are already handled.                         |
-| `runFactPipeline({ feed, cursors, pageSize, concurrency })` + `FeedCursorsApi` high-water                 | `@dxos/pipeline-email`, `@dxos/pipeline-rdf`                                  | Cursored, **paged** processing over a feed — the increment engine already exists.                                 |
+| `analyze({ subject, feed }, { profile })`; `FeedCursorsApi` high-water | `@dxos/pipeline-conversation`; `@dxos/pipeline-email` | Two ways to resume. `analyze` loads the whole feed and reads the messages whose text the memory has not recorded; its `batchSize` bounds a model request, not the run. The email pipeline pages past a stored cursor. |
 | `Progress` + `ProgressReporter` (EDGE/file/log sinks)                                                     | `packages/core/compute/pipeline/src/{Progress,ProgressReporter}.ts`           | Live, subscribable visibility. In-memory per process — a **view**, not the source of truth.                       |
 | Triage predicates (`Mailbox.isReplyable`, `summaryKindFor`, `enrichMessage`, `resolveModel`)              | this PR (#12167)                                                              | Decide _which_ items the increment selects and _what/which model_ runs per item.                                  |
 
-The durable-cursor and paged-processing halves already exist. What's missing is: **bounding one
+Durable progress and paged processing already exist. What's missing is: **bounding one
 firing** and **re-firing until drained**.
 
 ## 3. Core model — the increment
@@ -63,7 +63,7 @@ the resume point (it's in-memory, lost on crash).
 Two equivalent cursor shapes, matching the two trigger kinds:
 
 - **Feed high-water** (`FeedCursorsApi`, monotonic feed key) — natural for the mailbox feed today;
-  oldest-first, resumes past the last committed key. This is what `runFactPipeline` already uses.
+  oldest-first, resumes past the last committed key. Fact extraction instead records what it read of each message in the memory, so edits are read again.
 - **Processed-versions set** (`TriggerState.processedVersions`) — natural for a `subscription`
   trigger over a query; handles _edits_ (re-enrich when an object's version changes), not just new
   objects.

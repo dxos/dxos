@@ -25,10 +25,11 @@ const ProcessManagerCapability = Capability.lazyModule(
       Capabilities.TraceSink,
       Capabilities.OperationHandler,
       Capabilities.RemoteTraceMonitor,
+      Capabilities.ServiceRegistry,
     ],
     provides: [
       Capabilities.ProcessManagerRuntime,
-      Capabilities.ServiceResolver,
+      Capabilities.ServiceBroker,
       Capabilities.ProcessManager,
       Capabilities.OperationInvoker,
       Capabilities.OperationHandlers,

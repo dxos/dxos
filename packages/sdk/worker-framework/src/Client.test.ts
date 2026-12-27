@@ -25,6 +25,7 @@ import {
   createBrokenCoordinator,
   createHub,
   createRecordingWorker,
+  createSeverableWorker,
   createWorkerFactory,
   diagnosticsOf,
   makeConnection,
@@ -361,46 +362,42 @@ describe('Connection multi-client', () => {
     expect(workersCreated).toBe(2);
   });
 
-  test(
-    'a leader session that times out closes its worker, so the retry starts one that works',
-    async () => {
-      const hub = createHub();
-      const keys = uniqueKeys();
+  test('a leader session that times out closes its worker, so the retry starts one that works', async () => {
+    const hub = createHub();
+    const keys = uniqueKeys();
 
-      // The first worker starts only once its session has given up on it, like a worker stalled past the budget.
-      const lateStart = new Trigger();
-      const lateClosed = new Trigger();
-      const late = createWorkerFactory(keys.storageLockKey, {
-        started: lateStart.wait(),
-        onClose: () => lateClosed.wake(),
-      });
-      const healthy = createWorkerFactory(keys.storageLockKey);
-      let workersCreated = 0;
-      const { connection, connected } = makeConnection(
-        hub,
-        keys,
-        { heartbeatInterval: 50, staleTimeout: 1_000, portTimeout: 10_000 },
-        { createWorker: () => (++workersCreated === 1 ? late() : healthy()) },
-      );
-      onTestFinished(async () => {
-        await connection.close();
-      });
-      const opened = connection.open();
+    // The first worker starts only once its session has given up on it, like a worker stalled past the budget.
+    const lateStart = new Trigger();
+    const lateClosed = new Trigger();
+    const late = createWorkerFactory(keys.storageLockKey, {
+      started: lateStart.wait(),
+      onClose: () => lateClosed.wake(),
+    });
+    const healthy = createWorkerFactory(keys.storageLockKey);
+    let workersCreated = 0;
+    const { connection, connected } = makeConnection(
+      hub,
+      keys,
+      { heartbeatInterval: 50, staleTimeout: 1_000, portTimeout: 10_000, handshakeTimeout: 2_000 },
+      { createWorker: () => (++workersCreated === 1 ? late() : healthy()) },
+    );
+    onTestFinished(async () => {
+      await connection.close();
+    });
+    const opened = connection.open();
 
-      await asyncTimeout(lateClosed.wait(), LOCK_OR_RPC_WAIT_TIMEOUT + 2_000);
-      lateStart.wake();
+    await asyncTimeout(lateClosed.wait(), 5_000);
+    lateStart.wake();
 
-      await asyncTimeout(opened, 10_000);
-      await asyncTimeout(connected, 5_000);
-      expect(workersCreated).toBe(2);
-    },
-    LOCK_OR_RPC_WAIT_TIMEOUT + 30_000,
-  );
+    await asyncTimeout(opened, 10_000);
+    await asyncTimeout(connected, 5_000);
+    expect(workersCreated).toBe(2);
+  }, 30_000);
 
   test('a tab that never receives a port reports the port timeouts it accrued', async () => {
     const hub = createHub();
     const keys = uniqueKeys();
-    const timeouts = { heartbeatInterval: 20, staleTimeout: 100, portTimeout: 200 };
+    const timeouts = { heartbeatInterval: 20, staleTimeout: 100, portTimeout: 200, handshakeTimeout: 2_000 };
 
     const leader = makeConnection(hub, keys, timeouts);
     await asyncTimeout(leader.connection.open(), 10_000);
@@ -439,7 +436,13 @@ describe('Connection multi-client', () => {
       createWorker: createWorkerFactory(keys.storageLockKey),
       createCoordinator: () => hub.connect(),
       leaderLockKey: keys.leaderLockKey,
-      leaderTimeouts: { heartbeatInterval: 50, staleTimeout: 1_000, portTimeout: 200, retryBackoff: 10 },
+      leaderTimeouts: {
+        heartbeatInterval: 50,
+        staleTimeout: 1_000,
+        portTimeout: 200,
+        handshakeTimeout: 2_000,
+        retryBackoff: 10,
+      },
       // Never resolving leaves the leader holding its lock with the session open, which is the
       // state `workerIsLeader` exists to name — and the one an enumerated phase list dropped.
       onConnect: () => new Promise<{ close: () => Promise<void> }>(() => {}),
@@ -463,7 +466,7 @@ describe('Connection multi-client', () => {
   test('a tab with a broken coordinator link stops stealing instead of restarting the leader forever', async () => {
     const hub = createHub();
     const keys = uniqueKeys();
-    const timeouts = { heartbeatInterval: 20, staleTimeout: 100, portTimeout: 200 };
+    const timeouts = { heartbeatInterval: 20, staleTimeout: 100, portTimeout: 200, handshakeTimeout: 5_000 };
 
     let leaderWorkers = 0;
     const countingWorkerFactory = () => {
@@ -921,6 +924,84 @@ describe('Worker session lifetime', () => {
     });
     shutdowns[0]();
     await asyncTimeout(reconnected.wait(), 10_000);
+  });
+});
+
+describe('Transport loss', () => {
+  const TIMEOUTS: Client.LeaderTimeouts = {
+    heartbeatInterval: 50,
+    staleTimeout: 1_000,
+    portTimeout: 3_000,
+    retryBackoff: 10,
+    transportProbeInterval: 30,
+  };
+
+  test('a worker whose ports died while it kept running is replaced and the tab reconnects', async () => {
+    const keys = uniqueKeys();
+    const severable = createSeverableWorker(createWorkerFactory(keys.storageLockKey));
+    const { connection } = makeConnection(createHub(), keys, TIMEOUTS, { createWorker: severable.createWorker });
+    await asyncTimeout(connection.open(), 5_000);
+    onTestFinished(async () => {
+      await connection.close();
+    });
+    // Several rounds first, so the probe is known to be answered while the ports work.
+    await sleep(200);
+    expect(severable.created).toBe(1);
+
+    const reconnected = connection.reconnected.waitForCount(1);
+    severable.sever();
+    await asyncTimeout(reconnected, 5_000);
+    expect(severable.created).toBe(2);
+  });
+
+  test('a worker too busy to answer at all is not mistaken for one whose ports died', async () => {
+    const keys = uniqueKeys();
+    let handle: WorkerHandle | undefined;
+    const severable = createSeverableWorker(
+      createWorkerFactory(keys.storageLockKey, { onCreate: (created) => (handle = created) }),
+    );
+    const { connection } = makeConnection(createHub(), keys, TIMEOUTS, { createWorker: severable.createWorker });
+    await asyncTimeout(connection.open(), 5_000);
+    onTestFinished(async () => {
+      await connection.close();
+    });
+    await sleep(100);
+    handle?.pause();
+    severable.sever();
+    await sleep(400);
+    expect(severable.created).toBe(1);
+  });
+
+  test('a round the worker does not answer at all restarts the count of missed port probes', async () => {
+    const keys = uniqueKeys();
+    let severed = false;
+    let pings = 0;
+    const createWorker = createWorkerFactory(keys.storageLockKey);
+    const severable = createSeverableWorker(() => {
+      const worker = createWorker();
+      const postMessage = worker.postMessage.bind(worker);
+      worker.postMessage = (
+        message: WorkerProtocol.DedicatedWorkerMessage,
+        options?: Transferable[] | StructuredSerializeOptions,
+      ) => {
+        // Two rounds answered only directly, then one not at all: never three in a row.
+        if (severed && message.type === 'ping' && ++pings % 3 === 0) {
+          return;
+        }
+        postMessage(message, Array.isArray(options) ? { transfer: options } : options);
+      };
+      return worker;
+    });
+    const { connection } = makeConnection(createHub(), keys, TIMEOUTS, { createWorker: severable.createWorker });
+    await asyncTimeout(connection.open(), 5_000);
+    onTestFinished(async () => {
+      await connection.close();
+    });
+    await sleep(200);
+    severed = true;
+    severable.sever();
+    await expect.poll(() => pings, { timeout: 5_000 }).toBeGreaterThan(9);
+    expect(severable.created).toBe(1);
   });
 });
 

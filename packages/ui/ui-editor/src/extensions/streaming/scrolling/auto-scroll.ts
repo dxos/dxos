@@ -7,7 +7,6 @@ import { EditorView, ViewPlugin } from '@codemirror/view';
 
 import { addEventListener, combine, debounceAndThrottle, throttle } from '@dxos/async';
 import { Domino } from '@dxos/ui';
-import { getSize } from '@dxos/ui-theme';
 
 import { crawlerActiveEffect, crawlerLineEffect } from './crawler.ts';
 
@@ -181,11 +180,7 @@ export const autoScroll = ({ scrollOnResize = true }: AutoScrollProps = {}) => {
           // scroll-to-bottom button visible even though the viewport settled at the bottom.
           const onUserScroll = debounceAndThrottle(() => {
             requestAnimationFrame(() => {
-              const { scrollTop, scrollHeight, clientHeight } = view.scrollDOM;
-              const delta = scrollHeight - scrollTop - clientHeight;
-              // Sub-pixel tolerance: fractional scroll positions can leave delta at e.g. 0.5
-              // even when the user is visually at the bottom.
-              const pinned = Math.abs(delta) <= 1;
+              const pinned = isAtBottom(view.scrollDOM);
               setPinned(pinned);
               if (!pinned) {
                 view.dispatch({ effects: crawlerActiveEffect.of({ active: false }) });
@@ -193,13 +188,27 @@ export const autoScroll = ({ scrollOnResize = true }: AutoScrollProps = {}) => {
             });
           }, 500);
 
-          this.cleanup = createUserScrollDetector(view.scrollDOM, () => {
-            if (isPinned) {
-              setPinned(false);
-              view.dispatch({ effects: crawlerActiveEffect.of({ active: false }) });
-            }
-            onUserScroll();
-          });
+          this.cleanup = combine(
+            createUserScrollDetector(view.scrollDOM, () => {
+              if (isPinned) {
+                setPinned(false);
+                view.dispatch({ effects: crawlerActiveEffect.of({ active: false }) });
+              }
+              onUserScroll();
+            }),
+            // A scrollbar drag or keyboard scroll back to the bottom fires neither `wheel` nor a further
+            // `pointerdown`, so only the scroll position can tell that the user wants to follow again.
+            addEventListener(
+              view.scrollDOM,
+              'scroll',
+              () => {
+                if (!isPinned && enabled && isAtBottom(view.scrollDOM)) {
+                  setPinned(true);
+                }
+              },
+              { passive: true },
+            ),
+          );
         }
         destroy() {
           this.cleanup();
@@ -214,7 +223,7 @@ export const autoScroll = ({ scrollOnResize = true }: AutoScrollProps = {}) => {
           const button = Domino.of('button')
             .classNames('dx-control dx-button dx-button-square')
             .attributes({ 'data-size': 'sm', 'data-variant': 'primary' })
-            .append(Domino.of('dx-icon').classNames(getSize(4)).attributes({ icon: 'ph--arrow-down--regular' }))
+            .append(Domino.svg('ph--arrow-down--regular'))
             .on('click', () => {
               setPinned(true);
               view.dispatch({
@@ -244,6 +253,10 @@ export const autoScroll = ({ scrollOnResize = true }: AutoScrollProps = {}) => {
     ),
   ];
 };
+
+// Sub-pixel tolerance: fractional scroll positions can leave the gap at e.g. 0.5 when the user is visually at the bottom.
+const isAtBottom = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement) =>
+  Math.abs(scrollHeight - scrollTop - clientHeight) <= 1;
 
 /**
  * Attaches listeners to detect genuine user-initiated scrolling on an element.

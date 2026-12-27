@@ -13,10 +13,9 @@ import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useSpaces } from '@dxos/react-client/echo';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
-import { Message, Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import * as TranscriptionPlugin from '#meta';
-import { TestItem } from '#testing';
 import { translations } from '#translations';
 
 import { TranscriptionArticle } from './TranscriptionArticle.tsx';
@@ -42,7 +41,7 @@ const meta = {
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [Transcript.Transcript, Feed.Feed, Message.Message, TestItem],
+          types: [Transcript.Transcript, Transcript.TranscriptEntry, Feed.Feed],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               const { defaultSpace } = yield* initializeIdentity(client);

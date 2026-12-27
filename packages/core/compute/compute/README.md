@@ -22,7 +22,7 @@ This single surface subsumes:
 | ------------------ | --------------------------------------------------------------- |
 | `@dxos/operation`  | `Operation`, `OperationInvoker`, `OperationHandlerSet`, `OperationRegistry`, errors |
 | `@dxos/compute`    | `Skill`, `Instructions`, `Template`                             |
-| `@dxos/functions`  | `Process`, `Trigger`, `TriggerEvent`, `Script`, `Trace`, `ServiceResolver`, `StorageService`, `CredentialsService`, `ExampleHandlers`, services, errors, sdk |
+| `@dxos/functions`  | `Process`, `Trigger`, `TriggerEvent`, `Script`, `Trace`, `ServiceBroker`, `StorageService`, `CredentialsService`, `ExampleHandlers`, services, errors, sdk |
 
 The HyperFormula-based compute graph that previously lived here moved to
 [`@dxos/compute-hyperformula`](../compute-hyperformula).

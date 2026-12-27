@@ -4,12 +4,12 @@
 
 import * as Effect from 'effect/Effect';
 
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { DEFAULT_STAGE_MODEL } from '../types/pipeline-config.ts';
-import { type Stage, StageWrite } from '../types/stage.ts';
+import { type Stage } from '../types/stage.ts';
 
-export type SummarizationInput = { window: ContentBlock.Transcript[] };
+export type SummarizationInput = { window: readonly Transcript.Line[] };
 
 /**
  * Stage ④: maintain a cumulative summary. Fires on the silence edge, skips if a summary is already
@@ -23,15 +23,13 @@ export const makeSummarizationStage = (): Stage<SummarizationInput> => ({
   model: DEFAULT_STAGE_MODEL,
   run: ({ window }) =>
     Effect.sync(() => {
-      const utterances = window.map((block) => (block.corrected ?? block.text).trim()).filter(Boolean);
-      if (utterances.length === 0) {
-        return StageWrite.empty();
+      const utterances = window.map(({ text }) => text.trim()).filter(Boolean);
+      const last = window.at(-1);
+      if (!last || utterances.length === 0) {
+        return [];
       }
       // TODO(LLM seam): replace with a cumulative LLM summary that resolves deictic referents
-      // ("I" → speaker, "there" → prior entity) and writes `resolvedReferents`.
-      return StageWrite.transcript({
-        summary: utterances.join(' '),
-        summaryUpdatedAt: new Date().toISOString(),
-      });
+      // ("I" → speaker, "there" → prior entity) and adds `referent` annotations.
+      return [{ _tag: 'outline', through: last.id, text: utterances.join(' ') }];
     }),
 });

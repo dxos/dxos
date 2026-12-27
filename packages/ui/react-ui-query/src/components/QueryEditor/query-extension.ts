@@ -112,6 +112,14 @@ export const buildQueryDecorations = (state: EditorState, { tags }: QueryOptions
             break;
           }
 
+          case QueryDSL.Node.PropertyFilter: {
+            const path = node.node.getChild(QueryDSL.Node.PropertyPath);
+            if (path && path.to > path.from && node.node.getChild(':')) {
+              deco.add(path.from, path.to, Decoration.mark({ class: 'text-teal-text' }));
+            }
+            break;
+          }
+
           case QueryDSL.Node.TagFilter: {
             const tagNode = node.node.getChild(QueryDSL.Node.Tag);
             if (tagNode) {
@@ -452,8 +460,9 @@ const queryHighlighting = styleTags({
 
   // Identifiers
   // NOT `Tag`: it is drawn as a chip, whose own foreground would be fighting a highlight class here.
-  'Identifier': t.variableName,
-  'PropertyPath': t.propertyName,
+  // NOT `PropertyPath`: a plain word parses as one, so only a path with its `:` is colored, as a decoration.
+  'TypeFilter/Identifier Assignment/Identifier': t.variableName,
+  'ObjectProperty/Identifier': t.propertyName,
 
   // Punctuation
   '{ }': t.brace,

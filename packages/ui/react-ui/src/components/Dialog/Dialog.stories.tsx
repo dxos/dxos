@@ -331,7 +331,10 @@ export const Test: Story = {
     await expect(getComputedStyle(save).backgroundColor).not.toBe(getComputedStyle(cancel).backgroundColor);
     // The portalled Select popup is a nested layer: picking an option keeps the dialog open.
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Role' }));
-    await userEvent.click(await body.findByRole('option', { name: 'Editor' }));
+    const option = await body.findByRole('option', { name: 'Editor' });
+    // The popup ignores the pointer until it registers as a layer above the modal dialog.
+    await waitFor(() => expect(getComputedStyle(option).pointerEvents).not.toBe('none'));
+    await userEvent.click(option);
     await waitFor(() => expect(within(dialog).getByRole('combobox', { name: 'Role' })).toHaveTextContent('Editor'));
     await expect(body.getByRole('dialog', { name: 'Edit profile' })).toBeVisible();
 

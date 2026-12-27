@@ -204,7 +204,7 @@ test QA-1: A Mermaid fence renders and re-renders after edit
   desc: |
     The plugin contributes no operation of its own — `renderDiagram` is a CodeMirror widget
     callback into the Mermaid JS API, not an invocable op — so this test drives the fixture
-    through plugin-markdown's real operations and asserts on the rendered DOM.
+    through plugin-document's real operations and asserts on the rendered DOM.
   actors: both
   covers: [F-1.1, F-1.2, F-1.3, F-2.1, F-2.2, T-1, T-2, T-3]
   status: unverified
@@ -253,7 +253,7 @@ test QA-2: Showcase clip
   given:
     - an identity exists
     - space: a space is open
-    - plugin-markdown, plugin-mermaid enabled
+    - plugin-document, plugin-mermaid enabled
   steps:
     - name: Add a mermaid block
       do: In a document, insert a mermaid graph with one edge.

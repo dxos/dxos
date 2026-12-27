@@ -6,13 +6,12 @@ import { Collapsible } from '@ark-ui/react/collapsible';
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import * as Atom from 'effect/reactivity/Atom';
 import React, { type PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SessionConfig } from '@dxos/ai';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
-import { TrajectoryStore } from '@dxos/assistant';
+import { Steps, TrajectoryStore } from '@dxos/assistant';
 import * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
 import { Event } from '@dxos/async';
 import * as Agent from '@dxos/compute/Agent';
@@ -22,6 +21,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { PublicKey, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import {
   type ChatThreadController,
   type ChatThreadEvent,
@@ -46,6 +46,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Toast from '@dxos/react-ui/Toast';
 import * as Util from '@dxos/react-ui/Util';
 import { type Actor, Message, Task } from '@dxos/types';
+import { createObjectLinkResolver } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { hexToFallback, keyToFallback, markWork } from '@dxos/util';
 
@@ -53,15 +54,15 @@ import { type ChatSwitcher, bindMentions, useChatToolbarActions, useDebug, useSl
 import { AssistantOperation, AssistantSurface } from '#types';
 
 import {
-  AiUsageQuotaError,
   type ChatRequestContext,
+  getBlockInfo,
   getChatModelState,
+  getTurn,
   resolveRewind,
 } from '../../chat-model/index.ts';
 import { AssistantNamespace } from '../../namespace.ts';
 import {
   ChatStatus,
-  DEFAULT_MAX_QUEUE,
   ChatActivity as NaturalChatActivity,
   ChatPrompt as NaturalChatPrompt,
   type ChatPromptProps as NaturalChatPromptProps,
@@ -79,6 +80,9 @@ import { type ChatDrawer, type ChatEvent } from './events.ts';
 import { LaneSurfaceWidget } from './LaneSurfaceWidget.tsx';
 import { objectCardWidget } from './ObjectCardWidget.tsx';
 import { SurfaceWidget } from './SurfaceWidget.tsx';
+import { ToolkitWidget } from './ToolkitWidget.tsx';
+import { useChatTasks } from './useChatTasks.ts';
+import { useErrorRow } from './useErrorRow.ts';
 
 //
 // Root
@@ -122,7 +126,6 @@ const ChatRoot = ({
   const streaming = useAtomValue(chatModelState.streaming);
   const active = useAtomValue(chatModelState.active);
   const requestTiming = useRequestTiming({ active });
-  const lastPrompt = useRef<string | undefined>(undefined);
   // A slash command runs outside the chat model, so `streaming` does not cover it.
   const commandPending = useRef(false);
   // Transient chats have no database of their own; fall back to the supplied space db so
@@ -145,17 +148,9 @@ const ChatRoot = ({
 
   // The chat model folds the feed and reconciles it with the streamed turn and the outbox.
   const { messages, delivery, queued, tail, lanes } = useAtomValue(chatModelState.thread);
-  const { alarms, selfWakes, forks } = useAtomValue(chatModelState.trajectory);
+  const { alarms, selfWakes, forks, steps } = useAtomValue(chatModelState.trajectory);
 
   const dump = useDebug({ chatModel });
-
-  // Surface chat model failures (e.g., AI service unavailable) to subscribers via the event bus.
-  const error = useAtomValue(chatModelState.error);
-  useEffect(() => {
-    if (Option.isSome(error)) {
-      event.emit({ type: 'error', error: error.value });
-    }
-  }, [event, error]);
 
   useEffect(() => {
     return event.on((ev) => {
@@ -225,6 +220,16 @@ const ChatRoot = ({
           }
           break;
         }
+
+        case 'send-now': {
+          if (!readonly && delivery.get(ev.id)?.status === 'delivered') {
+            void chatModel?.sendNow(ev.id).catch((err: unknown) => {
+              log.catch(err);
+              event.emit({ type: 'error', error: err instanceof Error ? err : new Error(String(err)) });
+            });
+          }
+          break;
+        }
       }
 
       onEvent?.(ev);
@@ -265,11 +270,7 @@ const ChatRoot = ({
     }
 
     const sendPrompt = (text: string) => {
-      if (active && queued >= DEFAULT_MAX_QUEUE) {
-        return;
-      }
       markWork('chat.submit');
-      lastPrompt.current = text;
       chatModel.send(
         { message: text, context: getContext?.() },
         {
@@ -380,17 +381,21 @@ const ChatRoot = ({
         }
 
         case 'cancel': {
-          void chatModel.cancel();
-          if (streaming) {
-            if (lastPrompt.current) {
-              event.emit({ type: 'update-prompt', text: lastPrompt.current });
-            }
-          }
+          void chatModel
+            .cancel()
+            .then(({ withdrawn }) => {
+              // A prompt the agent took up stays in the thread, so giving it back as a draft too would
+              // show it twice and invite sending it again.
+              if (withdrawn && withdrawn.disposition !== 'synthetic') {
+                event.emit({ type: 'update-prompt', text: withdrawn.message });
+              }
+            })
+            .catch((err: unknown) => log.catch(err));
           break;
         }
       }
     });
-  }, [event, chatModel, streaming, active, queued, onSubmit, getContext, invokePromise, chat, db, feed, readonly]);
+  }, [event, chatModel, streaming, active, onSubmit, getContext, invokePromise, chat, db, feed, readonly]);
 
   // An inline surface (connector prompt, plugin prompt) reports its completed flow as a synthetic
   // turn, so the agent resumes without the report reading as something the user typed.
@@ -404,11 +409,11 @@ const ChatRoot = ({
       chat={chat}
       chatModel={chatModel}
       readonly={readonly}
-      queueSize={queued}
       started={messages.length > 0 || queued > 0}
       setController={setController}
       setVisibleRange={setVisibleRange}
       slashCommands={commands}
+      steps={steps}
       drawer={drawer}
       setDrawer={setDrawer}
       {...props}
@@ -580,7 +585,7 @@ const buildMarkers = (messages: Message.Message[]): OutlineMarker[] => {
 
 const CHAT_THREAD_NAME = 'Chat.Thread';
 
-/** The plugin's `surface` and `lane` widgets layered over the package registry: they can dispatch a Surface. */
+/** The plugin's `surface`, `lane` and `toolkit` widgets layered over the package registry: they can dispatch a Surface. */
 const chatRegistry = {
   surface: {
     block: true,
@@ -589,6 +594,10 @@ const chatRegistry = {
   lane: {
     ...assistantRegistry.lane,
     Component: LaneSurfaceWidget,
+  },
+  toolkit: {
+    ...assistantRegistry.toolkit,
+    Component: ToolkitWidget,
   },
 } as const;
 
@@ -600,7 +609,7 @@ type ChatThreadProps = Util.ThemedClassName<{
   userHue?: string;
   /** Shows each block's estimated token count beside it. */
   showTokens?: boolean;
-  /** Invoked from the over-quota error toast to open the usage dashboard. */
+  /** Invoked from the over-quota error to open the usage dashboard. */
   onViewUsage?: () => void;
 }>;
 
@@ -644,38 +653,57 @@ const ChatThread = ({
   }, [forks, t]);
   const getForks = useCallback((message: Message.Message) => forkMarkers.get(message.id), [forkMarkers]);
   const identity = useIdentity();
+  // Read-only decorations plugins contribute for rendered markdown, such as pills for their links.
+  const renderExtensions = Hooks.useCapabilities(MarkdownCapabilities.RenderExtension);
+  const extensions = useMemo(() => renderExtensions.flat(), [renderExtensions]);
   // Embedded objects resolve against the chat's database (the fallback one while it is transient).
   const objectImage = useMemo(() => objectCardWidget(db), [db]);
+  const resolveObjectLink = useMemo(() => db && createObjectLinkResolver(db), [db]);
   // A block reference's chip reads the object's name once it is loaded — resolved through the
   // database's own ref, which honours the URI's space and the DXN forms — and the package default's
   // bare "Object" until then; the thread re-renders as the message's blocks settle.
-  const getObjectLabel = useCallback(
-    (uri: URI.URI): string => {
-      let object: Obj.Unknown | undefined;
+  const getObject = useCallback(
+    (uri: URI.URI): Obj.Unknown | undefined => {
       try {
-        object = db?.makeRef<Obj.Unknown>(uri).target;
+        return db?.makeRef<Obj.Unknown>(uri).target;
       } catch {
-        object = undefined;
+        return undefined;
       }
-      return (object && Obj.getLabel(object)) || 'Object';
     },
     [db],
   );
+  const getObjectLabel = useCallback(
+    (uri: URI.URI): string => {
+      const object = getObject(uri);
+      return (object && Obj.getLabel(object)) || 'Object';
+    },
+    [getObject],
+  );
+  const getObjectIcon = useCallback(
+    (uri: URI.URI): string | undefined => {
+      const object = getObject(uri);
+      return object && Obj.getIcon(object)?.icon;
+    },
+    [getObject],
+  );
   const [toastError, setToastError] = useState<Error | undefined>(undefined);
-  // The toast renders whatever action the error declares (data-driven) rather than branching on type.
-  const toastAction = toastError instanceof AiUsageQuotaError ? toastError.action : undefined;
+  const retryable = useAtomValue(getChatModelState(chatModel).retryable);
+  const modelError = Option.getOrUndefined(useAtomValue(getChatModelState(chatModel).error));
+  // A failed request ends the thread until it is retried or another prompt is sent. A row of the thread and not of
+  // `messages`, which the outline and the streaming row index into.
+  const errorRow = useErrorRow({
+    error: modelError,
+    retryable: retryable && !readonly,
+    viewUsage: onViewUsage !== undefined,
+  });
+  const rows = useMemo(() => (errorRow ? [...messages, errorRow] : messages), [messages, errorRow]);
 
   // The model is the adapter: the projected array is folded in with `replace`, streaming chunks
   // arrive as updates on one identity, and the window is told — the old `MessageSyncer`'s cursor
   // and range table have no equivalent left.
-  const model = useFeedModel(messages, { stops: 'prompt' });
+  const model = useFeedModel(rows, { stops: 'prompt' });
   useInPlaceUpdates(model, messages);
   const streaming = useAtomValue(getChatModelState(chatModel).streaming);
-  const retryable = useAtomValue(getChatModelState(chatModel).retryable);
-  const modelError = useAtomValue(getChatModelState(chatModel).error);
-  // Try again reruns the model's last request, so it is offered only while that request's own error is showing.
-  const canRetry =
-    retryable && !readonly && toastError !== undefined && Option.getOrUndefined(modelError) === toastError;
   useEffect(() => {
     // The answer streams above any prompts still waiting for the agent, which end the thread.
     const last = messages[messages.length - 1 - tail];
@@ -735,11 +763,14 @@ const ChatThread = ({
         case 'error':
           setToastError(event.error);
           break;
+        case 'view-usage':
+          onViewUsage?.();
+          break;
         default:
           log.info('no handled', event);
       }
     });
-  }, [event]);
+  }, [event, onViewUsage]);
 
   // Rewind (the prompt toolbar) and submit (suggestion/select widgets) land on the shared bus,
   // where `Chat.Root` already resolves them.
@@ -756,7 +787,10 @@ const ChatThread = ({
         viewType={viewType}
         registry={chatRegistry}
         objectImage={objectImage}
+        resolveObjectLink={resolveObjectLink}
+        extensions={extensions}
         getObjectLabel={getObjectLabel}
+        getObjectIcon={getObjectIcon}
         userHue={userHue}
         userDid={identity.did}
         getAuthor={getAuthor}
@@ -768,6 +802,8 @@ const ChatThread = ({
         // Forking needs the trajectory the Composer harness writes; an external agent keeps its own.
         fork={!readonly && SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
         getForks={getForks}
+        getBlockInfo={getBlockInfo}
+        getTurn={getTurn}
         showTokens={showTokens}
         onEvent={handleEvent}
         onRangeChange={setVisibleRange}
@@ -776,40 +812,15 @@ const ChatThread = ({
         <NaturalChatThread.Viewport classNames={classNames} />
       </NaturalChatThread.Root>
 
-      {/* TODO(burdon): Why is this required? */}
+      {/* Errors of the chat's own controls (a slash command, an answered request); a failed request is a row. */}
       <Toast.Root
-        data-testid='assistant.error'
+        data-testid='assistant.error-toast'
         open={!!toastError}
         duration={20_000}
         onOpenChange={(open) => !open && setToastError(undefined)}
       >
         <Toast.Header icon='ph--warning--regular'>{t('ai-service-error.label')}</Toast.Header>
         <Toast.Description>{toastError?.message}</Toast.Description>
-        {((toastAction && onViewUsage) || canRetry) && (
-          <Toast.Footer>
-            {canRetry && (
-              <Toast.ActionTrigger
-                data-testid='assistant.error.retry'
-                onClick={() => {
-                  setToastError(undefined);
-                  event.emit({ type: 'retry' });
-                }}
-              >
-                {t('retry-request.label')}
-              </Toast.ActionTrigger>
-            )}
-            {toastAction && onViewUsage && (
-              <Toast.ActionTrigger
-                onClick={() => {
-                  setToastError(undefined);
-                  onViewUsage();
-                }}
-              >
-                {t(toastAction.labelKey)}
-              </Toast.ActionTrigger>
-            )}
-          </Toast.Footer>
-        )}
       </Toast.Root>
     </>
   );
@@ -872,11 +883,11 @@ type ChatPromptProps = Omit<
 >;
 
 /**
- * The composer with its drawers above it: the chat's checklist, and what it has in context (with any
+ * The composer with its drawers above it: the chat's tasks with the agent's steps, and what it has in context (with any
  * section a plugin contributes). One drawer is open at a time.
  */
 const ChatPrompt = ({ classNames, ...props }: ChatPromptProps) => {
-  const { chat, db, chatModel, event, queueSize, started, slashCommands, drawer, setDrawer } =
+  const { chat, db, chatModel, event, started, slashCommands, steps, drawer, setDrawer } =
     useChatContext(CHAT_PROMPT_NAME);
 
   const [tasks] = useObject(chat, 'tasks');
@@ -891,6 +902,18 @@ const ChatPrompt = ({ classNames, ...props }: ChatPromptProps) => {
     return drawers;
   }, [chat, chatModel, db, tasks]);
   const open = drawer && available.includes(drawer) ? drawer : undefined;
+
+  // The agent's first open step brings its panel up, once: a reader who then closes it keeps it closed.
+  const announcedRef = useRef(false);
+  const working = steps.steps.some(Steps.isOpen);
+  useEffect(() => {
+    if (working && !announcedRef.current) {
+      announcedRef.current = true;
+      if (!drawer) {
+        setDrawer('tasks');
+      }
+    }
+  }, [working, drawer, setDrawer]);
 
   // Switching drawers closes the open one first, so the next slides in rather than swapping in place.
   const [visible, setVisible] = useState(open);
@@ -954,7 +977,6 @@ const ChatPrompt = ({ classNames, ...props }: ChatPromptProps) => {
         chat={chat}
         chatModel={chatModel}
         event={event}
-        queueSize={queueSize}
         started={started}
         slashCommands={slashCommands}
         drawers={{ available, open }}
@@ -982,21 +1004,25 @@ const ChatContextDrawer = () => {
 
 const CHAT_TASK_LIST_NAME = 'Chat.TaskList';
 
-/** Rows the chat's checklist shows before it scrolls. */
-const CHAT_TASK_ROWS = 4;
+/** Rows the chat's list shows before it scrolls. */
+const CHAT_TASK_ROWS = 8;
 
-const CHAT_TASK_COLUMNS: readonly TaskColumn[] = ['gutter', 'status', 'title', 'priority', 'estimate', 'actions'];
+const CHAT_TASK_COLUMNS: readonly TaskColumn[] = [
+  'gutter',
+  'status',
+  'title',
+  'priority',
+  'estimate',
+  'time',
+  'actions',
+];
 
+/** The chat's tasks and the agent's steps, as the one hierarchy they form, with the time spent on each. */
 const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
-  const { chat, event } = useChatContext(CHAT_TASK_LIST_NAME);
+  const { chat, event, steps } = useChatContext(CHAT_TASK_LIST_NAME);
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
 
-  // Both the chat (membership) and each ref (row objects): a query re-emits only on membership.
-  const [chatSnapshot] = useObject(chat);
-  const taskRefs = chatSnapshot?.tasks;
-  const tasks = useAtomValue(
-    useMemo(() => Atom.make((get) => Task.dedupeById((taskRefs ?? []).map((ref) => get(ref.atom)))), [taskRefs]),
-  );
+  const { tasks, timings, done, total } = useChatTasks(chat, steps);
 
   // The same primitive the task commands use, so the parent edge and the refs cannot diverge.
   const handleCreate = useCallback(
@@ -1067,7 +1093,9 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
   return (
     <TaskList.Root
       tasks={tasks}
-      showGroupLabels={false}
+      steps={steps.steps}
+      timings={timings}
+      hierarchical
       // The prompt frames the list, and its rows are too narrow for who holds a task or its reference.
       flush
       columns={CHAT_TASK_COLUMNS}
@@ -1078,7 +1106,12 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     >
       {/* The inset puts the list's outer columns on the same lines as the context drawer's icons and carets. */}
       <div {...Util.composableProps(props, { classNames: 'flex flex-col dx-grow px-1' })} ref={forwardedRef}>
-        {/* Sized to its rows up to four tasks; only a longer list scrolls, never showing a partial row. */}
+        {total > 0 && (
+          <div className='px-2 pt-1 text-end text-xs text-description' data-testid='assistant.chat-tasks.progress'>
+            {t('tasks-progress.label', { done, total })}
+          </div>
+        )}
+        {/* Sized to its rows up to a limit; only a longer list scrolls, never showing a partial row. */}
         <TaskList.Viewport rows={CHAT_TASK_ROWS}>
           <TaskList.Content />
         </TaskList.Viewport>

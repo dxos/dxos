@@ -10,6 +10,7 @@ export const translations = [
   {
     'en-US': {
       [translationKey]: {
+        'task-time.label': 'Time spent: {{time}}',
         'task-list.label': 'Tasks',
         'mark-done.label': 'Mark done',
         'mark-todo.label': 'Mark todo',

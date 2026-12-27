@@ -5,6 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Atom from 'effect/reactivity/Atom';
 import React from 'react';
+import { expect, userEvent, within } from 'storybook/test';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
@@ -123,6 +124,45 @@ export const CheckForUpdates: Story = {
 
 export const UpToDate: Story = {
   decorators: [withUpdates({ kind: 'up-to-date', checkedAt: Date.parse(FIXED_TIMESTAMP) }), productionConfig],
+};
+
+/** Checking again: the menu keeps its height while the caption is cleared and rewritten. */
+export const CheckKeepsHeight: Story = {
+  decorators: [
+    withPluginManager({
+      plugins: CorePlugins.make(),
+      capabilities: () => {
+        const status = Atom.make<AppUpdate.Status>({
+          kind: 'up-to-date',
+          checkedAt: Date.parse(FIXED_TIMESTAMP),
+        }).pipe(Atom.keepAlive);
+        return [
+          Capability.contribute(AppCapabilities.UpdateManager, {
+            status,
+            check: () => new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
+            install: async () => {},
+            apply: async () => {},
+          }),
+        ];
+      },
+    }),
+    productionConfig,
+  ],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    // The plugins and the client start first, which takes longer than the default second on a slow runner.
+    await userEvent.click(await within(canvasElement).findByRole('button', undefined, { timeout: 10_000 }));
+    const upToDate = await body.findByText('Composer is up to date');
+    const menu = upToDate.closest('[role="menu"]');
+    const height = menu?.getBoundingClientRect().height;
+    await expect(height).toBeGreaterThan(0);
+
+    await userEvent.click(await body.findByText('Check for updates'));
+    await body.findByText('Checking for updates…');
+    await expect(menu?.getBoundingClientRect().height).toBe(height);
+    await body.findByText('Composer is up to date', undefined, { timeout: 3_000 });
+    await expect(menu?.getBoundingClientRect().height).toBe(height);
+  },
 };
 
 export const UpdateAvailable: Story = {

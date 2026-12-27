@@ -13,10 +13,9 @@
  *   moon run composer-app:bundle
  *   pnpm exec vite preview --configLoader native --port 4173 --strictPort
  *
- * Record on a fresh profile; produce the cut with the Composer intro and a narrated voice-over:
+ * Record on a fresh profile and run it with `"countdown": false`; trim with no ident, as the website shows it:
  *
- *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out projects.webm \
- *     --ident composer --voiceover steps --mp4 --screenshot
+ *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out projects.webm --mp4
  */
 
 /** A beat for the viewer after a visible change. */
@@ -31,9 +30,12 @@ const TASK_DESCRIPTION = 'Clean the drums and replace the chaff filters.';
 const PLANK = '[data-testid="deck.plank"]';
 const COMPANION = '[data-testid="deck.companion"]';
 const INSTRUCTIONS = `${PLANK} .cm-content[aria-placeholder="Describe what the agent should do in each session."]`;
+const DESCRIPTION_EDITOR = `${PLANK} [data-testid="description"] [aria-placeholder="What is this project for?"]`;
+const AGENT_DISCLOSURE = `${PLANK} [data-testid="projectsPlugin.config.agent.disclosure"]`;
 const ADD_TASK = `${PLANK} input[placeholder="Add task"]`;
 const TASK_ROW = `${PLANK} [data-testid="taskList.item"]`;
-const ADD_PRIORITY = `${PLANK} [data-testid="taskList.edit.properties"] [data-testid="priority"]`;
+// The add-task bar is the last task editor in the plank, below the list.
+const ADD_PRIORITY = `${PLANK} [data-testid="priority"] >> nth=-1`;
 
 const DISPLAY_NAME = 'Riley';
 
@@ -104,7 +106,7 @@ export const steps = [
       await demo.type({ selector: '[data-testid="create-project-panel.name-input"]', value: TITLE, label: 'Title' });
       await demo.click({ selector: '[role="option"][data-value="org.dxos.project.default"]', label: 'Default' });
       await demo.click({ selector: '[role="dialog"] [data-testid="save-button"]', label: 'Save' });
-      await page.locator(INSTRUCTIONS).first().waitFor({ state: 'visible', timeout: 30_000 });
+      await page.locator(DESCRIPTION_EDITOR).first().waitFor({ state: 'visible', timeout: 30_000 });
       await page.waitForTimeout(BEAT);
     },
   },
@@ -112,9 +114,14 @@ export const steps = [
     name: "Brief the project's agent",
     narration: 'Describe it, and brief the agent that works on it.',
     run: async ({ demo, page }) => {
-      await demo.click({ selector: `${PLANK} textarea[placeholder="Description"] >> nth=0`, label: 'Description' });
+      await demo.click({ selector: `${DESCRIPTION_EDITOR} >> nth=0`, label: 'Description' });
       await typeSlowly(page, DESCRIPTION);
       await page.waitForTimeout(BEAT / 2);
+      // The agent's brief is folded under Config.
+      if (!(await page.locator(INSTRUCTIONS).first().isVisible())) {
+        await demo.click({ selector: `${AGENT_DISCLOSURE} >> nth=0`, label: 'Agent' });
+        await page.locator(INSTRUCTIONS).first().waitFor({ state: 'visible', timeout: 5_000 });
+      }
       await demo.click({ selector: `${INSTRUCTIONS} >> nth=0`, label: 'Instructions' });
       await page.keyboard.press('ControlOrMeta+End');
       await finishTyping(page);
@@ -133,7 +140,7 @@ export const steps = [
       for (const [index, task] of TASKS.entries()) {
         await demo.type({ selector: `${ADD_TASK} >> nth=0`, value: task, label: 'Add task' });
         if (index === TASKS.length - 1) {
-          await demo.click({ selector: `${ADD_PRIORITY} >> nth=0`, label: 'Priority' });
+          await demo.click({ selector: ADD_PRIORITY, label: 'Priority' });
           const low = '[role="menuitemradio"]:has-text("Low")';
           await page.locator(low).first().waitFor({ state: 'visible', timeout: 5_000 });
           await demo.click({ selector: `${low} >> nth=0`, label: 'Low' });

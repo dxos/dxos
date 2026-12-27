@@ -18,6 +18,8 @@ export type KnownEntity = {
 export type ExtractDocument = {
   readonly text: string;
   readonly source: string;
+  /** The conversation the document belongs to, stored as `attribution.conversation`. */
+  readonly conversation?: string;
   /** The author as the model reads it, e.g. a display name. */
   readonly author?: string;
   /** The author's canonical id, stored as `attribution.agent`; defaults to `author` normalized. */
@@ -25,7 +27,7 @@ export type ExtractDocument = {
   readonly date?: string;
   /**
    * Earlier messages of the conversation this document continues, as `author: text` lines, read only to resolve its
-   * references; System One extracts one document at a time, so this is how it sees what a transcript would show it.
+   * references: with it, the LLM extractor keeps only facts that quote this document.
    */
   readonly context?: string;
 };
@@ -93,6 +95,13 @@ export type ExtractOptions = {
   readonly closed?: boolean;
   /** Entities the extractor is shown by name; a mention that names one is stored under its IRI. */
   readonly entities?: ReadonlyArray<KnownEntity>;
+  /**
+   * Also ask for every person, organization, place and event the text names, each stored as a `mentions` fact of the
+   * document's conversation. Only the LLM extractor does.
+   */
+  readonly names?: boolean;
+  /** Fail when the reply holds no payload at all, so that a caller can retry, rather than take it for no facts. */
+  readonly failUnparsed?: boolean;
   /** Defaults to `llm`; `model` and `provider` then name System One's fallback model. */
   readonly extractor?: Extractor;
   readonly systemOne?: SystemOneOptions;

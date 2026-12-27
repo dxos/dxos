@@ -122,6 +122,12 @@ export const ToolCall = Schema.TaggedStruct('toolCall', {
   /** Phosphor icon identifier (`ph--<name>--<variant>`) shown with {@link displayName}. */
   displayIcon: Schema.optional(Schema.String),
 
+  /**
+   * Provider-specific data the model returned with the call, keyed by provider, which must be sent back
+   * with it when the conversation is replayed (e.g. Gemini's thought signature).
+   */
+  providerMetadata: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.Json))),
+
   ...Base.fields,
 });
 
@@ -177,6 +183,13 @@ export const ToolResult = Schema.TaggedStruct('toolResult', {
    * history that asks which operations ran (an end-request hook) looks here. Never sent to the model.
    */
   invocations: Schema.optional(Schema.mutable(Schema.Array(Invocation))),
+
+  /**
+   * Human-readable label for the call once it has run, where that says more than its call's
+   * {@link ToolCall.displayName} could: a code-mode `eval` named after the services its code called too.
+   * Presentational only.
+   */
+  displayName: Schema.optional(Schema.String),
 
   ...Base.fields,
 });
@@ -340,36 +353,11 @@ export const Reference = Schema.TaggedStruct('reference', {
 /** @deprecated Use `Message.Attachment` instead. */
 export type Reference = Schema.Schema.Type<typeof Reference>;
 /**
- * A noun / proper noun surfaced by the extraction stage that is not (yet) linked to an object.
- */
-export const Candidate = Schema.Struct({
-  text: Schema.String,
-  kind: Schema.Literals(['noun', 'proper-noun']),
-  start: Schema.Number,
-  end: Schema.Number,
-  suggested: Schema.optional(Schema.Struct({ typename: Schema.String })),
-});
-
-export type Candidate = Schema.Schema.Type<typeof Candidate>;
-
-/**
  * Transcript block.
  */
 export const Transcript = Schema.TaggedStruct('transcript', {
   started: Schema.String,
   text: Schema.String,
-
-  /** Corrected text (punctuation / capitalization / cross-batch word repair); renderers prefer this when present. */
-  corrected: Schema.optional(Schema.String),
-
-  /** Resolved entity links surfaced by the extraction stage. */
-  references: Schema.optional(Schema.mutable(Schema.Array(Ref.Ref(Obj.Unknown)))),
-
-  /** Nouns / proper nouns mentioned in the block that are not (yet) linked to an object. */
-  candidates: Schema.optional(Schema.mutable(Schema.Array(Candidate))),
-
-  /** Target-language rendering produced by the translation stage. */
-  translation: Schema.optional(Schema.String),
 
   ...Base.fields,
 });
@@ -482,6 +470,18 @@ export const Proposal = Schema.TaggedStruct('proposal', {
 
 export type Proposal = Schema.Schema.Type<typeof Proposal>;
 /**
+ * An emoji on the message that `parentMessage` names, shown there rather than as a message of its own.
+ */
+export const Reaction = Schema.TaggedStruct('reaction', {
+  emoji: Schema.String,
+  /** Takes back the sender's earlier reaction with the same emoji. */
+  removed: Schema.optional(Schema.Boolean),
+
+  ...Base.fields,
+});
+
+export type Reaction = Schema.Schema.Type<typeof Reaction>;
+/**
  * Summary of the conversation prior to this point.
  * Used to compress context.
  */
@@ -537,6 +537,7 @@ export const Any = Schema.Union([
   Image,
   Json,
   Proposal,
+  Reaction,
   Reasoning,
   Reference,
   Request,

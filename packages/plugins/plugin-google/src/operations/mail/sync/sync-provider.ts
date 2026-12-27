@@ -176,14 +176,14 @@ export const googleMailSyncProvider = (options: {
             const { token: capturedToken, createdIds, reconcileItems, hasMoreDelta } = yield* resolveDelta;
 
             const source: MailSync.MailSyncSource = {
-              buildSource: ({ windows, filter, onEnumerated, onEstimate, onRetrieved }) => {
+              buildSource: ({ windows, filter, onEnumerated, onEstimate, backwardSized, onRetrieved }) => {
                 // Incremental replaces the forward window with the delta's created ids but keeps the
                 // backward backfill window, so each tick still makes backfill progress. When a user filter
                 // is set, the delta's account-wide created ids would bypass it — so fall back to the
                 // filtered forward window scan for additions (the delta still drives reconcile).
                 const forwardIds = filter ? undefined : createdIds;
                 if (forwardIds) {
-                  onEnumerated(forwardIds.length);
+                  onEnumerated(forwardIds.length, 'forward');
                 }
                 const fetchItems = (fetchWindows: Cursor.Windows, ids: readonly string[] | undefined) =>
                   fetchMessages({
@@ -192,7 +192,8 @@ export const googleMailSyncProvider = (options: {
                     windows: fetchWindows,
                     searchFilter: filter,
                     onEnumerated,
-                    onEstimate,
+                    onEstimate: (count) => onEstimate(count, 'backward'),
+                    backwardSized,
                     onRetrieved,
                     forwardIds: ids,
                   }).pipe(
@@ -340,7 +341,7 @@ const collectLabelChanges = (
  * Syncs the Gmail label dictionary to `Tag` objects. Returns a `gmailLabelId -> Tag uri` map used to
  * index messages by tag. A known system label (`STARRED`, `INBOX`, `CATEGORY_*`, …) maps onto the
  * shared canonical {@link SystemTags.SystemTag}; a custom user label gets a Gmail-scoped provider tag;
- * an unmapped system label (read-state, drafts, trash/spam) is intentionally dropped — see
+ * an unmapped system label (drafts, trash) is intentionally dropped — see
  * {@link GMAIL_SYSTEM_TAGS}.
  */
 // TODO(wittjosiah): Migrate this label→Tag sync onto a pipeline too (source: labels; sink:
@@ -357,7 +358,7 @@ const syncLabels = Effect.fn('google-sync.labels')(function* (mailbox: Mailbox.M
         const tag = yield* Effect.promise(() => SystemTags.findOrCreateSystemTag(db, canonical));
         labelMap.set(labelItem.id, Mailbox.tagUri(tag));
       } else if (labelItem.type === 'system') {
-        // Intentionally dropped system label (read-state, drafts, trash/spam) — no tag, no map entry.
+        // Intentionally dropped system label (drafts, trash) — no tag, no map entry.
         continue;
       } else {
         const tag = yield* Effect.promise(() => findOrCreateGmailTag(db, { id: labelItem.id, name: labelItem.name }));

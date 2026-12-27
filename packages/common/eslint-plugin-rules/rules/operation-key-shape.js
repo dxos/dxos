@@ -27,6 +27,7 @@ const VERBS = new Set([
   'add',
   'adjust',
   'analyze',
+  'annotate',
   'append',
   'answer',
   'apply',
@@ -183,8 +184,17 @@ const PREPOSITIONS = new Set(['to', 'from', 'with', 'for', 'in', 'on', 'at', 'by
 
 const words = (verb) => verb.match(/[A-Z]?[a-z0-9]+/g) ?? [];
 
-/** Package short name, which is the domain: `@dxos/plugin-markdown` is `markdown`. */
+// Operation keys are saved in users' agents and skills, so a renamed package keeps its old domain.
+const DOMAIN_OVERRIDES = {
+  '@dxos/plugin-document': 'markdown',
+};
+
+/** Package short name, which is the domain: `@dxos/plugin-sheet` is `sheet`, `@dxos/plugin-code-mode` is `codeMode`. */
 const domainOf = (name) => {
+  if (DOMAIN_OVERRIDES[name]) {
+    return DOMAIN_OVERRIDES[name];
+  }
+
   const short = name.replace(/^@dxos\//, '').replace(/^plugin-/, '');
   const [head, ...rest] = short.split('-');
   return head + rest.map((part) => part[0].toUpperCase() + part.slice(1)).join('');

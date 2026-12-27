@@ -59,7 +59,28 @@
       "path": "../../core/compute/edge-compute"
     },
     {
+      "path": "../../core/compute/extractor-lib"
+    },
+    {
       "path": "../../core/compute/link"
+    },
+    {
+      "path": "../../core/compute/nlp"
+    },
+    {
+      "path": "../../core/compute/pipeline"
+    },
+    {
+      "path": "../../core/compute/pipeline-email"
+    },
+    {
+      "path": "../../core/compute/pipeline-rdf"
+    },
+    {
+      "path": "../../core/compute/pipeline-support"
+    },
+    {
+      "path": "../../core/compute/pipeline-transcription"
     },
     {
       "path": "../../core/echo/echo"
@@ -69,6 +90,12 @@
     },
     {
       "path": "../../core/echo/echo-doc"
+    },
+    {
+      "path": "../../core/echo/echo-memory"
+    },
+    {
+      "path": "../../core/echo/echo-memory-sqlite"
     },
     {
       "path": "../../core/echo/echo-query"
@@ -170,16 +197,28 @@
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-crm"
+    },
+    {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-explorer"
     },
     {
       "path": "../plugin-game"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-inbox"
+    },
+    {
+      "path": "../plugin-kanban"
     },
     {
       "path": "../plugin-routine"
+    },
+    {
+      "path": "../plugin-sheet"
     },
     {
       "path": "../plugin-space"

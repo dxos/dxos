@@ -81,6 +81,11 @@
       "types": "./dist/types/src/echo/AppMigrations.d.ts",
       "import": "./dist/lib/echo/AppMigrations.mjs"
     },
+    "./AppAction": {
+      "source": "./src/app-graph/AppAction.ts",
+      "types": "./dist/types/src/app-graph/AppAction.d.ts",
+      "import": "./dist/lib/app-graph/AppAction.mjs"
+    },
     "./AppNode": {
       "source": "./src/app-graph/AppNode.ts",
       "types": "./dist/types/src/app-graph/AppNode.d.ts",
@@ -176,6 +181,11 @@
       "types": "./dist/types/src/app/LinkAction.d.ts",
       "import": "./dist/lib/app/LinkAction.mjs"
     },
+    "./MissingPlugin": {
+      "source": "./src/ui/components/MissingPlugin/MissingPlugin.tsx",
+      "types": "./dist/types/src/ui/components/MissingPlugin/MissingPlugin.d.ts",
+      "import": "./dist/lib/MissingPlugin.mjs"
+    },
     "./NamePopover": {
       "source": "./src/ui/components/NamePopover/NamePopover.tsx",
       "types": "./dist/types/src/ui/components/NamePopover/NamePopover.d.ts",
@@ -246,6 +256,11 @@
       "source": "./src/echo/Query.ts",
       "types": "./dist/types/src/echo/Query.d.ts",
       "import": "./dist/lib/echo/Query.mjs"
+    },
+    "./PendingReply": {
+      "source": "./src/app-framework/PendingReply.ts",
+      "types": "./dist/types/src/app-framework/PendingReply.d.ts",
+      "import": "./dist/lib/app-framework/PendingReply.mjs"
     },
     "./ReadOnly": {
       "source": "./src/app-framework/ReadOnly.ts",
@@ -371,6 +386,7 @@
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "effect": "catalog:",
+    "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "typedoc": "catalog:"
@@ -382,5 +398,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "app-framework"
 }

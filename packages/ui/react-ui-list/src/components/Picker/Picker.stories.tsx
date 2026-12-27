@@ -79,7 +79,7 @@ const DefaultStory = ({
         />
         <ScrollArea.Root classNames='max-h-[20rem] py-form-gap'>
           <ScrollArea.Viewport>
-            <ul role='listbox' className='flex flex-col'>
+            <Picker.List classNames='flex flex-col'>
               {visible.map(({ item, originalIndex }) => {
                 const disabled = disabledIndices.includes(originalIndex);
                 return (
@@ -95,11 +95,11 @@ const DefaultStory = ({
                 );
               })}
               {controlled && visible.length === 0 && (
-                <li role='status' className='px-2 py-1 text-fg-muted italic'>
+                <div role='status' className='px-2 py-1 text-fg-muted italic'>
                   No matches
-                </li>
+                </div>
               )}
-            </ul>
+            </Picker.List>
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       </Picker.Root>
@@ -148,7 +148,7 @@ export const TestEscape: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const input = canvas.getByRole('textbox');
+    const input = canvas.getByRole('combobox');
     const escapes: boolean[] = [];
     canvasElement.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
@@ -174,7 +174,7 @@ export const TestEscapeDismiss: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const input = canvas.getByRole('textbox');
+    const input = canvas.getByRole('combobox');
     const escapes: boolean[] = [];
     canvasElement.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {

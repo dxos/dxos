@@ -68,5 +68,6 @@
   },
   "peerDependencies": {
     "react": "catalog:"
-  }
+  },
+  "slice": "ui"
 }

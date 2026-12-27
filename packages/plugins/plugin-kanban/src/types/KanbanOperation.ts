@@ -48,7 +48,7 @@ export const DeleteCard = Operation.make({
     card: Schema.Any,
   }),
   output: DeleteCardOutput,
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const RestoreCardField = Operation.make({
   meta: {

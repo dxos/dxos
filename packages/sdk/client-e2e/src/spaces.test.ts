@@ -63,6 +63,21 @@ describe('Spaces', () => {
     expect(client.spaces.get(space.key) === space).to.be.true;
   });
 
+  test('a client closes while a space it joined still waits for its properties', async () => {
+    const [host, guest] = await createInitializedClients(2);
+    const space = await host.spaces.create();
+    await space.waitUntilReady();
+    space.db.remove(space.properties);
+    await space.db.flush();
+
+    await Promise.all(performInvitation({ host: space, guest: guest.spaces }));
+    const joined = await waitForSpace(guest, space.key);
+    await expect.poll(() => joined.internal.data.state, { timeout: 5_000 }).toBe(SpaceState.SPACE_READY);
+    // The properties never come, so the space gets no further than waiting for them.
+    await expect(asyncTimeout(joined.waitUntilReady(), 500)).rejects.toThrow();
+    await asyncTimeout(guest.destroy(), 5_000);
+  });
+
   test('creates a space whose database opens only after a long stall', async () => {
     const [client] = await createInitializedClients(1, { storage: true });
     const openStarted = new Trigger();
@@ -271,12 +286,12 @@ describe('Spaces', () => {
     await space1.waitUntilReady();
 
     const dataSpaceManager1 = await EffectEx.runPromise(
-      services1.stack.getServiceResolver().resolve(SpacesContract.ManagerService, {}).pipe(Effect.orDie, Effect.scoped),
+      services1.stack.getServiceBroker().resolve(SpacesContract.ManagerService, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const dataSpace1 = dataSpaceManager1.spaces.get(space1.key);
     const feedKey = dataSpace1!.inner.dataFeedKey;
     const hypercoreStore1 = await EffectEx.runPromise(
-      services1.stack.getServiceResolver().resolve(HypercoreStoreService, {}).pipe(Effect.orDie, Effect.scoped),
+      services1.stack.getServiceBroker().resolve(HypercoreStoreService, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const feed1 = hypercoreStore1.getHypercore(feedKey!)!;
 
@@ -302,7 +317,7 @@ describe('Spaces', () => {
 
     await waitForSpace(client2, space1.key, { ready: true });
     const hypercoreStore2 = await EffectEx.runPromise(
-      services2.stack.getServiceResolver().resolve(HypercoreStoreService, {}).pipe(Effect.orDie, Effect.scoped),
+      services2.stack.getServiceBroker().resolve(HypercoreStoreService, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const feed2 = hypercoreStore2.getHypercore(feedKey!)!;
 

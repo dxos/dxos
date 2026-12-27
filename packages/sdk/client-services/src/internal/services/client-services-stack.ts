@@ -7,7 +7,7 @@ import * as Layer from 'effect/Layer';
 import * as SqlClient from 'effect/sql/SqlClient';
 
 import { LayerStack } from '@dxos/compute-runtime';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { type Config, ConfigService } from '@dxos/config';
 import { type QueryExecutorMode } from '@dxos/echo-host';
 import * as Hook from '@dxos/effect/Hook';
@@ -18,6 +18,7 @@ import * as SqlExport from '@dxos/sql-sqlite/SqlExport';
 
 import * as Events from '../../Events.ts';
 import { type InboxRelay } from '../identity/index.ts';
+import { type FeedRelay } from './feed-syncer.ts';
 import { clientServiceSpecs } from './layer-specs.ts';
 import { type ServiceContextRuntimeProps } from './service-stack.ts';
 
@@ -36,6 +37,8 @@ export type ClientServicesStackOptions = {
   transportFactory?: TransportFactory;
   /** Replaces the EDGE inbox; tests share one relay between clients. */
   inboxRelay?: InboxRelay;
+  /** Carries feed sync in place of EDGE; tests share one relay between clients. */
+  feedRelay?: FeedRelay;
   /** @default true */
   connectionLog?: boolean;
   /**
@@ -83,13 +86,13 @@ export const runtimePropsFromConfig = (
  * Specs are built on demand — resolving a tag builds what that tag needs and nothing else — except
  * the `eager` ones (rpc registrations, lifecycle subscriptions, replicators), which this layer builds
  * as it is created, since nothing would ever ask for them. Reach a service with
- * `ServiceResolver.resolve`, which this layer provides alongside the stack; emit `Opening` and
+ * `ServiceBroker.resolve`, which this layer provides alongside the stack; emit `Opening` and
  * `StackOpened` to boot the components, and closing the layer's scope tears everything down.
  */
 export const layerClientServices = (
   options: ClientServicesStackOptions = {},
 ): Layer.Layer<
-  LayerStack.Service | ServiceResolver.ServiceResolver,
+  LayerStack.Service | ServiceBroker.ServiceBroker,
   never,
   ClientServicesSqlContext | ConfigService | Hook.Controller
 > => layerBuildEagerSpecs.pipe(Layer.provideMerge(layerSpecsFromConfig(options)));
@@ -110,7 +113,7 @@ export const enableNetworking: Effect.Effect<void, never, Hook.Controller> = Hoo
 const layerSpecsFromConfig = (
   options: ClientServicesStackOptions,
 ): Layer.Layer<
-  LayerStack.Service | ServiceResolver.ServiceResolver,
+  LayerStack.Service | ServiceBroker.ServiceBroker,
   never,
   ClientServicesSqlContext | ConfigService | Hook.Controller
 > =>
@@ -125,6 +128,7 @@ const layerSpecsFromConfig = (
           signalManager: options.signalManager,
           transportFactory: options.transportFactory,
           inboxRelay: options.inboxRelay,
+          feedRelay: options.feedRelay,
           connectionLog: options.connectionLog ?? true,
           autoConnect: options.autoConnect ?? true,
         }),

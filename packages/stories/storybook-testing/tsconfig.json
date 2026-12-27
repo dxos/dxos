@@ -15,6 +15,9 @@
       "path": "../../common/async"
     },
     {
+      "path": "../../common/diagram"
+    },
+    {
       "path": "../../common/effect"
     },
     {
@@ -57,6 +60,9 @@
       "path": "../../plugins/plugin-client"
     },
     {
+      "path": "../../plugins/plugin-deck"
+    },
+    {
       "path": "../../plugins/plugin-explorer"
     },
     {
@@ -76,6 +82,9 @@
     },
     {
       "path": "../../sdk/client"
+    },
+    {
+      "path": "../../sdk/config"
     },
     {
       "path": "../../sdk/react-client"

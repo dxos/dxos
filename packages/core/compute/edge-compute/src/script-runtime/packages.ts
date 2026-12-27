@@ -40,9 +40,18 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/echo',
   '@dxos/echo-client',
   '@dxos/echo-doc',
+  '@dxos/echo-memory',
+  '@dxos/extractor-lib',
   '@dxos/functions-runtime-cloudflare',
   '@dxos/keys',
+  '@dxos/link',
   '@dxos/log',
+  '@dxos/nlp/local',
+  '@dxos/pipeline',
+  '@dxos/pipeline-email',
+  '@dxos/pipeline-rdf',
+  '@dxos/pipeline-support',
+  '@dxos/pipeline-transcription/meeting',
   '@dxos/schema',
   '@dxos/types',
   '@dxos/util',
@@ -52,8 +61,25 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/plugin-chess/Chess',
   '@dxos/plugin-game/Game',
   '@dxos/plugin-game/GameUtil',
-  '@dxos/plugin-markdown/Markdown',
+  '@dxos/plugin-document/Markdown',
 ] as const;
+
+/**
+ * Subpaths of {@link SCRIPT_RUNTIME_PACKAGES} the runtime leaves out, so a script cannot import them.
+ * `effect/schema` is a barrel of modules vendored on their own, and its output path differs from `effect/Schema` only
+ * in case, which a case-insensitive disk (macOS) cannot hold. `@dxos/pipeline-email/testing` imports `hyparquet`, a
+ * devDependency, so it does not resolve outside dxos. `@dxos/pipeline-rdf/testing` holds model stand-ins and a Node
+ * fact server, which no deployed script may run. `@dxos/ai`'s provider resolvers and test layers carry the provider
+ * SDKs, which a deployed script never needs: it reaches every model through EDGE's AI protocol.
+ */
+export const SCRIPT_RUNTIME_EXCLUDED: ReadonlySet<string> = new Set([
+  'effect/schema',
+  '@dxos/ai/anthropic',
+  '@dxos/ai/resolvers',
+  '@dxos/ai/testing',
+  '@dxos/pipeline-email/testing',
+  '@dxos/pipeline-rdf/testing',
+]);
 
 /** The packages {@link SCRIPT_RUNTIME_PACKAGES} resolves from, each once. */
 export const getScriptRuntimePackageNames = (): string[] => [

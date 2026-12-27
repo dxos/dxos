@@ -11,8 +11,6 @@ import { invariant } from '@dxos/invariant';
 import { Cursor } from '@dxos/link';
 import { getFeedRef } from '@dxos/schema';
 
-import { Mailbox } from '#types';
-
 import { InboxNamespace } from '../namespace.ts';
 
 /**
@@ -34,7 +32,6 @@ export type CursorSubject = Obj.Any;
 /** Foreign-key tag isolating this plugin's cursors from other feed consumers (DXN-conformant). */
 export const FEED_CURSOR_KEY_SOURCE = InboxNamespace.key;
 export const CLASSIFY_CURSOR_KEY_ID = 'classifyMailbox';
-export const ANALYZE_CURSOR_KEY_ID = 'analyzeMailbox';
 
 // Matches on the subject as well as the feed and the tag. Without the subject, two passes sharing a
 // consumer id over one feed — the same pass run for two Projects — would adopt each other's
@@ -65,7 +62,7 @@ export const findFeedCursor = (owner: FeedOwner, id: string, subject: CursorSubj
 
 /**
  * Finds-or-creates a consumer-tagged pipeline cursor. The foreign key isolates each pipeline's
- * cursor from other feed consumers on the same feed (e.g. `AnalyzeMailbox`, the CRM pipeline), so
+ * cursor from other feed consumers on the same feed (e.g. classification, the CRM pipeline), so
  * two cursored pipelines never adopt each other's positions.
  *
  * `id` is required: it used to default to the process pipeline's tag, which meant a caller that forgot
@@ -87,40 +84,4 @@ export const findOrCreateFeedCursor = (owner: FeedOwner, id: string, subject: Cu
         [Obj.Meta]: { keys: [{ source: FEED_CURSOR_KEY_SOURCE, id }] },
       }),
     );
-  });
-
-/**
- * Finds-or-creates the analysis cursor, adopting a legacy untagged one in place.
- *
- * Analysis cursors used to be identified by carrying NO foreign key at all — "the untagged one on
- * this feed is mine". That is the absence of an identity rather than an identity, so any later
- * consumer that forgot to tag its own cursor would be silently adopted, and analysis would resume
- * from that consumer's watermark, skipping everything below it with no error.
- *
- * The adoption is what makes the fix safe to ship: creating a fresh cursor instead would re-analyze
- * every message already processed, at one LLM call each. Delete this branch once no untagged cursors
- * remain in the wild.
- */
-export const findOrCreateAnalyzeCursor = (mailbox: Mailbox.Mailbox) =>
-  Effect.gen(function* () {
-    const tagged = yield* findFeedCursor(mailbox, ANALYZE_CURSOR_KEY_ID);
-    if (tagged) {
-      return tagged;
-    }
-
-    const cursors = yield* Database.query(Filter.type(Cursor.Cursor)).run;
-    const legacy = cursors.find(
-      (cursor) =>
-        cursor.spec.kind === 'feed' &&
-        cursor.spec.source.uri === mailbox.feed.uri &&
-        Obj.getMeta(cursor).keys.length === 0,
-    );
-    if (legacy) {
-      Obj.update(legacy, (legacy) =>
-        Obj.getMeta(legacy).keys.push({ source: FEED_CURSOR_KEY_SOURCE, id: ANALYZE_CURSOR_KEY_ID }),
-      );
-      return legacy;
-    }
-
-    return yield* findOrCreateFeedCursor(mailbox, ANALYZE_CURSOR_KEY_ID);
   });

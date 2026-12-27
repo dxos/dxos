@@ -35,9 +35,11 @@ export const translations = [
       },
       [GitHubNamespace.key]: {
         'plugin.name': 'GitHub',
+        'nav-tree-group-development.label': 'Development',
         'sync-now.label': 'Sync now',
         'sync-toast.success.label': 'Sync complete',
         'sync-toast.error.label': 'Sync failed',
+        'open-in-composer.label': 'Open in Composer',
         'open-walkthrough.label': 'Open walkthrough',
         'generate-walkthrough.label': 'Generate walkthrough',
         'regenerate-walkthrough.label': 'Regenerate walkthrough',

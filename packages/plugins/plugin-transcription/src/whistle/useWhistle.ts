@@ -5,8 +5,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { log } from '@dxos/log';
+import { startPcmCapture } from '@dxos/react-ui-transcription/capture';
 
-import { startCapture } from './capture.ts';
 import {
   type AssistantConfig,
   type NeedleAnswer,
@@ -224,7 +224,7 @@ export const useWhistle = ({
     }
 
     let stopped = false;
-    const capture = startCapture(track, (samples) => {
+    const capture = startPcmCapture(track, (samples) => {
       recording.append(samples);
       const copy = samples.slice();
       worker.postMessage({ type: 'audio', samples: copy } satisfies WhistleRequest, [copy.buffer]);

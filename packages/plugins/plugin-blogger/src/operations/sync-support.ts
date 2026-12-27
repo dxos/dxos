@@ -5,6 +5,7 @@
 import * as Effect from 'effect/Effect';
 
 import { Obj } from '@dxos/echo';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 
 import { Blog, Publisher } from '#types';
 
@@ -12,7 +13,11 @@ import { Blog, Publisher } from '#types';
 export const linkedId = (post: Blog.Post, source: string): string | undefined => Obj.getKeys(post, source)[0]?.id;
 
 /** The post body: Post -> Markdown.Document -> Text.Text. */
-export const postText = (post: Blog.Post): string => post.content.target?.content.target?.content ?? '';
+export const postText = (post: Blog.Post): string => {
+  const document = post.content.target;
+  const text = document?.content.target;
+  return document && text ? MarkdownContent.readMarkdown(document, text) : '';
+};
 
 /** Resolves the configured `PublisherService`, preferring `publisherId` when given. */
 export const resolvePublisherService = (

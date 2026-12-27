@@ -12,7 +12,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { type SpaceId } from '@dxos/keys';
 import { type EdgeFunctionEnv, makeInProcessClient } from '@dxos/protocols';
-import { DataService, QueryService } from '@dxos/protocols/rpc';
+import { QueryService } from '@dxos/protocols/rpc';
 
 import { ServiceContainer } from './internal/index.ts';
 import { SpaceProxy } from './space-proxy.ts';
@@ -58,7 +58,7 @@ export class FunctionsClient extends Resource {
     this._serviceScope = Effect.runSync(Scope.make());
     const [dataService, queryService] = await EffectEx.runPromise(
       Effect.all([
-        makeInProcessClient(DataService.Rpcs, services.dataService),
+        services.dataService.makeClient(),
         makeInProcessClient(QueryService.Rpcs, services.queryService),
       ]).pipe(Effect.provideService(Scope.Scope, this._serviceScope)),
     );
@@ -94,7 +94,7 @@ export const createClientFromEnv = async (env: any): Promise<FunctionsClient> =>
   const client = new FunctionsClient({
     dataService: env.DATA_SERVICE,
     queueService: env.QUEUE_SERVICE,
-    functionsAiService: env.FUNCTIONS_AI_SERVICE,
+    functionsAiService: env.AI_SERVICE,
   });
   await client.open();
   return client;

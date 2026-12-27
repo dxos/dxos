@@ -101,9 +101,10 @@ const quit = async (child, exited) => {
 /**
  * Grabs an X display.
  *
- * @param {{ display: string, dir: string, file: string, size: { width: number, height: number }, fps: number, crf: number }} options
+ * @param {{ display: string, dir: string, file: string, size: { width: number, height: number }, fps: number, crf: number, offset?: { x: number, y: number } }} options
+ *   `offset` is where the grabbed rectangle starts on the screen: a browser's page sits below its window's chrome.
  */
-export const startX11Recorder = async ({ display, dir, file, size, fps, crf }) => {
+export const startX11Recorder = async ({ display, dir, file, size, fps, crf, offset = { x: 0, y: 0 } }) => {
   const capture = path.join(dir, 'capture.mkv');
   rmSync(capture, { force: true });
   const grab = spawn(
@@ -122,7 +123,7 @@ export const startX11Recorder = async ({ display, dir, file, size, fps, crf }) =
       '-video_size',
       `${size.width}x${size.height}`,
       '-i',
-      `${display}+0,0`,
+      `${display}+${offset.x},${offset.y}`,
       ...INTERMEDIATE,
       capture,
     ],

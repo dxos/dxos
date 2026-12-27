@@ -16,6 +16,12 @@ export const ChangeId = Symbol.for('@dxos/live-object/ChangeId');
 export const ChangeKeyId = Symbol.for('@dxos/live-object/ChangeKey');
 
 /**
+ * Holds a function that builds the error every `change` of the object is rejected with; set on an
+ * object no store would persist, so a write fails instead of diverging from what is stored.
+ */
+export const ChangeGuardId = Symbol.for('@dxos/live-object/ChangeGuard');
+
+/**
  * Marks an array whose elements are root entities held by identity (e.g. `meta.tags`), so the
  * ownership, copy and reactify walkers treat each element as an opaque reference, not nested data.
  */

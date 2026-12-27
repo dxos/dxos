@@ -1,0 +1,520 @@
+---
+id: org.dxos.compute.machine-service
+name: MachineService
+version: 0.1.0
+---
+
+`MachineService` is how a compute process runs commands. A **machine** is a computer that runs them:
+the host the runtime runs on, or a **sandbox**, an isolated machine created on demand, on this device
+or on EDGE. The service enumerates the machines a process can reach, local and remote, creates
+sandboxes, and hands out `Machine` handles that run a bash command to completion or spawn a child
+process with streaming stdio. It replaces two services: `ShellService` (host processes) and the
+sandbox plugin's `SandboxService` (sandboxes).
+
+Machines come from **providers**. Each runtime contributes the providers it can serve, and the process
+manager merges them into one `MachineService` per compute process [F-3]. Which providers exist depends
+on where Composer runs [F-5]:
+
+| Runtime                       | Host machine                        | Local sandboxes                  | EDGE sandboxes     |
+| ----------------------------- | ----------------------------------- | -------------------------------- | ------------------ |
+| Composer dev (vite dev server) | the dev server's machine, via its vite plugin | `LocalSandboxBackend`, run by the dev server | when connected |
+| Desktop app (Tauri)           | the desktop, through a scoped `bash -c` (`TauriMachine`) | `LocalSandboxBackend`, in the `dx-sandbox` helper | when connected |
+| Browser                       | none                                | none                             | when connected     |
+| EDGE                          | none                                | none                             | when connected     |
+| Node (CLI, tests)             | the process's machine (`NodeMachine`) | `LocalSandboxBackend`, in-process | when connected |
+
+"When connected" means the client has an identity and EDGE config: an EDGE sandbox is reached as that
+identity.
+
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.sandbox: Serves sandboxes, local and on EDGE, as the `sandbox` provider.
+```
+
+```mdl
+uses org.dxos.plugin.claude: Runs the Claude Code agent as a child process of the host machine.
+```
+
+```mdl
+uses org.dxos.plugin.devShell: Its vite plugin is the dev server's route to the host machine.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Types
+
+```mdl
+type MachineInfo
+  desc: What a machine is, as `list` and every handle report it.
+  fields:
+    provider: string            # `host`, `sandbox`, or another provider's id
+    id: string                  # `host` for the host; the sandbox object's id for a sandbox
+    location: local | remote    # remote runs elsewhere than this device (EDGE)
+    isolated: boolean           # a sandbox, rather than the runtime's own machine
+    spaceId?: string            # the space a sandbox belongs to
+    name?: string
+    baseImage?: string
+    repositories?: Repository[]
+    createdAt?: string
+    expiresAt?: string
+```
+
+```mdl
+type MachineRef
+  desc: Addresses a machine.
+  fields:
+    provider: string
+    id: string
+    spaceId?: string            # required by providers that key machines by space (sandboxes)
+    location?: local | remote   # overrides the provider's preference, for one that runs machines in both
+```
+
+```mdl
+type ExecRequest
+  fields:
+    command: string             # a bash script
+    cwd?: string
+    env?: Record<string, string>
+    timeout?: number            # milliseconds
+    stdin?: string              # written to the command's stdin, which is then closed
+```
+
+```mdl
+type ExecResult
+  fields:
+    stdout: string
+    stderr: string
+    exitCode: number            # -1 when a signal or the timeout ended the command
+    success: boolean
+    signal?: string             # the signal that ended it, where the machine reports it
+    timedOut?: boolean
+    truncated?: boolean         # output clipped at the machine's cap
+    cwd?: string                # absolute directory it ran in, where the machine reports it
+    durationMs?: number
+```
+
+```mdl
+type SpawnOptions
+  fields:
+    command: string             # executable, resolved against PATH
+    args?: string[]
+    cwd?: string
+    env?: Record<string, string>
+    detached?: boolean          # keeps running after the caller's scope closes; re-attached by id
+```
+
+```mdl
+type Process
+  desc: |
+    A running process: an OS process on the host, a job in an EDGE sandbox. Killed when the caller's scope
+    closes unless detached; a host also kills a detached one when the compute process that resolved the service
+    ends, while a sandbox's detached job runs until it exits or is killed.
+  fields:
+    id: string                  # the OS pid, or the job id
+    stdin: WritableStream<Uint8Array>
+    stdout: ReadableStream<Uint8Array>
+    stderr: ReadableStream<Uint8Array>
+    exited: Effect<number | null>   # null when a signal ended it
+    kill: (signal?: Signal) => Effect<void>
+```
+
+## Services
+
+```mdl
+service Machine
+  desc: |
+    One machine. Members marked optional are capabilities only some machines have; a caller tests for
+    the member rather than for the kind of machine. Every op fails only with MachineError, and a command
+    that exits non-zero is an ExecResult, never an error.
+  ops:
+    info → MachineInfo
+    exec(request: ExecRequest) → ExecResult                                  # [F-1.1]
+    spawn(options: SpawnOptions) → Process                                    # scoped unless detached [F-1.2]
+    attach?(id: string, from?: OutputOffsets) → Process                       # EDGE sandboxes [F-1.5]
+    readFile(path: string) → FileContent                                      # [F-1.3]
+    writeFile(path: string, content: Uint8Array) → void                       # [F-1.3]
+    listFiles(path: string) → FileEntry[]                                     # [F-1.3]
+    exposePort?(port: number, options?: ExposePortOptions) → ExposedPort      # EDGE sandboxes [F-4.4]
+    publish?(path: string) → string                                           # desktop sandboxes [F-4.5]
+    setRepositories?(repositories: Repository[]) → MachineInfo                # EDGE sandboxes [F-4.3]
+  errors:
+    MachineError: the machine or its backend could not carry out the request
+```
+
+```mdl
+service Provider
+  desc: A source of machines of one kind, contributed to the runtime as `Capabilities.MachineProvider`.
+  ops:
+    id → string
+    list(options: ListOptions) → MachineInfo[]          # [F-2.1]
+    get(ref: MachineRef) → Machine                      # [F-2.2]
+    create?(options: CreateOptions) → Machine           # [F-2.3]
+```
+
+```mdl
+service MachineService
+  desc: |
+    Every provider of the runtime, merged. Context tag `@dxos/compute/MachineService`, one instance per
+    compute process.
+  ops:
+    list(options?: ListOptions) → MachineInfo[]         # every provider's machines [F-2.1]
+    get(ref: MachineRef) → Machine                      # [F-2.2]
+    host → Machine                                      # get({ provider: host, id: host }) [F-2.4]
+    create(options: CreateOptions) → Machine            # a sandbox by default [F-2.3]
+  errors:
+    MachineError: no such provider, or the provider failed
+```
+
+## Features
+
+```mdl
+feat F-1: Machines
+  req F-1.1:
+    when: a caller runs `exec` on any machine
+    then: the bash script runs to completion, and the
+          result carries stdout, stderr, the exit code and whether it succeeded
+  req F-1.2:
+    when: a caller spawns a process on a machine that can stream
+    then: it gets the process's stdin, stdout and stderr as byte streams; closing the caller's scope kills
+          the process unless it was spawned `detached`
+  req F-1.3:
+    when: a caller reads, writes or lists files on a machine
+    then: the paths are the machine's own; a sandbox refuses a path outside its workspace
+  req F-1.5:
+    when: a caller re-attaches to a detached process by id on a machine with `attach`
+    then: it gets the process again, its output resuming after the characters the caller already read
+  req F-1.4:
+    when: a machine cannot do something an optional member stands for
+    then: the member is absent from its handle, so the caller can tell before it calls
+```
+
+```mdl
+feat F-2: The service
+  req F-2.1:
+    when: a caller lists machines
+    then: it gets every provider's machines, local and remote; a provider that cannot enumerate (EDGE)
+          lists none of its own, and one that cannot run here lists none
+  req F-2.2:
+    when: a caller gets a machine by reference
+    then: the named provider answers a handle without checking the machine still exists; an unknown
+          provider fails with MachineError
+  req F-2.3:
+    when: a caller creates a machine without naming a provider
+    then: the first provider that can create machines creates it, which is the `sandbox` provider
+  req F-2.4:
+    when: a caller asks for the host
+    then: it gets the machine the runtime runs on, or MachineError where the runtime has none (a
+          browser, EDGE)
+```
+
+```mdl
+feat F-3: Providers
+  req F-3.1:
+    when: a plugin contributes `Capabilities.MachineProvider`
+    then: the process manager's `MachineService` includes it for every compute process started after
+  req F-3.2:
+    when: a compute process ends
+    then: every child it spawned on the host is killed, whatever scope its caller used
+  req F-3.3:
+    when: no plugin contributes a provider
+    then: `MachineService` still resolves, and lists no machines
+```
+
+```mdl
+feat F-4: Sandboxes
+  req F-4.1:
+    when: a caller creates or gets a sandbox without naming a location
+    then: it runs where the sandbox plugin's setting says (EDGE, or this device), read per call;
+          `DX_SANDBOX_BACKEND` overrides the setting under Node and Bun
+  req F-4.2:
+    when: a caller names `local` where nothing on this device can run a sandbox
+    then: the call fails rather than falling back to EDGE
+  req F-4.3:
+    when: a caller creates a local sandbox with repositories
+    then: it fails before anything is created; only EDGE sandboxes can reach a repository
+  req F-4.4:
+    when: a caller exposes a port
+    then: an EDGE sandbox publishes it at a public URL; a local sandbox has no `exposePort`
+  req F-4.5:
+    when: a caller publishes a directory of a sandbox the desktop app's helper runs
+    then: it is served read-only over HTTP on this device and the call answers its base URL
+  req F-4.6:
+    when: a caller spawns a process on an EDGE sandbox
+    then: it runs as an EDGE job, served as a `Process`; a local sandbox cannot spawn and fails
+```
+
+```mdl
+feat F-5: Runtimes
+  req F-5.1:
+    when: Composer runs from the vite dev server
+    then: the host is the dev server's machine, reached through the dev shell's exec route, which runs a
+          command to completion and cannot spawn; local sandboxes run in the sandbox helper the dev server
+          starts, over `LocalSandboxBackend`; EDGE sandboxes are available when the client is connected
+  req F-5.2:
+    when: Composer runs as the desktop app
+    then: the host is the desktop, through the desktop capability's scoped `/bin/bash -c`; local sandboxes run in the
+          `dx-sandbox` helper through `LocalSandboxBackend`; EDGE sandboxes are available when the client is connected
+  req F-5.3:
+    when: Composer runs in a browser
+    then: there is no host and no local sandbox; EDGE sandboxes are available when the client is connected
+  req F-5.4:
+    when: a compute process runs on EDGE
+    then: there is no host; EDGE sandboxes are available when the runtime supplies the client config and identity
+          they are reached as, which the EDGE plugin host does not yet do
+  req F-5.6:
+    when: a runtime builds its compute processes' services
+    then: the host for its platform comes with the framework, not with a plugin: a plugin contributes only what its
+          platform cannot supply itself (the dev server's route in a browser page)
+  req F-5.5:
+    when: a compute process runs under Node (a CLI, a test)
+    then: the host is the process's machine through `NodeMachine`; local sandboxes run in-process
+```
+
+## Changelog
+
+```mdl
+decision D-1: `MachineService`, in `@dxos/compute`, replaces `ShellService` and the sandbox plugin's `SandboxService`. It enumerates the machines a process can reach, local and remote, creates sandboxes, and is the factory for `Machine` handles, which run commands and spawn child processes with streaming stdio.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [MachineService, Machine, F-1, F-2]
+```
+
+```mdl
+decision D-2: Each runtime offers these machines. Composer dev, through the vite plugin: the local machine, local sandboxes through the existing implementation, and EDGE sandboxes when connected. The desktop app: the machine natively, local sandboxes, and EDGE sandboxes when connected. The browser: EDGE sandboxes when connected. EDGE: EDGE sandboxes.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-5]
+```
+
+```mdl
+decision D-3: Machines come from providers contributed as `Capabilities.MachineProvider`; the process manager merges them into one `MachineService` per compute process. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Provider, F-3]
+  why: The sandbox plugin is optional and the host differs per runtime, so no single plugin can own the service; building it per process keeps the guarantee that what a process spawns on the host ends with it.
+  rejected:
+    - The sandbox plugin provides the service: a runtime without it would lose the host.
+    - One application-wide instance: a child left in a long-lived scope would outlive its process.
+```
+
+```mdl
+decision D-4: A capability only some machines have is an optional member of `Machine`, absent where the machine lacks it. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Machine, F-1.4]
+  why: Callers test for what they need, so a new kind of machine needs no change to them.
+  rejected:
+    - A `kind` field callers switch on: every caller would have to know every kind.
+```
+
+```mdl
+decision D-5: A sandbox is addressed by provider, space and the sandbox object's id; a reference may name a location, which overrides the plugin's setting for that call. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [MachineRef, F-4.1]
+  why: The same space can then use local and EDGE sandboxes side by side, which enumerating both requires.
+```
+
+```mdl
+decision D-6: Spawning on an EDGE sandbox runs the command as a job streamed back as a `Child`; a local sandbox cannot spawn. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.6]
+  why: Jobs are EDGE's only streaming primitive, and a local sandbox runs one bounded command at a time under its lock.
+```
+
+```mdl
+decision D-7: `ExecResult.exitCode` is a number on every machine, `-1` when a signal or the timeout ended the command. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ExecResult]
+  why: The host's result had a nullable code and the sandbox's a number; one shape lets operations report any machine's result alike.
+```
+
+```mdl
+decision D-8: In Composer dev, local sandboxes run in the vite dev server's process, which serves them to the page as the desktop app's helper does. Fills in [D-2].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1]
+  why: The page cannot spawn processes; the dev server already runs the dev shell's routes, so it is the existing process that can host `LocalSandboxBackend`.
+```
+
+```mdl
+question Q-1: Does a compute process on EDGE have a host machine of its own?
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  context: The runtime list gave EDGE as "+ edge sandbox service", which may leave out a first item. A Worker cannot spawn processes, so a host there would have to be a container.
+  options:
+    - No host: EDGE processes run commands only in EDGE sandboxes.
+    - A container host: each EDGE process gets a container as its host machine.
+```
+
+```mdl
+decision D-9: No host: a compute process on EDGE runs commands only in EDGE sandboxes.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  answers: Q-1
+  affects: [F-5.4]
+```
+
+```mdl
+decision D-10: The work moves the existing implementations behind `MachineService`: the dev shell's exec route is the dev server's host, and the sandbox helper the desktop app runs as `dx-sandbox` also serves local sandboxes for the dev server.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-5.1, F-5.2]
+```
+
+```mdl
+decision D-11: The dev shell's `runBash` and `applyEdits` run on `MachineService.host`. `ExecRequest` carries `stdin`, and `ExecResult` carries the optional `signal`, `timedOut`, `truncated`, `cwd` and `durationMs` a host reports, so `runBash` keeps its output on any host. Fills in [D-10].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ExecRequest, ExecResult, F-5.1]
+  why: `applyEdits` passes its edits on stdin so no quoting in them changes what the shell runs; dropping the extra fields would change `runBash`'s output.
+```
+
+```mdl
+decision D-12: The dev server's host cannot spawn or run in the background, since its route runs each script to completion and kills what it leaves running; files travel base64-encoded through scripts under the route's root. Fills in [D-10].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-1.2]
+```
+
+```mdl
+question Q-2: How does the desktop app run commands natively on the host?
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.2]
+  context: The desktop app's shell permission lets the webview start only the `dx-agent` and `dx-sandbox` sidecars, so no existing implementation runs an arbitrary command on the host; each option widens what the webview can run.
+  options:
+    - A scoped bash command: the Tauri capability allows `bash -c` with any script.
+    - A host route on a helper: `dx-sandbox` also serves unconfined commands behind its token.
+    - No native host: the desktop app runs commands only in local and EDGE sandboxes until a host is designed.
+```
+
+```mdl
+decision D-13: One API covers attached and long-running processes: `spawn` answers a `Process`, and jobs are not a second API beside it.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [Machine, Process, F-1.2]
+  source: https://github.com/dxos/dxos/pull/14742
+```
+
+```mdl
+decision D-14: `spawn` takes `detached`, which keeps the process past the caller's scope; `attach(id, from)` re-attaches to one where the machine can, and `exec` no longer has a background mode. EDGE jobs are how the `sandbox` provider runs a process, no longer part of `Machine`. Fills in [D-13].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SpawnOptions, Process, Machine, ExecRequest, F-1.5, F-4.6]
+  why: It follows `child_process.spawn`'s `detached` and Deno's `Command.spawn`, so one handle covers a server the caller watches and one that outlives it, and `exec` stays run-to-completion.
+  rejected:
+    - Separate `spawn` and `start` methods: two names for one thing, which is what the review objected to.
+```
+
+```mdl
+decision D-15: D-6 holds with `Process` in place of `Child`, which is now named `Process` with a string `id` and a `kill(signal)`.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-6
+  affects: [Process, F-4.6]
+```
+
+```mdl
+decision D-16: A scoped bash -c command in the Tauri permissions.
+  date: 2026-12-03
+  by: user:dmaretskyi
+  answers: Q-2
+  affects: [F-5.2]
+```
+
+```mdl
+decision D-17: `MachineService` works on every platform the app runs on.
+  date: 2026-12-03
+  by: user:dmaretskyi
+  affects: [F-5.6, F-3]
+```
+
+```mdl
+decision D-18: The framework supplies each platform's host (`NodeMachine` under Node, `TauriMachine` in the desktop app, none in a browser or a worker), chosen by package condition in app-framework's process manager ahead of contributed providers, so the host no longer depends on plugin-claude being loaded. Fills in [D-17].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.6, F-5.5]
+  why: The process manager already selects its environment by package condition; a host contributed by a plugin was missing from every runtime without that plugin, such as a CLI.
+```
+
+```mdl
+decision D-19: The desktop host runs commands as `/bin/bash -c <script>` (`exec <command> <args>` for a spawned process). Since the shell plugin cannot close a child's stdin, `exec` carries its stdin inside the script, and it kills with SIGKILL, so a grandchild a killed process started runs on. Fills in [D-16].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.2, F-1.2]
+  why: One scoped program is the narrowest grant that runs any command; any script in the webview can now run commands as the user, which a scoped `bash -c` cannot narrow further.
+  rejected:
+    - A host route on the `dx-sandbox` helper: the same reach behind a token, plus a second protocol to keep.
+```
+
+```mdl
+decision D-20: Each host implements file access itself rather than through a shared helper that runs scripts.
+  date: 2026-12-04
+  by: user:dmaretskyi
+  affects: [Machine, F-1.3]
+```
+
+```mdl
+decision D-21: The dev server's host cannot spawn or run in the background, since its exec route runs each script to completion and kills what it leaves running; it reads, writes and lists files through a files route the dev shell's vite plugin serves under the same root, behind the same loopback, content-type and same-origin checks, refusing a path outside the root before it creates anything. The desktop host uses the Tauri fs plugin, which the desktop capability already scopes to the whole disk. Fills in [D-20].
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-12
+  affects: [F-5.1, F-5.2, F-1.2, F-1.3]
+  why: A route and the fs plugin read and write bytes directly, where a script carried base64 through stdout and stdin.
+```
+
+```mdl
+decision D-22: A sandbox's detached process is an EDGE job that runs until it exits or is killed, and is re-attached by id; only a host kills a detached process when its compute process ends. Fills in [D-14].
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Process, F-1.2]
+  why: A detached job is meant to outlive its caller and be found again with `attach`; tying it to the compute process would make `attach` useless.
+```
+
+```mdl
+decision D-23: An EDGE compute process reaches EDGE sandboxes only once the runtime supplies the client config and identity the sandbox provider reads; the EDGE plugin host does not supply them yet. Fills in [D-9].
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  why: The provider authenticates every EDGE call as the client's identity, which a worker has no client to provide.
+```
+
+```mdl
+decision D-24: The dev server's machine is served as its own `dev-server` provider, which the dev shell's operations use, and also as the `host` where the platform has none; a platform host is listed first and wins. Fills in [D-11].
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-5.6]
+  why: `applyEdits` needs the editor script and root only the dev server sets up, and `runBash` runs in that root; resolving the platform host instead would run them on the desktop or a Node process.
+```

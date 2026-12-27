@@ -11,7 +11,7 @@ import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Obj, Ref } from '@dxos/echo';
 import { Ontology } from '@dxos/echo-memory';
 import { predicateSection } from '@dxos/pipeline-rdf';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
 

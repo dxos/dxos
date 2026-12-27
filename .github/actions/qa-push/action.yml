@@ -1,0 +1,31 @@
+name: Push results to the QA service
+description: >
+  Sends the results of the tests this job ran to the QA service (`packages/common/qa/SPEC.mdl`). Never fails the job:
+  a push that does not work is a warning, and a job without the token, such as a fork's, prints a notice. Call it after
+  the tests, also when they failed, with `continue-on-error`, which covers an action that does not load.
+
+inputs:
+  url:
+    description: The service's address; `vars.DX_QA_URL`.
+    required: false
+  token:
+    description: A token that may write; `secrets.DX_QA_TOKEN`.
+    required: false
+  shard:
+    description: >
+      Names this job's part of the run, and must differ between the jobs of one workflow run. Two reports with the
+      same name are one report. The job's id when absent, which is enough for a job with no matrix.
+    required: false
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Push
+      shell: bash
+      # The command warns for every failure of its own; this covers Node or the checkout being broken.
+      continue-on-error: true
+      env:
+        DX_QA_URL: ${{ inputs.url }}
+        DX_QA_TOKEN: ${{ inputs.token }}
+        DX_QA_SHARD: ${{ inputs.shard }}
+      run: node packages/common/qa/bin/qa.ts push

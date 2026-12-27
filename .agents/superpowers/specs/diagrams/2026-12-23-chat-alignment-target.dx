@@ -1,0 +1,19 @@
+diagram flow=down
+group hosts "Hosts" {
+  node Prompt "Chat" ref="packages/plugins/plugin-assistant/src/components/Chat/Chat.tsx"
+  node Channel "MessageThread" ref="packages/plugins/plugin-thread/src/components/MessageThread/MessageThread.tsx"
+  node Comments "CommentThread" ref="packages/plugins/plugin-review/src/components/CommentThread/CommentThread.tsx"
+}
+group chrome "Rows, per chat" {
+  node AiRows "ChatThread" ref="packages/ui/react-ui-assistant/src/components/ChatThread/ChatThread.tsx"
+  node HumanRows "Thread chrome" ref="packages/ui/react-ui-thread/src/Thread/Thread.tsx"
+}
+group shared "Shared" {
+  node Composer "ChatComposer" ref="packages/ui/react-ui-chat/src/components/ChatEditor/ChatEditor.tsx"
+  node Feed "MessageList" ref="packages/ui/react-ui-feed/src/components/MessageList/MessageList.tsx"
+}
+edge Prompt -> AiRows
+edge Channel, Comments -> HumanRows bus
+edge Comments, Channel, Prompt -> Composer bus
+edge AiRows -> Feed
+edge HumanRows -> Feed

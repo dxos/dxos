@@ -7,7 +7,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as CrmPlugin from '@dxos/plugin-crm/CrmPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 
 import { StoryRole } from '../modules/index.ts';
@@ -22,8 +22,8 @@ const meta: Meta<typeof ModuleContainer.Root> = {
   decorators: createDecorators({
     mailboxName: MAILBOX_NAME,
     // Own the skills the template binds: crm (CrmPlugin), webSearch + database (AssistantPlugin),
-    // markdown (MarkdownPlugin). A skill whose plugin is absent renders as an unnamed row.
-    plugins: [CrmPlugin.make(), AssistantPlugin.make(), MarkdownPlugin.make()],
+    // markdown (DocumentPlugin). A skill whose plugin is absent renders as an unnamed row.
+    plugins: [CrmPlugin.make(), AssistantPlugin.make(), DocumentPlugin.make()],
   }),
   args: {
     layout: [

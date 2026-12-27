@@ -33,6 +33,10 @@ export type ChatEvent =
   | {
       type: 'retry';
     }
+  /** Open the account's usage, from the error of a request over quota. */
+  | {
+      type: 'view-usage';
+    }
   | {
       type: 'cancel';
     }
@@ -58,6 +62,11 @@ export type ChatEvent =
   /** Withdraw a prompt the agent has not taken up (its delivery row's remove). */
   | {
       type: 'remove-prompt';
+      id: string;
+    }
+  /** Stop the running turn and send a queued prompt next (its delivery row's send now). */
+  | {
+      type: 'send-now';
       id: string;
     }
   /** A person answered a request an agent raised (allow or refuse a tool call). */

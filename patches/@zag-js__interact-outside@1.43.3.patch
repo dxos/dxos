@@ -1,0 +1,36 @@
+diff --git a/dist/index.js b/dist/index.js
+index b1986a53ccea6e2880614e1f478f6c076e2daa16..031231a4ce749074851476088d9b806523fe4ef6 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -47,6 +47,13 @@ function isPointInRect(rect, point) {
+ }
+ function isEventWithinScrollbar(event, ancestor) {
+   if (!ancestor || !isPointerEvent(event)) return false;
++  if (ancestor !== ancestor.ownerDocument.body) {
++    const box = ancestor.getBoundingClientRect();
++    if (!isPointInRect(box, { x: event.clientX, y: event.clientY })) return false;
++    const pastX = event.clientX > box.left + ancestor.clientLeft + ancestor.clientWidth;
++    const pastY = event.clientY > box.top + ancestor.clientTop + ancestor.clientHeight;
++    return ancestor.scrollHeight > ancestor.clientHeight && pastX || ancestor.scrollWidth > ancestor.clientWidth && pastY;
++  }
+   const isScrollableY = ancestor.scrollHeight > ancestor.clientHeight;
+   const onScrollbarY = isScrollableY && event.clientX > ancestor.offsetLeft + ancestor.clientWidth;
+   const isScrollableX = ancestor.scrollWidth > ancestor.clientWidth;
+diff --git a/dist/index.mjs b/dist/index.mjs
+index eb5d0e025bbb641eb91d457aaa42a50be8d89866..80163a8f72dd07bf0f4d740f735abaabf155e9f1 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -33,6 +33,13 @@ function isPointInRect(rect, point) {
+ }
+ function isEventWithinScrollbar(event, ancestor) {
+   if (!ancestor || !isPointerEvent(event)) return false;
++  if (ancestor !== ancestor.ownerDocument.body) {
++    const box = ancestor.getBoundingClientRect();
++    if (!isPointInRect(box, { x: event.clientX, y: event.clientY })) return false;
++    const pastX = event.clientX > box.left + ancestor.clientLeft + ancestor.clientWidth;
++    const pastY = event.clientY > box.top + ancestor.clientTop + ancestor.clientHeight;
++    return ancestor.scrollHeight > ancestor.clientHeight && pastX || ancestor.scrollWidth > ancestor.clientWidth && pastY;
++  }
+   const isScrollableY = ancestor.scrollHeight > ancestor.clientHeight;
+   const onScrollbarY = isScrollableY && event.clientX > ancestor.offsetLeft + ancestor.clientWidth;
+   const isScrollableX = ancestor.scrollWidth > ancestor.clientWidth;

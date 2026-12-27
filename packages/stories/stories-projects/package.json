@@ -36,8 +36,8 @@
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-brain": "workspace:*",
     "@dxos/plugin-crm": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/plugin-github": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
@@ -51,5 +51,6 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "vite": "catalog:"
-  }
+  },
+  "slice": "testing"
 }

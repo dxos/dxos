@@ -6,6 +6,7 @@ import { describe, test } from 'vitest';
 
 import { projectFunctionToTool } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 
 import instructions from './project-skill.md?raw';
 import * as ProjectSkill from './ProjectSkill.ts';
@@ -23,7 +24,7 @@ describe('ProjectSkill', () => {
           return true;
         }
       })
-      .map((operation) => Operation.toolName(operation));
+      .map((operation) => Skill.toolName(operation));
 
     expect(unprojectable).toEqual([]);
   });

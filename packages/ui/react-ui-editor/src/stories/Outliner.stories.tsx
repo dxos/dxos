@@ -8,7 +8,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { random } from '@dxos/random';
 import { withAttention } from '@dxos/react-ui-attention/testing';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
-import { deleteItem, hashtag, join, listItemToString, outliner, treeFacet } from '@dxos/ui-editor';
+import { deleteItem, hashtag, join, listItemToString, outliner, toggleTask, treeFacet } from '@dxos/ui-editor';
 
 import { type EditorController, type EditorMenuGroup, EditorMenuProvider } from '../components/index.ts';
 import { EditorStory, type EditorStoryArgs, generateList } from './testing/index.ts';
@@ -25,8 +25,17 @@ const DefaultStory = (props: StoryArgs) => {
         id: 'outliner-actions',
         items: [
           {
+            id: 'toggle-checkbox',
+            label: 'Toggle checkbox',
+            keyBinding: 'alt+t',
+            onSelect: ({ view }) => {
+              toggleTask(view);
+            },
+          },
+          {
             id: 'delete-row',
             label: 'Delete',
+            keyBinding: { macos: 'meta+backspace', windows: 'ctrl+backspace' },
             onSelect: ({ view }) => {
               deleteItem(view);
             },
@@ -119,6 +128,23 @@ export const Nested: Story = {
       '    - [ ] E',
       '    - [ ] F',
       '- [ ] G',
+    ),
+  },
+};
+
+/** Rows without a checkbox, alone and mixed with tasks; `Alt-t` or the row menu toggles between them. */
+export const Bullets: Story = {
+  args: {
+    debug: 'raw+tree',
+    text: join(
+      //
+      '- A',
+      '- B',
+      '  - C',
+      '  - [ ] D',
+      '- [ ] E',
+      '  - F',
+      '- G',
     ),
   },
 };

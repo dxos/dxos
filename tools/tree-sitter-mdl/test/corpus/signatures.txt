@@ -1,0 +1,314 @@
+==================
+Op signatures with parameters, arrows and comments
+==================
+service SandboxHost
+  ops:
+    print(values: string[]) → void
+    invokeDefinition(key: string, input: unknown, heads: DocumentHeads) → SandboxResult   # an inline definition
+    complete(value?: string, failure?: string, heads: DocumentHeads) → void
+    info → MachineInfo
+    attach?(id: string) -> Process
+
+---
+
+(block
+  (header
+    type: (block_type)
+    id: (identifier))
+  (field
+    key: (key))
+  (signature
+    name: (name)
+    parameters: (parameters
+      (parameter
+        name: (name)
+        type: (array_type
+          (type_identifier))))
+    (arrow)
+    return_type: (type_identifier))
+  (signature
+    name: (name)
+    parameters: (parameters
+      (parameter
+        name: (name)
+        type: (type_identifier))
+      (parameter
+        name: (name)
+        type: (type_identifier))
+      (parameter
+        name: (name)
+        type: (type_identifier)))
+    (arrow)
+    return_type: (type_identifier)
+    (comment))
+  (signature
+    name: (name)
+    parameters: (parameters
+      (parameter
+        name: (name)
+        type: (type_identifier))
+      (parameter
+        name: (name)
+        type: (type_identifier))
+      (parameter
+        name: (name)
+        type: (type_identifier)))
+    (arrow)
+    return_type: (type_identifier))
+  (signature
+    name: (name)
+    (arrow)
+    return_type: (type_identifier))
+  (signature
+    name: (name)
+    parameters: (parameters
+      (parameter
+        name: (name)
+        type: (type_identifier)))
+    (arrow)
+    return_type: (type_identifier)))
+
+==================
+Return types: dotted names, generics, unions, optionals and records
+==================
+service Query
+  ops:
+    run(query: QueryAST.Query) -> Promise<SourceEntry[]>
+    transcript(meetingId: MeetingId) → Stream<SpeakerSegment | TranscriptGap>
+    findMeeting(roomId: RoomId) → MeetingId?
+    verify(spec: Spec) → { ok: bool, messages: string[] }
+    take() → { maxId: number; intents: FeedOptionsIntent[] }
+
+---
+
+(block
+  (header
+    (block_type)
+    (identifier))
+  (field
+    (key))
+  (signature
+    (name)
+    (parameters
+      (parameter
+        (name)
+        (type_identifier)))
+    (arrow)
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (array_type
+          (type_identifier)))))
+  (signature
+    (name)
+    (parameters
+      (parameter
+        (name)
+        (type_identifier)))
+    (arrow)
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (union_type
+          (type_identifier)
+          (type_identifier)))))
+  (signature
+    (name)
+    (parameters
+      (parameter
+        (name)
+        (type_identifier)))
+    (arrow)
+    (optional_type
+      (type_identifier)))
+  (signature
+    (name)
+    (parameters
+      (parameter
+        (name)
+        (type_identifier)))
+    (arrow)
+    (record_type
+      (record_field
+        (name)
+        (type_identifier))
+      (record_field
+        (name)
+        (array_type
+          (type_identifier)))))
+  (signature
+    (name)
+    (parameters)
+    (arrow)
+    (record_type
+      (record_field
+        (name)
+        (type_identifier))
+      (record_field
+        (name)
+        (array_type
+          (type_identifier))))))
+
+==================
+Untyped parameters, shorthand records and function types
+==================
+component Board
+  ops:
+    addItem(anchor, position?) → void
+    getRemoteTracks() → { deviceKey, kind }[]
+    listen(onApplied: (batch: Batch) → void) → Effect<void, never, Scope>
+
+---
+
+(block
+  (header
+    (block_type)
+    (identifier))
+  (field
+    (key))
+  (signature
+    (name)
+    (parameters
+      (parameter
+        (name))
+      (parameter
+        (name)))
+    (arrow)
+    (type_identifier))
+  (signature
+    (name)
+    (parameters)
+    (arrow)
+    (array_type
+      (record_type
+        (record_field
+          (name))
+        (record_field
+          (name)))))
+  (signature
+    (name)
+    (parameters
+      (parameter
+        (name)
+        (function_type
+          (parameters
+            (parameter
+              (name)
+              (type_identifier)))
+          (arrow)
+          (type_identifier))))
+    (arrow)
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)
+        (type_identifier)
+        (type_identifier)))))
+
+==================
+Lines that do not parse whole as a signature stay prose
+==================
+feat F-1: Arrows in prose
+  req F-1.1: A → B
+  Debug → Generate objects. Set the batch size.
+  Plugins→App Framework, Plugins→Client.
+  admitted(agent) → op:inviteAgent
+  execQuery(request: QueryRequest) → stream QueryResponse
+  note: |
+    invoke(key: string) → Result
+
+---
+
+(block
+  (header
+    (block_type)
+    (identifier)
+    (title))
+  (field
+    (key)
+    (identifier)
+    (value
+      (word)
+      (word)
+      (word)))
+  (text_line
+    (text
+      (word)
+      (word)
+      (word)
+      (word)
+      (word)
+      (word)
+      (word)
+      (word)))
+  (text_line
+    (text
+      (word)
+      (word)
+      (delimiter)
+      (word)))
+  (text_line
+    (text
+      (word)
+      (word)
+      (word)
+      (word)
+      (word)))
+  (text_line
+    (text
+      (word)
+      (word)
+      (word)
+      (word)
+      (word)
+      (word)))
+  (field
+    (key)
+    (value
+      (operator)))
+  (text_line
+    (text
+      (word)
+      (word)
+      (word)
+      (word)
+      (word))))
+
+==================
+A signature needs indentation and an arrow
+==================
+service Host
+print(values: string[]) → void
+  print(values: string[])
+  kind?: a | b
+
+---
+
+(block
+  (header
+    (block_type)
+    (identifier))
+  (text_line
+    (text
+      (word)
+      (word)
+      (word)
+      (bracket)
+      (bracket)
+      (word)
+      (word)
+      (word)))
+  (text_line
+    (text
+      (word)
+      (word)
+      (word)
+      (bracket)
+      (bracket)
+      (word)))
+  (field
+    (key)
+    (value
+      (word)
+      (operator)
+      (word))))

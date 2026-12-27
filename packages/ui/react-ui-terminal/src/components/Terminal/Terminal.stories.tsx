@@ -76,9 +76,14 @@ const json = Command.make('json', {}, () =>
   ),
 ).pipe(Command.withDescription('Print a JSON response, highlighted by the terminal.'));
 
-const demo = Command.make('demo').pipe(Command.withSubcommands([greet, ask, colors, json]));
+// Output lands well before the prompt returns, which is when a typed key would be dropped.
+const linger = Command.make('linger', {}, () =>
+  Console.log('Printed, still running.').pipe(Effect.andThen(Effect.sleep(500))),
+).pipe(Command.withDescription('Print, then keep running before the prompt returns.'));
 
-const DefaultStory = () => {
+const demo = Command.make('demo').pipe(Command.withSubcommands([greet, ask, colors, json, linger]));
+
+const DefaultStory = ({ prompt }: { prompt?: string }) => {
   const command = useMemo(() => demo, []);
 
   return (
@@ -86,6 +91,7 @@ const DefaultStory = () => {
       command={command}
       layer={Layer.empty}
       name='demo'
+      prompt={prompt}
       banner={`${BOLD}Effect CLI in the browser${RESET}\n${DIM}Try: greet world --loud · ask · colors · json · help${RESET}`}
     />
   );
@@ -127,9 +133,24 @@ export const Spec: Story = {
     await runCommand(canvasElement, 'greet again', userEvent.keyboard);
     await waitForTerminal(canvasElement, 'Hello, again.');
 
+    // The next command waits for the prompt, not just for this one's output.
+    await runCommand(canvasElement, 'linger', userEvent.keyboard);
+    await waitForTerminal(canvasElement, 'Printed, still running.');
+    await runCommand(canvasElement, 'greet later', userEvent.keyboard);
+    await waitForTerminal(canvasElement, 'Hello, later.');
+
     // A JSON response is printed indented, one key per line, rather than as the one-line string.
     await runCommand(canvasElement, 'json', userEvent.keyboard);
     await waitForTerminal(canvasElement, '  "status": "ok",');
     await waitForTerminal(canvasElement, '      "title": "Ship: the label",');
+  },
+};
+
+/** A terminal with its own prompt is driven by naming that prompt. */
+export const CustomPrompt: Story = {
+  args: { prompt: 'my shell$ ' },
+  play: async ({ canvasElement, args }) => {
+    await runCommand(canvasElement, 'greet world', userEvent.keyboard, args.prompt);
+    await waitForTerminal(canvasElement, 'Hello, world.');
   },
 };

@@ -162,6 +162,10 @@
     line-height: var(--dx-line-height);
     font-weight: 500;
   }
+  /* An icon-only Button in a Title fits the text's line, so the Title stays one block tall, level with its squares. */
+  .dx-card-title > .dx-button[data-square] {
+    margin-block: calc((var(--dx-line-height) - var(--dx-control-size)) / 2);
+  }
 
   .dx-card-description {
     margin: 0;
@@ -287,6 +291,10 @@
     justify-content: end;
     gap: var(--dx-control-inset);
     padding-inline: var(--dx-control-inset);
+  }
+  /* Trailing text would otherwise run on from the row's truncated text; an icon or button carries its own space. */
+  .dx-card-row-trailing > .dx-typography:first-child {
+    margin-inline-start: var(--dx-gap-size);
   }
   .dx-card-row[aria-current='true'] {
     background: var(--color-hover-surface);

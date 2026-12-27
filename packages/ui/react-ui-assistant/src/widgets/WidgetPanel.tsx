@@ -20,7 +20,7 @@ export type WidgetPanelProps = PropsWithChildren<
     /** Colours the label: a widget that ended in an error, or in a warning such as a denied call. */
     tone?: 'error' | 'warning';
     testId?: string;
-  } & Pick<TogglePanelRootProps, 'onChangeOpen' | 'lazyMount'>
+  } & Pick<TogglePanelRootProps, 'onChangeOpen' | 'lazyMount' | 'defaultOpen'>
 >;
 
 /**
@@ -35,6 +35,7 @@ export const WidgetPanel = ({
   testId,
   onChangeOpen,
   lazyMount,
+  defaultOpen = false,
   children,
 }: WidgetPanelProps) => (
   // The summary is a bare text row rather than a bordered panel header: the border belongs to
@@ -43,6 +44,9 @@ export const WidgetPanel = ({
   // The body animates: the Collapsible measures its own `--height`, so the reveal ramps instead
   // of the content appearing and vanishing in one frame.
   <TogglePanel.Root
+    // Remounted when the default changes: the widget outlives a switch of view, and would keep the old view's state.
+    key={String(defaultOpen)}
+    defaultOpen={defaultOpen}
     onChangeOpen={onChangeOpen}
     lazyMount={lazyMount}
     // `w-0 min-w-full`: the editor sizes its content line to its widest child, so a wide payload
@@ -75,9 +79,15 @@ export const WidgetPanel = ({
 );
 
 /** The same row without a caret, for a widget with nothing to open onto. */
-export const WidgetPanelRow = ({ icon, label, testId }: Pick<WidgetPanelProps, 'icon' | 'label' | 'testId'>) => (
+export const WidgetPanelRow = ({
+  icon,
+  label,
+  suffix,
+  testId,
+}: Pick<WidgetPanelProps, 'icon' | 'label' | 'suffix' | 'testId'>) => (
   <div className='flex items-center gap-2 p-1 text-fg-muted min-h-(--dx-control)' data-testid={testId}>
     <Icon.Icon icon={icon} size='md' />
     <span className='truncate'>{label}</span>
+    {suffix}
   </div>
 );

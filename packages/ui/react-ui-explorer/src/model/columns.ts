@@ -178,6 +178,38 @@ export const centerColumns = (source: HypercubeSource, ids: readonly string[]): 
   neighborColumn(source, ids, 'outgoing', 1),
 ];
 
+/** Most columns `expandedColumns` opens on each side, so a long chain cannot grow the page without bound. */
+const MAX_EXPANDED_DEPTH = 32;
+
+/**
+ * The focus column with every column of neighbors opened on both sides, so a whole connected graph shows at once.
+ * Each node opens its neighbors once, at its nearest appearance; a node reached again further out is drawn as a card
+ * that links back but opens nothing, so cycles end and no edge is drawn twice.
+ */
+export const expandedColumns = (source: HypercubeSource, ids: readonly string[]): HypercubeColumn[] => {
+  const expand = (direction: HypercubeDirection): HypercubeColumn[] => {
+    const opened = new Set(ids);
+    const columns: HypercubeColumn[] = [];
+    let frontier = ids;
+    for (let step = 1; frontier.length > 0 && step <= MAX_EXPANDED_DEPTH; step++) {
+      const column = neighborColumn(source, frontier, direction, direction === 'outgoing' ? step : -step);
+      if (column.items.length === 0) {
+        break;
+      }
+      columns.push(column);
+      // Lists stand for sets the user opens row by row, so only single neighbors carry the expansion on.
+      frontier = column.items.flatMap((item) =>
+        item.type === 'node' && !opened.has(item.nodeId) ? [item.nodeId] : [],
+      );
+      frontier.forEach((id) => opened.add(id));
+    }
+    return columns;
+  };
+
+  const [, focus] = centerColumns(source, ids);
+  return [...expand('incoming').reverse(), focus, ...expand('outgoing')];
+};
+
 const toggle = (ids: readonly string[], id: string): string[] =>
   ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
 

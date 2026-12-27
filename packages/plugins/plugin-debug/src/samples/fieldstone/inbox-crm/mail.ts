@@ -5,15 +5,16 @@
 import * as Effect from 'effect/Effect';
 
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
-import { Blob, Database, Obj, Ref } from '@dxos/echo';
+import { Blob, Database, EID, Obj, Ref } from '@dxos/echo';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as SystemTags from '@dxos/plugin-inbox/SystemTags';
-import { type Actor, Message, type Person } from '@dxos/types';
+import { type Actor, Message, type Organization, type Person } from '@dxos/types';
 
 import { type Agents, type PersonKey } from '../team/index.ts';
 import { type Make, personActor } from '../util.ts';
 import { type ContactKey, EXTRACTED } from './contacts.ts';
-import { MESSAGE_SUMMARIES, messageSummaryKey } from './message-summaries.ts';
+import { MESSAGE_SUMMARIES, type SummaryLinks, type SummaryText, messageSummaryKey } from './message-summaries.ts';
+import { type OrgKey } from './organizations.ts';
 import { type Clock, address, at, isWeekday, makeRandom, textBlock, threadIdFor } from './util.ts';
 
 export type ThreadKey =
@@ -46,11 +47,11 @@ export type ThreadKey =
 
 export type Threads = Record<ThreadKey, Message.Message[]>;
 
-type Who = PersonKey | ContactKey;
+export type Who = PersonKey | ContactKey;
 
 export type Directory = Record<Who, Person.Person>;
 
-type Mail = {
+export type Mail = {
   readonly from: Who | 'scribe';
   readonly to: ReadonlyArray<Who | 'scribe'>;
   readonly cc?: ReadonlyArray<Who>;
@@ -62,7 +63,7 @@ type Mail = {
   readonly attachment?: { readonly name: string; readonly type: string; readonly text: string };
 };
 
-type Thread = {
+export type Thread = {
   readonly key?: ThreadKey;
   readonly subject: string;
   readonly customer?: boolean;
@@ -2280,6 +2281,15 @@ Tomás`,
   },
 ];
 
+/** Every hand-written thread, in the order the inbox is built from; the automated mail below is generated. */
+export const THREADS: ReadonlyArray<Thread> = [
+  ...CUSTOMER_THREADS,
+  ...PIPELINE_THREADS,
+  ...VENDOR_THREADS,
+  ...INTERNAL_THREADS,
+  ...BACKGROUND_THREADS,
+];
+
 //
 // Automated mail.
 //
@@ -2803,17 +2813,15 @@ You are receiving this because this workflow ran on a branch in alien-labs/cairn
 // Summaries.
 //
 
-const SUMMARIES: Partial<Record<ThreadKey, string>> = {
-  northpineSso:
-    'Northpine is moving every vendor behind Okta. June shipped SAML and SCIM to staging; Marcus found that deactivated users kept their API tokens, which blocked prod. June fixed it within a week and Northpine is **live in production**.',
-  meridianSecurity:
-    "Meridian's paid plan waited on their vendor security review. Anika documented that no PHI reaches Cairn, so no BAA is needed; Ted's follow-ups on SOC 2 (Type I, report due within weeks) and bucket access were answered. **Kenji signed off** after the review call.",
-  okapiIncident:
-    "Two Okapi builds on different runner images shared a cache key and one overwrote the other. Root cause: the key ignored the runner image. Fixes: image digest in the key and rejecting hash-mismatched writes, both in production. Nadia asked for the alert to reach Okapi's on-call too; customer alerts ship with 1.8 as a PagerDuty webhook.",
-  stripeBilling:
-    'June is moving Cairn to per-seat plus metered storage on Stripe. Existing subscriptions switch without proration. A working session fixed prepay credits on the metered line; the migration runs over two weeks.',
-  offsite:
-    'Saltmarsh Lodge hosts the Q4 offsite: ten people, three nights, full board, €9,800. Deposit paid. Two tables of five in the Dune Room, and the terrace for the second afternoon. Final headcount sent.',
+/**
+ * Thread summaries, linking the people and organizations they name. The summaries of the threads behind Alien Labs'
+ * projects link those projects' documents, so the projects partial writes them once the documents exist.
+ */
+const SUMMARIES: Partial<Record<ThreadKey, SummaryText>> = {
+  northpineSso: (link) =>
+    `${link.org('northpine', 'Northpine')} is moving every vendor behind Okta. ${link.person('june', 'June')} shipped SAML and SCIM to staging; ${link.person('marcus', 'Marcus')} found that deactivated users kept their API tokens, which blocked prod. June fixed it within a week and Northpine is **live in production**.`,
+  offsite: (link) =>
+    `${link.org('saltmarsh', 'Saltmarsh Lodge')} hosts the Q4 offsite: ten people, three nights, full board, €9,800. Deposit paid. Two tables of five in the Dune Room, and the terrace for the second afternoon. Final headcount sent to ${link.person('wren', 'Wren')}.`,
 };
 
 //
@@ -2824,11 +2832,16 @@ export type MailResult = { readonly mailbox: Mailbox.Mailbox; readonly threads: 
 
 /**
  * Astrid's inbox: 188 messages in 103 threads over two months, in the mailbox's feed, with system
- * tags in its tag index, five thread summaries and ten summaries of the newest messages in its
+ * tags in its tag index, two thread summaries and ten summaries of the newest messages in its
  * annotations feed, and the seven extracted contacts recorded in `mailbox.extracted` as
  * `ExtractMessage` records them.
  */
-export const makeMail = (people: Directory, agents: Agents): Make<MailResult> =>
+export const makeMail = (
+  people: Directory,
+  orgs: Record<OrgKey, Organization.Organization>,
+  pipeline: Obj.Unknown,
+  agents: Agents,
+): Make<MailResult> =>
   Effect.gen(function* () {
     const clock = yield* SampleSpace.Clock;
     const mailbox = yield* Database.add(Mailbox.make({ name: 'Inbox' }));
@@ -2848,6 +2861,12 @@ export const makeMail = (people: Directory, agents: Agents): Make<MailResult> =>
     const addressFor = (who: Who | 'scribe'): string =>
       who === 'scribe' ? `Scribe <${scribe.email}>` : address(people[who]);
     const astrid = address(people.astrid);
+    const objectLink = (label: string, object: Obj.Unknown) => `[${label}](${EID.make({ entityId: object.id })})`;
+    const links: SummaryLinks = {
+      person: (key, label) => objectLink(label, people[key]),
+      org: (key, label) => objectLink(label, orgs[key]),
+      pipeline: (label) => objectLink(label, pipeline),
+    };
 
     const entries: Array<{ message: Message.Message; tags: SystemTags.SystemTagId[] }> = [];
     const summarized: Array<{ message: Message.Message; text: string }> = [];
@@ -2881,13 +2900,7 @@ export const makeMail = (people: Directory, agents: Agents): Make<MailResult> =>
     };
 
     const covered = new Set<number>();
-    for (const thread of [
-      ...CUSTOMER_THREADS,
-      ...PIPELINE_THREADS,
-      ...VENDOR_THREADS,
-      ...INTERNAL_THREADS,
-      ...BACKGROUND_THREADS,
-    ]) {
+    for (const thread of THREADS) {
       const threadId = threadIdFor(thread.subject);
       let parent: Message.Message | undefined;
       for (const mail of thread.mail) {
@@ -2919,7 +2932,7 @@ export const makeMail = (people: Directory, agents: Agents): Make<MailResult> =>
         parent = message;
         const summary = MESSAGE_SUMMARIES[messageSummaryKey(thread.subject, mail.from, mail.day)];
         if (summary) {
-          summarized.push({ message, text: summary });
+          summarized.push({ message, text: summary(links) });
         }
         entries.push({
           message,
@@ -2978,12 +2991,12 @@ export const makeMail = (people: Directory, agents: Agents): Make<MailResult> =>
     }
 
     const summaries = [
-      ...Object.entries(SUMMARIES).map(([key, text]) => {
+      ...Object.entries(SUMMARIES).map(([key, summary]) => {
         const thread = threads[key as ThreadKey];
         const newest = thread[thread.length - 1];
         return Mailbox.makeSummary({
           message: newest,
-          text,
+          text: summary(links),
           created: new Date(Date.parse(newest.created) + 60 * 60 * 1000).toISOString(),
         });
       }),

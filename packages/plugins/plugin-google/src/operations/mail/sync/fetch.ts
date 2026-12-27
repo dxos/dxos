@@ -49,13 +49,15 @@ export type FetchMessagesProps = {
    */
   readonly windows: Cursor.Windows;
   readonly searchFilter?: string;
-  /** Called with each date chunk's enumerated id count, to accumulate the retrieval total. */
-  readonly onEnumerated?: (count: number) => void;
+  /** Called with each enumerated id count and the window it came from, to accumulate the retrieval total. */
+  readonly onEnumerated?: (count: number, direction: Cursor.Direction) => void;
   /**
-   * Called once with Gmail's `resultSizeEstimate` for the backward window, which then reports no page
-   * counts: the estimate covers the whole remaining backfill, where pages stop at the run's cap.
+   * Called once with the backward window's exact size, which then reports no page counts: the size covers
+   * the whole remaining backfill, where pages stop at the run's cap.
    */
   readonly onEstimate?: (count: number) => void;
+  /** The backward window's size is already known, so it reports neither page counts nor a size. */
+  readonly backwardSized?: boolean;
   /** Called once per message retrieved (full fetch), to advance progress. */
   readonly onRetrieved?: () => void;
   /** Incremental delta's created message ids; when set, replaces the forward window (backward still runs). */
@@ -75,7 +77,16 @@ export type FetchMessagesProps = {
  */
 export const fetchMessages = (
   config: FetchMessagesProps,
+): Stream.Stream<GoogleMail.Message, GoogleMailApiError, GoogleMailApi | Cursor.Service> =>
+  Stream.unwrap(Effect.map(Cursor.Service, ({ dedupSet }) => fetchUncommitted(config, dedupSet)));
+
+const fetchUncommitted = (
+  config: FetchMessagesProps,
+  dedupSet: ReadonlySet<string>,
 ): Stream.Stream<GoogleMail.Message, GoogleMailApiError, GoogleMailApi | Cursor.Service> => {
+  // The backward count runs alongside the fetch, whose commits join `dedupSet`; the run subtracts what it takes, so the
+  // count leaves out only what earlier runs committed.
+  const committedAtStart = new Set(dedupSet);
   const idsFor = (window: Cursor.Window | undefined) =>
     window
       ? fetchMessageIds({
@@ -85,8 +96,12 @@ export const fetchMessages = (
           start: window.start,
           end: window.end,
           searchFilter: config.searchFilter,
-          onEnumerated: config.onEnumerated,
-          onEstimate: window.direction === 'backward' ? config.onEstimate : undefined,
+          onEnumerated:
+            (window.direction === 'forward' || !config.backwardSized) && config.onEnumerated
+              ? (count: number) => config.onEnumerated?.(count, window.direction)
+              : undefined,
+          isCommitted: (id) => (window.direction === 'backward' ? committedAtStart : dedupSet).has(id),
+          onEstimate: window.direction === 'backward' && !config.backwardSized ? config.onEstimate : undefined,
         })
       : Stream.empty;
 
@@ -139,8 +154,10 @@ type FetchMessageIdsProps = {
   readonly searchFilter?: string;
   /** Called with each date chunk's enumerated id count, to accumulate the retrieval total. */
   readonly onEnumerated?: (count: number) => void;
-  /** Called with the query's `resultSizeEstimate` from its first page, in place of page counts. */
+  /** Called with the query's exact size, counted alongside the fetch, in place of page counts. */
   readonly onEstimate?: (count: number) => void;
+  /** Whether an earlier run committed the id; a forward chunk's count leaves those out. */
+  readonly isCommitted?: (id: string) => boolean;
 };
 
 /** Streams Gmail message ids over one window's `[start, end)` range in `direction` order. */
@@ -179,7 +196,7 @@ export const ALL_MAIL_SCOPE = 'in:anywhere -in:spam -in:trash -in:drafts -in:cha
 const fetchMessagesForDateRange = (api: GoogleMailApiService, dateChunk: DateChunk, config: FetchMessageIdsProps) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const { userId, label, direction, searchFilter, onEnumerated, onEstimate } = config;
+      const { userId, label, direction, searchFilter, onEnumerated, onEstimate, isCommitted } = config;
 
       // `'all'` → All Mail (incl. Sent) minus Spam/Trash/Drafts/Chats, so conversations are complete;
       // any other value restricts to that Gmail label.
@@ -205,24 +222,39 @@ const fetchMessagesForDateRange = (api: GoogleMailApiService, dateChunk: DateChu
       // `[horizon, low)` every run. `low` only moves down past committed territory, so an interrupted
       // page-stream resumes gap-free from the advanced `low`.
       if (direction === 'backward') {
-        return Stream.paginate(undefined as string | undefined, (pageToken: string | undefined) =>
-          Effect.gen(function* () {
-            log('fetching message IDs', { query, pageToken });
-            const { messages, nextPageToken, resultSizeEstimate } = yield* listPage(pageToken);
-            const ids = (messages ?? []).map((message) => message.id);
-            log('fetched message IDs', { count: ids.length, done: !nextPageToken, resultSizeEstimate });
-            // The first page's estimate sizes the whole remaining backfill, which this run's cap leaves to
-            // later runs; without it, report each page's count as it arrives so the total leads the fetch.
-            if (onEstimate) {
-              if (pageToken === undefined) {
-                onEstimate(resultSizeEstimate);
+        const listIds = (reportPages: boolean) =>
+          Stream.paginate(undefined as string | undefined, (pageToken: string | undefined) =>
+            Effect.gen(function* () {
+              log('fetching message IDs', { query, pageToken });
+              const { messages, nextPageToken } = yield* listPage(pageToken);
+              const ids = (messages ?? []).map((message) => message.id);
+              log('fetched message IDs', { count: ids.length, done: !nextPageToken });
+              if (reportPages) {
+                onEnumerated?.(ids.length);
               }
-            } else {
-              onEnumerated?.(ids.length);
-            }
-            return [ids, Option.fromNullishOr(nextPageToken)] as const;
-          }),
+              return [ids, Option.fromNullishOr(nextPageToken)] as const;
+            }),
+          );
+        if (!onEstimate) {
+          return listIds(true);
+        }
+
+        // The size covers the whole remaining backfill, which the fetch (cut by the run's cap) never lists, so a
+        // second listing counts it. Gmail's `resultSizeEstimate` would save the calls, but it is often near
+        // one page however large the window is, and the harness counts the backlog down from this number, so the
+        // count leaves out the committed mail a resumed window's day-rounded `before:` lists again.
+        const count = listIds(false).pipe(
+          Stream.filter((id) => !isCommitted?.(id)),
+          Stream.runCount,
+          Effect.tap((size) => Effect.sync(() => onEstimate(size))),
+          Effect.catch((error) =>
+            Effect.sync(() => log.warn('gmail sync: could not count the backfill window', { query, error })),
+          ),
+          Stream.fromEffect,
+          Stream.drain,
         );
+        // The run's cap interrupts both; a count it cuts short is not reported, and the next run counts again.
+        return listIds(false).pipe(Stream.merge(count));
       }
 
       // Forward needs the whole chunk oldest-first so the cursor advances monotonically — Gmail
@@ -241,8 +273,9 @@ const fetchMessagesForDateRange = (api: GoogleMailApiService, dateChunk: DateChu
 
       const orderedMessageIds = messageIds.slice().reverse();
 
-      // Report this chunk's count before any full-message fetch, so the meter's total leads the advance.
-      onEnumerated?.(orderedMessageIds.length);
+      // Report this chunk's count before any full-message fetch, so the meter's total leads the advance. The
+      // chunk re-lists `max`'s day, which an earlier run committed; those ids are skipped, so they are not counted.
+      onEnumerated?.(orderedMessageIds.filter((id) => !isCommitted?.(id)).length);
       return Stream.fromIterable(orderedMessageIds);
     }),
   );

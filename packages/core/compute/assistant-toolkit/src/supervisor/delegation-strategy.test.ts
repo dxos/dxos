@@ -15,8 +15,8 @@ import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { AiContext } from '@dxos/assistant';
 import * as AgentSetup from '@dxos/assistant/AgentSetup';
 import * as Agent from '@dxos/compute/Agent';
-import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { invariant } from '@dxos/invariant';
@@ -53,7 +53,7 @@ const TestLayer = AssistantTestLayer({
       turns: [
         // Immediate reply + delegation in one turn: the user sees the reply while the work runs.
         {
-          parts: [text('On it — delegating.'), toolCall(Operation.toolName(DelegateTask), { title: TASK_TITLE })],
+          parts: [text('On it — delegating.'), toolCall(Skill.toolName(DelegateTask), { title: TASK_TITLE })],
         },
         {
           parts: [text('Delegated. I will report back when it completes.')],
@@ -96,7 +96,7 @@ const FailingTestLayer = AssistantTestLayer({
       match: () => true,
       turns: [
         {
-          parts: [text('On it — delegating.'), toolCall(Operation.toolName(DelegateTask), { title: TASK_TITLE })],
+          parts: [text('On it — delegating.'), toolCall(Skill.toolName(DelegateTask), { title: TASK_TITLE })],
         },
         {
           parts: [text('Delegated. I will report back when it completes.')],

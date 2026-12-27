@@ -179,12 +179,16 @@ describe('merge convergence', () => {
       });
     }
 
-    // The watermark advanced past the fold, so nothing is left above it to fold twice.
-    const folded = (await allTasks(db1)).find((task: any) => task.id === loserId);
-    const foldedCore = getObjectCore(folded);
-    const watermark = foldedCore.getMergedAtHeads();
-    expect(watermark).toBeDefined();
-    expect(watermark && foldedCore.getChangedDataFieldsSince(watermark)).toEqual([]);
+    // The watermark advances past the fold, so nothing is left above it to fold twice. Awaited, because it is in the
+    // loser's document, which can reach the reader after the winner's.
+    await waitForCondition({
+      condition: async () => {
+        const foldedCore = getObjectCore((await allTasks(db1)).find((task: any) => task.id === loserId));
+        const watermark = foldedCore.getMergedAtHeads();
+        return watermark !== undefined && foldedCore.getChangedDataFieldsSince(watermark).length === 0;
+      },
+      timeout: 5_000,
+    });
   });
 
   test('a restored loser is re-tombstoned and its edits carried to the winner', async ({ expect }) => {

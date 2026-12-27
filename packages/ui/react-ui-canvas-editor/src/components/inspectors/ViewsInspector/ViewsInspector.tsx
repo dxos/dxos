@@ -163,10 +163,11 @@ export const ViewsInspector = ({
           getProps: (row) =>
             isItem(row)
               ? {
-                  label: row.label,
+                  // A truncated row's contents were not listed, so it shows that it has more rather than a count of none.
+                  label: row.truncated ? `${row.label} …` : row.label,
                   icon: iconFor(row, icons),
                   testId: `views-row-${row.id}`,
-                  ...(row.kind === 'view' ? { count: row.children.length } : {}),
+                  ...(row.kind === 'view' && !row.truncated ? { count: row.children.length } : {}),
                   draggable: row.container !== undefined,
                 }
               : {},

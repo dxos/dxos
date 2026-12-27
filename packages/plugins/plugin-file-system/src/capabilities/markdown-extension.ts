@@ -8,7 +8,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import { debounce } from '@dxos/async';
 import { log } from '@dxos/log';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { listener } from '@dxos/ui-editor';
 
 import { FileSystemCapabilities } from '#types';

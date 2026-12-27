@@ -29,7 +29,7 @@ export type ImageOptions = {
  * Decorate `![](echo:...)` references that resolve to File objects with inline image previews.
  */
 export const image = (options: ImageOptions): Extension[] => {
-  const blobUrlCache: Record<string, string> = {};
+  const urlCache: UrlCache = new Map();
   const preloaded = new Set<string>();
 
   const preload = (url: string) => {
@@ -43,7 +43,7 @@ export const image = (options: ImageOptions): Extension[] => {
   return [
     StateField.define({
       create: (state) =>
-        Decoration.set(buildDecorations({ from: 0, to: state.doc.length, state, blobUrlCache, preload, options })),
+        Decoration.set(buildDecorations({ from: 0, to: state.doc.length, state, urlCache, preload, options })),
       update: (value, tr) => {
         if (!tr.docChanged && !tr.selection) {
           return value;
@@ -65,7 +65,7 @@ export const image = (options: ImageOptions): Extension[] => {
           filterFrom: from,
           filterTo: to,
           filter: () => false,
-          add: buildDecorations({ from, to, state: tr.state, blobUrlCache, preload, options }),
+          add: buildDecorations({ from, to, state: tr.state, urlCache, preload, options }),
         });
       },
       provide: (field) => EditorView.decorations.from(field),
@@ -73,18 +73,50 @@ export const image = (options: ImageOptions): Extension[] => {
   ];
 };
 
+/** Resolved URLs, and the lookup still running for each URL not yet resolved. */
+type UrlCache = Map<string, string | Promise<string | undefined>>;
+
+/**
+ * A URL the File's bytes render from: the blob backend's own when it serves one, else an object URL over the bytes.
+ * The backend's URL is shared with every other caller and is not ours to revoke.
+ */
+const resolveFileUrl = async (db: Database.Database, id: string): Promise<string | undefined> => {
+  const matched = await db.query(Filter.id(id)).first();
+  if (!matched || !Obj.instanceOf(File.File, matched)) {
+    return undefined;
+  }
+
+  return EffectEx.runPromise(
+    Effect.gen(function* () {
+      const blob = yield* Database.load(matched.data);
+      const urlOption = yield* Blob.url(blob);
+      if (Option.isSome(urlOption)) {
+        return urlOption.value;
+      }
+      const bytes = yield* Blob.read(blob);
+      // `Uint8Array` is generic over `ArrayBufferLike` (incl. `SharedArrayBuffer`) while
+      // DOM's `BlobPart` only covers `ArrayBuffer`-backed views — a gap between the DOM lib
+      // types and the TS standard lib, not fixable by typing `bytes` differently.
+      return URL.createObjectURL(new globalThis.Blob([bytes as BlobPart], { type: blob.type }));
+    }).pipe(
+      Effect.provide(Database.layer(db)),
+      Effect.catch(() => Effect.succeed(undefined)),
+    ),
+  );
+};
+
 const buildDecorations = ({
   state,
   from,
   to,
-  blobUrlCache,
+  urlCache,
   preload,
   options: { db },
 }: {
   state: EditorState;
   from: number;
   to: number;
-  blobUrlCache: Record<string, string>;
+  urlCache: UrlCache;
   preload: (url: string) => void;
   options: ImageOptions;
 }) => {
@@ -125,54 +157,33 @@ const buildDecorations = ({
         return;
       }
 
-      const cacheKey = urlText;
-      const cached = blobUrlCache[cacheKey];
-      // Skip the DB query and Blob resolution entirely once a URL is cached — otherwise every
-      // decoration rebuild (e.g. on cursor movement) re-fetches and, on the object-URL fallback
-      // path, mints and leaks a new `blob:` URL even though the cached one is still valid.
-      const blobUrlPromise =
-        cached ??
-        (async () => {
-          const matched = await db.query(Filter.id(echoUri!)).first();
-          if (!matched || !Obj.instanceOf(File.File, matched)) {
+      // One lookup per URL: a rebuild while it runs (e.g. on cursor movement) shares it rather than
+      // starting another.
+      let url = urlCache.get(urlText);
+      if (url === undefined) {
+        const lookup = resolveFileUrl(db, echoUri).then(
+          (resolved) => {
+            if (resolved) {
+              urlCache.set(urlText, resolved);
+              preload(resolved);
+            } else {
+              urlCache.delete(urlText);
+            }
+            return resolved;
+          },
+          () => {
+            urlCache.delete(urlText);
             return undefined;
-          }
-
-          const url = await EffectEx.runPromise(
-            Effect.gen(function* () {
-              const blob = yield* Database.load(matched.data);
-              const urlOption = yield* Blob.url(blob);
-              if (Option.isSome(urlOption)) {
-                return urlOption.value;
-              }
-              const bytes = yield* Blob.read(blob);
-              // `Uint8Array` is generic over `ArrayBufferLike` (incl. `SharedArrayBuffer`) while
-              // DOM's `BlobPart` only covers `ArrayBuffer`-backed views — a gap between the DOM lib
-              // types and the TS standard lib, not fixable by typing `bytes` differently.
-              return URL.createObjectURL(new globalThis.Blob([bytes as BlobPart], { type: blob.type }));
-            }).pipe(
-              Effect.provide(Database.layer(db)),
-              Effect.catch(() => Effect.succeed(undefined)),
-            ),
-          );
-          if (!url) {
-            return undefined;
-          }
-          // Only object URLs we minted via `createObjectURL` above need revoking — `Blob.url()`
-          // results (data:/https: URLs) aren't owned by this cache.
-          const previous = blobUrlCache[cacheKey];
-          if (previous?.startsWith('blob:')) {
-            URL.revokeObjectURL(previous);
-          }
-          blobUrlCache[cacheKey] = url;
-          preload(url);
-          return url;
-        })();
+          },
+        );
+        urlCache.set(urlText, lookup);
+        url = lookup;
+      }
 
       decorations.push(
         Decoration.replace({
           block: true,
-          widget: new DxnImageWidget(urlText, blobUrlPromise),
+          widget: new DxnImageWidget(urlText, url),
         }).range(hide ? node.from : node.to, node.to),
       );
     },

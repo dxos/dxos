@@ -18,13 +18,14 @@ import { ProgressNamespace } from '../namespace.ts';
 
 /**
  * R0 rail status indicator: shows a spinner icon while any provider is active and, on click, a
- * popover listing every active provider as a {@link ProgressMeter}. Renders nothing when no
- * provider is active, so the rail stays clean when idle.
+ * popover listing every active provider as a {@link ProgressMeter}. While offline the icon says so
+ * instead, since remote work cannot progress; local work stays listed in the popover.
  */
 export const ProgressStatusIndicator = () => {
   const { t } = UiHooks.useTranslation(ProgressNamespace.key);
   const registry = Hooks.useCapability(AppCapabilities.ProgressRegistry);
   const monitors = ToolkitHooks.useProgressMonitors();
+  const online = ToolkitHooks.useProgressOnline();
   const active = monitors.filter((monitor) => monitor.status === 'running' || monitor.status === 'pending');
 
   return (
@@ -33,10 +34,10 @@ export const ProgressStatusIndicator = () => {
         <Popover.Trigger asChild>
           <Button.Root
             variant='ghost'
-            icon='ph--circle-notch--regular'
+            icon={online ? 'ph--circle-notch--regular' : 'ph--wifi-slash--regular'}
             iconOnly
-            label={t('progress-indicator.label')}
-            iconClassNames={active.length > 0 && 'animate-spin-slow text-amber-text'}
+            label={t(online ? 'progress-indicator.label' : 'progress-indicator.offline.label')}
+            iconClassNames={active.length > 0 && ['text-amber-text', online && 'animate-spin-slow']}
           />
         </Popover.Trigger>
         {active.length > 0 && (

@@ -159,7 +159,7 @@ const DefaultStory = ({
           data-testid='window.next'
           onClick={() => step(1)}
         />
-        <Toolbar.Separator />
+        <Toolbar.Gap />
         <Button.Root
           icon='ph--arrow-line-up--regular'
           iconOnly
@@ -174,7 +174,7 @@ const DefaultStory = ({
           data-testid='window.bottom'
           onClick={() => controller.current?.scrollToIndex(total - 1, 'end')}
         />
-        {(append || prepend || grow) && <Toolbar.Separator />}
+        {(append || prepend || grow) && <Toolbar.Gap />}
         {prepend && (
           <Button.Root
             icon='ph--arrow-u-left-up--regular'
@@ -522,6 +522,35 @@ export const Drift: Story = {
 
     const report = canvasElement.querySelector('[data-testid="placement.report"]')!.textContent ?? '';
     await expect({ reported: /mismatch \d+:/.test(report) }).toEqual({ reported: true });
+  },
+};
+
+/** Rows that render much taller than estimated still leave the reader able to scroll from the end to row 0. */
+export const ShortEstimates: Story = {
+  args: { count: 100, exact: false, extent: () => 130, declared: () => 30 },
+  play: async ({ canvasElement }) => {
+    await settle();
+    const { scroller } = probe(canvasElement);
+    scroller.scrollTop = scroller.scrollHeight;
+    await settle();
+
+    let worst = 0;
+    for (let frame = 0; frame < 200 && scroller.scrollTop > 0; frame++) {
+      const before = probe(canvasElement);
+      const from = scroller.scrollTop;
+      scroller.scrollTop = from - 100;
+      const travelled = from - scroller.scrollTop;
+      await settle(2);
+      for (const [index, at] of probe(canvasElement).rows) {
+        const previous = before.rows.get(index);
+        if (previous !== undefined) {
+          worst = Math.max(worst, Math.abs(at - previous - travelled));
+        }
+      }
+    }
+
+    await expect(probe(canvasElement).rows.get(0)).toEqual(0);
+    await expect(worst).toBeLessThanOrEqual(1);
   },
 };
 

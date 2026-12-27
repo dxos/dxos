@@ -10,8 +10,8 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { EID } from '@dxos/keys';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
@@ -165,7 +165,7 @@ const task = createEvalRunner({
   input: Schema.Unknown,
   output: Schema.Unknown,
   skills: [...getDefaultSkills(), Ref.make(ProjectSkill.make())],
-  plugins: [ProjectsPlugin.make(), TasksPlugin.make(), MarkdownPlugin.make()],
+  plugins: [ProjectsPlugin.make(), TasksPlugin.make(), DocumentPlugin.make()],
   types: [Project.Project, Markdown.Document, Milestone.Milestone, Outline.Outline, Task.Task, TaskSet.TaskSet],
   timeout: 300_000,
   seed: ({ instructions }) =>

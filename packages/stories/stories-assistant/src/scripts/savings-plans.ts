@@ -3,7 +3,7 @@
 //
 
 import { ScriptedScene } from '@dxos/ai/testing';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 
 import { Calculate } from '../testing/calculator.ts';
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';
@@ -31,7 +31,7 @@ export const PLANS: readonly Plan[] = [
 
 const YEARS = [10, 20, 30] as const;
 
-const CALCULATE = Operation.toolName(Calculate);
+const CALCULATE = Skill.toolName(Calculate);
 
 const purposeOf = (plan: Plan) => `${plan.name} · ${plan.rate}%`;
 

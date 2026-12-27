@@ -10,6 +10,7 @@ import * as Coordinator from '@dxos/worker-framework/Coordinator';
 
 import { DedicatedWorkerClientServices, type DedicatedWorkerClientServicesOptions } from './dedicated/index.ts';
 import { type LocalClientServicesParams } from './local-client-services.ts';
+import { fromSocket } from './socket.ts';
 
 export type CreateClientServicesOptions = {
   /** Factory for creating a dedicated worker. Required for {@link Runtime_Client_ServicesMode.DEDICATED_WORKER}. */
@@ -25,6 +26,8 @@ export type CreateClientServicesOptions = {
   /** How this tab hands the worker to other tabs (dedicated worker mode). See {@link DedicatedWorkerClientServicesOptions.takeover}. */
   workerTakeover?: DedicatedWorkerClientServicesOptions['takeover'];
 };
+
+const isLoopback = (hostname: string): boolean => /^(localhost|\[::1\]|127(\.\d{1,3}){3})$/.test(hostname);
 
 /**
  * Create services from config.
@@ -47,14 +50,21 @@ export const createClientServices = async (
     workerTakeover,
   } = options;
 
-  // The legacy protobuf byte-transport remote providers (websocket `fromSocket`, unix-socket
-  // `fromAgent`, iframe) have been removed; a `remote_source` endpoint is no longer supported until
-  // it is reintroduced over the effect-rpc transport.
+  // Remote services take precedence over running any here.
   const remote = config.values.runtime?.client?.remoteSource;
   if (remote) {
-    throw new Error(
-      `createClientServices: runtime.client.remote_source (${remote}) is no longer supported; the legacy protobuf remote transports were removed.`,
-    );
+    if (!/^(wss?|ws\+unix):/.test(remote)) {
+      throw new Error(
+        `createClientServices: runtime.client.remote_source (${remote}) must be a ws:, wss: or ws+unix: URL.`,
+      );
+    }
+    const token = config.values.runtime?.client?.remoteSourceAuthenticationToken;
+    if (token && remote.startsWith('ws:') && !isLoopback(new URL(remote).hostname)) {
+      throw new Error(
+        'createClientServices: runtime.client.remote_source must be a wss: URL to send an authentication token to another machine.',
+      );
+    }
+    return fromSocket(remote, token);
   }
 
   // UNSPECIFIED_SERVICES_MODE == 0, so falsy check also catches it.

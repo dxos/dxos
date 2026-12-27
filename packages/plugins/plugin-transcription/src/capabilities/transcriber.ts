@@ -28,15 +28,14 @@ export default Capability.makeModule(
     const capabilities = yield* Capability.Service;
     const registry = yield* Capabilities.AtomRegistry;
 
-    const transcriptionManagerProvider: TranscriptionCapabilities.TranscriptionManagerProvider = ({
-      messageEnricher,
-    }) => {
+    const transcriptionManagerProvider: TranscriptionCapabilities.TranscriptionManagerProvider = ({ speaker }) => {
       const client = capabilities.get(ClientCapabilities.Client);
       const haloIdentity = capabilities.get(ClientCapabilities.IdentityService);
+      const did = Option.getOrUndefined(haloIdentity.getSnapshot())?.did;
       // `client.edge` is read only once a session joins: its getter invariants when EDGE is unconfigured, which
       // would preempt the manager's own (actionable) error.
       const configured = getEdgeServiceEndpoint(client.config, EdgeServiceName.Calls) !== undefined;
-      const transcriptionManager = new TranscriptionManagerImpl({
+      return new TranscriptionManagerImpl({
         join: configured
           ? () => {
               const identity = Option.getOrUndefined(haloIdentity.getSnapshot());
@@ -44,16 +43,9 @@ export default Capability.makeModule(
               return new CallsServiceClient(client.edge.http).joinTranscription(Context.default(), identity.did);
             }
           : undefined,
-        messageEnricher,
+        speaker: speaker ?? (did ? { id: did, actor: { identityDid: did } } : undefined),
         registry,
       });
-
-      const identity = Option.getOrUndefined(haloIdentity.getSnapshot());
-      if (identity) {
-        transcriptionManager.setIdentityDid(identity.did);
-      }
-
-      return transcriptionManager;
     };
 
     return Capability.contribute(TranscriptionCapabilities.TranscriptionManagerProvider, transcriptionManagerProvider);

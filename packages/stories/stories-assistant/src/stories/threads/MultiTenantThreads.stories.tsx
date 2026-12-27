@@ -12,7 +12,7 @@ import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import { TrajectoryStore } from '@dxos/assistant';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { Filter, Obj, Ref } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
@@ -24,7 +24,7 @@ import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Message } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import { Calculate, CalculatorSkill, createDecorators, storyParameters, submitPrompt } from '../../testing/index.ts';
 
 const { text, reasoning, toolCall } = ScriptedLanguageModel;
@@ -79,7 +79,7 @@ const currentRequest = ({ prompt }: ScriptedLanguageModel.ScriptedRequest): { te
 const toolResultsSince = ({ prompt }: ScriptedLanguageModel.ScriptedRequest, index: number) =>
   prompt.content.slice(index + 1).filter((message) => message.role === 'tool').length;
 
-const CALCULATE = Operation.toolName(Calculate);
+const CALCULATE = Skill.toolName(Calculate);
 
 const PLAN = [
   '1. Write every new turn as trajectory events, keeping legacy records readable.',
@@ -182,10 +182,13 @@ const decorators = () =>
     },
   });
 
-/** {@link Scripted} without its play function, for a recorded walkthrough that types the prompts itself. */
+/** {@link Scripted} without its play function, for a walkthrough that sends the prompts itself, typed or picked from the
+ * suggestions above the prompt. */
 export const Default: Story = {
   decorators: decorators(),
-  args: { layout: [[StoryRole.Chat]] },
+  args: {
+    layout: [[{ type: StoryRole.Chat, data: { suggestions: Object.values(PROMPTS) } satisfies ChatModuleData }]],
+  },
   tags: ['!test'],
 };
 

@@ -7,7 +7,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabilities';
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
@@ -24,10 +24,11 @@ const config: Plugin.PluginConfig = Plugin.config({
     source: 'https://github.com/dxos/dxos/tree/main/packages/plugins/plugin-ibkr',
     spec: 'PLUGIN.mdl',
     description: trim`
-      Connects Interactive Brokers via the Flex Web Service (token + Flex query id) and lets the
-      assistant answer questions about the user's portfolio, cash balances, and trade history.
-      A daily background sync stores Flex report snapshots in the space; chat reads those snapshots,
-      so the rate-limited IBKR API is touched only once a day, never on each query.
+      Connects Interactive Brokers via the Flex Web Service (token + Flex query id) into a finance
+      portfolio: a daily background sync stores each Flex report in the portfolio's own feed and
+      updates its accounts, instruments, lots, transactions and valuations. The assistant answers
+      portfolio, cash and trade questions from the stored reports, so the rate-limited IBKR API is
+      touched only once a day, never on each query.
     `,
     icon: { key: 'ph--chart-line-up--regular', hue: 'green' },
     tags: ['labs', 'connector'],
@@ -35,14 +36,17 @@ const config: Plugin.PluginConfig = Plugin.config({
   modules: [
     AppCapability.appGraphBuilder(
       () => import('./src/capabilities/app-graph-builder.ts', { with: { type: 'module-url' } }),
-      {
-        requires: [AttentionCapabilities.ViewState],
-      },
     ),
     Capability.lazyModule(
       'IbkrConnector',
       { provides: [ConnectorSpec.Connector], activatesOn: ConnectorEvents.Start },
       () => import('./src/capabilities/connector.ts', { with: { type: 'module-url' } }),
+    ),
+    // Eager, like every migration provider: a migration missing when a space opens leaves its objects unreadable.
+    Capability.lazyModule(
+      'IbkrMigrations',
+      { provides: [ClientCapabilities.Migration] },
+      () => import('./src/capabilities/migrations.ts', { with: { type: 'module-url' } }),
     ),
     SpaceCapability.createObject(() => import('./src/capabilities/create-object.ts', { with: { type: 'module-url' } })),
     AppCapability.operationHandler(
@@ -58,7 +62,7 @@ const config: Plugin.PluginConfig = Plugin.config({
       mimeType: 'application/x-mdl',
     }),
     AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
-      roles: [AppSurface.Article, AppSurface.CardContent, AppSurface.ObjectProperties],
+      roles: [AppSurface.Article, AppSurface.ObjectProperties],
     }),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
     AppCapability.skillDefinition(

@@ -28,6 +28,7 @@ import { frameWithChildren, groupAndRotation } from '../import/testing.ts';
 import { LegacyCanvasBuilder, makeLegacyCanvas } from '../testing/legacy-drawing.ts';
 import { CanvasLayoutBuilder, readCanvasContent } from './canvas-content.ts';
 import { addCanvas, openScene } from './canvas-document.ts';
+import { canvasDsl, rebuildCanvas } from './canvas-dsl.ts';
 import { makeLayoutWriter } from './layout-writer.ts';
 
 const FLOW = 'flowchart LR\n  A[Client] --> B[Server]';
@@ -75,6 +76,65 @@ describe('CanvasLayoutBuilder', () => {
     }
     return layout;
   };
+
+  test('a shape drawn by hand prints as DSL, and a rebuild from that text replaces it rather than adding a copy', async () => {
+    const canvas = await run(addCanvas());
+    const layout = layoutOf(canvas);
+    Obj.update(layout, (layout) => {
+      layout.elements['rect-1'] = {
+        id: 'rect-1',
+        kind: 'rect',
+        layer: 'layer',
+        z: 'V',
+        center: { x: -156, y: -72 },
+        size: { width: 192, height: 96 },
+      };
+    });
+    const { boxes } = canvasDsl(canvas);
+    expect(boxes).toContain('rect rect-1 0,0 192x96');
+    expect(rebuildCanvas(canvas, boxes, 'boxes')).toMatchObject({ errors: [], drawn: 1, cleared: 1 });
+    const rects = Object.values(layout.elements).filter((element) => element.kind === 'rect');
+    expect(rects.map((element) => [element.center, element.dsl?.element])).toEqual([[{ x: -156, y: -72 }, 'rect-1']]);
+  });
+
+  test('a link the text cannot say stays on the shape a rebuild redraws', async () => {
+    const canvas = await run(addCanvas());
+    const layout = layoutOf(canvas);
+    Obj.update(layout, (layout) => {
+      layout.elements['rect-1'] = {
+        id: 'rect-1',
+        kind: 'rect',
+        layer: 'layer',
+        z: 'V',
+        center: { x: 0, y: 0 },
+        size: { width: 192, height: 96 },
+      };
+      layout.elements['free'] = {
+        id: 'free',
+        kind: 'link',
+        path: 'ortho',
+        layer: 'layer',
+        z: 'W',
+        source: { node: 'rect-1' },
+        target: { point: { x: 400, y: 0 } },
+      };
+    });
+    const { boxes } = canvasDsl(canvas);
+    expect(rebuildCanvas(canvas, boxes, 'boxes').errors).toEqual([]);
+    const rect = Object.values(layout.elements).find((element) => element.kind === 'rect');
+    const link = layout.elements['free'];
+    expect(rect?.id).toBeDefined();
+    expect(link?.kind === 'link' ? link.source : undefined).toEqual({ node: rect?.id });
+
+    // A rebuild from text that leaves the shape out takes the link the text cannot say with it.
+    const without = canvasDsl(canvas)
+      .boxes.split('\n')
+      .filter((line) => !line.trim().startsWith('rect '))
+      .join('\n');
+    expect(rebuildCanvas(canvas, without, 'boxes').errors).toEqual([]);
+    expect(Object.values(layout.elements).map((element) => element.kind)).not.toContain('rect');
+    expect(layout.elements['free']).toBeUndefined();
+  });
 
   test('applies the scene DSL to the open layout and reads back the objects the legacy canvas holds', async () => {
     const scene = await MermaidEngine.compile(FLOW);

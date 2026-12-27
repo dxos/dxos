@@ -24,7 +24,8 @@ import {
 } from '@dxos/protocols';
 import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 
-import { makeOperationServiceLayer, wrapFunctionHandler } from './protocol.ts';
+import { makeOperationServiceLayer } from './edge-services/operation.ts';
+import { wrapFunctionHandler } from './protocol.ts';
 
 describe('wrapFunctionHandler', () => {
   test('wraps reply function and executes handler', async ({ expect }) => {
@@ -94,6 +95,34 @@ describe('wrapFunctionHandler', () => {
     const result = await wrapFunctionHandler(ReadsGraph).handler({ data: {}, context: { services: {} } });
 
     expect(result).toEqual({ resolved: true });
+  });
+
+  test('interrupts the handler when the call is cancelled', async ({ expect }) => {
+    let cleanedUp = false;
+    const Waits = Operation.make({
+      meta: { key: DXN.make('com.example.operation.waits'), name: 'Waits' },
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+    }).pipe(
+      Operation.withHandler(() =>
+        Effect.never.pipe(
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              cleanedUp = true;
+            }),
+          ),
+        ),
+      ),
+    );
+    const controller = new AbortController();
+    const result = wrapFunctionHandler(Waits, { signal: controller.signal }).handler({
+      data: {},
+      context: { services: {} },
+    });
+    controller.abort();
+
+    await expect(result).rejects.toThrow();
+    expect(cleanedUp).toBe(true);
   });
 });
 

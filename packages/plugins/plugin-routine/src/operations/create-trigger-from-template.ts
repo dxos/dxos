@@ -22,20 +22,14 @@ const handler: Operation.WithHandler<typeof RoutineOperation.CreateTriggerFromTe
       Effect.fnUntraced(function* ({ db, template, enabled = false, scriptName, input }) {
         const trigger = Trigger.make({ enabled, input });
 
-        // TODO(wittjosiah): Factor out operation lookup by script name?
         if (scriptName) {
           const scripts = yield* Effect.promise(() => db.query(Filter.type(Script.Script, { name: scriptName })).run());
           const [script] = scripts;
           if (script) {
-            const operations = yield* Effect.promise(() =>
-              db.query(Filter.type(Operation.PersistentOperation, { source: Ref.make(script) })).run(),
-            );
-            const [operation] = operations;
-            if (operation) {
-              Obj.update(trigger, (trigger) => {
-                trigger.runnable = Ref.make(operation);
-              });
-            }
+            // The script itself, never a function published from it: both runtimes read its source on every run.
+            Obj.update(trigger, (trigger) => {
+              trigger.runnable = Ref.make(script);
+            });
           }
         }
 

@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import React, { useCallback, useDeferredValue, useMemo, useState } from 'react';
+import React, { type ReactNode, useCallback, useDeferredValue, useMemo, useState } from 'react';
 
 import type * as Process from '@dxos/compute/Process';
 import { ActionToolbar } from '@dxos/react-ui-menu';
@@ -23,7 +23,7 @@ import { type ProcessEnvironment, filterProcesses } from './trace-filter.ts';
 import { useTraceMenu } from './useTraceMenu.ts';
 
 export type TracePanelProps = Util.ThemedClassName<
-  Pick<ProcessTreeProps, 'resolveLabel' | 'selected' | 'onSelectedChange' | 'onProcessTerminate'> & {
+  Pick<ProcessTreeProps, 'onProcessTerminate' | 'onSelectedChange' | 'describe' | 'runs' | 'selected'> & {
     /** The live process tree; narrowed here by `environments`. */
     processes: readonly Process.Process[];
     /** The trace as a commit graph, built by `useExecutionGraph` (already narrowed to `selected`). */
@@ -35,6 +35,8 @@ export type TracePanelProps = Util.ThemedClassName<
     debug?: boolean;
     /** A commit whose message links an object was picked; the host decides what opening it means. */
     onOpenLink?: (uri: string) => void;
+    /** The space's agent sessions, usually a `SessionList`; mounted only while its section is open. */
+    sessions?: ReactNode;
   }
 >;
 
@@ -52,11 +54,13 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
       environments,
       onEnvironmentsChange,
       debug = false,
-      resolveLabel,
+      describe,
+      runs,
       selected = NO_SELECTION,
       onSelectedChange,
       onProcessTerminate,
       onOpenLink,
+      sessions,
       ...props
     },
     forwardedRef,
@@ -81,7 +85,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
       [pickedCommit, commits],
     );
     // Remembered across selections, so collapsing a section once keeps it collapsed.
-    const [openSections, setOpenSections] = useState<string[]>(SECTIONS.map((section) => section.id));
+    const [openSections, setOpenSections] = useState<string[]>(INITIAL_SECTIONS);
     // The timeline windows its rows against this scroller.
     const [traceViewport, setTraceViewport] = useState<HTMLDivElement | null>(null);
     const handleCommitSelect = useCallback(
@@ -123,16 +127,30 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
                       </Accordion.ItemTrigger>
                       <Accordion.ItemContent classNames='p-0'>
                         <ProcessTreeContainer
-                          classNames='max-h-[8lh]'
+                          classNames='max-h-[20lh]'
                           processes={processes}
                           environments={environments}
-                          resolveLabel={resolveLabel}
+                          describe={describe}
+                          runs={runs}
                           selected={selected}
                           onSelectedChange={onSelectedChange}
                           onProcessTerminate={onProcessTerminate}
                         />
                       </Accordion.ItemContent>
                     </Accordion.Item>
+                  );
+                case 'sessions':
+                  return (
+                    sessions && (
+                      <Accordion.Item key={section.id} value={section.id}>
+                        <Accordion.ItemTrigger>
+                          <span className='text-sm text-fg-muted'>{t('trace-sessions.label')}</span>
+                        </Accordion.ItemTrigger>
+                        <Accordion.ItemContent classNames='p-0'>
+                          {openSections.includes(section.id) && sessions}
+                        </Accordion.ItemContent>
+                      </Accordion.Item>
+                    )
                   );
                 case 'trace':
                   return (
@@ -209,14 +227,17 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
 
 TracePanel.displayName = 'TracePanel';
 
-type TraceSection = { id: 'processes' | 'trace' | 'details' };
+type TraceSection = { id: 'processes' | 'sessions' | 'trace' | 'details' };
 
-const SECTIONS: TraceSection[] = [{ id: 'processes' }, { id: 'trace' }, { id: 'details' }];
+const SECTIONS: TraceSection[] = [{ id: 'processes' }, { id: 'sessions' }, { id: 'trace' }, { id: 'details' }];
+
+/** Sessions start closed, since listing them reads each one's feed. */
+const INITIAL_SECTIONS = SECTIONS.map((section) => section.id).filter((id) => id !== 'sessions');
 
 const NO_SELECTION: readonly string[] = [];
 
 type ProcessTreeContainerProps = Util.ThemedClassName<
-  Pick<ProcessTreeProps, 'resolveLabel' | 'selected' | 'onSelectedChange' | 'onProcessTerminate'> & {
+  Pick<ProcessTreeProps, 'onProcessTerminate' | 'onSelectedChange' | 'describe' | 'runs' | 'selected'> & {
     processes: readonly Process.Process[];
     environments: readonly ProcessEnvironment[];
   }
@@ -227,7 +248,8 @@ const ProcessTreeContainer = ({
   classNames,
   processes,
   environments,
-  resolveLabel,
+  describe,
+  runs,
   selected,
   onSelectedChange,
   onProcessTerminate,
@@ -246,7 +268,8 @@ const ProcessTreeContainer = ({
       classNames={classNames}
       depth={3}
       processes={visibleProcesses}
-      resolveLabel={resolveLabel}
+      describe={describe}
+      runs={runs}
       selected={selected}
       onSelectedChange={onSelectedChange}
       onProcessTerminate={onProcessTerminate}

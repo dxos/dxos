@@ -17,6 +17,8 @@ export type ChatPlaneModuleData = ChatColumnsProps & {
    * to `chats` only.
    */
   kind: 'chats' | 'threads';
+  /** Narrows the columns of `threads`, so two are seen whole beside two other modules. */
+  compact?: boolean;
 };
 
 /** The active space's chats as a strip of `ChatPlane` columns. */
@@ -26,9 +28,9 @@ export const ChatPlaneModule = ({ data }: Surface.ComponentProps<ChatPlaneModule
     return null;
   }
 
-  const { kind, suggestions, defaultDrawer, align } = data;
+  const { kind, compact, suggestions, defaultDrawer, align } = data;
   return kind === 'threads' ? (
-    <ThreadColumns db={space.db} />
+    <ThreadColumns db={space.db} compact={compact} />
   ) : (
     <ChatColumns db={space.db} suggestions={suggestions} defaultDrawer={defaultDrawer} align={align} />
   );

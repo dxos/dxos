@@ -72,5 +72,6 @@
     "@types/react-dom": "catalog:",
     "jsonld-streaming-parser": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

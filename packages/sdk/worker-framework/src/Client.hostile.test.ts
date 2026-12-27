@@ -96,14 +96,19 @@ describe('Connection under hostile callers and browsers', () => {
     let workersCreated = 0;
     const createWorker = createWorkerFactory(keys.storageLockKey);
     // Its coordinator link is dead, so its own request-port never comes back and no heartbeat is ever seen.
-    const wedged = makeConnection(hub, keys, TIMEOUTS, {
-      maxLeaderFailures: 2,
-      createCoordinator: createBrokenCoordinator,
-      createWorker: () => {
-        workersCreated++;
-        return createWorker();
+    const wedged = makeConnection(
+      hub,
+      keys,
+      { ...TIMEOUTS, handshakeTimeout: 5_000 },
+      {
+        maxLeaderFailures: 2,
+        createCoordinator: createBrokenCoordinator,
+        createWorker: () => {
+          workersCreated++;
+          return createWorker();
+        },
       },
-    });
+    );
     const wedgedOpen = expect(wedged.connection.open()).rejects.toThrow();
 
     // Long enough for several port timeouts, each of which used to evict and restart the worker.
@@ -372,11 +377,16 @@ describe('Connection under hostile callers and browsers', () => {
     const keys = uniqueKeys();
 
     let workerClosed = false;
-    const { connection } = makeConnection(hub, keys, TIMEOUTS, {
-      maxLeaderFailures: 2,
-      createCoordinator: createBrokenCoordinator,
-      createWorker: createWorkerFactory(keys.storageLockKey, { onClose: () => (workerClosed = true) }),
-    });
+    const { connection } = makeConnection(
+      hub,
+      keys,
+      { ...TIMEOUTS, handshakeTimeout: 2_000 },
+      {
+        maxLeaderFailures: 2,
+        createCoordinator: createBrokenCoordinator,
+        createWorker: createWorkerFactory(keys.storageLockKey, { onClose: () => (workerClosed = true) }),
+      },
+    );
 
     await expect(connection.open()).rejects.toThrow();
     // `Resource.close()` is a no-op on a resource that never opened, so nothing else can release these.

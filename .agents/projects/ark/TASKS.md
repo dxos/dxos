@@ -550,7 +550,7 @@ is supposed to be decoupled from.
 
 - [x] **Collect the editor extensions in `plugin-tasks`, where the surface is implemented**, not in
       `ProjectArticle`. `OutlineArticle` reads `MarkdownCapabilities.ExtensionProvider` itself, as
-      `MarkdownArticle` does for markdown documents; the `extensions` prop and the host's
+      `DocumentArticle` does for markdown documents; the `extensions` prop and the host's
       `outlineExtensions` are gone. The standalone outline article gains them as a side effect —
       it never had them, and there was no reason for the embedded case alone to decorate links.
 - [x] **Removed `handleSelectTask` and the `onSelectTask` data property**, and the `onSelectTask`

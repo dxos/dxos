@@ -3,7 +3,7 @@
 ECHO-core support for viewing an object at a historical point (**time travel**) and for maintaining
 writable alternate timelines of an object subtree (**branching**). These are the low-level
 primitives; the product-facing `Version`/`Branch`/`History` model lives in `@dxos/versioning`, and
-the git-graph UI in `@dxos/plugin-space` / `@dxos/plugin-markdown`.
+the git-graph UI in `@dxos/plugin-space` / `@dxos/plugin-document`.
 
 - **Time travel** — pin a live object's reads to a set of automerge `heads`; writes are refused, the
   full edit history is untouched, and reactivity flows so the UI reflects the historical view.

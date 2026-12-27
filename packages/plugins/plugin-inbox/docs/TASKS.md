@@ -54,7 +54,7 @@ the PR.
       built on the menu idiom (`MenuBuilder` + `useMenuActions` + `Menu.Root`, threading `attendableId`).
 - [x] **Decide how enrich actions are injected** — ANSWERED: graph-contributed actions. The toolbar reads
       the subject's own app-graph node via `graphActions`, so plugin-crm donates `Enrich` for Person /
-      Organization without plugin-space depending on it. Matches `ProviderArticle`/`MarkdownArticle`.
+      Organization without plugin-space depending on it. Matches `ProviderArticle`/`DocumentArticle`.
       Found en route: the record surface never forwarded `attendableId`, so the toolbar had no node to
       read — fixed. Originally: — the open design question. Candidates: a
       `Capabilities`-contributed action provider keyed by typename (so plugin-crm donates "enrich
@@ -310,7 +310,7 @@ this repo does not unit-test. One entry is worth acting on rather than dismissin
       (`getAttachmentKind`) has 6 tests; the EFFECT is untested, and it is where the real risk lives:
       the url must be revoked on unmount, on ref change, AND when resolution lands after unmount — a
       leak that nothing would surface at runtime. Needs a DOM test env; copy the `renderHook` pattern
-      from `plugin-markdown/src/hooks/useExtensions.test.tsx`, or the `.browser.test.ts` convention
+      from `plugin-document/src/hooks/useExtensions.test.tsx`, or the `.browser.test.ts` convention
       `plugin-kanban` uses. Deliberately NOT done at the end of a long session: adding a test
       environment unverified is how the last CI break happened.
 

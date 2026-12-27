@@ -43,6 +43,7 @@ export const handlers = OperationHandlerSet.lazy([
   SpaceInvitationOperation.JoinBySpaceKey.pipe(Operation.lazyHandler(() => import('./join-by-space-key.ts'))),
   SpaceOperation.MergeDuplicates.pipe(Operation.lazyHandler(() => import('./merge-duplicates.ts'))),
   SpaceOperation.Migrate.pipe(Operation.lazyHandler(() => import('./migrate.ts'))),
+  SpaceOperation.NavigateToPeer.pipe(Operation.lazyHandler(() => import('./navigate-to-peer.ts'))),
   SpaceOperation.Open.pipe(Operation.lazyHandler(() => import('./open.ts'))),
   SpaceOperation.OpenObjectForm.pipe(Operation.lazyHandler(() => import('./open-object-form.ts'))),
   SpaceOperation.OpenCreateSpace.pipe(Operation.lazyHandler(() => import('./open-create-space.ts'))),
@@ -61,5 +62,6 @@ export const handlers = OperationHandlerSet.lazy([
   SpaceOperation.SetArchived.pipe(Operation.lazyHandler(() => import('./set-archived.ts'))),
   SpaceOperation.Share.pipe(Operation.lazyHandler(() => import('./share.ts'))),
   SpaceOperation.Snapshot.pipe(Operation.lazyHandler(() => import('./snapshot.ts'))),
+  SpaceOperation.StartFollowingPeer.pipe(Operation.lazyHandler(() => import('./start-following-peer.ts'))),
   SpaceOperation.UnpublishSpace.pipe(Operation.lazyHandler(() => import('./publication/unpublish-space.ts'))),
 ]);

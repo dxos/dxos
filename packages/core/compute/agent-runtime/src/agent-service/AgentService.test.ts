@@ -20,7 +20,7 @@ import * as Tracer from 'effect/Tracer';
 import { expect } from 'vitest';
 
 import { LanguageModelFixture, ScriptedLanguageModel } from '@dxos/ai/testing';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import { AiContext, type DelegationStrategy, TrajectoryStore } from '@dxos/assistant';
 import { ProcessManager } from '@dxos/compute-runtime';
 import { OperationProcess } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
@@ -28,7 +28,7 @@ import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as Trace from '@dxos/compute/Trace';
@@ -45,8 +45,6 @@ import { ContentBlock, Message, Organization, Task } from '@dxos/types';
 import { AssistantTestLayer, waitForMessage } from '../testing/index.ts';
 import * as ResearchService from '../testing/ResearchService.ts';
 import * as AgentService from './AgentService.ts';
-import { type DelegationStrategy } from './delegation-strategy.ts';
-import { type SessionControlRpc } from './session-control.ts';
 import { SESSION_PROCESS_KEY } from './session-process.ts';
 
 EntityId.dangerouslyDisableRandomness();
@@ -245,7 +243,7 @@ const turnSpans: Tracer.Span[] = [];
 //
 
 /**
- * Hands work to another session through {@link Agent.delegate}: a new one unless `session` names one, with `task` (its
+ * Hands work to another session through {@link Agent.delegateCurrent}: a new one unless `session` names one, with `task` (its
  * `echo://` URI) on the receiver's checklist or `message` as its prompt.
  */
 const Delegate = Operation.make({
@@ -269,7 +267,7 @@ const delegateHandlers = OperationHandlerSet.make(
   Delegate.pipe(
     Operation.withHandler(
       Effect.fnUntraced(function* ({ purpose, task, session, agent, message }) {
-        const result = yield* Agent.delegate({
+        const result = yield* Agent.delegateCurrent({
           target:
             agent !== undefined
               ? { kind: 'agent', agent: URI.make(agent) }
@@ -355,7 +353,7 @@ const researchReplies: readonly Reply[] = [
   },
   {
     when: saying('Research'),
-    turn: { parts: [toolCall(Operation.toolName(Research), { website: 'https://cyberdyne.com' })] },
+    turn: { parts: [toolCall(Skill.toolName(Research), { website: 'https://cyberdyne.com' })] },
   },
 ];
 
@@ -788,7 +786,7 @@ describe('Agent Service', () => {
           const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
           yield* session.submitPrompt(`Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`);
 
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           yield* researchService.waitForTaskToAppear();
           yield* researchService.completeOneTask();
           yield* session.waitForCompletion();
@@ -805,7 +803,7 @@ describe('Agent Service', () => {
         function* (_) {
           let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
           yield* session.submitPrompt(`Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`);
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           yield* researchService.waitForTaskToAppear();
 
           yield* session.terminate();
@@ -823,7 +821,7 @@ describe('Agent Service', () => {
           let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
           yield* session.submitPrompt(`Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`);
 
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           yield* researchService.waitForTaskToAppear();
 
           const processManager = yield* ProcessManager.ProcessManagerService;
@@ -852,7 +850,7 @@ describe('Agent Service', () => {
           let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
           yield* session.submitPrompt(`Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`);
 
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           yield* researchService.waitForTaskToAppear();
           yield* researchService.completeOneTask();
           // Settle the turn before tearing down, so what survives the reload is the queued tool result
@@ -948,7 +946,7 @@ describe('Agent Service', () => {
         function* (_) {
           const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
 
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           const taskDrainer = yield* Effect.gen(function* () {
             yield* researchService.waitForTaskToAppear();
             yield* researchService.completeOneTask();
@@ -1120,11 +1118,14 @@ describe('Agent Service', () => {
           const target = Obj.getURI(session.chat);
           // `list` erases the RPC group to `any`, which Effect 4 resolves to an `unknown` requirement
           // on every call; naming the group restores it.
-          const handles: readonly Process.Process<string | readonly ContentBlock.Any[], void, SessionControlRpc>[] =
-            yield* processManager.list({
-              target,
-              key: SESSION_PROCESS_KEY,
-            });
+          const handles: readonly Process.Process<
+            string | readonly ContentBlock.Any[],
+            void,
+            Agent.SessionControlRpc
+          >[] = yield* processManager.list({
+            target,
+            key: SESSION_PROCESS_KEY,
+          });
           const [handle] = handles;
 
           // The spawn stamped the harness-host annotation so the process is discoverable as the owner.
@@ -1245,7 +1246,7 @@ describe('Agent Service', () => {
             const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
             yield* session.submitPrompt(RESEARCH_PROMPT);
 
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             yield* researchService.waitForTaskToAppear();
             yield* researchService.completeOneTask();
             yield* session.waitForCompletion();
@@ -1266,7 +1267,7 @@ describe('Agent Service', () => {
           function* (_) {
             const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
             yield* session.submitPrompt(RESEARCH_PROMPT);
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             yield* researchService.waitForTaskToAppear();
 
             yield* session.terminate();
@@ -1296,7 +1297,7 @@ describe('Agent Service', () => {
                   when: (request) => answersTool(request) && latest(request).includes('pong'),
                   turn: { parts: [text('The service answered pong.')] },
                 },
-                { when: saying('Ping the service.'), turn: { parts: [toolCall(Operation.toolName(Ping), {})] } },
+                { when: saying('Ping the service.'), turn: { parts: [toolCall(Skill.toolName(Ping), {})] } },
               ]).script,
             ),
           ),
@@ -1309,7 +1310,7 @@ describe('Agent Service', () => {
         Effect.fnUntraced(
           function* (_) {
             const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             const drainer = yield* Effect.gen(function* () {
               yield* researchService.waitForTaskToAppear();
               yield* researchService.completeOneTask();
@@ -1374,7 +1375,7 @@ describe('Agent Service', () => {
             ScriptedTestLayer(
               makeScriptedModel([
                 ...franceReplies,
-                { when: saying('Run the stall tool.'), turn: { parts: [toolCall(Operation.toolName(Stall), {})] } },
+                { when: saying('Run the stall tool.'), turn: { parts: [toolCall(Skill.toolName(Stall), {})] } },
               ]).script,
             ),
           ),
@@ -1411,7 +1412,7 @@ describe('Agent Service', () => {
           function* (_) {
             let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
             yield* session.submitPrompt(RESEARCH_PROMPT);
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             yield* researchService.waitForTaskToAppear();
 
             const processManager = yield* ProcessManager.ProcessManagerService;
@@ -1438,7 +1439,7 @@ describe('Agent Service', () => {
           function* (_) {
             let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
             yield* session.submitPrompt(RESEARCH_PROMPT);
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             yield* researchService.waitForTaskToAppear();
             yield* researchService.completeOneTask();
             yield* session.waitForCompletion();
@@ -1572,8 +1573,11 @@ describe('Agent Service', () => {
           function* (_) {
             const processManager = yield* ProcessManager.ProcessManagerService;
             const session = yield* AgentService.createSession();
-            const handles: readonly Process.Process<string | readonly ContentBlock.Any[], void, SessionControlRpc>[] =
-              yield* processManager.list({ target: Obj.getURI(session.chat), key: SESSION_PROCESS_KEY });
+            const handles: readonly Process.Process<
+              string | readonly ContentBlock.Any[],
+              void,
+              Agent.SessionControlRpc
+            >[] = yield* processManager.list({ target: Obj.getURI(session.chat), key: SESSION_PROCESS_KEY });
             const [handle] = handles;
 
             const now = yield* Clock.currentTimeMillis;
@@ -1612,14 +1616,14 @@ describe('Agent Service', () => {
         {
           when: saying('Hand off'),
           turn: (request) => ({
-            parts: [toolCall(Operation.toolName(Delegate), { purpose: 'Poem', task: named(request, 'Hand off') })],
+            parts: [toolCall(Skill.toolName(Delegate), { purpose: 'Poem', task: named(request, 'Hand off') })],
           }),
         },
         {
           when: saying('Ask'),
           turn: (request) => ({
             parts: [
-              toolCall(Operation.toolName(Delegate), {
+              toolCall(Skill.toolName(Delegate), {
                 purpose: 'Summary',
                 session: named(request, 'Ask'),
                 message: 'Summarize the plan.',
@@ -1654,7 +1658,9 @@ describe('Agent Service', () => {
             expect(receiver.name).toBe('Poem');
             expect(receiver.session?.model).toBe(caller.chat.session?.model);
             expect(yield* boundSkills(receiver)).toEqual(expect.arrayContaining(['Delegate', 'Ping']));
-            expect((yield* Agent.getContext(receiver)).map((ref) => Task.refEntityId(ref))).toContain(organization.id);
+            expect(
+              (yield* AiContext.boundObjects(yield* Database.load(receiver.feed))).map((ref) => Task.refEntityId(ref)),
+            ).toContain(organization.id);
 
             // The task is the receiver's: on its checklist, started, with the receiver as its delegate.
             expect(receiver.tasks.map((ref) => Task.refEntityId(ref))).toContain(task.id);
@@ -1753,7 +1759,7 @@ describe('Agent Service', () => {
             when: saying('Tell'),
             turn: (request) => ({
               parts: [
-                toolCall(Operation.toolName(Delegate), {
+                toolCall(Skill.toolName(Delegate), {
                   purpose: 'Summary',
                   agent: named(request, 'Tell'),
                   message: 'Summarize the plan.',
@@ -1819,6 +1825,39 @@ describe('Agent Service', () => {
         );
 
         it.effect(
+          'refuses to delegate from a session with operations withheld, which the receiver would run',
+          Effect.fnUntraced(
+            function* (_) {
+              const alpha = yield* makeAgent('Alpha', [DelegateSkill]);
+              const beta = yield* makeAgent('Beta');
+              const caller = yield* AgentService.bindSession(alpha.chat, {
+                authority: {
+                  principal: Principal.process('process://test/alpha'),
+                  grants: [],
+                  withhold: ['destructive'],
+                },
+              });
+              yield* caller.submitPrompt(`Tell ${Obj.getURI(beta.agent)}`);
+              yield* caller.waitForCompletion();
+              expect(yield* replyTexts(caller.feed)).toContain('Could not hand off.');
+              expect(yield* TrajectoryStore.messages(beta.feed)).toEqual([]);
+            },
+            Effect.provide(
+              ScriptedTestLayer(
+                makeScriptedModel([
+                  {
+                    when: (request) => answersTool(request) && !latest(request).includes('Started session'),
+                    turn: { parts: [text('Could not hand off.')] },
+                  },
+                  ...tellReplies,
+                ]).script,
+              ),
+            ),
+            TestHelpers.provideTestContext,
+          ),
+        );
+
+        it.effect(
           'refuses to delegate to its own agent',
           Effect.fnUntraced(
             function* (_) {
@@ -1851,7 +1890,9 @@ describe('Agent Service', () => {
         'fails outside a session',
         Effect.fnUntraced(
           function* (_) {
-            const exit = yield* Agent.delegate({ target: { kind: 'session' }, purpose: 'Nobody' }).pipe(Effect.exit);
+            const exit = yield* Agent.delegateCurrent({ target: { kind: 'session' }, purpose: 'Nobody' }).pipe(
+              Effect.exit,
+            );
             expect(Exit.isFailure(exit)).toBe(true);
             if (Exit.isFailure(exit)) {
               expect(String(exit.cause)).toContain('NoCurrentSessionError');

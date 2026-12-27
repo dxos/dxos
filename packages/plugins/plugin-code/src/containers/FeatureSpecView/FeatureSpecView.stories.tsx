@@ -17,7 +17,7 @@ import { useQuery } from '@dxos/echo-react';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import { FeatureEditingPlugin, FeatureSeed } from '@dxos/plugin-code/testing';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as SpecSession from '@dxos/plugin-projects/SpecSession';
 import { translations as projectsTranslations } from '@dxos/plugin-projects/translations';
@@ -181,7 +181,7 @@ const meta = {
             }),
         }),
         StorybookPlugin.make({}),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
         // The project article; the feature stack fills in the views.
         ProjectsPlugin.make(),
         // plugin-projects' declared dependencies.

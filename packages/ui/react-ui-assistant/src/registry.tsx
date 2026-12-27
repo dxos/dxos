@@ -4,7 +4,11 @@
 
 import { type WidgetProps, type XmlWidgetRegistry, getXmlInnerText, getXmlTextChild } from '@dxos/ui-editor';
 
+import { ERROR_TAG } from './types.ts';
 import {
+  BLOCK_INFO_HEIGHT,
+  BlockInfoWidget,
+  ErrorWidget,
   FallbackWidget,
   LaneCardWidget,
   ReasoningWidget,
@@ -73,9 +77,11 @@ export const assistantRegistry: XmlWidgetRegistry = {
 
   reference: {
     block: false,
-    factory: ({ children, ref }) => {
+    factory: ({ children, ref, icon }) => {
       const text = getXmlTextChild(children ?? []);
-      return text && typeof ref === 'string' ? new ReferenceWidget(text, ref) : null;
+      return text && typeof ref === 'string'
+        ? new ReferenceWidget(text, ref, typeof icon === 'string' ? icon : undefined)
+        : null;
     },
   },
 
@@ -118,6 +124,13 @@ export const assistantRegistry: XmlWidgetRegistry = {
   // React widgets (portaled outside the editor)
   //
 
+  // Pinned rather than floored: the line's height is known, so its late paint moves nothing.
+  blockinfo: {
+    block: true,
+    estimatedHeight: () => BLOCK_INFO_HEIGHT,
+    Component: BlockInfoWidget,
+  },
+
   toolkit: {
     block: true,
     streaming: true,
@@ -147,6 +160,14 @@ export const assistantRegistry: XmlWidgetRegistry = {
     estimatedHeight: () => COLLAPSED_HEIGHT,
     heightMode: 'min',
     Component: RequestWidget,
+  },
+
+  // A failed request, at the end of the thread.
+  [ERROR_TAG]: {
+    block: true,
+    estimatedHeight: () => COLLAPSED_HEIGHT,
+    heightMode: 'min',
+    Component: ErrorWidget,
   },
 
   // Light threads: a lane working in the background, as a card in its original place, as tall as its content.

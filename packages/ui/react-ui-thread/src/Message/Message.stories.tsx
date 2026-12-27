@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { Obj } from '@dxos/echo';
@@ -12,24 +12,28 @@ import { Message as MessageType } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { createMessages, getStoryMetadata } from '../testing.ts';
+import { createMessages, getStoryMetadata, updateMessageText } from '../testing.ts';
 import { Thread } from '../Thread/index.ts';
 import { Message } from './Message.tsx';
 
 type StoryArgs = { editable: boolean };
 
 // Sample messages are authored by 'did:key:alice'; the local identity matches,
-// so `editable` toggles whether the author's own message shows the edit affordance.
+// so `editable`, which passes the callback that saves an edit, toggles whether the author's own message shows the edit affordance.
 const DefaultStory = ({ editable }: StoryArgs) => {
-  const [message] = useMemo(() => createMessages(1), []);
+  const [messages, setMessages] = useState(() => createMessages(1));
   return (
     <Thread.Root
       getMetadata={getStoryMetadata}
       identityDid='did:key:alice'
-      editable={editable}
-      onMessageDelete={() => {}}
+      onMessageUpdate={editable ? (messageId, text) => updateMessageText(messages, messageId, text) : undefined}
+      onMessageDelete={(messageId) => setMessages((prev) => prev.filter(({ id }) => id !== messageId))}
     >
-      <Message.Tile message={message} />
+      {messages.map((message) => (
+        <Message.Tile key={message.id} message={message} />
+      ))}
+      {/* Where a message is edited. */}
+      {editable && <Thread.Textbox authorId='did:key:alice' authorName='Alice' />}
     </Thread.Root>
   );
 };
@@ -101,10 +105,14 @@ export const WithChange: Story = {
     await canvas.findByText('quick brown fox');
     await canvas.findByText('nimble auburn fox');
 
-    // Accept then reject fire the respective callbacks.
-    await userEvent.click(await canvas.findByTestId('thread.message.accept-change'));
+    // Accept then reject fire the respective callbacks. Focus reveals the toolbar, which otherwise lets the pointer by.
+    const accept = await canvas.findByTestId('thread.message.accept-change');
+    accept.focus();
+    await userEvent.click(accept);
     await waitFor(() => expect(onAcceptChange).toHaveBeenCalledTimes(1));
-    await userEvent.click(await canvas.findByTestId('thread.message.reject-change'));
+    const reject = await canvas.findByTestId('thread.message.reject-change');
+    reject.focus();
+    await userEvent.click(reject);
     await waitFor(() => expect(onRejectChange).toHaveBeenCalledTimes(1));
   },
 };

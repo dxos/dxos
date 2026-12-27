@@ -151,6 +151,12 @@ export const ENTRIES: readonly Entry[] = [
   scene('Layouts', 'GridPitch', Scene.GridPitch, 'A grid pitch in scene px.'),
   scene(
     'Layouts',
+    'ViewScale',
+    Scene.ViewScale,
+    'How the Views a layout places scale their scenes: to fit, or by powers of the grid ratio.',
+  ),
+  scene(
+    'Layouts',
     'Lattice',
     Scene.Lattice,
     "Lattice mode's grid: shapes span whole cells and links run in the gutters.",

@@ -359,7 +359,7 @@ export const MenuToolbarItem = ({
   collapsed = false,
 }: ItemProps<{ item: MenuItem; collapsed?: boolean }>) => {
   if (isSeparator(item)) {
-    return <Toolbar.Separator variant={item.properties.variant === 'line' ? 'line' : 'gap'} />;
+    return item.properties.variant === 'spacer' ? <Toolbar.Spacer /> : <Toolbar.Gap />;
   }
 
   if (isMenuGroup(item)) {
@@ -378,7 +378,9 @@ export const MenuToolbarItem = ({
       return <ToggleToolbarItem menu={menu} action={action} compact={collapsed} />;
     case 'custom':
       // The contributor owns the rendered element (interactions the action model cannot express).
-      return action.properties.render ? <>{action.properties.render({ collapsed })}</> : null;
+      return action.properties.render && !action.properties.hidden ? (
+        <>{action.properties.render({ collapsed })}</>
+      ) : null;
     case 'text':
       return <TextToolbarItem action={action} />;
     default:
@@ -398,6 +400,8 @@ const placementOf = (item: MenuItem): ToolbarPlacement => (isSeparator(item) ? {
 const isPlainGroup = (item: MenuItem): item is MenuItemGroup => isMenuGroup(item) && !item.properties.variant;
 
 /** Sorts by `placement.order`, an item without one keeping its insertion index. */
+const isShown = (item: MenuItem): boolean => isSeparator(item) || !item.properties.hidden;
+
 const byOrder = (items: readonly MenuItem[]): MenuItem[] =>
   items
     .map((item, index) => ({ item, order: placementOf(item).order ?? index }))
@@ -405,7 +409,7 @@ const byOrder = (items: readonly MenuItem[]): MenuItem[] =>
     .map(({ item }) => item);
 
 /**
- * Drops separators left leading, trailing or doubled once items are placed elsewhere: of a run between two items, a gap
+ * Drops separators left leading, trailing or doubled once items are placed elsewhere: of a run between two items, a spacer
  * stays if there is one, as it lays the row out, else the last.
  */
 const trimSeparators = (items: readonly MenuItem[]): MenuItem[] =>
@@ -419,11 +423,13 @@ const trimSeparators = (items: readonly MenuItem[]): MenuItem[] =>
       return false;
     }
     const run = items.slice(before + 1, after);
-    const gap = run.findLastIndex((separator) => isSeparator(separator) && separator.properties.variant === 'gap');
-    return index === before + 1 + (gap >= 0 ? gap : run.length - 1);
+    const spacer = run.findLastIndex(
+      (separator) => isSeparator(separator) && separator.properties.variant === 'spacer',
+    );
+    return index === before + 1 + (spacer >= 0 ? spacer : run.length - 1);
   });
 
-/** A named group laid out inline, its own and contributed items in order; ruled off from what precedes it. */
+/** A named group laid out inline, its own and contributed items in order; parted from what precedes it. */
 const InlineGroup = ({ menu, group, separated }: ItemProps<{ group: MenuItemGroup; separated: boolean }>) => {
   const items = useMenuItems(menu, group);
   const ordered = useMemo(() => byOrder(items ?? []), [items]);
@@ -432,7 +438,7 @@ const InlineGroup = ({ menu, group, separated }: ItemProps<{ group: MenuItemGrou
   }
   return (
     <>
-      {separated && <Toolbar.Separator variant='line' />}
+      {separated && <Toolbar.Gap />}
       {ordered.map((item) => (
         <MenuToolbarItem key={item.id} menu={menu} item={item} />
       ))}
@@ -558,6 +564,8 @@ const useCollapse = (
   const measuredChanges = useRef(contentChanges);
   // Ids rather than the items: `steps` is rebuilt whenever a caller passes a fresh `onAction`.
   const stepsKey = steps.map(({ kind, item }) => `${kind}:${item.id}`).join('\n');
+  const unitsKey = units.map((item) => item.id).join('\n');
+  const measuredUnits = useRef(unitsKey);
 
   // Each read forces a layout, so measure only when the items (a new label or icon-only flag yields new items), the
   // steps, the step count, the frame width or an item's content moved.
@@ -574,9 +582,11 @@ const useCollapse = (
     if (width === 0) {
       return;
     }
-    // Content that shrank may make room at this width for a step taken, so each step is tried again.
-    if (measuredChanges.current !== contentChanges) {
+    // Content that shrank or an item that left (e.g. was hidden) may make room at this width for a step taken, so each
+    // step is tried again.
+    if (measuredChanges.current !== contentChanges || measuredUnits.current !== unitsKey) {
       measuredChanges.current = contentChanges;
+      measuredUnits.current = unitsKey;
       thresholds.current.fill(0);
     }
     const overflowing = elements.some((row) => row.scrollWidth > row.clientWidth + 1);
@@ -586,7 +596,7 @@ const useCollapse = (
     } else if (!overflowing && count > 0 && width > (thresholds.current[count - 1] ?? Infinity)) {
       setCount(count - 1);
     }
-  }, [units, stepsKey, count, width, bounds, contentChanges]);
+  }, [units, unitsKey, stepsKey, count, width, bounds, contentChanges]);
 
   // Re-render on resize only when something can collapse.
   const observed = steps.length > 0;
@@ -735,19 +745,22 @@ export const ActionToolbar = Util.composable<HTMLDivElement, ActionToolbarProps>
     const overflow =
       rootItems?.find((item): item is MenuItemGroup => isMenuGroup(item) && item.id === TOOLBAR_OVERFLOW_ID) ??
       defaultOverflowGroup;
-    const units = useMemo(() => (rootItems ?? []).filter((item) => item.id !== TOOLBAR_OVERFLOW_ID), [rootItems]);
+    const placed = useMemo(() => (rootItems ?? []).filter((item) => item.id !== TOOLBAR_OVERFLOW_ID), [rootItems]);
+    // Hidden items take no place, so they neither keep a separator nor open a row.
+    const units = useMemo(() => placed.filter(isShown), [placed]);
     const rows = useRef<(HTMLElement | null)[]>([]);
     const { moved: collapsed, folded, compacted } = useCollapse(menu, units, rows, bounds);
 
     const rowCount = Math.max(1, ...units.map((item) => (placementOf(item).row ?? 0) + 1));
-    // Sorted before `keep` filters, so an item's fallback order is its index in the whole zone.
+    // Sorted before hidden items and `keep` are filtered out, so an item's fallback order is its index in the whole zone
+    // and hiding one item does not reorder the rest.
     const inZone = (row: number, zone: ToolbarZone, keep: (item: MenuItem) => boolean) =>
       byOrder(
-        units.filter((item) => {
+        placed.filter((item) => {
           const placement = placementOf(item);
           return (placement.row ?? 0) === row && (placement.zone ?? 'start') === zone;
         }),
-      ).filter(keep);
+      ).filter((item) => isShown(item) && keep(item));
     const zone = (row: number, zone: ToolbarZone) =>
       trimSeparators(inZone(row, zone, (item) => !collapsed.includes(item)));
     const moved = Array.from({ length: rowCount }, (_, row) =>
@@ -763,7 +776,9 @@ export const ActionToolbar = Util.composable<HTMLDivElement, ActionToolbarProps>
       return (
         <Toolbar.Root
           key={row}
-          {...(first ? Util.composableProps(props, { classNames: attendableId }) : { classNames: props.classNames })}
+          {...(first
+            ? Util.composableProps(props, { classNames: attendableId })
+            : { classNames: props.classNames, framed: props.framed })}
           data-row={rowCount > 1 ? row : undefined}
           inactive={!alwaysActive && !hasAttention}
           ref={(element: HTMLDivElement | null) => {
@@ -773,13 +788,13 @@ export const ActionToolbar = Util.composable<HTMLDivElement, ActionToolbarProps>
         >
           {zones.map(({ name, items }, index) => (
             <Fragment key={name}>
-              {/* A gap pushes the end zone to the far right. */}
-              {index > 0 && items.length > 0 && <Toolbar.Separator variant='gap' />}
+              {/* A spacer pushes the end zone to the far right. */}
+              {index > 0 && items.length > 0 && <Toolbar.Spacer />}
               {items.map((item, index) =>
                 isPlainGroup(item) && folded.has(item.id) ? (
                   <FoldedGroup key={item.id} menu={menu} group={item} />
                 ) : isPlainGroup(item) ? (
-                  // A folding group holds the toolbar's own controls, so it is spaced like them rather than ruled off.
+                  // A folding group holds the toolbar's own controls, so it is spaced like them rather than parted.
                   <InlineGroup
                     key={item.id}
                     menu={menu}

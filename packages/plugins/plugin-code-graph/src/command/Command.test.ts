@@ -145,7 +145,7 @@ describe('Command', () => {
     expect(Command.describeGraph(graph)).toBe(
       [
         'The graph has 2 boxes (2 package) and 0 arrows:',
-        '- pkg:@dxos/plugin-markdown (package)',
+        '- pkg:@dxos/plugin-document (package)',
         '- pkg:@dxos/app-framework (package)',
       ].join('\n'),
     );

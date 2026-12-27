@@ -14,6 +14,9 @@ const PluginSummary = Schema.Struct({
   id: Schema.String.annotate({ description: 'Plugin id, as passed to plugin enable/disable.' }),
   name: Schema.optional(Schema.String),
   description: Schema.optional(Schema.String),
+  tags: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description: "Tags from the plugin's config, which say what it is for without activating it.",
+  }),
   core: Schema.Boolean.annotate({ description: 'Core plugins are always on and cannot be disabled.' }),
   enabled: Schema.Boolean,
   active: Schema.Boolean.annotate({

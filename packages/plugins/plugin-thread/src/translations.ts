@@ -3,6 +3,7 @@
 //
 
 import { Type } from '@dxos/echo';
+import { translations as queryTranslations } from '@dxos/react-ui-query/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 import { Channel } from '@dxos/types';
 
@@ -91,8 +92,11 @@ export const translations = [
         'screenshare-off.button': 'Stop streaming',
 
         'channel-toolbar.title': 'Channel actions',
+        'channel-filter.placeholder': 'Filter messages',
+        'channel-filter-empty.message': 'No matching messages',
         'start-video-call.menu': 'Start video call',
       },
     },
   },
+  ...queryTranslations,
 ] as const satisfies Theme.Resource[];

@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -11,7 +10,7 @@ import { CodeOperation } from '#types';
 
 const SKILL_KEY = 'org.dxos.skill.coder';
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 const operations = [
   CodeOperation.VerifySpec,

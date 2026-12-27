@@ -19,7 +19,7 @@ portal or instance places — so the editor records, undoes and shares 2D edits 
 render lists; the document is the scene model alone. Selection, tool, drill path, camera and display are the
 editor's, mirrored into the engine's atoms both ways.
 
-`CanvasEditor`, react-ui-canvas-editor's standalone 2D editor for its stories, its end-to-end suites and
+`Editor2D`, react-ui-canvas-editor's standalone 2D editor for its stories, its end-to-end suites and
 plugin-canvas's data-flow sample, is `SceneEditor` with the 2D config for a host with no history or codec: the engine
 keeps its own shortcuts, undo, clipboard and context menu, the crumbs, camera bar and tool rail are the editor's, and the
 engine's action bar, display panel and inspectors stay where the editor's parts do not model them yet. Requirements F-1
@@ -363,7 +363,7 @@ One folder per component under `src/components`, stories beside it, all behind t
 barrel. Rendering is DOM with the camera as one CSS transform, SVG for the link and control layers
 (decision 7); no third-party canvas engine, and d3 only as pure functions (decision 8). The tool rail, display
 panel, inspector panel and inspectors are the core's, shared with 3D. They live in react-ui-canvas-editor, with the
-engine's own chrome (`Toolbar`, `Breadcrumbs`, the panels `CanvasEditor` frames) and the 2D adapter (`Dimension2D`);
+engine's own chrome (`Toolbar`, `Breadcrumbs`, the panels `Editor2D` frames) and the 2D adapter (`Dimension2D`);
 react-ui-canvas keeps the surface.
 
 ```mdl
@@ -371,8 +371,9 @@ component Canvas
   desc: >
     The surface: one View of the document under a camera, with the control frame over it. `Canvas.Root`
     takes the document and the scene to draw and builds the engine's draw state from it; react-ui-canvas-editor's
-    `SceneEditor` (and `CanvasEditor`, its 2D alias) sets the inspector panel around it through the `shell`
-    slot. Owns the pointer state machine, the key table and navigation between depths; commands live in a
+    `SceneEditor` (and `Editor2D`, its 2D alias) sets the inspector panel around it through the `shell`
+    slot. With its pointer machine it is `Interaction2D`, the counterpart of 3D's `Interaction3D`. Owns the
+    pointer state machine, the key table and navigation between depths; commands live in a
     React-free `CanvasController` organised by aspect (selection, editing, tools, time, navigation, look). Owns
     NO model — every change leaves through `onIntent`, `onModelIntent` or `onTransaction`, after the layout's
     mode (`constrain`).
@@ -508,8 +509,8 @@ op move
 ```mdl
 op resize
   desc: >
-    Set one unlocked node's frame. Shift keeps the centre, otherwise the opposite edge is fixed;
-    `minSize` and `maxSize` come from the type's definition (`utils/resize.ts`).
+    Set one unlocked node's frame. Shift keeps the aspect ratio and Alt keeps the centre, otherwise the opposite
+    edge is fixed; `minSize` and `maxSize` come from the type's definition (`utils/resize.ts`).
   input:
     id: NodeId
     bounds: Bounds
@@ -659,7 +660,7 @@ feat F-2: Grid and snapping
 feat F-3: Selection and editing
   uses: [Canvas, create, DrawState, layer, link, NodeStyle, update, View]
   req F-3.1: Nodes and links are selected together in one set; Delete removes either.
-  req F-3.2: A marquee replaces the selection, Shift toggles its hits in it, Alt subtracts ([D-88]).
+  req F-3.2: A marquee replaces the selection, Shift toggles its hits in it, Alt subtracts ([D-88]); the selection holds until the release, so Escape part way through leaves it as it was ([D-91]).
   req F-3.3: A port drag creates a link; dropping on empty canvas leaves a free end; dragging an end
     re-attaches it, previewed as created while hovering a valid drop.
   req F-3.4: A selected spline offers the midpoint of every span; pressing one inserts a control point
@@ -852,6 +853,15 @@ feat F-11: 2D tools, geometry and camera
   req F-11.4: The display panel offers the canvas themes as looks, the lines grid, and guides. Every theme is listed
     and can be picked in either mode, in a read-only scene too; a host that stores no theme choice keeps the pick for
     the view alone.
+  req F-11.5: A shape or stroke tool draws wherever it is pressed, over a shape or a link too: nothing under the
+    pointer is hovered or picked up, and the tool's crosshair stays ([D-92]).
+  req F-11.6: A resize handle dragged with Shift keeps the frame's aspect ratio, and with Alt keeps its centre; both
+    together scale about the centre ([D-94]).
+  req F-11.7: A freehand stroke lands as the fewest cubics that stay within a screen tolerance of its samples, one
+    bend per segment, so it is smooth and has few vertices to edit ([D-96]). It lands selected, and the tool stays in
+    hand for the next stroke ([D-98]).
+  req F-11.8: Each tool's next shape or link takes the look of the last one it made, as that one stands now: its style,
+    its overrides (colour, line width, font) and, for a polygon, its sides ([D-99]).
 ```
 
 ```mdl
@@ -1940,6 +1950,128 @@ decision D-88: A Shift marquee toggles its hits in the selection, where it used 
   for: user:richburdon
   affects: [F-3.2]
   why: A Shift click already toggles in both dimensions, so a Shift sweep that only adds is the odd one out, and one rule shared by 2D and 3D cannot mean two things.
+```
+
+```mdl
+decision D-89: The standalone 2D editor is `Editor2D` (it was `CanvasEditor`), and its 3D counterpart is `Editor3D`, `SceneEditor` with the 3D config. A part that exists in both dimensions is named `<Thing>2D` and `<Thing>3D`, and "editor" names only a whole editor. Amends [D-62].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  why: The audit of the two editors found their counterparts named apart (`CanvasEditor` against no 3D name at all, `Scene3DEditor` for 3D's interaction layer), so a reader could not tell which parts match; COMMON-CORE-PLAN Phase J.1.
+```
+
+```mdl
+decision D-90: `Interaction2D` names `Canvas.Root` with its pointer machine (`usePointerMachine`) as the counterpart of 3D's `Interaction3D`. It is a name in the specs and docs, not an export.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Canvas]
+  why: `Canvas.Root` is the engine root that hosts, `Scene2DView` and the 2D viewport already import, so a second export for the same component would give one thing two names; COMMON-CORE-PLAN Phase J.2.
+  rejected:
+    - A facade component exported as `Interaction2D`: it would wrap `Canvas.Root` without adding behaviour, and every caller would pick between two names.
+```
+
+```mdl
+decision D-91: A marquee changes the selection only on its release, as in 3D: a press on empty canvas no longer clears the selection as the box starts, so Escape part way through a sweep leaves the selection as it was. A click on empty canvas still clears it, as a sweep that touched nothing.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.2]
+  why: The two dimensions share the marquee rule (D-88) and the Escape rule (cancel the drag, then the selection), and 2D's early clear made Escape lose a selection that 3D keeps.
+  rejected:
+    - Restore the selection on Escape: it keeps the early clear, which still shows the selection gone while the box is out, unlike 3D.
+```
+
+```mdl
+decision D-92: A shape or stroke tool draws over shapes and links instead of selecting them: a press on one starts the same drawing a press on empty canvas does, and nothing under the pointer shows a hover ring or a grab cursor while the tool is armed.
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.5]
+```
+
+```mdl
+decision D-93: A press on a node or a link with a node tool armed calls the same create path as the canvas (`createPress`), and `pressSelects` holds only for Select. Hover and link hover read the tool and stay empty for a node tool; the root sets the crosshair on node frames and link hit paths. Fills in [D-92].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.5, Canvas]
+  why: One create path keeps a stroke, a vertex line and a dragged shape behaving the same wherever they start; the cursor is set from the root because a node frame does not know the tool.
+  rejected:
+    - Let presses fall through to the canvas handler: it returns for any target but itself, which is what kept a press over a shape from drawing.
+```
+
+```mdl
+decision D-94: Resize uses the modifiers drawing apps share (Illustrator, Figma, Affinity): Shift keeps the aspect ratio and Alt (Option) grows from the centre.
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.6, resize]
+```
+
+```mdl
+decision D-95: A proportional resize takes one scale from the free resize: a corner follows the axis the pointer moved further, an edge its own axis, and the axis no handle moves grows about its centre. The scale clamps so neither side passes its type's limits. Fills in [D-94].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.6, resize]
+  why: Taking the scale from the snapped free result keeps the moving edge on the grid along the leading axis; clamping the scale rather than each side keeps the ratio at the limits.
+  rejected:
+    - Project the pointer onto the frame's diagonal: it ignores the edge handles, and the grid snap would no longer apply to any edge.
+```
+
+```mdl
+decision D-96: The freehand tool fits its stroke with Schneider's least-squares Bézier fitting instead of simplifying its samples and running a spline through them.
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.7]
+```
+
+```mdl
+decision D-97: `fitCurve` fits the samples within the freehand tolerance (1.5 screen px) and lands them as polyline points with one cubic bend per segment. A closed stroke drops the samples that came back near its start and is fitted round to itself with one tangent, and each end's tangent is taken a few samples in. Fills in [D-96].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.7]
+  why: The polyline already stores a cubic per segment (`PolylineBend`), so the fit needs no new field; a tangent from the last two samples of a jittery hand put a kink where a loop closes.
+  rejected:
+    - Pressure-width outlines (perfect-freehand): the stroke becomes a filled outline with no editable line.
+    - Centripetal Catmull-Rom through the simplified samples: it stops overshoot but keeps a vertex for every kept sample.
+```
+
+```mdl
+decision D-98: A shape drawn with a stroke tool (freehand, or a sketch read as a shape or a path) is selected once it lands; the tool stays in hand, and the next stroke clears the selection as it starts.
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.7]
+```
+
+```mdl
+decision D-99: After a shape or stroke is drawn, its settings are remembered and used for the next shape of that type (polygon, freehand, line and so on).
+  date: 2026-12-14
+  by: user:richburdon
+  affects: [F-11.8]
+```
+
+```mdl
+decision D-100: The pointer machine remembers the last node and link each tool made, keyed by the tool and the kind it landed as, and reads it back from the scene when the next one is made, which takes its `style` and `overrides` and, for a polygon or a parametric shape of the same recipe, its `params`. Geometry, text and a sketched polygon's read sides stay the new element's own. Fills in [D-99].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.8]
+  why: Read back from the scene, a restyle made after the shape landed carries over; keyed by kind as well as tool, a sketch that lands as a rect does not pass its fill to one that lands as a path.
+  rejected:
+    - A per-tool default style edited in the toolbar: a second place to set the same look.
+    - Remembering in the document: a look is a habit of the session, not part of the drawing.
+```
+
+```mdl
+decision D-101: A proportional corner resize follows the axis whose scale changes more, not the axis the pointer moved further: a 200×100 frame dragged 80 across and 60 down grows to 320×160. Amends [D-95].
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.6, resize]
+  why: The larger scale keeps the frame's corner at or past the pointer on both axes, as Figma and Illustrator do; following the longer move would leave the pointer outside a shorter side.
+  rejected:
+    - The axis the pointer moved further, as [D-95] read: on a frame that is not square it lags the pointer on the shorter side.
 ```
 
 ## Appendix: Extension Definitions

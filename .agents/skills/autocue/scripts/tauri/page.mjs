@@ -123,7 +123,8 @@ const asyncScript = (body) => `
     .then(async () => { ${body} })
     .then(
       (value) => done({ ok: true, value: clone(value), url: location.href }),
-      (error) => done({ ok: false, error: String(error?.stack ?? error), url: location.href }),
+      // WebKit's stack leaves the message out.
+      (error) => done({ ok: false, error: [String(error), error?.stack].join('\\n'), url: location.href }),
     );
 `;
 
@@ -428,9 +429,13 @@ export const createTauriPage = ({ session, input = 'webdriver' }) => {
       }
     }
 
-    async pressSequentially(value, { delay = 0, timeout } = {}) {
+    async focus({ timeout } = {}) {
       await this.waitFor({ state: 'visible', timeout });
       await run('resolve(arg.steps)[0].focus();', { steps: this.steps });
+    }
+
+    async pressSequentially(value, { delay = 0, timeout } = {}) {
+      await this.focus({ timeout });
       await typeText(value, delay);
     }
 

@@ -188,7 +188,7 @@ deus:EchoRelation deus:echoClass true.
 { ?barrel deus:echoBarrelOf ?f } <= { ?barrel deus:importsType ?f }.
 
 # `module:@dxos/schema#Text.Text` → ("@dxos/schema" "Text" "Text"); a subpath specifier
-# (`@dxos/plugin-markdown/types`) names its package.
+# (`@dxos/plugin-document/types`) names its package.
 { ?member deus:echoMemberPath (?package ?namespace ?name) } <= {
   ?member deus:echoMemberString ?u.
   (?u "^https://dxos\\.org/deus/module/(@[^/#]+/[^/#]+|[^@/#][^/#]*)") string:scrape ?package.

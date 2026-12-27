@@ -86,6 +86,35 @@ describe('feeds', () => {
     expect(Entity.getKeys(objects[1], FeedProtocol.KEY_QUEUE_POSITION).at(0)?.id).toEqual('1');
   });
 
+  test('an item written here takes the position the authority assigns it later', async () => {
+    await using peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person] });
+    const db = await peer.createDatabase();
+    const feed = db.add(Feed.make({ name: 'people' }));
+    await db.appendToFeed(feed, [Obj.make(TestSchema.Person, { name: 'john' })]);
+    await db.flush({ indexes: true });
+    const scope = Scope.feed(Feed.getFeedUri(feed)!);
+    const read = async () => (await db.query(Query.select(Filter.everything()).from(scope)).run()).map(Feed.getCursor);
+    expect(await read()).toEqual([undefined]);
+
+    const { feedStore } = peer.host;
+    const feedNamespace = FeedProtocol.WellKnownNamespaces.data;
+    const [block] = (
+      await peer.runInHost(feedStore.query({ spaceId: db.spaceId, feedNamespace, unpositionedOnly: true }))
+    ).blocks;
+    await peer.runInHost(
+      feedStore.setPosition({
+        spaceId: db.spaceId,
+        blocks: [
+          { feedId: block.feedId!, feedNamespace, actorId: block.actorId, sequence: block.sequence, position: 5 },
+        ],
+      }),
+    );
+    await db.flush({ indexes: true });
+    expect(await read()).toEqual(['5']);
+    const resumed = await db.query(Query.select(Filter.feedCursor({ begin: Feed.START })).from(scope)).run();
+    expect(resumed).toHaveLength(1);
+  });
+
   test('relations in feeds', async () => {
     await using peer = await builder.createPeer({
       types: [Feed.Feed, TestSchema.Person, TestSchema.Organization, TestSchema.EmployedBy],

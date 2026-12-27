@@ -31,7 +31,7 @@
       "path": "../../core/echo/echo"
     },
     {
-      "path": "../../plugins/plugin-markdown"
+      "path": "../../plugins/plugin-document"
     },
     {
       "path": "../../ui/react-ui"

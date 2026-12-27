@@ -397,7 +397,12 @@ export const representNode = (builder: GraphBuilder.GraphBuilder, nodeId: string
  * included), then its `minDepth`, so the deeper of two bindings sharing a path claims its ids.
  */
 const specificity = (binding: GraphBuilder.UrlBinding): number =>
-  (binding.path.length + (binding.kind === 'singleton' ? 1 : 0)) * MAX_DEPTH_RANK + (binding.minDepth ?? 1);
+  (binding.path.length + (binding.kind === 'singleton' ? 1 : 0)) * MAX_DEPTH_RANK +
+  (binding.represents ? REPRESENTS_RANK : 0) +
+  (binding.minDepth ?? 1);
 
 /** Above any `minDepth` a binding declares, so a literal segment always outranks depth. */
 const MAX_DEPTH_RANK = 1_000;
+
+/** Between depth and a literal segment: a binding that tests its nodes outranks any depth, but not a longer path. */
+const REPRESENTS_RANK = MAX_DEPTH_RANK / 2;

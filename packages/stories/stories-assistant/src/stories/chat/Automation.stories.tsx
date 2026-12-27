@@ -126,9 +126,9 @@ export const WithChessTrigger: Story = {
 export const WithPrompt: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const MarkdownPlugin = await import('@dxos/plugin-markdown/MarkdownPlugin');
+      const DocumentPlugin = await import('@dxos/plugin-document/DocumentPlugin');
       return {
-        plugins: [MarkdownPlugin.make()],
+        plugins: [DocumentPlugin.make()],
       };
     },
     types: [Text.Text],

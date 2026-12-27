@@ -8,19 +8,20 @@ import { type ParseWrapper, parseMixed } from '@lezer/common';
 import { type BlockParser } from '@lezer/markdown';
 
 import { escapeRegExpSource } from '../../../util/index.ts';
-import { createMarkdownExtensions } from '../markdown/index.ts';
+import { type MarkdownBundleOptions, createMarkdownExtensions } from '../markdown/index.ts';
 import { type XmlWidgetRegistry } from './xml-tags.ts';
 
-export type ExtendedMarkdownOptions = {
+export type ExtendedMarkdownOptions = Pick<MarkdownBundleOptions, 'fixedHeight'> & {
   registry?: XmlWidgetRegistry;
 };
 
 /**
  * Extended markdown parser with mixed parser for custom rendering of XML tags.
  */
-export const extendedMarkdown = ({ registry }: ExtendedMarkdownOptions = {}): Extension => {
+export const extendedMarkdown = ({ registry, fixedHeight }: ExtendedMarkdownOptions = {}): Extension => {
   return [
     createMarkdownExtensions({
+      fixedHeight,
       extensions: [
         {
           wrap: mixedParser(registry),

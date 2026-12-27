@@ -549,7 +549,7 @@ verdict F-12.3: The edge stack publishes, routes and invokes bundles in a space,
 verdict T-1: The dx publish and the seeded markdown.create run in separate tests, and queryOperations does not list bundles.
   status: partial
   tests: [github:dxos/edge/packages/services/edge/test/plugin-store.node.test.ts, github:dxos/edge/packages/services/edge/test/plugin-seed.node.test.ts]
-  note: plugin-markdown is never published with `dx` in a test; T-15 publishes edge's sample plugin, and CI skips it. T-16 runs `markdown.create` from a seeded bundle. F-5.1 is missing.
+  note: plugin-document is never published with `dx` in a test; T-15 publishes edge's sample plugin, and CI skips it. T-16 runs `markdown.create` from a seeded bundle. F-5.1 is missing.
 ```
 
 ```mdl

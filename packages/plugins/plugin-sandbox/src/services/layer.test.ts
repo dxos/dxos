@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Atom from 'effect/reactivity/Atom';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
@@ -11,38 +12,57 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import * as MachineService from '@dxos/compute/MachineService';
 
-import { SandboxCapabilities, SandboxService, type Settings } from '#types';
+import { type SandboxBackend, SandboxCapabilities, type Settings } from '#types';
 
-import { SANDBOX_BACKEND_ENV, layer, layerFromCapabilities } from './layer.ts';
+import { SANDBOX_BACKEND_ENV, layer, provider, providerFromCapabilities } from './layer.ts';
 
 // The EDGE backend only reads the client when a call is made, so a manager without one suffices.
-const TestLayer = layer.pipe(
+const TestLayer = layer(provider).pipe(
   Layer.provide(Layer.sync(Capability.Service, () => CapabilityManager.make({ registry: AtomRegistry.make() }))),
 );
 
-describe('SandboxService layer', () => {
+const ref = (location?: MachineService.Location): MachineService.MachineRef => ({
+  provider: MachineService.SANDBOX_PROVIDER,
+  spaceId: 'space',
+  id: 'sandbox',
+  location,
+});
+
+describe('sandbox machine provider', () => {
   afterEach(() => {
     delete process.env[SANDBOX_BACKEND_ENV];
   });
 
   it.effect('runs sandboxes on EDGE by default', () =>
     Effect.gen(function* () {
-      const sandboxService = yield* SandboxService.Service;
-      expect(sandboxService.kind).toBe('edge');
+      const machine = yield* MachineService.get(ref());
+      expect(machine.info).toMatchObject({ location: 'remote', isolated: true, spaceId: 'space', id: 'sandbox' });
+      expect(machine.exposePort).toBeDefined();
     }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect('runs sandboxes locally when asked to', () =>
     Effect.gen(function* () {
       process.env[SANDBOX_BACKEND_ENV] = 'local';
-      const sandboxService = yield* SandboxService.Service.pipe(Effect.provide(TestLayer));
-      expect(sandboxService.kind).toBe('local');
+      const machine = yield* MachineService.get(ref()).pipe(Effect.provide(TestLayer));
+      expect(machine.info.location).toBe('local');
+      expect(machine.exposePort).toBeUndefined();
     }),
+  );
+
+  it.effect('addresses a sandbox only within a space', () =>
+    Effect.gen(function* () {
+      const exit = yield* MachineService.get({ provider: MachineService.SANDBOX_PROVIDER, id: 'sandbox' }).pipe(
+        Effect.exit,
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+    }).pipe(Effect.provide(TestLayer)),
   );
 });
 
-describe('SandboxService layer from capabilities', () => {
+describe('sandbox machine provider from capabilities', () => {
   afterEach(() => {
     delete process.env[SANDBOX_BACKEND_ENV];
   });
@@ -52,9 +72,16 @@ describe('SandboxService layer from capabilities', () => {
     const manager = CapabilityManager.make({ registry });
     const settings = Atom.make<Settings.Settings>({ backend });
     const launched: string[] = [];
-    const launcher: SandboxService.Backend = {
+    const launcher: SandboxBackend.Backend = {
       kind: 'local',
-      create: () => Effect.die('unused'),
+      create: (spaceId, sandboxId) =>
+        Effect.succeed({
+          id: sandboxId,
+          spaceId,
+          baseImage: 'local',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          expiresAt: '2026-01-02T00:00:00.000Z',
+        }),
       exec: (_spaceId, _sandboxId, { command }) =>
         Effect.sync(() => {
           launched.push(command);
@@ -72,30 +99,48 @@ describe('SandboxService layer from capabilities', () => {
       interface: SandboxCapabilities.LocalLauncher,
       implementation: { backend: Effect.succeed(launcher) },
     });
-    const layer = layerFromCapabilities.pipe(Layer.provide(Layer.succeed(Capability.Service, manager)));
-    return { layer, registry, settings, launched };
+    const service = MachineService.make([providerFromCapabilities(manager)]);
+    return { service, registry, settings, launched };
   };
 
   it.effect('follows the plugin setting, and a change applies without a restart', () =>
     Effect.gen(function* () {
-      const { layer, registry, settings, launched } = setup('edge');
-      const sandboxService = yield* SandboxService.Service.pipe(Effect.provide(layer));
-      expect(sandboxService.kind).toBe('edge');
+      const { service, registry, settings, launched } = setup('edge');
+      expect((yield* service.get(ref())).info.location).toBe('remote');
 
       registry.set(settings, { backend: 'local' });
-      expect(sandboxService.kind).toBe('local');
-      const result = yield* sandboxService.exec('space', 'sandbox', { command: 'echo hi' });
+      const machine = yield* service.get(ref());
+      expect(machine.info.location).toBe('local');
+      const result = yield* machine.exec({ command: 'echo hi' });
       expect(result.stdout).toBe('from launcher');
       expect(launched).toEqual(['echo hi']);
+    }),
+  );
+
+  it.effect('lets a caller name the location over the setting', () =>
+    Effect.gen(function* () {
+      const { service } = setup('edge');
+      expect((yield* service.get(ref('local'))).info.location).toBe('local');
     }),
   );
 
   it.effect('lets the environment override the setting', () =>
     Effect.gen(function* () {
       process.env[SANDBOX_BACKEND_ENV] = 'edge';
-      const { layer } = setup('local');
-      const sandboxService = yield* SandboxService.Service.pipe(Effect.provide(layer));
-      expect(sandboxService.kind).toBe('edge');
+      const { service } = setup('local');
+      expect((yield* service.get(ref())).info.location).toBe('remote');
+    }),
+  );
+
+  it.effect('refuses repositories on a local sandbox before creating it', () =>
+    Effect.gen(function* () {
+      const { service } = setup('local');
+      const exit = yield* service
+        .create({ spaceId: 'space', id: 'sandbox', repositories: [{ id: 'repo', name: 'origin' }] })
+        .pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      const created = yield* service.create({ spaceId: 'space', id: 'sandbox' });
+      expect(created.info).toMatchObject({ provider: 'sandbox', location: 'local', baseImage: 'local' });
     }),
   );
 });

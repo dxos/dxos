@@ -11,23 +11,24 @@ import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
 import * as CreateAtom from '@dxos/app-graph/CreateAtom';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
+import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as TypeSection from '@dxos/app-toolkit/TypeSection';
 import { SpaceState, getSpace } from '@dxos/client/echo';
 import * as Operation from '@dxos/compute/Operation';
-import { Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
-import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { MembershipPolicy } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
-import { Attention } from '@dxos/react-ui-attention/types';
 import { Channel, Event } from '@dxos/types';
 import * as Position from '@dxos/util/Position';
 
-import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from '#types';
+import { Meeting, MeetingCapabilities, MeetingOperation } from '#types';
 
 import { MeetingNamespace } from '../namespace.ts';
+import { getMeetingsPath } from '../paths.ts';
 
 /**
  * Atom families to derive meeting state properties.
@@ -50,6 +51,18 @@ export default Capability.makeModule(
     const operationInvokerAtom = yield* Capability.atom(Capabilities.OperationInvoker);
 
     const extensions = yield* Effect.all([
+      TypeSection.createTypeSectionExtension(Meeting.Meeting, {
+        urlKey: 'meeting',
+        match: AppNodeMatcher.whenNavTreeGroup(GraphPath.GroupTypes.communications),
+        groupSegment: GraphPath.GroupSegments.communications,
+        createObject: (space) =>
+          Operation.invoke(SpaceOperation.OpenObjectForm, {
+            target: space.db,
+            typename: Type.getTypename(Meeting.Meeting),
+            targetNodeId: getMeetingsPath(space.db.spaceId),
+          }),
+      }),
+
       // TODO(wittjosiah): This currently won't _start_ the call but will navigate to the correct channel.
       AppGraphBuilder.createTypeExtension({
         id: 'shareCallLink',
@@ -122,54 +135,6 @@ export default Capability.makeModule(
         id: 'callTranscript',
         relation: AppNode.companion,
         type: Channel.Channel,
-        actions: (channel, get) =>
-          Effect.gen(function* () {
-            const [store] = get(meetingStateAtom);
-            if (!store) {
-              return [];
-            }
-            const [callManager] = get(callManagerAtom);
-            const enabled = callManager
-              ? MeetingActivity.isTranscriptionEnabled(get(callManager.activityAtom(MeetingActivity.TRANSCRIPTION_KEY)))
-              : false;
-            return [
-              {
-                id: 'action.startStopTranscription',
-                data: Effect.fnUntraced(function* () {
-                  const store = yield* Capability.get(MeetingCapabilities.State);
-                  // The transcript is written to the call's active meeting, so one has to exist before it is kept.
-                  if (!store.state.activeMeeting) {
-                    const db = Obj.getDatabase(channel);
-                    invariant(db);
-                    const createResult = yield* Operation.invoke(MeetingOperation.Create, { channel });
-                    const addResult = yield* Operation.invoke(
-                      SpaceOperation.AddObject,
-                      { object: createResult.object },
-                      { spaceId: db.spaceId },
-                    );
-                    invariant(Obj.instanceOf(Meeting.Meeting, addResult.object));
-                    yield* Operation.invoke(MeetingOperation.SetActive, { object: addResult.object });
-                  }
-
-                  const transcriptionEnabled = !enabled;
-                  yield* Operation.invoke(MeetingOperation.SetTranscription, { enabled: transcriptionEnabled });
-                  if (!transcriptionEnabled) {
-                    log.warn('transcription disabled');
-                  } else {
-                    const companion = Attention.linkedSegment('transcript');
-                    yield* Operation.invoke(LayoutOperation.UpdateCompanion, { subject: companion });
-                  }
-                }),
-                properties: {
-                  label: enabled
-                    ? ['stop-transcription.label', { ns: MeetingNamespace.key }]
-                    : ['start-transcription.label', { ns: MeetingNamespace.key }],
-                  icon: 'ph--subtitles--regular',
-                  disposition: 'toolbar',
-                },
-              },
-            ];
-          }).pipe(Effect.orDie),
         connector: (channel, get) =>
           Effect.gen(function* () {
             const [store] = get(meetingStateAtom);

@@ -140,13 +140,13 @@
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-file-system"
     },
     {
       "path": "../plugin-github"
-    },
-    {
-      "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-projects"

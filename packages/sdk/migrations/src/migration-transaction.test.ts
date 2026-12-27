@@ -13,6 +13,9 @@ import { Filter, Migration, Obj, Ref } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+/** A query whose index still holds a removed object waits out the client's 2s root-link timeout before dropping it. */
+const POLL = { timeout: 5_000 };
+
 describe('Migration.Transaction', () => {
   let client: Client;
 
@@ -50,7 +53,7 @@ describe('Migration.Transaction', () => {
     expect(await space.db.query(Filter.type(TestSchema.Task)).run()).toHaveLength(1);
     await EffectEx.runPromise(migration.commit());
 
-    await expect.poll(() => space.db.query(Filter.type(TestSchema.Task)).run()).toHaveLength(0);
+    await expect.poll(() => space.db.query(Filter.type(TestSchema.Task)).run(), POLL).toHaveLength(0);
     const [migrated] = await space.db.query(Filter.type(TestSchema.Expando)).run();
     expect(migrated?.id).toBe(task.id);
     expect(migrated?.label).toBe('Write tests');
@@ -73,7 +76,7 @@ describe('Migration.Transaction', () => {
     expect(Option.getOrUndefined(await EffectEx.runPromise(migration.get(organization.id)))?.name).toBe('DXOS');
     await EffectEx.runPromise(migration.commit());
 
-    await expect.poll(() => space.db.query(Filter.type(TestSchema.Person)).run()).toHaveLength(1);
+    await expect.poll(() => space.db.query(Filter.type(TestSchema.Person)).run(), POLL).toHaveLength(1);
     const [stored] = await space.db.query(Filter.type(TestSchema.Person)).run();
     const employer = await stored?.employer?.load();
     expect(employer?.name).toBe('DXOS');
@@ -91,7 +94,7 @@ describe('Migration.Transaction', () => {
     await EffectEx.runPromise(migration.commit());
 
     await expect
-      .poll(async () => (await space.db.query(Filter.type(TestSchema.Expando)).run()).map(({ id }) => id))
+      .poll(async () => (await space.db.query(Filter.type(TestSchema.Expando)).run()).map(({ id }) => id), POLL)
       .toEqual([kept.id]);
   });
 
@@ -111,8 +114,10 @@ describe('Migration.Transaction', () => {
     await EffectEx.runPromise(migration.commit());
 
     await expect
-      .poll(async () =>
-        (await space.db.query(Filter.type(TestSchema.Expando)).run()).map(({ label, name }) => label ?? name).sort(),
+      .poll(
+        async () =>
+          (await space.db.query(Filter.type(TestSchema.Expando)).run()).map(({ label, name }) => label ?? name).sort(),
+        POLL,
       )
       .toEqual(['Write tests', 'added']);
     expect(await space.db.query(Filter.type(TestSchema.Task)).run()).toHaveLength(0);
@@ -131,7 +136,7 @@ describe('Migration.Transaction', () => {
     migration.add(Obj.make(TestSchema.Expando, { name: 'added' }));
     await EffectEx.runPromise(migration.commit());
 
-    await expect.poll(() => space.db.query(Filter.type(TestSchema.Expando)).run()).toHaveLength(2);
+    await expect.poll(() => space.db.query(Filter.type(TestSchema.Expando)).run(), POLL).toHaveLength(2);
     expect(space.db.listBranches(note.id)).toContain('draft');
   });
 
@@ -144,7 +149,7 @@ describe('Migration.Transaction', () => {
       Migration.defineTransaction((transaction) => Effect.sync(() => transaction.delete(removed.id))),
     ]);
 
-    await expect.poll(() => space.db.query(Filter.type(TestSchema.Expando)).run()).toHaveLength(0);
+    await expect.poll(() => space.db.query(Filter.type(TestSchema.Expando)).run(), POLL).toHaveLength(0);
   });
 
   test('a committed transaction cannot be reused', async ({ expect }) => {

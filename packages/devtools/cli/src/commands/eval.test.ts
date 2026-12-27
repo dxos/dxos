@@ -79,4 +79,14 @@ describe('eval', () => {
     },
     TIMEOUT,
   );
+
+  test(
+    'a program can read the documents the instructions point to',
+    ({ expect }) => {
+      const { stdout, status } = run([`yield* print(yield* read('org.dxos.skill.codeMode', 'queries.md'));`]);
+      expect(status).toBe(0);
+      expect(stdout).toContain('Filter.type');
+    },
+    TIMEOUT,
+  );
 });

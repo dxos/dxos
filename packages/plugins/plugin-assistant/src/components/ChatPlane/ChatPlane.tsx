@@ -439,10 +439,12 @@ const ChatPlaneViewport = ({ children }: ChatPlaneViewportProps) => {
       // tile, whose location does not say which side of it the gap is on.
       onDrop: ({ source }) => {
         const location = activeLocationRef.current;
-        if (typeof location === 'number') {
-          onMove?.(source.id, Math.floor(location));
-          select(source.id);
+        if (typeof location !== 'number') {
+          return false;
         }
+        onMove?.(source.id, Math.floor(location));
+        select(source.id);
+        return true;
       },
     }),
     [containerId, onMove, select, updateDragPosition],

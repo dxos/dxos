@@ -832,6 +832,10 @@ export class RepoProxy extends Resource {
             this._unflushedIds.add(documentId);
             this._pendingAddIds.add(documentId);
             this._handles[documentId] = handle;
+            // From here the document is reported by id, so it must not also count as a creation.
+            if (this._pendingCreations.get(handle._internalId) === creation) {
+              this._pendingCreations.delete(handle._internalId);
+            }
             update();
             handle._wakeReady();
           },
@@ -1126,6 +1130,9 @@ export class RepoProxy extends Resource {
           error: err,
         });
         this._scheduleSendRetry();
+      } else if (isAbandoned) {
+        // The pass that replaced this one may already be done, and would leave the ids re-queued above waiting.
+        this._sendUpdatesJob?.trigger();
       }
     } finally {
       // Settled either way: acknowledged, or re-queued into `_pendingUpdateIds` by the catch above.

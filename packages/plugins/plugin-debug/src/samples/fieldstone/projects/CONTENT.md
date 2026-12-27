@@ -107,6 +107,9 @@ When the template includes inbox-crm:
   concurrent writes" names the `okapiIncident` thread by subject in its description.
 - `offsite`: Instructions context holds Saltmarsh Lodge and Wren. `offsiteAgenda` links both inline
   and embeds the offsite event as a card.
+- Thread summaries in the mailbox's annotations feed for `meridianSecurity`, `okapiIncident` and
+  `stripeBilling`, each linking the people and organization it names and its project's document:
+  `soc2Policies`, `releaseNotes` and `billingPlan`.
 
 ### Collections
 

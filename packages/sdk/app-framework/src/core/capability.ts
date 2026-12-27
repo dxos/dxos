@@ -15,6 +15,7 @@ import type * as ActivationEvent from './activation-event.ts';
 import type * as CapabilityManager from './capability-manager.ts';
 import { CapabilityNotFoundError } from './errors.ts';
 import * as HotModules from './hot-modules.ts';
+import * as ModuleImport from './module-import.ts';
 import type * as Plugin from './plugin.ts';
 
 //
@@ -610,7 +611,8 @@ export const lazyModule = <
       const currentModuleId = yield* CurrentModuleId;
       const moduleId = currentModuleId ?? name;
       performance.mark(`module-import:${moduleId}:start`);
-      const loaded = yield* Effect.promise(() => loader());
+      // A failed chunk import is reported for the app to offer a reload, and fails the activation.
+      const loaded = yield* ModuleImport.load(loader, { id: moduleId, source: 'module' });
       HotModules.track(loaded, currentModuleId);
       const getModule = loaded.default;
       performance.mark(`module-import:${moduleId}:end`);
@@ -633,7 +635,7 @@ export const lazyModule = <
     provides: spec.provides,
     activatesOn: spec.activatesOn,
     environments: spec.environments,
-    load: loader,
+    load: ModuleImport.wrap(loader, { id: name, source: 'module' }),
     mapsProps: spec.props !== undefined,
   });
 };

@@ -82,6 +82,34 @@ rule schema-field-uses-platform-reference-mechanism: A field naming another enti
 ```
 
 ```mdl
+rule schema-points-by-ref-not-id: A schema field that points at another object is a Ref, not its id
+  This narrows `schema-field-uses-platform-reference-mechanism` to the most
+  common shape: a field holding another object's id (`Obj.ID`, a bare
+  `Schema.String` named `…Id`, an id copied out of `obj.id`) where the object
+  lives in ECHO — in a space or in a feed. A Ref carries the space or feed the
+  target lives in, loads it, follows it through replication and survives a
+  move, while an id leaves every reader to search for the object and cannot
+  say where to look. Flag a new or changed schema field (`Schema.Struct`,
+  `Type.object`, a content block or other tagged struct) that stores another
+  ECHO object's id; and code that fills such a field with `obj.id`. Do not
+  flag an object's own `id`, an id crossing a real serialization boundary
+  whose wire shape is a string (an external system's id, a URL parameter),
+  or a key into a map that never leaves memory. Fix: declare the field as
+  `Ref.Ref(Target)` (`Ref.Ref(Obj.Unknown)` when the target's schema would
+  import this one) and fill it with `Ref.make(target)`; compare targets by
+  their EID (`EID.tryParse(ref.uri)`), since `Ref.equals` compares the
+  references themselves.
+  Source: https://github.com/dxos/dxos/pull/14833#discussion_r4887482201.
+  scope: repo
+  files:
+    - packages/**/*.ts
+  grep: Obj\.ID|\w+Id\b.*Schema\.String|\w+Id: \w+\.id\b
+  unit: file
+  system-one: on
+  severity: warn
+```
+
+```mdl
 rule query-capability-extends-filter-query-dsl: A new querying/ordering/reference capability extends Filter/Query, not a parallel ad hoc mechanism
   This specializes `one-mechanism-per-concern` with ECHO's own Filter/Query
   DSL boundary, which a repo-wide architecture rule can't know without ECHO
@@ -176,6 +204,32 @@ rule no-bare-ref-schema-alias: Declare a Ref field inline, not through a module-
   files:
     - packages/**/*.ts
   grep: =\s*Ref\.Ref\(
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+```
+
+```mdl
+rule echo-memory-is-the-fact-store: Facts and RDF go through @dxos/echo-memory's MemoryService, never another store
+  `@dxos/echo-memory` is the chosen store for RDF and facts (echo-memory
+  SPEC D-64): one `MemoryService` per space, with its implementations in
+  `echo-memory-sqlite` and EDGE. Flag new code that keeps facts or RDF
+  triples anywhere else: a new triple or fact table, an ECHO object type or
+  feed written to hold facts, an in-memory fact store outside tests, a new
+  RDF library or store dependency, or a service of its own that wraps or
+  renames `MemoryService` (`export const Memory = MemoryService.MemoryService`).
+  Do not flag the deprecated `BrainService`/`FactStore` code that already
+  exists, test doubles, or UI that only renders facts it reads from
+  `MemoryService`. Fix: declare `MemoryService.MemoryService` from
+  `@dxos/echo-memory` in the operation's services and read or write through
+  it.
+  Source: user decision, echo-memory SPEC D-64.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+    - packages/**/src/**/*.tsx
+  grep: \b([Ff]act|[Tt]riple|RDF|rdf|[Qq]uad)s?\b
   unit: file
   context: diff
   system-one: on

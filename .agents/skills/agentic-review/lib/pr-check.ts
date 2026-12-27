@@ -3,15 +3,15 @@
 //
 
 // What CI asks of a PR's committed reviews: that one exists, that every issue it raised is
-// resolved or ignored, and that the code has not drifted too far from the reviewed commit.
+// resolved or ignored with a reason, and that the code has not drifted too far from the reviewed commit.
 // Drift is LOC(changes since the review) / LOC(the PR's diff), both counted without merge
 // commits, lockfiles, generated files, or the review store itself.
 
 import { join } from 'node:path';
 
 import { commitTimestamp, git, isAncestor } from './git.ts';
-import { type ResolutionEntry } from './resolution.ts';
-import { readIndexEntries } from './review-doc.ts';
+import { IGNORE_REASONS, type ResolutionEntry } from './resolution.ts';
+import { readIndexEntries, splitReviewBody } from './review-doc.ts';
 import { REVIEWS_DIR, readReview } from './store.ts';
 
 /** Largest fraction of the PR's diff that may have changed since the newest review. */
@@ -96,6 +96,8 @@ export type PrReview = {
   mode: string | null;
   finalized: boolean;
   entries: ResolutionEntry[];
+  /** The `## Appendix` text, where an `ignored:other` row is explained. */
+  appendix: string;
   error?: string;
 };
 
@@ -118,7 +120,8 @@ export const findPrReviews = (base: string, root: string): PrReview[] => {
     const finalized = String(review?.data.isFinalized) === 'true';
     try {
       const entries = readIndexEntries(dir, review?.body ?? '');
-      return { slug, commit, mode, finalized, entries };
+      const appendix = splitReviewBody(review?.body ?? '').appendix ?? '';
+      return { slug, commit, mode, finalized, entries, appendix };
     } catch (error) {
       return {
         slug,
@@ -126,6 +129,7 @@ export const findPrReviews = (base: string, root: string): PrReview[] => {
         mode,
         finalized,
         entries: [],
+        appendix: '',
         error: error instanceof Error ? error.message : String(error),
       };
     }
@@ -142,6 +146,8 @@ export type PrCheck = {
   driftLoc: number | null;
   drift: number | null;
   unresolved: (ResolutionEntry & { slug: string })[];
+  /** Ignored rows with no reason, or `ignored:other` with no appendix note naming them. */
+  unexplained: (ResolutionEntry & { slug: string })[];
 };
 
 /** Judge the PR at HEAD against `base` (its merge-base with the target branch). */
@@ -165,6 +171,7 @@ export const checkPr = ({
     driftLoc: null,
     drift: null,
     unresolved: [],
+    unexplained: [],
   };
   const fail = (problem: string): PrCheck => {
     result.ok = false;
@@ -187,12 +194,22 @@ export const checkPr = ({
     for (const entry of review.entries) {
       if (entry.status === 'unresolved') {
         result.unresolved.push({ ...entry, slug: review.slug });
+      } else if (
+        entry.status === 'ignored' ||
+        (entry.status === 'ignored:other' && !review.appendix.includes(entry.id))
+      ) {
+        result.unexplained.push({ ...entry, slug: review.slug });
       }
     }
   }
   if (result.unresolved.length > 0) {
     fail(
-      `${result.unresolved.length} issue(s) are still \`unresolved\` — fix each, or mark it \`resolved\`/\`ignored\` in its REVIEW.md index.`,
+      `${result.unresolved.length} issue(s) are still \`unresolved\` — fix each, or mark it \`resolved\`/\`ignored:<reason>\` in its REVIEW.md index.`,
+    );
+  }
+  if (result.unexplained.length > 0) {
+    fail(
+      `${result.unexplained.length} ignored issue(s) give no reason — set each to \`ignored:<reason>\` (${Object.keys(IGNORE_REASONS).join(', ')}); an \`ignored:other\` row needs an appendix note naming its id.`,
     );
   }
 
@@ -244,6 +261,17 @@ export const renderPrCheck = (check: PrCheck): string => {
       ),
     );
   }
+  if (check.unexplained.length > 0) {
+    lines.push(
+      '',
+      '### Ignored without a reason',
+      '',
+      ...check.unexplained.map(
+        ({ id, status, ruleId, location, slug }) =>
+          `- \`${id}\` \`${status}\` ${ruleId ?? ''} ${location ? `\`${location}\`` : ''} (${slug})`,
+      ),
+    );
+  }
   if (!check.ok) {
     lines.push(
       '',
@@ -255,7 +283,11 @@ export const renderPrCheck = (check: PrCheck): string => {
       FAST_COMMAND,
       '```',
       '',
-      'Set every issue to `resolved` (fixed) or `ignored` (a false positive or out of scope). This check is advisory and never blocks merge.',
+      'Set every issue to `resolved` (fixed) or `ignored:<reason>` (dismissed), with one of these reasons:',
+      '',
+      ...Object.entries(IGNORE_REASONS).map(([reason, meaning]) => `- \`${reason}\` — ${meaning}.`),
+      '',
+      'This check is advisory and never blocks merge.',
     );
   }
   return lines.join('\n');

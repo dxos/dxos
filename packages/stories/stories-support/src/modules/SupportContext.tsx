@@ -24,6 +24,7 @@ import { type Fact } from '@dxos/echo-memory';
 import { useQuery } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
+import { Support } from '@dxos/pipeline-support';
 import * as BrainCapabilities from '@dxos/plugin-brain/BrainCapabilities';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { useClient } from '@dxos/react-client';
@@ -35,7 +36,6 @@ import { EntityExtractor, Researcher, Responder } from '../contracts/index.ts';
 import { CORPUS, type CorpusMessage, Generator } from '../generators/index.ts';
 import { SupportPipeline } from '../pipeline/index.ts';
 import { SupportCapabilities } from '../plugins/index.ts';
-import { Support } from '../types/index.ts';
 
 export type SupportContextValue = {
   readonly space: Space;
@@ -67,6 +67,13 @@ export type SupportProviderProps = PropsWithChildren<{
   /** Time between messages while the generators are playing. */
   interval?: Duration.Input;
   corpus?: readonly CorpusMessage[];
+  /**
+   * Whether the support pipeline processes each message; without it the generators only append to the mailbox, for
+   * stories where something else (e.g. a feed trigger) reacts to the mail.
+   */
+  pipeline?: boolean;
+  /** The stages the pipeline runs; all of them when absent. */
+  stages?: readonly Support.StageId[];
 }>;
 
 /** The story's space, resolved as the harness resolves the one it seeds. */
@@ -119,6 +126,8 @@ export const SupportProvider = ({
   stageDelay = '350 millis',
   interval = '2500 millis',
   corpus = CORPUS,
+  pipeline = true,
+  stages = Support.STAGES,
 }: SupportProviderProps) => {
   const space = useStorySpace();
   const [mailbox] = useQuery(space?.db, Filter.type(Mailbox.Mailbox));
@@ -150,7 +159,7 @@ export const SupportProvider = ({
 
   // The pipeline: one fiber for the life of the story, fed by the queue the generators send into.
   useEffect(() => {
-    if (!space || !mailbox || !taskSet) {
+    if (!pipeline || !space || !mailbox || !taskSet) {
       return;
     }
     const entities = SupportCapabilities.resolve(providers, EntityExtractor.EntityExtractor);
@@ -175,6 +184,7 @@ export const SupportProvider = ({
           responder: responder.provide(host),
         },
         putFacts: (found) => registry.forSpace(space.id).putFacts(found),
+        stages,
         onStage: (message, stage) =>
           setRuns((current) => current.map((run) => (run.message === message ? Support.withStage(run, stage) : run))),
         stageDelay,
@@ -185,12 +195,12 @@ export const SupportProvider = ({
       setReady(false);
       Effect.runFork(Fiber.interrupt(fiber));
     };
-  }, [space, mailbox, taskSet, providers, registry, stageDelay]);
+  }, [pipeline, space, mailbox, taskSet, providers, registry, stages, stageDelay]);
 
   const step = useCallback(() => {
     // Checked before a message is taken, so a pipeline that is not running never costs the actor a message.
     const inputs = queue.current;
-    if (!inputs || !space || !feed) {
+    if ((pipeline && !inputs) || !space || !feed) {
       return false;
     }
     const entry = Generator.next(generators)?.take();
@@ -199,15 +209,17 @@ export const SupportProvider = ({
     }
     const message = Generator.toMessage(entry);
     setSent((count) => count + 1);
-    setRuns((current) => [Support.makeRun(message.id, entry.subject), ...current]);
+    if (inputs) {
+      setRuns((current) => [Support.makeRun(message.id, entry.subject, stages), ...current]);
+    }
     void EffectEx.runPromise(
       Feed.append(feed, [message]).pipe(
         Effect.provide(Database.layer(space.db)),
-        Effect.andThen(Queue.offer(inputs, { key: entry.key, message, recorded: entry.facts })),
+        Effect.andThen(inputs ? Queue.offer(inputs, { key: entry.key, message, recorded: entry.facts }) : Effect.void),
       ),
     ).catch((error: unknown) => log.catch(error));
     return true;
-  }, [generators, space, feed]);
+  }, [pipeline, generators, space, feed, stages]);
 
   // While playing, the generators send one message every interval until none is left.
   useEffect(() => {
@@ -230,9 +242,21 @@ export const SupportProvider = ({
   const value = useMemo<SupportContextValue | undefined>(
     () =>
       space && mailbox && taskSet && feed
-        ? { space, mailbox, feed, taskSet, runs, facts, remaining, ready, playing, step, setPlaying }
+        ? {
+            space,
+            mailbox,
+            feed,
+            taskSet,
+            runs,
+            facts,
+            remaining,
+            ready: ready || !pipeline,
+            playing,
+            step,
+            setPlaying,
+          }
         : undefined,
-    [space, mailbox, taskSet, feed, runs, facts, remaining, ready, playing, step],
+    [pipeline, space, mailbox, taskSet, feed, runs, facts, remaining, ready, playing, step],
   );
 
   return <SupportContext.Provider value={value}>{children}</SupportContext.Provider>;

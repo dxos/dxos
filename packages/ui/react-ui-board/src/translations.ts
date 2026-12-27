@@ -19,6 +19,8 @@ export const translations = [
         'add-object.button': 'Add object',
         'delete-object.button': 'Remove object',
         'resize-object.button': 'Resize object',
+        'column-guide.label': 'Width of column {{index}}',
+        'row-guide.label': 'Height of row {{index}}',
       },
     },
   },

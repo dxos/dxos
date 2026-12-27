@@ -8,6 +8,9 @@ import IconGitHub from '../components/svg/IconGitHub.astro';
 import IconDiscord from '../components/svg/IconDiscord.astro';
 import IconBluesky from '../components/svg/IconBluesky.astro';
 import IconX from '../components/svg/IconX.astro';
+import VideoDialog from '../components/videos/VideoDialog.astro';
+import VideoGrid from '../components/videos/VideoGrid.astro';
+import { FEATURED } from '../videos/catalog.ts';
 ---
 <WebflowLayout
   title="Composer by DXOS"
@@ -160,9 +163,6 @@ import IconX from '../components/svg/IconX.astro';
               </div>
               <div id="w-node-_41002e10-b86a-cbf8-2679-4685cb45b6ed-cb45b6a7" class="dxos_stack-card short">
                 <div class="card-text-wrapper">
-                  <div class="dxos_stack-label">
-                    <div>Coming Soon</div>
-                  </div>
                   <div class="heading-style-h5">Custom Functions</div>
                   <div class="text-style-muted">Deploy custom functions that allow you to leverage data from any source and build programatic workflows inside of Composer.</div>
                 </div>
@@ -173,9 +173,6 @@ import IconX from '../components/svg/IconX.astro';
               </div>
               <div id="w-node-_41002e10-b86a-cbf8-2679-4685cb45b6fa-cb45b6a7" class="dxos_stack-card short">
                 <div class="card-text-wrapper">
-                  <div class="dxos_stack-label">
-                    <div>Coming Soon</div>
-                  </div>
                   <div class="heading-style-h5">Artificial Intelligence</div>
                   <div class="text-style-muted">Leverage machine learning to build agentic workflows that enhance team productivity while protecting your intellectual property.</div>
                 </div>
@@ -195,6 +192,23 @@ import IconX from '../components/svg/IconX.astro';
               </div>
             </div>
           </div>
+        </div>
+      </div>
+      <div id="demos" class="section_grid demos-section padding-global">
+        <div class="container-large">
+          <div class="demos-header">
+            <div>
+              <div class="all-caps is-blue">Demos</div>
+              <h2 class="heading-style-h2">Watch Composer work</h2>
+              <div class="spacer-small"></div>
+              <div class="text-style-muted demos-lead">Recorded in the real app. An agent drives each one through the steps of a spec while it records.</div>
+            </div>
+            <a href="/plugins#demos" class="button is-link demos-all w-inline-block">
+              <div>All demos</div>
+              <div class="icon-embed-xsmall w-embed"><IconChevronRight /></div>
+            </a>
+          </div>
+          <VideoGrid videos={FEATURED} />
         </div>
       </div>
       <div>
@@ -265,9 +279,6 @@ import IconX from '../components/svg/IconX.astro';
                   <div data-w-tab="Tab 4" class="circles-tab-pane-wrap w-tab-pane w--tab-active">
                     <div class="circles-tab-pane">
                       <div class="card-text-wrapper center">
-                        <div class="dxos_stack-label space-below">
-                          <div>Coming Soon</div>
-                        </div>
                         <div class="heading-style-h5">Custom Functions</div>
                         <div class="text-size-large text-style-muted balanced">Deploy custom functions to manipulate data across tables, sheets, docs and diagrams.</div>
                       </div>
@@ -276,9 +287,6 @@ import IconX from '../components/svg/IconX.astro';
                   <div data-w-tab="Tab 5" class="circles-tab-pane-wrap w-tab-pane">
                     <div class="circles-tab-pane">
                       <div class="card-text-wrapper center">
-                        <div class="dxos_stack-label space-below">
-                          <div>Coming Soon</div>
-                        </div>
                         <div class="heading-style-h5">Artificial Intelligence</div>
                         <div class="text-size-large text-style-muted balanced">Build custom agents that use your Composer data as a dynamic context window.</div>
                       </div>
@@ -801,6 +809,28 @@ import IconX from '../components/svg/IconX.astro';
           <div class="cta-streaks w-embed"><img src="/webflow/svg/cta-streaks-composer.svg" alt="" width="3201" height="1502" loading="lazy" /></div>
         </div>
       </div>
+  <VideoDialog />
+  <style>
+    .demos-section {
+      padding-top: 6rem;
+      padding-bottom: 6rem;
+    }
+    .demos-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 2rem;
+      flex-wrap: wrap;
+      margin-bottom: 2.5rem;
+    }
+    .demos-lead {
+      max-width: 34rem;
+    }
+    .demos-all {
+      font-size: 1.125rem;
+      text-transform: none;
+    }
+  </style>
   <WebflowFooter accent="blue" />
   <script is:inline>
     document.querySelectorAll('.early-access-form').forEach(function (form) {

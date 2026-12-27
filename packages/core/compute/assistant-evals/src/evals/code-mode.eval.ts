@@ -7,9 +7,9 @@ import * as Schema from 'effect/Schema';
 import { evalite } from 'evalite';
 
 import { PlainDialect, makeCodeModeTurnProducer } from '@dxos/agent-code-mode';
-import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { Model } from '@dxos/ai';
 import * as Capability from '@dxos/app-framework/Capability';
+import { type MakeTurnProducer } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
@@ -17,9 +17,9 @@ import { getTextInAnchorRange, toCursor } from '@dxos/echo-client';
 import { Doc } from '@dxos/echo-doc';
 import { type DXN, EntityId, URI } from '@dxos/keys';
 import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabilities';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as Presentation from '@dxos/plugin-presenter/Presentation';
 import * as PresenterPlugin from '@dxos/plugin-presenter/PresenterPlugin';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
@@ -427,7 +427,7 @@ const LATIN = /\p{Script=Latin}/gu;
 defineTask({
   title: 'translates the highlighted passage in place',
   skills: () => [...getDefaultSkills(), Ref.make(MarkdownSkill.make())],
-  plugins: [MarkdownPlugin.make()],
+  plugins: [DocumentPlugin.make()],
   turns: { target: 4, budget: 15 },
   seed: () =>
     Effect.gen(function* () {
@@ -524,7 +524,7 @@ const taskSetTasks = (name: string) =>
 
 const PROJECT_TYPES = [Project.Project, Milestone.Milestone, Task.Task, TaskSet.TaskSet];
 const projectSkills = () => [...getDefaultSkills(), Ref.make(ProjectSkill.make())];
-const projectPlugins = () => [ProjectsPlugin.make(), TasksPlugin.make(), MarkdownPlugin.make()];
+const projectPlugins = () => [ProjectsPlugin.make(), TasksPlugin.make(), DocumentPlugin.make()];
 
 //
 // 6. Several writes across objects: two tasks closed, and the right document filed on one of them.
@@ -783,7 +783,7 @@ const overviewLinks = linkedIds.pipe(
 defineTask({
   title: 'rewrites one section in place and keeps its links',
   skills: () => [...getDefaultSkills(), Ref.make(MarkdownSkill.make())],
-  plugins: [MarkdownPlugin.make()],
+  plugins: [DocumentPlugin.make()],
   turns: { target: 4, budget: 15 },
   seed: () =>
     Effect.gen(function* () {

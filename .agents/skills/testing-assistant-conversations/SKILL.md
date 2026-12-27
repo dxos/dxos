@@ -5,7 +5,7 @@ description: Test assistant conversations, agents, and skills using AssistantTes
 
 # Testing assistant conversations, agents, and skills
 
-This guide matches patterns in `packages/core/assistant-toolkit` and related packages (`assistant`, `plugin-markdown`, `plugin-assistant`). For **regenerating** model fixtures only, prefer the focused skill `regenerate-model-fixture`.
+This guide matches patterns in `packages/core/assistant-toolkit` and related packages (`assistant`, `plugin-document`, `plugin-assistant`). For **regenerating** model fixtures only, prefer the focused skill `regenerate-model-fixture`.
 
 ## AssistantTestLayer
 
@@ -67,7 +67,7 @@ CI stays deterministic because it uses committed fixtures, not live LLM calls.
 
 3. **Commit** updated `.store/conversations/**` files.
 
-Packages that participate are tagged **`model-fixture`** in their `moon.yml` (e.g. `assistant-toolkit`, `assistant`, `ai`, `plugin-markdown`, `plugin-assistant`).
+Packages that participate are tagged **`model-fixture`** in their `moon.yml` (e.g. `assistant-toolkit`, `assistant`, `ai`, `plugin-document`, `plugin-assistant`).
 
 ### Timeouts
 

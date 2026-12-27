@@ -16,6 +16,7 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Filter, Obj } from '@dxos/echo';
+import { type SpaceId } from '@dxos/keys';
 import * as StorybookCapabilities from '@dxos/plugin-testing/StorybookCapabilities';
 import { type Space, useQuery, useSpaces } from '@dxos/react-client/echo';
 import { AttendableContainer } from '@dxos/react-ui-attention';
@@ -69,6 +70,8 @@ export type ModuleContainerProps = {
    * the edge, for a frame that draws its own.
    */
   tiling?: Tiling;
+  /** The space the layout shows, for a story that makes its own; the harness's shared space or the first one otherwise. */
+  spaceId?: SpaceId;
 };
 
 export type Tiling = 'separated' | 'flush';
@@ -235,13 +238,14 @@ const ObjectCell = ({ space, cell }: { space: Space; cell: NormalizedObjectCell 
  * drive its layout with this container. Provide `withAttention()` (from `@dxos/react-ui-attention/testing`)
  * in the story decorators to make attention actually track focus.
  */
-export const ModuleContainer = ({ layout, columns, rows, tiling = 'separated' }: ModuleContainerProps) => {
+export const ModuleContainer = ({ layout, columns, rows, tiling = 'separated', spaceId }: ModuleContainerProps) => {
   const atomRegistry = Hooks.useCapability(Capabilities.AtomRegistry);
   const layoutState = Hooks.useCapability(StorybookCapabilities.LayoutState);
   const { graph } = ToolkitHooks.useAppGraph();
   const spaces = useSpaces();
   // A harness running several peers names the space they share; otherwise the story shows its first space.
-  const storySpaceId = useStorySpaceId();
+  const harnessSpaceId = useStorySpaceId();
+  const storySpaceId = spaceId ?? harnessSpaceId;
   const space = storySpaceId ? spaces.find((space) => space.id === storySpaceId) : spaces[0];
 
   // A harness may contribute a runtime layout (built by `onInit`); prefer it over the static prop.

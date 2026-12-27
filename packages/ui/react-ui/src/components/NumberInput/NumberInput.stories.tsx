@@ -264,3 +264,29 @@ export const VariantsTest: Story = {
     await userEvent.keyboard('{Escape}');
   },
 };
+
+const TypingStory = () => {
+  const [value, setValue] = useState('');
+  return (
+    <Field.Root>
+      <Field.Label>Width</Field.Label>
+      <NumberInput value={value} onValueChange={setValue} data-testid='typing' />
+    </Field.Root>
+  );
+};
+
+/**
+ * Test:
+ * 1. Digits typed faster than a frame land in order: a value written back for an earlier key never moves the caret.
+ */
+export const TypingTest: Story = {
+  render: TypingStory,
+  play: async ({ canvasElement }) => {
+    const input = within(canvasElement).getByRole('spinbutton', { name: 'Width' });
+    for (const text of ['240', '1357', '98', '4096', '777', '31415', '205', '6420', '8642', '13579']) {
+      await userEvent.clear(input);
+      await userEvent.type(input, text);
+      await expect(input).toHaveValue(text);
+    }
+  },
+};

@@ -67,6 +67,9 @@
       "path": "packages/devtools/cli/tsconfig.json"
     },
     {
+      "path": "packages/e2e/cli-e2e/tsconfig.json"
+    },
+    {
       "path": "packages/devtools/cli-util/tsconfig.json"
     },
     {
@@ -274,6 +277,9 @@
       "path": "packages/core/compute/functions-testing/tsconfig.json"
     },
     {
+      "path": "packages/apps/github-redirect-crx/tsconfig.json"
+    },
+    {
       "path": "packages/common/graph/tsconfig.json"
     },
     {
@@ -287,6 +293,9 @@
     },
     {
       "path": "packages/core/halo/halo-react/tsconfig.json"
+    },
+    {
+      "path": "packages/sdk/host-bridge/tsconfig.json"
     },
     {
       "path": "packages/common/hypercore/tsconfig.json"
@@ -388,6 +397,9 @@
       "path": "packages/core/compute/pipeline/tsconfig.json"
     },
     {
+      "path": "packages/core/compute/pipeline-conversation/tsconfig.json"
+    },
+    {
       "path": "packages/core/compute/pipeline-discord/tsconfig.json"
     },
     {
@@ -397,6 +409,9 @@
       "path": "packages/core/compute/pipeline-rdf/tsconfig.json"
     },
     {
+      "path": "packages/core/compute/pipeline-support/tsconfig.json"
+    },
+    {
       "path": "packages/core/compute/pipeline-transcription/tsconfig.json"
     },
     {
@@ -404,6 +419,12 @@
     },
     {
       "path": "packages/plugins/plugin-animator/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-apify/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-apis-guru/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-assistant/tsconfig.json"
@@ -416,6 +437,9 @@
     },
     {
       "path": "packages/plugins/plugin-autocue/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-bitcoin/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-blogger/tsconfig.json"
@@ -431,6 +455,9 @@
     },
     {
       "path": "packages/plugins/plugin-brain/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-budget/tsconfig.json"
     },
     {
       "path": "packages/core/compute/plugin-builder/tsconfig.json"
@@ -457,6 +484,9 @@
       "path": "packages/plugins/plugin-cloudflare/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-cloudflare-ai/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-cloudflare-os/tsconfig.json"
     },
     {
@@ -467,6 +497,9 @@
     },
     {
       "path": "packages/plugins/plugin-commerce/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-compute-samples/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-conductor/tsconfig.json"
@@ -502,7 +535,16 @@
       "path": "packages/plugins/plugin-doctor/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-document/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-duffel/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-edgar/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-ethereum/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-excalidraw/tsconfig.json"
@@ -595,9 +637,6 @@
       "path": "packages/plugins/plugin-map-solid/tsconfig.json"
     },
     {
-      "path": "packages/plugins/plugin-markdown/tsconfig.json"
-    },
-    {
       "path": "packages/plugins/plugin-meeting/tsconfig.json"
     },
     {
@@ -611,6 +650,9 @@
     },
     {
       "path": "packages/plugins/plugin-mobile/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-modelcontextprotocol/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-native/tsconfig.json"
@@ -769,10 +811,16 @@
       "path": "packages/plugins/plugin-video/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-viewport/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-voxel/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-wnfs/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-yahoo/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-zen/tsconfig.json"
@@ -791,6 +839,9 @@
     },
     {
       "path": "packages/core/protocols/tsconfig.json"
+    },
+    {
+      "path": "packages/common/qa/tsconfig.json"
     },
     {
       "path": "packages/common/random/tsconfig.json"
@@ -868,6 +919,9 @@
       "path": "packages/ui/react-ui-dnd/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-document/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-editor/tsconfig.json"
     },
     {
@@ -893,6 +947,9 @@
     },
     {
       "path": "packages/ui/react-ui-grid/tsconfig.json"
+    },
+    {
+      "path": "packages/ui/react-ui-grid-layout/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-html/tsconfig.json"
@@ -1009,10 +1066,16 @@
       "path": "packages/stories/stories-echo/tsconfig.json"
     },
     {
+      "path": "packages/stories/stories-finance/tsconfig.json"
+    },
+    {
       "path": "packages/stories/stories-inbox/tsconfig.json"
     },
     {
       "path": "packages/stories/stories-lens/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-meeting/tsconfig.json"
     },
     {
       "path": "packages/stories/stories-projects/tsconfig.json"

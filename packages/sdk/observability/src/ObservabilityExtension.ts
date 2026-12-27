@@ -189,6 +189,8 @@ export type SupportUploadKind = 'logs' | 'trajectory';
 
 export type Support = {
   uploadLogs(): Promise<string | undefined>;
+  /** The dump {@link uploadLogs} sends, as gzipped NDJSON, for a caller with its own place to put it. */
+  exportLogs(): Promise<Blob | undefined>;
   /** Uploads an NDJSON bundle the caller built (e.g. an agent trajectory), returning its storage key. */
   uploadNdjson(ndjson: string, kind: SupportUploadKind): Promise<string | undefined>;
   sessionContext(): SupportSessionContext | undefined;

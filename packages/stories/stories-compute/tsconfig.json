@@ -28,9 +28,6 @@
       "path": "../../common/permission"
     },
     {
-      "path": "../../common/util"
-    },
-    {
       "path": "../../core/compute/agent-runtime"
     },
     {
@@ -53,6 +50,9 @@
     },
     {
       "path": "../../core/echo/echo-client"
+    },
+    {
+      "path": "../../plugins/plugin-compute-samples"
     },
     {
       "path": "../../plugins/plugin-space"

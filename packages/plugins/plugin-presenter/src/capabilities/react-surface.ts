@@ -9,7 +9,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Obj } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Position from '@dxos/util/Position';
 
 import {
@@ -19,8 +19,9 @@ import {
   SlideArticle,
   SlideObjectArticle,
   SlidePreviewArticle,
+  TemplateArticle,
 } from '#containers';
-import { Presentation, SlideEditorViewState } from '#types';
+import { DefaultTemplate, Presentation, SlideEditorViewState } from '#types';
 
 import { PresenterNamespace } from '../namespace.ts';
 
@@ -65,6 +66,20 @@ export default Capability.makeModule(() =>
         ),
         component: SlidePreviewArticle,
         props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
+      }),
+      Surface.create({
+        id: 'template',
+        filter: AppSurface.object(AppSurface.Article, Presentation.Template),
+        component: TemplateArticle,
+        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
+      }),
+      Surface.create({
+        id: 'defaultTemplate',
+        filter: Surface.makeFilter(AppSurface.Article, (data): data is AppSurface.ArticleData<DefaultTemplate.Data> =>
+          DefaultTemplate.isData(data.subject),
+        ),
+        component: TemplateArticle,
+        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
       }),
       Surface.create({
         id: 'presentationProperties',

@@ -6,20 +6,20 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Feed, Filter } from '@dxos/echo';
-import { Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { TranscriptOperation } from '#types';
 
-import { renderByline } from '../util/index.ts';
+import { renderByline, toSentences } from '../util/index.ts';
 
 const handler: Operation.WithHandler<typeof TranscriptOperation.Open> = TranscriptOperation.Open.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ transcript }) {
       const transcriptObj = yield* Database.load(transcript);
       const feed = yield* Database.load(transcriptObj.feed);
-      const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
-      const content = messages
-        .flatMap((message: Message.Message, index: number) => renderByline([])(message, index))
+      const entries = yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;
+      const content = toSentences(entries.map(({ content }) => content))
+        .flatMap((line) => renderByline([])(line))
         .join('\n\n');
       return { content };
     }),

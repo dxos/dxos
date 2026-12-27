@@ -4,13 +4,16 @@
 import '@dxos-theme';
 
 import { type Decorator, type Meta, type StoryObj } from '@storybook/react-vite';
+import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import React, { useState } from 'react';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Trigger from '@dxos/compute/Trigger';
-import { DXN, type Entity, Obj, Relation, Type } from '@dxos/echo';
+import { Annotation, Database, DXN, type Entity, Feed, Filter, Obj, Ref, Relation, Type } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { random } from '@dxos/random';
+import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { TestSchema } from '@dxos/schema/testing';
@@ -44,6 +47,25 @@ const ObjectsPanelStory = () => {
   return <ObjectsTree db={space.db} />;
 };
 
+/** Shaped like a chat: a channel, the feed that holds its messages, and people who are replied to by reference. */
+const Channel = Type.makeObject(DXN.make('com.example.story.channel', '0.1.0'))(
+  Schema.Struct({
+    name: Schema.String,
+    feed: Ref.Ref(Feed.Feed),
+    members: Schema.Array(Ref.Ref(TestSchema.Person)),
+  }).pipe(
+    Annotation.LabelAnnotation.set(['name']),
+    Annotation.IconAnnotation.set({ icon: 'ph--hash--regular', hue: 'indigo' }),
+  ),
+);
+
+const Message = Type.makeObject(DXN.make('com.example.story.message', '0.1.0'))(
+  Schema.Struct({
+    sender: Ref.Ref(TestSchema.Person),
+    blocks: Schema.Array(Schema.Struct({ _tag: Schema.Literal('text'), text: Schema.String })),
+  }).pipe(Annotation.IconAnnotation.set({ icon: 'ph--note--regular', hue: 'rose' })),
+);
+
 const roles = ['Engineer', 'Designer', 'Manager', 'Director', 'Analyst'];
 
 const meta = {
@@ -51,7 +73,7 @@ const meta = {
   render: ObjectsPanelStory,
   decorators: [
     withTheme(),
-    withLayout({ layout: 'column', classNames: 'w-[20rem]' }),
+    withLayout({ layout: 'column', classNames: 'w-[30rem]' }),
     withDevtoolsContext,
     withClientProvider({
       createIdentity: true,
@@ -63,6 +85,9 @@ const meta = {
         Operation.PersistentOperation,
         Trigger.Trigger,
         WorksAt,
+        Feed.Feed,
+        Channel,
+        Message,
       ],
       onCreateSpace: async ({ space }) => {
         const organizations = Array.from({ length: 5 }, () =>
@@ -138,6 +163,26 @@ const meta = {
           );
         });
 
+        const feed = space.db.add(Feed.make({ name: 'general' }));
+        const members = persons.slice(0, 2);
+        const channel = space.db.add(
+          Obj.make(Channel, {
+            name: 'General',
+            feed: Ref.make(feed),
+            members: members.map((person) => Ref.make(person)),
+          }),
+        );
+        Obj.setParent(feed, channel);
+        await space.db.flush();
+        await EffectEx.runPromise(
+          Feed.append(
+            feed,
+            ['Is the demo still on for Friday?', 'Yes, at noon.', 'Great, I will bring the slides.'].map(
+              (text, index) =>
+                Obj.make(Message, { sender: Ref.make(members[index % 2]), blocks: [{ _tag: 'text', text }] }),
+            ),
+          ).pipe(Effect.provide(Database.layer(space.db))),
+        );
         await space.db.flush();
       },
     }),
@@ -182,5 +227,14 @@ export const WithDetails: Story = {
         </div>
       </div>
     );
+  },
+};
+
+/** One object as the root, as the debug panel shows it. */
+export const Chat: Story = {
+  render: () => {
+    const { space } = useClientStory();
+    const [channel] = useQuery(space?.db, Filter.type(Channel));
+    return space && channel ? <ObjectsTree db={space.db} root={channel} /> : <div>No channel</div>;
   },
 };

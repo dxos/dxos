@@ -34,6 +34,7 @@ import {
   isEllipseNode,
   isHullNode,
   isNoteNode,
+  isPointEndpoint,
   linkPath,
   solveGrids,
 } from '@dxos/scene';
@@ -777,7 +778,7 @@ export const SceneHandler: ContentHandler = {
           } else if (text && !isEllipseNode(node) && isTitled(node)) {
             // A box's text is always centred, so a title is its own small text, which `upsert` folds back into the box.
             elements.push(
-              { kind: 'rect', id: element, ...local },
+              { kind: 'rect', id: element, ...local, ...placedBy(node) },
               {
                 kind: 'text',
                 id: titleId(element),
@@ -847,6 +848,110 @@ export const SceneHandler: ContentHandler = {
       record.node = { ...record.node, center: { x: center.x + delta.x, y: center.y + delta.y } };
     }
   },
+};
+
+/** The object the shapes drawn by hand are printed under once {@link adoptDrawn} has adopted them. */
+export const DRAWN_OBJECT = 'drawn';
+
+/**
+ * A node drawn by hand that `read` prints exactly, so text can stand for it; other kinds would come back as boxes, and
+ * a turned shape upright, since the text has no rotation.
+ */
+const isExpressible = (node: Node): boolean =>
+  (node.rotation ?? 0) % 360 === 0 &&
+  (node.kind === 'rect' ||
+    node.kind === 'grid' ||
+    isEllipseNode(node) ||
+    isNoteNode(node) ||
+    isDiagramNode(node) ||
+    !isBuiltinKind(node.kind));
+
+/**
+ * Gives each element drawn by hand that the DSL can say a DSL identity under one object ({@link DRAWN_OBJECT}, or a
+ * free variant of it), so `read` prints it and a rebuild from that text replaces it. A node stays out while its
+ * parent does (a shape in a hull), and a link while either end does. Returns the ids adopted.
+ */
+export const adoptDrawn = (content: ContentMap): string[] => {
+  // Only the root scene's shapes: a rebuild draws the text there, so a part's shape would move out of its part.
+  const root = canvasRecordOf(content)?.root;
+  const records = managed(content);
+  const objects = new Set(records.flatMap((record) => (record.dsl ? [record.dsl.object] : [])));
+  let object = DRAWN_OBJECT;
+  for (let suffix = 2; objects.has(object); suffix++) {
+    object = `${DRAWN_OBJECT}-${suffix}`;
+  }
+  const identified = new Set(records.flatMap((record) => (isNodeRecord(record) && record.dsl ? [record.node.id] : [])));
+  const candidates = new Map(
+    records.flatMap((record) =>
+      isNodeRecord(record) && !record.dsl && (root === undefined || record.scene === root) && isExpressible(record.node)
+        ? [[record.node.id, record] as const]
+        : [],
+    ),
+  );
+  // Until no more drop out: a child whose parent stays out stays out with it.
+  for (let dropped = true; dropped;) {
+    dropped = false;
+    for (const [id, record] of candidates) {
+      const parent = record.node.parent;
+      if (typeof parent === 'string' && parent.length > 0 && !identified.has(parent) && !candidates.has(parent)) {
+        candidates.delete(id);
+        dropped = true;
+      }
+    }
+  }
+  const adopted: string[] = [];
+  for (const [id, record] of candidates) {
+    content[nodeKey(id)] = { ...record, dsl: { object, element: id } };
+    adopted.push(id);
+  }
+  const ended = new Set([...identified, ...candidates.keys()]);
+  for (const record of records) {
+    if (isLinkRecord(record) && !record.dsl && (root === undefined || record.scene === root)) {
+      const [source, target] = [endpointNode(record.link.source), endpointNode(record.link.target)];
+      if (source !== undefined && target !== undefined && ended.has(source) && ended.has(target)) {
+        content[linkKey(record.link.id)] = { ...record, dsl: { object, element: record.link.id } };
+        adopted.push(record.link.id);
+      }
+    }
+  }
+  return adopted;
+};
+
+/** The ids the nodes {@link adoptDrawn} adopted are drawn with once rebuilt from their text: their identity's ids. */
+export const redrawnIds = (content: ContentMap, adopted: readonly string[]): ReadonlyMap<string, string> =>
+  new Map(
+    adopted.flatMap((id) => {
+      const record = content[nodeKey(id)];
+      return isNodeRecord(record) && record.dsl
+        ? [[id, elementId(record.dsl.object, record.dsl.element)] as const]
+        : [];
+    }),
+  );
+
+/**
+ * Moves the ends of the links the text does not say (a link to a free point, or to a shape it cannot) onto the nodes
+ * their shapes were redrawn as (`renamed`, from {@link redrawnIds}), which would otherwise end on nodes that are gone.
+ * A link whose shape is gone (left out of the text, whether adopted now or by an earlier rebuild) goes with it, as one
+ * does when its shape is deleted on the canvas.
+ */
+export const reattachLinks = (content: ContentMap, renamed: ReadonlyMap<string, string>): void => {
+  const moved = (end: Link['source']): Link['source'] | undefined => {
+    if (isPointEndpoint(end) || content[nodeKey(end.node)] !== undefined) {
+      return end;
+    }
+    const node = renamed.get(end.node);
+    return node !== undefined && isNodeRecord(content[nodeKey(node)]) ? { ...end, node } : undefined;
+  };
+  for (const [key, record] of Object.entries(content)) {
+    if (isLinkRecord(record) && !record.dsl) {
+      const [source, target] = [moved(record.link.source), moved(record.link.target)];
+      if (source === undefined || target === undefined) {
+        delete content[key];
+      } else if (source !== record.link.source || target !== record.link.target) {
+        content[key] = { ...record, link: { ...record.link, source, target } };
+      }
+    }
+  }
 };
 
 /** A DSL element as a diagram node holds it, and its frame in the element's own units. */

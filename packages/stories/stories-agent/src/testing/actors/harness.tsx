@@ -21,9 +21,9 @@ import { Filter, Obj, Relation } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { DXN } from '@dxos/keys';
 import { ClientPluginManager } from '@dxos/plugin-client/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import * as CommentOperation from '@dxos/plugin-review/CommentOperation';
 import * as ReviewPlugin from '@dxos/plugin-review/ReviewPlugin';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
@@ -35,11 +35,11 @@ import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import * as Layout from '@dxos/react-ui/Layout';
 import { Loading } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
+import * as StoryEdge from '@dxos/storybook-testing/StoryEdge';
 import { AnchoredTo, Message, Thread } from '@dxos/types';
 import { Cursor } from '@dxos/ui-editor';
 
 import { storyConfig } from '../config.ts';
-import { defaultEdgeEnvironment } from '../story-settings.ts';
 import { type ActorBinding, type ActorSpec, type ThreadMatch } from './actor.ts';
 import { type ActorFlow } from './flow.ts';
 import { actorPresence } from './presence.ts';
@@ -136,8 +136,9 @@ export const withActors = <T,>({ flow, bars = true }: WithActorsProps<T>): Decor
             ...CorePlugins.make(),
             StorybookPlugin.make({}),
             SpacePlugin.make({}),
-            MarkdownPlugin.make(),
-            ReviewPlugin.make({ agentIdentity: { name: 'Review' } }),
+            DocumentPlugin.make(),
+            // The default identity (Kai) only where something answers it.
+            ReviewPlugin.make(flow.agent ? { agentRunner: flow.agent } : { agentIdentity: { name: 'Review' } }),
             StagePlugin({ hue: spec.hue }),
             ...(flow.plugins?.(spec, index) ?? []),
           ]}
@@ -196,7 +197,7 @@ const SoloActor = ({
   useEffect(() => {
     let disposed = false;
     // Separate browsers need a real network; a fresh profile has no EDGE chosen, and local EDGE is rarely running.
-    defaultEdgeEnvironment('dev');
+    StoryEdge.setDefault('dev');
     void fromHost(storyConfig({ persistent: false })).then((services) => {
       if (!disposed) {
         setServices(services);

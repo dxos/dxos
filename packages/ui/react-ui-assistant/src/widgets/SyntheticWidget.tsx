@@ -17,7 +17,7 @@ export type SyntheticWidgetProps = WidgetProps;
  * panels, so it reads as machinery rather than prose, and glyphed as input, because it is a prompt
  * nobody typed.
  */
-export const SyntheticWidget = ({ view, children }: SyntheticWidgetProps) => {
+export const SyntheticWidget = ({ view, children, expanded }: SyntheticWidgetProps) => {
   // `getXmlInnerText`: a model fences blocks in tags of its own, and `getXmlTextChild` would stop
   // at the first one — the reader saw a heading and an opening fence, then nothing.
   const text = getXmlInnerText(children ?? [])?.trim();
@@ -43,6 +43,7 @@ export const SyntheticWidget = ({ view, children }: SyntheticWidgetProps) => {
       label={text.split('\n')[0]}
       testId='assistant.synthetic'
       onChangeOpen={handleChangeOpen}
+      defaultOpen={expanded === 'true'}
     >
       {/* `whitespace-pre-wrap`: the renderer collapses paragraph breaks but keeps single newlines,
           and a wake-up prompt puts its reminder on the line below its own preamble. */}

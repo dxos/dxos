@@ -96,7 +96,7 @@ const makeHarness = async () => {
   const scope = Effect.runSync(Scope.make());
   onTestFinished(() => EffectEx.runPromise(Scope.close(scope, Exit.void)));
   const resolve = <Tag extends EffectContext.Key<any, any>>(tag: Tag) =>
-    EffectEx.runPromise(stack.getServiceResolver().resolve(tag, {}).pipe(Scope.provide(scope)));
+    EffectEx.runPromise(stack.getServiceBroker().resolve(tag, {}).pipe(Scope.provide(scope)));
 
   return { stack, controller, resolve, scope };
 };

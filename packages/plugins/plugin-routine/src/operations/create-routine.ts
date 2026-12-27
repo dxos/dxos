@@ -13,6 +13,8 @@ import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
 import { RoutineCapabilities, RoutineEvents, RoutineOperation } from '#types';
 
+import { ensurePipelineCursor } from '../util/index.ts';
+
 const handler: Operation.WithHandler<typeof RoutineOperation.CreateRoutine> = RoutineOperation.CreateRoutine.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ db, templateId, name, subject, input }) {
@@ -27,7 +29,10 @@ const handler: Operation.WithHandler<typeof RoutineOperation.CreateRoutine> = Ro
         .scaffold({ name, subject, input })
         .pipe(Effect.provideService(Database.Service, Database.makeService(db)));
 
-      return yield* Operation.invoke(SpaceOperation.AddObject, { object }, { spaceId: db.spaceId });
+      const added = yield* Operation.invoke(SpaceOperation.AddObject, { object }, { spaceId: db.spaceId });
+      // A pipeline reads past its own Cursor, which only exists once the routine is saved, so a template cannot bind it.
+      yield* ensurePipelineCursor(object).pipe(Effect.provideService(Database.Service, Database.makeService(db)));
+      return added;
     }),
   ),
 );

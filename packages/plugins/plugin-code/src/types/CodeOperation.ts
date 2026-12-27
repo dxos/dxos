@@ -150,7 +150,7 @@ export const DeleteFile = Operation.make({
     deleted: Schema.Boolean,
   }),
   services: [Database.Service],
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const ScaffoldProject = Operation.make({
   meta: {
@@ -212,7 +212,7 @@ export const ResetProject = Operation.make({
     removed: Schema.Number,
   }),
   services: [Database.Service],
-});
+}).pipe(Operation.mutation('destructive'));
 
 const Diagnostic = Schema.Struct({
   path: Schema.optional(Schema.String),

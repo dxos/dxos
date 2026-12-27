@@ -16,7 +16,7 @@ import { EID } from '@dxos/keys';
 import { LogLevel, log } from '@dxos/log';
 import { type ContentBlock } from '@dxos/types';
 
-import { type Commit } from '../components/Timeline/index.ts';
+import { type Commit, REMOTE_RUNTIME_TAG } from '../components/Timeline/index.ts';
 import {
   ROOT_SPAN_ID,
   type Span,
@@ -118,8 +118,8 @@ export interface BuildExecutionGraphParams {
   resolveOperation?: OperationResolver;
 }
 
-/** An operation's display name and icon, looked up by its key. */
-export type OperationResolver = (key: string) => { name?: string; icon?: string } | undefined;
+/** An operation's display name and icon, looked up by its key and the trace meta of the event that names it. */
+export type OperationResolver = (key: string, meta: Trace.Meta) => { name?: string; icon?: string } | undefined;
 
 /**
  * Builds a Timeline-compatible execution graph from trace messages and active processes.
@@ -336,7 +336,7 @@ const presentEvent = (event: Trace.FlatEvent, toolCallContext: ToolCallContext):
       return undefined;
     }
     const resolved =
-      event.data.name && event.data.icon ? undefined : toolCallContext.resolveOperation?.(event.data.key);
+      event.data.name && event.data.icon ? undefined : toolCallContext.resolveOperation?.(event.data.key, event.meta);
     return {
       icon: event.data.icon ?? resolved?.icon ?? ICONS.operationStart.icon,
       level: ICONS.operationStart.level,
@@ -363,7 +363,7 @@ const presentEvent = (event: Trace.FlatEvent, toolCallContext: ToolCallContext):
             }
           : { icon: ICONS.operationEndError.icon, level: ICONS.operationEndError.level, suffix: ' - Error' };
     const resolved =
-      event.data.name && event.data.icon ? undefined : toolCallContext.resolveOperation?.(event.data.key);
+      event.data.name && event.data.icon ? undefined : toolCallContext.resolveOperation?.(event.data.key, event.meta);
     return {
       icon: event.data.icon ?? resolved?.icon ?? presentation.icon,
       level: presentation.level,
@@ -823,6 +823,9 @@ const spanTreeToCommits = (
     const commitId = formatCommitId(span, commitIndex, presentation.idSuffix);
     // A pending tool call still in flight gets Timeline shimmer styling.
     const shimmer = isPendingToolCallEvent(event, toolCallContext);
+    const remote =
+      span.meta.runtimeName !== undefined && Trace.isEdgeRuntime(Trace.RuntimeName.make(span.meta.runtimeName));
+    const tags = [...(shimmer ? [SHIMMER_EFFECT_TAG] : []), ...(remote ? [REMOTE_RUNTIME_TAG] : [])];
     const commit: Commit = {
       id: commitId,
       branch,
@@ -831,7 +834,7 @@ const spanTreeToCommits = (
       icon: presentation.icon,
       level: presentation.level,
       message: presentation.message,
-      ...(shimmer && { tags: [SHIMMER_EFFECT_TAG] }),
+      ...(tags.length > 0 && { tags }),
     };
     builder.addCommit(commit);
     details[commitId] = event;

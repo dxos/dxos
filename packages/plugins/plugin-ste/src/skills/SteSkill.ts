@@ -4,7 +4,6 @@
 
 // @import-as-namespace
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -100,7 +99,7 @@ export const make = () =>
 
         ## 7. Check the text
 
-        Before you give STE text to the user, run ${Operation.toolName(SteOperation.Verify)} on it
+        Before you give STE text to the user, run ${Skill.toolName(SteOperation.Verify)} on it
         with the mode of the text (procedural, descriptive or mixed).
         1. Correct each error. Correct a warning when the word is not a technical name.
         2. For each word in unknownWords, make sure that it is a technical name or a technical verb. If not, replace it.

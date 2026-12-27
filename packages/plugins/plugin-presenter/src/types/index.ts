@@ -2,6 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
+export * as DefaultTemplate from './DefaultTemplate.ts';
 export * as Presentation from './Presentation.ts';
 export * as PresenterCapabilities from './PresenterCapabilities.ts';
 export * as PresenterEvents from './PresenterEvents.ts';

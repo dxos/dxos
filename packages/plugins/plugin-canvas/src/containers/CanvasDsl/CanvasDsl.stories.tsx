@@ -119,7 +119,7 @@ type Story = StoryObj;
 
 /**
  * 1. The companion shows `diagram kind=grid …`, the text the drawing was written as.
- * 2. Change a label in the text; Rebuild becomes enabled. Press it: the drawing shows the new label.
+ * 2. Change a label in the text and press Rebuild: the drawing shows the new label.
  * 3. Press "Show boxes": the same drawing as placed grid boxes. Press "Show intent" to go back.
  * 4. Type something that does not parse and press Rebuild: the footer names the problem and the drawing is unchanged.
  * 5. Press "Discard edits": the text is the drawing's again.
@@ -133,7 +133,7 @@ export const Default = story('intent', INTENT);
  */
 export const Placed = story('placed', PLACED);
 
-/** The companion reads the drawing in both forms, and Rebuild waits for an edit. */
+/** The companion reads the drawing in both forms; Rebuild is offered before any edit, and Discard edits waits for one. */
 export const Test: Story = {
   ...story('test', INTENT),
   play: async ({ canvasElement }) => {
@@ -141,7 +141,8 @@ export const Test: Story = {
     const editor = await canvas.findByTestId('canvas-dsl.editor', undefined, { timeout: 30_000 });
     await waitFor(() => expect(editor.textContent).toContain('diagram kind=grid'), { timeout: 30_000 });
     await expect(editor.textContent).toContain('group core "Core"');
-    await expect(await canvas.findByTestId('canvas-dsl.rebuild')).toBeDisabled();
+    await expect(await canvas.findByTestId('canvas-dsl.rebuild')).toBeEnabled();
+    await expect(await canvas.findByTestId('canvas-dsl.revert')).toBeDisabled();
 
     await userEvent.click(await canvas.findByTestId('canvas-dsl.form'));
     await waitFor(() =>

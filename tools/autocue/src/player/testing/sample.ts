@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Manifest } from '../types.ts';
+import { type Autocue } from '@dxos/qa';
 
 const SPEC_LINES = [
   'test QA-1: Start a game and play the opening',
@@ -34,7 +34,7 @@ const SPEC_LINES = [
  * Example data for storybook and the dev server: a published chess take with made-up chapter times, so the player
  * can be developed without packing a bundle. Never shipped in a bundle; `pack.mjs` replaces the manifest.
  */
-export const sampleManifest: Manifest = {
+export const sampleManifest: Autocue.Manifest = {
   format: 'autocue@1',
   title: 'Chess (example)',
   created: '2026-10-29T06:00:00.000Z',
@@ -52,6 +52,45 @@ export const sampleManifest: Manifest = {
         { at: 7.5, end: 11, title: 'Play 1... e5' },
         { at: 11, end: 14.9, title: 'Play 2. Nf3' },
       ],
+      perfcue: {
+        result: {
+          path: ['@dxos/plugin-chess', 'Play the opening'],
+          kind: 'perf',
+          status: 'passed',
+          durationMs: 5240,
+          score: 0.86,
+          metrics: { reactCommits: { value: 612, unit: 'count' } },
+          stages: [
+            {
+              name: 'boot',
+              status: 'passed',
+              durationMs: 2100,
+              score: 1,
+              metrics: { reactCommits: { value: 180, unit: 'count', target: 200, limit: 280, score: 1 } },
+            },
+            {
+              name: 'create the game',
+              status: 'passed',
+              durationMs: 640,
+              score: 1,
+              metrics: {
+                reactCommits: { value: 96, unit: 'count', target: 110, limit: 150, score: 1 },
+                heapBytes: { value: 92e6, unit: 'bytes', target: 100e6, limit: 140e6, score: 1 },
+              },
+            },
+            {
+              name: 'play 1. e4',
+              status: 'passed',
+              durationMs: 410,
+              score: 0.4,
+              metrics: {
+                reactCommits: { value: 164, unit: 'count', target: 70, limit: 110, score: 0.3 },
+                heapBytes: { value: 97e6, unit: 'bytes', target: 100e6, limit: 140e6, score: 1 },
+              },
+            },
+          ],
+        },
+      },
       recording: {
         recordedAt: '2026-10-16T10:12:00.000Z',
         target: 'browser',

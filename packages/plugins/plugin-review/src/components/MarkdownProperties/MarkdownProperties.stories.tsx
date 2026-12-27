@@ -13,9 +13,9 @@ import { Query, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { DXN } from '@dxos/keys';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import { translations as spaceTranslations } from '@dxos/plugin-space/translations';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
@@ -89,7 +89,7 @@ const meta = {
         }),
         // Contributes the versioning-state atom consumed by useVersioning.
         SpacePlugin.make({}),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
       ],
     })),
   ],

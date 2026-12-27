@@ -44,5 +44,6 @@
   },
   "publishConfig": {
     "access": "restricted"
-  }
+  },
+  "slice": "testing"
 }

@@ -183,7 +183,8 @@ const buildStoryPluginOptions = ({
 
   // `onInit` fills the holder during client init; the layout plugin publishes it on SpacesAvailable.
   const layoutHolder: { current?: ModuleLayout } = {};
-  const layoutAtom = Atom.make<ModuleLayout | undefined>(undefined);
+  // Kept alive: the layout is published before `ModuleContainer` subscribes, and an unobserved atom drops its value.
+  const layoutAtom = Atom.make<ModuleLayout | undefined>(undefined).pipe(Atom.keepAlive);
   const init = (client: Client, space: Space) =>
     Effect.promise(async () => {
       layoutHolder.current = firstLayout(await onInit?.({ client, space, run: makeRun(client, space) }));
@@ -462,7 +463,7 @@ const PeersHost = ({ props, shared, onReady, contextId, themeMode, Story }: Peer
       <div className='fixed inset-0 grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-base-surface'>
         <Toolbar.Root>
           {props.title && <span className='px-2 font-medium'>{props.title}</span>}
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           {message && <span className='px-2 text-error-text truncate'>{message}</span>}
           {runtime.peers.length > 1 && (
             <Toolbar.ToggleGroup
@@ -596,7 +597,8 @@ const PeerApp = ({
   Wrapper,
   Story,
 }: PeerAppProps) => {
-  const [layoutAtom] = useState(() => Atom.make<ModuleLayout | undefined>(undefined));
+  // Kept alive for the same reason as the single-client harness's layout atom.
+  const [layoutAtom] = useState(() => Atom.make<ModuleLayout | undefined>(undefined).pipe(Atom.keepAlive));
   const options = useMemo<WithPluginManagerOptions>(
     () => ({
       setupEvents,

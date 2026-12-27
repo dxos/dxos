@@ -17,6 +17,7 @@ import { type AiServicePreset, TestAiService } from '@dxos/ai/testing';
 import { TrajectoryStore } from '@dxos/assistant';
 import {
   FeedTraceSink,
+  LayerStack,
   ProcessManager,
   ProcessOperationInvoker,
   RemoteProcessManager,
@@ -34,7 +35,8 @@ import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
@@ -85,11 +87,17 @@ interface TestLayerOptions {
   agent?: AgentServiceRuntime.Options;
 
   /**
-   * Extra services to make available in the service resolver.
+   * Extra services to make available in the service broker.
    * Operations can depend on those services. They may themselves require the {@link Agent.Service}
    * (e.g. a service that wakes other conversations), which is served to them once it is built.
    */
   extraServices?: Layer.Layer<never, never, Agent.Service>;
+
+  /**
+   * Providers the service broker lists and builds, as a plugin's `Capabilities.ServiceProvider` are in the app:
+   * what an operation that discovers a service (`ServiceBroker.query`) finds.
+   */
+  serviceProviders?: readonly Service.AnyProvider[];
 }
 
 export type AssistantTestServices =
@@ -108,7 +116,7 @@ export type AssistantTestServices =
   | AtomRegistry.AtomRegistry
   | OperationHandlerSet.OperationHandlerProvider
   | KeyValueStore.KeyValueStore
-  | ServiceResolver.ServiceResolver
+  | ServiceBroker.ServiceBroker
   | Trace.TraceService
   | Trace.TraceSink
   | FeedTraceSink.FeedTraceSink;
@@ -132,7 +140,7 @@ export const AssistantTestLayer = (
   agentOptions.provider ??= resolvedProvider;
 
   // Resolved services may need `ProcessManager.Service`, but
-  // `ProcessManager.layer` requires the `ServiceResolver` — a construction cycle. Resolve it by
+  // `ProcessManager.layer` requires the `ServiceBroker` — a construction cycle. Resolve it by
   // sharing a late-bound holder: the resolver reads the manager lazily (only at resolution time,
   // when the manager exists), and a downstream layer fills the holder once it is built.
   const processManagerHolder: ProcessManagerHolder = {};
@@ -151,13 +159,13 @@ export const AssistantTestLayer = (
     Layer.provideMerge(Trace.testTraceService({ meta: { processName: 'test' } })),
     // Order matters: in a `provideMerge` chain each layer's *requirements* are satisfied only by
     // layers added later (whose outputs feed it). `captureProcessManager` needs the manager, the
-    // manager needs the `ServiceResolver`, and the resolver needs nothing (it reads the manager via
+    // manager needs the `ServiceBroker`, and the resolver needs nothing (it reads the manager via
     // the holder), so they must appear in exactly this order.
     Layer.provideMerge(captureProcessManager(processManagerHolder)),
     Layer.provideMerge(
       ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
     ),
-    Layer.provideMerge(AssistantTestServiceResolverLayer(options, processManagerHolder, agentServiceHolder)),
+    Layer.provideMerge(AssistantTestServiceBrokerLayer(options, processManagerHolder, agentServiceHolder)),
     Layer.provideMerge(AiService.languageModel(DXN.getName(resolvedModel), { provider: resolvedProvider })),
     Layer.provideMerge(AssistantTestTracingLayer(options.tracing ?? 'noop')),
     Layer.provideMerge(
@@ -191,25 +199,13 @@ const lateAgentService = (holder: AgentServiceHolder): Context.Service.Shape<typ
   return {
     open: (chat, options) => late((service) => service.open(chat, options)),
     hydrate: () => late((service) => service.hydrate()),
-    getContext: (chat) => late((service) => service.getContext(chat)),
-    addContext: (chat, context) => late((service) => service.addContext(chat, context)),
-    submitPrompt: (chat, prompt, options) => late((service) => service.submitPrompt(chat, prompt, options)),
+    sendEvent: (event, options) => late((service) => service.sendEvent(event, options)),
+    delegate: (caller, request) => late((service) => service.delegate(caller, request)),
     running: (chat) => late((service) => service.running(chat)),
     waitForCompletion: (chat) => late((service) => service.waitForCompletion(chat)),
     terminate: (chat) => late((service) => service.terminate(chat)),
     subscribeEphemeral: (chat, options) =>
       Stream.unwrap(late((service) => Effect.succeed(service.subscribeEphemeral(chat, options)))),
-    currentSession: late((service) => service.currentSession),
-    currentFeed: late((service) => service.currentFeed),
-    currentAgent: late((service) => service.currentAgent),
-    currentThread: late((service) => service.currentThread),
-    enqueueMessage: (options) => late((service) => service.enqueueMessage(options)),
-    setAlarm: (options) => late((service) => service.setAlarm(options)),
-    listSessions: (options) => late((service) => service.listSessions(options)),
-    listAgents: () => late((service) => service.listAgents()),
-    spawn: (definition, options) => late((service) => service.spawn(definition, options)),
-    delegate: (request) => late((service) => service.delegate(request)),
-    waitForThread: (thread) => late((service) => service.waitForThread(thread)),
   };
 };
 
@@ -230,15 +226,15 @@ const captureProcessManager = (holder: ProcessManagerHolder): Layer.Layer<never,
   );
 
 /**
- * Service resolver for testing.
+ * Service broker for testing.
  */
-export const AssistantTestServiceResolverLayer = (
-  { extraServices = Layer.empty }: Pick<TestLayerOptions, 'extraServices'>,
+export const AssistantTestServiceBrokerLayer = (
+  { extraServices = Layer.empty, serviceProviders = [] }: Pick<TestLayerOptions, 'extraServices' | 'serviceProviders'>,
   processManagerHolder: ProcessManagerHolder,
   agentServiceHolder: AgentServiceHolder = {},
 ) =>
   Layer.effect(
-    ServiceResolver.ServiceResolver,
+    ServiceBroker.ServiceBroker,
     Effect.gen(function* () {
       const services = yield* Effect.context<Database.Service>().pipe(
         Effect.map(Context.pick(Database.Service)),
@@ -253,28 +249,29 @@ export const AssistantTestServiceResolverLayer = (
         extraServices.pipe(Layer.provide(Layer.succeed(Agent.Service, lateAgentService(agentServiceHolder)))),
       );
 
-      return ServiceResolver.compose(
+      return ServiceBroker.compose(
         // As the app's client contributes it: operations that look an object up across spaces need it.
-        ServiceResolver.succeed(Hypergraph.Service, () => Effect.succeed(Hypergraph.makeService(db.graph))),
-        ServiceResolver.succeed(Agent.Service, () =>
+        ServiceBroker.succeed(Hypergraph.Service, () => Effect.succeed(Hypergraph.makeService(db.graph))),
+        ServiceBroker.succeed(Agent.Service, () =>
           Effect.gen(function* () {
             // Read lazily (like the process manager): filled by `captureAgentService` before any
             // operation resolution runs.
             const agentService = agentServiceHolder.current;
             if (!agentService) {
-              return yield* Effect.fail(new ServiceResolver.ServiceNotAvailableError(Agent.Service.key));
+              return yield* Effect.fail(new ServiceBroker.ServiceNotAvailableError(Agent.Service.key));
             }
             return agentService;
           }),
         ),
-        yield* ServiceResolver.fromRequirements(
+        yield* ServiceBroker.fromRequirements(
           Database.Service,
           OpaqueToolkit.OpaqueToolkitProvider,
           AiService.AiService,
           Registry.Service,
           Credential.CredentialsService,
         ),
-        ServiceResolver.fromContext(extraServicesContext),
+        ServiceBroker.fromContext(extraServicesContext),
+        new LayerStack.LayerStack({ layers: [...serviceProviders] }).getServiceBroker(),
       );
     }),
   );
@@ -331,7 +328,7 @@ export const AssistantTestBaseLayer = ({
         }),
       ),
     ),
-    Layer.provideMerge(registryLayer({ initial: skills })),
+    Layer.provideMerge(registryLayer({ initial: skills.flatMap(Skill.registryEntities) })),
     Layer.provideMerge(OpaqueToolkit.providerLayer(toolkit)),
     Layer.provideMerge(OperationHandlerSet.provide(operationHandlersSet)),
     Layer.provideMerge(KeyValueStore.layerMemory),
@@ -348,7 +345,7 @@ const seedDatabaseRegistry = (skills: readonly Skill.Skill[]): Layer.Layer<never
         return;
       }
       const { db } = yield* Database.Service;
-      db.registry.add(skills);
+      db.registry.add(skills.flatMap(Skill.registryEntities));
     }),
   );
 

@@ -12,10 +12,12 @@ import * as AnimatorCapabilities from '@dxos/plugin-animator/AnimatorCapabilitie
 import * as AnimatorEvents from '@dxos/plugin-animator/AnimatorEvents';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 import * as IllustratorCapabilities from '@dxos/plugin-illustrator/IllustratorCapabilities';
 import * as IllustratorEvents from '@dxos/plugin-illustrator/IllustratorEvents';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownEvents from '@dxos/plugin-markdown/MarkdownEvents';
+import * as MeetingCapabilities from '@dxos/plugin-meeting/MeetingCapabilities';
+import * as MeetingEvents from '@dxos/plugin-meeting/MeetingEvents';
 import { trim } from '@dxos/util';
 
 import { CanvasNamespace } from './src/namespace.ts';
@@ -90,6 +92,16 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/drawing-variant.ts', { with: { type: 'module-url' } }),
     ),
     // The library's objects, where the canvas variant is: the editor's library tool offers them.
+    // Browser-only: the tab is a React component.
+    Capability.lazyModule(
+      'meeting-tab',
+      {
+        provides: [MeetingCapabilities.Tab],
+        activatesOn: MeetingEvents.Start,
+        environments: ['browser', 'tauri'],
+      },
+      () => import('./src/capabilities/meeting-tab.ts', { with: { type: 'module-url' } }),
+    ),
     Capability.lazyModule(
       'library',
       {

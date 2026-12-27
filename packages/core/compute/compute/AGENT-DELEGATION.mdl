@@ -39,8 +39,8 @@ Delegation is started by operations, and there can be many of them. Every one of
 `AgentService`; an operation never spawns a process itself.
 
 `AgentService` is a global singleton that manages agents and sessions. Code finds where it runs
-through `AgentService.currentAgent`, `AgentService.currentSession` and
-`AgentService.currentThread`, which read the current process (`Process.current`) and discover the
+through `Agent.currentAgent`, `Agent.currentSession` and
+`Agent.currentThread`, functions beside the service (`org.dxos.compute.agent-service#F-4`), which read the current process (`Process.current`) and discover the
 `Agent`, `Session` and thread from its annotations.
 `HarnessService` is deprecated; what it serves moves to `AgentService`.
 
@@ -65,6 +65,12 @@ spawns a process for a thread (a tool call, or code execution), it adds a thread
 that thread.
 
 The eventual goal is that every agent has its own identity and its own personal space.
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.agent-service: the service every delegation goes through, and the current-session functions
+```
 
 ## Extensions
 
@@ -312,26 +318,26 @@ feat F-13: AgentService
     then: it goes through `AgentService`, which manages both
 
   req F-13.2:
-    when: code yields `AgentService.currentSession`
+    when: code yields `Agent.currentSession`
     then: it gets the `Session` named by the session annotation of `Process.current`, and fails
           with `NoCurrentSessionError` when there is none
 
   req F-13.3:
-    when: code yields `AgentService.currentAgent`
+    when: code yields `Agent.currentAgent`
     then: it gets the `Agent` named by the agent annotation of `Process.current`, or none for a
           standalone session
 
   req F-13.4:
     when: code needs to find other agents or sessions
-    then: `AgentService` discovers them from the annotations of the processes it manages
+    then: `Agent.listAgents` and `Agent.listSessions` discover them from the annotations of the running processes
 
   req F-13.5:
     when: code uses `HarnessService`
-    then: the service is deprecated; each of its reads and control verbs has an `AgentService`
-          replacement scoped by `currentSession`
+    then: the service is deprecated; each of its reads and control verbs has a replacement in the
+          `Agent` module scoped by `currentSession`
 
   req F-13.6:
-    when: code yields `AgentService.currentThread`
+    when: code yields `Agent.currentThread`
     then: it gets the thread named by the thread annotation of `Process.current`, or none for
           work on the session's main thread
 ```
@@ -353,10 +359,9 @@ feat F-14: Agent module
     then: `Agent.Agent` moves without the helpers that need `@dxos/assistant` (the context binder)
 
   req F-14.3:
-    when: code acts on a session (submits a prompt, reads or adds context, waits, terminates,
-          subscribes to its trace)
+    when: code acts on a session (waits, terminates, subscribes to its trace)
     then: it calls a standalone verb on the `Agent` module that takes the `Agent.Session` as its
-          first argument; there is no session handle with methods
+          first argument, and sends it input with `Agent.sendEvent`; there is no session handle with methods
 ```
 
 ```mdl
@@ -447,6 +452,38 @@ test QA-2: A support agent picks up the tasks a pipeline left and hands each to 
       do: Look at the Drafts and Tasks columns.
       expect: the new drafts cite "Hyperdrive: MySQL connection pooling" and "Cron Triggers: Local testing", and both
         delegated tasks read "Done by" their session
+
+test QA-3: The support sessions look products up in a catalog service the host provides
+  desc: The scripted story `stories-assistant/support/SupportAgentCatalog`, which is QA-2 with the host's services in
+    a column on the right. The host provides a product catalog as a service, and the support sessions reach it through
+    an operation: each looks its product up before it writes or answers. The services column lists every provider the
+    story's service broker reaches; the catalog's card shows it built once the first lookup resolves it, and the calls
+    made to it.
+  actors: human
+  covers: [F-2.2]
+  status: draft
+  given:
+    - the story `stories/stories-assistant/support/SupportAgentCatalog` Default, with the `supportAgentCatalog` scripted
+      model
+  steps:
+    - name: See the host's services
+      do: Look at the services column on the right.
+      expect: it lists the services of the story's host, the product catalog first, not yet built and with no calls
+    - name: Start the generators
+      do: Click "Start the generators" in the Messages column.
+      expect: twelve messages run through the pipeline; the Drafts column holds seven drafts and the Tasks column six
+        tasks
+    - name: Ask the agent to work the tasks
+      do: Click the chip "Work the open support tasks." in the agent's chat.
+      expect: the agent starts a session for the Hyperdrive question and one for the Cron Trigger question
+    - name: Watch the sessions use the catalog
+      do: Wait.
+      expect: each session looks its product up in the product catalog; the catalog's card shows it built, counts two
+        calls, and lists the lookups of "Hyperdrive" and "Cron Triggers" below the stack
+    - name: Check the drafts
+      do: Look at the Drafts and Tasks columns.
+      expect: the Drafts column holds nine drafts, the new ones citing "Hyperdrive: MySQL connection pooling" and
+        "Cron Triggers: Local testing", and both delegated tasks read "Done by" their session
 ```
 
 ## Changelog
@@ -861,4 +898,28 @@ decision D-47: QA-2 walks intra-agent delegation of tracked tasks on the custome
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-1.2, F-2.2, F-2.3]
+```
+
+```mdl
+decision D-48: The support agent demo gets a variant with the host's services stacked on the right, as in the service-mesh story, with a Product Catalog service that the agents use through an operation to look up product information while they work their tasks.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [F-2.2]
+```
+
+```mdl
+decision D-49: QA-3 walks [D-48] in a new story, `support/SupportAgentCatalog`, so QA-2's story is unchanged. The catalog is a `Service.make` contract whose provider a plugin contributes through `Capabilities.ServiceProvider`; the `lookup-product` operation lists the contract in its `services`, so the agent's call resolves it through the host's service broker. Each delegated session looks its product up before it writes or answers. The broker counts no calls to a provider in its own host, so the services column takes the catalog's call count from the catalog's own log.
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2]
+```
+
+```mdl
+decision D-50: The functions about the calling process (`currentSession`, `currentAgent`, `currentThread`, `setAlarm`, discovery) are not members of `AgentService`; they are functions of the `Agent` module over the process manager. A session gets its input through `Agent.sendEvent`, and its context is read from and written to its feed. Follows `org.dxos.compute.agent-service#D-8` and `org.dxos.compute.agent-service#D-17`, and replaces where [D-33], [D-35] and [D-38] put them.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13.2, F-13.3, F-13.4, F-13.5, F-13.6, F-14.3]
+  why: None of them needs the service's own state.
 ```

@@ -9,12 +9,12 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { Doc } from '@dxos/echo-doc';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { type EditorState, commentsState, documentId, overlap } from '@dxos/ui-editor';
 
 import { CommentCapabilities } from '#types';
 
-import { commentSync } from '../extensions/index.ts';
+import { commentSync, createCommentSource } from '../extensions/index.ts';
 import { ReviewNamespace } from '../namespace.ts';
 import { findCommentConfig } from '../util/commentable.ts';
 
@@ -82,7 +82,18 @@ export default Capability.makeModule(
       },
     ]);
 
-    return [extensions, suggestingViewMode];
+    // Rich text documents: the same threads, drawn by the Wordgard editor; no suggestion mode or branches yet.
+    const richComments = Capability.contribute(MarkdownCapabilities.RichCommentProvider, [
+      ({ document, accessor }) => {
+        const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
+        const registry = capabilities.get(Capabilities.AtomRegistry);
+        const stateAtom = capabilities.get(CommentCapabilities.State);
+        const source = createCommentSource({ registry, stateAtom }, { subject: document, accessor }, invokePromise);
+        return source && { ...source, onChange: () => source.updateNames() };
+      },
+    ]);
+
+    return [extensions, richComments, suggestingViewMode];
   }),
 );
 

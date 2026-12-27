@@ -8,6 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import { Database, DXN, Ref } from '@dxos/echo';
 import * as AgentChannels from '@dxos/plugin-agent/AgentChannels';
 import { File } from '@dxos/types';
@@ -23,10 +24,10 @@ const agent = Schema.optional(
   Ref.Ref(Agent.Agent).annotate({ description: 'The agent acting; by default the agent that is running.' }),
 );
 
-// `Agent.Service` names the running agent when `agent` is left out. Declaring it is what makes EDGE run these operations
-// in the caller's conversation, where the service knows the agent. Outside an agent's turn (a trigger, a direct call) no
-// agent is running, so `agent` is required there.
-const services = [Database.Service, DiscordBot.DiscordBotService, Agent.Service];
+// The calling process names the running agent when `agent` is left out. Declaring `Agent.Service` is what makes EDGE run
+// these operations in the caller's conversation, where the process names it. Outside an agent's turn (a trigger, a direct
+// call) no agent is running, so `agent` is required there.
+const services = [Database.Service, DiscordBot.DiscordBotService, Agent.Service, Process.ManagerService];
 
 const Posted = Schema.Struct({
   channel: Schema.String.annotate({ description: 'The Discord channel (or DM) it was posted in.' }),

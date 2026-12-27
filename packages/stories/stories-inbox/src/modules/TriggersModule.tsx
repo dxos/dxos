@@ -77,7 +77,7 @@ const TriggersModuleContainer = ({ space }: { space: Space }) => {
       <Panel.Header>
         <Toolbar.Root>
           <Toolbar.Text>Triggers</Toolbar.Text>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root onClick={start} disabled={state?.enabled}>
             Start dispatcher
           </Button.Root>

@@ -16,7 +16,7 @@ attributed review mechanisms and the surfaces that operate them:
 - **Version history** — named checkpoints, draft branches, time travel, compare/merge, and the
   git-graph Timeline companion.
 
-The editor integration is inverted: `@dxos/plugin-markdown` owns neutral sockets
+The editor integration is inverted: `@dxos/plugin-document` owns neutral sockets
 (`EditorBindingHook`, `ExtensionProvider`, `ViewModeExtension`) and this plugin contributes the
 behaviour — the version-aware editor binding, the comment-sync extension, and the "Suggesting" view
 mode. It depends on no other plugin: message/thread UI comes from `@dxos/react-ui-thread`,
@@ -60,7 +60,7 @@ redefining them:
   hunks are minimized (an insert adjacent to identical text never strikes it), markdown delimiter
   pairs coalesce into one atomic hunk, and accept/reject merge every hunk a range spans.
 - `MarkdownCapabilities.EditorBindingHook` / `ExtensionProvider` / `ViewModeExtension`
-  (`@dxos/plugin-markdown`) — the sockets this plugin contributes to.
+  (`@dxos/plugin-document`) — the sockets this plugin contributes to.
 - `CollaborationOperation.AcceptChange` / `RejectChange` / `AcceptProposal` (`@dxos/app-toolkit`) —
   the durable cherry-pick/revert ops every review surface routes accept/reject through.
 - `ViewState` (`@dxos/react-ui-attention`) — the per-session, per-object state backend for the
@@ -246,9 +246,9 @@ service HistoryProvider
 ```
 
 ```mdl
-service CommentAgentRunner
+service CommentsAgentRunner
   desc: |
-    `AppCapabilities.CommentAgentRunner` (@dxos/app-toolkit): executes one agent turn for a thread +
+    `AppCapabilities.CommentsAgentRunner` (@dxos/app-toolkit): executes one agent turn for a thread +
     subject after the triggering message is in the thread's feed. plugin-assistant contributes it
     (a hidden chat per thread, running on the thread's feed, bound to the subject); stories and tests
     pass a stub through `ReviewPluginOptions.agentRunner`. Without one the agent never fires.
@@ -263,7 +263,9 @@ Comment-thread operations (keys `org.dxos.plugin.review.operation.<name>`):
 ```mdl
 op Create
   key: org.dxos.operation.review.create
-  desc: Create a (staged) comment thread anchored to a subject; seeds CommentsState.drafts.
+  desc: |
+    Show the comments companion, then create a (staged) comment thread anchored to a subject; seeds
+    CommentsState.drafts. The new thread's input takes focus.
   input: { subject: Obj.Any, anchor?: String, name?: String, branch?: String }
 ```
 
@@ -360,9 +362,10 @@ op RespondToThread
   desc: Run one agent turn against a thread. Scheduled by AddMessage when the gate passes.
   input: { thread: Ref<Thread>, subject: Ref<Obj.Any>, messageId: ObjectId }
   note: |
-    Writes a pending reply in the agent's name, runs the turn through `AppCapabilities.CommentAgentRunner` (3-minute
-    timeout), posts the reply text the run returns in the agent's name, then removes the pending reply, or rewrites it
-    as a failure notice when the turn fails. An edit that
+    Writes a pending reply in the agent's name, runs the turn through `AppCapabilities.CommentsAgentRunner` (3-minute
+    timeout), and puts the reply text the run returns in its place, or a failure notice when the turn fails. Meanwhile the
+    pending reply shows the step the agent is at, and its toolbar stops the turn, which then ends and leaves "Stopped.".
+    Turns on one thread run one at a time. An edit that
     collapsed the thread's anchored range is re-anchored to the changed text.
 ```
 
@@ -616,8 +619,9 @@ feat F-7: Independence & testability
 feat F-8: Comment subscriptions
 
   req F-8.1: An object's subscribers MUST live in one `Subscription` annotation on the object
-    (`@dxos/types`), a map keyed by identity DID, written one key at a time so concurrent subscribers
-    merge once the map exists. No object is created per subscriber.
+    (`@dxos/types`), a keyed ECHO annotation that stores each identity DID's entry
+    under its own key, so subscribers written concurrently merge, the first ones included. No object is
+    created per subscriber.
 
   req F-8.2: Commenting MUST subscribe the commenter to the subject's comments, unless they already have
     an entry or are an agent; an unsubscribe outlives later comments.
@@ -727,7 +731,7 @@ test QA-1: Comment on a document, reply, and resolve
     - space: a space is open
     - collection: a collection in that space, to create into
     - doc: a Markdown document named "QA Review Doc" exists in the collection (created via
-      plugin-markdown's [op:createDraft] and placed with `space.addObject`, per its own QA-1)
+      plugin-document's [op:createDraft] and placed with `space.addObject`, per its own QA-1)
     - no comment thread anchored to "QA Review Doc" exists — ABORT rather than reusing one this
       test did not create
   steps:
@@ -775,9 +779,9 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
     - space: a space is open
     - collection: a collection in that space, to create into
     - doc: a Markdown document named "QA Subscriptions Doc" exists in the collection (created via
-      plugin-markdown's [op:createDraft], placed with `space.addObject` and opened with
+      plugin-document's [op:createDraft], placed with `space.addObject` and opened with
       `appToolkit.open`, per its own QA-1), open in a plank with its Comments companion showing
-    - the document has no `org.dxos.annotation.subscription` annotation and no comment thread — ABORT
+    - the document has no `org.dxos.annotation.subscription` entries and no comment thread — ABORT
       rather than reusing one this test did not create
   steps:
     - name: Comment on the document
@@ -788,7 +792,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did];
+        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did];
         const bell = document.querySelector('[data-testid="comments.subscription.toggle"]');
         return !!entry && entry.kinds?.comments !== false && bell?.getAttribute('aria-pressed') === 'true';
 
@@ -799,7 +803,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did];
+        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did];
         const bell = document.querySelector('[data-testid="comments.subscription.toggle"]');
         return entry?.kinds?.comments === false && bell?.getAttribute('aria-pressed') === 'false';
 
@@ -811,7 +815,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        return Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did]?.kinds?.comments === false;
+        return Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did]?.kinds?.comments === false;
 
     - name: Turn notifications back on
       do: Click the bell again.
@@ -942,4 +946,71 @@ decision D-9: The comment agent's runner returns the text of the turn's final re
   for: user:wittjosiah
   affects: [F-6.1, CommentAgentRunner, RespondToThread]
   why: Since the assistant ran chats on trajectory events (dxos#13782), no reply showed in any comment thread, and the pending message vanished when the turn ended.
+```
+
+```mdl
+decision D-10: `Subscription` is a keyed annotation, one meta key per subscriber, so the first subscribers written concurrently on two peers both survive. Subscriptions already stored as one map are still read.
+  date: 2026-11-19
+  by: user:wittjosiah
+  supersedes: D-6
+  affects: [F-8.1]
+```
+
+```mdl
+decision D-11: QA-2 reads the subscriber at `org.dxos.annotation.subscription/<did>`, the key a keyed annotation writes, instead of the `did` field of one subscription map. Fills in [D-10].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: Under D-10 a fresh document never gets the single map, so QA-2's asserts read nothing after a successful subscribe.
+```
+
+```mdl
+decision D-12: While the agent works, its message in a comment thread shows the current step and can stop the turn, as in chats ([org.dxos.plugin.thread#D-51], [org.dxos.plugin.thread#D-53]).
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [RespondToThread, F-6.2]
+```
+
+```mdl
+decision D-13: The reply takes the place of the pending message instead of being posted after it, and turns on one thread run one at a time. Both come from `PendingReply` in `@dxos/app-toolkit`, which chats use too. Fills in [D-12].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [RespondToThread]
+  why: Stopping marks the one message everyone sees, and the turns of a thread share a session, so stopping one would end the others.
+```
+
+```mdl
+decision D-14: A new comment shows the comments tab before its draft is added, so that its input can take focus.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Create]
+  why: The input takes focus as it mounts, and with another companion tab showing it mounted hidden, so typing went nowhere.
+```
+
+```mdl
+decision D-15: The agent's reply in a comment thread links the objects it created or changed, as in chats ([org.dxos.plugin.thread#D-57]), and comments draw a link to an object as a chip. The object the thread is on needs no link.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [RespondToThread]
+  why: The request came from a chat; comments share the agent, and showed such a link as plain text.
+```
+
+```mdl
+decision D-16: The comment agent is called the comments agent: `CommentAgentRunner` is `CommentsAgentRunner`, and so for the names related to it.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [CommentsAgentRunner]
+```
+
+```mdl
+decision D-17: The saved setting keeps its key, `commentAgentMode`. Limits [D-16].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.2]
+  why: Profiles store the key, so a new one would turn the agent back on for a person who set it to `off`.
 ```

@@ -15,6 +15,7 @@ export type SceneMenuCommand =
   | 'delete'
   | 'bring-to-front'
   | 'send-to-back'
+  | 'snap-to-grid'
   | 'group'
   | 'ungroup'
   | 'make-object';
@@ -31,6 +32,8 @@ export type SceneMenuState = {
   canDelete: boolean;
   /** Anything selected to restack. */
   canOrder: boolean;
+  /** Anything selected that can be put on the grid. */
+  canSnap: boolean;
   canGroup: boolean;
   canUngroup: boolean;
   canMakeObject: boolean;
@@ -56,6 +59,7 @@ export const SCENE_MENU_LABELS: Record<SceneMenuCommand, string> = {
   'delete': 'Delete',
   'bring-to-front': 'Bring to front',
   'send-to-back': 'Send to back',
+  'snap-to-grid': 'Snap to grid',
   'group': 'Group',
   'ungroup': 'Ungroup',
   'make-object': 'Make object',
@@ -92,6 +96,7 @@ export const sceneMenuItems = (state: SceneMenuState): SceneMenuItem[] => {
     'delete': edits && state.canDelete,
     'bring-to-front': edits && state.canOrder,
     'send-to-back': edits && state.canOrder,
+    'snap-to-grid': edits && state.canSnap,
     'group': edits && state.canGroup,
     'ungroup': edits && state.canUngroup,
     'make-object': edits && state.canMakeObject,
@@ -107,6 +112,7 @@ export const sceneMenuItems = (state: SceneMenuState): SceneMenuItem[] => {
         'delete',
         'bring-to-front',
         'send-to-back',
+        'snap-to-grid',
         'group',
         'ungroup',
         'make-object',

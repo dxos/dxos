@@ -14,7 +14,7 @@ import { fromHost } from '@dxos/client/local';
 import { Text as EchoText, Obj } from '@dxos/echo';
 import { Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Client, ClientProvider } from '@dxos/react-client';
 import { type Space } from '@dxos/react-client/echo';
 import { ViewStateProvider } from '@dxos/react-ui-attention';
@@ -129,7 +129,7 @@ describe('editor binding lifecycle', () => {
     const { result, rerender } = setup();
     await settled(result);
     // Suggesting → Preview → Source → Suggesting, twice — the dropdown sets
-    // BOTH the editor view mode and the review mode on each hop (see MarkdownArticle), so each step
+    // BOTH the editor view mode and the review mode on each hop (see DocumentArticle), so each step
     // drives the pair the way the UI does. The reported repro ended read-only.
     for (let cycle = 0; cycle < 2; cycle++) {
       act(() => result.current.versioning.setMode('suggesting'));

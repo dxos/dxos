@@ -30,7 +30,7 @@
       "path": "../../../common/util"
     },
     {
-      "path": "../../../plugins/plugin-markdown"
+      "path": "../../../plugins/plugin-document"
     },
     {
       "path": "../../../sdk/app-framework"

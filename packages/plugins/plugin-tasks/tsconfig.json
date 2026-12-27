@@ -124,16 +124,19 @@
       "path": "../plugin-client"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-file"
     },
     {
       "path": "../plugin-github"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-preview"
     },
     {
-      "path": "../plugin-preview"
+      "path": "../plugin-review"
     },
     {
       "path": "../plugin-space"

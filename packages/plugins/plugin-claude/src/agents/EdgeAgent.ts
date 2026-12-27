@@ -16,9 +16,8 @@ import type * as RpcClient from 'effect/rpc/RpcClient';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 
-import { type MakeTurnProducer, type TurnRequest } from '@dxos/agent-runtime';
 import * as Capability from '@dxos/app-framework/Capability';
-import { AiAssistantError, AiContext, TrajectoryStore } from '@dxos/assistant';
+import { AiAssistantError, AiContext, type MakeTurnProducer, TrajectoryStore, type TurnRequest } from '@dxos/assistant';
 import { type Client } from '@dxos/client';
 import { type RemoteProcessManager, accessTokenResolverFromEdge } from '@dxos/compute-runtime';
 import type * as Agent from '@dxos/compute/Agent';

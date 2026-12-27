@@ -76,7 +76,7 @@ export const make = (url: string, { onOperationFacts }: Options = {}) =>
                 make: () => Layer.succeed(FactStore, operationStore),
               }),
             ),
-            // Brain's operations read MemoryService; a process-affinity spec outranks the client's space memory, so
+            // Brain's operations read MemoryService; a process-affinity spec outranks a space's own memory, so
             // they read the remote store instead.
             Capability.contribute(
               Capabilities.ServiceProvider,

@@ -11,9 +11,12 @@ import { type MemoryError, MemoryQuery, MemoryService } from '@dxos/echo-memory'
 import { BrainOperation } from '#types';
 
 import * as QueryLog from '../QueryLog.ts';
+import { prepareCurrentLookup } from './lookup.ts';
 import { AGENT_MAX_ROWS, trimForAgent } from './trim.ts';
 
-export default BrainOperation.QuerySparql.pipe(Operation.withHandler(Effect.fn((input) => querySparql(input))));
+export default BrainOperation.QuerySparql.pipe(
+  Operation.withHandler(Effect.fn((input) => prepareCurrentLookup.pipe(Effect.andThen(querySparql(input))))),
+);
 
 /** The model-facing result of {@link BrainOperation.QuerySparql}. */
 export type QuerySparqlResult = typeof BrainOperation.QuerySparql.output.Type;

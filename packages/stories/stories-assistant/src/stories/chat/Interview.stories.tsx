@@ -7,17 +7,18 @@ import { expect, waitFor, within } from 'storybook/test';
 
 import { Model } from '@dxos/ai';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { type Database, Filter, Obj } from '@dxos/echo';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as Goal from '@dxos/plugin-agent/Goal';
 import * as MemoryOperation from '@dxos/plugin-agent/MemoryOperation';
 import { translations as agentTranslations } from '@dxos/plugin-agent/translations';
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { HasSubject, Organization, Person, ProfileOf } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import { createDecorators, storyParameters, submitPrompt } from '../../testing/index.ts';
 
 const meta: Meta<typeof ModuleContainer.Root> = {
@@ -35,7 +36,7 @@ type Story = StoryObj<typeof meta>;
 
 const { text, toolCall, promptIncludes } = ScriptedLanguageModel;
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 // Not exported by plugin-agent, whose skills module is internal.
 const INTERVIEW_SKILL_KEY = 'org.dxos.skill.interview';
@@ -194,7 +195,7 @@ const INTERLOCUTOR = {
 
 const decorators = createDecorators({
   createAgent: INTERLOCUTOR,
-  plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+  plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
   types: INTERVIEW_TYPES,
   skills: [INTERVIEW_SKILL_KEY],
   onChatCreated: captureDatabase,
@@ -256,15 +257,21 @@ const waitForSpace = async (
  * interviewee's profile panel and the agent's state (mode, counts, facts, knowledge graph).
  *
  * Test:
- * 1. Enter "Hi, I am Rich." — the agent resolves Rich (the panel title changes) and asks what he is focused on.
- * 2. Enter any answer — two facts about what Rich works on and two proposed goals appear in the panel.
- * 3. Enter any answer — a fact about the blocker appears.
- * 4. Enter any answer — both goals become Confirmed and the agent summarizes.
+ * 1. Pick the suggestion above the prompt (the introduction) — the agent resolves Rich (the panel title changes) and
+ *    asks what he is focused on.
+ * 2. Pick the next suggestion, or enter any answer — two facts about what Rich works on and two proposed goals appear
+ *    in the panel.
+ * 3. Pick the next, or enter any answer — a fact about the blocker appears.
+ * 4. Pick the last, or enter any answer — both goals become Confirmed and the agent summarizes.
  */
 export const Default: Story = {
   decorators,
   args: {
-    layout: [[StoryRole.Chat], [StoryRole.Profile], [StoryRole.AgentState, StoryRole.AgentKnowledge]],
+    layout: [
+      [{ type: StoryRole.Chat, data: { suggestions: PROMPTS } satisfies ChatModuleData }],
+      [StoryRole.Profile],
+      [StoryRole.AgentState, StoryRole.AgentKnowledge],
+    ],
   },
 };
 
@@ -334,20 +341,25 @@ export const TestInterviewScripted: Story = {
   },
 };
 
+/** {@link Live}'s opening requests: the introduction, then a goal with a deadline. */
+const LIVE_REQUESTS = ['Hi, I am Rich.', 'Get the interlocutor demo working end to end by the end of October.'];
+
 /**
  * The same agent and layout on a real model: DeepSeek V4 Pro, served through EDGE with the story's
  * identity, so no key reaches the browser. Live AI, so excluded from CI.
  *
  * Steps:
- * 1. Enter "Hi, I am Rich." — the agent states its purpose, resolves you (the panel title becomes your name) and asks one open question.
- * 2. Describe a goal with a deadline (e.g. "Get the interlocutor demo working end to end by the end of October.") — a proposed goal and facts appear in the panel.
+ * 1. Pick the suggestion above the prompt (the introduction) — the agent states its purpose, resolves you (the panel
+ *    title becomes your name) and asks one open question.
+ * 2. Pick the next suggestion (a goal with a deadline), or describe one of your own — a proposed goal and facts appear
+ *    in the panel.
  * 3. Answer its follow-ups (why, obstacles, who is involved) — each answer adds facts.
  * 4. When it reads your goals back, confirm them — the goals become Confirmed and the agent summarizes.
  */
 export const Live: Story = {
   decorators: createDecorators({
     createAgent: INTERLOCUTOR,
-    plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+    plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
     types: INTERVIEW_TYPES,
     skills: [INTERVIEW_SKILL_KEY],
     // Set before the first turn so the interview runs on the model it is evaluated on.
@@ -358,7 +370,11 @@ export const Live: Story = {
     },
   }),
   args: {
-    layout: [[StoryRole.Chat], [StoryRole.Profile], [StoryRole.AgentState, StoryRole.AgentKnowledge]],
+    layout: [
+      [{ type: StoryRole.Chat, data: { suggestions: LIVE_REQUESTS } satisfies ChatModuleData }],
+      [StoryRole.Profile],
+      [StoryRole.AgentState, StoryRole.AgentKnowledge],
+    ],
   },
   tags: ['!test'],
 };

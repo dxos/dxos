@@ -12,16 +12,31 @@
   ],
   "references": [
     {
+      "path": "../../common/diagram"
+    },
+    {
       "path": "../../common/invariant"
     },
     {
       "path": "../../core/echo/echo"
     },
     {
+      "path": "../react-primitives/react-focus"
+    },
+    {
       "path": "../react-ui"
     },
     {
+      "path": "../react-ui-canvas-editor"
+    },
+    {
       "path": "../react-ui-dnd"
+    },
+    {
+      "path": "../react-ui-editor"
+    },
+    {
+      "path": "../ui-editor"
     },
     {
       "path": "../ui-theme"

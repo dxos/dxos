@@ -15,9 +15,9 @@ import { Collection, Database, Feed, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as IncidentSpace from '@dxos/plugin-debug/IncidentSpace';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
@@ -256,7 +256,7 @@ const task = createEvalRunner({
     Ref.make(MarkdownSkill.make()),
     Ref.make(ProjectSkill.make()),
   ],
-  plugins: [ProjectsPlugin.make(), TasksPlugin.make(), MarkdownPlugin.make()],
+  plugins: [ProjectsPlugin.make(), TasksPlugin.make(), DocumentPlugin.make()],
   types: [Project.Project, Markdown.Document, Outline.Outline, Task.Task, TaskSet.TaskSet, Collection.Collection],
   // Four tasks, each reading several documents and writing one; well past a single-tool budget.
   timeout: 900_000,

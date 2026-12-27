@@ -31,7 +31,7 @@ const config: Plugin.PluginConfig = Plugin.config({
     source: 'https://github.com/dxos/dxos/tree/main/packages/plugins/plugin-agent',
     icon: { key: 'ph--chats-circle--regular', hue: 'violet' },
     tags: ['labs', 'assistant'],
-    dependsOn: ['org.dxos.plugin.assistant', 'org.dxos.plugin.thread'],
+    dependsOn: ['org.dxos.plugin.assistant', 'org.dxos.plugin.brain', 'org.dxos.plugin.thread'],
   },
   modules: [
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),

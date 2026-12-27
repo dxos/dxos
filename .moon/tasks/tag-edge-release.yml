@@ -23,6 +23,8 @@ tasks:
       - /packages/core/compute/plugin-builder/src/**/*
       - /packages/core/compute/plugin-host-cloudflare/src/**/*
       - /packages/sdk/app-framework/src/vite-plugin/**/*
+      # Set per run on the nightly only (`check.yml` `check-edge`), so that run executes the check.
+      - $DX_CHECK_RUN_ID
     outputs:
       - dist/plugin
     options:

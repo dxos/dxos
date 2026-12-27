@@ -6,7 +6,8 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Filter, Obj, Query, Ref, Relation } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 import { Text } from '@dxos/schema';
 import { ProfileOf } from '@dxos/types';
 
@@ -35,9 +36,7 @@ const handler: Operation.WithHandler<typeof MemoryOperation.UpdateProfile> = Mem
       const existing = relation ? Relation.getSource(relation) : undefined;
       if (relation && existing && Obj.instanceOf(Markdown.Document, existing)) {
         const text = yield* Database.load(existing.content);
-        Obj.update(text, (text) => {
-          text.content = content;
-        });
+        MarkdownContent.writeMarkdown(existing, text, content);
         Relation.update(relation, (relation) => {
           relation.lastResearchedAt = now;
         });

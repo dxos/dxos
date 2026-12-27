@@ -41,7 +41,7 @@ import {
 import { ToolExecutionServices } from '../tool-runtime/index.ts';
 import * as AiContext from './AiContext.ts';
 import * as Legacy from './Legacy.ts';
-import * as ThreadToolkit from './thread-toolkit.ts';
+import * as ThreadToolkit from './ThreadToolkit.ts';
 import { createToolkit } from './toolkit.ts';
 import * as TrajectoryStore from './TrajectoryStore.ts';
 
@@ -92,6 +92,23 @@ export type RunProps<R = never> = {
    * that schedules lanes. Turns that may delegate also get `thread_wait`.
    */
   delegation?: boolean;
+
+  /**
+   * Takes up the prompts queued since the turn began, read after each round of tool calls and before the model is
+   * called again (the one point where a user message can join without splitting a tool call from its result). Each
+   * is consumed by this turn where it joins, so the reader's correction steers the work in progress instead of
+   * waiting for it to end. A turn that ends without calling tools leaves its queue to the next turn.
+   */
+  steer?: Effect.Effect<readonly Message.Message[], never, Database.Service>;
+
+  /** Refuses a tool call before it runs: the text answered becomes the call's result (a mode's limit on its turn). */
+  toolGate?: (name: string) => string | undefined;
+
+  /**
+   * Notes placed in the conversation, never in the system prompt: when the turn begins, and after a summary replaced
+   * the history, when what it dropped has to be said again.
+   */
+  notes?: (reason: 'began' | 'compacted') => Effect.Effect<readonly string[], never, Database.Service>;
 };
 
 export type TurnSource = TrajectoryStore.TurnSource;
@@ -106,6 +123,8 @@ export type Options = {
    * prompt on every turn. The session is feed-centric and cannot reach its chat, so these are passed in.
    */
   instructions?: readonly Instructions.Instructions[];
+  /** Skills the conversation has unless it turned them off (see `AiContext.BinderOptions.defaultSkills`). */
+  defaultSkills?: AiContext.BinderOptions['defaultSkills'];
 };
 
 /**
@@ -139,6 +158,7 @@ export class Session extends Resource {
       feed: this._feed,
       runtime: this._runtime,
       registry: options.registry,
+      defaultSkills: options.defaultSkills,
     });
   }
 
@@ -236,10 +256,14 @@ export class Session extends Resource {
   #outputEvents(
     message: Message.Message,
     turn: Trajectory.ThreadId,
-    prompt: { source?: TurnSource; resumed: boolean; written: boolean },
+    prompt: { source?: TurnSource; resumed: boolean; written: boolean; steered: Set<string> },
   ) {
     if (message.sender.role !== 'user') {
       return [toEvent(message, turn)];
+    }
+    // A queued prompt taken up mid-turn is already on the feed: consumed where it joins, not copied.
+    if (prompt.steered.has(message.id)) {
+      return TrajectoryStore.promptEvents(message, turn, { message: message.id });
     }
     if (prompt.written) {
       return [toEvent(message, turn, { role: 'event', name: 'system' })];
@@ -289,7 +313,7 @@ export class Session extends Resource {
                 delegate: params.delegation,
               }),
             );
-      const prompt = { source, resumed, written: false };
+      const prompt = { source, resumed, written: false, steered: new Set<string>() };
       markWork('session.history-loaded');
       const skills = this.context.getSkills();
       const objects = this.context.getObjects();
@@ -332,10 +356,19 @@ export class Session extends Resource {
           return text;
         });
 
+      // A summary says everything again, so the notes for a turn that only began are left out after one.
+      let compacted = false;
       const request = new AiRequest.Request({
         summarizationThreshold: SUMMARY_THRESHOLD,
         observer: params.observer,
         persist: params.persist,
+        toolGate: params.toolGate,
+        afterSummary: params.notes
+          ? Effect.suspend(() => {
+              compacted = true;
+              return params.notes?.('compacted') ?? Effect.succeed([]);
+            }).pipe(Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)))
+          : undefined,
         onOutput: (message) =>
           TrajectoryStore.append(this._feed, this.#outputEvents(message, turn, prompt)).pipe(
             Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)),
@@ -353,6 +386,12 @@ export class Session extends Resource {
         system: params.system,
         systemPrompt: yield* formatSystem(skills, objects),
       });
+
+      if (params.notes && !compacted) {
+        for (const note of yield* params.notes('began')) {
+          yield* request.submitNotice(note);
+        }
+      }
 
       markWork('session.request-begun');
 
@@ -410,6 +449,14 @@ export class Session extends Resource {
 
         yield* request.runTools({ toolkit });
         markWork('session.tools-done');
+        if (params.steer) {
+          for (const message of yield* params.steer) {
+            if (!prompt.steered.has(message.id)) {
+              prompt.steered.add(message.id);
+              yield* request.submitPrompt(message);
+            }
+          }
+        }
         return 'continue' as const;
       }).pipe(Effect.scoped);
 

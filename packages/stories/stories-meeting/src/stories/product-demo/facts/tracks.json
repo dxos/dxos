@@ -1,0 +1,37 @@
+{
+  "hash": "6ef7e3efe2344776cfb7",
+  "style": "talking",
+  "duration": 30.38,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Thanks for joining, Kofi. Before the board update I want to go through third quarter revenue.",
+      "start": 1.5,
+      "end": 7.01
+    },
+    {
+      "speaker": "kofi",
+      "text": "Northpine Robotics is still our largest account, and Grace Liu confirmed the renewal last week.",
+      "start": 7.46,
+      "end": 13.63
+    },
+    {
+      "speaker": "astrid",
+      "text": "Good. Nadia Petrov was not happy after the cache incident at Okapi Payments.",
+      "start": 14.08,
+      "end": 19.93
+    },
+    {
+      "speaker": "kofi",
+      "text": "Okapi Payments paid the September invoice, but they dropped twelve seats. Lumen Biotech signed in September.",
+      "start": 20.38,
+      "end": 27.93
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/6ef7e3efe2344776cfb7",
+  "tracks": {
+    "astrid": 3547845,
+    "kofi": 3712984,
+    "kai": 14399
+  }
+}

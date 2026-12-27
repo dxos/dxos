@@ -3,4 +3,3 @@
 //
 
 export * from './decorators.ts';
-export * from './testing.ts';

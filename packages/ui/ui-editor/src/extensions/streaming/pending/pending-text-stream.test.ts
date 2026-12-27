@@ -65,6 +65,19 @@ describe('PendingTextStreamer', () => {
     expect(sink.snapshot().final).toBe('hello world');
   });
 
+  test('word mode reveals text already shown as an interim at once', ({ expect }) => {
+    const sink = memoryPendingTextSink();
+    const streamer = new PendingTextStreamer(sink, { mode: 'word', scheduler: createFakeScheduler() });
+
+    streamer.start();
+    streamer.pushInterim('one two');
+    expect(sink.snapshot()).toMatchObject({ final: '', interim: 'one two' });
+    streamer.push('one two three');
+    expect(sink.snapshot()).toMatchObject({ final: 'one two three', interim: '' });
+    streamer.pushInterim('four');
+    expect(sink.snapshot().interim).toBe(' four');
+  });
+
   test('word mode reveals one word per interval', ({ expect }) => {
     const scheduler = createFakeScheduler();
     const sink = memoryPendingTextSink();

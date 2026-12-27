@@ -32,6 +32,8 @@ export type ProfileSession = {
    * each realm actually spent.
    */
   endStage: () => Promise<{ files: string[]; cpu: RealmCpu[] }>;
+  /** Starts profiling a realm that appeared mid-stage, such as a worker a page load spawned. */
+  add: (target: Attached) => Promise<void>;
 };
 
 /**
@@ -88,30 +90,58 @@ export const startProfiling = (outputDir: string): ProfileSession => {
 
   let label = 'unstarted';
   const started: Attached[] = [];
+  // A worker can enroll while the stage ends; its profiler must be recorded before the stop pass or it is lost.
+  const enrolling = new Set<Promise<void>>();
+  let accepting = false;
+
+  const enroll = async (target: Attached) => {
+    const enabled = await target.cdp.trySend('Profiler.enable');
+    if (enabled === undefined) {
+      return;
+    }
+    await target.cdp.trySend('Profiler.setSamplingInterval', { interval: SAMPLING_INTERVAL_US });
+    if ((await target.cdp.trySend('Profiler.start')) !== undefined) {
+      started.push(target);
+    }
+  };
+
+  const add = async (target: Attached) => {
+    if (!accepting) {
+      return;
+    }
+    const enrollment = enroll(target);
+    enrolling.add(enrollment);
+    try {
+      await enrollment;
+    } finally {
+      enrolling.delete(enrollment);
+    }
+  };
 
   const begin = async (current: Attached[]) => {
     started.length = 0;
+    accepting = true;
     for (const target of current) {
-      const enabled = await target.cdp.trySend('Profiler.enable');
-      if (enabled === undefined) {
-        continue;
-      }
-      await target.cdp.trySend('Profiler.setSamplingInterval', { interval: SAMPLING_INTERVAL_US });
-      if ((await target.cdp.trySend('Profiler.start')) !== undefined) {
-        started.push(target);
-      }
+      await add(target);
     }
   };
 
   const end = async (): Promise<{ files: string[]; cpu: RealmCpu[] }> => {
+    accepting = false;
+    await Promise.all(enrolling);
     const files: string[] = [];
     const cpu: RealmCpu[] = [];
+    // Two workers from one script share a name; only the later ones are numbered, so a realm lines up across runs.
+    const seen = new Map<string, number>();
     for (const target of started) {
       const result = await target.cdp.trySend<{ profile: CpuProfile }>('Profiler.stop');
       if (!result?.profile) {
         continue;
       }
-      const file = path.join(outputDir, `${label}-${target.name.replace(/[^a-z0-9]+/gi, '_')}.cpuprofile`);
+      const realm = target.name.replace(/[^a-z0-9]+/gi, '_');
+      const count = (seen.get(realm) ?? 0) + 1;
+      seen.set(realm, count);
+      const file = path.join(outputDir, `${label}-${count === 1 ? realm : `${realm}_${count}`}.cpuprofile`);
       writeFileSync(file, JSON.stringify(result.profile));
       files.push(file);
       cpu.push({ kind: target.kind, name: target.name, ...sampledCpuMs(result.profile) });
@@ -125,5 +155,6 @@ export const startProfiling = (outputDir: string): ProfileSession => {
       await begin(current);
     },
     endStage: end,
+    add,
   };
 };

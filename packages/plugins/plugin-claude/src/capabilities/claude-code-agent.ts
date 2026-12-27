@@ -10,12 +10,13 @@ import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 
 import * as ClaudeChoices from '../agents/ClaudeChoices.ts';
 import * as CodeAgent from '../agents/CodeAgent.ts';
+import { claudeCodeToken } from '../claude-code-token.ts';
 import { CLAUDE_CODE_AGENT } from '../constants.ts';
 import { ClaudeCodeProcess } from '../process/index.ts';
 
 /**
  * Claude Code on this machine: run through the desktop app's agent helper over ACP as a chat's agent,
- * and as a process of its own for a chat that names it, which starts the agent through `ShellService`.
+ * and as a process of its own for a chat that names it, which starts the agent on the host through `MachineService`.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -25,6 +26,8 @@ export default Capability.makeModule(
       icon: 'px--anthropic--regular',
       choices: ClaudeChoices.CHOICES,
       mode: (chat) => chat.session?.agentMode,
+      // The space's subscription token, so the agent signs in as the connected account rather than the machine's.
+      credential: claudeCodeToken,
       // Read by the ACP adapter as Agent SDK options: Composer's lookups run without a permission card each.
       sessionMeta: ({ server, readOnlyTools, chat }) => ({
         claudeCode: {

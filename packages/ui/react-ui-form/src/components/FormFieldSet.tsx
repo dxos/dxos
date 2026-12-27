@@ -10,7 +10,7 @@ import * as SystemButton from '@dxos/react-ui/SystemButton';
 
 import { type FormPresentation } from '#types';
 
-import { useFormContext } from '../hooks/index.ts';
+import { FOREIGN_FIELDS_ATTRIBUTE, useFormContext } from '../hooks/index.ts';
 
 const FORM_FIELDSET_NAME = 'Form.FieldSet';
 
@@ -28,6 +28,8 @@ export type FormFieldSetProps = PropsWithChildren<{
   'actions'?: ReactNode;
   /** A nested object's group: its fields bordered and indented under the legend. Set by the dispatcher, never read from context. */
   'nested'?: boolean;
+  /** The fields edit another object than the form's own does (an inline reference's target). */
+  'foreign'?: boolean;
   /** The set's presentation in place of the form's layout, as a field override's is. */
   'presentation'?: FormPresentation;
   'data-testid'?: string;
@@ -49,6 +51,7 @@ export const FormFieldSet = ({
   onOpenChange,
   actions,
   nested,
+  foreign,
   presentation,
   'data-testid': testId,
 }: FormFieldSetProps) => {
@@ -59,6 +62,7 @@ export const FormFieldSet = ({
     setOpenState(next);
     onOpenChange?.(next);
   };
+  const marks = foreign ? { [FOREIGN_FIELDS_ATTRIBUTE]: '' } : undefined;
   const showLabel = (presentation ?? layout) !== 'inline' && !!label;
   const canCollapse = !!collapsible && showLabel && Children.toArray(children).length > 0;
   const helper = description && <Fieldset.HelperText>{description}</Fieldset.HelperText>;
@@ -95,7 +99,7 @@ export const FormFieldSet = ({
   if (canCollapse) {
     return (
       <Collapsible.Root asChild open={open} onOpenChange={({ open }) => setOpen(open)}>
-        <Fieldset.Root gutter='inherit' data-testid={testId}>
+        <Fieldset.Root gutter='inherit' {...marks} data-testid={testId}>
           {legend}
           {helper}
           <Collapsible.Content gutter='inherit'>{fields}</Collapsible.Content>
@@ -105,7 +109,7 @@ export const FormFieldSet = ({
   }
 
   return (
-    <Fieldset.Root gutter='inherit' data-testid={testId}>
+    <Fieldset.Root gutter='inherit' {...marks} data-testid={testId}>
       {legend}
       {helper}
       {fields}

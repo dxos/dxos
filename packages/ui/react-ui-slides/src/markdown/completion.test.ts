@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { frontmatterCompletion, layoutOptions } from './completion.ts';
+import { frontmatterCompletion, layoutOptions, regionCompletion, regionNames } from './completion.ts';
 import { FRONTMATTER_KEYS, LAYOUTS } from './frontmatter.ts';
 
 /** Completes at the `|` marker. */
@@ -72,5 +72,39 @@ describe('frontmatterCompletion', () => {
     expect(complete('---\nlay|out: cover\n---\n')).toBeNull();
     // The delimiter is part of the block, but it is not a key line.
     expect(complete('--|-\nlayout: cover\n---\n')).toBeNull();
+  });
+});
+
+describe('regionCompletion', () => {
+  const names = ['left', 'right', 'footer'];
+  const complete = (marked: string) => regionCompletion(marked.replace('|', ''), marked.indexOf('|'), names);
+
+  test('offers the names after `::` at the start of a line, and closes the marker', () => {
+    const result = complete('# Title\n\n::|');
+    expect(result?.options).toEqual(names);
+    expect(result?.close).toBe(true);
+    expect(complete('# Title\n\n::r|')?.options).toEqual(['right']);
+    // A marker already closed is not closed again, and a name it already joins is not offered.
+    expect(complete('::r|::')?.close).toBe(false);
+    expect(complete('::left+|')?.options).toEqual(['right', 'footer']);
+  });
+
+  test('a name before others in the marker leaves them as written, and is not one of them', ({ expect }) => {
+    expect(complete('::|+right::')?.options).toEqual(['left', 'footer']);
+    expect(complete('::l|+right::')?.close).toBe(false);
+    expect(complete('::l|+right')?.close).toBe(false);
+  });
+
+  test('offers nothing mid-line, in the frontmatter or in the notes', () => {
+    expect(complete('Text ::|')).toBeNull();
+    expect(complete('---\n::|\n---\n')).toBeNull();
+    expect(complete('# Title\n\n<!--\n::|\n-->')).toBeNull();
+  });
+});
+
+describe('regionNames', () => {
+  test("a built-in layout's regions, its first written `left`", () => {
+    expect(regionNames('---\nlayout: two-cols\n---\n')).toEqual(['left', 'right']);
+    expect(regionNames('---\nlayout: two-cols-header\n---\n')).toContain('left');
   });
 });

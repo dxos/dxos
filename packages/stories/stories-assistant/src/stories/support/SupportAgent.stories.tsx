@@ -3,43 +3,20 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { ScriptedScene } from '@dxos/ai/testing';
-import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
-import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import { Blob, Feed, Tag } from '@dxos/echo';
-import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
-import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
-import { SpacePlugin } from '@dxos/plugin-space/testing';
-import { TagIndex } from '@dxos/schema';
-import {
-  Cites,
-  CORPUS,
-  EntitiesPlugin,
-  ResearchPlugin,
-  ResponderPlugin,
-  SupportProvider,
-  SupportRole,
-  seed,
-  moduleSurfaces as supportSurfaces,
-} from '@dxos/stories-support/testing';
+import { CORPUS } from '@dxos/stories-support/testing';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
-import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlugin';
-import { Message, Organization, Person } from '@dxos/types';
 
-import { type ChatPlaneModuleData, StoryRole } from '../../modules/index.ts';
 import {
-  Scripts,
   SUPPORT_DELEGATED,
   SUPPORT_REQUEST,
   SUPPORT_SESSIONS,
   type SupportSessionKey,
   supportSessionDone,
 } from '../../scripts/index.ts';
-import { SupportAgentPlugin, SupportSkill, createDecorators, storyParameters } from '../../testing/index.ts';
+import { storyParameters } from '../../testing/index.ts';
+import { renderSupport, supportAgentStory, supportChats, supportColumns } from './SupportStory.tsx';
 
 /**
  * The support inbox of `stories-support`, with an agent working the tasks its pipeline leaves for people. Messages from
@@ -53,11 +30,7 @@ import { SupportAgentPlugin, SupportSkill, createDecorators, storyParameters } f
  */
 const meta: Meta<typeof ModuleContainer.Root> = {
   title: 'stories/stories-assistant/support/SupportAgent',
-  render: (args) => (
-    <SupportProvider stageDelay='150 millis' interval='900 millis'>
-      <ModuleContainer.Root {...args} />
-    </SupportProvider>
-  ),
+  render: renderSupport,
   parameters: storyParameters,
 };
 
@@ -65,55 +38,10 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** The research the pipeline runs times out for the last message, so its question becomes a task. */
-const FAULTS = CORPUS.filter((entry) => entry.fault === 'research').map((entry) => entry.text);
-
 const supportAgent: Story = {
-  decorators: createDecorators({
-    types: [
-      Blob.Blob,
-      Cites.Cites,
-      Feed.Feed,
-      Mailbox.Mailbox,
-      Message.Message,
-      Organization.Organization,
-      Person.Person,
-      Tag.Tag,
-      TagIndex.TagIndex,
-    ],
-    plugins: [
-      // Files the document a session writes: markdown's create operation adds it through plugin-space.
-      SpacePlugin.make({}),
-      BrainPlugin.make(),
-      EntitiesPlugin(),
-      ResearchPlugin({ failOn: (question) => FAULTS.includes(question) }),
-      ResponderPlugin(),
-      ModuleSurfacesPlugin.make('org.dxos.stories.support.modules', supportSurfaces),
-      SupportAgentPlugin(),
-    ],
-    onInit: async ({ space }) => {
-      await seed(space.db);
-    },
-    skills: [SupportSkill.key, DelegationSkill.key, PlanningSkill.key, MarkdownSkill.key],
-    scripted: ScriptedScene.play(Scripts.supportAgent),
-    assistantSettings: { parallelThreads: true },
-  }),
+  ...supportAgentStory({ script: 'supportAgent' }),
   args: {
-    // The inbox on the left, stacked over the tasks and drafts it leaves, so the agent's chats get the rest.
-    layout: [
-      [SupportRole.Messages, SupportRole.Tasks],
-      [SupportRole.Pipeline, SupportRole.Drafts],
-      [
-        {
-          type: StoryRole.ChatPlane,
-          data: {
-            kind: 'chats',
-            suggestions: [SUPPORT_REQUEST],
-            align: 'start',
-          } satisfies ChatPlaneModuleData,
-        },
-      ],
-    ],
+    layout: [...supportColumns, [supportChats]],
     columns: 'minmax(18rem,22rem)_minmax(18rem,22rem)_1fr',
   },
 };

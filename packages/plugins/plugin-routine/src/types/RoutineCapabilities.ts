@@ -5,8 +5,8 @@
 import type * as Effect from 'effect/Effect';
 import type * as Schema from 'effect/Schema';
 
-import type { DelegationStrategy } from '@dxos/agent-runtime';
 import * as Capability from '@dxos/app-framework/Capability';
+import type { DelegationStrategy } from '@dxos/assistant';
 import * as Routine from '@dxos/compute/Routine';
 import type { Database, Obj } from '@dxos/echo';
 

@@ -19,5 +19,6 @@
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
     "wrangler": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

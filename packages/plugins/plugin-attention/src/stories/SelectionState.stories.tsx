@@ -23,8 +23,8 @@ import {
 
 //
 // Editor ViewState aspect — local (localStorage) backed, per document id.
-// Mirrors plugin-markdown's editor-view-state.ts but defined inline so
-// plugin-attention does not depend on plugin-markdown.
+// Mirrors plugin-document's editor-view-state.ts but defined inline so
+// plugin-attention does not depend on plugin-document.
 //
 
 const editorViewStateAspect = ViewState.define({

@@ -14,12 +14,19 @@ import { AppCapabilities } from '../../app-framework/index.ts';
 // Stable fallbacks so the hooks degrade to "no progress" when the ProgressRegistry host is absent
 // (e.g., a storybook, a test, or a minimal app config) rather than throwing.
 const emptySnapshotAtom = Atom.make<Progress.Snapshot>({ updatedAt: '', tasks: [] });
+const alwaysOnlineAtom = Atom.make(true);
 const noMonitorAtom = Atom.make<Progress.TaskProgress | undefined>(undefined);
 
 /** All active progress providers (aggregate). */
 export const useProgressMonitors = (): readonly Progress.TaskProgress[] => {
   const registry = Hooks.useOptionalCapability(AppCapabilities.ProgressRegistry);
   return useAtomValue(registry?.snapshotAtom ?? emptySnapshotAtom).tasks;
+};
+
+/** Whether the app has a connection for remote work to progress over. */
+export const useProgressOnline = (): boolean => {
+  const registry = Hooks.useOptionalCapability(AppCapabilities.ProgressRegistry);
+  return useAtomValue(registry?.onlineAtom ?? alwaysOnlineAtom);
 };
 
 /** One provider's live state, by name. */

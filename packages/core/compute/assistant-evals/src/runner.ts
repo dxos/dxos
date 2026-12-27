@@ -11,7 +11,7 @@ import * as Schema from 'effect/Schema';
 import type { Evalite } from 'evalite';
 import { afterAll } from 'vitest';
 
-import { AgentService as AgentSessions, type MakeTurnProducer } from '@dxos/agent-runtime';
+import { AgentService as AgentSessions } from '@dxos/agent-runtime';
 import { AiService, AiUsage, Model } from '@dxos/ai';
 import { AiServiceTestingPreset } from '@dxos/ai/testing';
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
@@ -19,14 +19,14 @@ import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import { type TestHarness } from '@dxos/app-framework/testing';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import { AiContext, type MakeTurnProducer, TrajectoryStore } from '@dxos/assistant';
 import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
 import { Config } from '@dxos/client';
 import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import type * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { EDGE_URLS } from '@dxos/config';
@@ -212,7 +212,7 @@ const runInstructions = <I>(
         },
         { spaceId },
       );
-    }).pipe(Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service))),
+    }).pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service))),
   );
 
 /**
@@ -256,8 +256,13 @@ const runAgentSession = <I>(
       const turn = (text: string, said = text, attached?: ChatRequest.Context) =>
         Effect.gen(function* () {
           transcript.push({ role: 'user', text: said });
-          yield* Agent.submitPrompt(agent.chat, ChatRequest.createPromptContent({ message: text, context: attached }));
-          yield* Agent.waitForCompletion(agent.chat);
+          yield* Agent.sendEvent(
+            {
+              content: ChatRequest.createPromptContent({ message: text, context: attached }),
+              target: { kind: 'session', session: agent.chat },
+            },
+            { wait: true },
+          );
           const messages = yield* TrajectoryStore.messages(agent.feed);
           const reply = messages
             .slice(seen)
@@ -285,7 +290,7 @@ const runAgentSession = <I>(
       return reply.length > 0 ? reply : undefined;
     }).pipe(
       Effect.scoped,
-      Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service, Agent.Service, Registry.Service)),
+      Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service, Agent.Service, Registry.Service)),
     ),
   );
 
@@ -536,7 +541,7 @@ export function createEvalRunner<I, O>(
           seeded = yield* Effect.promise(() =>
             harness.runPromise(
               seedFn({ spaceId: defaultSpace.id, instructions }).pipe(
-                Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, Database.Service)),
+                Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, Database.Service)),
               ),
             ),
           );
@@ -603,11 +608,7 @@ export function createEvalRunner<I, O>(
 
         // What a scorer runs against: the space and its trace feed, the runtime's operations, and
         // what this run reports about itself.
-        const space = ServiceResolver.provide(
-          { space: defaultSpace.id },
-          Database.Service,
-          FeedTraceSink.FeedTraceSink,
-        );
+        const space = ServiceBroker.provide({ space: defaultSpace.id }, Database.Service, FeedTraceSink.FeedTraceSink);
         const provideRun = Scorer.sessionServices({ durationMillis, transcript, modelCalls: calls });
 
         // Graded one dimension at a time: `Scorer.shared` memoizes a completed exit, so two

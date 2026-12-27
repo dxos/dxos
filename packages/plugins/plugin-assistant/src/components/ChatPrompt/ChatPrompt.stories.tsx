@@ -79,7 +79,7 @@ const DefaultStory = ({ tasksVisible: initialTasksVisible, running }: StoryArgs)
           {/* `attendableId` is the graph node contributed actions are filed under; the story's chat
               has no node, so the row shows only its own controls unless a plugin renders one. The
               checklist is the prompt's own disclosed region now, not a sibling the story places. */}
-          <Chat.Prompt {...chatProps} outline preset={preset?.id} />
+          <Chat.Prompt {...chatProps} preset={preset?.id} />
         </Chat.Root>
       </div>
     </div>
@@ -209,11 +209,11 @@ export const TestSendWhileRunning: Story = {
 };
 
 /**
- * A full queue (the default three prompts behind a running turn) takes no more: with text typed the control stays
- * Stop rather than offering Send, and Enter leaves the text in the editor rather than queueing a fourth.
+ * The queue has no limit: with several prompts already waiting behind a running turn, the control still offers Send
+ * and Enter takes the text.
  */
-export const TestQueueFull: Story = {
-  args: { running: true, queued: ['First', 'Second', 'Third'] },
+export const TestQueueUnlimited: Story = {
+  args: { running: true, queued: ['First', 'Second', 'Third', 'Fourth', 'Fifth'] },
   play: async ({ canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
     const editor = await waitFor(
@@ -227,15 +227,12 @@ export const TestQueueFull: Story = {
       { timeout: 30_000 },
     );
     await userEvent.click(editor);
-    await userEvent.type(editor, 'a fourth');
-
-    // The one control stays Stop rather than turning into Send: the running turn can still be
-    // interrupted. Polled, since the queue is counted once the seeded entries come back from the feed.
-    await waitFor(() => expect(canvas.getByTestId('assistant.send')).toHaveAccessibleName('Stop processing'), {
+    await userEvent.type(editor, 'a sixth');
+    await waitFor(() => expect(canvas.getByTestId('assistant.send')).toHaveAccessibleName('Send'), {
       timeout: 30_000,
     });
     await userEvent.keyboard('{Enter}');
-    await expect(editor).toHaveTextContent('a fourth');
+    await waitFor(() => expect(editor).not.toHaveTextContent('a sixth'));
   },
 };
 

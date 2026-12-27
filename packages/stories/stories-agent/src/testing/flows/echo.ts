@@ -21,8 +21,8 @@ import {
   readDrawingContent,
 } from '@dxos/plugin-canvas/Architecture';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as Presentation from '@dxos/plugin-presenter/Presentation';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import { RoutinePlugin } from '@dxos/plugin-routine/testing';

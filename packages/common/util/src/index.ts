@@ -38,6 +38,7 @@ export * from './no-infer.ts';
 export * from './object.ts';
 export * from './order-keys.ts';
 export * from './order.ts';
+export * from './partial-json.ts';
 export * from './pick.ts';
 export * from './platform.ts';
 export * from './print.ts';

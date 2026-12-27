@@ -5,6 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { addDays, addMinutes, format, startOfDay, startOfWeek } from 'date-fns';
 import React, { useMemo, useRef, useState } from 'react';
+import { expect, within } from 'storybook/test';
 
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -84,6 +85,7 @@ export const Week: StoryObj<typeof Calendar.Week> = {
         { id: '4', title: '1:1', start: at(3, 14, 0), end: at(3, 15, 0) },
         { id: '5', title: 'Focus', start: at(3, 14, 30), end: at(3, 16, 0) },
         { id: '6', title: 'Planning', start: at(4, 10, 0), end: at(4, 11, 30) },
+        { id: '7', title: 'Retro', start: at(4, 11, 30), end: at(4, 13, 0) },
       ];
     }, []);
     const [events, setEvents] = useState<CalendarEvent[]>(initial);
@@ -106,5 +108,22 @@ export const Week: StoryObj<typeof Calendar.Week> = {
         </Panel.Root>
       </Calendar.Root>
     );
+  },
+  // Every side of an event keeps one pixel clear of the line beside it, so back-to-back events do not touch.
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const event = async (title: string) => {
+      const block = (await canvas.findByText(title)).closest<HTMLElement>('[data-testid="calendar.week.event"]');
+      return { block, rect: block?.getBoundingClientRect() ?? new DOMRect() };
+    };
+    const [lunch, planning, retro] = [await event('Lunch'), await event('Planning'), await event('Retro')];
+    const column = lunch.block?.parentElement?.getBoundingClientRect() ?? new DOMRect();
+    const line = 1;
+    await expect(lunch.rect.left - column.left - line).toBeCloseTo(1, 1);
+    await expect(column.right - lunch.rect.right).toBeCloseTo(1, 1);
+    // Noon to one, at 48 pixels to an hour.
+    await expect(lunch.rect.top - column.top - 12 * 48 - line).toBeCloseTo(1, 1);
+    await expect(column.top + 13 * 48 - lunch.rect.bottom).toBeCloseTo(1, 1);
+    await expect(retro.rect.top - planning.rect.bottom).toBeCloseTo(line + 2, 1);
   },
 };

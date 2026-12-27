@@ -18,8 +18,6 @@ import { seedTestData } from '@dxos/types/testing';
 
 import * as TranscriptionPlugin from '#meta';
 
-import { TestItem } from './testing.ts';
-
 // TODO(mykola): Make API easier to use.
 // TODO(mykola): Delete after enabling vector indexing by default.
 export const enableQueryIndexes = (services: { QueryService?: any }) =>
@@ -49,7 +47,7 @@ type StoryDecoratorsOptions = {
 
 /**
  * Standard plugin-manager decorator for transcription stories: core plugins, `ClientPlugin` with
- * `Person`/`Organization`/`TestItem` schemas + seeded test data, plus `PreviewPlugin` and
+ * `Person`/`Organization` schemas + seeded test data, plus `PreviewPlugin` and
  * `TranscriptionPlugin`. Toggle `enableVectorIndex` for entity-extraction.
  */
 export const createStoryDecorators = ({ enableVectorIndex = false }: StoryDecoratorsOptions = {}): Decorator[] => [
@@ -62,7 +60,7 @@ export const createStoryDecorators = ({ enableVectorIndex = false }: StoryDecora
         ...CorePlugins.make(),
         StorybookPlugin.make({}),
         ClientPlugin.make({
-          types: [TestItem, Person.Person, Organization.Organization],
+          types: [Person.Person, Organization.Organization],
           config: edgeUrl ? new Config({ runtime: { services: { edge: { url: edgeUrl } } } }) : undefined,
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {

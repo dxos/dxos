@@ -69,5 +69,6 @@
     "rolldown": {
       "optional": true
     }
-  }
+  },
+  "slice": "tooling"
 }

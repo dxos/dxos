@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { type LayoutIntent, type ModelIntent, type Scene } from '@dxos/scene';
 
-import { CATALOGS_3D, camera3D, config3d } from './config3d.tsx';
+import { CATALOGS_3D, config3d } from './config3d.tsx';
 
 const CAMERA: Scene.Camera3D = {
   target: { x: 0, y: 0, z: 0 },
@@ -16,8 +16,6 @@ const CAMERA: Scene.Camera3D = {
   fov: 0.8,
   projection: 'perspective',
 };
-
-const SIZE = { width: 800, height: 600 };
 
 const document: Scene.SceneDocument = {
   scenes: [{ id: 's', dim: '3d', layout: 'root', camera: CAMERA }],
@@ -39,14 +37,6 @@ describe('config3d', () => {
     expect(CATALOGS_3D.map((catalog) => catalog.id)).toEqual(['cad', 'presentation', 'neu-light', 'neu-dark']);
     expect(config3d.display.themes.map((theme) => theme.id)).toEqual(['cad', 'presentation', 'neu-light', 'neu-dark']);
     expect(Object.keys(CATALOGS_3D[1].styles).length).toBeGreaterThan(0);
-  });
-
-  test('fit frames the open layout and zoom keeps the angle', () => {
-    const fitted = camera3D.fit(CAMERA, document, 'root', { width: 800, height: 600 });
-    expect(fitted.target.x).toBeCloseTo(11);
-    expect(fitted.yaw).toBe(CAMERA.yaw);
-    expect(camera3D.zoom(CAMERA, 2, SIZE).distance).toBeCloseTo(20);
-    expect(camera3D.percent(camera3D.zoom(CAMERA, 0.5, SIZE), CAMERA)).toBe(200);
   });
 
   test('a paste lands a major grid unit further along each ground axis, and gizmos snap to a minor unit, 15° and a tenth', () => {
@@ -73,10 +63,5 @@ describe('config3d', () => {
     });
     expect(intents).toEqual([{ kind: 'join', id: 'union-1', operands: ['a', 'b'] }]);
     expect(selected).toEqual(['union-1']);
-  });
-
-  test('reset keeps the authored view and its distance, looking at the middle of the content', () => {
-    const reset = camera3D.reset(CAMERA, document, 'root', { width: 800, height: 600 });
-    expect(reset).toEqual({ ...CAMERA, target: { x: 11, y: 0, z: 0 } });
   });
 });

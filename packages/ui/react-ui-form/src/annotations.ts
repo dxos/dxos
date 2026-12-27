@@ -123,6 +123,11 @@ export const DEFAULT_LAYOUT_NAME = Annotation.DEFAULT_LAYOUT_NAME;
 export const pairLayout = (first: string, second: string): string =>
   `<grid cols="2" fixed="true"><field name="${first}"/><field name="${second}"/></grid>`;
 
+export const DirectoryAnnotationId = '@dxos/schema/annotation/Directory';
+
+/** Marks a string that is a folder's absolute path on this device; the form offers the host's folder dialog for it. */
+export const DirectoryAnnotation = createAnnotationHelper<boolean>(DirectoryAnnotationId);
+
 /** Marks a field whose value is one of the theme's hues; the form renders the hue picker for it. */
 export const HueAnnotation = createAnnotationHelper<boolean>(HueAnnotationId);
 

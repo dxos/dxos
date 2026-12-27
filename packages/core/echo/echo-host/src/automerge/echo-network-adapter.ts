@@ -10,7 +10,7 @@ import {
   type PeerMetadata,
 } from '@automerge/automerge-repo';
 
-import { Event, Trigger, synchronized } from '@dxos/async';
+import { Event, Trigger, synchronized, yieldOrContinue } from '@dxos/async';
 import { type Context, LifecycleState } from '@dxos/context';
 import { invariant } from '@dxos/invariant';
 import { type PublicKey, type SpaceId } from '@dxos/keys';
@@ -270,6 +270,9 @@ export class EchoNetworkAdapter extends NetworkAdapter {
           }
 
           this._onMessage(connectionEntry, value as Message);
+          // Buffered frames resolve `read()` as microtasks, so an edge batch would otherwise drain in one
+          // task and keep timers and RPCs waiting until every frame's sync work is done.
+          await yieldOrContinue('smooth');
         }
       } catch (err) {
         if (connectionEntry.isOpen) {

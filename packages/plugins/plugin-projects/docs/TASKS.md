@@ -651,7 +651,7 @@ deletion guards (Phase 5) are separate planned follow-ups.**
       `assistant-toolkit`'s `syncObjects`, which had no tests and now has three. Tags were never
       affected (refs take an earlier branch) — asserted so a reordering is caught.
 
-- [x] **plugin-markdown ops resolve LLM-provided refs via the db** — `ref.tryLoad is not a
+- [x] **plugin-document ops resolve LLM-provided refs via the db** — `ref.tryLoad is not a
 function` when a tool-call `doc` ref decodes without a resolver; the five doc-ref ops
       (update/create-branch/create-checkpoint/get-history/merge-branch) now use
       `Database.resolve(doc, Markdown.Document)` (typed check included). Residual follow-up:

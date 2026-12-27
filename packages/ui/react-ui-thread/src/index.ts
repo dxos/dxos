@@ -15,10 +15,9 @@ export { Message } from './Message/index.ts';
 export type {
   MessageAuthorNameProps,
   MessageBodyProps,
-  MessageGroupProps,
+  MessageGrouping,
   MessageHeadingProps,
   MessageRootProps,
-  MessageTextboxProps,
   MessageTileProps,
   MessageTimeProps,
 } from './Message/index.ts';

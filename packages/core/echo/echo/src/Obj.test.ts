@@ -5,7 +5,7 @@
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { EID } from '@dxos/keys';
+import { DXN, EID } from '@dxos/keys';
 
 import type * as Change from './Change.ts';
 import * as Entity from './Entity.ts';
@@ -319,6 +319,19 @@ describe('Obj', () => {
 
       expect(cloned.employer?.target?.name).toBe('Updated DXOS');
       expect(person.employer?.target?.name).toBe('Updated DXOS');
+    });
+
+    test('deep clone keeps a ref by URI alone, which nothing here resolves', ({ expect }) => {
+      const person = Obj.make(TestSchema.Person, {
+        name: 'Alice',
+        email: 'alice@example.com',
+        username: 'alice',
+        employer: Ref.fromURI(DXN.make('com.example.organization.dxos')),
+      });
+
+      const cloned = Obj.clone(person, { deep: 'all' });
+
+      expect(cloned.employer?.uri).toEqual(person.employer?.uri);
     });
 
     test('deep clone recursively clones referenced objects', ({ expect }) => {

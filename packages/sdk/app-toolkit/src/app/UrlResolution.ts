@@ -14,7 +14,7 @@ import * as UrlPath from './UrlPath.ts';
 
 /**
  * Resolve a browser pathname under the pair-chain URL grammar (`UrlPath`) to a graph node id, for
- * in-app internal-link click-through (e.g. plugin-markdown's internal markdown links) where only a
+ * in-app internal-link click-through (e.g. plugin-document's internal markdown links) where only a
  * pathname is on hand rather than an already-parsed pair chain. Only the first plank (id-bearing)
  * pair is resolved — a link always targets a single node, so anything past it (a linked pair, or
  * a second plank copied from a shared deck link) is ignored. Returns `Option.none()` for a pathname

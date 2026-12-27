@@ -9,6 +9,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError } from '@dxos/errors';
 import { log } from '@dxos/log';
 
+import * as ModuleImport from './module-import.ts';
 import * as PluginAssetCache from './plugin-asset-cache.ts';
 import * as PluginManifest from './plugin-manifest.ts';
 import * as Plugin from './plugin.ts';
@@ -250,10 +251,13 @@ const fromDefinition = (
       .flatMap(({ url, adapter }) => [url, ...(adapter?.url.startsWith('.') ? [adapter.url] : [])])
       .map((url) => [
         url,
-        () =>
-          EffectEx.runPromise(cache.resolve(pluginId, new URL(url, manifestUrl).toString())).then(
-            (resolved) => import(/* @vite-ignore */ resolved),
-          ),
+        ModuleImport.wrap(
+          () =>
+            EffectEx.runPromise(cache.resolve(pluginId, new URL(url, manifestUrl).toString())).then(
+              (resolved) => import(/* @vite-ignore */ resolved),
+            ),
+          { id: `${pluginId}:${url}`, source: 'remote-plugin' },
+        ),
       ]),
   );
   return Plugin.fromManifest(definition, loaders).make();
@@ -290,10 +294,13 @@ const loadFromManifest = (
       ? fromDefinition(manifest.key, manifestUrl, manifest.definition, cache)
       : normalizePluginExport(
           yield* Effect.tryPromise({
-            try: () =>
-              EffectEx.runPromise(
-                manifest.dev ? Effect.succeed(manifest.entryUrl) : cache.resolve(manifest.key, manifest.entryUrl),
-              ).then((entryUrl) => import(/* @vite-ignore */ entryUrl)),
+            try: ModuleImport.wrap(
+              () =>
+                EffectEx.runPromise(
+                  manifest.dev ? Effect.succeed(manifest.entryUrl) : cache.resolve(manifest.key, manifest.entryUrl),
+                ).then((entryUrl) => import(/* @vite-ignore */ entryUrl)),
+              { id: manifest.key, source: 'remote-plugin' },
+            ),
             catch: (cause) =>
               new RemotePluginLoadError({ context: { locator: manifestUrl, reason: 'import-failed' }, cause }),
           }),

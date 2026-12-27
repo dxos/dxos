@@ -8,18 +8,9 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import { Filter, Registry } from '@dxos/echo';
 
-import {
-  brief,
-  enabledSkills,
-  isEnabled,
-  knownSkills,
-  operationCandidates,
-  ranked,
-  sameKey,
-  skillKey,
-  withInput,
-} from './catalog.ts';
+import { brief, isEnabled, knownSkills, operationCandidates, ranked, sameKey, skillKey, withInput } from './catalog.ts';
 import { QueryOperations } from './definitions.ts';
+import { enabledSkills } from './enabled-skills.ts';
 
 export default QueryOperations.pipe(
   Operation.withHandler(

@@ -61,6 +61,7 @@ export type UseEditorMenu = {
   | 'onCancel'
   | 'onQueryChange'
   | 'onNavigate'
+  | 'onHighlight'
 >;
 
 /**
@@ -243,6 +244,11 @@ export const useEditorMenu = ({
     });
   }, []);
 
+  const handleHighlight = useCallback<NonNullable<UseEditorMenu['onHighlight']>>((item) => {
+    currentRef.current = item;
+    setCurrentItem(item.id);
+  }, []);
+
   // Array props are compared by CONTENT, not identity: a caller writing `trigger={['#']}` inline
   // hands over a new array every render, and a changed extension destroys and recreates the view —
   // blurring the editor mid-keystroke. The memo reads them back from the key, so the React Compiler keys it the
@@ -300,5 +306,6 @@ export const useEditorMenu = ({
     onCancel: handleCancel,
     onQueryChange: handleQueryChange,
     onNavigate: handleNavigate,
+    onHighlight: handleHighlight,
   };
 };

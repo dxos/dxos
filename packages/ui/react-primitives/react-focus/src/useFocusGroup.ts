@@ -66,6 +66,10 @@ const HORIZONTAL_KEYS = ['ArrowLeft', 'ArrowRight'];
 const VERTICAL_KEYS = ['ArrowUp', 'ArrowDown'];
 const BACKWARD_KEYS = ['ArrowUp', 'ArrowLeft'];
 
+/** Smooth unless the user asked for reduced motion. */
+const getScrollBehavior = (element: HTMLElement): ScrollBehavior =>
+  element.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+
 /** Keys the browser gives to a text field; the group must not take them back. */
 const isTextEntry = (element: HTMLElement): boolean =>
   element.isContentEditable ||
@@ -301,7 +305,9 @@ export const useFocusGroup = ({
       const next = item && (isTabbable(item) ? item : getEntryTarget(item));
       if (next) {
         event.preventDefault();
-        next.focus();
+        // A plain `focus()` jumps to centre an off-screen item; scrolling to the nearest edge keeps the step continuous.
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: getScrollBehavior(next) });
       }
     };
 

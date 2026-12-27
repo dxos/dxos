@@ -6,7 +6,7 @@ import React from 'react';
 
 import { Obj } from '@dxos/echo';
 
-import { MeetingArticle, MeetingsList } from '#containers';
+import { MeetingArticle, MeetingList } from '#containers';
 
 export type MeetingCompanionProps = {
   role: string;
@@ -18,8 +18,10 @@ export type MeetingCompanionProps = {
 export const MeetingCompanion = ({ role, subject, companionTo }: MeetingCompanionProps) => {
   if (subject === 'meeting') {
     // The surface filter already guarantees a Channel, but `companionTo` is untyped on the article data.
-    return Obj.isObject(companionTo) ? <MeetingsList companionTo={companionTo} /> : null;
+    return Obj.isObject(companionTo) ? <MeetingList companionTo={companionTo} /> : null;
   }
 
-  return <MeetingArticle role={role} subject={subject} />;
+  return (
+    <MeetingArticle role={role} subject={subject} companionTo={Obj.isObject(companionTo) ? companionTo : undefined} />
+  );
 };

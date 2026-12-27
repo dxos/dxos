@@ -1,0 +1,114 @@
+---
+id: org.dxos.plugin.viewport
+name: ViewportPlugin
+version: 0.1.0
+---
+
+Lets the in-app assistant see what the user sees ("Viewport"). A skill gives the agent three read-only
+tools over the live UI: the visible planks and surfaces, the app graph behind them, and a PNG screenshot
+of one visible surface returned as an image the model can look at.
+
+All three operations require `ViewportService`, a plain Effect tag whose only provider is contributed in
+the `browser` and `tauri` environments. No other host (EDGE, a sandbox, a node CLI) provides it, so the
+process manager there fails them with `ServiceNotAvailable` rather than reading a window that is not
+there.
+
+## Extensions
+
+| Term | URI                        |
+|------|----------------------------|
+| `op` | `org.dxos.mdl.op@1.1`      |
+| `test` | `org.dxos.mdl.test@1.0`  |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## Operations
+
+```mdl
+op listSurfaces
+  key: org.dxos.operation.viewport.listSurfaces
+  desc: Lists the layout, the attended items and each visible plank or surface with the object it shows.
+  input:
+    limit?: number          # 1..200, default 40
+    includeHidden?: boolean # also planks scrolled off screen or not mounted
+  output:
+    layout?: { mode: string, workspace: string, active: string[], inactive: string[], dialogOpen: boolean, sidebarOpen: boolean, complementarySidebarOpen: boolean }
+    attention: string[]
+    window: { width: number, height: number }
+    surfaces: Array<{ id: string, kind: plank | attendable | surface, role?: string, component?: string, type?: string, label?: string, subject?: { dxn?: string, typename?: string, name?: string, id?: string }, attended: boolean, mounted: boolean, visible: boolean, bounds?: { x: number, y: number, width: number, height: number } }>
+    truncated: number
+  effects: []
+```
+
+```mdl
+op queryGraph
+  key: org.dxos.operation.viewport.queryGraph
+  desc: Reads app-graph nodes breadth first from a node id (the root by default), bounded by depth and count.
+  input:
+    id?: string        # qualified graph path
+    depth?: number     # 0..4, default 1
+    limit?: number     # 1..200, default 50
+    actions?: boolean  # include each node's actions and the operations they invoke
+  output:
+    nodes: Array<{ id: string, type: string, label?: string, parent?: string, depth: number, childCount: number, subject?: object, actions?: Array<{ id: string, label?: string, operation?: string, disabled?: boolean }> }>
+    truncated: boolean
+  effects: []
+```
+
+```mdl
+op captureSurface
+  key: org.dxos.operation.viewport.captureSurface
+  desc: Captures one visible plank or surface as a PNG and returns it as an image content block.
+  input:
+    id: string         # from listSurfaces
+    role?: string      # disambiguates surfaces sharing an id
+    maxWidth?: number  # 200..2048, default 1280
+  output: ContentBlockResult  # a text block and an image block (base64 PNG)
+  effects: []
+```
+
+## QA
+
+```mdl
+test QA-1: The assistant sees the open document
+  desc: |
+    The plugin has no surface of its own; the only gesture is prompting the assistant with the
+    Viewport skill enabled.
+  actors: agent
+  status: unverified
+  given:
+    - an identity exists
+    - Composer runs in a browser with the Viewport and Markdown plugins enabled
+    - a markdown document named "Viewport QA" is open in the deck and attended
+  steps:
+    - name: List the visible surfaces
+      do: Ask the assistant "what am I looking at?" with the Viewport skill enabled.
+      invoke: org.dxos.operation.viewport.listSurfaces {}
+      capture: visible
+      expect: a plank whose subject name is "Viewport QA" is listed, attended and visible
+      assert: return $visible.surfaces.some((s) => s.kind === 'plank' && s.attended && s.subject?.name === 'Viewport QA');
+    - name: Read its node in the app graph
+      do: Ask the assistant what it can do with the document.
+      invoke: org.dxos.operation.viewport.queryGraph { id: $visible.layout.active[0], depth: 0, actions: true }
+      capture: graph
+      expect: the node is returned with at least one action naming an operation
+      assert: return $graph.nodes.length === 1 && $graph.nodes[0].actions.some((a) => a.operation);
+    - name: Screenshot the plank
+      do: Ask the assistant to describe how the document looks.
+      invoke: org.dxos.operation.viewport.captureSurface { id: $visible.layout.active[0] }
+      capture: shot
+      expect: the result carries an image block with base64 PNG data
+      assert: return $shot.content.some((b) => b._tag === 'image' && b.source.mediaType === 'image/png');
+```
+
+## Changelog
+
+```mdl
+decision D-1: The viewport tools are backed by a browser-only `ViewportService` provider rather than by `Capability.Service`, so that the operations' declared services alone keep them in the user's window.
+  date: 2026-12-04
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [ViewportPlugin, ViewportService]
+  why: `Capability.Service` is ambient in every app host, including node and workerd; an operation that only declared it would run headless and report an empty screen.
+  rejected:
+    - Declaring `Capability.Service` like the debug snapshot: it would run remotely and lie about what is visible.
+```

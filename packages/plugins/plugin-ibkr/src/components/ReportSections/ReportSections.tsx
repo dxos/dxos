@@ -102,7 +102,7 @@ export const ReportSections = Util.composable<HTMLDivElement, ReportSectionsProp
             id: String(index),
             date: formatDate(trade.date),
             symbol: trade.symbol,
-            side: trade.side,
+            side: t(`trade.side.${trade.side}.label`),
             quantity: Math.abs(trade.quantity),
             price: trade.price,
           })),

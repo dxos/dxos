@@ -44,6 +44,31 @@ describe('layoutTree', () => {
     expect(problems[0].message).toContain('cycle');
   });
 
+  test('walks each layout once, however many paths reach it, and still reports a cycle', () => {
+    // Each level places the next through two layouts, so the paths to the last level double with every level, and the
+    // last level places the first again.
+    const levels = 40;
+    const layouts: Scene.LayoutRecord2D[] = [];
+    for (let level = 0; level < levels; level++) {
+      const next = `l${level + 1}`;
+      layouts.push(
+        layout(`l${level}`, [`a${level}`, `b${level}`]),
+        layout(`a${level}`, [next]),
+        layout(`b${level}`, [next]),
+      );
+    }
+    layouts.push(layout(`l${levels}`, ['l0']));
+    const { order, problems } = layoutTree({
+      scenes: [scene2D('s', 'l0')],
+      layouts,
+      models: [model(layouts.map(({ id }) => id))],
+    });
+    expect(order).toHaveLength(layouts.length);
+    expect(new Set(order).size).toBe(layouts.length);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ id: `l${levels}`, element: 'to-l0' });
+  });
+
   test('placesCycle: an object may not be placed in its own parts, directly or through another object', () => {
     // a places of-b (parts b); b places of-a (parts a), so placing of-a in b closes a loop through a.
     const doc: Scene.SceneDocument = {

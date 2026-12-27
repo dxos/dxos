@@ -106,7 +106,14 @@ export default Capability.makeModule(() =>
           AppSurface.object(AppSurface.Section, Event.Event),
         ),
         component: EventArticleSurface,
-        props: ({ role, data: { subject, attendableId, nodeId } }) => ({ role, subject, attendableId, nodeId }),
+        props: ({ role, data }) => ({
+          role,
+          subject: data.subject,
+          attendableId: data.attendableId,
+          nodeId: data.nodeId,
+          // Set where the event is shown beside its calendar, or embedded with no graph node to resolve it from.
+          companionTo: 'companionTo' in data ? data.companionTo : undefined,
+        }),
       }),
       Surface.create({
         id: 'calendar',

@@ -21,7 +21,7 @@ const DefaultStory = () => {
 const meta = {
   title: 'plugins/plugin-calls/containers/CallSidebar',
   render: DefaultStory,
-  decorators: [withCallManager(), withLayout({ layout: 'fullscreen' })],
+  decorators: [withCallManager(), withLayout({ layout: 'column', classNames: 'w-80' })],
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof DefaultStory>;
 

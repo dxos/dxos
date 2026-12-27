@@ -13,6 +13,7 @@ export const translations = [
       [ProgressNamespace.key]: {
         'plugin.name': 'Progress',
         'progress-indicator.label': 'Active progress',
+        'progress-indicator.offline.label': 'Offline',
       },
     },
   },

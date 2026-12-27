@@ -128,6 +128,19 @@ export class EchoFeedCodec {
   }
 
   /**
+   * Returns `value` with the position a block holds now, which can be later than the one stamped when
+   * it was read. No position leaves `value` as it is: a read never clears one.
+   */
+  static withPosition(value: Record<string, unknown>, position: number | null | undefined): Record<string, unknown> {
+    if (position == null || EchoFeedCodec.blockOf(value).position === position) {
+      return value;
+    }
+    const stamped = { ...value };
+    EchoFeedCodec.#setKey(stamped, FeedProtocol.KEY_QUEUE_POSITION, position.toString());
+    return stamped;
+  }
+
+  /**
    * The id stamped for a block. The sequence comes first: it is always digits, so the first separator
    * splits the id even when the actor id contains one.
    */

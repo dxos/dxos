@@ -13,7 +13,7 @@ import * as Operation from '@dxos/compute/Operation';
 import { Annotation, type Collection, Database, EID, Filter, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 
 import { Presentation, PresenterOperation } from '#types';

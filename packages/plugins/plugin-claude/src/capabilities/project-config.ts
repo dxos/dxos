@@ -7,10 +7,8 @@ import * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
-import { Format } from '@dxos/echo';
-import { log } from '@dxos/log';
 import * as ProjectCapabilities from '@dxos/plugin-projects/ProjectCapabilities';
-import { isTauri } from '@dxos/util';
+import { DirectoryAnnotation } from '@dxos/react-ui-form/annotations';
 
 import { ClaudeCapabilities } from '#types';
 
@@ -47,7 +45,7 @@ export default Capability.makeModule(
           key: 'folder',
           order: FOLDER_ORDER,
           schema: Schema.optional(
-            Schema.String.pipe(Format.FormatAnnotation.set(Format.TypeFormat.Key)).annotate({
+            Schema.String.pipe(DirectoryAnnotation.set(true)).annotate({
               title: 'Code folder on this device',
               description:
                 'Where Claude Code on this computer works; each delegated task gets its own git worktree of it.',
@@ -56,20 +54,6 @@ export default Capability.makeModule(
           ),
           value: (project) => folder(project.id),
           enabled: Atom.make((get) => get(hostsAtom).length > 0),
-          ...(isTauri() && {
-            action: {
-              label: 'Choose folder…',
-              icon: 'ph--folder-open--regular',
-              run: (current: string | undefined) =>
-                import('@tauri-apps/plugin-dialog')
-                  .then(({ open }) => open({ directory: true, multiple: false, defaultPath: current }))
-                  .then((selected) => (typeof selected === 'string' ? selected : undefined))
-                  .catch((error) => {
-                    log.warn('folder picker failed', { error });
-                    return undefined;
-                  }),
-            },
-          }),
         },
       ],
     });

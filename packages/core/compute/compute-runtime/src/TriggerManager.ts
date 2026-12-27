@@ -15,7 +15,13 @@ import { Database, Filter, Query, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import * as RemoteTriggerManager from './RemoteTriggerManager.ts';
-import { TriggerDispatcher, type TriggerRuntimeStatus, resetFeedCursor } from './triggers/trigger-dispatcher.ts';
+import {
+  TriggerDispatcher,
+  type TriggerRuntimeStatus,
+  isRunAgainRequest,
+  resetFeedCursor,
+} from './triggers/trigger-dispatcher.ts';
+import * as Verifier from './Verifier.ts';
 
 /**
  * Aggregate {@link Trigger.ManagerService} that merges the local
@@ -27,6 +33,7 @@ import { TriggerDispatcher, type TriggerRuntimeStatus, resetFeedCursor } from '.
  * `invokeTrigger` refuses a disabled trigger, then routes by the trigger's `remote` flag: remote
  * triggers are dispatched via the remote manager, local ones via the local dispatcher. `resetTrigger`
  * routes the same way: a local feed trigger's cursor lives on the trigger object, a remote one's on EDGE.
+ * `runPending` hands a feed trigger's next batch to the dispatcher, switched on or not, unless EDGE runs it.
  */
 export const layer: Layer.Layer<
   Trigger.ManagerService,
@@ -111,11 +118,14 @@ export const layer: Layer.Layer<
       },
 
       invokeTrigger: (options: Trigger.InvokeOptions) =>
-        !options.trigger.enabled
-          ? Effect.fail(new Trigger.TriggerDisabledError(options.trigger.id))
-          : options.trigger.remote === true
-            ? remote.invokeTrigger(options)
-            : dispatcher.invokeTrigger({ trigger: options.trigger, event: options.event }).pipe(Effect.asVoid),
+        Effect.andThen(
+          Verifier.refuseRestricted('Running a trigger'),
+          !options.trigger.enabled
+            ? Effect.fail(new Trigger.TriggerDisabledError(options.trigger.id))
+            : options.trigger.remote === true
+              ? remote.invokeTrigger(options)
+              : dispatcher.invokeTrigger({ trigger: options.trigger, event: options.event }).pipe(Effect.asVoid),
+        ),
 
       resetTrigger: (options: Trigger.ResetOptions) =>
         options.trigger.spec?.kind !== 'feed'
@@ -126,6 +136,25 @@ export const layer: Layer.Layer<
                 Effect.andThen(Database.flush()),
                 Effect.provideService(Database.Service, database),
               ),
+
+      runPending: (options: Trigger.ResetOptions) =>
+        options.trigger.spec?.kind !== 'feed' || (options.trigger.remote === true && options.trigger.enabled)
+          ? Effect.void
+          : Verifier.refuseRestricted('Running a trigger').pipe(
+              Effect.andThen(
+                dispatcher
+                  .invokeScheduledTriggers({ kinds: ['feed'], triggerIds: [options.trigger.id], manual: true })
+                  .pipe(
+                    // A failed batch fails the run, as it would have failed the person's own invocation; a
+                    // run-again request is not a failure, since the dispatcher continues it.
+                    Effect.flatMap(
+                      Effect.forEach(({ result }) => (isRunAgainRequest(result) ? Effect.void : result), {
+                        discard: true,
+                      }),
+                    ),
+                  ),
+              ),
+            ),
     };
 
     return monitor;

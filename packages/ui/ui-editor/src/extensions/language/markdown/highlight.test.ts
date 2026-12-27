@@ -7,8 +7,9 @@ import { describe, test } from 'vitest';
 import { markdownHighlightStyle } from './highlight.ts';
 
 describe('markdownHighlightStyle', () => {
-  test('sizes headings by default', ({ expect }) => {
-    expect(rules()).toContain('font-size');
+  test('leaves the size of headings to headingSize, which would otherwise compound with it', ({ expect }) => {
+    expect(rules()).not.toContain('font-size');
+    expect(rules()).toContain('line-height');
   });
 
   test('fixedHeight leaves headings at the body text size', ({ expect }) => {

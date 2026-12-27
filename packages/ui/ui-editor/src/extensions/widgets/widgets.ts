@@ -184,7 +184,10 @@ export type WidgetMatchContext = {
   context: unknown;
   widgetStateMap: WidgetStateMap;
   notifier: WidgetNotifier;
-  /** Per-build scratch counters, for ids that must not depend on document position. */
+  /**
+   * Counters by key, for ids that must not depend on document position. A matcher that uses one names its key in the
+   * decoration's `counter` spec, so that a rebuild of the document's end goes on from the widgets before it.
+   */
   counters: Map<string, number>;
 };
 
@@ -436,6 +439,18 @@ type WidgetDecorationSet = {
   notifier: WidgetNotifier;
 };
 
+/** Counts the widgets that end by a position, by the counter each one used. */
+const countWidgets = (decorations: DecorationSet, to: number): Map<string, number> => {
+  const counters = new Map<string, number>();
+  for (const range of decorationSetToArray(decorations)) {
+    const { counter } = range.value.spec;
+    if (typeof counter === 'string' && range.to <= to) {
+      counters.set(counter, (counters.get(counter) ?? 0) + 1);
+    }
+  }
+  return counters;
+};
+
 /** Ceiling on parsing ahead of the background parser; past it `parseProgressPlugin` rebuilds. */
 const PARSE_BUDGET = 50;
 
@@ -447,6 +462,8 @@ const buildDecorations = (
   state: EditorState,
   range: Range,
   notifier: WidgetNotifier,
+  /** Uses of each counter before the range. */
+  counters = new Map<string, number>(),
   /** Parse ahead of the background parser rather than reading a partial tree — see {@link PARSE_BUDGET}. */
   forceParse = false,
 ): Omit<WidgetDecorationSet, 'notifier'> => {
@@ -464,7 +481,7 @@ const buildDecorations = (
 
   let last = range.from;
   let streamingFrom: number | undefined;
-  const ctx: WidgetMatchContext = { state, context, widgetStateMap, notifier, counters: new Map() };
+  const ctx: WidgetMatchContext = { state, context, widgetStateMap, notifier, counters };
   // Collected, then added sorted: the builder requires ascending ranges, and the streaming tail
   // can start before a link the tree walk already matched in a later paragraph.
   const matches: WidgetMatch[] = [];
@@ -529,7 +546,7 @@ const widgetDecorationsField = StateField.define<WidgetDecorationSet>({
     const debug = state.facet(widgetMatchersFacet).some((matcher) => matcher.debug);
     const notifier = createWidgetMap(setWidgets, debug);
     // Forced only here, so a streamed chunk is not charged for a parse it will get anyway.
-    return { ...buildDecorations(state, { from: 0, to: state.doc.length }, notifier, true), notifier };
+    return { ...buildDecorations(state, { from: 0, to: state.doc.length }, notifier, undefined, true), notifier };
   },
   update: ({ from, streamingFrom, decorations, atomic, notifier }, tr) => {
     const rebuild = (range: Range): WidgetDecorationSet => ({
@@ -569,7 +586,12 @@ const widgetDecorationsField = StateField.define<WidgetDecorationSet>({
       } else {
         // Rebuild from the streaming tag start (if active) so the tree walk can detect completion.
         const rebuildFrom = streamingFrom ?? from;
-        const result = buildDecorations(state, { from: rebuildFrom, to: state.doc.length }, notifier);
+        const result = buildDecorations(
+          state,
+          { from: rebuildFrom, to: state.doc.length },
+          notifier,
+          countWidgets(decorations, rebuildFrom),
+        );
         const next = decorations.update({
           // Remove old streaming decorations — they are rebuilt each tick.
           filter: (_f, _t, deco) => !deco.spec.streaming,

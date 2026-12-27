@@ -13,7 +13,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { ProcessManager } from '@dxos/compute-runtime';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import type * as Trace from '@dxos/compute/Trace';
 import { type Space } from '@dxos/react-client/echo';
 import { resolveEphemeralStatusUpdate } from '@dxos/react-ui-trace';
@@ -134,7 +134,7 @@ export const useProcessEphemeralStatus = (
       setStatus(update.line);
     };
 
-    const layer = ServiceResolver.provide({ space: space.id }, ProcessManager.ProcessManagerService);
+    const layer = ServiceBroker.provide({ space: space.id }, ProcessManager.ProcessManagerService);
 
     const subscribe = (pid: Process.ID) =>
       Effect.gen(function* () {

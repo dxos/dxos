@@ -158,6 +158,39 @@ op quickJournalEntry
 ```
 
 ```mdl
+op updateOutlineItem
+  key: org.dxos.operation.tasks.updateOutlineItem
+  desc: |
+    Replaces one item's text, keeping its place, indentation and neighbours. A link to an object takes the place of
+    the item's checkbox too. The item is named by cursors, so it is found after edits elsewhere in the outline.
+  input:
+    outline: Ref<Outline>
+    item: string                 # cursors on its first and last characters
+    object?: Ref<Obj>            # exactly one of object and text
+    text?: string
+    children?: string            # markdown list nested under the item, after its existing children
+  output:
+    id: string
+    content: string
+  errors:
+    InvalidOperationInput: both or neither replacement was given, or the item is gone
+  effects: [echo:write, echo:read]
+```
+
+```mdl
+op assignOutlineItem
+  key: org.dxos.operation.tasks.assignOutlineItem
+  desc: |
+    Sends an item to the outline's companion chat, and returns once the assistant is done with it. Does
+    nothing where no assistant is installed. Not offered to agents.
+  input:
+    outline: Ref<Outline>
+    item: string                 # cursors on its first and last characters
+  output: void
+  effects: [echo:write, echo:read]
+```
+
+```mdl
 op updateTask
   key: org.dxos.operation.tasks.update
   desc: |
@@ -183,7 +216,27 @@ feat F-1: Outline Editor
   req F-1.3: Hashtags are highlighted and treated as tags within the outline.
   req F-1.4:
     when: user right-clicks or opens the editor menu on a list item
-    then: a "Delete row" action is available
+    then: |
+      "Toggle checkbox" and "Delete row" actions are available, each showing its keyboard shortcut;
+      "Toggle checkbox" switches the row between a task and a plain bullet
+  req F-1.5: |
+    A link to an object shows as a pill. A task's pill leads with its current status, and hovering a pill opens the
+    object's card. Clicking a task or a view opens its form in place of the outline.
+  req F-1.6:
+    when: an item is only a link to a view
+    then: |
+      the view's current results show as the item's children. They are not part of the text, cannot be edited, and
+      no item can become a child of the view. Clicking the view, or its card on hover, opens the editor that sets
+      what it lists
+  req F-1.7:
+    when: user chooses "Convert to view" in an item's menu
+    then: the item becomes a view, listing every task until it is configured
+  req F-1.8:
+    when: user chooses "Assign to Kai" in an item's menu, offered where an assistant is installed
+    then: |
+      the item is sent to the outline's companion chat, which is started if there is none, with the item's place in
+      the outline as context; the text does not change, and the item shows as pending until the assistant is done
+  req F-1.9: The assistant answers in the item where the answer fits in one, as a link when it is an object. An answer of several things is nested under the item, which gets a short title in place of the request. Otherwise it does what the item needs, and leaves its text.
 ```
 
 ```mdl
@@ -247,6 +300,13 @@ feat F-6: Read-only Host
   req F-6.1: When the host contributes `ReadOnly`, outlines, journals, task sets and tasks can be read but not edited: an outline item cannot be typed into or promoted to a task, a task set offers no create pane, row edit controls, checkboxes, drag reordering or row actions, and a task shows its fields, properties, questions and attachments with no way to change, answer, attach or act on them.
   req F-6.2: When the host contributes `ReadOnly`, a reader can still open a task from its set or from an outline link, filter, sort and group a task set, collapse its branches, and toggle a journal's calendar.
   req F-6.3: When the host contributes `ReadOnly`, the plugin offers no quick journal entry action or dialog and no "Start today" button, and a remote session's card falls back to the generic card.
+```
+
+```mdl
+feat F-7: Row Aspects
+
+  req F-7.1: Each task row renders an `ItemAspect` surface slot on its second line, beside its tags, with the task as its subject, so another plugin can show an aspect of the task (its budget) without plugin-tasks knowing about it.
+  req F-7.2: A row whose slot has no contribution and no tags keeps a single line.
 ```
 
 ## Acceptance
@@ -415,6 +475,35 @@ test QA-3: Showcase clip
       expect: the items nest under the heading
 ```
 
+```mdl
+test QA-4: Assign an item to Kai
+  desc: An item with a question that has several answers is assigned to the assistant, and the answers land under it.
+  actors: human
+  covers: [F-1.8, F-1.9, F-4.1]
+  status: unverified        # driven by stories-assistant/autocue/outline-assign.mjs
+  given:
+    - an identity exists
+    - an outline with the item "Book the venue" is open beside the assistant, which has no session for it yet
+    - the assistant has a skill that keeps the organizations an outline names as objects in the space
+  steps:
+    - name: Add an item under "Book the venue"
+      do: Put the caret at the end of "Book the venue", press Enter, then Tab.
+      expect: an empty item is nested under "Book the venue"
+    - name: Assign a question to Kai
+      do: Type "What are some good venues in Florence", open the item's menu and choose "Assign to Kai".
+      expect: the item shows as pending
+    - name: Wait for the answer
+      do: Wait for Kai to finish.
+      expect: the item has a short title in place of the request, with the venues nested under it as references to new organizations
+      note: The real model answers, so the venues and the title differ between runs.
+    - name: Open a venue's card
+      do: Hover over the first venue.
+      expect: its card shows the description and website Kai gave it
+    - name: Read the session
+      do: Read the chat beside the outline.
+      expect: the request ran in the outline's companion session, which did not exist before
+```
+
 ## Changelog
 
 ```mdl
@@ -465,6 +554,144 @@ decision D-5: Updating a task returns the task ref, the fields that changed and 
   why: Over MCP the full task with its history was 2.6 KB for one status change, the largest result in a typical workflow, and it filled an agent's context.
   rejected:
     - Returning the whole task and trimming the history: the caller still pays for fields it just sent.
+```
+
+```mdl
+decision D-6: Task budgets are an aspect: plugin-tasks shows one on a task row without the task type or the row knowing about budgets.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-7]
+```
+
+```mdl
+decision D-7: The row exposes the aspect as an `ItemAspect` surface slot on its second line, through `TaskList`'s `renderAspect`. Fills in [D-6].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.2]
+  why: The second line already holds the row's chips and collapses when empty, so an aspect costs no height on rows without one.
+  rejected:
+    - A column on the title line: every row would reserve its width, budgeted or not.
+```
+
+```mdl
+decision D-8: The outline's row menu offers "Toggle checkbox", which switches a row between a task and a plain bullet.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.4]
+```
+
+```mdl
+decision D-9: Each row menu action shows its keyboard shortcut beside its label.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4]
+  why: The shortcuts were bound but shown nowhere, so the menu is where a user can learn them.
+```
+
+```mdl
+decision D-10: Rows of an outline can be references to objects, shown as pills. A task pill shows the status of the task, and hovering it shows the card of the task.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.5]
+  why: An outline should show the state of the work it points to.
+```
+
+```mdl
+decision D-11: A node of an outline can be a view the user configures. Its children are the results of the view and are not edited.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.6]
+  why: For example, to list all tasks with a certain tag inside an outline.
+```
+
+```mdl
+decision D-12: The results are drawn below the item and never written to the text. An item made from the menu starts as a view of every task. Fills in [D-11].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.6, F-1.7]
+  why: Written results would go stale, and would conflict between members whose queries see different data.
+```
+
+```mdl
+decision D-13: An item asks the agent something by mentioning it as `@Kai`, as in chats and comments, rather than by a slash command.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.8]
+  why: It works as it does in the other parts of the project.
+```
+
+```mdl
+decision D-14: The request runs in the companion session of the outline, or starts one, and passes its position. The agent is told to answer in the item where that makes sense.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.8, F-1.9]
+  why: "Find me a task" should leave the task in the item, not a text reply.
+```
+
+```mdl
+decision D-15: Enter sends the item and moves on. The item is named by automerge cursors, and outline operations write the text as a diff. The answer goes through a `CompanionAgentRunner` capability that the assistant contributes. Fills in [D-14].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, op:updateOutlineItem, op:answerOutlineMention]
+  why: The author keeps writing while the agent works. Assigning the text would orphan the cursors of other pending items and of comments.
+```
+
+```mdl
+decision D-16: The assistant may nest items under the item that asks, and then also changes that item's title.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.9, op:updateOutlineItem]
+```
+
+```mdl
+decision D-17: A view is configured with the view editor the rest of the app uses, in its card and in place of the outline.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.6]
+```
+
+```mdl
+decision D-18: In the demo of asking Kai from an item, the answers are organizations that Kai creates in the space, shown as references.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [test:QA-4]
+```
+
+```mdl
+decision D-19: Creating objects for an answer is a skill the demo adds, not part of the outline skill. Fills in [D-18].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [test:QA-4]
+  why: Every question in an outline would otherwise add objects to the user's space.
+```
+
+```mdl
+decision D-20: An item goes to the agent from its menu, as "Assign to Kai". Mentioning `@Kai` and pressing Enter no longer does it. Supersedes [D-13] and the trigger of [D-15]; mentions in chats and comments are unchanged.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-1.8, op:assignOutlineItem]
+```
+
+```mdl
+decision D-21: An item that is a task to do keeps its text when the agent is done; only a question is replaced by its answer. Fills in [D-20].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.9]
+  why: Any item can now be assigned, not only one written as a question, and replacing a plan's own line would lose it.
+```
+
+```mdl
+decision D-22: Assigning an item is one `Agent.sendEvent` about the outline: the agent service finds or starts the session, the project's for an outline a project owns. The menu item shows where a plugin provides the agent service. Replaces the `CompanionAgentRunner` of [D-15].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8]
 ```
 
 ## Appendix: Extension Definitions

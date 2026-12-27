@@ -3,4 +3,5 @@
 //
 
 export * from './bar.ts';
+export * from './FloatingBar.tsx';
 export * from './Toolbar.tsx';

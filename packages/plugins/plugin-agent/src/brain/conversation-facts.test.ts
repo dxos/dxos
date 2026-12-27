@@ -32,10 +32,7 @@ EntityId.dangerouslyDisableRandomness();
 
 const BOB = { did: 'did:halo:BBOBBOBBOBBOBBOBBOBBOBBOBBOBBOBBO', name: 'Bob' };
 
-const RECORDING_TOOLS = [
-  Operation.toolName(MemoryOperation.ResolveEntity),
-  Operation.toolName(MemoryOperation.Remember),
-];
+const RECORDING_TOOLS = [Skill.toolName(MemoryOperation.ResolveEntity), Skill.toolName(MemoryOperation.Remember)];
 
 const brain = makeTestBrain();
 const testSpaceLayer = makeTestSpaceLayer([{ did: BOB.did, displayName: BOB.name }]);
@@ -146,7 +143,7 @@ describe('conversation facts (live model)', { tags: ['model-fixture'] }, () => {
           { _tag: 'text', text: 'Kai, what is the Team plan going to cost?' },
         ]);
 
-        expect(yield* toolCalls(chat)).toContain(Operation.toolName(MemoryOperation.Remember));
+        expect(yield* toolCalls(chat)).toContain(Skill.toolName(MemoryOperation.Remember));
         const statements = (yield* brain.facts(agent.id).query({})).map(statement);
         expect(statements).toContainEqual(expect.stringContaining('$12 per seat'));
         expect(statements).toContainEqual(expect.stringMatching(/^works on .*launch announcement/));

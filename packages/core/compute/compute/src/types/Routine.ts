@@ -8,10 +8,11 @@ import * as Schema from 'effect/Schema';
 
 import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import { LabelAnnotation } from '@dxos/echo/internal';
+import { Cursor } from '@dxos/link';
 
-import type * as Operation from '../Operation.ts';
-import * as Runnable from '../Runnable.ts';
+import * as Operation from '../Operation.ts';
 import * as Instructions from './Instructions.ts';
+import type * as Script from './Script.ts';
 import * as Trigger from './Trigger.ts';
 
 const Kinds = ['runnable', 'instructions'] as const;
@@ -20,7 +21,7 @@ export type Kind = (typeof Kinds)[number];
 
 const RunnableSpec = Schema.Struct({
   kind: Schema.Literal('runnable'),
-  runnable: Ref.Ref(Runnable.Runnable),
+  runnable: Ref.Ref(Operation.Operation),
 });
 
 const InstructionsSpec = Schema.Struct({
@@ -51,11 +52,28 @@ export class Routine extends Type.makeObject<Routine>(DXN.make('org.dxos.type.ro
     spec: RoutineSpec.pipe(Schema.optional),
 
     /**
+     * Marks the routine as a pipeline: it processes the items of a source and its article shows that progress.
+     * A field rather than a property of the action, since a script routine need not be a pipeline and a
+     * pipeline need not be a script.
+     */
+    pipeline: Schema.Boolean.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
+
+    /**
      * Explicit membership, bi-directional with `trigger.runnable → runnable`. Required (not derived by query)
      * because the runnable may be a shared registry operation referenced by multiple automations, which would
-     * conflate triggers. MVP enforces length <= 1.
+     * conflate triggers.
      */
     triggers: Schema.Array(Ref.Ref(Trigger.Trigger)).pipe(Annotation.SetParent.set()),
+
+    /**
+     * A pipeline's position in its feed, shared by every trigger: each binds it as its runnable's `cursor` input, so
+     * the script reads from it, whichever trigger fired. Owned by the routine: `SetParent` cascades it.
+     */
+    cursor: Ref.Ref(Cursor.Cursor).pipe(
+      Annotation.SetParent.set(),
+      Annotation.FormInputAnnotation.set(false),
+      Schema.optional,
+    ),
   }).pipe(
     LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--lightning--regular', hue: 'amber' }),
@@ -74,11 +92,10 @@ export const instanceOf = (value: unknown): value is Routine => Obj.instanceOf(R
 export const instructionsRef = (routine: Pick<Routine, 'spec'>): Ref.Ref<Instructions.Instructions> | undefined =>
   routine.spec?.kind === 'instructions' ? routine.spec.instructions : undefined;
 
-// Return type de-aliased to `Operation.PersistentOperation` (what `Runnable.Runnable` aliases) so this
-// exported symbol's declaration names it directly — the reference that lets `tsc` emit the module's
-// `.d.ts` (avoids TS2742) without keeping an otherwise-unused `Operation` import.
-/** The Operation (runnable) ref of an operation-action routine, or undefined for an instructions action. */
-export const runnableRef = (routine: Pick<Routine, 'spec'>): Ref.Ref<Operation.PersistentOperation> | undefined =>
+/** The operation ref of an operation-action routine, or undefined for an instructions action. */
+export const runnableRef = (
+  routine: Pick<Routine, 'spec'>,
+): Ref.Ref<Operation.PersistentOperation | Script.Script> | undefined =>
   routine.spec?.kind === 'runnable' ? routine.spec.runnable : undefined;
 
 /** Factory wrapper around `Obj.make` for {@link Routine}. Trigger wiring lives in plugin-routine (`makeRoutine`). */

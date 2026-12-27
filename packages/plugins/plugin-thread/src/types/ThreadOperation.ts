@@ -8,8 +8,8 @@ import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Key, Ref, Type } from '@dxos/echo';
-import { Actor, Channel, Person } from '@dxos/types';
+import { Database, DXN, Key, Obj, Ref, Type } from '@dxos/echo';
+import { Actor, Channel, Message, Person } from '@dxos/types';
 
 export const CreateChannel = Operation.make({
   meta: {
@@ -44,6 +44,95 @@ export const AppendChannelMessage = Operation.make({
     channel: Type.getSchema(Channel.Channel),
     sender: Actor.Actor,
     text: Schema.String,
+    parentMessage: Schema.optional(Obj.ID).annotate({ description: 'The message this one replies to.' }),
+    repliedTo: Schema.optional(Schema.String).annotate({ description: 'DID of the author of `parentMessage`.' }),
+  }),
+  output: Schema.Void,
+});
+
+/** Puts an emoji on a channel's message for `sender`, or takes it off. It alerts nobody. */
+export const SetReaction = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.thread.setReaction'),
+    name: 'Set Reaction',
+    icon: 'ph--smiley--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    channel: Type.getSchema(Channel.Channel),
+    sender: Actor.Actor,
+    message: Obj.ID.annotate({ description: 'The message reacted to.' }),
+    emoji: Schema.String,
+    removed: Schema.optional(Schema.Boolean).annotate({ description: 'Takes the reaction off again.' }),
+  }),
+  output: Schema.Void,
+});
+
+/** Replaces the text of a message in a channel. It alerts nobody. */
+export const UpdateMessage = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.thread.updateMessage'),
+    name: 'Update Message',
+    icon: 'ph--pencil-simple--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    channel: Type.getSchema(Channel.Channel),
+    message: Type.getSchema(Message.Message),
+    text: Schema.String,
+  }),
+  output: Schema.Void,
+});
+
+/** Removes a message from a channel. */
+export const DeleteMessage = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.thread.deleteMessage'),
+    name: 'Delete Message',
+    icon: 'ph--trash--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    channel: Type.getSchema(Channel.Channel),
+    message: Type.getSchema(Message.Message),
+  }),
+  output: Schema.Void,
+}).pipe(Operation.mutation('destructive'));
+
+/**
+ * Alerts the space members a chat message mentions as `@name`, and the one it replies to, through their inboxes; its
+ * author is never alerted.
+ */
+export const SendMessageAlerts = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.thread.sendMessageAlerts'),
+    name: 'Send Message Alerts',
+    icon: 'ph--bell-ringing--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    subject: Ref.Ref(Obj.Unknown).annotate({ description: 'What the alert opens: the channel, or the thread.' }),
+    text: Schema.String.annotate({ description: 'The text of the message.' }),
+    repliedTo: Schema.optional(Schema.String).annotate({ description: 'DID of the author the message replies to.' }),
+  }),
+  output: Schema.Void,
+});
+
+/**
+ * Has the assistant reply to a chat message that mentions it by name, in the chat, where everyone sees it. Runs on the
+ * device of whoever sent the message; any other message, and a chat kept outside Composer, gets no reply.
+ */
+export const AnswerMention = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.thread.answerMention'),
+    name: 'Answer Mention',
+    icon: 'ph--sparkle--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    chat: Ref.Ref(Obj.Unknown).annotate({ description: 'The channel or thread the message is in.' }),
+    message: Obj.ID,
+    context: Schema.optional(Ref.Ref(Obj.Unknown)).annotate({ description: 'What the chat is about, e.g. a meeting.' }),
   }),
   output: Schema.Void,
 });
@@ -115,7 +204,7 @@ export const DeleteThread = Operation.make({
     deleted: Schema.Boolean,
     reason: Schema.optional(Schema.String.annotate({ description: 'Why the thread was not deleted.' })),
   }),
-});
+}).pipe(Operation.mutation('destructive'));
 
 /** Opens (or finds) a direct conversation with a person through the channel's account. */
 export const OpenDirect = Operation.make({

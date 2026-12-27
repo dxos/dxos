@@ -21,10 +21,16 @@
       "path": "../../common/context"
     },
     {
+      "path": "../../common/effect"
+    },
+    {
       "path": "../../common/invariant"
     },
     {
       "path": "../../common/log"
+    },
+    {
+      "path": "../../core/compute/ai"
     },
     {
       "path": "../../core/compute/pipeline-transcription"

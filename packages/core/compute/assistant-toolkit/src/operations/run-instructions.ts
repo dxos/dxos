@@ -28,6 +28,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
+import { ContentBlock } from '@dxos/types';
 import { trim } from '@dxos/util';
 
 import { PromptError } from '../errors.ts';
@@ -131,7 +132,8 @@ export default AgentOperation.RunInstructions.pipe(
 
         yield* session
           .createRequest({
-            prompt: promptText,
+            // A trigger wrote this text, not the chat's reader, so the chat draws it as context.
+            prompt: [ContentBlock.Text.make({ text: promptText, disposition: 'synthetic' })],
             system: systemText,
             toolkit: promptToolkit,
             mcpServers,
@@ -149,7 +151,12 @@ export default AgentOperation.RunInstructions.pipe(
             Effect.gen(function* () {
               yield* session
                 .createRequest({
-                  prompt: 'You must signal task completion by calling [completeJob] with the output or failure reason.',
+                  prompt: [
+                    ContentBlock.Text.make({
+                      text: 'You must signal task completion by calling [completeJob] with the output or failure reason.',
+                      disposition: 'synthetic',
+                    }),
+                  ],
                   system: systemText,
                   toolkit: promptToolkit,
                   mcpServers,

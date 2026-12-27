@@ -29,6 +29,8 @@ import { ModuleUrlPlugin } from '@dxos/vite-plugin-module-url';
 // would force every package's `:test`/`:test-browser`/`:test-storybook` task to
 // build the plugin first, which introduces a moon dep cycle through @dxos/log
 // (vite-plugin-log -> log -> ... -> log:test -> vite-plugin-log).
+// By relative path for the same reason: every package's tests would otherwise build it first.
+import { createQaReporter } from './packages/common/qa/src/node/vitest-reporter.ts';
 import { DxosLogPlugin } from './tools/vite-plugin-log/src/plugin.ts';
 import { TEST_TAGS } from './vitest.tags.ts';
 
@@ -648,6 +650,8 @@ const throttleCpu: BrowserCommand<[]> = async ({ context, page }) => {
 
 const createStorybookProject = (dirname: string, options?: StorybookOptions) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     test: {
       name: 'storybook',
       // Defaults to per-file isolation; opt out (see `StorybookOptions.isolate`) to share the WASM-backed
@@ -714,6 +718,8 @@ const createBrowserProject = ({
   jsx,
 }: BrowserOptions) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     plugins: [
       nodeStdResolvePlugin(),
       WasmPlugin(),
@@ -818,7 +824,7 @@ const WorkerdHypercoreWasmPlugin = (): Plugin => ({
 });
 
 // Runs tests inside the Cloudflare Workers runtime (`workerd`) via
-// `@cloudflare/vitest-pool-workers`. Opt-in (like `browser`/`storybook`) — only
+// `@cloudflare/vitest-plugin`. Opt-in (like `browser`/`storybook`) — only
 // `*.workerd.test.{ts,tsx}` files run here, so packages can exercise the same source
 // against the runtime their production Cloudflare functions use. The node/browser
 // projects exclude these files so a suite runs in exactly one runtime.
@@ -832,6 +838,8 @@ const createWorkerdProject = ({
   main,
 }: WorkerdOptions = {}) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     plugins: [
       ...plugins,
       // Resolve `@dxos/*` to their `source` export (src/*.ts) so tests exercise source
@@ -840,11 +848,11 @@ const createWorkerdProject = ({
       WorkerdHypercoreWasmPlugin(),
       // Log-meta injection only — no file sink (workerd has no filesystem).
       DxosLogPlugin({ logToFile: false, transform: { enabled: true } }),
-      // Configures the vitest pool to execute tests in workerd. `@cloudflare/vitest-pool-workers`
+      // Configures the vitest pool to execute tests in workerd. `@cloudflare/vitest-plugin`
       // is ESM-only; a static import would make vite's (CJS) config bundler `require()` it and
       // fail for every `vite build`. A dynamic import stays an `import()` the bundler preserves,
       // and vite awaits promise-valued entries in the plugins array.
-      import('@cloudflare/vitest-pool-workers').then(({ cloudflareTest }) =>
+      import('@cloudflare/vitest-plugin').then(({ cloudflareTest }) =>
         cloudflareTest({
           ...(main !== undefined ? { main } : {}),
           miniflare: {
@@ -860,6 +868,9 @@ const createWorkerdProject = ({
     ],
     test: {
       name: 'workerd',
+      // Off until cloudflare/workers-sdk#16515 lands: with vitest 5's module cache the plugin sends each file's whole
+      // warm-module snapshot as one WebSocket message, workerd closes the runner on 1009, and every later file fails.
+      fsModuleCache: false,
       // Matches the node project: a cold plugin activation in workerd alone can take several seconds.
       testTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
       include: ['**/src/**/*.workerd.test.{ts,tsx}', '**/test/**/*.workerd.test.{ts,tsx}'],
@@ -877,6 +888,8 @@ const createNodeProject = ({
   exclude = [],
 }: NodeOptions = {}) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     esbuild: {
       target: 'esnext',
     },
@@ -893,6 +906,8 @@ const createNodeProject = ({
       // (e.g. `createComposerTestApp` plugin-activation tests) whose cold-start exceeds 5s under CI
       // load, causing flaky timeouts in a different plugin each run. Per-package `timeout` overrides.
       testTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
+      // A `beforeEach` that opens a client pays the same cold start; vitest's 10s hook default is tighter than the test's.
+      hookTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
       include: [
         '**/src/**/*.test.{ts,tsx}',
         '**/test/**/*.test.{ts,tsx}',
@@ -1013,7 +1028,10 @@ const createMoonRerunReporter = (options: { moonProject: string; projectType?: s
 
 const resolveReporterConfig = (cwd: string): ViteUserConfig['test'] => {
   const packageJson = pkgUp.sync({ cwd });
-  const packageDir = packageJson!.split('/').slice(0, -1).join('/');
+  if (!packageJson) {
+    throw new Error(`package.json not found above ${cwd}`);
+  }
+  const packageDir = packageJson.split('/').slice(0, -1).join('/');
   const packageDirName = packageDir.split('/').pop();
   if (!packageDirName) {
     throw new Error('packageDirName not found');
@@ -1021,6 +1039,12 @@ const resolveReporterConfig = (cwd: string): ViteUserConfig['test'] => {
 
   const projectType = resolveProjectType();
   const moonRerunReporter = createMoonRerunReporter({ moonProject: packageDirName, projectType });
+  const qaReporter = createQaReporter({
+    workspaceRoot,
+    packageName: JSON.parse(readFileSync(packageJson, 'utf8')).name ?? packageDirName,
+    project: packageDirName,
+    projectType,
+  });
   const resultsDirectory = join(workspaceRoot, 'test-results', packageDirName, ...(projectType ? [projectType] : []));
   const reportsDirectory = join(workspaceRoot, 'coverage', packageDirName, ...(projectType ? [projectType] : []));
   // The v8 coverage provider imports `node:inspector/promises`, which the workerd runtime does not
@@ -1030,7 +1054,7 @@ const resolveReporterConfig = (cwd: string): ViteUserConfig['test'] => {
   if (xmlReport) {
     return {
       passWithNoTests: true,
-      reporters: [['junit', { addFileAttribute: true }], 'verbose', moonRerunReporter],
+      reporters: [['junit', { addFileAttribute: true }], 'verbose', moonRerunReporter, qaReporter],
       outputFile: join(resultsDirectory, 'results.xml'),
       coverage: {
         enabled: coverageEnabled,
@@ -1041,7 +1065,7 @@ const resolveReporterConfig = (cwd: string): ViteUserConfig['test'] => {
 
   return {
     passWithNoTests: true,
-    reporters: ['json', 'default', moonRerunReporter],
+    reporters: ['json', 'default', moonRerunReporter, qaReporter],
     outputFile: join(resultsDirectory, 'results.json'),
     coverage: {
       enabled: coverageEnabled,

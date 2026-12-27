@@ -61,10 +61,15 @@ export function createFactory<TArgs extends any[], T>(
   };
 }
 
+type DynamicLabelOptions = { count?: number; defaultValue?: string };
+
 /** Dynamic label tuples keyed by composite key string. */
 export const getDynamicLabel = createFactory(
-  (key: string, ns: string, extra?: Record<string, any>): [string, Record<string, any>] => [key, { ns, ...extra }],
-  (key: string, ns: string, extra?: Record<string, any>) => `${key}\0${ns}${extra ? `\0${JSON.stringify(extra)}` : ''}`,
+  (key: string, ns: string, extra?: DynamicLabelOptions): [string, { ns: string } & DynamicLabelOptions] => [
+    key,
+    { ns, ...extra },
+  ],
+  (key: string, ns: string, extra?: DynamicLabelOptions) => `${key}\0${ns}${extra ? `\0${JSON.stringify(extra)}` : ''}`,
 );
 
 //
@@ -569,16 +574,13 @@ export const makeToolbarActionGroup = ({
     },
   });
 
-/** Build a separator node for a {@link makeToolbarActionGroup}'s `actions` list, e.g. between a
+/** Build a gap node, ruled in a menu, for a {@link makeToolbarActionGroup}'s `actions` list, e.g. between a
  * "reuse existing" section and a "connect new" section. Carries `disposition: 'toolbar'` so it
  * survives the `isToolbarAction` filter alongside the actions it separates. */
-export const makeToolbarSeparator = (
-  id: string,
-  variant: 'gap' | 'line' = 'line',
-): AppGraphNode.NodeArg<AppGraphNode.ActionData<any>> => ({
+export const makeToolbarGap = (id: string): AppGraphNode.NodeArg<AppGraphNode.ActionData<any>> => ({
   id,
   type: MENU_SEPARATOR_TYPE,
-  properties: { variant, disposition: TOOLBAR_DISPOSITION },
+  properties: { variant: 'gap', disposition: TOOLBAR_DISPOSITION },
 });
 
 //

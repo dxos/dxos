@@ -19,7 +19,7 @@ import { PROJECT_NAMES, type ProjectKey } from './tasks.ts';
 /** What the Links section reads from inbox-crm, when the template includes it. */
 export type InboxCrmLinks = {
   readonly orgs: Record<'stripe' | 'meridian' | 'okapi' | 'saltmarsh', Organization.Organization>;
-  readonly people: Record<'dana' | 'aisha' | 'nadia' | 'wren', Person.Person>;
+  readonly people: Record<'dana' | 'aisha' | 'nadia' | 'ted' | 'kenji' | 'wren', Person.Person>;
   readonly mailbox: Mailbox.Mailbox;
   readonly threads: Record<'stripeBilling' | 'meridianSecurity' | 'okapiIncident', ReadonlyArray<Message.Message>>;
   readonly events: Record<'offsite', ReadonlyArray<Event.Event>>;

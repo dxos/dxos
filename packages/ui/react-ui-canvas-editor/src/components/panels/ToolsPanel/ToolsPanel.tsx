@@ -34,6 +34,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Popover from '@dxos/react-ui/Popover';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { mx } from '@dxos/ui-theme';
 
 import { type PanelProps } from '../types.ts';
@@ -138,44 +139,45 @@ export const ToolRail = <T,>({
   const collapsed = useCollapsed(ref, groups, collapse, groupEnd);
   const button = { same, dragData, testId, onToolChange };
   return (
-    <div
+    <ScrollArea.Root
       ref={ref}
       // The host's frame spans the room the rail may take and lets the view below it take the pointer; a rail too tall
-      // even folded scrolls within it rather than running under the bars below.
-      className={mx(
-        'flex flex-col w-fit max-h-full overflow-y-auto divide-y divide-separator pointer-events-auto',
-        FLOATING_PANEL,
-        classNames,
-      )}
-      data-testid='palette'
-      data-collapsed={collapsed || undefined}
+      // even folded scrolls within it rather than running under the bars below. It is as wide as its buttons, which a
+      // scroll area's inline containment would hide from it.
+      classNames={mx('w-fit max-h-full [container-type:normal] pointer-events-auto', FLOATING_PANEL, classNames)}
     >
-      {groups.map((group) =>
-        group.folded || (collapsed && group.collapsible) ? (
-          <Layout.Flex key={group.name} column classNames='gap-1 p-1'>
-            <ToolsFlyout group={group} tool={tool} layout={group.layout ?? flyout} {...button} />
-            {groupEnd?.[group.name]}
-          </Layout.Flex>
-        ) : (
-          <div key={group.name} className='flex flex-col gap-1 p-1'>
-            {foldRuns(group.entries).map((run) =>
-              'fold' in run ? (
-                <ToolsFlyout
-                  key={run.fold.name}
-                  group={run.fold}
-                  tool={tool}
-                  layout={group.layout ?? flyout}
-                  {...button}
-                />
-              ) : (
-                <ToolButton key={run.entry.label} entry={run.entry} active={same(tool, run.entry.tool)} {...button} />
-              ),
-            )}
-            {groupEnd?.[group.name]}
-          </div>
-        ),
-      )}
-    </div>
+      <ScrollArea.Viewport
+        classNames='flex flex-col divide-y divide-separator'
+        data-testid='palette'
+        data-collapsed={collapsed || undefined}
+      >
+        {groups.map((group) =>
+          group.folded || (collapsed && group.collapsible) ? (
+            <Layout.Flex key={group.name} column classNames='gap-1 p-1'>
+              <ToolsFlyout group={group} tool={tool} layout={group.layout ?? flyout} {...button} />
+              {groupEnd?.[group.name]}
+            </Layout.Flex>
+          ) : (
+            <div key={group.name} className='flex flex-col gap-1 p-1'>
+              {foldRuns(group.entries).map((run) =>
+                'fold' in run ? (
+                  <ToolsFlyout
+                    key={run.fold.name}
+                    group={run.fold}
+                    tool={tool}
+                    layout={group.layout ?? flyout}
+                    {...button}
+                  />
+                ) : (
+                  <ToolButton key={run.entry.label} entry={run.entry} active={same(tool, run.entry.tool)} {...button} />
+                ),
+              )}
+              {groupEnd?.[group.name]}
+            </div>
+          ),
+        )}
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
   );
 };
 
@@ -247,6 +249,9 @@ const paletteTestId = ({ key, tool }: ToolEntry): string =>
 
 /** How long the pointer rests on a folded group before its tools open. */
 const HOVER_OPEN_MS = 500;
+/** The most icons a grid of tools sets in one row. */
+const GRID_COLUMNS = 3;
+
 /** How long the tools stay open after the pointer leaves, so it can cross the gap between the rail and the grid. */
 const HOVER_CLOSE_MS = 250;
 
@@ -305,6 +310,12 @@ const ToolsFlyout = <T,>({ group, tool, layout, same, dragData, testId, onToolCh
     }
   }, [active]);
   const shown = active ?? lastUsed;
+  // A flyout of one tool would only repeat the button beside it; the group's own entry, as the last used may be gone.
+  if (group.entries.length === 1) {
+    return (
+      <ToolButton entry={group.entries[0]} active={active !== undefined} {...button} onToolChange={onToolChange} />
+    );
+  }
   return (
     <Popover.Root
       open={open}
@@ -339,13 +350,19 @@ const ToolsFlyout = <T,>({ group, tool, layout, same, dragData, testId, onToolCh
           </Popover.Trigger>
         </div>
       </Popover.Anchor>
-      <Popover.Content onPointerEnter={hover.keep} onPointerLeave={hover.leave}>
+      {/* The popover's menu-width floor would leave a short grid of icons stranded in an empty panel. */}
+      <Popover.Content
+        classNames={layout === 'grid' && 'min-w-0'}
+        onPointerEnter={hover.keep}
+        onPointerLeave={hover.leave}
+      >
         <div
-          className={mx(
+          className={layout === 'list' ? 'flex flex-col items-stretch gap-1 p-1' : 'grid gap-1 p-1'}
+          style={
             layout === 'list'
-              ? 'flex flex-col items-stretch gap-1 p-1'
-              : 'grid grid-cols-[repeat(3,min-content)] gap-1 p-1',
-          )}
+              ? undefined
+              : { gridTemplateColumns: `repeat(${Math.min(GRID_COLUMNS, group.entries.length)}, min-content)` }
+          }
           data-testid={`palette-group-${group.name}-tools`}
         >
           {group.entries.map((entry) => (

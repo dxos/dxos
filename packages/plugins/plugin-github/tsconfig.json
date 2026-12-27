@@ -64,6 +64,9 @@
       "path": "../../core/echo/echo-react"
     },
     {
+      "path": "../../core/halo/halo"
+    },
+    {
       "path": "../../core/protocols"
     },
     {
@@ -133,7 +136,7 @@
       "path": "../plugin-crx"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-document"
     },
     {
       "path": "../plugin-preview"

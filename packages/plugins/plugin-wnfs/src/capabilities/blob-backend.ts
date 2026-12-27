@@ -17,6 +17,12 @@ import * as FileCapabilities from '@dxos/plugin-file/FileCapabilities';
 import { getBlobUrl, loadWnfs, readWnfsFile, upload } from '#helpers';
 import { WnfsCapabilities } from '#types';
 
+/** {@link BlobBackend} over a space's WNFS private forest. */
+export interface WnfsBlobBackend extends BlobBackend {
+  /** Revokes the object URLs `getUrl` handed out. */
+  close(): void;
+}
+
 interface CreateWnfsBlobBackendOptions {
   client: Client;
   blockstore: Blockstore;
@@ -29,8 +35,17 @@ interface CreateWnfsBlobBackendOptions {
  * `readBytes`/`getUrl` can't tell a missing path from a genuine transport/blockstore failure —
  * both are logged and reported as a miss (`undefined`) rather than risk rethrowing on the common
  * missing-file path.
+ *
+ * `getUrl` mints one object URL per blob and type and hands it to every caller, who must not revoke it: a `wnfs://`
+ * path names a file by its CID, so its bytes never change under the URL.
  */
-export const createWnfsBlobBackend = ({ client, blockstore, instances }: CreateWnfsBlobBackendOptions): BlobBackend => {
+export const createWnfsBlobBackend = ({
+  client,
+  blockstore,
+  instances,
+}: CreateWnfsBlobBackendOptions): WnfsBlobBackend => {
+  const objectUrls = new Map<string, Promise<string | undefined>>();
+
   const readBytes = async (spaceId: SpaceId, uri: string) => {
     const space = client.spaces.get(spaceId);
     if (!space) {
@@ -68,13 +83,35 @@ export const createWnfsBlobBackend = ({ client, blockstore, instances }: CreateW
       if (!space) {
         return undefined;
       }
-      try {
-        const { directory, forest } = await loadWnfs({ blockstore, instances, space });
-        return await getBlobUrl({ wnfsUrl: uri, blockstore, directory, forest, type: contentType });
-      } catch (error) {
-        log.warn('failed to resolve wnfs blob url', { spaceId, uri, error });
-        return undefined;
+      const cacheKey = `${spaceId}|${uri}|${contentType ?? ''}`;
+      const existing = objectUrls.get(cacheKey);
+      if (existing) {
+        return existing;
       }
+      const lookup = (async () => {
+        try {
+          const { directory, forest } = await loadWnfs({ blockstore, instances, space });
+          return await getBlobUrl({ wnfsUrl: uri, blockstore, directory, forest, type: contentType });
+        } catch (error) {
+          log.warn('failed to resolve wnfs blob url', { spaceId, uri, error });
+          return undefined;
+        }
+      })().then((url) => {
+        if (!url) {
+          // Not cached: a failed read may succeed later.
+          objectUrls.delete(cacheKey);
+        }
+        return url;
+      });
+      objectUrls.set(cacheKey, lookup);
+      return lookup;
+    },
+
+    close: () => {
+      for (const lookup of objectUrls.values()) {
+        void lookup.then((url) => url && URL.revokeObjectURL(url));
+      }
+      objectUrls.clear();
     },
   };
 };
@@ -92,12 +129,15 @@ export default Capability.makeModule(
     const blockstore = yield* Capability.waitFor(WnfsCapabilities.Blockstore);
     const instances = yield* Capability.waitFor(WnfsCapabilities.Instances);
 
-    const cleanup = client.graph.registerBlobBackend(
-      WnfsCapabilities.WNFS_BACKEND,
-      createWnfsBlobBackend({ client, blockstore, instances }),
-    );
+    const backend = createWnfsBlobBackend({ client, blockstore, instances });
+    const cleanup = client.graph.registerBlobBackend(WnfsCapabilities.WNFS_BACKEND, backend);
 
-    yield* Effect.addFinalizer(() => Effect.sync(() => cleanup()));
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        cleanup();
+        backend.close();
+      }),
+    );
     return Capability.contribute(FileCapabilities.Backend, {
       name: 'WNFS',
       description: 'Decentralized, end-to-end encrypted storage via Web Native File System.',

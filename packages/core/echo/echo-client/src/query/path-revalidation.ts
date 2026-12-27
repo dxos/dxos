@@ -3,7 +3,13 @@
 //
 
 import { filterMatchDoc } from '@dxos/echo-host/filter';
-import { EncodedReference, EntityStructure, EscapedPropPath, type QueryAST } from '@dxos/echo-protocol';
+import {
+  EncodedReference,
+  EntityStructure,
+  EscapedPropPath,
+  type QueryAST,
+  getPropertyReferences,
+} from '@dxos/echo-protocol';
 import { EID, type SpaceId } from '@dxos/keys';
 import { type QueryService } from '@dxos/protocols/rpc';
 import { getDeep } from '@dxos/util';
@@ -145,11 +151,11 @@ const checkEdge = (edge: QueryService.PathEdge, lookup: CoreLookup): PathCheck =
   return recorded ? 'holds' : 'broken';
 };
 
-/** Whether the property at `escapedPath` holds a reference to `id`, directly or in an array. */
-const referencesAt = (structure: EntityStructure, escapedPath: string, id: string): boolean => {
-  const value = getDeep(structure.data, EscapedPropPath.unescape(escapedPath));
-  return (Array.isArray(value) ? value : [value]).some((item) => refersTo(item, id));
-};
+/** Whether the property at `escapedPath` holds a reference to `id`: directly, in an array, or in a map. */
+const referencesAt = (structure: EntityStructure, escapedPath: string, id: string): boolean =>
+  getPropertyReferences(getDeep(structure.data, EscapedPropPath.unescape(escapedPath))).some((item) =>
+    refersTo(item, id),
+  );
 
 const refersTo = (value: unknown, id: string): boolean => {
   if (!EncodedReference.isEncodedReference(value)) {

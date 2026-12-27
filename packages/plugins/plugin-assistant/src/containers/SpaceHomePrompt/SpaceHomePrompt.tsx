@@ -67,7 +67,6 @@ export const SpaceHomePrompt = ({ space }: SpaceScopedProps) => {
   return (
     <ChatPrompt
       {...presetProps}
-      outline
       chat={chat}
       db={space.db}
       context={context}

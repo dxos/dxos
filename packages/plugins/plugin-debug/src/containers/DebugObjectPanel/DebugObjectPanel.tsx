@@ -6,7 +6,7 @@ import React, { useMemo, useState } from 'react';
 
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { ObjectsTree } from '@dxos/devtools';
+import { ObjectsTree, redactSecret } from '@dxos/devtools';
 import { type Entity, Filter, Json, Obj, Query } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import type { EntityId } from '@dxos/keys';
@@ -17,12 +17,6 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { DebugSurface } from '#types';
-
-/** Fields whose values are secrets: shown as redacted in the JSON view. */
-const SECRET_KEYS = new Set(['token', 'refreshToken', 'apiKey', 'secret', 'password']);
-
-const redact = (key: string, value: unknown): unknown =>
-  SECRET_KEYS.has(key) && typeof value === 'string' && value.length > 0 ? '[redacted]' : value;
 
 export type DebugObjectPanelProps = Pick<
   AppSurface.ObjectArticleProps<Obj.Unknown, {}, Obj.Unknown>,
@@ -71,7 +65,7 @@ export const DebugObjectPanel = ({ role, companionTo, onOpen, canOpen }: DebugOb
             data={selectedObject}
             getReplacer={(depth) => {
               const refs = db ? Json.createRefReplacer({ db, depth }) : undefined;
-              return (key: string, value: unknown) => redact(key, refs ? refs(key, value) : value);
+              return (key: string, value: unknown) => redactSecret(key, refs ? refs(key, value) : value);
             }}
           >
             <Panel.Root>

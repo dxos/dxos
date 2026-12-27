@@ -6,25 +6,35 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import React from 'react';
 
-import { SNAP, exportSTL, fitCamera, importMesh, loadManifold, zoomBy, zoomPercent } from '@dxos/react-ui-canvas/3d';
-import { type NamedStyle3D, Scene, bounds3D, findLayout, resolveLayout3D } from '@dxos/scene';
-
-import { faceName, partsSummary, selectedFace, sheetsGroup, sheetsUngroup } from '../components/index.ts';
 import {
-  type CameraOps,
+  SNAP,
+  exportSTL,
+  faceName,
+  importMesh,
+  loadManifold,
+  partsSummary,
+  selectedFace,
+  sheetsGroup,
+  sheetsUngroup,
+  snapToGrid3D,
+} from '@dxos/react-ui-canvas/3d';
+import { type NamedStyle3D, Scene } from '@dxos/scene';
+
+import {
   type DimensionConfig,
   type EditorCatalog,
   type ExtraCommandDef,
   createPropertyForm,
   createViewDimension,
 } from '../editor/index.ts';
+import { camera3D } from './camera3d.ts';
 import {
   ELEMENT_FORM_FIELDS,
   ELEMENT_FORM_OVERRIDES,
   ElementForm,
   elementFormIntents,
   elementFormValues,
-} from './element-form.ts';
+} from './element-form3d.ts';
 import { SOLID_COMMANDS, freeId } from './solid-commands.ts';
 import { TOOLS_3D } from './tools3d.ts';
 import { Viewport3D } from './Viewport3D.tsx';
@@ -142,22 +152,6 @@ const COMMANDS_3D: readonly ExtraCommandDef[] = [
   },
 ];
 
-/** The camera bar's maths over the orbit camera: fit the open layout, look at its middle, zoom along the view. */
-export const camera3D: CameraOps<Scene.Camera3D> = {
-  fit: (camera, document, layout, size) => {
-    const record = findLayout(document, layout);
-    const elements = record?.dim === '3d' ? resolveLayout3D(document, record) : {};
-    return fitCamera(camera, bounds3D(elements), size);
-  },
-  reset: (authored, document, layout) => {
-    const record = findLayout(document, layout);
-    const bounds = bounds3D(record?.dim === '3d' ? resolveLayout3D(document, record) : {});
-    return bounds.radius > 0 ? { ...authored, target: { ...bounds.center } } : authored;
-  },
-  zoom: zoomBy,
-  percent: zoomPercent,
-};
-
 /** The 3D editor's dimension: Babylon's viewport, the 3D tools and maths, and the 3D property form. */
 export const config3d: DimensionConfig<Scene.Camera3D> = {
   dim: '3d',
@@ -165,6 +159,10 @@ export const config3d: DimensionConfig<Scene.Camera3D> = {
     Viewport: Viewport3D,
     camera: camera3D,
     solids: { group: sheetsGroup, ungroup: sheetsUngroup },
+    snapToGrid: async () => {
+      const wasm = await loadManifold();
+      return (document, layout, selection) => snapToGrid3D(document, layout, selection, wasm);
+    },
   }),
   tools: TOOLS_3D,
   // A paste lands a major grid unit further along each ground axis; a gizmo snaps as the renderer's grid does.

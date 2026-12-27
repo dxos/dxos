@@ -33,6 +33,9 @@ export const PEOPLE_SEEDS = [
 
 export type PersonKey = (typeof PEOPLE_SEEDS)[number]['key'];
 
+/** A teammate's work address. */
+export const teamEmail = (key: PersonKey): string => `${key}@alienlabs.io`;
+
 export type People = Record<PersonKey, Person.Person>;
 
 /** Hana joined two weeks before the reference date; partials that schedule her work start there. */
@@ -47,7 +50,7 @@ export const makePeople = (fieldstone: Organization.Organization): Make<People> 
         jobTitle: seed.jobTitle,
         department: 'department' in seed ? seed.department : 'Engineering',
         location: seed.location,
-        emails: [{ label: 'Work', value: `${seed.key}@alienlabs.io` }],
+        emails: [{ label: 'Work', value: teamEmail(seed.key) }],
         organization: Ref.make(fieldstone),
       }),
     ),

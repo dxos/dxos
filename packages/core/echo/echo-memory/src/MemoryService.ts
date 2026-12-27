@@ -25,8 +25,13 @@ export interface ReadCursor extends Schema.Schema.Type<typeof ReadCursor> {}
 export const PutOptions = Schema.Struct({
   /** Speakers whose facts are stored but wake nothing on their own. */
   quiet: Schema.optional(Schema.Array(Fact.EntityKey)),
-  /** Moved in the same write as the facts. */
-  read: Schema.optional(ReadCursor),
+  /** Moved in the same write as the facts; one cursor, or one per source of a batch. */
+  read: Schema.optional(Schema.Union([ReadCursor, Schema.Array(ReadCursor)])),
+  /**
+   * Sources whose stored facts, quotes and read cursors this write removes before it adds its own, so a changed item
+   * is read again and a deleted one is forgotten. An action already taken on a removed fact is not undone.
+   */
+  replaces: Schema.optional(Schema.Array(Fact.SourceUri)),
 });
 export interface PutOptions extends Schema.Schema.Type<typeof PutOptions> {}
 
@@ -42,7 +47,7 @@ export interface PutOptions extends Schema.Schema.Type<typeof PutOptions> {}
 export interface Service {
   /**
    * Stores facts (a repeated put is idempotent), moves `options.read` in the same write, and returns how many
-   * events the write queued. A put with no facts only moves the cursor.
+   * events the write queued. A put with no facts only moves the cursor, or forgets the sources in `options.replaces`.
    */
   readonly put: (facts: readonly Fact.Fact[], options?: PutOptions) => Effect.Effect<number, MemoryError.MemoryError>;
 

@@ -3,6 +3,7 @@
 //
 
 export * from './crawler-stores.ts';
+export * from './document-actions.ts';
 export * from './semantic-facts.ts';
 
 // NOTE: `./modules` (the ModuleContainer surface registration) is intentionally NOT re-exported here:

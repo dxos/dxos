@@ -89,6 +89,11 @@
       "types": "./dist/types/src/types/SheetOperation.d.ts",
       "import": "./dist/lib/SheetOperation.mjs"
     },
+    "./SheetOperationHandlers": {
+      "source": "./src/SheetOperationHandlers.ts",
+      "types": "./dist/types/src/SheetOperationHandlers.d.ts",
+      "import": "./dist/lib/SheetOperationHandlers.mjs"
+    },
     "./SheetPlugin": {
       "source": "./dx.config.ts",
       "types": "./dist/types/dx.config.d.ts",
@@ -171,7 +176,7 @@
     "@dxos/lit-grid": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/plugin-review": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/react-client": "workspace:*",
@@ -197,7 +202,6 @@
     "@dxos/effect": "workspace:*",
     "@dxos/halo": "workspace:*",
     "@dxos/halo-adapter-client": "workspace:*",
-    "@dxos/lit-grid": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-ui": "workspace:*",
@@ -225,5 +229,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "plugin-features"
 }

@@ -4,8 +4,67 @@
 
 import { DeferredTask, Event, sleep } from '@dxos/async';
 import { Resource } from '@dxos/context';
+import { log } from '@dxos/log';
 
-import { monitorAudioLevel } from './monitor-audio-level.ts';
+const monitorAudioLevel = ({
+  mediaStreamTrack,
+  intervalMs = 1000 / 10, // 12 fps.
+  onMeasure,
+}: {
+  mediaStreamTrack: MediaStreamTrack;
+  intervalMs?: number;
+  onMeasure: (value: number) => void;
+}) => {
+  let timeout = -1;
+  let interval = -1;
+  const audioContext = new AudioContext();
+  // Created outside a user gesture it may start suspended, and would then measure silence forever.
+  if (audioContext.state === 'suspended') {
+    log.info('audio level monitor started suspended; resuming');
+    audioContext.resume().catch((err) => log.catch(err));
+  }
+  const stream = new MediaStream();
+  stream.addTrack(mediaStreamTrack);
+  const mediaStreamAudioSourceNode = audioContext.createMediaStreamSource(stream);
+  const analyserNode = audioContext.createAnalyser();
+  mediaStreamAudioSourceNode.connect(analyserNode);
+  // Since we just need a rough approximation and will be measuring
+  // frequently, we want to drop this down from the default of 2048.
+  analyserNode.fftSize = 32;
+
+  const pcmData = new Float32Array(analyserNode.fftSize);
+  let peak = 0;
+
+  interval = window.setInterval(() => {
+    onMeasure(peak);
+    peak = 0;
+  }, intervalMs);
+
+  const tick = () => {
+    timeout = window.setTimeout(() => {
+      analyserNode.getFloatTimeDomainData(pcmData);
+      let sumSquares = 0.0;
+      for (const amplitude of pcmData) {
+        sumSquares += amplitude * amplitude;
+      }
+      const current = Math.sqrt(sumSquares / pcmData.length);
+      if (current > peak) {
+        peak = current;
+      }
+      tick();
+    }, intervalMs);
+  };
+  tick();
+
+  return () => {
+    mediaStreamAudioSourceNode.disconnect();
+    analyserNode.disconnect();
+    void audioContext.close();
+    clearInterval(interval);
+    clearTimeout(timeout);
+    stream.removeTrack(mediaStreamTrack);
+  };
+};
 
 const NOT_SPEAKING_AFTER = 500; // [ms]
 const START_SPEAKING_THRESHOLD = 0.05;

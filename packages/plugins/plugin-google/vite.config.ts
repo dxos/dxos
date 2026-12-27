@@ -6,6 +6,7 @@ import { defineConfig } from '../../../vite.base.config.ts';
 
 export default defineConfig({
   entry: {
+    'Gmail': 'src/Gmail.ts',
     'GoogleOperationHandlerSet': 'src/operations/GoogleOperationHandlerSet.ts',
     'index': 'src/index.ts',
     'GoogleOperation': 'src/types/GoogleOperation.ts',

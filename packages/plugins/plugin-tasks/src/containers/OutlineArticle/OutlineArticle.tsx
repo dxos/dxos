@@ -6,23 +6,32 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 
-import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as AppHooks from '@dxos/app-framework/Hooks';
+import * as Surface from '@dxos/app-framework/Surface';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import { Filter, Obj, Type } from '@dxos/echo';
+import * as Agent from '@dxos/compute/Agent';
+import { Filter, Obj, Query, Ref, Type, View } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
 import { useIdentity } from '@dxos/halo-react';
 import { URI } from '@dxos/keys';
+import { log } from '@dxos/log';
+import * as AgentIdentity from '@dxos/plugin-review/AgentIdentity';
 import { getSpace, useQuery } from '@dxos/react-client/echo';
 import { Form, omitId } from '@dxos/react-ui-form';
 import { type ActionGraphProps, ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Show from '@dxos/react-ui/Show';
 import { Outline as OutlineType, Task, TaskSet } from '@dxos/types';
 import { createDataExtensions } from '@dxos/ui-editor';
 
 import { Outline, type OutlineController } from '#components';
+import { OutlineOperation } from '#types';
 
 import { useMarkdownExtensions } from '../../hooks/index.ts';
 import { TasksNamespace } from '../../namespace.ts';
@@ -56,9 +65,9 @@ export const OutlineArticle = ({
   const [selected, setSelected] = useState<URI.URI>();
   const ref = useMemo(() => (selected && db ? db.makeRef<Obj.Unknown>(selected) : undefined), [selected, db]);
   // The document is editable markdown and every object link renders as a chip, so the target is
-  // whatever the user linked — only render the task form once it really is a task.
+  // whatever the user linked — only a target with a form of its own opens in place.
   const target = useResolveRef(ref);
-  const task = target && Obj.instanceOf(Task.Task, target) ? target : undefined;
+  const detail = target && hasDetail(target) ? target : undefined;
 
   // Promotion needs somewhere to file: an outline owns no task set, so it is the embedder that
   // supplies one. Without it the affordance is withheld rather than offered and then failing.
@@ -77,7 +86,56 @@ export const OutlineArticle = ({
     [db, taskSet],
   );
 
-  const handleSelectLink = useCallback((url: string) => setSelected(URI.make(url)), []);
+  // A view belongs to the outline whose node it is, so it goes when the outline does.
+  const handleConvertToView = useCallback(
+    async (text: string) => {
+      if (!db) {
+        return undefined;
+      }
+
+      const view = db.add(
+        View.make({
+          [Obj.Parent]: outline,
+          query: { ast: Query.select(Filter.type(Task.Task)).ast },
+          projection: { fields: [] },
+        }),
+      );
+      return { label: text, url: Obj.getURI(view).toString() };
+    },
+    [db, outline],
+  );
+
+  // An item can be assigned to the assistant, where one is installed.
+  const { invokePromise } = AppHooks.useOperationInvoker();
+  const hasAgents = AppHooks.useCapabilities(Capabilities.ServiceProvider).some(
+    ({ tag }) => tag.key === Agent.Service.key,
+  );
+  const [agent = AgentIdentity.DEFAULT_AGENT_IDENTITY] = AppHooks.useCapabilities(AgentIdentity.AgentIdentity);
+  const handleAssign = useCallback(
+    async (item: string) => {
+      const { error } = await invokePromise(
+        OutlineOperation.AssignItem,
+        { outline: Ref.make(outline), item },
+        { spaceId: db?.spaceId },
+      );
+      if (error) {
+        log.catch(error);
+      }
+    },
+    [invokePromise, outline, db],
+  );
+
+  const handleSelectLink = useCallback(
+    (url: string) => {
+      // A target that is not in memory yet is given the benefit of the doubt.
+      const target = db?.makeRef<Obj.Unknown>(URI.make(url)).target;
+      if (target && !hasDetail(target)) {
+        return false;
+      }
+      setSelected(URI.make(url));
+    },
+    [db],
+  );
   const handleBack = useCallback(() => setSelected(undefined), []);
 
   // Reactive: on a cold load (or a story that seeds during client init) the content ref's target
@@ -155,14 +213,18 @@ export const OutlineArticle = ({
     return builder.build();
   }, [t, handleConvertCurrent, taskSet, convertible]);
 
-  if (task) {
+  if (detail) {
     return (
       <Panel.Root role={role}>
         <Panel.Header>
           <ActionToolbar {...taskActions} attendableId={attendableId} classNames='dx-document' />
         </Panel.Header>
         <Panel.Body>
-          <TaskForm task={task} readonly={readonly} />
+          {Obj.instanceOf(Task.Task, detail) ? (
+            <TaskForm task={detail} readonly={readonly} />
+          ) : (
+            <ViewForm view={detail} />
+          )}
         </Panel.Body>
       </Panel.Root>
     );
@@ -178,6 +240,9 @@ export const OutlineArticle = ({
           text={text}
           readonly={readonly}
           onConvertToTask={taskSet ? handleConvertToTask : undefined}
+          onConvertToView={readonly ? undefined : handleConvertToView}
+          agentName={hasAgents ? agent.name : undefined}
+          onAssign={readonly ? undefined : handleAssign}
           onConvertibleChange={setConvertible}
           onSelectLink={handleSelectLink}
           resolveLinkLabel={resolveLinkLabel}
@@ -200,6 +265,24 @@ export const OutlineArticle = ({
 };
 
 OutlineArticle.displayName = 'OutlineArticle';
+
+/** Whether a link's target has a form that opens in place of the outline. */
+const hasDetail = (object: Obj.Unknown): object is Task.Task | View.View =>
+  Obj.instanceOf(Task.Task, object) || Obj.instanceOf(View.View, object);
+
+/** Configures which objects a view node lists, with the editor the space plugin contributes for any view. */
+const ViewForm = ({ view }: { view: View.View }) => {
+  const data = useMemo(() => ({ subject: view }), [view]);
+  return (
+    <ScrollArea.Root orientation='vertical'>
+      <ScrollArea.Viewport>
+        <Layout.Container classNames='dx-document p-4'>
+          <Surface.Surface type={AppSurface.ObjectProperties} data={data} limit={1} />
+        </Layout.Container>
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
+  );
+};
 
 const TaskForm = ({ task, readonly }: { task: Task.Task; readonly?: boolean }) => {
   const schema = useMemo(() => omitId(Type.getSchema(Task.Task)), []);

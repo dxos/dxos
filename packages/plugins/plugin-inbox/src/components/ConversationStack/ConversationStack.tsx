@@ -19,6 +19,7 @@ import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import type * as AppGraph from '@dxos/app-graph/AppGraph';
 import { Database, Filter, Obj, Ref, Tag } from '@dxos/echo';
 import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
+import { parseAddressList } from '@dxos/extractor-lib';
 import { normalizeText } from '@dxos/markdown';
 import { createContext } from '@dxos/react-hooks';
 import { Avatar, ContactAvatar, Row } from '@dxos/react-ui-card';
@@ -39,7 +40,6 @@ import { useCidResolver, useEmailComposerExtensions, useMessageTags, useSendEmai
 import { InboxCapabilities, Mailbox, SystemTags } from '#types';
 
 import { InboxNamespace } from '../../namespace.ts';
-import { parseAddressList } from '../../operations/correspondents/correspondence.ts';
 import { createDraftMessage, formatAge, getMessageProps } from '../../util/index.ts';
 import { EditMessage } from '../EditMessage/index.ts';
 import { MarkdownViewer } from '../MarkdownViewer/index.ts';
@@ -147,6 +147,10 @@ type ConversationStackContextValue = {
    */
   renderTask?: (task: Task.Task) => ReactNode;
   onExpandedChange?: (id: string, expanded: boolean) => void;
+  /** Id of a message to scroll to, such as one picked in a companion. */
+  jumpTo?: string;
+  /** Called when that message has been scrolled to. */
+  onJumped?: (id: string) => void;
   /** Folds every message (thread toolbar only). */
   onCollapseAll?: () => void;
   /** Unfolds every message (thread toolbar only). */
@@ -182,6 +186,8 @@ export type ConversationStackRootProps = PropsWithChildren<
     | 'conversationSummary'
     | 'renderTask'
     | 'onExpandedChange'
+    | 'jumpTo'
+    | 'onJumped'
     | 'onCollapseAll'
     | 'onExpandAll'
     | 'onContactCreate'
@@ -217,6 +223,8 @@ const ConversationStackRoot = ({
   conversationSummary,
   renderTask,
   onExpandedChange,
+  jumpTo,
+  onJumped,
   onCollapseAll,
   onExpandAll,
   onContactCreate,
@@ -235,6 +243,8 @@ const ConversationStackRoot = ({
     options={options}
     expanded={expanded}
     onExpandedChange={onExpandedChange}
+    jumpTo={jumpTo}
+    onJumped={onJumped}
     onCollapseAll={onCollapseAll}
     onExpandAll={onExpandAll}
     onContactCreate={onContactCreate}
@@ -276,7 +286,9 @@ export type ConversationStackContentProps = Util.ThemedClassName<{ testId?: stri
  */
 const ConversationStackContent = Util.composable<HTMLDivElement, ConversationStackContentProps>(
   ({ testId, ...props }, forwardedRef) => {
-    const { items, conversationSummary } = useConversationStackContext(CONVERSATION_STACK_CONTENT_NAME);
+    const { items, conversationSummary, jumpTo, onJumped } = useConversationStackContext(
+      CONVERSATION_STACK_CONTENT_NAME,
+    );
     const viewportRef = useRef<HTMLDivElement>(null);
 
     const tileItems = useMemo<ConversationTileData[]>(
@@ -331,6 +343,14 @@ const ConversationStackContent = Util.composable<HTMLDivElement, ConversationSta
         clearTimeout(timeout);
       };
     }, [tileItems]);
+
+    useEffect(() => {
+      const tile = jumpTo && viewportRef.current?.querySelector(`[data-object-id="${CSS.escape(jumpTo)}"]`);
+      if (tile) {
+        tile.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        onJumped?.(jumpTo);
+      }
+    }, [jumpTo, onJumped, tileItems]);
 
     return (
       <Mosaic.Container asChild orientation='vertical'>
@@ -1024,7 +1044,7 @@ const useThreadViewActions = ({ options, onCollapseAll, onExpandAll }: UseThread
             onToggleLoadImages,
           ),
         )
-        .separator('gap')
+        .spacer()
         .subgraph(
           onCollapseAll
             ? (builder) =>

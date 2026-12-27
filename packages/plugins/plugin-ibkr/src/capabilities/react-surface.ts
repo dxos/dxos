@@ -8,56 +8,34 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as Finance from '@dxos/plugin-finance/Finance';
 
-import {
-  InstrumentArticle,
-  InstrumentCard,
-  PortfolioArticle,
-  PortfolioProperties,
-  PortfolioReportDetail,
-} from '#containers';
+import { PortfolioProperties, PortfolioReports } from '#containers';
 import { Ibkr } from '#types';
 
+import { REPORTS_COMPANION } from '../constants.ts';
+
+// The portfolio Article itself is plugin-finance's; these surfaces add what only an IBKR portfolio has.
 export default Capability.makeModule(() =>
   Effect.succeed(
     Capability.contribute(Capabilities.ReactSurface, [
       Surface.create({
-        id: 'portfolioArticle',
-        // Article view for the navigable Portfolio owner; `AppSurface.object` narrows
-        // `data.subject` to a Portfolio, whose backing feed holds the stored reports.
-        filter: AppSurface.object(AppSurface.Article, Ibkr.Portfolio),
-        component: PortfolioArticle,
-        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
-      }),
-      Surface.create({
         id: 'portfolioProperties',
-        // Companion properties panel for the Portfolio; carries the daily-sync trigger control.
-        filter: AppSurface.object(AppSurface.ObjectProperties, Ibkr.Portfolio),
+        // Carries the daily-sync trigger control, so only portfolios this connector syncs.
+        filter: AppSurface.object(AppSurface.ObjectProperties, Finance.Portfolio, (data) =>
+          Ibkr.isPortfolio(data.subject),
+        ),
         component: PortfolioProperties,
         props: ({ data: { subject } }) => ({ subject }),
       }),
       Surface.create({
-        id: 'portfolioReportDetail',
-        // Complementary plank opened when a PortfolioReport is selected in the PortfolioArticle list.
-        // The app-graph-builder resolves the selected report as the companion node's subject.
+        id: 'portfolioReports',
         filter: AppSurface.allOf(
-          AppSurface.object(AppSurface.Article, Ibkr.Report),
-          AppSurface.companion(AppSurface.Article, Ibkr.Portfolio),
+          AppSurface.literal(AppSurface.Article, REPORTS_COMPANION),
+          AppSurface.companion(AppSurface.Article, Ibkr.isPortfolio),
         ),
-        component: PortfolioReportDetail,
-        props: ({ role, data: { subject, companionTo } }) => ({ role, subject, companionTo }),
-      }),
-      Surface.create({
-        id: 'instrumentArticle',
-        filter: AppSurface.object(AppSurface.Article, Ibkr.Instrument),
-        component: InstrumentArticle,
-        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
-      }),
-      Surface.create({
-        id: 'instrumentCard',
-        filter: AppSurface.object(AppSurface.CardContent, Ibkr.Instrument),
-        component: InstrumentCard,
-        props: ({ role, data: { subject } }) => ({ role, subject }),
+        component: PortfolioReports,
+        props: ({ role, data: { companionTo } }) => ({ role, portfolio: companionTo }),
       }),
     ]),
   ),

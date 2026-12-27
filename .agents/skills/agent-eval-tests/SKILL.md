@@ -99,7 +99,7 @@ evalite scorers, so a dimension is declared once and wired once.
 - `skills` — defaults to `getDefaultSkills()` (`SkillManagerSkill` + `DatabaseSkill`); pass `[]` for
   scenarios that need no tools (e.g. smoke), or a custom `Ref.make(SomeSkill.make())[]`.
 - `plugins` — extra plugins beyond the default `ClientPlugin`/`AssistantPlugin`/`RoutinePlugin`/
-  `InboxPlugin` set (e.g. `MarkdownPlugin()`, `CrmPlugin()`).
+  `InboxPlugin` set (e.g. `DocumentPlugin()`, `CrmPlugin()`).
 - `sessionChat: true` — provisions a `Chat` on the session feed. Required whenever a skill's tool
   resolves context via `Chat.getFromContext` (e.g. planning's `update-tasks` — its plan lives at
   `Chat.plan`); omitting it when needed fails with a context-resolution error, not a clear one.

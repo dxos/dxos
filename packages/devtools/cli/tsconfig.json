@@ -95,6 +95,9 @@
       "path": "../../core/mesh/network-manager"
     },
     {
+      "path": "../../core/mesh/websocket-rpc"
+    },
+    {
       "path": "../../core/protocols"
     },
     {
@@ -108,6 +111,9 @@
     },
     {
       "path": "../../plugins/plugin-connector"
+    },
+    {
+      "path": "../../plugins/plugin-document"
     },
     {
       "path": "../../plugins/plugin-file"
@@ -132,9 +138,6 @@
     },
     {
       "path": "../../plugins/plugin-map"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-observability"
@@ -186,6 +189,9 @@
     },
     {
       "path": "../../sdk/client-protocol"
+    },
+    {
+      "path": "../../sdk/host-bridge"
     },
     {
       "path": "../../sdk/observability"

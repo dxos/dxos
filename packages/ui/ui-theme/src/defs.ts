@@ -24,3 +24,6 @@ export const cardMaxInlineSize = 22;
 
 /** How long a dialog takes to leave: `--animate-fade-out` and `--animate-slide-down-and-fade`, in ms. */
 export const dialogExitDuration = 400;
+
+/** How long a popover takes to leave: `--animate-popover-out`, in ms. */
+export const popoverExitDuration = 150;

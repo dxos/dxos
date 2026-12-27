@@ -16,9 +16,12 @@ import {
   classedNode,
   drawnColor,
   fontFamily,
+  frameBorderWidth,
   frameClasses,
+  frameRing,
   frameStyle,
   hueClasses,
+  lineBorderClass,
   lineClasses,
   lineColor,
   nodeRelief,
@@ -337,6 +340,15 @@ describe('colours', () => {
     expect(lineColor('brand', themed).css).toBe('#1e90ff');
   });
 
+  test("an open line strokes in its hue's border colour, which no look flattens", ({ expect }) => {
+    const glass = resolveLook(defaultThemeRegistry, { theme: 'paper' });
+    expect(lineBorderClass(styled({ color: 'red' }), glass)).toBe('border-red-border');
+    expect(lineBorderClass(styled({ color: 'accent' }), themed)).toBe('border-teal-border');
+    expect(lineBorderClass(styled(undefined))).toBeUndefined();
+    expect(lineBorderClass(styled({ color: '#1e90ff' }))).toBeUndefined();
+    expect(lineBorderClass(styled({ color: 'red', stroke: 'none' }))).toBeUndefined();
+  });
+
   test('a text colour is a class at its text tone, or a literal', ({ expect }) => {
     expect(textStyleColor(undefined)).toEqual({});
     expect(textStyleColor({ color: 'blue' })).toEqual({});
@@ -368,5 +380,39 @@ describe('colours', () => {
     expect(fontFamily({ font: 'hand' }, look)).toBe('Caveat');
     // A slot the theme does not define draws as its body face.
     expect(fontFamily({ font: 'hand' })).toBe(fontFamily({ font: 'body' }));
+  });
+});
+
+describe('frame ring', () => {
+  const ring = (state: Parameters<typeof frameRing>[0]) => frameRing(state, 0.5);
+
+  test('selection is a ring two screen pixels wide, outside the border', ({ expect }) => {
+    expect(ring({ selected: true, hovered: true, framed: true })).toEqual({
+      outline: 'outline-focus',
+      border: 'border-focus',
+      width: 1,
+    });
+  });
+
+  test('hover and a frame being entered are a screen pixel at less strength', ({ expect }) => {
+    expect(ring({ hovered: true })).toMatchObject({
+      outline: 'outline-focus/50',
+      border: 'border-focus/50',
+      width: 0.5,
+    });
+    expect(ring({ framed: true })).toMatchObject({
+      outline: 'outline-focus/40',
+      border: 'border-focus/40',
+      width: 0.5,
+    });
+    expect(ring({})).toBeUndefined();
+  });
+});
+
+describe('frame border width', () => {
+  test("an element's own line width replaces its variant's, and both thicken with the layer", ({ expect }) => {
+    expect(frameBorderWidth(2, undefined, 1)).toBe(2);
+    expect(frameBorderWidth(2, 6, 1)).toBe(6);
+    expect(frameBorderWidth(2, 6, 1.5)).toBe(9);
   });
 });

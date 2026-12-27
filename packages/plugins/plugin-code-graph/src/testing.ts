@@ -9,7 +9,7 @@ const pkg = (name: string) => `${Iri.PACKAGE}@dxos/${name}`;
 
 /** A slice of the real package graph, as `deus:usesPackage` reports it, for stories and tests without an index. */
 const DEPENDENCIES: [string, string[]][] = [
-  ['plugin-markdown', ['app-framework', 'react-ui-editor', 'echo', 'compute', 'react-ui']],
+  ['plugin-document', ['app-framework', 'react-ui-editor', 'echo', 'compute', 'react-ui']],
   ['plugin-illustrator', ['app-framework', 'diagram', 'echo', 'compute', 'react-ui-canvas']],
   ['react-ui-canvas', ['diagram', 'react-ui', 'util']],
   ['react-ui-editor', ['react-ui', 'ui-editor', 'util']],

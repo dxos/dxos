@@ -22,7 +22,7 @@ import { type ClientOptions } from '@dxos/client';
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import type * as Skill from '@dxos/compute/Skill';
 import { type ConfigPresetOptions, configPreset } from '@dxos/config';
 import { Database, Feed, Obj, Ref, Tag, Type } from '@dxos/echo';
@@ -181,7 +181,7 @@ const seedInstructions = (instructions: Instructions.Instructions) =>
     yield* Database.flush();
   });
 
-const spaceServices = (spaceId: SpaceId) => ServiceResolver.provide({ space: spaceId }, Database.Service);
+const spaceServices = (spaceId: SpaceId) => ServiceBroker.provide({ space: spaceId }, Database.Service);
 
 const runInstructions = (
   harness: TestHarness,

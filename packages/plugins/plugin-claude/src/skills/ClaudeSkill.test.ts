@@ -6,6 +6,7 @@ import { describe, test } from 'vitest';
 
 import { projectFunctionToTool } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 
 import * as ClaudeSkill from './ClaudeSkill.ts';
 
@@ -23,7 +24,7 @@ describe('ClaudeSkill', () => {
           return true;
         }
       })
-      .map((operation) => Operation.toolName(operation));
+      .map((operation) => Skill.toolName(operation));
 
     expect(unprojectable).toEqual([]);
   });
@@ -40,14 +41,14 @@ describe('ClaudeSkill', () => {
           return true;
         }
       })
-      .map((operation) => Operation.toolName(operation));
+      .map((operation) => Skill.toolName(operation));
 
     expect(unprojectable).toEqual([]);
   });
 
   test('the skill declares a tool for every operation behind it', ({ expect }) => {
     const declared = ClaudeSkill.make().tools;
-    expect([...declared]).toEqual(ClaudeSkill.operations.map((operation) => Operation.toolName(operation)));
+    expect([...declared]).toEqual(ClaudeSkill.operations.map((operation) => Skill.toolName(operation)));
     expect(declared).toContain('claude-update-session-credentials');
   });
 });

@@ -171,5 +171,6 @@
     "@dxos/ui-theme": "workspace:^",
     "react": "catalog:",
     "react-dom": "catalog:"
-  }
+  },
+  "slice": "plugin-features"
 }

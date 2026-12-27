@@ -16,6 +16,7 @@ import React, {
   useState,
 } from 'react';
 
+import { Obj } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
 // Registers `<dx-anchor>`, which the link chips render.
 import '@dxos/lit-ui';
@@ -34,18 +35,24 @@ import {
   createBasicExtensions,
   createDataExtensions,
   createMarkdownExtensions,
+  createObjectLinkWatcher,
   createThemeExtensions,
   deleteItem,
   getItemText,
   hashtag,
   isItemLink,
+  itemRequests,
+  liveItems,
   objectLinks,
   outliner,
   replaceItemWithLink,
+  requestItem,
   syncLinkLabels,
+  toggleTask,
 } from '@dxos/ui-editor';
 
 import { TasksNamespace } from '../../namespace.ts';
+import { createViewItemsSource, describeLink } from './links.ts';
 
 /** Link inserted in place of a converted item. */
 export type OutlineLink = {
@@ -53,13 +60,13 @@ export type OutlineLink = {
   url: string;
 };
 
+/** Creates the object an item's text stands for. */
+type ConvertItem = (text: string) => Promise<OutlineLink | undefined>;
+
 /** Replaces the current item with a link to the object created from its text. */
-const convertItemToTask = async (
-  view: EditorView,
-  onConvertToTask: (text: string) => Promise<OutlineLink | undefined>,
-): Promise<void> => {
+const convertItem = async (view: EditorView, onConvert: ConvertItem): Promise<void> => {
   const text = getItemText(view.state);
-  const link = text?.trim() ? await onConvertToTask(text) : undefined;
+  const link = text?.trim() ? await onConvert(text) : undefined;
   // The action scope is re-resolved on replace, so a caret move or edit during the await would
   // otherwise overwrite whichever item the scope now points at.
   if (link && getItemText(view.state) === text) {
@@ -94,8 +101,11 @@ type OutlineContextValue = {
   autoFocus?: boolean;
   /** Reports whether the caret's item can still be promoted (an item that is already a link cannot). */
   onConvertibleChange?: (convertible: boolean) => void;
-  onConvertToTask?: (text: string) => Promise<OutlineLink | undefined>;
-  onSelectLink?: (url: string) => void;
+  onConvertToTask?: ConvertItem;
+  onConvertToView?: ConvertItem;
+  agentName?: string;
+  onAssign?: (anchor: string) => Promise<void>;
+  onSelectLink?: (url: string) => boolean | void;
   resolveLinkLabel?: (url: string) => string | undefined;
   /** Editor extensions contributed by the host (e.g. a plugin's reference decoration). */
   extensions?: Extension[];
@@ -118,15 +128,21 @@ type OutlineRootProps = PropsWithChildren<
     /** Presentation only: blocks edits and drops the drag grips and floating menu (e.g. a card preview). */
     readonly?: boolean;
     /** Converts an item's text into an object; the item is replaced by a link to the returned target. */
-    onConvertToTask?: (text: string) => Promise<OutlineLink | undefined>;
+    onConvertToTask?: ConvertItem;
+    /** Turns an item into a view, whose results then show as the item's children. */
+    onConvertToView?: ConvertItem;
     /**
      * Called as the caret moves with whether the item under it can be promoted — false once it is a
      * link, since converting again would orphan the object the link points at. Drives the toolbar's
      * disabled state; the editor's own menu hides the entry itself.
      */
     onConvertibleChange?: (convertible: boolean) => void;
-    /** Called when the user activates a link inserted by a conversion. */
-    onSelectLink?: (url: string) => void;
+    /** Who an item can be assigned to; the menu offers it when `onAssign` is set too. */
+    agentName?: string;
+    /** Has the agent work on an item, named by its cursor pair; the item shows as pending until this settles. */
+    onAssign?: (anchor: string) => Promise<void>;
+    /** Called when the user activates a link; `false` leaves the activation to the host's preview. */
+    onSelectLink?: (url: string) => boolean | void;
     /** Current label of a link's target; the document text is reconciled against it. */
     resolveLinkLabel?: (url: string) => string | undefined;
     /**
@@ -148,6 +164,9 @@ const OutlineRoot = forwardRef<OutlineController, OutlineRootProps>(
       showSelected = true,
       readonly,
       onConvertToTask,
+      onConvertToView,
+      agentName,
+      onAssign,
       onConvertibleChange,
       onSelectLink,
       resolveLinkLabel,
@@ -164,7 +183,7 @@ const OutlineRoot = forwardRef<OutlineController, OutlineRootProps>(
         convertToTask: () => {
           const view = viewRef.current;
           if (view && onConvertToTask) {
-            void convertItemToTask(view, onConvertToTask);
+            void convertItem(view, onConvertToTask);
           }
         },
       }),
@@ -181,6 +200,9 @@ const OutlineRoot = forwardRef<OutlineController, OutlineRootProps>(
         onConvertibleChange={onConvertibleChange}
         autoFocus={autoFocus}
         onConvertToTask={onConvertToTask}
+        onConvertToView={onConvertToView}
+        agentName={agentName}
+        onAssign={onAssign}
         onSelectLink={onSelectLink}
         resolveLinkLabel={resolveLinkLabel}
         extensions={extensions}
@@ -212,6 +234,9 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
     onConvertibleChange,
     autoFocus,
     onConvertToTask,
+    onConvertToView,
+    agentName,
+    onAssign,
     onSelectLink,
     resolveLinkLabel,
     extensions,
@@ -220,6 +245,28 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
   const { t } = Hooks.useTranslation(TasksNamespace.key);
   const themeMode = Hooks.useThemeMode();
   const placeholder = readonly ? undefined : t('outline.placeholder');
+  const db = Obj.getDatabase(text);
+
+  const linkExtensions = useMemo(() => {
+    const watch = db && createObjectLinkWatcher(db, describeLink);
+    return [
+      // Renders links to objects as anchor chips (which dispatch `DX_ANCHOR_ACTIVATE`).
+      objectLinks({ watch }),
+      db
+        ? liveItems({
+            source: createViewItemsSource(db),
+            watch,
+            empty: t('view-empty.message'),
+            label: t('view-results.label'),
+          })
+        : [],
+    ];
+  }, [db, t]);
+
+  const requestExtensions = useMemo(
+    () => (agentName ? itemRequests({ pending: t('assign-pending.message', { name: agentName }) }) : []),
+    [agentName, t],
+  );
 
   const { parentRef, focusAttributes, view } = useTextEditor(
     () => ({
@@ -247,14 +294,14 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
             reportConvertible.current(!isItemLink(update.state));
           }
         }),
-        // Renders links to converted objects as anchor chips (which dispatch `DX_ANCHOR_ACTIVATE`).
-        objectLinks(),
+        linkExtensions,
+        requestExtensions,
         hashtag(),
         // Last, so a host's decoration sees the document the outline's own extensions produced.
         extensions ?? [],
       ],
     }),
-    [id, text, autoFocus, themeMode, readonly, placeholder, extensions],
+    [id, text, autoFocus, themeMode, readonly, placeholder, linkExtensions, requestExtensions, extensions],
   );
 
   // Publish view to Root so the controller can access it.
@@ -290,14 +337,46 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
                   label: t('convert-to-task.menu'),
                   onSelect: ({ view }: { view: EditorView }) => {
                     // TODO(burdon): Timeout hack since menu steals focus.
-                    setTimeout(() => void convertItemToTask(view, onConvertToTask), 100);
+                    setTimeout(() => void convertItem(view, onConvertToTask), 100);
+                  },
+                },
+              ]
+            : []),
+          ...(onConvertToView && convertible
+            ? [
+                {
+                  id: 'convert-to-view',
+                  label: t('convert-to-view.menu'),
+                  onSelect: ({ view }: { view: EditorView }) => {
+                    // TODO(burdon): Timeout hack since menu steals focus.
+                    setTimeout(() => void convertItem(view, onConvertToView), 100);
+                  },
+                },
+              ]
+            : []),
+          ...(agentName && onAssign
+            ? [
+                {
+                  id: 'assign-to-agent',
+                  label: t('assign-to-agent.menu', { name: agentName }),
+                  onSelect: ({ view }: { view: EditorView }) => {
+                    requestItem(view, ({ anchor }) => onAssign(anchor));
                   },
                 },
               ]
             : []),
           {
+            id: 'toggle-checkbox',
+            label: t('toggle-checkbox.menu'),
+            keyBinding: 'alt+t',
+            onSelect: ({ view }) => {
+              toggleTask(view);
+            },
+          },
+          {
             id: 'delete-row',
             label: t('delete-row.menu'),
+            keyBinding: { macos: 'meta+backspace', windows: 'ctrl+backspace' },
             onSelect: ({ view }) => {
               // TODO(burdon): Timeout hack since menu steals focus.
               setTimeout(() => {
@@ -309,7 +388,7 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
         ],
       },
     ],
-    [t, onConvertToTask, convertible],
+    [t, onConvertToTask, onConvertToView, agentName, onAssign, convertible],
   );
 
   const handleSelect = useCallback<NonNullable<EditorMenuProviderProps['onSelect']>>(({ view, item }) => {
@@ -347,9 +426,10 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
       if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') {
         return;
       }
-      event.preventDefault();
-      event.stopPropagation();
-      onSelectLink(eid);
+      if (onSelectLink(eid) !== false) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     };
 
     root.addEventListener('click', follow, { capture: true });

@@ -131,7 +131,7 @@ const MemoryPanel = ({ registry, spaceId }: { registry: FactStoreRegistry; space
           <Toolbar.Text data-testid='brain.memory.statements'>
             {statements === undefined ? '…' : t('memory-statements.label', { total: statements.toLocaleString() })}
           </Toolbar.Text>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root
             variant='ghost'
             icon='ph--upload-simple--regular'

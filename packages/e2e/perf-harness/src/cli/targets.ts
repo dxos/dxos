@@ -12,6 +12,8 @@ import { HarnessError } from './workspace.ts';
 /** An app the CLI can build, serve and measure. Paths are workspace-relative unless noted. */
 export type Target = {
   name: string;
+  /** The npm package at `appDir`. */
+  package: string;
   /** Where the build, preview server and Playwright run. */
   appDir: string;
   /** The `flow` property the spec stamps on its rows. */
@@ -70,6 +72,7 @@ const SINK_POSTHOG_KEY = 'phc_perf_loopback_sink';
 export const TARGETS: Readonly<Record<string, Target>> = {
   composer: {
     name: 'composer',
+    package: '@dxos/composer-app',
     appDir: 'packages/apps/composer-app',
     flow: 'projects-tasks',
     // PWA is decided at build time; on, a service worker precaches ~30 MB mid-run.

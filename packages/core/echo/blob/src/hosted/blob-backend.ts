@@ -45,7 +45,9 @@ export const MAX_EDGE_BLOB_SIZE = 50 * 1024 * 1024;
  * @see {@link https://www.rfc-editor.org/rfc/rfc6920 RFC 6920}
  */
 export const createEdgeBlobBackend = ({ store, finalizeUpload }: CreateEdgeBlobBackendOptions): EdgeBlobBackend => {
-  const objectUrls = new Map<string, string>();
+  // One object URL per blob and type, shared by every caller; a lookup still running is shared too, so concurrent
+  // misses cannot mint a URL that `close` never sees.
+  const objectUrls = new Map<string, Promise<string | undefined>>();
 
   return {
     schemes: [SCHEME],
@@ -68,16 +70,25 @@ export const createEdgeBlobBackend = ({ store, finalizeUpload }: CreateEdgeBlobB
       if (existing) {
         return existing;
       }
-      const blob = await store.get(key);
-      if (!blob) {
-        return undefined;
-      }
-      // An object URL over the local bytes, so the blob renders offline.
-      const url = URL.createObjectURL(
-        new Blob([new Uint8Array(blob.data)], { type: contentType ?? blob.contentType ?? '' }),
+      const lookup = store.get(key).then(
+        (blob) => {
+          if (!blob) {
+            // Not cached: the blob may arrive later.
+            objectUrls.delete(cacheKey);
+            return undefined;
+          }
+          // An object URL over the local bytes, so the blob renders offline.
+          return URL.createObjectURL(
+            new Blob([new Uint8Array(blob.data)], { type: contentType ?? blob.contentType ?? '' }),
+          );
+        },
+        (error) => {
+          objectUrls.delete(cacheKey);
+          throw error;
+        },
       );
-      objectUrls.set(cacheKey, url);
-      return url;
+      objectUrls.set(cacheKey, lookup);
+      return lookup;
     },
 
     // Spread rather than always present: `adoptUpload` being absent is how the manager tells a
@@ -91,8 +102,11 @@ export const createEdgeBlobBackend = ({ store, finalizeUpload }: CreateEdgeBlobB
     }),
 
     close: () => {
-      for (const url of objectUrls.values()) {
-        URL.revokeObjectURL(url);
+      for (const lookup of objectUrls.values()) {
+        void lookup.then(
+          (url) => url && URL.revokeObjectURL(url),
+          () => {},
+        );
       }
       objectUrls.clear();
     },

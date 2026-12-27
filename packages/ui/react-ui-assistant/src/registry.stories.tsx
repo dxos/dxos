@@ -15,6 +15,7 @@ import { trim } from '@dxos/util';
 import { assistantRegistry } from './registry.tsx';
 import { BACKGROUND_TOOL } from './renderer.ts';
 import { translations } from './translations.ts';
+import { errorTag } from './types.ts';
 
 // Shared across stories: the store is the thread's, not an item's — a widget's state has to survive
 // the item unmounting as the reader scrolls past it.
@@ -72,6 +73,7 @@ const allWidgets = () =>
     ToolkitBackgroundResult,
     ToolkitBackgroundError,
     Summary,
+    Error,
     Request,
     RequestAnswered,
     Surface,
@@ -423,6 +425,27 @@ export const ToolkitCodeMode: Story = {
   },
 };
 
+/** An `eval` call still streaming: its input is cut-off JSON, and the code so far still renders as code. */
+export const ToolkitCodeModeStreaming: Story = {
+  args: {
+    content: toolkit([
+      {
+        ...call('tc-1', 'eval'),
+        input: JSON.stringify(
+          evalCode(`
+            const tasks = yield* Database.query(Filter.type(Task, { status: 'open' })).run;
+            yield* print('open', tasks.length);
+            for (const task of tasks) {
+              yield* print(task.title, "is open");
+            }
+          `),
+        ).slice(0, -12),
+        pending: true,
+      },
+    ]),
+  },
+};
+
 /** The pre-fold shape, kept so a regression to one panel per message is visible. */
 export const ToolkitUnmerged: Story = {
   args: {
@@ -576,6 +599,16 @@ const permission = {
     { id: 'allow-always', label: 'Yes, and allow similar commands', kind: 'allow_always' },
     { id: 'reject', label: 'No', kind: 'reject_once' },
   ],
+};
+
+export const Error: Story = {
+  args: {
+    content: errorTag({
+      title: 'AI service error',
+      message: 'Invalid request. google: Function call is missing a thought_signature in functionCall parts.',
+      actions: [{ action: 'retry', label: 'Retry' }],
+    }),
+  },
 };
 
 export const Request: Story = {

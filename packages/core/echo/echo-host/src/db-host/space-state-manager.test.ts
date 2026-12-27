@@ -503,6 +503,55 @@ describe('SpaceStateManager and EchoHost persistent space store', () => {
     expect(linked?.previousRootId).toBeUndefined();
   });
 
+  test('a space is reported added once, when it is first registered', async ({ expect }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const automergeHost = new AutomergeHost({ runtime });
+    await openAndClose(automergeHost);
+    using first = await automergeHost.createDoc<DatabaseDirectory>({ version: SpaceDocVersion.CURRENT });
+    using second = await automergeHost.createDoc<DatabaseDirectory>({ version: SpaceDocVersion.CURRENT });
+    const spaceId = SpaceId.random();
+
+    const observe = (manager: SpaceStateManager) => {
+      const added: SpaceId[] = [];
+      manager.spaceAdded.on((addedSpaceId) => {
+        expect(manager.spaceIds).toContain(addedSpaceId);
+        added.push(addedSpaceId);
+      });
+      return added;
+    };
+
+    {
+      const manager = new SpaceStateManager({ runtime });
+      const added = observe(manager);
+      await manager.open(Context.default());
+      await manager.assignRootToSpace(spaceId, {
+        lease: automergeHost.acquireDoc<DatabaseDirectory>(first.documentId),
+      });
+      expect(added).toEqual([spaceId]);
+
+      // The same directory again, then a replacement: the space is already known both times.
+      await manager.assignRootToSpace(spaceId, {
+        lease: automergeHost.acquireDoc<DatabaseDirectory>(first.documentId),
+      });
+      await manager.assignRootToSpace(spaceId, {
+        lease: automergeHost.acquireDoc<DatabaseDirectory>(second.documentId),
+      });
+      expect(added).toEqual([spaceId]);
+      await manager.close();
+    }
+
+    const manager = new SpaceStateManager({ runtime });
+    const added = observe(manager);
+    await openAndClose(manager);
+    await manager.assignRootToSpace(spaceId, { lease: automergeHost.acquireDoc<DatabaseDirectory>(second.documentId) });
+    expect(added).toEqual([]);
+
+    await manager.removeSpace(spaceId);
+    await manager.assignRootToSpace(spaceId, { lease: automergeHost.acquireDoc<DatabaseDirectory>(second.documentId) });
+    expect(added).toEqual([spaceId]);
+  });
+
   test('restoring a space with its saved directory writes nothing', async ({ expect }) => {
     const { runtime, dispose } = createTestSqliteRuntime();
     onTestFinished(() => dispose());

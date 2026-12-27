@@ -1,0 +1,37 @@
+{
+  "hash": "4213555a4e24898821f6",
+  "style": "talking",
+  "duration": 33.04,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Thanks for joining, Kofi. Northpine is still our largest account, and Grace Liu confirmed the renewal last week.",
+      "start": 1.5,
+      "end": 8.53
+    },
+    {
+      "speaker": "kofi",
+      "text": "Okapi paid the September invoice, but Nadia Petrov was not happy after the cache incident.",
+      "start": 8.98,
+      "end": 15.27
+    },
+    {
+      "speaker": "astrid",
+      "text": "Meridian is blocked on the security review. I asked Ted for the questionnaire, and Imani Castellan at Redwood Clinic is waiting on it.",
+      "start": 15.72,
+      "end": 23.95
+    },
+    {
+      "speaker": "kofi",
+      "text": "Stripe shows the Vantage payment from August. I will tell Tomas about the invoice on Monday.",
+      "start": 24.4,
+      "end": 30.59
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/4213555a4e24898821f6",
+  "tracks": {
+    "astrid": 3903068,
+    "kofi": 3992646,
+    "kai": 15596
+  }
+}

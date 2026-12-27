@@ -52,6 +52,8 @@ export type FormFieldOverride = {
   /** This use of the form always holds a value, though the schema allows none: a select offers no "None". */
   required?: boolean;
   hidden?: boolean;
+  /** A text control takes the focus as the form is drawn, ahead of the Cancel a dialog or a popover would focus. */
+  autoFocus?: boolean;
   /**
    * Numeric bounds and step for this use of the field, narrower than the schema's: e.g. a range the editor
    * offers that stored data need not satisfy (a check on the schema would reject such a record outright).
@@ -220,9 +222,9 @@ export type CreateOptions = {
 export type RefOption = {
   id: string;
   label: string;
-  /** Optional secondary line shown beneath the label in the picker list. */
+  /** Muted text after the label on its line in the picker list, truncated before the label is. */
   description?: string;
-  /** Muted text after the label on its line in the picker list, such as a title beside an id. */
+  /** Muted text between the label and the description, such as a title beside an id. */
   detail?: string;
   /** Optional leading icon in the picker list (e.g. the object's type icon). */
   icon?: string;
@@ -238,7 +240,8 @@ export type RefOption = {
 export type RefFieldDataProps = {
   // TODO(burdon): Replace hooks with callbacks?
   useType?: (db?: Database.Database, typeUri?: URI.URI) => Type.AnyEntity;
-  useResults?: (db?: Database.Database, typename?: string) => Entity.Any[];
+  /** `targets` names the member types of a union ref (whose `typename` is any object). */
+  useResults?: (db?: Database.Database, typename?: string, targets?: readonly string[]) => Entity.Any[];
   getOptions?: (
     objects: Entity.Any[],
     options?: { parentLabel?: boolean; getTypePlaceholder?: (typename: string) => string },

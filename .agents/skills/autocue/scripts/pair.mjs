@@ -18,7 +18,7 @@
  *   node pair.mjs --flow packages/apps/composer-app/autocue/two-peer-collaboration.mjs \
  *     --url http://127.0.0.1:4173 --out /tmp/pair [--peers Alice,Bob] [--scale 2] [--mp4 on]
  *
- * A flow exports `steps`: `{ name, setup?, caption?, run }`, where `run({ peers, caption, speed, sleep })` gets each
+ * A flow exports `steps`: `{ name, setup?, caption?, run }`, where `run({ peers, caption, speed, sleep, thumbnail })` gets each
  * peer by its lowercased name (`peers.alice.page`, `peers.alice.click(locator)`). Steps run in order; a
  * step's `name` is its caption unless it sets `caption: false` or captions itself. A flow may also export
  * `boot`, the lowercased names of the peers to boot before its steps; the others start on a blank page, for a
@@ -308,6 +308,17 @@ const caption = (text, subtitle) => {
 const SPEED_ID = '__demo_speed__';
 /** `speed` changes in ms from the shared cut, for `trim-static.mjs` to play those stretches faster. */
 const speedChanges = [];
+/** When the flow marked its thumbnail, in ms from the shared cut. */
+let thumbnailMs;
+
+/** Makes the picture on every pane now the demo's thumbnail; the last mark wins. */
+const thumbnail = async () => {
+  await sleep(400);
+  if (takeStart !== undefined) {
+    thumbnailMs = Date.now() - takeStart;
+  }
+  await sleep(400);
+};
 
 /**
  * Plays what follows at `factor` times speed in the cut (`1` returns to normal), for stretches that are motion
@@ -393,7 +404,7 @@ try {
     }
     const started = Date.now();
     try {
-      await step.run({ peers, caption, speed, sleep });
+      await step.run({ peers, caption, speed, sleep, thumbnail });
       results.push({ step: index + 1, name: step.name, ok: true, ms: Date.now() - started });
     } catch (error) {
       failed = true;
@@ -451,6 +462,7 @@ try {
     })),
     steps: captions,
     speed: speedChanges,
+    thumbnail: thumbnailMs,
     flow: recording?.flow,
     recording,
     results,

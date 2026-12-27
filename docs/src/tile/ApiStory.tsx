@@ -31,7 +31,7 @@ const STORIES: Record<string, ApiStoryEntry> = {
     name: 'Week',
   },
   'react-ui-canvas-editor/canvas-editor': {
-    load: () => import('../../../packages/ui/react-ui-canvas-editor/src/components/CanvasEditor/Canvas.stories.tsx'),
+    load: () => import('../../../packages/ui/react-ui-canvas-editor/src/components/Editor2D/Editor2D.stories.tsx'),
     name: 'Docs',
   },
   'react-ui-editor/editor': {

@@ -188,6 +188,14 @@ feat F-3: Ollama Sidecar
     then: the sidecar process is killed and the managed runtime is disposed
 ```
 
+```mdl
+feat F-4: Folder Dialog
+
+  req F-4.1:
+    when: the user presses the folder button of a form's directory field
+    then: the system's folder dialog opens at the field's folder, and the chosen path becomes the field's value; cancelling keeps the value
+```
+
 ## Acceptance
 
 ```mdl
@@ -361,6 +369,15 @@ decision D-9: The switch is labelled "Update on startup", and its description sa
   affects: [NativeSettings]
   why: "Startup" is the word a user knows; "boot" is internal.
   rejected: "Force update on startup" — "force" reads as if updates stop when the switch is off
+```
+
+```mdl
+decision D-10: This plugin provides the form toolkit's folder dialog (`DirectoryPickerProvider`) in the desktop app, through Tauri's dialog plugin.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.1]
+  why: plugin-claude opened the dialog for its own field alone; every form's directory field needs it.
 ```
 
 ## Appendix: Extension Definitions

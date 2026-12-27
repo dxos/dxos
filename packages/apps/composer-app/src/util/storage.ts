@@ -3,6 +3,7 @@
 //
 
 import { create } from '@bufbuild/protobuf';
+import * as Effect from 'effect/Effect';
 
 import { type defs } from '@dxos/config';
 import { log } from '@dxos/log';
@@ -71,3 +72,37 @@ export const defaultStorageIsEmpty = async (config?: defs.Runtime_Client_Storage
     return true;
   }
 };
+
+/**
+ * Asks the browser to exempt this origin's storage (OPFS, IndexedDB, caches) from eviction.
+ * Returns whether storage is persistent; never fails, since the app still works on best-effort storage.
+ */
+export const requestPersistentStorage: (
+  storage: Pick<StorageManager, 'persist' | 'persisted'> | undefined,
+) => Effect.Effect<boolean> = Effect.fnUntraced(
+  function* (storage) {
+    // Absent outside secure contexts.
+    if (!storage) {
+      log.warn('persistent storage is not supported');
+      return false;
+    }
+
+    if (yield* Effect.tryPromise(() => storage.persisted())) {
+      return true;
+    }
+
+    const granted = yield* Effect.tryPromise(() => storage.persist());
+    if (granted) {
+      log.info('persistent storage granted');
+    } else {
+      log.warn('persistent storage denied; the browser may evict local data');
+    }
+    return granted;
+  },
+  Effect.catch((error) =>
+    Effect.sync(() => {
+      log.warn('persistent storage request failed', { error });
+      return false;
+    }),
+  ),
+);

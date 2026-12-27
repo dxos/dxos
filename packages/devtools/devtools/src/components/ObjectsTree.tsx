@@ -4,26 +4,33 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
-import * as Array from 'effect/Array';
-import { pipe } from 'effect/Function';
-import * as Match from 'effect/Match';
-import * as Order from 'effect/Order';
 import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
-import * as Schema from 'effect/Schema';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import React from 'react';
 
 import { raise } from '@dxos/debug';
-import { type Database, Entity, Filter, Obj, Query, Relation } from '@dxos/echo';
-import { invariant } from '@dxos/invariant';
+import { type Database, Entity, Feed, Filter, Obj, Query, Relation, Scope } from '@dxos/echo';
 import { EID, EntityId } from '@dxos/keys';
-import { log } from '@dxos/log';
 import { Tree, type TreeItemDataProps, type TreeModel, type TreeNode } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Menu from '@dxos/react-ui/Menu';
-import { getStyles, hoverableControlItem, hoverableOpenControlItem } from '@dxos/ui-theme';
+import { getStyles, hoverableControlItem, hoverableOpenControlItem, mx } from '@dxos/ui-theme';
+
+import {
+  type JsonValue,
+  type PropertyKind,
+  VALUE_CLASSES,
+  childId,
+  entries,
+  getRefEntityId,
+  isRecord,
+  kindOf,
+  preview,
+  toJson,
+} from './PropertyTree/json.ts';
+import { redactLabel, redactSecret } from './PropertyTree/redact.ts';
 
 export interface ObjectsTreeProps {
   db: Database.Database;
@@ -31,7 +38,7 @@ export interface ObjectsTreeProps {
   onSelect?: (entity: Entity.Snapshot) => void;
   onOpen?: (object: Obj.Unknown) => void;
   canOpen?: (entity: Entity.Snapshot) => boolean;
-  /** Narrows the top-level rows to those whose label contains this text (case-insensitive). */
+  /** Narrows the top-level rows to those whose label, or type where they have none, contains this text (case-insensitive). */
   filter?: string;
   /** Narrows the top-level rows to these entities (e.g. the matches of a query); all rows when undefined. */
   ids?: ReadonlySet<string>;
@@ -40,9 +47,11 @@ export interface ObjectsTreeProps {
 }
 
 /**
- * The object graph as a tree: every row is an entity, its children the objects and relations
- * reachable from it. Queries follow what is on screen (see `ObjectsTreeModel`), not the size of the
- * space. Renders through `Tree`, so disclosure, roving focus and the APG keymap are the machine's.
+ * The object graph as a JSON tree: a row is `name: value` under the real name of a property, and a
+ * reference opens in place to its target's own properties. Links that are not properties sit in
+ * bracketed groups: `(children)`, `(relations)` and a feed's `(messages)`. Queries follow what is open
+ * (see `ObjectsTreeModel`), not the size of the space. Renders through `Tree`, so disclosure, roving
+ * focus and the APG keymap are the machine's.
  */
 export const ObjectsTree = ({ db, root, onSelect, onOpen, canOpen, filter, ids, selected }: ObjectsTreeProps) => {
   const [model, setModel] = useState(() => new ObjectsTreeModel(db, root ?? null, onSelect ?? (() => {})));
@@ -66,7 +75,10 @@ export const ObjectsTree = ({ db, root, onSelect, onOpen, canOpen, filter, ids, 
     [model, registry],
   );
 
-  const handleSelect = useCallback(({ item }: { item: ObjectsTreeItem }) => model.onSelect(item.entity), [model]);
+  const handleSelect = useCallback(
+    ({ item }: { item: ObjectsTreeItem }) => model.select(registry, item.id),
+    [model, registry],
+  );
 
   return (
     <ObjectsTreeContext.Provider value={contextValue}>
@@ -76,7 +88,8 @@ export const ObjectsTree = ({ db, root, onSelect, onOpen, canOpen, filter, ids, 
         // `minmax(0, 1fr)`, not `1fr`: a bare `1fr` is `minmax(auto, 1fr)`, whose automatic minimum is the content's
         // min-content width, so a long relation typename on a deep row would widen the track and push the trailing
         // column instead of truncating.
-        columns='var(--dx-half-block-size) var(--dx-block-size) minmax(0, 1fr) min-content'
+        // No icon track: a glyph marks only an entity, inline beside the property that names it.
+        columns='var(--dx-half-block-size) minmax(0, 1fr) min-content'
         onOpenChange={handleOpenChange}
         onSelect={handleSelect}
       >
@@ -86,81 +99,92 @@ export const ObjectsTree = ({ db, root, onSelect, onOpen, canOpen, filter, ids, 
   );
 };
 
-/** A row: the entity's glyph (a relation's direction), its label, then a relation's glyph and the action menu. */
 const renderRow = (node: TreeNode<ObjectsTreeItem>) =>
   node.item ? (
     <Tree.Item node={node}>
       <Tree.ItemIndicator />
-      <Tree.ItemIcon>
-        <ObjectsTreeIcon item={node.item} path={node.path} />
-      </Tree.ItemIcon>
-      <Tree.ItemText />
-      <ObjectsTreeColumns item={node.item} path={node.path} />
+      <Tree.ItemText>
+        <ObjectsTreeRow item={node.item} />
+      </Tree.ItemText>
+      {node.item.entity && <ObjectsTreeActions item={node.item} entity={node.item.entity} />}
     </Tree.Item>
   ) : null;
 
-type ObjectsTreeRowProps = { item: ObjectsTreeItem; path: string[] };
+/** The property (or bracketed link) that names the row, then its value on one line. */
+const ObjectsTreeRow = ({ item }: { item: ObjectsTreeItem }) => (
+  <span className='flex items-center gap-2 min-w-0 text-sm'>
+    {item.name !== undefined && (
+      <span className='shrink-0 font-mono text-fg-subtle'>{item.kind === 'group' ? item.name : `${item.name}:`}</span>
+    )}
+    {item.entity ? (
+      <EntityValue entity={item.entity} direction={item.direction} />
+    ) : item.kind === 'ref' ? (
+      <span className='flex items-center gap-1 min-w-0 text-fg-subtle'>
+        <Icon.Icon icon='ph--link-break--regular' size='sm' classNames='shrink-0' />
+        <span className='truncate font-mono'>{isRecord(item.value) ? String(item.value['/']) : ''}</span>
+      </span>
+    ) : item.kind === 'group' ? (
+      item.count !== undefined && <span className='text-fg-subtle'>{item.count}</span>
+    ) : (
+      item.kind !== 'entity' && (
+        <span className={mx('truncate font-mono', VALUE_CLASSES[item.kind])}>{preview(item.kind, item.value)}</span>
+      )
+    )}
+  </span>
+);
 
-/**
- * An object's glyph, or a relation's direction relative to the row it hangs off: the slot is one block, so a relation's
- * own glyph goes to the end of the row (`ObjectsTreeColumns`).
- */
-const ObjectsTreeIcon = ({ item, path }: ObjectsTreeRowProps) => {
-  const { model } = useContext(ObjectsTreeContext) ?? raise(new Error('ObjectsTreeContext not found'));
-  const scoped = useAtomValue(model.itemAt(path)) ?? item;
-  const styles = scoped.iconHue ? getStyles(scoped.iconHue) : undefined;
-  switch (scoped.type) {
-    case 'outgoing-relation':
-      return <Icon.Icon icon='ph--arrow-right--regular' classNames='w-4 h-4 opacity-70' />;
-    case 'incoming-relation':
-      return <Icon.Icon icon='ph--arrow-left--regular' classNames='w-4 h-4 opacity-70' />;
-    default:
-      return <Icon.Icon icon={scoped.icon} classNames={['w-4 h-4', styles?.text]} />;
-  }
+/** An entity as its icon, label (or message text) and type; a relation leads with its direction from the row it hangs off. */
+const EntityValue = ({ entity, direction }: { entity: Entity.Unknown; direction?: RelationDirection }) => {
+  const { icon, hue, label, typename, deleted } = describe(useAtomValue(Entity.atom(entity)));
+  return (
+    <span className='flex items-center gap-1 min-w-0'>
+      {direction && (
+        <Icon.Icon
+          icon={direction === 'outgoing' ? 'ph--arrow-right--regular' : 'ph--arrow-left--regular'}
+          size='sm'
+          classNames='shrink-0 text-fg-subtle'
+        />
+      )}
+      <Icon.Icon icon={icon} size='sm' classNames={['shrink-0', hue && getStyles(hue).text]} />
+      <span className={mx('truncate', deleted && 'line-through opacity-60')}>{label}</span>
+      <span className='truncate text-xs text-fg-subtle'>{typename}</span>
+    </span>
+  );
 };
 
-/** Trailing column: a relation's own glyph, and the per-row action menu. */
-const ObjectsTreeColumns = ({ item, path }: ObjectsTreeRowProps) => {
+/** Trailing column: the entity's action menu. */
+const ObjectsTreeActions = ({ item, entity }: { item: ObjectsTreeItem; entity: Entity.Unknown }) => {
   const { model, onOpen, canOpen } = useContext(ObjectsTreeContext) ?? raise(new Error('ObjectsTreeContext not found'));
-  const node = useAtomValue(model.itemAt(path)) ?? item;
   const visibleRef = useVisibleRow(model, item.id);
+  const snapshot = useAtomValue(Entity.atom(entity));
+  const deleted = Entity.isDeleted(snapshot);
+  // The database refuses to remove an item of a feed.
+  const inFeed = isFeedItem(entity);
+  const object = Obj.isObject(entity) ? entity : undefined;
 
-  const showOpen =
-    onOpen != null && !node.deleted && node.type === 'object' && (canOpen == null || canOpen(node.entity));
-  const handleOpen = useCallback(async () => {
-    const obj = await model.database.query(Query.select(Filter.id(node.id))).first();
-    if (obj && Obj.isObject(obj)) {
-      onOpen?.(obj);
-    }
-  }, [node.id, model.database, onOpen]);
-
+  const showOpen = onOpen != null && !deleted && object !== undefined && (canOpen == null || canOpen(snapshot));
+  const handleOpen = useCallback(() => object && onOpen?.(object), [object, onOpen]);
   const handleCopyDXN = useCallback(() => {
-    void navigator.clipboard.writeText(Entity.getURI(node.entity) ?? '');
-  }, [node.entity]);
+    void navigator.clipboard.writeText(Entity.getURI(entity) ?? '');
+  }, [entity]);
   const handleCopyJSON = useCallback(() => {
-    void navigator.clipboard.writeText(JSON.stringify(node.entity, null, 2));
-  }, [node.entity]);
-  const handlePrintToConsole = useCallback(async () => {
-    const obj = await model.database.query(Query.select(Filter.id(node.id)).options({ deleted: 'include' })).first();
+    void navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
+  }, [snapshot]);
+  const handlePrintToConsole = useCallback(() => {
     // eslint-disable-next-line no-console
-    console.log(obj);
-  }, [node.id, model.database]);
+    console.log(entity);
+  }, [entity]);
   const handleDelete = useCallback(async () => {
-    const obj = await model.database.query(Query.select(Filter.id(node.id)).options({ deleted: 'include' })).first();
-    model.database.remove(obj);
+    model.database.remove(entity);
     await model.database.flush({ indexes: true });
-  }, [node.id, model.database]);
+  }, [entity, model.database]);
   const handleRestore = useCallback(async () => {
-    const obj = await model.database.query(Query.select(Filter.id(node.id)).options({ deleted: 'include' })).first();
-    model.database.add(obj);
+    model.database.add(entity);
     await model.database.flush({ indexes: true });
-  }, [node.id, model.database]);
+  }, [entity, model.database]);
 
   return (
     <div ref={visibleRef} className='flex shrink-0 items-center gap-1'>
-      {node.type !== 'object' && (
-        <Icon.Icon icon={node.icon} classNames={['w-4 h-4', node.iconHue ? getStyles(node.iconHue).text : undefined]} />
-      )}
       <Menu.Root>
         <Menu.Trigger asChild>
           <Button.Root
@@ -179,10 +203,10 @@ const ObjectsTreeColumns = ({ item, path }: ObjectsTreeRowProps) => {
               item={{ value: 'Open', label: 'Open', icon: 'ph--arrow-square-out--regular' }}
             />
           )}
-          {!node.deleted && (
+          {!inFeed && !deleted && (
             <Menu.Item onClick={handleDelete} item={{ value: 'Delete', label: 'Delete', icon: 'ph--trash--regular' }} />
           )}
-          {node.deleted && (
+          {!inFeed && deleted && (
             <Menu.Item
               onClick={handleRestore}
               item={{ value: 'Restore', label: 'Restore', icon: 'ph--arrow-counter-clockwise--regular' }}
@@ -242,38 +266,42 @@ type ObjectsTreeContextValue = {
 };
 const ObjectsTreeContext = createContext<ObjectsTreeContextValue | null>(null);
 
+type RelationDirection = 'outgoing' | 'incoming';
+
+/**
+ * A row. `kind` is the JSON kind of a property, `entity` for a member of a list, or `group` for a
+ * bracketed list of links that are not properties.
+ */
 export type ObjectsTreeItem = {
+  /** Path from the top-level entity, so one entity reached twice is two rows and a cycle ends where it is closed. */
   id: string;
-  type: 'object' | 'outgoing-relation' | 'incoming-relation';
-  deleted: boolean;
-  label: string;
-  icon: string;
-  iconHue?: string;
-  entity: Entity.Snapshot;
+  kind: PropertyKind | 'entity' | 'group';
+  /** Property name, array index or bracketed link; unset for a member of a list. */
+  name?: string;
+  value: JsonValue;
+  /** The row's own entity, or the target of a reference; unset for a dangling reference. */
+  entity?: Entity.Unknown;
+  direction?: RelationDirection;
+  /** Members of a group, where known before it is opened. */
+  count?: number;
 };
 
-const ExpandedKeySchema = Schema.TemplateLiteralParser([
-  // id
-  Schema.String,
-  '-',
-  // level
-  Schema.Number,
-]);
-
-/** Top-level rows per page; scrolling near the end of what is listed adds the next page. */
+/** Rows per list; scrolling near the end of what is listed adds the next page. */
 const PAGE_SIZE = 100;
 /** How close to the end of the listed rows a visible row must be to add the next page. */
 const PAGE_MARGIN = 20;
-/** Rows enter and leave view many times per scroll; the presence query is rebuilt once they settle. */
+/** Rows enter and leave view many times per scroll; paging is decided once they settle. */
 const VISIBLE_SETTLE_MS = 100;
 
-/** Top-level entities in list order; `complete` is false while more exist than are listed. */
-type ObjectsTreeList = { entities: readonly Entity.Unknown[]; complete: boolean };
+/** Members of a list in order; `complete` is false while more exist than are listed. */
+type ObjectsTreeList = { items: readonly ObjectsTreeItem[]; complete: boolean };
+
+const EMPTY_LIST: ObjectsTreeList = { items: [], complete: true };
 
 /**
- * Queries follow what is on screen: one space-wide list query whose rows are paged in as the user
- * scrolls, one query for whether the rows in view have children, and one relation query per open
- * node. Per-row work (snapshots, the walk) is bounded by the pages scrolled through.
+ * Queries follow what is open: one space-wide list query whose rows are paged in as the user scrolls,
+ * and for each open entity one query for its links and one for the targets of its references. A closed
+ * row holds none, since every entity has properties and so draws its toggle without asking.
  *
  * @internal Exported for tests.
  */
@@ -281,22 +309,14 @@ export class ObjectsTreeModel {
   #onSelect: (entity: Entity.Snapshot) => void;
   #database: Database.Database;
   #root: Entity.Unknown | null;
-  #atoms = Atom.family((anchor: string) => this.#makeNodeAtom(anchor));
-  #expandedState = Atom.family((_key: string) => Atom.make(false));
   /** Top-level label filter, set by the component's `filter` prop. */
   readonly filter = Atom.make('');
   /** Top-level id filter, set by the component's `ids` prop. */
   readonly ids = Atom.make<ReadonlySet<string> | undefined>(undefined);
   /** Highlighted entity, set by the component's `selected` prop. */
   readonly selected = Atom.make<string | undefined>(undefined);
-  /** Number of top-level rows listed. */
-  #limit = Atom.make(PAGE_SIZE);
-  /** Anchors with at least one open path; only these hold a relation query. */
-  #openAnchors = Atom.make<ReadonlySet<string>>(new Set<string>());
-  /** Rows in view, published once they settle; the presence query covers exactly these. */
-  #visible = Atom.make<ReadonlySet<string>>(new Set<string>());
-  /** Rows in view by id, counted because one entity can be on screen at several paths. */
-  #shown = new Map<string, number>();
+  /** Rows in view. */
+  #shown = new Set<string>();
   #settleTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(database: Database.Database, root: Entity.Unknown | null, onSelect: (entity: Entity.Snapshot) => void) {
@@ -314,67 +334,27 @@ export class ObjectsTreeModel {
     return this.#root;
   }
 
-  get rootNodes(): Atom.Atom<ObjectsTreeItem[]> {
-    return this.#rootNodes;
-  }
-
-  onSelect(entity: Entity.Snapshot): void {
-    this.#onSelect(entity);
-  }
-
-  getChildren(id: string): Atom.Atom<ObjectsTreeItem[]> {
-    return this.#atoms(id);
-  }
-
-  expanded(id: string, level: number): Atom.Writable<boolean> {
-    return this.#expandedState(Schema.encodeSync(ExpandedKeySchema)([id, '-', level]));
-  }
-
-  /** Open state keyed by the tree's path, which is what `Tree` addresses rows by. */
-  openAtPath(path: string[]): Atom.Writable<boolean> {
-    return this.#expandedState(path.join('/'));
-  }
-
-  /** Opens or closes the row at `path`; the walk is gated by id while rows are addressed by path, so this writes both. */
-  setOpen(registry: Registry.AtomRegistry, path: string[], open: boolean): void {
-    const id = path[path.length - 1];
-    registry.set(this.openAtPath(path), open);
-    const paths = new Set(registry.get(this.#openPathsState(id)));
-    if (open) {
-      paths.add(path.join('/'));
-    } else {
-      paths.delete(path.join('/'));
-    }
-    registry.set(this.#openPathsState(id), paths);
-    const anchors = new Set(registry.get(this.#openAnchors));
-    if (paths.size > 0) {
-      anchors.add(id);
-    } else {
-      anchors.delete(id);
-    }
-    registry.set(this.#openAnchors, anchors);
-  }
-
-  /**
-   * Marks a row as in view until the returned callback runs. Visibility, not mounting, decides what
-   * is queried: a row rendered off screen asks for nothing.
-   */
-  show(registry: Registry.AtomRegistry, id: string): () => void {
-    this.#shown.set(id, (this.#shown.get(id) ?? 0) + 1);
-    this.#scheduleSettle(registry);
-    let shown = true;
-    return () => {
-      if (!shown) {
+  /** Selects the row's entity, or the entity a property row belongs to. */
+  select(registry: Registry.AtomRegistry, id: string): void {
+    for (let current: string | undefined = id; current !== undefined; current = parentId(current)) {
+      const entity = registry.get(this.#item(current))?.entity;
+      if (entity) {
+        this.#onSelect(registry.get(Entity.atom(entity)));
         return;
       }
-      shown = false;
-      const count = (this.#shown.get(id) ?? 1) - 1;
-      if (count > 0) {
-        this.#shown.set(id, count);
-      } else {
-        this.#shown.delete(id);
-      }
-      this.#scheduleSettle(registry);
+    }
+  }
+
+  setOpen(registry: Registry.AtomRegistry, path: string[], open: boolean): void {
+    registry.set(this.#open(path.at(-1) ?? ''), open);
+  }
+
+  /** Marks a row as in view until the returned callback runs, which is what pages its list in. */
+  show(registry: Registry.AtomRegistry, id: string): () => void {
+    this.#shown.add(id);
+    this.#scheduleSettle(registry);
+    return () => {
+      this.#shown.delete(id);
     };
   }
 
@@ -390,84 +370,243 @@ export class ObjectsTreeModel {
   }
 
   #settle(registry: Registry.AtomRegistry): void {
-    const visible = new Set(this.#shown.keys());
-    registry.set(this.#visible, visible);
-    if (registry.get(this.#list).complete) {
-      return;
-    }
-    const top = registry.get(this.#childIdsFamily(ROOT_ANCHOR));
-    if (top.slice(-PAGE_MARGIN).some((id) => visible.has(id))) {
-      registry.set(this.#limit, registry.get(this.#limit) + PAGE_SIZE);
+    for (const list of new Set([...this.#shown].map((id) => parentId(id) ?? ROOT_ANCHOR))) {
+      const { items, complete } = registry.get(this.#children(list));
+      if (!complete && items.slice(-PAGE_MARGIN).some(({ id }) => this.#shown.has(id))) {
+        registry.set(this.#limit(list), registry.get(this.#limit(list)) + PAGE_SIZE);
+      }
     }
   }
 
-  /**
-   * `TreeModel` view over the same atoms.
-   *
-   * `childIds` yields nothing until the node is open, so the walk never starts a relation query for a
-   * closed row, and the query is released when the node closes. `itemProps.parentOf` of a closed row
-   * comes from the presence query over the rows in view; an off-screen row draws no toggle and needs none.
-   */
+  /** `TreeModel` view over the same atoms; a row's id is already unique to its path, so only the last segment is read. */
   get treeModel(): TreeModel<ObjectsTreeItem> {
     return {
-      childIds: (parentId?: string) => this.#childIdsFamily(parentId ?? ROOT_ANCHOR),
-      item: (id: string) => this.#itemFamily(id),
-      itemProps: (path: string[]) => this.#itemPropsFamily(path.join('/')),
-      itemOpen: (path: string[]) => this.openAtPath(path),
-      itemCurrent: (path: string[]) => this.#currentFamily(path.at(-1) ?? ''),
+      childIds: (id?: string) => this.#childIds(id ?? ROOT_ANCHOR),
+      item: (id: string) => this.#item(id),
+      itemProps: (path: string[]) => this.#itemProps(path.at(-1) ?? ''),
+      itemOpen: (path: string[]) => this.#open(path.at(-1) ?? ''),
+      itemCurrent: (path: string[]) => this.#current(path.at(-1) ?? ''),
     };
   }
 
-  #currentFamily = Atom.family((id: string) => Atom.make((get) => get(this.selected) === id));
+  #open = Atom.family((_id: string) => Atom.make(false));
 
-  #childIdsFamily = Atom.family((anchor: string) =>
-    Atom.make((get): string[] => {
-      if (anchor !== ROOT_ANCHOR) {
-        return get(this.#openIds(anchor)) ? get(this.#atoms(anchor)).map((child) => child.id) : [];
-      }
-      const filter = get(this.filter).trim().toLowerCase();
-      const ids = get(this.#list).entities.map((entity) => entity.id);
-      // Labels are read only while filtering, so an unfiltered list does not depend on every row's snapshot.
-      return filter
-        ? ids.filter((id) => get(this.#itemFamily(id))?.label.toLowerCase().includes(filter) ?? false)
-        : ids;
+  /** Number of rows listed under a list. */
+  #limit = Atom.family((_id: string) => Atom.make(PAGE_SIZE));
+
+  #current = Atom.family((id: string) =>
+    Atom.make((get) => {
+      const selected = get(this.selected);
+      return selected !== undefined && get(this.#item(id))?.entity?.id === selected;
     }),
   );
 
-  /** True when any path addressing this node is open; the walk is keyed by id, the rows by path. */
-  #openIds = Atom.family((id: string) => Atom.make((get) => get(this.#openPathsState(id)).size > 0));
-  // A set rather than a flag: the same entity appears at several paths (a child, a relation's two ends),
-  // and closing one of them must not empty the others.
-  #openPathsState = Atom.family((_id: string) => Atom.make<ReadonlySet<string>>(new Set<string>()));
+  /** Empty until the row is open, so a closed row starts no query and closing one releases what it held. */
+  #childIds = Atom.family((id: string) =>
+    Atom.make((get): string[] =>
+      id === ROOT_ANCHOR || get(this.#open(id)) ? get(this.#children(id)).items.map((item) => item.id) : [],
+    ),
+  );
+
+  /** A row is read from its parent's children, so it follows the parent as it changes. */
+  #item = Atom.family((id: string) =>
+    Atom.make((get): ObjectsTreeItem | undefined => get(this.#childMap(parentId(id) ?? ROOT_ANCHOR)).get(id)),
+  );
+
+  /** Keyed by id so resolving every row of a list is linear in its length, not quadratic. */
+  #childMap = Atom.family((id: string) =>
+    Atom.make((get) => new Map(get(this.#children(id)).items.map((item) => [item.id, item]))),
+  );
+
+  #children = Atom.family((id: string) =>
+    Atom.make((get): ObjectsTreeList => {
+      if (id === ROOT_ANCHOR) {
+        return get(this.#list);
+      }
+      const item = get(this.#item(id));
+      if (!item) {
+        return EMPTY_LIST;
+      }
+      if (item.kind === 'group') {
+        const members = this.#members(get, id);
+        const limit = get(this.#limit(id));
+        return { items: members.slice(0, limit), complete: members.length <= limit };
+      }
+      if (item.entity) {
+        return { items: this.#entityRows(get, item.id, item.entity), complete: true };
+      }
+      const rows = entries(item.value).map(([key, value]) => makeProperty(id, key, value));
+      return { items: this.#resolve(get, rows), complete: true };
+    }),
+  );
+
+  #itemProps = Atom.family((id: string) =>
+    Atom.make((get): TreeItemDataProps => {
+      const item = get(this.#item(id));
+      const label = item?.entity
+        ? describe(get(Entity.atom(item.entity))).label
+        : item && item.kind !== 'group' && item.kind !== 'entity'
+          ? preview(item.kind, item.value)
+          : '';
+      // `parentOf` needs only to say whether the row can open; the rows themselves are read once it does.
+      const branch = item !== undefined && (item.entity !== undefined || item.kind === 'group');
+      const nested = item ? entries(item.value).map(([key]) => childId(id, key)) : [];
+      return {
+        id,
+        label: [item?.name, label].filter(Boolean).join(' '),
+        ...((branch || nested.length > 0) && { parentOf: nested }),
+      };
+    }),
+  );
+
+  /** An entity's own properties, then its links: single ones as references, lists as groups. */
+  #entityRows(get: Atom.AtomContext, id: string, entity: Entity.Unknown): ObjectsTreeItem[] {
+    const snapshot = get(Entity.atom(entity));
+    const properties = entries(toJson(entity)).filter(([key]) => !HIDDEN_KEYS.has(key));
+    const parent = Obj.isObject(entity) ? (get(Obj.parentAtom(entity)) ?? Obj.getParent(entity)) : undefined;
+    const links: [LinkName, string | undefined][] = Relation.isSnapshot(snapshot)
+      ? [
+          ['source', Relation.getSourceURI(snapshot)],
+          ['target', Relation.getTargetURI(snapshot)],
+        ]
+      : [['parent', parent && Entity.getURI(parent)]];
+    const rows = [
+      ...properties.map(([key, value]) => makeProperty(id, key, value)),
+      ...links.flatMap(([name, uri]) =>
+        uri ? [{ ...makeProperty(id, `(${name})`, { '/': uri }), id: linkId(id, name) }] : [],
+      ),
+    ];
+
+    const { children, relations } = get(this.#links(entity));
+    const group = (name: GroupName, count?: number): ObjectsTreeItem => ({
+      id: linkId(id, name),
+      kind: 'group',
+      name: `(${name})`,
+      value: null,
+      count,
+    });
+    return [
+      ...this.#resolve(get, rows),
+      ...(children.length > 0 ? [group('children', children.length)] : []),
+      ...(relations.length > 0 ? [group('relations', relations.length)] : []),
+      // Listed uncounted, since counting a feed's messages would read them before the group is opened.
+      ...(Obj.instanceOf(Feed.Feed, entity) ? [group('messages')] : []),
+    ];
+  }
+
+  #members(get: Atom.AtomContext, id: string): ObjectsTreeItem[] {
+    const entity = get(this.#item(parentId(id) ?? ''))?.entity;
+    if (!entity) {
+      return [];
+    }
+    const member = (entity: Entity.Unknown, direction?: RelationDirection): ObjectsTreeItem => ({
+      id: childId(id, entity.id),
+      kind: 'entity',
+      value: null,
+      entity,
+      direction,
+    });
+    switch (id) {
+      case linkId(parentId(id) ?? '', 'children'):
+        return get(this.#links(entity)).children.map((child) => member(child));
+      case linkId(parentId(id) ?? '', 'relations'):
+        return get(this.#links(entity)).relations.map(({ relation, direction }) => member(relation, direction));
+      default:
+        return Obj.instanceOf(Feed.Feed, entity) ? get(this.#messages(entity)).map((message) => member(message)) : [];
+    }
+  }
+
+  /** Looks up the targets of the references among `rows` with one query, however many there are. */
+  #resolve(get: Atom.AtomContext, rows: ObjectsTreeItem[]): ObjectsTreeItem[] {
+    const targetOf = ({ value }: ObjectsTreeItem) => getRefEntityId(value, this.#database.spaceId);
+    const ids = new Set(rows.flatMap((row) => targetOf(row) ?? []));
+    if (ids.size === 0) {
+      return rows;
+    }
+    const targets = new Map(get(this.#targets([...ids].sort().join(','))).map((entity) => [entity.id, entity]));
+    return rows.map((row) => {
+      const target = targetOf(row);
+      return target ? { ...row, entity: targets.get(target) } : row;
+    });
+  }
+
+  /** A reference can point into a feed (e.g. a reply), so feeds are searched too. */
+  #targets = Atom.family((key: string) =>
+    this.#queryAtom(Query.select(Filter.id(...validIds(key))).options({ deleted: 'include' }), { includeFeeds: true }),
+  );
+
+  /** Children and relations of an entity. A feed's children are its messages, which are read only once their group is opened. */
+  #links = Atom.family((entity: Entity.Unknown) => {
+    const [anchor] = validIds(entity.id);
+    const relations = [Query.select(Filter.id(anchor)).sourceOf(), Query.select(Filter.id(anchor)).targetOf()];
+    const entities = this.#queryAtom(
+      Query.all(
+        ...(Obj.instanceOf(Feed.Feed, entity) ? [] : [Query.select(Filter.id(anchor)).children()]),
+        ...relations,
+      ).options({ deleted: 'include' }),
+    );
+    return Atom.make((get) => {
+      const unique = [...new Map(get(entities).map((entity) => [entity.id, entity])).values()];
+      const directed = unique.filter(Relation.isRelation).map((relation) => ({
+        relation,
+        direction: EID.getEntityId(Relation.getSourceURI(relation)) === entity.id ? outgoing : incoming,
+      }));
+      return {
+        children: unique.filter((entity) => !Relation.isRelation(entity)),
+        relations: [
+          ...directed.filter(({ direction }) => direction === outgoing),
+          ...directed.filter(({ direction }) => direction === incoming),
+        ],
+      };
+    });
+  });
+
+  #messages = Atom.family((feed: Feed.Feed): Atom.Atom<Entity.Unknown[]> => {
+    const uri = Feed.getFeedUri(feed);
+    return uri
+      ? this.#database.query(Query.select(Filter.everything()).from(Scope.feed(uri.toString()))).atom
+      : Atom.make<Entity.Unknown[]>([]);
+  });
 
   /**
    * The top level, paged as the user scrolls. A text filter has to see every label, so only then is
    * the list unpaged.
    */
   #list = Atom.make((get): ObjectsTreeList => {
+    const filter = get(this.filter).trim().toLowerCase();
+    // Labels are read only while filtering, so an unfiltered list does not depend on every row's snapshot.
+    const matches = (entity: Entity.Unknown) =>
+      !filter ||
+      describe(get(Entity.atom(entity)))
+        .searchText.toLowerCase()
+        .includes(filter);
+    const list = (entities: readonly Entity.Unknown[]) =>
+      entities
+        .filter(matches)
+        .map((entity): ObjectsTreeItem => ({ id: entity.id, kind: 'entity', value: null, entity }));
     if (this.#root !== null) {
-      return { entities: [this.#root], complete: true };
+      return { items: list([this.#root]), complete: true };
     }
-    const filtered = get(this.filter).trim().length > 0;
-    const limit = get(this.#limit);
+
+    const limit = get(this.#limit(ROOT_ANCHOR));
     const ids = get(this.ids);
     // The `ids` set is queried whole and paged like the space: paging the ids themselves stalls when a
     // page resolves to relations or missing entities, since no row of it mounts to ask for the next.
     const entities =
       ids === undefined
         ? get(this.#spaceQuery)
-        : get(this.#idsQueryFamily([...ids].filter((id) => EntityId.isValid(id)).join(',')));
+        : get(this.#idsQuery([...ids].filter((id) => EntityId.isValid(id)).join(',')));
     // Unfiltered, an object with a parent shows only under it; a search or an id set lists its matches wherever they sit.
     // Both reads: the atom re-runs this when a parent is set after the object was added, which changes no query result,
     // and the direct read covers a parent set without a change notification the atom sees.
     const isRoot = (entity: Obj.Unknown) =>
       get(Obj.parentAtom(entity)) === undefined && Obj.getParent(entity) === undefined;
     const objects = entities.filter(
-      (entity) => Obj.isObject(entity) && (filtered || ids !== undefined || isRoot(entity)),
+      (entity) => Obj.isObject(entity) && (filter.length > 0 || ids !== undefined || isRoot(entity)),
     );
     return {
-      entities: filtered ? objects : objects.slice(0, limit),
-      complete: filtered || objects.length <= limit,
+      items: list(filter ? objects : objects.slice(0, limit)),
+      complete: filter.length > 0 || objects.length <= limit,
     };
   });
 
@@ -477,227 +616,82 @@ export class ObjectsTreeModel {
    */
   #spaceQuery: Atom.Atom<Entity.Unknown[]>;
 
-  #idsQueryFamily = Atom.family((key: string): Atom.Atom<Entity.Unknown[]> => {
+  #idsQuery = Atom.family((key: string): Atom.Atom<Entity.Unknown[]> => {
     const ids = validIds(key);
     return ids.length > 0
       ? this.#queryAtom(Query.select(Filter.id(...ids)).options({ deleted: 'include' }))
       : Atom.make<Entity.Unknown[]>([]);
   });
 
-  #queryAtom(query: Query.Any): Atom.Atom<Entity.Unknown[]> {
-    return this.#database.query(query.from(this.#database)).atom;
-  }
-
-  /** Every entity a row can show: the top level plus the results of each open node's query. */
-  #entities = Atom.make((get): ReadonlyMap<string, Entity.Unknown> => {
-    const byId = new Map(get(this.#list).entities.map((entity) => [entity.id, entity]));
-    for (const anchor of get(this.#openAnchors)) {
-      for (const entity of get(this.#anchorQueryFamily(anchor))) {
-        byId.set(entity.id, entity);
-      }
-    }
-    return byId;
-  });
-
-  /**
-   * Per-id view of `#entities`. Any page or open node rebuilds the map, and each row must settle to an
-   * equal value unless its own entry changed, or the walk re-runs once per row.
-   */
-  #entityFamily = Atom.family((id: string) =>
-    Atom.make((get): Entity.Unknown | undefined => get(this.#entities).get(id)),
-  );
-
-  #itemFamily = Atom.family((id: string) =>
-    Atom.make((get): ObjectsTreeItem | undefined => {
-      const entity = get(this.#entityFamily(id));
-      return entity ? this.#mapEntityToTreeItems(get(Entity.atom(entity)), null) : undefined;
-    }),
-  );
-
-  #rootNodes = Atom.make((get): ObjectsTreeItem[] =>
-    get(this.#list).entities.flatMap((entity) => {
-      const item = get(this.#itemFamily(entity.id));
-      return item ? [item] : [];
-    }),
-  );
-
-  /** One query for the rows in view: their child objects and the relations they are an end of. */
-  #presence = Atom.make((get): ReadonlyMap<string, readonly string[]> => {
-    const anchors = [...get(this.#visible)].filter((id) => EntityId.isValid(id)).sort();
-    return anchors.length > 0 ? buildPresence(anchors, get(this.#presenceQueryFamily(anchors.join(',')))) : new Map();
-  });
-
-  #presenceQueryFamily = Atom.family((key: string) => {
-    const anchors = validIds(key);
-    return this.#queryAtom(
-      Query.all(
-        Query.select(Filter.id(...anchors)).children(),
-        Query.select(Filter.id(...anchors)).sourceOf(),
-        Query.select(Filter.id(...anchors)).targetOf(),
-      ).options({ deleted: 'include' }),
-    );
-  });
-
-  /** Per-id view of `#presence`, compared by value so a scroll does not re-run the walk for rows whose answer held. */
-  #presenceFamily = Atom.family((id: string) =>
-    Atom.make((get): readonly string[] => get(this.#presence).get(id) ?? []).pipe(
-      Atom.withEquality(Array.makeEquivalence((a: string, b: string) => a === b)),
-    ),
-  );
-
-  /**
-   * The node as reached through `path`. `model.item(id)` cannot carry this: `type` — and so the
-   * relation arrow — is computed relative to the anchor, so an id-keyed lookup reports every
-   * relation as incoming.
-   */
-  itemAt(path: string[]): Atom.Atom<ObjectsTreeItem | undefined> {
-    return this.#itemAtFamily(path.join('/'));
-  }
-
-  #itemAtFamily = Atom.family((key: string) =>
-    Atom.make((get): ObjectsTreeItem | undefined => {
-      const path = key.split('/');
-      const id = path[path.length - 1];
-      const parent = path.length > 1 ? path[path.length - 2] : ROOT_ANCHOR;
-      // A top-level row is reached through no relation, so its id-keyed item is already exact.
-      if (parent === ROOT_ANCHOR) {
-        return get(this.#itemFamily(id));
-      }
-      return get(this.#siblingsFamily(parent)).get(id) ?? get(this.#itemFamily(id));
-    }),
-  );
-
-  /** Keyed by id so resolving every row under an anchor is linear in its children, not quadratic. */
-  #siblingsFamily = Atom.family((anchor: string) =>
-    Atom.make((get) => new Map(get(this.#atoms(anchor)).map((item) => [item.id, item]))),
-  );
-
-  /**
-   * Props are keyed by path, not id: `type` and the relation arrows are computed relative to the
-   * anchor the node was reached through, so the same entity reads differently under two parents.
-   */
-  #itemPropsFamily = Atom.family((key: string) =>
-    Atom.make((get): TreeItemDataProps => {
-      const path = key.split('/');
-      const id = path[path.length - 1];
-      const item = get(this.#itemAtFamily(key));
-      const children = get(this.#openIds(id))
-        ? get(this.#atoms(id)).map((child) => child.id)
-        : item && Relation.isSnapshot(item.entity)
-          ? relationEnds(item.entity)
-          : get(this.#presenceFamily(id));
-      return {
-        id,
-        label: item?.label ?? id,
-        icon: item?.icon,
-        iconHue: item?.iconHue,
-        headingClassName: item?.deleted ? 'line-through opacity-60' : undefined,
-        ...(children.length > 0 && { parentOf: [...children] }),
-      };
-    }),
-  );
-
-  #anchorQueryFamily = Atom.family((anchor: string) => {
-    log('anchorQuery', { anchor });
-    invariant(EntityId.isValid(anchor));
-    return this.#queryAtom(
-      Query.all(
-        Query.select(Filter.id(anchor)).children(),
-        Query.select(Filter.id(anchor)).sourceOf(),
-        Query.select(Filter.id(anchor)).targetOf(),
-        Query.select(Filter.id(anchor)).source(),
-        Query.select(Filter.id(anchor)).target(),
-      ).options({ deleted: 'include' }),
-    );
-  });
-
-  #makeNodeAtom(anchor: string): Atom.Atom<ObjectsTreeItem[]> {
-    const entities = this.#anchorQueryFamily(anchor);
-    return Atom.make((get) =>
-      pipe(
-        get(entities),
-        Array.map((entity) => Entity.atom(entity).pipe(get)),
-        Array.map((entity) => this.#mapEntityToTreeItems(entity, anchor)),
-        Array.sortBy(itemOrder),
-      ),
-    );
-  }
-  #mapEntityToTreeItems(entity: Entity.Snapshot, anchor: string | null): ObjectsTreeItem {
-    const { icon, hue } = Entity.getIcon(entity) ?? {
-      icon: Obj.isSnapshot(entity) ? DEFAULT_OBJECT_ICON : DEFAULT_RELATION_ICON,
-      hue: undefined,
-    };
-    return {
-      id: entity.id,
-      type: Relation.isSnapshot(entity)
-        ? EID.getEntityId(Relation.getSourceURI(entity)) === anchor
-          ? 'outgoing-relation'
-          : 'incoming-relation'
-        : 'object',
-      deleted: Entity.isDeleted(entity),
-      label:
-        Entity.getLabel(entity) ??
-        Entity.getTypename(entity) ??
-        `${Obj.isObject(entity) ? 'Object' : 'Relation'}-${entity.id.slice(-4)}`,
-      icon,
-      iconHue: hue,
-      entity,
-    };
+  #queryAtom(query: Query.Any, options?: { includeFeeds?: boolean }): Atom.Atom<Entity.Unknown[]> {
+    return this.#database.query(query.from(this.#database, options)).atom;
   }
 }
+
+/** Synthetic parent of the top level, which is always open. */
+const ROOT_ANCHOR = 'objects';
+
+const outgoing: RelationDirection = 'outgoing';
+const incoming: RelationDirection = 'incoming';
+
+type GroupName = 'children' | 'relations' | 'messages';
+
+type LinkName = GroupName | 'parent' | 'source' | 'target';
+
+/** The `:` is a character `childId` always escapes, so no property can take a bracketed link's id. */
+const linkId = (id: string, name: LinkName) => `${id}/:${name}`;
+
+/** Undefined for a top-level row. */
+const parentId = (id: string): string | undefined => {
+  const index = id.lastIndexOf('/');
+  return index < 0 ? undefined : id.slice(0, index);
+};
 
 /** Ids from a family key; the key is built from validated ids, so this only narrows their type. */
 const validIds = (key: string): EntityId[] => key.split(',').filter((id) => EntityId.isValid(id));
 
-/** A relation's two ends, which it always has, so its row draws a toggle without a query. */
-const relationEnds = (relation: Relation.Snapshot): string[] =>
-  [EID.getEntityId(Relation.getSourceURI(relation)), EID.getEntityId(Relation.getTargetURI(relation))].filter(
-    (id) => id !== undefined,
-  );
+/** The same rule the database applies when it refuses to remove one. */
+const isFeedItem = (entity: Entity.Unknown): boolean =>
+  Obj.isObject(entity) &&
+  (Obj.instanceOf(Feed.Feed, Obj.getParent(entity)) || Entity.getKeys(entity, Feed.POSITION_KEY).length > 0);
 
-/** Groups the presence query's results by the visible anchor each one hangs off. */
-const buildPresence = (
-  anchors: readonly string[],
-  entities: readonly Entity.Unknown[],
-): ReadonlyMap<string, readonly string[]> => {
-  const visible = new Set(anchors);
-  const presence = new Map<string, string[]>();
-  const link = (anchor: string | undefined, id: string) => {
-    if (anchor === undefined || !visible.has(anchor)) {
-      return;
-    }
-    const ids = presence.get(anchor);
-    if (ids) {
-      ids.push(id);
-    } else {
-      presence.set(anchor, [id]);
-    }
-  };
+/** Shown by the row itself or as a link, rather than as properties. */
+const HIDDEN_KEYS = new Set(['@type', '@uri', '@parent', '@relationSource', '@relationTarget', '@deleted']);
 
-  for (const entity of entities) {
-    if (Relation.isRelation(entity)) {
-      link(EID.getEntityId(Relation.getSourceURI(entity)), entity.id);
-      link(EID.getEntityId(Relation.getTargetURI(entity)), entity.id);
-    } else if (Obj.isObject(entity)) {
-      link(Obj.getParent(entity)?.id, entity.id);
-    }
-  }
-
-  return presence;
+const makeProperty = (id: string, name: string, value: JsonValue): ObjectsTreeItem => {
+  const shown = redactSecret(name, value);
+  return { id: childId(id, name), kind: kindOf(shown), name, value: shown };
 };
-
-/** Synthetic anchor for the top level; `childIds` is ungated here so roots always load. */
-const ROOT_ANCHOR = 'objects';
 
 const DEFAULT_OBJECT_ICON = 'ph--cube--regular';
 const DEFAULT_RELATION_ICON = 'ph--link--regular';
 
-const itemOrder: Order.Order<ObjectsTreeItem> = Order.mapInput(
-  Order.Number,
-  Match.type<ObjectsTreeItem>().pipe(
-    Match.when({ type: 'object' }, () => 0),
-    Match.when({ type: 'outgoing-relation' }, () => 1),
-    Match.when({ type: 'incoming-relation' }, () => 2),
-    Match.exhaustive,
-  ),
-);
+/** What a row shows of an entity: a message has no label of its own, so its text stands in. */
+const describe = (entity: Entity.Snapshot) => {
+  const { icon, hue } = Entity.getIcon(entity) ?? {
+    icon: Relation.isSnapshot(entity) ? DEFAULT_RELATION_ICON : DEFAULT_OBJECT_ICON,
+    hue: undefined,
+  };
+  const typename = Entity.getTypename(entity);
+  const text = redactLabel(entity, Entity.getLabel(entity)) || blockText(entity);
+  return {
+    icon,
+    hue,
+    label: text || `…${entity.id.slice(-6)}`,
+    searchText: text || typename || '',
+    typename,
+    deleted: Entity.isDeleted(entity),
+  };
+};
+
+/** Text of an entity made of content blocks (a message), on one line. */
+const blockText = (entity: Entity.Snapshot): string => {
+  const blocks: unknown = Reflect.get(entity, 'blocks');
+  return Array.isArray(blocks)
+    ? blocks
+        .flatMap((block) => (typeof block?.text === 'string' ? [block.text] : []))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    : '';
+};

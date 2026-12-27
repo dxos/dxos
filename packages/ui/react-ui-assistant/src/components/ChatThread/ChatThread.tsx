@@ -12,22 +12,28 @@ import React, {
   useState,
 } from 'react';
 
-import {
-  type FeedModel,
-  MessageList,
-  type MessageListController,
-  type MessageRange,
-  useMessageList,
-} from '@dxos/react-ui-feed';
-import * as Button from '@dxos/react-ui/Button';
+import { type FeedModel, MessageList, type MessageListController, type MessageRange } from '@dxos/react-ui-feed';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { type Actor, type Message } from '@dxos/types';
-import { type ObjectLinkProps, type WidgetDef, type XmlWidgetRegistry } from '@dxos/ui-editor';
+import {
+  type Extension,
+  type ObjectLinkProps,
+  type ObjectLinkResolver,
+  type WidgetDef,
+  type XmlWidgetRegistry,
+} from '@dxos/ui-editor';
 
 import { assistantRegistry } from '../../registry.tsx';
-import { type CreateRendererOptions, createRenderer, estimateRow } from '../../renderer.ts';
+import { type CreateRendererOptions, createRenderer, estimateRow, estimateVerboseRow } from '../../renderer.ts';
 import { translationKey } from '../../translations.ts';
-import { type ChatThreadEvent, type ChatView, type ForkMarker, type ThreadLane } from '../../types.ts';
+import {
+  type ChatThreadEvent,
+  type ChatView,
+  ERROR_TAG,
+  type ForkMarker,
+  type GetTurn,
+  type ThreadLane,
+} from '../../types.ts';
 import { type MessageAuthor, MessageChrome, MessageChromeProvider, hasOtherAuthors } from '../MessageChrome/index.ts';
 
 //
@@ -68,6 +74,10 @@ type ChatThreadRootProps = PropsWithChildren<
     registry?: XmlWidgetRegistry;
     /** The block widget for an object embedded as a card (`![label](echo://…)`); the host's, since only it can render one. */
     objectImage?: WidgetDef<ObjectLinkProps>;
+    /** Loads a linked object (`[label](echo://…)`) so its chip leads with the object's icon. */
+    resolveObjectLink?: ObjectLinkResolver;
+    /** Extensions every text block mounts with, e.g. link decorations a plugin contributes; keep the identity stable. */
+    extensions?: Extension;
     /** The reader's identity hue, published to the DOM for the prompt frame's tokens. */
     userHue?: string;
     /** The reader's DID; prompts from anyone else turn on author avatars for the whole thread. */
@@ -76,6 +86,8 @@ type ChatThreadRootProps = PropsWithChildren<
     getAuthor?: (sender: Actor.Actor) => MessageAuthor | undefined;
     /** The lane each message belongs to, in a chat that ran several requests at once (light threads). */
     getLane?: (message: Message.Message) => ThreadLane | undefined;
+    /** The recorded turn of each row, which the verbose view separates turns by; without it a prompt starts each. */
+    getTurn?: GetTurn;
     /** The forks that start at each message; their markers open them. */
     getForks?: (message: Message.Message) => readonly ForkMarker[] | undefined;
     /** Blank lines kept below the tail at rest — breathing room above the host's composer. */
@@ -101,7 +113,7 @@ type ChatThreadRootProps = PropsWithChildren<
  * parts: `MessageList.Nav`, `useMessageList`, and the rails all work inside it.
  */
 /** Debug's registry: identity-stable, since the feed caches its extensions per registry. */
-const DEBUG_REGISTRY: XmlWidgetRegistry = {};
+const DEBUG_REGISTRY: XmlWidgetRegistry = { [ERROR_TAG]: assistantRegistry[ERROR_TAG] };
 
 const ChatThreadRoot = ({
   children,
@@ -109,7 +121,12 @@ const ChatThreadRoot = ({
   viewType,
   registry,
   objectImage,
+  resolveObjectLink,
+  extensions,
   getObjectLabel,
+  getObjectIcon,
+  getBlockInfo,
+  getTurn,
   userHue,
   userDid,
   getAuthor,
@@ -125,11 +142,23 @@ const ChatThreadRoot = ({
   controllerRef,
 }: ChatThreadRootProps) => {
   const renderer = useMemo(
-    () => createRenderer(viewType, { getObjectLabel, showTokens }),
-    [viewType, getObjectLabel, showTokens],
+    () => createRenderer(viewType, { getObjectLabel, getObjectIcon, showTokens, getBlockInfo }),
+    [viewType, getObjectLabel, getObjectIcon, showTokens, getBlockInfo],
   );
-  // Debug shows the raw document: an empty registry renders no widgets, so the tags stay visible as
-  // the text they are, but still highlighted as tags.
+  const verbose = useMemo(
+    () =>
+      viewType === 'verbose'
+        ? {
+            model,
+            renderer,
+            getBlockInfo,
+            getTurn,
+          }
+        : undefined,
+    [viewType, model, getBlockInfo, getTurn, renderer],
+  );
+  // Debug shows the raw document, so its tags stay visible as text; only the error row, which the host adds, has a
+  // widget there.
   const merged = useMemo(
     () => (viewType === 'debug' ? DEBUG_REGISTRY : { ...assistantRegistry, ...registry }),
     [registry, viewType],
@@ -167,15 +196,18 @@ const ChatThreadRoot = ({
         showAuthors={showAuthors}
         getAuthor={getAuthor}
         getLane={getLane}
-        showTokens={showTokens && viewType !== 'debug'}
+        showTokens={showTokens && viewType !== 'debug' && viewType !== 'verbose'}
+        verbose={verbose}
       >
         <MessageList.Root
           model={model}
           renderer={renderer}
           registry={merged}
           objectImage={objectImage}
+          resolveObjectLink={resolveObjectLink}
+          extensions={extensions}
           Chrome={MessageChrome}
-          estimateSize={estimateRow}
+          estimateSize={viewType === 'verbose' ? estimateVerboseRow : estimateRow}
           debug={debug}
           stickyBottom
           tailLines={tailLines}
@@ -270,6 +302,11 @@ const toThreadEvent = (action: string | null | undefined, value: string): ChatTh
       return { type: 'submit', text: value };
     case 'remove':
       return { type: 'remove-prompt', id: value };
+    case 'send-now':
+      return { type: 'send-now', id: value };
+    case 'retry':
+    case 'view-usage':
+      return { type: action };
     default:
       return undefined;
   }
@@ -281,36 +318,11 @@ const toThreadEvent = (action: string | null | undefined, value: string): ChatTh
 
 const CHAT_THREAD_SCROLL_TO_BOTTOM_NAME = 'ChatThread.ScrollToBottom';
 
-/**
- * Returns the reader to the tail, and re-arms the follow with it (`scrollToBottom` does both).
- *
- * Hidden by opacity rather than unmounted, because a control leaving the layout would move the
- * scroller's own box — which the placement measures; `disabled` and `aria-hidden` then keep the
- * invisible button out of the focus order and off the accessibility tree.
- */
+/** The feed's own control, with the assistant's label. */
 const ScrollToBottom = () => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { atEnd, following, scrollToBottom } = useMessageList(CHAT_THREAD_SCROLL_TO_BOTTOM_NAME);
-  // Hidden while the list follows the tail itself: a streaming turn outruns the glide a frame at a
-  // time, and `atEnd` alone would blink the button through every response.
-  const hidden = atEnd || following;
-
   return (
-    <Button.Root
-      variant='primary'
-      icon='ph--arrow-line-down--regular'
-      iconOnly
-      size='lg'
-      label={t('scroll-to-bottom.label')}
-      disabled={hidden}
-      aria-hidden={hidden}
-      classNames={[
-        'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 transition-opacity duration-300',
-        hidden && 'opacity-0 pointer-events-none',
-      ]}
-      data-testid='assistant.thread.scroll-to-bottom'
-      onClick={() => scrollToBottom({ behavior: 'smooth' })}
-    />
+    <MessageList.ScrollToBottom label={t('scroll-to-bottom.label')} data-testid='assistant.thread.scroll-to-bottom' />
   );
 };
 

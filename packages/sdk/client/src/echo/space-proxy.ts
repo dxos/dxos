@@ -122,6 +122,7 @@ export class SpaceProxy implements Space, CustomInspectable {
   readonly [SPACE_TAG] = true as const;
 
   private _ctx = Context.default();
+  private _destroyed = false;
 
   /**
    * Sent whenever any space data changes.
@@ -368,6 +369,10 @@ export class SpaceProxy implements Space, CustomInspectable {
    */
   @synchronized
   async _processSpaceUpdate(ctx: Context, space: SpaceData): Promise<void> {
+    if (this._destroyed) {
+      return;
+    }
+
     // During reconnection, if we're waiting for the backend to re-initialize,
     // ignore all updates until it reaches READY (or REQUIRES_MIGRATION) again.
     if (this._awaitingBackendReady) {
@@ -488,7 +493,7 @@ export class SpaceProxy implements Space, CustomInspectable {
 
   @synchronized
   private async _retryInitialization(ctx: Context): Promise<void> {
-    if (this._initialized || this._initializing || this._data.state !== SpaceState.SPACE_READY) {
+    if (this._destroyed || this._initialized || this._initializing || this._data.state !== SpaceState.SPACE_READY) {
       return;
     }
     log('retrying initialization', { space: this.key, attempt: this._initializationRetries });
@@ -558,8 +563,15 @@ export class SpaceProxy implements Space, CustomInspectable {
    * Called by EchoProxy close.
    * @internal Package-private.
    */
-  @synchronized
   async _destroy(): Promise<void> {
+    this._destroyed = true;
+    // An initialization waiting for the space's properties holds the lock until it is cancelled.
+    void this._ctx.dispose();
+    await this._destroySynchronized();
+  }
+
+  @synchronized
+  private async _destroySynchronized(): Promise<void> {
     // Unregistered before anything awaits: a space that returns under the same id gets a new proxy,
     // which constructs its own database straight away.
     const removed = this._echoClient.removeDatabase(this._db);

@@ -1,0 +1,23 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "bin",
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../core/compute/compute"
+    },
+    {
+      "path": "../effect"
+    },
+    {
+      "path": "../errors"
+    }
+  ]
+}

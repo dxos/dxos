@@ -5,7 +5,7 @@
 import { forceParsing, syntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { describe, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { decorationSetToArray } from '../../util/index.ts';
 import { extendedMarkdown, xmlTags } from '../language/xml/index.ts';
@@ -108,6 +108,35 @@ describe('objectLinks', () => {
     view.destroy();
   });
 
+  // Only the end of the document is rebuilt then, and two widgets with one id would render into one placeholder.
+  test.each([
+    ['a repeat added', ' [c](eid:x)', ['cm-url-eid:x-0', 'cm-url-eid:x-1', 'cm-url-eid:x-2']],
+    ['text typed', ' more', ['cm-url-eid:x-0', 'cm-url-eid:x-1']],
+  ])('%s after the last link leaves the earlier ids alone', async (_, insert, expected) => {
+    const view = createView('[a](eid:x) and [b](eid:x) end');
+    await rebuild(view);
+    view.dispatch({ changes: { from: view.state.doc.length, insert } });
+    expect([...new Set(decorations(view).map(({ from, id }) => `${from} ${id}`))]).toHaveLength(expected.length);
+    expect([...new Set(decorations(view).map(({ id }) => id))]).toEqual(expected);
+    view.destroy();
+  });
+
+  test('a link that its factory declines does not count, so a later repeat gets its own id', async () => {
+    const link: typeof recording = {
+      ...recording,
+      factory: (props) => (props.label === 'skip' ? null : (recording.factory?.(props) ?? null)),
+    };
+    const view = createView('[skip](eid:x) [keep](eid:x) [last](eid:y) end', { link });
+    await rebuild(view);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: ' [new](eid:x)' } });
+    expect([...new Set(decorations(view).map(({ id }) => id))]).toEqual([
+      'cm-url-eid:x-0',
+      'cm-url-eid:y-0',
+      'cm-url-eid:x-1',
+    ]);
+    view.destroy();
+  });
+
   test('non-matching schemes are ignored', async ({ expect }) => {
     const view = createView('![a](https://example.com/x.png)');
     expect(await rebuild(view)).toEqual([]);
@@ -165,6 +194,33 @@ describe('objectLinks', () => {
     // DOM attachment is not asserted: happy-dom lays out no viewport, so CM defers drawing the
     // block host here; the storybook `MarkdownEditor — WithEmbed` story covers the drawn path.
     expect(widgets[0]?.root).toBeInstanceOf(HTMLElement);
+    view.destroy();
+  });
+});
+
+describe('objectLinks default chip', () => {
+  const chips = (view: EditorView) => [...view.dom.querySelectorAll<HTMLElement>('dx-anchor')];
+
+  test('leads with the icon the resolver answers and keeps the written label', async ({ expect }) => {
+    const view = createView('see [Issue Tracker](echo:///1) and [Notes](echo:///2)', {
+      resolve: async (eid) => (eid === 'echo:///1' ? { label: 'Renamed', icon: 'ph--bug--regular' } : undefined),
+    });
+    document.body.appendChild(view.dom);
+    await rebuild(view);
+    await expect.poll(() => chips(view)[0]?.querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--bug--regular');
+    expect(chips(view).map((chip) => chip.textContent)).toEqual(['Issue Tracker', 'Notes']);
+    expect(chips(view)[1].querySelector('dx-icon')).toBeNull();
+    view.dom.remove();
+    view.destroy();
+  });
+
+  test('has no icon without a resolver', async ({ expect }) => {
+    const view = createView('see [Issue Tracker](echo:///1)', {});
+    document.body.appendChild(view.dom);
+    await rebuild(view);
+    expect(chips(view)).toHaveLength(1);
+    expect(chips(view)[0].querySelector('dx-icon')).toBeNull();
+    view.dom.remove();
     view.destroy();
   });
 });

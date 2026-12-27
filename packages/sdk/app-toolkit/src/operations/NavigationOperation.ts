@@ -49,14 +49,14 @@ export const ResolveNavigationTargets = Operation.make({
     key: DXN.make('org.dxos.operation.appToolkit.resolveNavigationTargets'),
     name: 'Resolve navigation targets',
     description:
-      "Resolve a navigation path for the Open operation. Pass an object's URI (its DXN, e.g. a context object's <dxn>) as the query uri to resolve that object to its navigation target, or omit the query to list pages that can be navigated to. Targets are ordered best-first; pass the first target's path, and its viewState if any, to Open.",
+      "Resolve a navigation path for the Open operation. Pass an object's URI (its DXN, e.g. the URI on a context object's line) as the query uri to resolve that object to its navigation target, or omit the query to list pages that can be navigated to. Targets are ordered best-first; pass the first target's path, and its viewState if any, to Open.",
     icon: 'ph--compass--regular',
   },
   services: [Capability.Service],
   input: Schema.Struct({
     query: Schema.optional(
       Schema.Struct({
-        // An object URI (e.g. a context object's `<dxn>`); accepts both `echo:` EIDs and `dxn:` DXNs.
+        // An object URI (e.g. the URI on a context object's line); accepts both `echo:` EIDs and `dxn:` DXNs.
         uri: Schema.optional(URI.Schema),
       }),
     ),

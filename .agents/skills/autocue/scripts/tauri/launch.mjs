@@ -20,6 +20,7 @@ import { createWriteStream, existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+import { freeDisplay } from '../x11.mjs';
 import { createTauriPage } from './page.mjs';
 import { startSnapshotRecorder, startX11Recorder } from './recorder.mjs';
 import { createSession } from './webdriver.mjs';
@@ -53,16 +54,6 @@ const waitForHttp = async (url, timeout, what) => {
   throw new Error(`${what} did not answer on ${url} within ${timeout}ms`);
 };
 
-/** A free X display number: the lock file Xvfb writes is the only reliable sign one is taken. */
-const freeDisplay = () => {
-  for (let number = 99; number < 200; number++) {
-    if (!existsSync(`/tmp/.X${number}-lock`)) {
-      return `:${number}`;
-    }
-  }
-  throw new Error('no free X display between :99 and :199');
-};
-
 /**
  * Strings only an automation build carries: its identifier, and the env var its embedded WebDriver reads. A
  * release binary has no Info.plist to ask, and launching one under a shipped identifier would open that
@@ -70,6 +61,9 @@ const freeDisplay = () => {
  */
 const TEST_IDENTIFIER = 'org.dxos.composer.test';
 const WEBDRIVER_MARKER = 'TAURI_WEBDRIVER_PORT';
+
+/** Where every running test build serves its frontend (`ReleaseChannel::Test` in `src-tauri/src/channel.rs`). */
+const TEST_APP_URL = 'http://localhost:26781';
 
 /** The WebKit data store a `webdriver` build keeps its web storage in (`data_store_identifier` in `src-tauri/src/lib.rs`). */
 const DATA_STORE = '6175746f-6375-6500-0000-000000000001';
@@ -129,16 +123,21 @@ const launchEmbedded = async ({ app, width, height, theme, port, log, fresh, onE
   }
   const server = `http://127.0.0.1:${port}`;
   // Bounded: a listener that accepts the connection but never answers would otherwise stall the launch.
-  const probe = () => fetch(`${server}/status`, { signal: AbortSignal.timeout(2_000) });
-  // Another app's server on the port would take the session, and drive that app instead.
-  if (
-    await probe().then(
+  const probe = (url = `${server}/status`) => fetch(url, { signal: AbortSignal.timeout(2_000) });
+  const taken = (url) =>
+    probe(url).then(
       () => true,
       // Refused is free; a listener that accepts and never answers holds the port all the same.
       (error) => error.name === 'TimeoutError',
-    )
-  ) {
+    );
+  // Another app's server on the port would take the session, and drive that app instead.
+  if (await taken()) {
     throw new Error(`something already listens on ${server}: quit it, or pass --driver-port`);
+  }
+
+  // Every test build shares one profile, so resetting it would pull it from under one that is running.
+  if (await taken(TEST_APP_URL)) {
+    throw new Error(`a test build is already running (it serves ${TEST_APP_URL}): quit it first`);
   }
 
   // A first-run take: a new identity, no window state, no plugins switched on by an earlier run.

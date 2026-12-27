@@ -5,7 +5,7 @@
 import type * as Type from '@dxos/echo/Type';
 import { EID, type SpaceId } from '@dxos/keys';
 import { type EdgeFunctionEnv, type FeedProtocol } from '@dxos/protocols';
-import { type DataService, type FeedService, type QueryService } from '@dxos/protocols/rpc';
+import { type FeedService, type QueryService } from '@dxos/protocols/rpc';
 
 import { DataServiceImpl } from './data-service-impl.ts';
 import { FeedServiceImpl } from './feed-service-impl.ts';
@@ -40,7 +40,11 @@ export class ServiceContainer {
   }
 
   async createServices(): Promise<{
-    dataService: DataService.Handlers;
+    /**
+     * Bridge it with {@link DataServiceImpl.makeClient} where possible: {@link ServiceContainer.refreshWorkingSet} then
+     * waits for the subscriber's callback itself.
+     */
+    dataService: DataServiceImpl;
     queryService: QueryService.Handlers;
     queueService: FeedService.Handlers;
     functionsAiService: EdgeFunctionEnv.FunctionsAiService;

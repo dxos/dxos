@@ -25,6 +25,12 @@ export const readPipelines = (store: FactStoreApi): Promise<Pipeline.State[]> =>
     ),
   );
 
+/** The state of `conversation`'s runs; without one, the newest run that is not of a conversation, else the newest. */
+export const selectPipeline = (states: readonly Pipeline.State[], conversation?: string): Pipeline.State | undefined =>
+  conversation === undefined
+    ? (states.find(({ id }) => id === undefined) ?? states[0])
+    : states.find(({ id }) => id === conversation);
+
 /** The run's diagram as the scene document `Scene2DView` draws. */
 export const pipelineDocument = (state: Pipeline.State): Scene.SceneDocument =>
   DSL.readScenes(pipelineScene(state)).document;

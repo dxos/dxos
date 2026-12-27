@@ -62,6 +62,9 @@
       "path": "../../sdk/schema"
     },
     {
+      "path": "../react-primitives/react-focus"
+    },
+    {
       "path": "../react-primitives/react-hooks"
     },
     {
@@ -69,6 +72,9 @@
     },
     {
       "path": "../react-ui-attention"
+    },
+    {
+      "path": "../react-ui-grid-layout"
     },
     {
       "path": "../react-ui-list"

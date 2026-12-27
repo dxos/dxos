@@ -129,6 +129,8 @@ export const translations: Theme.Resource[] = [
         'activity.sleeping.label': 'Waiting to wake',
         'activity.attempt': 'attempt {{attempt}}',
 
+        'tasks-progress.label': '{{done}} of {{total}} done',
+
         'assistant-dialog.title': 'Assistant',
         'open-assistant.label': 'Open assistant',
         'import-compute-operations.label': 'Import compute operations',
@@ -180,7 +182,7 @@ export const translations: Theme.Resource[] = [
         'plugin-url-prompt.button': 'Load plugin',
 
         'search.placeholder': 'Search...',
-        'prompt.placeholder': ' / for skills, @ for content',
+        'prompt.placeholder': ' / for skills, + for content',
         'add-menu.button': 'Add',
         'add-files.label': 'Add files or photos',
         'add-object.menu': 'Add object…',
@@ -217,6 +219,7 @@ export const translations: Theme.Resource[] = [
         'chat-view.normal.label': 'Normal',
         'chat-view.summary.label': 'Summary',
         'chat-view.thinking.label': 'Thinking',
+        'chat-view.verbose.label': 'Verbose',
         'chat-view.debug.label': 'Debug',
         'chat-environment.local.label': 'This device',
         'chat-environment.edge.label': 'EDGE',
@@ -227,7 +230,7 @@ export const translations: Theme.Resource[] = [
         'mcp-server-error.unauthorized': 'Sign-in required — the connection needs signing in again.',
         'ai-service-error.label': 'AI service error',
         'view-usage.label': 'View usage',
-        'retry-request.label': 'Try again',
+        'retry-request.label': 'Retry',
 
         // LLM provider labels.
         'settings.provider.edge.label': 'Edge',
@@ -266,6 +269,9 @@ export const translations: Theme.Resource[] = [
         'model-unavailable.label': '{{label}} (unavailable)',
         'typename.label': 'Typename',
         'branch-thread.menu': 'Branch chat',
+        'copy-transcript.menu': 'Copy transcript',
+        'transcript-assistant.label': 'Assistant',
+        'transcript-user.label': 'User',
         'chat-toolbar.title': 'Chat toolbar',
 
         // Trigger status

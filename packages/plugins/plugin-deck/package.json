@@ -60,6 +60,11 @@
       "import": "./dist/lib/index.mjs"
     },
     "./assets/PLUGIN.mdl": "./PLUGIN.mdl",
+    "./Companion": {
+      "source": "./src/Companion.ts",
+      "types": "./dist/types/src/Companion.d.ts",
+      "import": "./dist/lib/ns/Companion.mjs"
+    },
     "./CompanionViewState": {
       "source": "./src/types/CompanionViewState.ts",
       "types": "./dist/types/src/types/CompanionViewState.d.ts",
@@ -195,6 +200,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "effect": "catalog:",
+    "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "vite": "catalog:"
@@ -209,5 +215,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "plugin-core"
 }

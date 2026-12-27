@@ -17,7 +17,8 @@ import { Filter, Obj, Query, Relation } from '@dxos/echo';
 import { LogLevel } from '@dxos/log';
 import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabilities';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 import { SpaceState } from '@dxos/protocols/buf/dxos/client/invitation_pb';
 // UI-free subpath: the root barrel reaches the panel components.
 import { logBuffer } from '@dxos/react-ui-debug/log-buffer';
@@ -40,6 +41,11 @@ const makeTranslate =
     return undefined;
   };
 
+const readText = (document: Markdown.Document): string | undefined => {
+  const text = document.content.target;
+  return text ? MarkdownContent.readMarkdown(document, text) : undefined;
+};
+
 /** ECHO objects summarize to identity — a snapshot must be O(planks), never O(space). */
 const summarizeSubject = (data: unknown) => {
   if (data == null || typeof data !== 'object') {
@@ -51,7 +57,7 @@ const summarizeSubject = (data: unknown) => {
       typename: Obj.getTypename(data),
       name: Obj.getLabel(data),
       // Bounded by the one open document, so the snapshot stays O(planks).
-      text: Obj.instanceOf(Markdown.Document, data) ? data.content.target?.content : undefined,
+      text: Obj.instanceOf(Markdown.Document, data) ? readText(data) : undefined,
     };
   }
   if ('id' in data && typeof data.id === 'string') {

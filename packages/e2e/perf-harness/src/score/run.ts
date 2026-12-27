@@ -6,6 +6,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } f
 import path from 'node:path';
 
 import { publishPosthogBatch } from '../report.ts';
+import { type FlowSource, writeBundle } from './bundle.ts';
 import { type WorkCalibrationOptions, proposeWorkBudgets } from './calibrate.ts';
 import { toScoreEvents } from './events.ts';
 import { renderReport } from './render.ts';
@@ -102,6 +103,10 @@ export type ScoreStageRunOptions = {
   budgets: Record<string, Budget>;
   /** Named in the warning for an unbudgeted metric. */
   budgetsFile: string;
+  /** Named in the bundle, so its reader can run the flow again. */
+  source: FlowSource;
+  /** Names a run that measured other things than the flow's normal one, such as `counters`. */
+  pass?: string;
   publish?: boolean;
   /** A file the markdown report is appended to, e.g. `$GITHUB_STEP_SUMMARY`. */
   summary?: string;
@@ -109,8 +114,8 @@ export type ScoreStageRunOptions = {
 
 /**
  * Scores a flow's `measure` batches against its budgets: each metric is the median across the
- * night's iterations, so this runs once after every iteration has written its batch. Writes the
- * score events under `test-results/perf-score/<suite>.events.ndjson` and publishes them on request.
+ * night's iterations, so this runs once after every iteration has written its batch. Writes the run as
+ * an autocue bundle under `<dir>/bundles/<suite>-<flow>/`, and the score events under `test-results/perf-score/<suite>.events.ndjson` and publishes them on request.
  */
 export const scoreStageRun = ({
   workspaceRoot,
@@ -123,6 +128,8 @@ export const scoreStageRun = ({
   title,
   budgets,
   budgetsFile,
+  source,
+  pass,
   publish = false,
   summary,
 }: ScoreStageRunOptions): ScoreReport => {
@@ -160,6 +167,19 @@ export const scoreStageRun = ({
     console.log(`::warning::metric "${id}" has no budget in ${budgetsFile}`);
   }
 
+  const bundle = writeBundle({
+    workspaceRoot,
+    dir,
+    flow,
+    suite,
+    title,
+    report,
+    fixtures: [{ scale }, ...extraScales.map(({ scale, prefix }) => ({ scale, prefix }))],
+    source,
+    pass,
+  });
+  console.log(`bundle: ${path.relative(workspaceRoot, bundle)}`);
+
   const first = events[0].properties;
   const pinned = Object.fromEntries(
     PINNED_KEYS.map((key) => [key, first[key]] as const).filter(
@@ -176,6 +196,28 @@ export const scoreStageRun = ({
     console.log(published ? `published ${scoreEvents.length} score events` : '::warning::score events NOT published');
   }
   return report;
+};
+
+/** The flows with `measure` batches in `dir`. */
+export const measuredFlows = (dir: string): string[] => [
+  ...new Set(readdirSync(dir).flatMap((file) => file.match(/^(.+?)-measure-.*\.events\.ndjson$/)?.[1] ?? [])),
+];
+
+export type BundleStageRunOptions = Pick<
+  ScoreStageRunOptions,
+  'workspaceRoot' | 'dir' | 'flow' | 'suite' | 'title' | 'source' | 'pass'
+>;
+
+/** Writes the bundle of a flow that has no budgets yet: everything it measured, and no scores. */
+export const bundleStageRun = ({ dir, flow, ...options }: BundleStageRunOptions): string => {
+  const events = readStageEvents(dir, flow);
+  const scales = [
+    ...new Set(events.flatMap(({ properties: { scale } }) => (typeof scale === 'string' ? [scale] : []))),
+  ];
+  // Without budgets nothing says which fixture is the main one, so only the first is comparable run to run.
+  const [scale] = scales;
+  const report = scoreMeasurements(toMeasurements(primaryEvents(events, scale, [])), {});
+  return writeBundle({ dir, flow, ...options, report, fixtures: [{ scale }] });
 };
 
 export type CalibrateStageRunsOptions = WorkCalibrationOptions & {

@@ -43,5 +43,6 @@
   "publishConfig": {
     "access": "public",
     "types": "dist/types/src/index.d.ts"
-  }
+  },
+  "slice": "runtime-shared"
 }

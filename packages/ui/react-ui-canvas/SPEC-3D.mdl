@@ -9,11 +9,11 @@ states everything both dimensions share; this spec states only what 3D adds or d
 viewport and its camera, gizmos, face selection, drag-to-create with height, solids, mesh import and export,
 materials and the coloured axes.
 
-The 3D viewport (`Viewport3D`) draws the open scene's 3D layouts with Babylon through `Scene3DEditor`, which picks
+The 3D viewport (`Viewport3D`) draws the open scene's 3D layouts with Babylon through `Interaction3D`, which picks
 with a ray against the scene and the ground plane, runs every gesture in memory and reports its end to the editor as
 one `LayoutIntent`. As a picture it is `Scene3DView`: the authored view alone, with no grid and no orbit. The renderer,
-the solids, `Scene3DView` and mesh import and export are react-ui-canvas's `/3d` and `/io` entries; `Viewport3D`,
-`config3d`, `tools3d` and `Scene3DEditor` are react-ui-canvas-editor's.
+the solids, `Scene3DView`, `Interaction3D` and mesh import and export are react-ui-canvas's `/3d` and `/io` entries;
+`Viewport3D`, `config3d` and `tools3d` are react-ui-canvas-editor's.
 
 ## Dependencies
 
@@ -51,14 +51,14 @@ type Tool3D
 ```mdl
 component Viewport3D
   desc: >
-    The 3D viewport the editor draws: `Scene3DEditor` over the open scene, or `Scene3DView` as a picture. The look
+    The 3D viewport the editor draws: `Interaction3D` over the open scene, or `Scene3DView` as a picture. The look
     is the display panel's when it is a 3D look, CAD otherwise.
 ```
 
 ```mdl
-component Scene3DEditor
+component Interaction3D
   desc: >
-    Arranges a 3D layout: picking, gizmos, linking, creating and placing on the ground, face selection and extrusion,
+    The 3D interaction layer, which `Viewport3D` mounts. Arranges a 3D layout: picking, gizmos, linking, creating and placing on the ground, face selection and extrusion,
     and drilling into a composite's parts with the rest of the scene faded. Locked, only select and orbit work.
   props:
     document, scene, editing, selection, tool: Tool3D, readonly, theme, grid, snap, axes, debug, parts, camera
@@ -1064,6 +1064,33 @@ decision D-88: `Tool3D` names `'line'`, the Line tool's value in `tools3d`, whic
   by: agent:claude-code
   for: user:richburdon
   why: The spec's type is the contract the editor's `Tool3D` follows; a value missing from it is a tool the spec does not say exists.
+```
+
+```mdl
+decision D-89: The 3D interaction layer is `Interaction3D` (it was `Scene3DEditor`), in react-ui-canvas-editor's `components/Interaction3D`, with its stories filed under `components/3d/Interaction3D`. "Editor" names only a whole editor, `Editor3D`.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Interaction3D, Viewport3D]
+  why: `Scene3DEditor` is the pointer and key layer `Viewport3D` mounts, not an editor, and its name read as the 3D editor's; COMMON-CORE-PLAN Phase J.2.
+```
+
+```mdl
+decision D-90: `Interaction3D` and its modules (aim, chain, create, erase, face, frame, gizmo, marquee, move, parts, reshape, sheets, target, tools) move from react-ui-canvas-editor to react-ui-canvas's `three/Interaction3D`, exported from `@dxos/react-ui-canvas/3d` beside `Scene3DView`. `Viewport3D` stays in the editor, and the stories stay with the editor's fixtures.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Interaction3D, Viewport3D]
+  why: The layer imports only `@dxos/scene`, `@dxos/react-ui`, `@dxos/ui-theme` and react-ui-canvas itself, so it belongs with the surface, as 2D's pointer machine does; the move adds no package edge. COMMON-CORE-PLAN Phase J.3.
+```
+
+```mdl
+decision D-91: The 3D interaction layer's keys are a hook, `useSceneKeys3D`, the counterpart of 2D's `useSceneKeys`: it holds the window listeners for the held keys (Alt frees a gesture from the grid; X, Y or Z holds a drag and a line to that axis) and names a key on the scene by the shared bindings (`keyAction`), so Escape is `cancel`, Delete and Backspace are `delete` and the command key with A is `selectAll`, as in 2D. A key typed in a panel over the scene names no action.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Interaction3D, F-2.5]
+  why: The layer matched raw keys inline and kept two window listeners in its body, so its chords could drift from the bindings the toolbar prints and 2D honours; COMMON-CORE-PLAN Phase J.5. Matching the bindings means Escape, Delete and Backspace held with the command key no longer act in 3D, as they do not in 2D.
 ```
 
 ---

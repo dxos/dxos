@@ -16,6 +16,7 @@ import { type FieldContext, type FormFieldRenderer, type FormFieldRendererProps 
 import {
   type Autofill,
   AutofillAnnotation,
+  DirectoryAnnotation,
   HueAnnotation,
   type OptionsLookup,
   OptionsLookupAnnotation,
@@ -108,6 +109,10 @@ export const resolveFieldRenderer = ({
     return { kind: 'hue' };
   }
 
+  if (Option.getOrUndefined(DirectoryAnnotation.getFromAst(type))) {
+    return { kind: 'directory' };
+  }
+
   if (isVectorType(type)) {
     return { kind: 'vector' };
   }
@@ -172,6 +177,7 @@ export type FieldRendererResolution =
   | { kind: 'lookupArray'; lookup: OptionsLookup; ordered: boolean }
   | { kind: 'autofill'; autofill: Autofill }
   | { kind: 'hue' }
+  | { kind: 'directory' }
   | { kind: 'vector' }
   | { kind: 'array' }
   | { kind: 'scalar'; scalar: ScalarKind }

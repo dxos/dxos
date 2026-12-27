@@ -55,7 +55,7 @@ folder, `index.html` or manifest URL and rebases bundle-relative video, poster a
 
 A new private `@dxos/plugin-autocue`:
 
-- ECHO type `Demo` (`org.dxos.type.autocue.demo`) `{ name, url }` — a link to a bundle on dx.pub (or any host serving `autocue.json`).
+- ECHO type `Flow` (`org.dxos.type.autocue.flow`) `{ name, url }` — a link to a bundle on dx.pub (or any host serving `autocue.json`).
 - Article surface: fetch `<url>/autocue.json`, resolve relative paths against `url`, render `<Player>`.
 - Create-object form with the URL; translations; `PLUGIN.mdl`.
 - Storybook: `AutocueArticle` playing a real bundle.
@@ -77,7 +77,7 @@ demos, chapters, spec, prompt) is a different object, so a separate plugin keeps
 - Move the engine from `.agents/skills/autocue/scripts` into `@dxos/autocue/node` (driver, recorder, trimmer,
   pack/upload, voiceover), with a `bin` (`autocue record|trim|pack|serve`).
 - `npx @dxos/autocue serve`: a loopback HTTP service the plugin calls to record, trim and pack against a running
-  Composer; the plugin shows progress and sets the resulting bundle's URL on the `Demo`.
+  Composer; the plugin shows progress and sets the resulting bundle's URL on the `Flow`.
 - Flows become data: an operation-backed flow format the plugin can author, replacing `.mjs` flow files.
 - The skill is rewired to call the bin instead of its own scripts.
 - Optional: the same service in an EDGE container, so recording needs no local machine.

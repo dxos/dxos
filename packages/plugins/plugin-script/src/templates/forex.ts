@@ -26,12 +26,11 @@ export default Forex.pipe(
     Effect.fn(function* ({ from: rawFrom, to: rawTo }) {
       const from = rawFrom.toUpperCase();
       const to = rawTo.toUpperCase();
-      const res = yield* Effect.promise(() => fetch(`https://free.ratesdb.com/v1/rates?from=${from}&to=${to}`));
-      const {
-        data: { rates },
-      } = yield* Effect.promise(() => res.json());
+      // Frankfurter answers a browser's request, so the script runs in the app as well as on EDGE.
+      const res = yield* Effect.promise(() => fetch(`https://api.frankfurter.dev/v1/latest?from=${from}&to=${to}`));
+      const { rates } = yield* Effect.promise(() => res.json());
 
-      return rates[to].toString();
+      return rates[to];
     }),
   ),
 );

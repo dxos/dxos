@@ -38,7 +38,7 @@ export const isLocalOrigin = (url = INITIAL_URL): boolean =>
   ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
 
 /** The hub that PR previews are built against (`.github/workflows/env/dev`). */
-const HUB_URL = process.env.DX_HUB_URL ?? 'https://preview.dxos.network/hub/';
+export const HUB_URL = process.env.DX_HUB_URL ?? 'https://preview.dxos.network/hub/';
 
 /** A toast's testid is its id; this one reports members admitted but not sent an invitation message. */
 const NOT_NOTIFIED_TOAST = 'org.dxos.plugin.space/add-members-not-notified';
@@ -99,6 +99,36 @@ const DROP_TARGETS: Record<string, string> = {
   'reorder-above': 'top',
   'reorder-below': 'bottom',
   'make-child': 'inside',
+};
+
+/** The page's identity as the hub names it; evaluated in the page, so it closes over nothing. */
+export const readIdentity = (): { did: string; key: string } | undefined => {
+  const identity = globalThis.dxos?.client?.halo.identity.get();
+  return (
+    identity && {
+      did: identity.did,
+      key: Array.from(identity.identityKey.data, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+    }
+  );
+};
+
+/**
+ * Binds an identity to a fresh hub account, which a deployed origin requires before EDGE serves it the inbox, and EDGE
+ * itself before it admits it to a call. `test+…@dxos.org` addresses skip the access-code gate on non-production hubs;
+ * the request is sent from Node so the hub's CORS policy for the app origin does not apply.
+ */
+export const bindTestAccount = async (identity: ReturnType<typeof readIdentity>, label: string): Promise<void> => {
+  expect(identity, 'no identity to bind to an account').toBeTruthy();
+  const response = await fetch(new URL('account/invitation-code/redeem', HUB_URL), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: `test+qa-${label}-${Date.now()}@dxos.org`,
+      identityDid: identity?.did,
+      identityKey: identity?.key,
+    }),
+  });
+  expect(response.ok, `hub account binding failed: ${response.status} ${await response.text()}`).toBe(true);
 };
 
 export class AppManager {
@@ -303,27 +333,9 @@ export class AppManager {
       .toBe(displayName);
   }
 
-  /**
-   * Binds this identity to a fresh hub account, which a deployed origin requires before EDGE serves it
-   * the inbox. `test+…@dxos.org` addresses skip the access-code gate on non-production hubs; the request
-   * is sent from Node so the hub's CORS policy for the app origin does not apply.
-   */
+  /** Binds this identity to a fresh test account; see {@link bindTestAccount}. */
   async bindHubAccount(label: string): Promise<void> {
-    const identity = await this.page.evaluate(() => {
-      const current = globalThis.dxos?.client?.halo.identity.get();
-      return current && { did: current.did, key: current.identityKey.toHex() };
-    });
-    expect(identity, 'no identity to bind to an account').toBeTruthy();
-    const response = await fetch(new URL('account/invitation-code/redeem', HUB_URL), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        email: `test+qa-${label}-${Date.now()}@dxos.org`,
-        identityDid: identity?.did,
-        identityKey: identity?.key,
-      }),
-    });
-    expect(response.ok, `hub account binding failed: ${response.status} ${await response.text()}`).toBe(true);
+    await bindTestAccount(await this.page.evaluate(readIdentity), label);
   }
 
   /** Opens the account's Contacts panel. */
@@ -429,20 +441,10 @@ export class AppManager {
   async createSpaceInvitation(): Promise<string> {
     this._invitationCode = new Trigger<string>();
     this._authCode = new Trigger<string>();
-    const more = this.page.getByTestId('membersContainer.createInvitation.more');
-    const inviteOne = this.page.getByTestId('membersContainer.inviteOne');
-    // A click on the members page can land while a new space settles, and the contact picker loads lazily and can
-    // push the trigger down mid-click, so either click is retried.
-    await expect(async () => {
-      if (!(await more.isVisible())) {
-        await this.shareSpace(2_000);
-      }
-      if ((await more.getAttribute('aria-expanded', { timeout: 2_000 })) !== 'true') {
-        await more.click({ timeout: 2_000 });
-      }
-      await expect(inviteOne).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 30_000 });
-    await inviteOne.click();
+    // The lazy contact picker mounts above the invite button and pushes it down; a click before then misses.
+    await expect(this.page.getByTestId('contactPicker')).toBeVisible();
+    await this.page.getByTestId('membersContainer.createInvitation.more').click();
+    await this.page.getByTestId('membersContainer.inviteOne').click();
     await this.page.getByTestId('membersContainer.createInvitation').click();
     return await this._invitationCode.wait();
   }

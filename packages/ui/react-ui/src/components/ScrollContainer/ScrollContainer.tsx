@@ -204,25 +204,31 @@ const ScrollContainerPinEffect = ({ viewportRef }: { viewportRef: RefObject<HTML
 type ScrollContainerFadeProps = ThemedClassName<{
   /** The edge the gradient covers. */
   edge?: 'top' | 'bottom';
+  /** Whether content is hidden past the edge, from a host that scrolls its own viewport; it then needs no Root. */
+  visible?: boolean;
 }>;
 
 /** A gradient from the surface over an edge, shown while content is hidden past it. */
-const ScrollContainerFade = ({ classNames, edge = 'top' }: ScrollContainerFadeProps) => {
-  const { overflow, overflowEnd } = useScrollContainerContext('ScrollContainer.Fade');
-  const visible = edge === 'top' ? overflow : overflowEnd;
-  return (
-    <div
-      aria-hidden
-      data-scope='scroll-container'
-      data-part='fade'
-      data-edge={edge}
-      data-state={visible ? 'visible' : 'hidden'}
-      className={mx(recipes.scrollContainerFade(), classNames)}
-    />
-  );
-};
+const ScrollContainerFade = ({ visible, ...props }: ScrollContainerFadeProps) =>
+  visible === undefined ? <ContainerFade {...props} /> : <EdgeFade {...props} visible={visible} />;
 
 ScrollContainerFade.displayName = 'ScrollContainer.Fade';
+
+const ContainerFade = ({ edge = 'top', ...props }: Omit<ScrollContainerFadeProps, 'visible'>) => {
+  const { overflow, overflowEnd } = useScrollContainerContext('ScrollContainer.Fade');
+  return <EdgeFade {...props} edge={edge} visible={edge === 'top' ? overflow : overflowEnd} />;
+};
+
+const EdgeFade = ({ classNames, edge = 'top', visible }: ScrollContainerFadeProps) => (
+  <div
+    aria-hidden
+    data-scope='scroll-container'
+    data-part='fade'
+    data-edge={edge}
+    data-state={visible ? 'visible' : 'hidden'}
+    className={mx(recipes.scrollContainerFade(), classNames)}
+  />
+);
 
 //
 // ScrollDownButton

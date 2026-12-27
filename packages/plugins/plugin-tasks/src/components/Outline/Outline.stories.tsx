@@ -136,3 +136,43 @@ export const TestLinkActivation: Story = {
     window.removeEventListener('dx-anchor-activate', listen, { capture: true });
   },
 };
+
+/** The row menu opens on a press, not on hover; it turns a task into a plain bullet and back, and shows the shortcut that does the same. */
+export const TestToggleCheckbox: Story = {
+  args: {
+    content: '- [ ] First\n- [ ] Second',
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const checkboxes = () => canvasElement.querySelectorAll('.cm-content input[type="checkbox"]').length;
+    await waitFor(() => expect(checkboxes()).toBe(2), { timeout: 10_000 });
+
+    const toggle = async () => {
+      await userEvent.click(body.getByText('Second'));
+      const trigger = await waitFor(() => {
+        const element = canvasElement.querySelector<HTMLElement>('.cm-outliner-menu');
+        if (!element || element.style.display === 'none') {
+          throw new Error('No row menu trigger');
+        }
+        return element;
+      });
+      await userEvent.hover(trigger);
+      // Longer than the delay after which an anchor opens its preview.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await expect(body.queryByText('Toggle checkbox')).toBeNull();
+      await userEvent.click(trigger);
+      const item = (await body.findByText('Toggle checkbox')).closest('li');
+      await userEvent.hover(body.getByText('Delete row'));
+      await userEvent.hover(body.getByText('Toggle checkbox'));
+      await waitFor(() => expect(item).toHaveAttribute('data-highlighted'));
+      await expect(body.getByText('Delete row').closest('li')).not.toHaveAttribute('data-highlighted');
+      await expect(item?.querySelector('kbd')).toHaveTextContent(/^(⌥|Alt)T$/);
+      await userEvent.click(body.getByText('Toggle checkbox'));
+    };
+
+    await toggle();
+    await waitFor(() => expect(checkboxes()).toBe(1));
+    await toggle();
+    await waitFor(() => expect(checkboxes()).toBe(2));
+  },
+};

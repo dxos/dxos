@@ -21,3 +21,9 @@ export class SpaceTemplateApplyError extends BaseError.extend(
 
 /** The history tracker has no undoable operation to revert. */
 export class NothingToUndoError extends BaseError.extend('NothingToUndoError', 'Nothing to undo.') {}
+
+/** There is nothing to create a test account for, or with. */
+export class TestAccountUnavailableError extends BaseError.extend(
+  'TestAccountUnavailableError',
+  'A test account cannot be created here.',
+) {}

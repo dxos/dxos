@@ -106,4 +106,22 @@ describe('createWnfsBlobBackend', () => {
       expect.objectContaining({ wnfsUrl: 'wnfs://spaces/x/files/abc', type: 'image/png' }),
     );
   });
+
+  test('getUrl hands every caller one URL per blob and revokes it on close', async ({ expect }) => {
+    vi.mocked(loadWnfs).mockResolvedValue({ directory: {}, forest: {} } as any);
+    vi.mocked(getBlobUrl).mockClear().mockResolvedValueOnce('blob:http://local/shared');
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const backend = createWnfsBlobBackend({ client, blockstore });
+    const request = { spaceId, uri: 'wnfs://spaces/x/files/shared', contentType: 'image/png' };
+    const [first, second] = await Promise.all([backend.getUrl!(request), backend.getUrl!(request)]);
+    expect(first).toBe('blob:http://local/shared');
+    expect(second).toBe(first);
+    expect(getBlobUrl).toHaveBeenCalledTimes(1);
+
+    backend.close();
+    await vi.waitFor(() => expect(revoked).toHaveBeenCalledWith('blob:http://local/shared'));
+    revoked.mockRestore();
+    vi.mocked(loadWnfs).mockReset();
+  });
 });

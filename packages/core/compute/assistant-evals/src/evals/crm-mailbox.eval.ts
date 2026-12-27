@@ -9,7 +9,7 @@ import { evalite } from 'evalite';
 import { Obj, Relation } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as CrmPlugin from '@dxos/plugin-crm/CrmPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import { Employer, Organization, Person, ProfileOf } from '@dxos/types';
 import { trim } from '@dxos/util';
 
@@ -153,7 +153,7 @@ const task = createEvalRunner({
   `,
   input: Schema.Unknown,
   output: Schema.Unknown,
-  plugins: [CrmPlugin.make(), MarkdownPlugin.make()],
+  plugins: [CrmPlugin.make(), DocumentPlugin.make()],
   // Research (web search) + CRM + markdown tool calls chain across several turns; ~95s alone, and
   // the nightly runs it beside the hour-long scenarios.
   timeout: 300_000,

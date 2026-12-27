@@ -306,6 +306,8 @@ type UpgradeTarget = {
   mcpToken?: string;
   /** The agent's command-line tool on this machine, when the agent names one. */
   executable?: string;
+  /** An account credential the page lends the agent, set in the variable its spec names. */
+  credential?: string;
 };
 
 /** Decides an upgrade: the target to run, or the HTTP status to refuse it with. */
@@ -340,6 +342,10 @@ const authorizeUpgrade = async ({
   if (mcpToken !== undefined && !Protocol.MCP_TOKEN.test(mcpToken)) {
     return 403;
   }
+  const credential = Protocol.credentialFromProtocols(offered);
+  if (credential !== undefined && (!spec.credential || !Protocol.CREDENTIAL.test(credential))) {
+    return 403;
+  }
   const isDirectory = await stat(cwd).then(
     (info) => info.isDirectory(),
     () => false,
@@ -348,7 +354,7 @@ const authorizeUpgrade = async ({
     return 403;
   }
   const executable = spec.executable ? await which(spec.executable.name, path) : undefined;
-  return { spec, cwd, executable, mcpToken };
+  return { spec, cwd, executable, mcpToken, credential };
 };
 
 /** Starts the agent and pipes it to the socket; whichever side closes first takes the other down. */
@@ -358,6 +364,7 @@ const relay = ({
   cwd,
   executable,
   mcpToken,
+  credential,
   path,
   launch,
 }: UpgradeTarget & { ws: WebSocket; path: readonly string[]; launch: Launch }): ChildProcessWithoutNullStreams => {
@@ -367,6 +374,9 @@ const relay = ({
   }
   if (mcpToken) {
     env[Protocol.MCP_TOKEN_ENV] = mcpToken;
+  }
+  if (spec.credential && credential) {
+    env[spec.credential.env] = credential;
   }
   const { command, args } = launch(spec.entry);
   const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });

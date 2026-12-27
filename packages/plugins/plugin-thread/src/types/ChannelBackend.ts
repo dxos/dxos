@@ -9,10 +9,10 @@ import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
-import { type Database, type Feed, Filter, Query } from '@dxos/echo';
+import { type Database, type Feed } from '@dxos/echo';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { BaseError } from '@dxos/errors';
-import { type Channel, Message, type Person } from '@dxos/types';
+import { type Channel, Message, type Person, Thread } from '@dxos/types';
 
 import * as ThreadCapabilities from './ThreadCapabilities.ts';
 import type * as ThreadOperation from './ThreadOperation.ts';
@@ -86,13 +86,15 @@ export const invokeBackend = <I, O>(
     }),
   );
 
-/** Narrows a provider to one that has the optional member `name`, or fails naming what is missing. */
-export const requireMember = <K extends 'openDirect' | 'threads' | 'connection'>(
+/** The optional member `name` of a provider; fails naming it where the provider has none, or has it off. */
+export const requireMember = <
+  K extends 'openDirect' | 'threads' | 'connection' | 'updateMessage' | 'deleteMessage' | 'reactions',
+>(
   provider: ThreadCapabilities.ChannelBackendProvider,
   name: K,
 ): Effect.Effect<NonNullable<ThreadCapabilities.ChannelBackendProvider[K]>, ChannelBackendUnsupportedError> => {
   const member = provider[name];
-  return member === undefined
+  return !member
     ? Effect.fail(
         new ChannelBackendUnsupportedError({
           message: `The ${provider.label} channel backend does not support ${name}.`,
@@ -143,7 +145,7 @@ export const openDirectThrough = Effect.fnUntraced(function* (
 });
 
 /**
- * Subscribes to the messages appended to a feed, firing immediately; returns the unsubscribe.
+ * Subscribes to a feed's messages in the order they were sent, firing immediately; returns the unsubscribe.
  * Shared by every backend whose messages live in (or are mirrored into) an ECHO feed.
  */
 export const subscribeFeed = (
@@ -151,8 +153,8 @@ export const subscribeFeed = (
   feed: Feed.Feed,
   onMessages: (messages: readonly Message.Message[]) => void,
 ): (() => void) => {
-  const result = db.query(Query.select(Filter.type(Message.Message)).from(feed));
-  return result.subscribe(() => onMessages(result.results), { fire: true });
+  const result = db.query(Thread.messagesQuery(feed));
+  return result.subscribe(() => onMessages(Thread.sortMessages(result.results)), { fire: true });
 };
 
 /** Throws if two providers share a `kind` (which would make resolution order-dependent). */

@@ -26,7 +26,7 @@ export const ClearSyncedGames = Operation.make({
   output: Schema.Struct({
     removed: Schema.Number,
   }),
-}).pipe(Operation.visible);
+}).pipe(Operation.visible, Operation.mutation('destructive'));
 
 /** Fetches archived games from chess.com and appends new Game objects to the account feed. */
 export const SyncGames = Operation.make({

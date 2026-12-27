@@ -351,6 +351,11 @@ export const run = ({
           endpoint.postMessage({ type: 'pong', nonce: message.nonce } satisfies WorkerProtocol.DedicatedWorkerMessage);
           break;
         }
+        case 'monitor-transport': {
+          const { port } = message;
+          port.onmessage = (event) => port.postMessage(event.data);
+          break;
+        }
         case 'start-session': {
           // Absent on a client that predates the field; 0 then reproduces the old first-wins de-dupe.
           const attempt = message.attempt ?? 0;

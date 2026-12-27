@@ -1,0 +1,236 @@
+> # Op signatures
+  "#" markup.heading.markdown heading.1.markdown punctuation.definition.heading.markdown
+  "Op signatures" markup.heading.markdown heading.1.markdown entity.name.section.markdown
+> 
+> ```mdl
+  "```" markup.fenced_code.block.markdown punctuation.definition.markdown
+  "mdl" markup.fenced_code.block.markdown fenced_code.block.language.markdown
+> service SandboxHost
+  "service" markup.fenced_code.block.markdown meta.embedded.block.mdl keyword.control.block.service.mdl
+  "SandboxHost" markup.fenced_code.block.markdown meta.embedded.block.mdl entity.name.function.id.mdl
+>   desc: What only a code-mode script's sandbox needs, over its channel to `McpServer`.
+  "desc" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+  "`" markup.fenced_code.block.markdown meta.embedded.block.mdl markup.inline.raw.string.mdl punctuation.definition.raw.mdl
+  "McpServer" markup.fenced_code.block.markdown meta.embedded.block.mdl markup.inline.raw.string.mdl
+  "`" markup.fenced_code.block.markdown meta.embedded.block.mdl markup.inline.raw.string.mdl punctuation.definition.raw.mdl
+>   ops:
+  "ops" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+>     print(values: string[]) → void
+  "print" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "values" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl support.type.primitive.mdl
+  "[]" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl storage.modifier.array.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "void" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl support.type.primitive.mdl
+>     attach(attachment: Attachment) → void
+  "attach" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "attachment" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "Attachment" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl entity.name.type.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "void" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl support.type.primitive.mdl
+>     invokeDefinition(key: string, input: unknown, heads: DocumentHeads) → SandboxResult   # an inline definition
+  "invokeDefinition" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "key" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl support.type.primitive.mdl
+  "," markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.comma.mdl
+  "input" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "unknown" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl support.type.primitive.mdl
+  "," markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.comma.mdl
+  "heads" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "DocumentHeads" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl entity.name.type.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "SandboxResult" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+  "#" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl comment.line.number-sign.mdl punctuation.definition.comment.mdl
+  " an inline definition" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl comment.line.number-sign.mdl
+>     complete(value?: string, failure?: string, heads: DocumentHeads) → void
+  "complete" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "value" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  "?" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl keyword.operator.optional.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl support.type.primitive.mdl
+  "," markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.comma.mdl
+  "failure" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  "?" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl keyword.operator.optional.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl support.type.primitive.mdl
+  "," markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.comma.mdl
+  "heads" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "DocumentHeads" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl entity.name.type.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "void" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl support.type.primitive.mdl
+>     info → MachineInfo
+  "info" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "MachineInfo" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+>     attach?(id: string, from?: OutputOffsets) → Process                       # EDGE sandboxes [F-1.5]
+  "attach" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "?" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl keyword.operator.optional.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "id" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl support.type.primitive.mdl
+  "," markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.comma.mdl
+  "from" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  "?" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl keyword.operator.optional.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "OutputOffsets" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl entity.name.type.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "Process" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+  "#" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl comment.line.number-sign.mdl punctuation.definition.comment.mdl
+  " EDGE sandboxes [F-1.5]" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl comment.line.number-sign.mdl
+>     findMeeting(roomId: RoomId) → MeetingId?
+  "findMeeting" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "roomId" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "RoomId" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl entity.name.type.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "MeetingId" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+  "?" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl keyword.operator.optional.mdl
+>     transcript(meetingId: MeetingId) → Stream<SpeakerSegment | TranscriptGap>
+  "transcript" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "meetingId" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "MeetingId" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl entity.name.type.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "Stream" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+  "<" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl punctuation.definition.generic.mdl
+  "SpeakerSegment" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+  "|" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl keyword.operator.union.mdl
+  "TranscriptGap" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+  ">" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl punctuation.definition.generic.mdl
+>     run(query: QueryAST.Query) -> Promise<SourceEntry[]>
+  "run" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "query" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "QueryAST.Query" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl entity.name.type.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "->" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "Promise" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+  "<" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl punctuation.definition.generic.mdl
+  "SourceEntry" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+  "[]" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl storage.modifier.array.mdl
+  ">" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl punctuation.definition.generic.mdl
+>     verify(spec: Spec) → { ok: bool, messages: string[] }
+  "verify" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "spec" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "Spec" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl entity.name.type.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "{" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl punctuation.definition.record.begin.mdl
+  "ok" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl punctuation.separator.key-value.mdl
+  "bool" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl support.type.primitive.mdl
+  "," markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl punctuation.separator.comma.mdl
+  "messages" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl support.type.primitive.mdl
+  "[]" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl storage.modifier.array.mdl
+  "}" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl meta.record-type.mdl punctuation.definition.record.end.mdl
+>     getCredential(query: { service: string }) → ServiceCredential
+  "getCredential" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl entity.name.function.mdl
+  "(" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.begin.mdl
+  "query" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl variable.parameter.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.separator.key-value.mdl
+  "{" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl meta.record-type.mdl punctuation.definition.record.begin.mdl
+  "service" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl meta.record-type.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl meta.record-type.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl meta.record-type.mdl support.type.primitive.mdl
+  "}" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl meta.record-type.mdl punctuation.definition.record.end.mdl
+  ")" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.parameters.mdl punctuation.definition.parameters.end.mdl
+  "→" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl storage.type.function.arrow.mdl
+  "ServiceCredential" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.signature.mdl meta.return-type.mdl entity.name.type.mdl
+>   note: |
+  "note" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+  "|" markup.fenced_code.block.markdown meta.embedded.block.mdl keyword.operator.block-scalar.mdl
+>     `invokeOperation(key, input)` is `Compute.invoke`.
+  "`" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.block-scalar.mdl markup.inline.raw.string.mdl punctuation.definition.raw.mdl
+  "invokeOperation(key, input)" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.block-scalar.mdl markup.inline.raw.string.mdl
+  "`" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.block-scalar.mdl markup.inline.raw.string.mdl punctuation.definition.raw.mdl
+  " is " markup.fenced_code.block.markdown meta.embedded.block.mdl meta.block-scalar.mdl
+  "`" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.block-scalar.mdl markup.inline.raw.string.mdl punctuation.definition.raw.mdl
+  "Compute.invoke" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.block-scalar.mdl markup.inline.raw.string.mdl
+  "`" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.block-scalar.mdl markup.inline.raw.string.mdl punctuation.definition.raw.mdl
+  "." markup.fenced_code.block.markdown meta.embedded.block.mdl meta.block-scalar.mdl
+> ```
+  "```" markup.fenced_code.block.markdown punctuation.definition.markdown
+> 
+> ```mdl
+  "```" markup.fenced_code.block.markdown punctuation.definition.markdown
+  "mdl" markup.fenced_code.block.markdown fenced_code.block.language.markdown
+> op listAgents
+  "op" markup.fenced_code.block.markdown meta.embedded.block.mdl keyword.control.block.op.mdl
+  "listAgents" markup.fenced_code.block.markdown meta.embedded.block.mdl entity.name.function.id.mdl
+>   key: org.dxos.operation.agent.list
+  "key" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+  "org.dxos.operation.agent.list" markup.fenced_code.block.markdown meta.embedded.block.mdl support.constant.reference.mdl
+>   desc: Lists every Agent in the space -> with the number of chats.
+  "desc" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+>   input:
+  "input" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+>     name: string
+  "name" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl support.type.primitive.mdl
+>     mint?: boolean                  # default false
+  "mint" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  "?" markup.fenced_code.block.markdown meta.embedded.block.mdl keyword.operator.optional.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+  "boolean" markup.fenced_code.block.markdown meta.embedded.block.mdl support.type.primitive.mdl
+  "#" markup.fenced_code.block.markdown meta.embedded.block.mdl comment.line.number-sign.mdl punctuation.definition.comment.mdl
+  " default false" markup.fenced_code.block.markdown meta.embedded.block.mdl comment.line.number-sign.mdl
+>   output: { agents: { agent: Ref<Agent>, name?: string, chats: number }[] }
+  "output" markup.fenced_code.block.markdown meta.embedded.block.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl punctuation.separator.key-value.mdl
+  "{" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl punctuation.definition.record.begin.mdl
+  "agents" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl punctuation.separator.key-value.mdl
+  "{" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.definition.record.begin.mdl
+  "agent" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.separator.key-value.mdl
+  "Ref" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl entity.name.type.mdl
+  "<" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.definition.generic.mdl
+  "Agent" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl entity.name.type.mdl
+  ">" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.definition.generic.mdl
+  "," markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.separator.comma.mdl
+  "name" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl variable.other.property.mdl
+  "?" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl keyword.operator.optional.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.separator.key-value.mdl
+  "string" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl support.type.primitive.mdl
+  "," markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.separator.comma.mdl
+  "chats" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl variable.other.property.mdl
+  ":" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.separator.key-value.mdl
+  "number" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl support.type.primitive.mdl
+  "}" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl meta.record-type.mdl punctuation.definition.record.end.mdl
+  "[]" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl storage.modifier.array.mdl
+  "}" markup.fenced_code.block.markdown meta.embedded.block.mdl meta.record-type.mdl punctuation.definition.record.end.mdl
+> ```
+  "```" markup.fenced_code.block.markdown punctuation.definition.markdown
+> 

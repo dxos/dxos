@@ -32,5 +32,6 @@
     "@storybook/react-vite": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
-  }
+  },
+  "slice": "ui"
 }

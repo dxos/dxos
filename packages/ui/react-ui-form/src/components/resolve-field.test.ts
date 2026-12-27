@@ -11,7 +11,7 @@ import { VectorAnnotationId } from '@dxos/ui-types';
 
 import { type FormFieldRendererProps } from '#types';
 
-import { HueAnnotation, OptionsLookupAnnotation, optionsLookup } from '../annotations.ts';
+import { DirectoryAnnotation, HueAnnotation, OptionsLookupAnnotation, optionsLookup } from '../annotations.ts';
 import { resolveFieldRenderer } from './resolve-field.ts';
 
 describe('resolveFieldRenderer', () => {
@@ -42,6 +42,7 @@ describe('resolveFieldRenderer', () => {
 
   test('an annotation outranks the shape', ({ expect }) => {
     expect(resolve(Schema.String.pipe(HueAnnotation.set(true)))).toEqual({ kind: 'hue' });
+    expect(resolve(Schema.String.pipe(DirectoryAnnotation.set(true)))).toEqual({ kind: 'directory' });
   });
 
   test('a custom renderer outranks everything', ({ expect }) => {

@@ -27,5 +27,6 @@
     "bin",
     "dist",
     "src"
-  ]
+  ],
+  "slice": "tooling"
 }

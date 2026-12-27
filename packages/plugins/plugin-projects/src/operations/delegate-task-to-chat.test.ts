@@ -10,7 +10,9 @@ import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import { TrajectoryStore } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -72,6 +74,10 @@ describe('ProjectOperation.DelegateTaskToChat', () => {
     const prompts: string[] = [];
     await using harness = await setup({
       aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware((request) => {
+        // Any answer but "stop" re-prompts the open checklist, so the turn would never settle.
+        if (ScriptedLanguageModel.promptIncludes('"stop" or "continue"')(request)) {
+          return { parts: [ScriptedLanguageModel.text('stop')] };
+        }
         prompts.push(request.text);
         return { parts: [ScriptedLanguageModel.text('On it.')] };
       }),
@@ -84,11 +90,14 @@ describe('ProjectOperation.DelegateTaskToChat', () => {
     const other = space.db.add(Task.make({ title: 'Book the lunch', status: 'todo' }));
     await space.db.flush();
 
-    await harness.runPromise(
+    const { chat } = await harness.runPromise(
       Operation.invoke(ProjectOperation.DelegateTaskToChat, { tasks: [Ref.make(task)] }, { spaceId: space.id }),
     );
 
-    await expect.poll(() => prompts.find((text) => text.includes('Reply to Dana'))).toBeDefined();
+    // The operation only submits the opening turn; the session sends it to the model later.
+    await harness.runPromise(
+      Agent.waitForCompletion(chat).pipe(Effect.provide(ServiceBroker.provide({ space: space.id }, Agent.Service))),
+    );
     const prompt = prompts.find((text) => text.includes('Reply to Dana')) ?? '';
     expect(prompt).toContain(`${Obj.getURI(task)}; made from ${Obj.getURI(source)}`);
     expect(prompt).toContain('Work on these tasks only');

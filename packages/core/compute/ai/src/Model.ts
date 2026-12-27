@@ -126,11 +126,13 @@ const localModelsFor = (provider: DXN.DXN, backend: (model: (typeof LOCAL_MODELS
 // binds the catalog entry itself rather than restating its DXN as a string.
 //
 
+// Adaptive thinking spends the same `maxTokens` as the reply, so a thinking model's ceiling leaves room for both: a turn
+// that runs out mid-thought ends with no tool call and its reasoning is lost.
 export const claudeOpus5: Model = make('com.anthropic.model.claude-opus-5.default', {
   provider: Provider.edge.id,
   backend: 'claude-opus-5',
   label: 'Claude Opus 5',
-  characteristics: { maxTokens: 16_384, thinking: true, tools: true },
+  characteristics: { maxTokens: 64_000, thinking: true, tools: true },
   pricing: { input: 5, output: 25 },
 });
 
@@ -138,7 +140,7 @@ export const claudeSonnet5: Model = make('com.anthropic.model.claude-sonnet-5.de
   provider: Provider.edge.id,
   backend: 'claude-sonnet-5',
   label: 'Claude Sonnet 5',
-  characteristics: { maxTokens: 16_384, thinking: true, tools: true },
+  characteristics: { maxTokens: 64_000, thinking: true, tools: true },
   pricing: { input: 2, output: 10 },
 });
 
@@ -171,6 +173,66 @@ export const deepseekV4Pro: Model = make('com.deepseek.model.deepseek-v4-pro.def
   backend: 'deepseek-v4-pro',
   label: 'DeepSeek V4 Pro',
   characteristics: { thinking: true, tools: true },
+});
+
+export const gemini4Carbon: Model = make('com.google.model.gemini-4-carbon.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-4-carbon',
+  label: 'Gemini 4 Carbon',
+  characteristics: { contextWindow: 1_048_576, maxTokens: 64_000, image: true, thinking: true, tools: true },
+  pricing: { input: 4, output: 20, cacheRead: 0.2 },
+});
+
+export const gemini4Neon: Model = make('com.google.model.gemini-4-neon.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-4-neon',
+  label: 'Gemini 4 Neon',
+  characteristics: { contextWindow: 1_048_576, maxTokens: 64_000, image: true, thinking: true, tools: true },
+  pricing: { input: 3, output: 15, cacheRead: 0.15 },
+});
+
+export const geminiHelium: Model = make('com.google.model.gemini-helium.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-helium',
+  label: 'Gemini Helium',
+  characteristics: { contextWindow: 1_048_576, maxTokens: 64_000, image: true, thinking: true, tools: true },
+  pricing: { input: 1.5, output: 7.5, cacheRead: 0.075 },
+});
+
+export const gemini35FlashLite: Model = make('com.google.model.gemini-3-5-flash-lite.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-3.5-flash-lite',
+  label: 'Gemini 3.5 Flash-Lite',
+  // Thinks minimally by default; `thinking` stays unset because opting out asks for low effort, which is more.
+  characteristics: { contextWindow: 1_048_576, maxTokens: 64_000, image: true, tools: true },
+  pricing: { input: 0.3, output: 2.5, cacheRead: 0.03 },
+});
+
+// Open-weight models on Cloudflare Workers AI, which EDGE reaches through AI Gateway's OpenAI-compatible endpoint;
+// `@cf/` names the Workers AI back end. Prices are Workers AI's per-token list prices.
+
+export const gptOss120b: Model = make('com.openai.model.gpt-oss-120b.default', {
+  provider: Provider.edge.id,
+  backend: '@cf/openai/gpt-oss-120b',
+  label: 'gpt-oss 120B (Workers AI)',
+  characteristics: { contextWindow: 128_000, maxTokens: 16_384, thinking: true, tools: true },
+  pricing: { input: 0.35, output: 0.75 },
+});
+
+export const llama4Scout: Model = make('com.meta.model.llama-4-scout.instruct', {
+  provider: Provider.edge.id,
+  backend: '@cf/meta/llama-4-scout-17b-16e-instruct',
+  label: 'Llama 4 Scout (Workers AI)',
+  characteristics: { contextWindow: 131_000, maxTokens: 8_192, image: true, tools: true },
+  pricing: { input: 0.27, output: 0.85 },
+});
+
+export const mistralSmall31: Model = make('ai.mistral.model.mistral-small-3-1.instruct', {
+  provider: Provider.edge.id,
+  backend: '@cf/mistralai/mistral-small-3.1-24b-instruct',
+  label: 'Mistral Small 3.1 (Workers AI)',
+  characteristics: { contextWindow: 128_000, maxTokens: 8_192, image: true, tools: true },
+  pricing: { input: 0.351, output: 0.555 },
 });
 
 //
@@ -230,6 +292,29 @@ export const cloudflareClairic: Model = make('com.cloudflare.model.clairic.defau
 export const extractionModels: readonly Model[] = [cloudflareClairic];
 
 /**
+ * Deepgram's Flux (`@cf/deepgram/flux`, https://developers.cloudflare.com/workers-ai/models/flux/) on Workers AI:
+ * live speech only, and it decides when a speaker's turn is over.
+ */
+export const deepgramFlux: Model = make('com.deepgram.model.flux.default', {
+  provider: Provider.workersAi.id,
+  backend: '@cf/deepgram/flux',
+  label: 'Deepgram Flux (Cloudflare Workers AI)',
+});
+
+/** Deepgram's Nova-3 (`@cf/deepgram/nova-3`, https://developers.cloudflare.com/workers-ai/models/nova-3/) on Workers AI. */
+export const deepgramNova3: Model = make('com.deepgram.model.nova-3.default', {
+  provider: Provider.workersAi.id,
+  backend: '@cf/deepgram/nova-3',
+  label: 'Deepgram Nova-3 (Cloudflare Workers AI)',
+});
+
+/** Every transcription model, for pickers; not in `all`, which lists language models. */
+export const transcriptionModels: readonly Model[] = [deepgramFlux, deepgramNova3];
+
+/** What live speech and whole recordings are transcribed with when the caller names no model. */
+export const defaultTranscriptionModels = { live: deepgramFlux, file: deepgramNova3 } as const;
+
+/**
  * Stands for whichever decision model the space is configured to use, so a consumer that has no reason
  * to pin one asks for this and follows the user's choice. Resolvers substitute it; it is not a model.
  */
@@ -254,6 +339,15 @@ export const all: readonly Model[] = [
   deepseekV4Flash,
   deepseekV4Pro,
 
+  // Edge — Gemini via Vertex AI, through the DXOS edge intermediary (OpenAI-compatible chat
+  // completions). Vertex names the model with its publisher prefix.
+  gemini4Carbon,
+  gemini4Neon,
+  geminiHelium,
+  gemini35FlashLite,
+
+  // Workers AI open-weight models (`gptOss120b`, `llama4Scout`, `mistralSmall31`) are left out until EDGE serves them.
+
   // Local models — the same catalog served by the bundled sidecar, an external Ollama server, and
   // LM Studio, each under its own back-end name.
   ...localModelsFor(Provider.builtIn.id, (model) => model.ollama),
@@ -273,13 +367,16 @@ export const all: readonly Model[] = [
 /**
  * The developer authority an id belongs to: the leading reverse-DNS segments of the NSID
  * (`com.deepseek.model.deepseek-v4-flash.default` → `com.deepseek`). A provider that fronts several
- * upstreams — `edge` serves both Anthropic and DeepSeek — has each resolver claim its own models by
+ * upstreams — `edge` serves Anthropic, DeepSeek and Gemini — has each resolver claim its own models by
  * this, so the catalog entry needs no separate marker.
  */
 export const developer = (id: DXN.DXN): string => DXN.getName(id).split('.').slice(0, 2).join('.');
 
 /** Models served by a given provider. */
 export const forProvider = (provider: DXN.DXN): Model[] => all.filter((model) => model.provider === provider);
+
+/** Every model EDGE serves over the AI protocol: the catalog's EDGE entries. */
+export const servedOverProtocol = (): Model[] => forProvider(Provider.edge.id);
 
 /** Look up a catalog model by provider and id; `undefined` when the id is not curated for the provider. */
 export const get = (provider: DXN.DXN, id: DXN.DXN): Model | undefined =>

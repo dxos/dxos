@@ -115,10 +115,11 @@ A 2D layout as plain data.
 | `grid?`        | [Scene.GridPitch](#scenegridpitch)                    |
 | `lattice?`     | [Scene.Lattice](#scenelattice)                        |
 | `constraints?` | [Scene.Constraint](#sceneconstraint)[]                |
+| `viewScale?`   | [Scene.ViewScale](#enums)                             |
 
 ### Scene.LayoutRecord3D
 
-A 3D layout as plain data. As [Scene.LayoutRecord2D](#scenelayoutrecord2d), without `grid`, `lattice`, `constraints`.
+A 3D layout as plain data. As [Scene.LayoutRecord2D](#scenelayoutrecord2d), without `grid`, `lattice`, `constraints`, `viewScale`.
 
 | Field      | Type                                                  |
 | ---------- | ----------------------------------------------------- |
@@ -832,11 +833,12 @@ A style is the look an element takes, by name or as its own overrides.
 
 A link's style.
 
-| Field       | Type             |
-| ----------- | ---------------- |
-| `color?`    | string           |
-| `stroke?`   | [Stroke](#enums) |
-| `fontSize?` | number           |
+| Field        | Type             |
+| ------------ | ---------------- |
+| `color?`     | string           |
+| `stroke?`    | [Stroke](#enums) |
+| `lineWidth?` | number           |
+| `fontSize?`  | number           |
 
 ### Style2D
 
@@ -921,6 +923,7 @@ One style of a catalog: the 2D and 3D fields in one struct.
 | `metalness?` | number                  |        |
 | `roughness?` | number                  |        |
 | `emissive?`  | number                  |        |
+| `lineWidth?` | number                  |        |
 | `weight?`    | [Weight](#enums)        |        |
 | `guide?`     | boolean                 |        |
 | `font?`      | [Font](#font)           |        |
@@ -1140,6 +1143,7 @@ Each enum is a set of literal values.
 | Name               | Values                                                                                                             |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `Scene.LayoutKind` | `view` `composite`                                                                                                 |
+| `Scene.ViewScale`  | `fit` `grid`                                                                                                       |
 | `Scene.Placement`  | `right-of` `left-of` `above` `below` `aligned`                                                                     |
 | `PartConstraint`   | `min` `max` `stretch` `center` `scale`                                                                             |
 | `InstanceFit`      | `fit` `fill` `none`                                                                                                |

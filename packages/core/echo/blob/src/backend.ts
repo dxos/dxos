@@ -102,6 +102,10 @@ export interface BlobBackend {
   /** `undefined` means the URI was not found. Rejects on transport failure (e.g. offline). */
   get(request: { spaceId: SpaceId; uri: string }): Promise<Uint8Array | undefined>;
   has(request: { spaceId: SpaceId; uri: string }): Promise<boolean>;
+  /**
+   * A URL the blob renders from. The backend owns it and may hand the same URL to every caller, so a
+   * caller must never revoke it.
+   */
   getUrl?(request: { spaceId: SpaceId; uri: string; contentType?: string }): Promise<string | undefined>;
   /**
    * Turns a completed direct upload into a stored blob, returning its URI and what the store

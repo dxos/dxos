@@ -21,3 +21,9 @@ export class CommentNotPersistedError extends BaseError.extend(
   'CommentNotPersistedError',
   'The comment thread was not persisted.',
 ) {}
+
+/** A suggestion quotes the text it replaces, which only a markdown document holds as text. */
+export class SuggestionSubjectError extends BaseError.extend(
+  'SuggestionSubjectError',
+  'A suggestion needs a markdown (not rich text) document as the subject.',
+) {}

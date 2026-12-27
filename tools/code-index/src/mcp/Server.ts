@@ -154,7 +154,7 @@ export const Query = readOnly(
       'prefixes (see the server instructions) are declared automatically when a query omits them, and ' +
       '`warnings` names any deus: term the vocabulary lacks. Call `vocabulary` first for the classes and ' +
       'predicates. Example — the operations of a package and their keys: SELECT ?op ?key WHERE { ?op a ' +
-      'deus:Operation ; deus:operationKey ?key ; ^deus:declares/deus:inPackage pkg:@dxos/plugin-markdown }. ' +
+      'deus:Operation ; deus:operationKey ?key ; ^deus:declares/deus:inPackage pkg:@dxos/plugin-document }. ' +
       "Operation X's key, and where its definition is: SELECT ?key ?path ?line WHERE { ?op a deus:Operation ; " +
       'deus:name "Create" ; deus:operationKey ?key ; ^deus:declares/deus:path ?path . ?c deus:enclosedBy ?op ; a ' +
       'deus:CallSite ; deus:line ?line FILTER NOT EXISTS { ?c deus:argOf ?outer } }. The surfaces plugin X ' +
@@ -349,7 +349,7 @@ export const Files = readOnly(
     description:
       'Lists indexed files (repository-relative paths) with their language and size, optionally filtered by a ' +
       'path prefix and a language (typescript, json, markdown, mdl, …), capped at `limit` (default 500, max ' +
-      '5000). A file path p has the IRI file:p. Example: { "prefix": "packages/plugins/plugin-markdown/src/", ' +
+      '5000). A file path p has the IRI file:p. Example: { "prefix": "packages/plugins/plugin-document/src/", ' +
       '"language": "typescript" }',
     parameters: Schema.Struct({
       prefix: Schema.optional(Schema.String.annotate({ description: 'Keep paths starting with this.' })),

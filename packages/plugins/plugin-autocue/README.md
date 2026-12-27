@@ -1,8 +1,8 @@
 # @dxos/plugin-autocue
 
-Plays autocue demo bundles in Composer. A `Demo` object links a bundle (for example
+Plays autocue demo bundles in Composer. A `Flow` object links a bundle (for example
 `https://dx.pub/demo/<slug>/`); its article fetches the bundle's `autocue.json` and plays it with the
-`@dxos/autocue/player` Player.
+`@dxos/autocue/player` Player, with the player's side panel (chapters, spec, …) as the plank's Autocue companion.
 
 Design: [tools/autocue/DESIGN.md](../../../tools/autocue/DESIGN.md).
 

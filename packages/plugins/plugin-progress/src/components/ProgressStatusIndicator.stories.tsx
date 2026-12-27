@@ -9,6 +9,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import * as Button from '@dxos/react-ui/Button';
 import { withTheme } from '@dxos/react-ui/testing';
 
 import * as ProgressPlugin from '#meta';
@@ -25,6 +26,22 @@ const DefaultStory = () => {
   }, [progress]);
 
   return <ProgressStatusIndicator />;
+};
+
+/** Goes offline with local work running, and comes back when the button beside the indicator is pressed. */
+const OfflineStory = () => {
+  const progress = Hooks.useCapability(AppCapabilities.ProgressRegistry);
+  useEffect(() => {
+    progress.register('index/local', { label: 'Indexing', total: 120 }).set(42);
+    progress.setOnline(false);
+  }, [progress]);
+
+  return (
+    <>
+      <ProgressStatusIndicator />
+      <Button.Root label='Reconnect' onClick={() => progress.setOnline(true)} />
+    </>
+  );
 };
 
 const TICK_MS = 200;
@@ -117,6 +134,19 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+export const Offline: Story = {
+  render: OfflineStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const offline = await canvas.findByRole('button', { name: 'Offline' }, { timeout: 10_000 });
+    await waitFor(() => expect(offline.querySelector('use[href*="ph--wifi-slash--regular"]')).not.toBeNull());
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Reconnect' }));
+    const online = await canvas.findByRole('button', { name: 'Active progress' });
+    await waitFor(() => expect(online.querySelector('use[href*="ph--circle-notch--regular"]')).not.toBeNull());
+  },
+};
 
 export const Live: Story = {
   render: LiveStory,

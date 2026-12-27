@@ -7,7 +7,7 @@ import React from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Filter } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory } from '@dxos/react-client/testing';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
@@ -59,8 +59,12 @@ type Story = StoryObj<typeof meta>;
 
 const LOAD_TIMEOUT = { timeout: 10_000 };
 
-/** The document's `---`-separated slides page and step in place; `f` requests presenting. */
 export const Default: Story = {
+  decorators: withDocument('Deck', DECK),
+};
+
+/** The document's `---`-separated slides page and step in place; `f` requests presenting. */
+export const PagingTest: Story = {
   decorators: withDocument('Deck', DECK),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

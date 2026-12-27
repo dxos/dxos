@@ -26,6 +26,25 @@ export const getTargetSpacesForQuery = (query: QueryAST.Query): SpaceId[] => {
   return [...spaces];
 };
 
+/**
+ * Whether the query follows references, relations or the hierarchy, whose edges may lead out of the
+ * spaces it selects from.
+ */
+export const queryTraversesGraph = (query: QueryAST.Query): boolean => {
+  let traverses = false;
+  QueryAST.visit(query, (node) => {
+    switch (node.type) {
+      case 'reference-traversal':
+      case 'incoming-references':
+      case 'relation':
+      case 'relation-traversal':
+      case 'hierarchy-traversal':
+        traverses = true;
+    }
+  });
+  return traverses;
+};
+
 const filterContainsTimestamp = (filter: QueryAST.Filter) => {
   if (filter.type === 'timestamp') {
     return true;

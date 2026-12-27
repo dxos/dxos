@@ -168,6 +168,21 @@ export const createChatSectionExtensions = (readOnly = WRITABLE) =>
     }),
   ]).pipe(Effect.map((extensions) => extensions.flat()));
 
+/**
+ * The trace panel's sidebar companion. Mounted only while selected in an expanded sidebar: the panel
+ * holds a live query over the space's trace feed, which re-runs on every trace write even when a
+ * collapsed sidebar hides it.
+ */
+export const makeTraceCompanion = () =>
+  AppNode.makeDeckCompanion({
+    id: Attention.linkedSegment('trace'),
+    label: ['trace.label', { ns: AssistantNamespace.key }],
+    icon: 'ph--line-segments--regular',
+    data: 'trace',
+    position: Position.last,
+    mount: 'open',
+  });
+
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     const readOnly = yield* ReadOnly.atom;
@@ -329,17 +344,7 @@ export default Capability.makeModule(
         id: 'trace',
         relation: AppNode.companion,
         match: ReadOnly.unless(readOnly, GraphNodeMatcher.whenRoot),
-        connector: () =>
-          Effect.succeed([
-            AppNode.makeDeckCompanion({
-              id: Attention.linkedSegment('trace'),
-              label: ['trace.label', { ns: AssistantNamespace.key }],
-              icon: 'ph--line-segments--regular',
-              data: 'trace',
-              position: Position.last,
-              mount: 'selected',
-            }),
-          ]),
+        connector: () => Effect.succeed([makeTraceCompanion()]),
       }),
     ]);
 

@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as LanguageModel from 'effect/ai/LanguageModel';
+import * as Prompt from 'effect/ai/Prompt';
 import * as Tool from 'effect/ai/Tool';
 import * as Toolkit from 'effect/ai/Toolkit';
 import * as Effect from 'effect/Effect';
@@ -110,6 +111,7 @@ interface WireToolCall {
   readonly id: string;
   readonly type: 'function';
   readonly function: { readonly name: string; readonly arguments: string | Record<string, unknown> };
+  readonly extra_content?: unknown;
 }
 
 /** One message in a captured OpenAI/Ollama chat-completions request body. */
@@ -452,7 +454,7 @@ describe('streamed finish part', () => {
 
 const toolCallDelta = (
   index: number,
-  fields: { id?: string; name?: string; arguments?: string },
+  fields: { id?: string; name?: string; arguments?: string; extra_content?: unknown },
   finishReason: string | null = null,
 ) =>
   chunk({
@@ -461,7 +463,13 @@ const toolCallDelta = (
         index: 0,
         delta: {
           tool_calls: [
-            { index, id: fields.id, type: 'function', function: { name: fields.name, arguments: fields.arguments } },
+            {
+              index,
+              id: fields.id,
+              type: 'function',
+              function: { name: fields.name, arguments: fields.arguments },
+              extra_content: fields.extra_content,
+            },
           ],
         },
         finish_reason: finishReason,
@@ -666,3 +674,155 @@ describe('streamed parallel tool calls', () => {
     }),
   );
 });
+
+/** What Gemini on Vertex attaches to a tool call, and rejects the next turn without. */
+const THOUGHT_SIGNATURE = { google: { thought_signature: 'c2lnbmF0dXJl' } };
+
+describe('tool call extra_content (Gemini thought signature)', () => {
+  it.effect(
+    'a non-streamed tool call keeps its extra_content and sends it back on the next turn',
+    Effect.fn(function* (_) {
+      const response = yield* LanguageModel.generateText({ prompt: 'hi', toolkit: ParallelToolkit }).pipe(
+        Effect.provide(
+          Layer.provideMerge(
+            ParallelToolkitLayer,
+            serveCompletion(
+              {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'call_a',
+                    type: 'function',
+                    function: { name: 'alpha', arguments: '{"x":1}' },
+                    extra_content: THOUGHT_SIGNATURE,
+                  },
+                ],
+              },
+              'tool_calls',
+            ),
+          ),
+        ),
+      );
+
+      expect(response.toolCalls).toHaveLength(1);
+      expect(response.toolCalls[0].metadata).toEqual({
+        [ChatCompletionsAdapter.EXTRA_CONTENT_KEY]: { extra_content: THOUGHT_SIGNATURE },
+      });
+
+      const prompt = Prompt.concat(Prompt.make('hi'), Prompt.fromResponseParts(response.content));
+      let body!: WireRequestBody;
+      yield* LanguageModel.generateText({ prompt }).pipe(
+        Effect.provide(captureRequestBody('openai', (captured) => (body = captured), 'vertex')),
+      );
+
+      const toolCalls = assistantMessage(body).tool_calls;
+      invariant(toolCalls, 'expected tool_calls');
+      expect(toolCalls[0].extra_content).toEqual(THOUGHT_SIGNATURE);
+    }),
+  );
+
+  // The app persists a turn as content blocks and rebuilds the next request from them, so the
+  // signature has to survive the parser, the stored block and the preprocessor.
+  it.effect(
+    'a streamed tool call keeps its extra_content through the stored message history',
+    Effect.fn(function* (_) {
+      const blocks = yield* LanguageModel.streamText({ prompt: 'hi', toolkit: ParallelToolkit }).pipe(
+        AiParser.parseResponse(),
+        Stream.runCollect,
+        Effect.provide(
+          Layer.provideMerge(
+            ParallelToolkitLayer,
+            serveSseStream([
+              // Gemini signs text deltas too; those are not required back, and must not disturb the call.
+              chunk({
+                choices: [
+                  { index: 0, delta: { content: 'Checking.', extra_content: THOUGHT_SIGNATURE }, finish_reason: null },
+                ],
+              }),
+              '',
+              toolCallDelta(0, { id: 'call_a', name: 'alpha', arguments: '{"x":1}', extra_content: THOUGHT_SIGNATURE }),
+              '',
+              chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }),
+              '',
+              'data: [DONE]',
+              '',
+            ]),
+          ),
+        ),
+      );
+
+      const toolCalls = blocks.filter((block) => block._tag === 'toolCall');
+      expect(toolCalls).toEqual([
+        {
+          _tag: 'toolCall',
+          toolCallId: 'call_a',
+          name: 'alpha',
+          input: '{"x":1}',
+          providerExecuted: false,
+          providerMetadata: { [ChatCompletionsAdapter.EXTRA_CONTENT_KEY]: { extra_content: THOUGHT_SIGNATURE } },
+        },
+      ]);
+
+      const message = (role: 'user' | 'assistant' | 'tool', content: ContentBlock.Any[]) =>
+        Obj.make(Message.Message, { created: new Date().toISOString(), sender: { role }, blocks: content });
+      const history = [
+        message('user', [{ _tag: 'text', text: 'hi' }]),
+        message('assistant', toolCalls),
+        message('tool', [
+          { _tag: 'toolResult', toolCallId: 'call_a', name: 'alpha', result: '"alpha"', providerExecuted: false },
+        ]),
+      ];
+      const prompt = yield* AiPreprocessor.preprocessPrompt(history);
+
+      let body!: WireRequestBody;
+      yield* LanguageModel.generateText({ prompt }).pipe(
+        Effect.provide(captureRequestBody('openai', (captured) => (body = captured), 'vertex')),
+      );
+
+      const wireCalls = assistantMessage(body).tool_calls;
+      invariant(wireCalls, 'expected tool_calls');
+      expect(wireCalls[0].extra_content).toEqual(THOUGHT_SIGNATURE);
+    }),
+  );
+
+  it.effect(
+    'a tool call that arrived without extra_content is sent back without the field',
+    Effect.fn(function* (_) {
+      let body!: WireRequestBody;
+      yield* LanguageModel.generateText({ prompt: promptWithToolCall }).pipe(
+        Effect.provide(captureRequestBody('openai', (captured) => (body = captured), 'openai')),
+      );
+
+      const toolCalls = assistantMessage(body).tool_calls;
+      invariant(toolCalls, 'expected tool_calls');
+      expect(toolCalls[0]).not.toHaveProperty('extra_content');
+    }),
+  );
+});
+
+/** Answers every request with one non-streamed completion carrying `message`. */
+const serveCompletion = (message: Record<string, unknown>, finishReason: string) => {
+  const stub = HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response(
+          JSON.stringify({
+            id: 'test',
+            object: 'chat.completion',
+            created: 0,
+            model: 'test-model',
+            choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: finishReason }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    ),
+  );
+  const clientLayer = ChatCompletionsAdapter.clientLayer({
+    baseUrl: 'http://test',
+    apiFormat: 'openai',
+    provider: 'vertex',
+  }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, stub)));
+  return ChatCompletionsAdapter.layer('test-model').pipe(Layer.provide(clientLayer));
+};

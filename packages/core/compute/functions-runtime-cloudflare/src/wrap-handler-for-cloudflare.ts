@@ -13,7 +13,7 @@ import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { EdgeResponse, makeInProcessClient } from '@dxos/protocols';
 import type { EdgeFunctionEnv, FunctionProtocol, WorkingSetService } from '@dxos/protocols';
-import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
+import { FeedService, QueryService } from '@dxos/protocols/rpc';
 
 import { ServiceContainer } from './internal/index.ts';
 import { FUNCTION_ROUTE_HEADER, type FunctionMetadata, FunctionRouteValue } from './types.ts';
@@ -39,7 +39,7 @@ export const wrapHandlerForCloudflare = (func: FunctionProtocol.Func): ExportedH
         }
       }
 
-      const serviceContainer = new ServiceContainer({}, env.DATA_SERVICE, env.QUEUE_SERVICE, env.FUNCTIONS_AI_SERVICE);
+      const serviceContainer = new ServiceContainer({}, env.DATA_SERVICE, env.QUEUE_SERVICE, env.AI_SERVICE);
       // The bridged in-process rpc clients live for the duration of a single invocation.
       const serviceScope = Effect.runSync(Scope.make());
       try {
@@ -47,7 +47,7 @@ export const wrapHandlerForCloudflare = (func: FunctionProtocol.Func): ExportedH
           serviceContainer,
           contextSpaceId: spaceId as SpaceId | undefined,
           serviceScope,
-          accessTokenService: env.ACCESS_TOKEN_SERVICE,
+          accessTokenService: env.CREDENTIALS_SERVICE,
         });
 
         return EdgeResponse.success(await invokeFunction(func, context, request));
@@ -134,7 +134,7 @@ export const createFunctionContext = async ({
   // client shape consumers expect.
   const [dataService, queryService, queueService] = await EffectEx.runPromise(
     Effect.all([
-      makeInProcessClient(DataService.Rpcs, services.dataService),
+      services.dataService.makeClient(),
       makeInProcessClient(QueryService.Rpcs, services.queryService),
       makeInProcessClient(FeedService.Rpcs, services.queueService),
     ]).pipe(Effect.provideService(Scope.Scope, serviceScope)),

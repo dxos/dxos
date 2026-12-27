@@ -10,6 +10,8 @@ import {
   type ResolveOptions,
   applyConstraints,
   compact,
+  getLimits,
+  nextTile,
   overlaps,
   pushToFit,
   rejectIfNoFit,
@@ -185,6 +187,73 @@ describe('pushToFit (directional push)', () => {
   });
 });
 
+describe('pushToFit (full column)', () => {
+  test('an upward push blocked at the top moves the tile below instead of looping', ({ expect }) => {
+    const before = layout({ a: pos(0, 2), b: pos(0, 1), c: pos(0, 0) });
+    const after = pushToFit(before, 'a', pos(0, 1), opts(4))!;
+    expect(after.items.a).toEqual(pos(0, 1));
+    expect(after.items.b).toEqual(pos(0, 0));
+    expect(after.items.c).toEqual(pos(0, 2));
+  });
+});
+
+describe('growth in both directions', () => {
+  const both: ResolveOptions = { mode: 'float', growth: 'both' };
+
+  test('only an axis without a bound extends below 0', ({ expect }) => {
+    expect(getLimits()).toEqual({ minX: 0, minY: 0, maxX: Infinity, maxY: Infinity });
+    expect(getLimits(both)).toEqual({ minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity });
+    expect(getLimits({ ...both, bounds: { columns: 4 } })).toMatchObject({ minX: 0, minY: -Infinity, maxX: 4 });
+    expect(getLimits({ ...both, bounds: { maxRows: 3 } })).toMatchObject({ minX: -Infinity, minY: 0, maxY: 3 });
+    // Pack compacts tiles up to row 0, so rows never go negative.
+    expect(getLimits({ ...both, mode: 'pack' })).toMatchObject({ minX: -Infinity, minY: 0 });
+  });
+
+  test('a drop keeps negative coordinates and moves nothing else', ({ expect }) => {
+    const before = layout({ a: pos(0, 0), b: pos(1, 0) });
+    expect(pushToFit(before, 'a', pos(-2, -3), both)!.items).toEqual({ a: pos(-2, -3), b: pos(1, 0) });
+    expect(rejectIfNoFit(before, 'a', pos(-2, -3), both)!.items.a).toEqual(pos(-2, -3));
+    expect(resizeToFit(before, 'a', pos(-2, -3), both)!.items.a).toEqual(pos(-2, -3));
+  });
+
+  test('without it, a drop below 0 is clamped or rejected', ({ expect }) => {
+    const before = layout({ a: pos(3, 3) });
+    expect(pushToFit(before, 'a', pos(-2, -3))!.items.a).toEqual(pos(0, 0));
+    expect(rejectIfNoFit(before, 'a', pos(-2, -3))).toBeNull();
+  });
+
+  test('left and up pushes continue past 0', ({ expect }) => {
+    const leftward = layout({ a: pos(1, 0), b: pos(0, 0) });
+    expect(pushToFit(leftward, 'a', pos(0, 0), both)!.items.b).toEqual(pos(-1, 0));
+    const upward = layout({ a: pos(0, 1), b: pos(0, 0) });
+    expect(pushToFit(upward, 'a', pos(0, 0), both)!.items.b).toEqual(pos(0, -1));
+  });
+});
+
+describe('bounded rows', () => {
+  test('a drop past the last row is clamped', ({ expect }) => {
+    const before = layout({ a: pos(0, 0, 1, 2) });
+    expect(pushToFit(before, 'a', pos(5, 9, 1, 2), { bounds: { maxRows: 3 } })!.items.a).toEqual(pos(5, 1, 1, 2));
+  });
+
+  test('a downward push at the last row goes right', ({ expect }) => {
+    const before = layout({ a: pos(0, 0), b: pos(0, 1) });
+    const after = pushToFit(before, 'a', pos(0, 1), { bounds: { maxRows: 2 } })!;
+    expect(after.items).toEqual({ a: pos(0, 1), b: pos(1, 1) });
+  });
+
+  test('a leftward push blocked on both sides goes right without looping', ({ expect }) => {
+    const before = layout({ a: pos(2, 0), b: pos(1, 0), c: pos(0, 0) });
+    const after = pushToFit(before, 'a', pos(1, 0), { bounds: { maxRows: 1 } })!;
+    expect(after.items).toEqual({ a: pos(1, 0), b: pos(0, 0), c: pos(2, 0) });
+  });
+
+  test('rejects when columns and rows are bounded and full', ({ expect }) => {
+    const before = layout({ a: pos(0, 0), b: pos(1, 0) });
+    expect(pushToFit(before, 'a', pos(0, 0, 2, 1), { bounds: { columns: 2, maxRows: 1 } })).toBeNull();
+  });
+});
+
 describe('resizeToFit', () => {
   test('shrinks the dropped tile until it no longer overlaps a neighbour', ({ expect }) => {
     const before = layout({ a: pos(0, 0), b: pos(2, 0) });
@@ -277,6 +346,54 @@ describe('purity and determinism', () => {
     const first = pushToFit(before, 'a', pos(0, 1), opts(4, 'pack'));
     const second = pushToFit(before, 'a', pos(0, 1), opts(4, 'pack'));
     expect(first).toEqual(second);
+  });
+});
+
+describe('nextTile', () => {
+  const up = { x: 0, y: -1 };
+  const down = { x: 0, y: 1 };
+  const left = { x: -1, y: 0 };
+  const right = { x: 1, y: 0 };
+
+  test('goes past empty cells', ({ expect }) => {
+    const board = layout({ a: pos(0, 2), b: pos(4, 2) });
+    expect(nextTile(board, 'a', right)).toBe('b');
+    expect(nextTile(board, 'b', left)).toBe('a');
+  });
+
+  test('does not skip a tile between for one in line', ({ expect }) => {
+    const board = layout({ a: pos(0, 2), between: pos(2, 0), b: pos(4, 2) });
+    expect(nextTile(board, 'a', right)).toBe('between');
+    expect(nextTile(board, 'b', left)).toBe('between');
+    expect(nextTile(board, 'between', right)).toBe('b');
+  });
+
+  test('of two tiles as near, takes the one in line', ({ expect }) => {
+    // `tall` is in line with `a`, though its centre is further than that of `level`.
+    const board = layout({ a: pos(0, 4), tall: pos(1, -4, 1, 9), level: pos(1, 5) });
+    expect(nextTile(board, 'a', right)).toBe('tall');
+  });
+
+  test('goes to the next column or row that has a tile', ({ expect }) => {
+    const board = layout({ a: pos(0, 0), b: pos(3, 2), c: pos(5, 2), d: pos(1, 4) });
+    expect(nextTile(board, 'a', down)).toBe('b');
+    expect(nextTile(board, 'a', right)).toBe('d');
+    expect(nextTile(board, 'd', up)).toBe('b');
+    expect(nextTile(board, 'c', up)).toBe('a');
+  });
+
+  test('a tile that spans cells is in line with every row and column it covers', ({ expect }) => {
+    const board = layout({ a: pos(-2, -2, 2, 3), b: pos(1, 0), c: pos(-1, 3) });
+    expect(nextTile(board, 'a', right)).toBe('b');
+    expect(nextTile(board, 'b', left)).toBe('a');
+    expect(nextTile(board, 'a', down)).toBe('c');
+  });
+
+  test('stays where nothing is ahead', ({ expect }) => {
+    const board = layout({ a: pos(0, 0), b: pos(1, 0) });
+    expect(nextTile(board, 'a', left)).toBeUndefined();
+    expect(nextTile(board, 'a', down)).toBeUndefined();
+    expect(nextTile(board, 'gone', right)).toBeUndefined();
   });
 });
 

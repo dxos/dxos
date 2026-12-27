@@ -72,7 +72,7 @@ marks current) instead of a bare `setSelection({current})`. Verified: `react-ui-
 
 User: in Markdown mode (NOT suggesting) each keypress creates a new suggestion. **Static analysis:** only
 two paths create a `kind:'suggestion'` branch — the ambient bind effect
-([MarkdownArticle.tsx:147](../../../packages/plugins/plugin-markdown/src/containers/MarkdownArticle/MarkdownArticle.tsx),
+([DocumentArticle.tsx:147](../../../packages/plugins/plugin-markdown/src/containers/DocumentArticle/DocumentArticle.tsx),
 gated on `mode==='suggesting'`) and the agent-only `SuggestEdit` op. So either (1) mode is not actually
 `editing` (post-refactor you exit Suggesting by picking a built-in view mode; if that `setMode` doesn't
 take, you stay `suggesting` while it looks like plain markdown), or (2) a find-or-create RACE in the bind
@@ -348,7 +348,7 @@ an advanced/history path (reached via explicit selection); ambient overlay is th
         the diverged branch's coords (fixes the strike-your-own-text + garbled-accept defects);
         accept/reject moved to a non-clipped `hoverTooltip` layer. Opus review caught an adjacency
         off-by-one → fixed + regression test. 299 ui-editor tests green.
-  - [x] **B3 — Suggesting mode wired into MarkdownArticle DONE** (f2b702c3c6). `mode==='suggesting'`
+  - [x] **B3 — Suggesting mode wired into DocumentArticle DONE** (f2b702c3c6). `mode==='suggesting'`
         (ambient) binds the editor to the user's own `kind:'suggestion'` branch (find-or-create), self
         edits render via `trackChanges` vs main, other authors overlay via `suggestions({ base:main })`
         (self excluded); mount guarded so edits NEVER hit main (opus review verified airtight);
@@ -373,7 +373,7 @@ an advanced/history path (reached via explicit selection); ambient overlay is th
 Polish + fixes required before landing the suggestion-review flow.
 
 - [x] When switching to a branch via the toolbar, default the view to **Diff** (not Base/Branch).
-      Done: toolbar branch-switch action calls `setView('diff')` (MarkdownArticle.tsx).
+      Done: toolbar branch-switch action calls `setView('diff')` (DocumentArticle.tsx).
 - [ ] Show the history companion below the comments companion in `CommentsArticle.stories.tsx`
       (right column split into equal rows: comments top, `subject:'history'` companion bottom).
 - [x] BUG: selecting a branch then adding a comment throws `RangeError: Cannot getCursorPosition:
@@ -383,7 +383,7 @@ cursor <id> is invalid`. **Root cause:** in Branch view the editor binds to the 
       resolves against the editor-bound Text (branch doc in Branch view, main otherwise) + defensive
       try/catch; new `readonly` option on the `comments()` editor extension no-ops `createComment` on
       suggestion branches. Plumbing: `MarkdownExtensionProvider` gains `branchText` + `suggestionBranch`;
-      `MarkdownArticle` passes the editor-bound branch Text (undefined in diff/suggest) + kind flag;
+      `DocumentArticle` passes the editor-bound branch Text (undefined in diff/suggest) + kind flag;
       `threads()` takes an options bag. ui-editor `createComment` readonly unit test; build+lint+tests
       green. FULL switch-to-branch-then-comment manual flow still blocked in-pane by the 30s
       full-stack boot timeout — verify manually once bootable. **Decision (2026-07-21, ontology-driven):**
@@ -394,7 +394,7 @@ cursor <id> is invalid`. **Root cause:** in Branch view the editor binds to the 
     main + draft branches; and **prohibit** comment creation while the active branch is a suggestion
     branch (`activeBranch.kind === 'suggestion'`).
   - Plumbing: thread the editor-bound branch Text + a "comments prohibited" flag from
-    `MarkdownArticle` → `MarkdownExtensionProvider` props → `threads()`; `getName` resolves against
+    `DocumentArticle` → `MarkdownExtensionProvider` props → `threads()`; `getName` resolves against
     the branch Text; the `comments()` extension suppresses the create affordance when prohibited.
 - [ ] Storybook with a real LLM making suggestions; a play function where suggestions are created by
       a mock agent and dismissed by the user. (tracked 2026-07-21)
@@ -419,7 +419,7 @@ onSelect? }`. Threaded `viewModes?` through `EditorToolbarFeatureFlags` → `cre
         (components barrel). Backward-compatible (other editors keep the 3 built-ins). `Label` exported
         from `@dxos/ui-types`.
   - [x] plugin-markdown establishes `MarkdownCapabilities.ViewModeExtension` (named to avoid the
-        `EditorViewMode` enum collision) `{ id, icon, label, reviewMode, order? }`; `MarkdownArticle`
+        `EditorViewMode` enum collision) `{ id, icon, label, reviewMode, order? }`; `DocumentArticle`
         assembles built-in 3 + contributions, central single-checked, built-ins map source→editing /
         readonly|preview→viewing on select, contributed entries `setMode(reviewMode)`; contributed only
         on the ambient path.
@@ -560,7 +560,7 @@ Reported by the user during the storybook walkthrough (§3b). **Log only — no 
 
 - [x] **S6.1 FIXED — focus lost on the first click and on every keystroke with NO review affordance in use.**
       Root cause: `useMarkdownEditorBinding` returned `extensionProps` as a fresh object literal each
-      render; `MarkdownArticle` has it in the dep array that builds the editor's extension list, so every
+      render; `DocumentArticle` has it in the dep array that builds the editor's extension list, so every
       render rebuilt the extensions and recreated the editor view. Fixed by memoizing `extensionProps`.
       Verified headlessly: click + type now keeps focus in `.cm-content` and the keystrokes land.
       Original report: The
@@ -586,7 +586,7 @@ Reported by the user during the storybook walkthrough (§3b). **Log only — no 
 Driven through the storybook DOM (synthetic pointer/keyboard + decoration counts) rather than by hand.
 
 - [x] **S1.2 FIXED — suggestions vanished when picking "Markdown".** `view-mode.preview.label` is
-      "Markdown" and `source` is "Plain text", but `MarkdownArticle` mapped only `source` to the editing
+      "Markdown" and `source` is "Plain text", but `DocumentArticle` mapped only `source` to the editing
       posture, so choosing the default mode set `viewing` → `showSuggestions: false` + editor locked.
       Only `readonly` is a viewing posture now. Play test: `ReviewChromeTest`.
 - [x] **S1.5 FIXED — caret could not pass a suggestion at the document end.** The inline preview is a
@@ -675,7 +675,7 @@ different ways — needs a designed model + headless unit tests, not more per-sy
 
 All four steps of `.agents/superpowers/specs/2026-07-25-review-mode-lifecycle-design.md` landed:
 fast-forward (F1.2), pure `deriveBinding` + transition table, permanent change-bar gutter (F1.1),
-stale-readonly resolution (F1.7), and the MarkdownArticle event collapse — the dropdown now forwards
+stale-readonly resolution (F1.7), and the DocumentArticle event collapse — the dropdown now forwards
 one `ViewModeSelection` to the binding, and `applyViewModeSelection` writes both halves of the
 (review mode, view mode) pair atomically, so the F1.7 class of contradiction cannot be stored.
 Verified live: Suggesting → Read only → Suggesting through the real dropdown ends editable with

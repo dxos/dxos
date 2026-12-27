@@ -28,7 +28,7 @@ import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
 import { Annotation, Database, DXN, Key } from '@dxos/echo';
@@ -434,7 +434,7 @@ const TestLayer = ProcessOperationInvoker.layer.pipe(Layer.provideMerge(UnifiedP
   ),
   Layer.provideMerge(RemoteProcessManager.layerNoop),
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-  Layer.provide(ServiceResolver.layerRequirements(Database.Service)),
+  Layer.provide(ServiceBroker.layerRequirements(Database.Service)),
   Layer.provide(
     TestDatabaseLayer({
       types: [Organization.Organization],
@@ -458,7 +458,7 @@ const CapturingTraceTestLayer = ProcessOperationInvoker.layer.pipe(
   ),
   Layer.provideMerge(RemoteProcessManager.layerNoop),
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-  Layer.provide(ServiceResolver.layerRequirements(Database.Service)),
+  Layer.provide(ServiceBroker.layerRequirements(Database.Service)),
   Layer.provide(TestDatabaseLayer({ types: [Organization.Organization] })),
   Layer.provide(KeyValueStore.layerMemory),
   Layer.provideMerge(OperationHandlerSet.provide(handlers)),
@@ -781,6 +781,83 @@ describe('ManagerImpl', () => {
       yield* TestClock.adjust(Duration.millis(500));
       yield* handle.runToCompletion();
       expect(handle.status.state).toEqual(Process.State.SUCCEEDED);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'work scheduled after a handler asked to finish still runs',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const finishing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let alarms = 0;
+      const executable = Operation.makeDurable({
+        key: 'test.input-while-finishing',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler((ctx) =>
+          Effect.succeed({
+            onSpawn: () => Effect.void,
+            onInput: () => ctx.setAlarm(0),
+            onAlarm: () =>
+              Effect.gen(function* () {
+                alarms++;
+                ctx.succeed();
+                yield* Deferred.succeed(finishing, undefined);
+                yield* Deferred.await(release);
+              }),
+            onChildEvent: () => Effect.void,
+          }),
+        ),
+      );
+
+      const handle = yield* manager.spawn(executable);
+      yield* handle.submitInput(undefined);
+      yield* Deferred.await(finishing);
+      // Accepted while the first alarm's handler is still returning, so the process owes it a turn.
+      yield* handle.submitInput(undefined);
+      yield* Deferred.succeed(release, undefined);
+      yield* handle.runUntilSettled();
+
+      expect(alarms).toEqual(2);
+      expect(handle.status.state).toEqual(Process.State.SUCCEEDED);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'runUntilSettled waits for a future alarm only when asked to',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const executable = Operation.makeDurable({
+        key: 'test.future-alarm',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler((ctx) =>
+          Effect.succeed({
+            onSpawn: () => Effect.void,
+            onInput: () => ctx.setAlarm(60_000),
+            onAlarm: () => Effect.void,
+            onChildEvent: () => Effect.void,
+          }),
+        ),
+      );
+
+      const handle = yield* manager.spawn(executable);
+      yield* handle.submitInput(undefined);
+      // The alarm lies a minute out, so a caller that does not wait for future alarms is released now.
+      yield* handle.runUntilSettled({ waitForFutureAlarms: false });
+      expect(handle.status.state).toEqual(Process.State.HYBERNATING);
+      expect(handle.alarmDueAt).not.toBeNull();
+
+      const waiting = yield* Effect.forkChild(handle.runUntilSettled());
+      yield* Effect.yieldNow;
+      expect(waiting.pollUnsafe()).toBeUndefined();
+      yield* handle.terminate();
+      yield* Fiber.join(waiting);
     }, Effect.provide(TestLayer)),
   );
 
@@ -1187,6 +1264,26 @@ describe('ManagerImpl', () => {
     );
 
     it.effect(
+      'a script that ran and failed reports below error level, one that could not run does not',
+      Effect.fn(function* ({ expect }) {
+        const manager = yield* ProcessManager.Service;
+        const entries = yield* captureLogEntries(() =>
+          Effect.gen(function* () {
+            yield* manager.spawn(failWith('test.script-failure', new Operation.ScriptFailure({ message: 'boom' })));
+            yield* manager.spawn(failWith('test.script-error', new Operation.ScriptError({ message: 'no backend' })));
+          }),
+        );
+        const reports = entries.filter(
+          (entry) => entry.message?.startsWith('lifecycle: ') && entry.level >= LogLevel.INFO,
+        );
+        expect(reports.map((entry) => [entry.message, entry.level])).toEqual([
+          ['lifecycle: script failed', LogLevel.INFO],
+          ['lifecycle: failed', LogLevel.ERROR],
+        ]);
+      }, Effect.provide(TestLayer)),
+    );
+
+    it.effect(
       'an aborted ceremony reports below error level, other DOMExceptions do not (DX-1281)',
       Effect.fn(function* ({ expect }) {
         const manager = yield* ProcessManager.Service;
@@ -1492,6 +1589,22 @@ describe('ProcessOperationInvoker edge dispatch', () => {
   );
 
   it.effect(
+    'refuses an on:edge invocation from a process with operations withheld, whose limits the call cannot carry',
+    Effect.fn(function* ({ expect }) {
+      const calls: Array<{ deployedId: string; input: unknown; spaceId?: Key.SpaceId }> = [];
+      const invoker = yield* makeRecordingInvoker([], makeRemote(calls));
+      const exit = yield* invoker
+        .invoke(Double, { value: 1 }, { on: 'edge', spaceId })
+        .pipe(
+          Effect.provideService(Verifier.Admission, { isRestricted: () => true, admit: () => Effect.void }),
+          Effect.exit,
+        );
+      expect(Exit.hasDies(exit)).toEqual(true);
+      expect(calls).toEqual([]);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
     'refuses an on:edge invocation whose conversation or notify the remote call cannot carry',
     Effect.fn(function* ({ expect }) {
       const locations: Array<Process.Location | undefined> = [];
@@ -1657,25 +1770,25 @@ describe('ProcessOperationInvoker environment inheritance', () => {
   );
 
   /**
-   * Build a `ServiceResolver` that mirrors the production `LayerStack`:
+   * Build a `ServiceBroker` that mirrors the production `LayerStack`:
    * `Database.Service` materialises only when the caller supplies a `space`
-   * in the {@link ServiceResolver.ResolutionContext}. Spawns without a space
+   * in the {@link ServiceBroker.ResolutionContext}. Spawns without a space
    * fail with the exact `ServiceNotAvailable` shape the live runtime emits.
    *
    * Closed over the live test database so the resolved service is the same
    * one the outer test fiber already holds.
    */
   const SpaceAwareResolverLayer = Layer.effect(
-    ServiceResolver.ServiceResolver,
+    ServiceBroker.ServiceBroker,
     Effect.gen(function* () {
       const dbService = yield* Database.Service;
       // `succeed` ties the tag to `getService`'s return type, so `dbService` (already typed as
       // `Database.Service`'s shape) needs no cast to satisfy it.
-      return ServiceResolver.succeed(Database.Service, (context) =>
+      return ServiceBroker.succeed(Database.Service, (context) =>
         Effect.gen(function* () {
           if (context.space !== dbService.db.spaceId) {
             return yield* Effect.fail(
-              new ServiceResolver.ServiceNotAvailableError(
+              new ServiceBroker.ServiceNotAvailableError(
                 `Database.Service requires space context (got ${context.space ?? 'none'}, want ${dbService.db.spaceId})`,
               ),
             );
@@ -1862,6 +1975,24 @@ describe('ProcessOperationInvoker invocations', () => {
   );
 
   it.effect(
+    'stamps the tool call the invoking fiber runs code for on the process it spawns',
+    Effect.fn(function* ({ expect }) {
+      capturedTraceMessages.length = 0;
+      const invoker = yield* ProcessOperationInvoker.Service;
+      expect(
+        yield* invoker.invoke(Double, { value: 2 }).pipe(Effect.provideService(Trace.CurrentToolCall, 'tc-1')),
+      ).toBe(4);
+      const stamped = capturedTraceMessages.filter((message) => message.meta.toolCallId === 'tc-1');
+      expect(stamped.length).toBeGreaterThan(0);
+      // An explicit `tracing` names the call itself.
+      yield* invoker
+        .invoke(Double, { value: 1 }, { tracing: { toolCallId: 'tc-2' } })
+        .pipe(Effect.provideService(Trace.CurrentToolCall, 'tc-1'));
+      expect(capturedTraceMessages.some((message) => message.meta.toolCallId === 'tc-2')).toBe(true);
+    }, Effect.provide(CapturingTraceTestLayer)),
+  );
+
+  it.effect(
     'forwards notify options onto the spawned process params',
     Effect.fn(function* ({ expect }) {
       // Notifications ride the process monitor: `notify` is forwarded onto the spawned process's params
@@ -1915,7 +2046,7 @@ const IdleParent = Operation.makeDurable({
 );
 
 const DurabilityTestLayer = Layer.mergeAll(
-  Layer.succeed(ServiceResolver.ServiceResolver, ServiceResolver.empty),
+  Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty),
   KeyValueStore.layerMemory,
   OperationHandlerSet.provide(handlers),
   Registry.layer,
@@ -2183,7 +2314,7 @@ describe('durability', () => {
   const mkManager = (deps: {
     kv: KeyValueStore.KeyValueStore;
     registry: Registry.AtomRegistry;
-    resolver: ServiceResolver.ServiceResolver;
+    resolver: ServiceBroker.ServiceBroker;
     handlerSet: OperationHandlerSet.OperationHandlerSet;
     traceSink: Trace.Sink;
   }) =>
@@ -2192,7 +2323,7 @@ describe('durability', () => {
       registry: deps.registry,
       kvStore: deps.kv,
       traceSink: deps.traceSink,
-      serviceResolver: deps.resolver,
+      serviceBroker: deps.resolver,
       handlerSet: deps.handlerSet,
       idGenerator: ProcessManager.UUIDProcessIdGenerator,
     });
@@ -2202,7 +2333,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2229,7 +2360,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2264,7 +2395,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2328,7 +2459,7 @@ describe('durability', () => {
       function* ({ expect }) {
         const kv = yield* KeyValueStore.KeyValueStore;
         const registry = yield* Registry.AtomRegistry;
-        const resolver = yield* ServiceResolver.ServiceResolver;
+        const resolver = yield* ServiceBroker.ServiceBroker;
         const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
         const traceSink = yield* Trace.TraceSink;
 
@@ -2355,7 +2486,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2397,7 +2528,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2453,7 +2584,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2510,7 +2641,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2563,7 +2694,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const traceSink = yield* Trace.TraceSink;
 
       const Blocked = Operation.make({
@@ -2589,7 +2720,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const traceSink = yield* Trace.TraceSink;
 
       let gate = true;
@@ -2638,7 +2769,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2695,7 +2826,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2736,7 +2867,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2766,7 +2897,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2796,7 +2927,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2827,7 +2958,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 

@@ -10,7 +10,7 @@ import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import * as Agent from '@dxos/compute/Agent';
 import { type Database, Filter, Obj } from '@dxos/echo';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { Task } from '@dxos/types';
 
@@ -130,13 +130,14 @@ export const LaunchKitScripted: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: LAUNCH_REQUEST }, { timeout: 60_000 }));
 
     // A column per session opens beside the agent's chat, and the agent's turn ends once all are started. Each
-    // delegation spawns a session process before the agent's next turn, which a loaded CI runner takes far longer for.
+    // delegation spawns a session process before the agent's next turn, which has taken past 90s on a CI runner whose
+    // cores other storybook runs share.
     await waitForSessions(canvasElement, LAUNCH_TASKS.length, 60_000);
-    await canvas.findAllByText(new RegExp(SESSIONS_STARTED), {}, { timeout: 90_000 });
+    await canvas.findAllByText(new RegExp(SESSIONS_STARTED), {}, { timeout: 180_000 });
 
-    // The reader keeps talking while the sessions work.
+    // The reader keeps talking while the sessions work, and the reply renders beside four of them.
     await userEvent.click(await canvas.findByRole('button', { name: SIDE_QUESTION }, { timeout: 30_000 }));
-    await canvas.findAllByText(/Tuesday the 18th/, {}, { timeout: 30_000 });
+    await canvas.findAllByText(/Tuesday the 18th/, {}, { timeout: 90_000 });
 
     // Every session writes its document in its own column and ticks its task off.
     for (const { document } of LAUNCH_TASKS) {

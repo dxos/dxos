@@ -5,8 +5,8 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Script from '@dxos/compute/Script';
 import { Filter, JsonSchema, Obj } from '@dxos/echo';
-import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { log } from '@dxos/log';
 import { isNonNullable } from '@dxos/util';
 import { type ProcedureAst } from '@dxos/vendor-hyperformula';
@@ -16,6 +16,21 @@ import { CellError, ErrorType, FunctionArgumentType } from '@dxos/vendor-hyperfo
 import { type AsyncFunction, AsyncFunctionPlugin } from './async-function.ts';
 
 export const EDGE_FUNCTION_NAME = 'DX';
+
+/**
+ * The input a call's positional arguments stand for.
+ * A script binds them to its own input's fields when it runs, since only its source declares them; a deployed
+ * function's record carries its input schema, so they are bound here.
+ */
+const toInput = (fn: Operation.PersistentOperation | Script.Script, slots: unknown[]): unknown => {
+  // The engine fills every optional parameter slot the call left out with `undefined`.
+  const args = slots.slice(0, slots.findLastIndex((arg) => arg !== undefined) + 1);
+  if (Obj.instanceOf(Script.Script, fn)) {
+    return args;
+  }
+  const input = fn.inputSchema && Operation.positionalInput(JsonSchema.toEffectSchema(fn.inputSchema), args);
+  return input ?? { args: args.filter(isNonNullable) };
+};
 
 const FUNCTION_TTL = 10_000;
 
@@ -33,7 +48,12 @@ export class EdgeFunctionPlugin extends AsyncFunctionPlugin {
           return new CellError(ErrorType.REF, 'Missing space');
         }
 
-        const [fn] = await space.db.query(Filter.type(Operation.PersistentOperation, { binding })).run();
+        // A script is called by its own name; a deployed function's record by the name it was given.
+        const [script] = await space.db.query(Filter.type(Script.Script, { binding })).run();
+        const [deployed] = script
+          ? []
+          : await space.db.query(Filter.type(Operation.PersistentOperation, { binding })).run();
+        const fn = script ?? deployed;
         if (!fn) {
           log.info('Function not found', { binding });
           return new CellError(ErrorType.REF, 'Function not found');
@@ -53,20 +73,7 @@ export class EdgeFunctionPlugin extends AsyncFunctionPlugin {
         }
 
         const runtime = this.context.runtime;
-        const functionDef = Operation.deserialize(fn);
-        // If input schema exists, construct an object from args using the schema props order, otherwise pass { args }.
-        let input: any;
-        if (fn.inputSchema) {
-          const schema = JsonSchema.toEffectSchema(fn.inputSchema);
-          const props = SchemaAST.getPropertySignatures(schema.ast);
-          input = {} as any;
-          props.forEach(({ name }, index) => {
-            input[name.toString()] = args[index];
-          });
-        } else {
-          input = { args: args.filter(isNonNullable) };
-        }
-        const result = runtime.runPromise(Operation.invoke(functionDef, input).pipe(Effect.orDie));
+        const result = runtime.runPromise(Operation.invoke(fn, toInput(fn, args)).pipe(Effect.orDie));
         return result as any;
       };
 

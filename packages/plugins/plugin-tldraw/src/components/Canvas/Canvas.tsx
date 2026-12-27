@@ -12,7 +12,6 @@ import defaultsDeep from 'lodash.defaultsdeep';
 import React, { type FC, useEffect, useMemo, useRef, useState } from 'react';
 import { useResizeDetector } from 'react-resize-detector';
 
-import { Obj } from '@dxos/echo';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import { useMergeRefs } from '@dxos/react-hooks';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -389,7 +388,7 @@ export const CanvasComponent = Util.composable<HTMLDivElement, CanvasProps>(
         <TldrawEditor
           // Rebind when the adapter recreates its store (e.g. an effect-churn reopen) — a stale
           // binding draws into an orphaned store whose change listeners are gone, so saves no-op.
-          key={`${Obj.getURI(canvas)}:${adapter.store.id}`}
+          key={`${canvas.id}:${adapter.store.id}`}
           store={adapter.store}
           hideUi={hideUi}
           className='outline-hidden!'

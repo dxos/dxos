@@ -55,12 +55,16 @@ const findWorkspaceRoot = (startDir: string): string => {
 
 export const e2ePreset = (testDir: string): PlaywrightTestConfig => {
   const packageJson = pkgUp.sync({ cwd: testDir });
-  const packageDir = packageJson!.split('/').slice(0, -1).join('/');
+  if (!packageJson) {
+    throw new Error(`no package.json at or above ${testDir}`);
+  }
+  const packageDir = packageJson.split('/').slice(0, -1).join('/');
   const packageDirName = packageDir.split('/').pop();
   if (!packageDirName) {
     throw new Error('packageDirName not found');
   }
 
+  const { name: packageName } = JSON.parse(readFileSync(packageJson, 'utf-8'));
   const workspaceRoot = findWorkspaceRoot(packageDir);
   const testResultOuputDir = join(workspaceRoot, 'test-results/playwright/output', packageDirName);
   const reporterOutputFile = join(workspaceRoot, 'test-results/playwright/report', `${packageDirName}.json`);
@@ -109,6 +113,8 @@ export const e2ePreset = (testDir: string): PlaywrightTestConfig => {
   });
 
   return {
+    // Named in the JSON report, whose file name holds only the package's directory.
+    metadata: { package: packageName },
     testDir,
     outputDir: testResultOuputDir,
     // Playwright's default is 30s, which equals the action bound below — leaving a test no budget beyond

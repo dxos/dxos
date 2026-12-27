@@ -17,7 +17,7 @@ import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { Ontology } from '@dxos/echo-memory';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 import { HasSubject, Message, Organization, Person, ProfileOf, Task, TaskSet } from '@dxos/types';
 
@@ -39,7 +39,7 @@ EntityId.dangerouslyDisableRandomness();
 
 const { text, toolCall } = ScriptedLanguageModel;
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 const TYPES = [
   Agent.Agent,

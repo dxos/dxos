@@ -15,6 +15,7 @@ export type PickerProps<T extends { value: string; label: string }> = {
   placeholder?: string;
   values?: T[];
   value?: string | null;
+  readonly?: boolean;
   onChange?: (value: string | null) => void;
 };
 
@@ -23,6 +24,7 @@ export const Picker = <T extends { value: string; label: string }>({
   placeholder,
   values,
   value,
+  readonly,
   onChange,
 }: PickerProps<T>) => {
   const { t } = Hooks.useTranslation(translationKey);
@@ -32,6 +34,7 @@ export const Picker = <T extends { value: string; label: string }>({
     <Select.Root
       items={[{ value: NULL, label: t('picker-none.label') }, ...sorted]}
       value={[value ?? NULL]}
+      disabled={readonly}
       onValueChange={({ value: [value] }) => onChange?.(value === NULL ? null : value)}
     >
       <Select.Trigger placeholder={placeholder ?? t('picker-select.label')} />

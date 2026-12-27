@@ -15,11 +15,14 @@ import { Context } from '@dxos/context';
 import { Obj, Query, Ref } from '@dxos/echo';
 import { HubHttpClient } from '@dxos/edge-client';
 import { FunctionsServiceClient } from '@dxos/edge-compute';
+import { getScriptRuntimeUrl } from '@dxos/edge-compute/bundler';
 import { bundleFunction } from '@dxos/edge-compute/native';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
+import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
-import { ClientPlugin, bindTestAccount, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as TestAccount from '@dxos/plugin-client/TestAccount';
+import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
@@ -34,8 +37,24 @@ import { deployScript } from '../util/index.ts';
 // Production is absent: its Hub refuses the `test+*@dxos.org` hatch that function upload needs.
 const EDGE_ENVIRONMENTS = ['dev', 'preview'] as const;
 
-/** The EDGE environment to deploy to: `DX_EDGE_ENV`, else `dev`. */
-const edge = EDGE_ENVIRONMENTS.find((environment) => environment === process.env.DX_EDGE_ENV) ?? 'dev';
+/** Whether an EDGE environment serves the script runtime the browser deploy bundles against. */
+const servesScriptRuntime = async (environment: (typeof EDGE_ENVIRONMENTS)[number]): Promise<boolean> => {
+  const edgeUrl = configPreset({ edge: environment }).values.runtime?.services?.edge?.url;
+  invariant(edgeUrl);
+  const response = await fetch(`${getScriptRuntimeUrl(edgeUrl)}@dxos/keys.js`, { method: 'HEAD' });
+  return response.ok;
+};
+
+/**
+ * The EDGE environment to deploy to: `DX_EDGE_ENV`, else `dev`, or `preview` while `dev` does not serve the script
+ * runtime, since every bundle the browser deploys is built against it.
+ */
+const edge =
+  EDGE_ENVIRONMENTS.find((environment) => environment === process.env.DX_EDGE_ENV) ??
+  ((await servesScriptRuntime('dev')) ? 'dev' : 'preview');
+if (edge === 'preview' && process.env.DX_EDGE_ENV === undefined) {
+  log.warn('dev EDGE does not serve the script runtime; deploying to preview');
+}
 
 const FOREX_TEMPLATE_ID = 'com.example.operation.script.forex';
 const FOREX_SOURCE = fileURLToPath(new URL('../templates/forex.ts', import.meta.url));
@@ -46,10 +65,9 @@ const FOREX_INPUT = { from: 'usd', to: 'eur' };
  * Disposing deletes the account, and EDGE then deletes everything the identity owns, the uploaded function included.
  */
 const bindDisposableAccount = async (client: Client): Promise<AsyncDisposable> => {
-  const edgeUrl = client.config.values.runtime?.services?.edge?.url;
-  invariant(edgeUrl);
-  const hubUrl = new URL('hub/', edgeUrl.replace(/\/*$/, '/')).href;
-  await EffectEx.runPromise(bindTestAccount(client, { hubUrl }));
+  const hubUrl = TestAccount.getHubUrl(client.config);
+  invariant(hubUrl);
+  await EffectEx.runPromise(TestAccount.bind(client, { hubUrl }));
   const hub = new HubHttpClient(hubUrl);
   hub.setIdentity(createEdgeIdentity(client));
   return {

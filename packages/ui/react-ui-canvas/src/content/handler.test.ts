@@ -12,14 +12,24 @@ import { defaultNodeRegistry } from '../components/index.ts';
 import { type RenderList2D } from '../model/index.ts';
 import {
   DEFAULT_LAYER,
+  createLink,
   diagramLinkMarkup,
   diagramNodeMarkup,
   linkGeometry,
   nodeTitle,
   sortByZ,
 } from '../utils/index.ts';
-import { ROOT_VIEW_ID, readViews, rootOf, seedContent, updateCanvasRecord, writeViews } from './content.ts';
-import { BACKDROP_LAYER, SceneHandler, elementId } from './handler.ts';
+import {
+  ROOT_VIEW_ID,
+  isLinkRecord,
+  isNodeRecord,
+  readViews,
+  rootOf,
+  seedContent,
+  updateCanvasRecord,
+  writeViews,
+} from './content.ts';
+import { BACKDROP_LAYER, SceneHandler, adoptDrawn, elementId } from './handler.ts';
 
 const face = {
   id: 'face',
@@ -297,6 +307,66 @@ describe('SceneHandler', () => {
     expect(Object.keys(readViews(content)[ROOT_VIEW_ID].nodes)).toEqual(['byhand']);
   });
 
+  const withoutIdentity = (record: unknown): boolean =>
+    (isNodeRecord(record) || isLinkRecord(record)) && record.dsl === undefined;
+
+  test('shapes drawn by hand that the DSL can say are adopted under an object of their own', ({ expect }) => {
+    const content: ContentMap = {};
+    applyCommands(content, [{ op: 'upsert-object', object: { ...face, id: 'drawn' } }], SceneHandler);
+    const before = readViews(content);
+    const root = before[ROOT_VIEW_ID];
+    const box = (id: string, x: number, parent?: string) => ({
+      kind: 'rect' as const,
+      id,
+      z: `z${id}`,
+      center: { x, y: 640 },
+      size: { width: 128, height: 64 },
+      ...(parent ? { parent } : {}),
+    });
+    const hull = { ...box('hull', 0), kind: 'hull' as const };
+    const links = {
+      joined: createLink({ path: 'smart', id: 'joined', z: 'zl', source: { node: 'a' }, target: { node: 'b' } }),
+      free: createLink({
+        path: 'smart',
+        id: 'free',
+        z: 'zf',
+        source: { node: 'a' },
+        target: { point: { x: 0, y: 0 } },
+      }),
+    };
+    writeViews(content, {
+      ...before,
+      [ROOT_VIEW_ID]: {
+        ...root,
+        nodes: {
+          ...root.nodes,
+          a: box('a', 640),
+          b: box('b', 960),
+          hull,
+          held: box('held', 0, 'hull'),
+          turned: { ...box('turned', 1280), rotation: 30 },
+        },
+        links: { ...root.links, ...links },
+      },
+      part: { ...root, id: 'part', nodes: { inner: box('inner', 0) }, links: {} },
+    });
+    // A hull has no DSL form, so neither has what it holds; a link to a free point has none either. A part's shape is
+    // left too, since a rebuild draws the text in the root scene, and so is a turned shape, since the text has no rotation.
+    expect(adoptDrawn(content).sort()).toEqual(['a', 'b', 'joined']);
+    expect(
+      Object.entries(content)
+        .filter(([, record]) => withoutIdentity(record))
+        .map(([key]) => key)
+        .sort(),
+    ).toEqual(['link:free', 'node:held', 'node:hull', 'node:inner', 'node:turned']);
+    // The name a DSL object already has is not reused.
+    expect(
+      SceneHandler.read(content)
+        .scene.objects.map(({ id }) => id)
+        .sort(),
+    ).toEqual(['drawn', 'drawn-2']);
+  });
+
   test('a laid-out connector binds each end to the box it lands on, past the group around it', ({ expect }) => {
     const content: ContentMap = {};
     applyCommands(
@@ -457,6 +527,14 @@ describe('SceneHandler', () => {
       );
       expect(nodeOf(content, 'frame').overrides).toMatchObject({ color: 'green', guide: true, stroke: 'dashed' });
       expect(labelOf(content, 'frame')).toBe('Renamed');
+    });
+
+    test('a titled box in a grid is printed in it', ({ expect }) => {
+      const grid = { kind: 'grid' as const, id: 'grid', x: 0, y: 0, w: 1000, h: 600, cols: 1 };
+      const content = titled([grid, { ...frame, parent: 'grid' }, label]);
+      expect(nodeOf(content, 'frame').parent).toBeDefined();
+      const [{ elements }] = SceneHandler.read(content).scene.objects;
+      expect(elements.find(({ id }) => id === 'frame')).toMatchObject({ kind: 'rect', parent: 'grid' });
     });
 
     test('removing a title clears it from its box and keeps the box', ({ expect }) => {

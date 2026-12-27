@@ -19,6 +19,7 @@ export const translations = [
         'scroll-to-end.label': 'Scroll to latest',
 
         'start-recording.label': 'Start recording',
+        'transcription-unavailable.label': 'Transcription is unavailable',
         'microphone-denied.label': 'Microphone access denied',
         'stop-recording.label': 'Stop recording',
         'hold-to-record.label': 'Hold to record',

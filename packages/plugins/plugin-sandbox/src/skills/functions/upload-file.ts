@@ -10,23 +10,19 @@ import { Blob, Database } from '@dxos/echo';
 // eslint-disable-next-line unused-imports/no-unused-imports
 import { type File } from '@dxos/types';
 
-import { SandboxOperation, SandboxService } from '#types';
+import { SandboxOperation } from '#types';
+
+import { sandboxMachine } from '../../services/sandbox-machine.ts';
 
 export default SandboxOperation.UploadFile.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ sandbox, file, path }) {
-      const { db } = yield* Database.Service;
-
-      const loadedSandbox = yield* Database.load(sandbox);
       const loadedFile = yield* Database.load(file);
       const blob = yield* Database.load(loadedFile.data);
 
       const bytes = yield* Blob.read(blob);
-      const sandboxId = loadedSandbox.id;
-      const spaceId = db.spaceId;
-      const sandboxService = yield* SandboxService.Service;
-
-      yield* sandboxService.writeFile(spaceId, sandboxId, path, bytes).pipe(Effect.orDie);
+      const { machine } = yield* sandboxMachine(sandbox).pipe(Effect.orDie);
+      yield* machine.writeFile(path, bytes).pipe(Effect.orDie);
 
       return { path };
     }),

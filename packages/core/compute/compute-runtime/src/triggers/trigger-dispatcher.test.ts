@@ -19,8 +19,9 @@ import * as Tracer from 'effect/Tracer';
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as Runnable from '@dxos/compute/Runnable';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as Process from '@dxos/compute/Process';
+import * as Script from '@dxos/compute/Script';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ExampleHandlers, Reply } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
@@ -33,28 +34,34 @@ import { URI } from '@dxos/keys';
 import { Person, Task } from '@dxos/types';
 
 import * as ProcessManager from '../ProcessManager.ts';
+import * as ScriptRunner from '../ScriptRunner.ts';
 import { credentialsLayerConfig } from '../services/credentials.ts';
 import * as Verifier from '../Verifier.ts';
-import { LEGACY_KEY_FEED_CURSOR, TriggerDispatcher, resetFeedCursor } from './trigger-dispatcher.ts';
+import {
+  LEGACY_KEY_FEED_CURSOR,
+  TriggerDispatcher,
+  type TriggerDispatcherState,
+  resetFeedCursor,
+} from './trigger-dispatcher.ts';
 import { TriggerStateStore } from './trigger-state-store.ts';
 
 /**
  * Strict resolver that mimics the production {@link LayerStack}: refuses
  * to materialise space-affinity services unless the caller supplies a
- * matching `space` in the {@link ServiceResolver.ResolutionContext}.
+ * matching `space` in the {@link ServiceBroker.ResolutionContext}.
  *
  * Built lazily once `Database.Service` is available so the resolver can
  * tie itself to the live test database's `spaceId`.
  */
 const SpaceAwareResolverLayer = Layer.effect(
-  ServiceResolver.ServiceResolver,
+  ServiceBroker.ServiceBroker,
   Effect.gen(function* () {
     const dbService = yield* Database.Service;
-    return ServiceResolver.succeed(Database.Service, (context) =>
+    return ServiceBroker.succeed(Database.Service, (context) =>
       context.space === dbService.db.spaceId
         ? Effect.succeed(dbService)
         : Effect.fail(
-            new ServiceResolver.ServiceNotAvailableError(
+            new ServiceBroker.ServiceNotAvailableError(
               `Database.Service requires space context (got ${context.space ?? 'none'}, want ${dbService.db.spaceId})`,
             ),
           ),
@@ -109,6 +116,14 @@ const UnhandledOp = Operation.make({
   output: Schema.Void,
 });
 
+/** Loads an object that no longer exists, so its handler, and not the trigger's reference, is what fails. */
+const DanglingLoadOp = Operation.make({
+  meta: { key: DXN.make('com.example.operation.triggerDispatcher.danglingLoad'), name: 'Dangling load' },
+  input: Schema.Any,
+  output: Schema.Void,
+  services: [Database.Service],
+});
+
 /** Shape of the uris seen in production, referencing an object that no longer exists. */
 const DANGLING_URI = URI.make('echo:///01KYMGPJCXG398JQYERR2BJ80W');
 
@@ -151,6 +166,14 @@ const dispatcherSpans: Tracer.Span[] = [];
 
 const TestHanlers = OperationHandlerSet.make(
   PriorityOp.pipe(Operation.withHandler(() => Effect.void)),
+  DanglingLoadOp.pipe(
+    Operation.withHandler(
+      Effect.fn(function* () {
+        const { db } = yield* Database.Service;
+        yield* Database.load(db.makeRef(DANGLING_URI)).pipe(Effect.orDie);
+      }),
+    ),
+  ),
   ResetFeedTriggersOp.pipe(
     Operation.withHandler(
       Effect.fn(function* () {
@@ -198,6 +221,20 @@ const TestHanlers = OperationHandlerSet.make(
   ),
 );
 
+/** Script runs the test backend received: it echoes each request rather than evaluating it. */
+const scriptRequests: ScriptRunner.Request[] = [];
+/** Why the test backend's script fails; a test that needs a failing script sets it and restores it. */
+let scriptFailure: string | undefined;
+const scriptRunner: ScriptRunner.ScriptRunner = {
+  run: (request) =>
+    Effect.suspend(() => {
+      scriptRequests.push(request);
+      return scriptFailure === undefined
+        ? Effect.succeed('ran')
+        : Effect.fail(new Operation.ScriptFailure({ message: scriptFailure }));
+    }),
+};
+
 /** Full environment for trigger tests; cast so `it.effect` accepts the provided service union. */
 const TestLayer = (
   options: {
@@ -205,6 +242,7 @@ const TestLayer = (
     startingTime?: Date;
     failureCooldown?: Duration.Duration;
     livePollInterval?: Duration.Duration;
+    staleReferenceRetryInterval?: Duration.Duration;
     spaceAwareResolver?: boolean;
     traceSink?: Trace.Sink;
   } = {},
@@ -218,6 +256,7 @@ const TestLayer = (
         // A sub-minute schedule is refused against the 1-minute default, so a test wanting one says
         // so here — the same knob production would have to turn to allow it.
         livePollInterval: options.livePollInterval,
+        staleReferenceRetryInterval: options.staleReferenceRetryInterval,
       }),
     ),
     Layer.provide(TriggerStateStore.layerMemory),
@@ -228,11 +267,15 @@ const TestLayer = (
       ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
     ),
     Layer.provideMerge(
-      options.spaceAwareResolver ? SpaceAwareResolverLayer : ServiceResolver.layerRequirements(Database.Service),
+      options.spaceAwareResolver
+        ? SpaceAwareResolverLayer
+        : ServiceBroker.layerRequirements(Database.Service, ScriptRunner.Service),
     ),
+    // Records each script run, so a test can see a trigger reach a `Script` target.
+    Layer.provideMerge(ScriptRunner.layer(scriptRunner)),
     Layer.provideMerge(
       TestDatabaseLayer({
-        types: [Operation.PersistentOperation, Trigger.Trigger, Person.Person, Task.Task, RetryCounter],
+        types: [Operation.PersistentOperation, Script.Script, Trigger.Trigger, Person.Person, Task.Task, RetryCounter],
       }),
     ),
     Layer.provideMerge(KeyValueStore.layerMemory),
@@ -257,6 +300,20 @@ const registerOperation = (operation: Operation.Definition.Any) =>
     return record;
   });
 
+/** The trace meta of each trigger invocation's start, in the order they were written. */
+const invocationStarts = (trace: readonly Trace.Message[]) =>
+  trace
+    .filter((message) => message.events.some((event) => event.type === Trace.OperationStart.key))
+    .map((message) => message.meta);
+
+/** Whether each invocation's end says its run continues, by the invocation's pid. */
+const continuesByPid = (trace: readonly Trace.Message[]) =>
+  new Map(
+    trace
+      .flatMap((message) => Trace.flatten(message))
+      .flatMap((event) => (Trace.isOfType(Trace.OperationEnd, event) ? [[event.meta.pid, event.meta.continues]] : [])),
+  );
+
 describe('TriggerDispatcher', () => {
   describe('Time Control', () => {
     it.effect(
@@ -279,6 +336,43 @@ describe('TriggerDispatcher', () => {
 
   describe('Manual Invocation', () => {
     it.effect(
+      'a trigger whose target is a Script object runs the script',
+      Effect.fnUntraced(function* ({ expect }) {
+        const script = yield* Database.add(Script.make({ name: 'Count', source: "print('counted')" }));
+        const trigger = Trigger.make({ runnable: Ref.make(script), enabled: true, spec: Trigger.specDirect() });
+        yield* Database.add(trigger);
+        const dispatcher = yield* TriggerDispatcher;
+        scriptRequests.length = 0;
+        const { result } = yield* dispatcher.invokeTrigger({
+          trigger,
+          event: { data: { tick: 1 } } satisfies TriggerEvent.DirectEvent,
+        });
+
+        expect(result).toEqual(Exit.succeed('ran'));
+        const [request] = scriptRequests;
+        expect(request && Operation.isScriptRef(request.source) && request.source.script.uri).toBe(
+          Ref.make(script).uri,
+        );
+      }, Effect.provide(TestLayer())),
+    );
+
+    it.effect(
+      'a script that fails fails the trigger invocation',
+      Effect.fnUntraced(function* ({ expect }) {
+        const script = yield* Database.add(Script.make({ name: 'Broken', source: "throw new Error('no')" }));
+        const trigger = Trigger.make({ runnable: Ref.make(script), enabled: true, spec: Trigger.specDirect() });
+        yield* Database.add(trigger);
+        const dispatcher = yield* TriggerDispatcher;
+        scriptFailure = 'no';
+        const { result } = yield* dispatcher
+          .invokeTrigger({ trigger, event: { data: {} } satisfies TriggerEvent.DirectEvent })
+          .pipe(Effect.ensuring(Effect.sync(() => (scriptFailure = undefined))));
+
+        expect(Exit.isFailure(result)).toBe(true);
+      }, Effect.provide(TestLayer())),
+    );
+
+    it.effect(
       'should invoke manual trigger with caller-provided data',
       Effect.fnUntraced(function* ({ expect }) {
         const functionObj = yield* registerOperation(Reply);
@@ -295,6 +389,38 @@ describe('TriggerDispatcher', () => {
         });
 
         expect(result).toEqual(Exit.succeed({ data: { tick: 42 } }));
+      }, Effect.provide(TestLayer())),
+    );
+
+    it.effect(
+      'the process a trigger spawns names the trigger',
+      Effect.fnUntraced(function* ({ expect }) {
+        const functionObj = yield* registerOperation(Reply);
+        const trigger = Trigger.make({
+          runnable: Ref.make(functionObj),
+          enabled: true,
+          spec: Trigger.specDirect(),
+        });
+        yield* Database.add(trigger);
+        const dispatcher = yield* TriggerDispatcher;
+        const manager = yield* ProcessManager.Service;
+        const registry = yield* Registry.AtomRegistry;
+        const triggers = new Set<string>();
+        // Watched rather than listed afterwards, since a process leaves the tree as it exits.
+        const unsubscribe = registry.subscribe(manager.processTreeAtom, (processes) => {
+          for (const { params } of processes) {
+            Option.map(Annotation.getDictionary(params.annotations, Process.TriggerAnnotation), (uri) =>
+              triggers.add(uri),
+            );
+          }
+        });
+        yield* dispatcher.invokeTrigger({
+          trigger,
+          event: { data: {} } satisfies TriggerEvent.DirectEvent,
+        });
+
+        unsubscribe();
+        expect([...triggers]).toEqual([Obj.getURI(trigger)]);
       }, Effect.provide(TestLayer())),
     );
 
@@ -597,13 +723,14 @@ describe('TriggerDispatcher', () => {
       Effect.fnUntraced(
         function* ({ expect }) {
           // Use a Person object as the function ref so trigger invocation fails the
-          // `Obj.instanceOf(Operation.PersistentOperation, ...)` invariant.
+          // `Operation.isStored` invariant.
           const badFn = Obj.make(Person.Person, { fullName: 'not-an-operation' });
           const { db } = yield* Database.Service;
-          db.registry.add([badFn]);
+          yield* Database.add(badFn);
 
+          // A ref minted from the URI is untyped, which is how a trigger comes to point at something not runnable.
           const trigger = Trigger.make({
-            runnable: Ref.make(badFn as Runnable.Runnable),
+            runnable: db.makeRef(Obj.getURI(badFn)),
             enabled: true,
             spec: Trigger.specTimer('* * * * *'),
           });
@@ -923,6 +1050,39 @@ describe('TriggerDispatcher', () => {
     );
 
     it.effect(
+      'a switched-off feed trigger runs only by hand, and that run moves its cursor',
+      Effect.fnUntraced(function* ({ expect }) {
+        const feed = yield* Database.add(Feed.make());
+        const functionObj = yield* registerOperation(Reply);
+        const trigger = Trigger.make({
+          runnable: Ref.make(functionObj),
+          enabled: false,
+          spec: Trigger.specFeed(feed),
+        });
+        yield* Database.add(trigger);
+        yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+
+        const dispatcher = yield* TriggerDispatcher;
+        expect(yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] })).toEqual([]);
+        expect(Option.isNone(Annotation.get(trigger, Feed.CursorAnnotation))).toBe(true);
+
+        const results = yield* dispatcher.invokeScheduledTriggers({
+          kinds: ['feed'],
+          triggerIds: [trigger.id],
+          manual: true,
+        });
+        expect(results.length).toBe(1);
+        expect(Exit.isSuccess(results[0].result)).toBe(true);
+        expect(Option.isSome(Annotation.get(trigger, Feed.CursorAnnotation))).toBe(true);
+
+        // Nothing is left after the cursor, so a second run by hand has nothing to do.
+        expect(
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'], triggerIds: [trigger.id], manual: true }),
+        ).toEqual([]);
+      }, Effect.provide(TestLayer())),
+    );
+
+    it.effect(
       'the cursor is an annotation, and a legacy foreign key is adopted',
       Effect.fnUntraced(function* ({ expect }) {
         const feed = yield* Database.add(Feed.make());
@@ -991,6 +1151,118 @@ describe('TriggerDispatcher', () => {
         expect(batches).toEqual([['Alice', 'Bob'], ['Charlie']]);
         expect(yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] })).toEqual([]);
       }, Effect.provide(TestLayer())),
+    );
+
+    // A catch-up's batches trace as one run: the first carries no `runId`, so its pid is the run's id, and
+    // every later batch, of the same page or of the ticks that follow while pages come back full, names it.
+    const catchUpTrace: Trace.Message[] = [];
+    it.effect(
+      'the batches of a catch-up share a run, which ends at the tail',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const feed = yield* Database.add(Feed.make());
+          const functionObj = yield* registerOperation(Reply);
+          const trigger = Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            concurrency: 2,
+            spec: Trigger.specFeed(feed, { batchSize: 2 }),
+          });
+          yield* Database.add(trigger);
+          const append = (count: number) =>
+            Feed.append(
+              feed,
+              Array.from({ length: count }, (_, index) => Obj.make(Person.Person, { fullName: `Person ${index}` })),
+            );
+          yield* append(9);
+
+          const dispatcher = yield* TriggerDispatcher;
+          const tick = () => dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
+
+          // Two full pages of two batches each, then the one item left.
+          yield* tick();
+          yield* tick();
+          yield* tick();
+          const starts = invocationStarts(catchUpTrace);
+          expect(starts).toHaveLength(5);
+          const [first] = starts.filter(({ runId }) => runId === undefined);
+          expect(starts.map(({ runId, pid }) => runId ?? pid)).toEqual(Array.from({ length: 5 }, () => first.pid));
+
+          // An item that arrives after the tail is a run of its own.
+          yield* append(1);
+          yield* tick();
+          const live = invocationStarts(catchUpTrace).at(-1);
+          expect(live?.pid).not.toBe(first.pid);
+          expect(live?.runId).toBeUndefined();
+        },
+        Effect.provide(TestLayer({ traceSink: { write: (message) => catchUpTrace.push(message) } })),
+      ),
+    );
+
+    // A batch with more of the feed behind it says so on its trace, so the run reads as still going between batches.
+    // The feed here ends on a full page: the look-ahead still knows that page is the last.
+    const backfillTrace: Trace.Message[] = [];
+    it.effect(
+      'a catch-up batch ends saying its run continues, except the last',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const feed = yield* Database.add(Feed.make());
+          const functionObj = yield* registerOperation(Reply);
+          const trigger = Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            spec: Trigger.specFeed(feed, { batchSize: 2 }),
+          });
+          yield* Database.add(trigger);
+          yield* Feed.append(
+            feed,
+            ['Alice', 'Bob', 'Charlie', 'Dana'].map((fullName) => Obj.make(Person.Person, { fullName })),
+          );
+
+          const dispatcher = yield* TriggerDispatcher;
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'], untilExhausted: true });
+          const [first, last] = invocationStarts(backfillTrace);
+          expect(last.runId).toBe(first.pid);
+          const continues = continuesByPid(backfillTrace);
+          expect(continues.get(first.pid)).toBe(true);
+          expect(continues.get(last.pid)).toBeUndefined();
+        },
+        Effect.provide(TestLayer({ traceSink: { write: (message) => backfillTrace.push(message) } })),
+      ),
+    );
+
+    const resetTrace: Trace.Message[] = [];
+    it.effect(
+      'a reset cursor starts a new run',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const feed = yield* Database.add(Feed.make());
+          const functionObj = yield* registerOperation(Reply);
+          const trigger = Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            spec: Trigger.specFeed(feed),
+          });
+          yield* Database.add(trigger);
+          yield* Feed.append(feed, [
+            Obj.make(Person.Person, { fullName: 'Alice' }),
+            Obj.make(Person.Person, { fullName: 'Bob' }),
+            Obj.make(Person.Person, { fullName: 'Charlie' }),
+          ]);
+
+          const dispatcher = yield* TriggerDispatcher;
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
+          resetFeedCursor(trigger);
+          yield* Database.flush();
+          yield* dispatcher.invokeScheduledTriggers({ kinds: ['feed'] });
+
+          const [first, second, replay] = invocationStarts(resetTrace);
+          expect(second.runId).toBe(first.pid);
+          expect(replay.runId).toBeUndefined();
+        },
+        Effect.provide(TestLayer({ traceSink: { write: (message) => resetTrace.push(message) } })),
+      ),
     );
 
     it.effect(
@@ -1539,7 +1811,7 @@ describe('TriggerDispatcher', () => {
   });
 
   // Regression coverage for an issue where `invokeTrigger` spawned operations
-  // without an `environment`, so the `ServiceResolver` ran with an empty
+  // without an `environment`, so the `ServiceBroker` ran with an empty
   // `Service.LifecycleScope` and could not satisfy space-affinity service
   // requirements such as `Database.Service`. The dispatcher must thread its
   // own space context into `ProcessManager.spawn` so dispatched operations
@@ -1618,6 +1890,23 @@ describe('TriggerDispatcher', () => {
       }, Effect.provide(TestLayer())),
     );
 
+    it.effect(
+      'a manual run of a disabled trigger continues through its retries',
+      Effect.fnUntraced(function* ({ expect }) {
+        const dispatcher = yield* TriggerDispatcher;
+        const op = yield* registerOperation(RetryOp);
+        const trigger = Trigger.make({ runnable: Ref.make(op), enabled: false, spec: Trigger.specDirect() });
+        yield* Database.add(trigger);
+        yield* dispatcher.invokeTrigger({ trigger, event: {}, manual: true });
+        yield* dispatcher.invokeScheduledTriggers({ untilExhausted: true });
+
+        const counter = yield* Database.query(Filter.type(RetryCounter)).first.pipe(
+          Effect.flatMap((result) => Effect.fromOption(result)),
+        );
+        expect(counter.count).toBe(3);
+      }, Effect.provide(TestLayer())),
+    );
+
     // Each retry is a new process. Its trace names the first invocation's pid as `runId`, so the trace
     // shows the invocations as one run.
     const traced: Trace.Message[] = [];
@@ -1657,10 +1946,11 @@ describe('TriggerDispatcher', () => {
           // invariant -- a genuine failure, distinct from a RunAgainError re-invocation request.
           const badFn = Obj.make(Person.Person, { fullName: 'not-an-operation' });
           const { db } = yield* Database.Service;
-          db.registry.add([badFn]);
+          yield* Database.add(badFn);
 
+          // A ref minted from the URI is untyped, which is how a trigger comes to point at something not runnable.
           const trigger = Trigger.make({
-            runnable: Ref.make(badFn as Runnable.Runnable),
+            runnable: db.makeRef(Obj.getURI(badFn)),
             enabled: true,
             spec: Trigger.specDirect(),
           });
@@ -1837,6 +2127,181 @@ describe('TriggerDispatcher', () => {
       ),
     );
 
+    // Regression: the trigger query wakes on a trigger added or removed only, so a trigger enabled after the
+    // dispatcher started (a pipeline deployed) waited for the next poll tick, up to a minute.
+    it.effect(
+      'a trigger enabled while running is scheduled without waiting for the poll tick',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const functionObj = yield* registerOperation(Reply);
+          const trigger = Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: false,
+            spec: Trigger.specTimer('*/5 * * * *'),
+          });
+          yield* Database.add(trigger);
+
+          const dispatcher = yield* TriggerDispatcher;
+          yield* Database.flush({ indexes: true });
+          yield* dispatcher.start();
+          yield* dispatcher.refreshTriggers();
+          // Settled first, so the query's own answer arriving is not what wakes the dispatcher below.
+          yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 200)));
+          const registry = yield* Registry.AtomRegistry;
+          const nextExecution = () =>
+            registry.get(dispatcher.state).triggers.find((status) => status.triggerId === trigger.id)?.nextExecution;
+          expect(nextExecution()).toBeUndefined();
+
+          Obj.update(trigger, (trigger) => {
+            trigger.enabled = true;
+          });
+          // The refresh is forked from the object's change callback; real turns let it finish.
+          yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 100)));
+          expect(nextExecution()).toBeInstanceOf(Date);
+
+          yield* dispatcher.stop();
+        },
+        Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.minutes(1) })),
+      ),
+    );
+
+    // Regression: at startup a trigger fired before the plugin holding its operation had registered it, and was then
+    // parked until its data changed again; a subscription trigger also counted what it had failed on as processed.
+    it.live.each(['feed', 'subscription'] as const)(
+      'a %s trigger parked on an unregistered operation runs once the operation is registered',
+      Effect.fnUntraced(
+        function* (kind, { expect }) {
+          const { db } = yield* Database.Service;
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+          const trigger = yield* Database.add(
+            Trigger.make({
+              // By key, as a stored trigger holds it: a ref made from the record would carry it along.
+              runnable: Ref.fromURI(Reply.meta.key),
+              enabled: true,
+              spec:
+                kind === 'feed'
+                  ? Trigger.specFeed(feed)
+                  : Trigger.specSubscription(Query.select(Filter.type(Person.Person)).from(feed)),
+            }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          const settled = (done: (state: TriggerDispatcherState) => boolean) =>
+            Effect.gen(function* () {
+              while (!done(registry.get(dispatcher.state))) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            }).pipe(Effect.timeoutOption(Duration.seconds(2)), Effect.map(Option.isSome));
+          const statusOf = (state: TriggerDispatcherState) =>
+            state.triggers.find(({ triggerId }) => triggerId === trigger.id);
+
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            expect(yield* settled((state) => statusOf(state)?.staleReference !== undefined)).toBe(true);
+            db.registry.add([Operation.serialize(Reply)]);
+            const succeeded = yield* settled((state) =>
+              state.invocations.some(({ result }) => result !== null && Exit.isSuccess(result)),
+            );
+            expect(succeeded).toBe(true);
+            expect(statusOf(registry.get(dispatcher.state))?.staleReference).toBeUndefined();
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.hours(1) })),
+      ),
+    );
+
+    // Regression: a parked trigger kept its live query, so nothing tried what was waiting again until data changed.
+    it.live(
+      'a parked subscription trigger is tried again once its retry interval passes',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const functionObj = yield* registerOperation(UnhandledOp);
+          yield* Database.add(Obj.make(Person.Person, { fullName: 'John Doe' }));
+          yield* Database.add(
+            Trigger.make({
+              runnable: Ref.make(functionObj),
+              enabled: true,
+              spec: Trigger.specSubscription(Query.select(Filter.type(Person.Person))),
+            }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            const retried = Effect.gen(function* () {
+              while (registry.get(dispatcher.state).invocations.length < 3) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            });
+            expect(yield* retried.pipe(Effect.timeoutOption(Duration.seconds(3)), Effect.map(Option.isSome))).toBe(
+              true,
+            );
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(
+          TestLayer({
+            timeControl: 'natural',
+            livePollInterval: Duration.millis(50),
+            staleReferenceRetryInterval: Duration.millis(100),
+          }),
+        ),
+      ),
+    );
+
+    // Regression: with many items waiting, a pass was still failing on the missing operation when it was registered, and
+    // parked its trigger after the change that should have retried it.
+    it.live(
+      'an operation registered while a pass is failing on it does not leave the trigger parked',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const { db } = yield* Database.Service;
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+          yield* Database.add(
+            Trigger.make({ runnable: Ref.fromURI(Reply.meta.key), enabled: true, spec: Trigger.specFeed(feed) }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          // Registers the operation just after the first lookup has missed it, before the pass hears of the miss.
+          const getByURI = db.registry.getByURI.bind(db.registry);
+          let missed = false;
+          db.registry.getByURI = (uri) => {
+            const found = getByURI(uri);
+            if (!found && !missed && uri === Reply.meta.key) {
+              missed = true;
+              queueMicrotask(() => db.registry.add([Operation.serialize(Reply)]));
+            }
+            return found;
+          };
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            const succeeded = Effect.gen(function* () {
+              while (
+                !registry
+                  .get(dispatcher.state)
+                  .invocations.some(({ result }) => result !== null && Exit.isSuccess(result))
+              ) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            });
+            expect(yield* succeeded.pipe(Effect.timeoutOption(Duration.seconds(2)), Effect.map(Option.isSome))).toBe(
+              true,
+            );
+            expect(missed).toBe(true);
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.hours(1) })),
+      ),
+    );
+
     // Regression: `repeat` ended at the first failed tick and nothing restarted the dispatcher, so one
     // storage error in the field (`RangeError: Bad value`) stopped every schedule until a reload.
     it.effect(
@@ -1927,6 +2392,31 @@ describe('TriggerDispatcher', () => {
         },
         Effect.provide(TestLayer({ failureCooldown: Duration.minutes(5) })),
       ),
+    );
+
+    it.effect.each([
+      { operation: DanglingLoadOp, runs: 2, name: 'goes on to the next object when a handler loads a deleted one' },
+      { operation: UnhandledOp, runs: 1, name: 'stops at the first object when its operation has no handler' },
+    ])(
+      'a subscription pass $name',
+      Effect.fnUntraced(function* ({ operation, runs }, { expect }) {
+        const functionObj = yield* registerOperation(operation);
+        yield* Database.add(
+          Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            spec: Trigger.specSubscription(Query.select(Filter.type(Person.Person))),
+          }),
+        );
+        yield* Database.add(Obj.make(Person.Person, { fullName: 'John Doe' }));
+        yield* Database.add(Obj.make(Person.Person, { fullName: 'Jane Doe' }));
+        yield* Database.flush({ indexes: true });
+
+        const dispatcher = yield* TriggerDispatcher;
+        yield* dispatcher.refreshTriggers();
+        const results = yield* dispatcher.invokeScheduledTriggers({ kinds: ['subscription'] });
+        expect(results.map(({ result }) => Exit.isFailure(result))).toEqual(Array(runs).fill(true));
+      }, Effect.provide(TestLayer())),
     );
 
     it.effect(

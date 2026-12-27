@@ -92,6 +92,31 @@ export const make = ({
   });
 };
 
+/** Makes the message that puts an emoji on another one, or takes it off again (`removed`). */
+export const makeReaction = ({
+  sender,
+  message,
+  emoji,
+  removed,
+}: {
+  sender: Actor.Actor;
+  /** Id of the message reacted to. */
+  message: Obj.ID;
+  emoji: string;
+  removed?: boolean;
+}): Message =>
+  make({ sender, parentMessage: message, blocks: [{ _tag: 'reaction', emoji, ...(removed && { removed }) }] });
+
+/** Replaces the text of a stored message, leaving its other blocks. */
+export const setText = (message: Message, text: string): void => {
+  Obj.update(message, (message) => {
+    const block = message.blocks.find((block) => block._tag === 'text');
+    if (block?._tag === 'text') {
+      block.text = text;
+    }
+  });
+};
+
 export const extractText = (message: Message): string => {
   return message.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : [])).join('\n');
 };

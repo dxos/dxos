@@ -1,0 +1,8 @@
+"ClientAccountID","AccountAlias","Model","CurrencyPrimary","ReportDate","Cash","Stock","Total"
+"U0000001","","","USD","20261204","12500.5","48210.75","60711.25"
+"U0000001","","","USD","20261205","12500.5","48932.1","61432.6"
+"ClientAccountID","AccountAlias","Model","CurrencyPrimary","AssetClass","Symbol","Description","Conid","ISIN","ListingExchange","Quantity","MarkPrice","PositionValue","CostBasisPrice","FifoPnlUnrealized"
+"U0000001","","","USD","STK","ACME","ACME CORP","1000001","US0000000013","NASDAQ","15","180","2700","140","600"
+"U0000001","","","EUR","STK","GLBX","GLOBEX UCITS ETF","1000002","IE0000000022","IBIS","8","95.5","764","90","44"
+"ClientAccountID","AccountAlias","Model","CurrencyPrimary","Symbol","TradeDate","Buy/Sell","Quantity","TradePrice","IBCommission","TransactionID"
+"U0000001","","","USD","ACME","20261203","BUY","5","178.2","-1","7001"

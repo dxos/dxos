@@ -57,7 +57,7 @@ export const Settings = Schema.Struct({
     ChatView.annotate({
       title: 'Chat view',
       description:
-        'Controls which message blocks are shown in the chat: normal hides reasoning, thinking shows reasoning, debug shows raw blocks, summary shows only conversational text.',
+        'Controls which message blocks are shown in the chat: normal hides reasoning, thinking shows reasoning, verbose opens every block and shows what each block and turn took and whether it ran locally or on EDGE, debug shows raw blocks, summary shows only conversational text.',
     }),
   ),
   showTokens: Schema.optional(
@@ -98,6 +98,20 @@ export const Settings = Schema.Struct({
       title: 'Agents sharing parallel threads',
       description:
         'Other installed agents (by id, e.g. claude-code) that work in the same chat: a prompt starting with @<id> runs on that agent in its own thread. Requires parallel threads.',
+    }),
+  ),
+  steps: Schema.optional(
+    Schema.Boolean.annotate({
+      title: 'Steps (experimental)',
+      description:
+        'The agent breaks its work in each chat into steps, shown with its tasks above the prompt, and keeps working while one is to do or in progress. Applies to agents started after the change.',
+    }),
+  ),
+  supervisor: Schema.optional(
+    Schema.Boolean.annotate({
+      title: 'Supervisor (experimental)',
+      description:
+        'Each prompt first reaches a planning turn that can only change steps; the work then runs against the steps. Turns steps on. Applies to agents started after the change.',
     }),
   ),
   defaultAgent: Schema.optional(

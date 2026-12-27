@@ -76,5 +76,6 @@
     "vite": "catalog:",
     "vite-plugin-wasm": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

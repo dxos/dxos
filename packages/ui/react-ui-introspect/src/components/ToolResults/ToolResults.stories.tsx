@@ -33,7 +33,7 @@ const listPluginsEnvelope = {
       text: JSON.stringify({
         plugins: [
           { id: 'org.dxos.plugin.assistant', package: '@dxos/plugin-assistant' },
-          { id: 'org.dxos.plugin.markdown', package: '@dxos/plugin-markdown' },
+          { id: 'org.dxos.plugin.markdown', package: '@dxos/plugin-document' },
           { id: 'org.dxos.plugin.code', package: '@dxos/plugin-code' },
         ],
       }),
@@ -42,7 +42,7 @@ const listPluginsEnvelope = {
   structuredContent: {
     plugins: [
       { id: 'org.dxos.plugin.assistant', package: '@dxos/plugin-assistant' },
-      { id: 'org.dxos.plugin.markdown', package: '@dxos/plugin-markdown' },
+      { id: 'org.dxos.plugin.markdown', package: '@dxos/plugin-document' },
       { id: 'org.dxos.plugin.code', package: '@dxos/plugin-code' },
     ],
   },

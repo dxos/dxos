@@ -16,6 +16,7 @@ import * as Relay from '@dxos/plugin-agent/Relay';
 import { translations as agentTranslations } from '@dxos/plugin-agent/translations';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import { translations as assistantTranslations } from '@dxos/plugin-assistant/translations';
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import { translations as connectorTranslations } from '@dxos/plugin-connector/translations';
 import * as DiscordChannel from '@dxos/plugin-discord/DiscordChannel';
@@ -91,6 +92,7 @@ export type DecoratorsInput<Args> = DecoratorsProps | ((context: { args: Args })
 const agentPlugins = () => [
   AssistantPlugin.make(),
   ThreadPlugin.make(),
+  BrainPlugin.make(),
   AgentPlugin.make(),
   ConnectorPlugin.make(),
   // Copies the plugins' skill definitions into the client registry, which resolves an agent's bound skills.

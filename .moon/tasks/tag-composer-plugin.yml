@@ -26,6 +26,8 @@ tasks:
       - '@group(production)'
       - /.config/import-bans.yml
       - /pnpm-lock.yaml
+      # Set per run on the nightly only (`check.yml` `check-structure`), so that run executes the check.
+      - $DX_CHECK_RUN_ID
     options:
       timeout: 120
 

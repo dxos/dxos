@@ -11,10 +11,11 @@ import { expect } from 'vitest';
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Lanes, Steps, Supervisor, TrajectoryStore } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Reducer from '@dxos/compute/Reducer';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
@@ -22,12 +23,12 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 import { AccessToken, Connection } from '@dxos/link';
 import { startTestServer } from '@dxos/mcp-client/testing';
-import { type ContentBlock } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import { EVAL_TOOL_NAME } from './eval-tool.ts';
-import { makeCodeModeTurnProducer, toToolInput } from './producer.ts';
+import { inlineWithinBudget, makeCodeModeTurnProducer, toToolInput } from './producer.ts';
 
 const { text, toolCall, scriptedAiService } = ScriptedLanguageModel;
 
@@ -74,7 +75,7 @@ describe('code mode', () => {
             types: [AccessToken.AccessToken, Connection.Connection],
             agent: { makeTurnProducer: makeCodeModeTurnProducer({ dialect }) },
             aiService: scriptedAiService([
-              { parts: [toolCall(EVAL_TOOL_NAME, { code })] },
+              { parts: [toolCall(EVAL_TOOL_NAME, { title: 'Run the program', code })] },
               { parts: [text('It is sunny in Paris.')] },
             ]),
           }),
@@ -84,6 +85,202 @@ describe('code mode', () => {
       { timeout: 30_000 },
     );
   });
+});
+
+describe('turn cap', () => {
+  /** The tools the scripted model was offered on each call of the next test. */
+  const offered: (readonly string[])[] = [];
+  it.effect(
+    'a model that keeps retrying a failing eval is stopped and answers once, without tools',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Make this plan a project with a task for each thing to plan.');
+        yield* session.waitForCompletion();
+
+        // Every call that offers `eval` uses it, as the model on preview did; only the last call offers no tools.
+        expect(offered).toHaveLength(26);
+        expect(offered.slice(0, 25).every((tools) => tools.includes(EVAL_TOOL_NAME))).toBe(true);
+        expect(offered.at(-1)).toEqual([]);
+
+        const messages = yield* TrajectoryStore.history(session.feed);
+        const results = messages
+          .flatMap((message) => message.blocks)
+          .filter((block): block is ContentBlock.ToolResult => block._tag === 'toolResult');
+        // The 25th call ran too, so the answer can report it and no call is left without a result.
+        expect(results).toHaveLength(25);
+        const texts = messages.flatMap((message) =>
+          message.sender.role === 'assistant'
+            ? message.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : []))
+            : [],
+        );
+        expect(texts).toEqual(['I could not create the project.']);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          agent: { makeTurnProducer: makeCodeModeTurnProducer({ maxTurns: 25 }) },
+          aiService: scriptedAiService((request) => {
+            offered.push(request.tools);
+            return request.tools.length > 0
+              ? {
+                  parts: [
+                    toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
+                      code: "throw new Error('milestones: Missing key');",
+                    }),
+                  ],
+                }
+              : { parts: [text('I could not create the project.')] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  /** The tools the scripted model was offered on each call of the next test. */
+  const offeredAfterCap: (readonly string[])[] = [];
+  it.effect(
+    'a model that still calls a tool after the cap is answered with an error and asked again',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Make this plan a project with a task for each thing to plan.');
+        yield* session.waitForCompletion();
+
+        expect(offeredAfterCap.slice(-2)).toEqual([[], []]);
+        const messages = yield* TrajectoryStore.history(session.feed);
+        const texts = messages.flatMap((message) =>
+          message.sender.role === 'assistant'
+            ? message.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : []))
+            : [],
+        );
+        expect(texts).toEqual(['I could not create the project.']);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          agent: { makeTurnProducer: makeCodeModeTurnProducer({ maxTurns: 2 }) },
+          aiService: scriptedAiService((request) => {
+            offeredAfterCap.push(request.tools);
+            const calls = offeredAfterCap.filter((tools) => tools.length === 0).length;
+            return request.tools.length > 0 || calls === 1
+              ? {
+                  parts: [
+                    toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
+                      code: "throw new Error('milestones: Missing key');",
+                    }),
+                  ],
+                }
+              : { parts: [text('I could not create the project.')] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+});
+
+describe('harness extensions', () => {
+  const evalCall = toolCall(EVAL_TOOL_NAME, { title: 'Say hello', code: "yield* print('hello');" });
+  const nothingMore = Array.from({ length: 4 }, () => ({ parts: [text('Nothing more.')] }));
+
+  const readFeed = Effect.fnUntraced(function* (feed: Feed.Feed) {
+    const messages = yield* TrajectoryStore.history(feed);
+    return {
+      texts: messages.map((message) => Message.extractText(message)),
+      results: messages
+        .flatMap((message) => message.blocks)
+        .filter((block): block is ContentBlock.ToolResult => block._tag === 'toolResult'),
+      steps: yield* Steps.list(feed),
+    };
+  });
+
+  const offered: { tools: readonly string[]; system: string }[] = [];
+  it.effect(
+    'an agent that keeps steps has the step tools beside eval, and an open step continues the request',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Say hello.');
+        yield* session.waitForCompletion();
+
+        const { texts, results, steps } = yield* readFeed(session.feed);
+        expect(steps).toEqual([{ id: 's1', title: 'Say hello', status: 'done', refs: [] }]);
+        expect(results.map(({ name, error }) => [name, error])).toEqual([
+          [Steps.STEP_ADD, undefined],
+          [EVAL_TOOL_NAME, undefined],
+          [Steps.STEP_UPDATE, undefined],
+        ]);
+        expect(texts.filter((line) => line.startsWith('These steps are still open'))).toHaveLength(1);
+        expect([...offered[0].tools].sort()).toEqual([EVAL_TOOL_NAME, ...Steps.TOOLS].sort());
+        expect(offered[0].system).toContain(`\`${Steps.STEP_ADD}\``);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: { makeTurnProducer: makeCodeModeTurnProducer(), extensions: () => ({ steps: true }) },
+          aiService: scriptedAiService((request, index) => {
+            offered.push({ tools: request.tools, system: request.system });
+            return (
+              [
+                { parts: [toolCall(Steps.STEP_ADD, { title: 'Say hello' })] },
+                { parts: [text('I will say it.')] },
+                { parts: [evalCall] },
+                { parts: [toolCall(Steps.STEP_UPDATE, { id: 's1', status: 'done' })] },
+              ][index] ?? { parts: [text('Nothing more.')] }
+            );
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a supervisor cannot run code until it hands over with start_work',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Say hello.');
+        yield* session.waitForCompletion();
+
+        const { texts, results, steps } = yield* readFeed(session.feed);
+        const evals = results.filter(({ name }) => name === EVAL_TOOL_NAME);
+        expect(evals).toHaveLength(2);
+        expect(evals[0].error).toContain('not available in supervisor mode');
+        expect(evals[1].error).toBeUndefined();
+        expect(JSON.stringify(evals[1].result)).toContain('hello');
+        expect(steps.map(({ status }) => status)).toEqual(['done']);
+        expect(texts.filter((line) => line.startsWith('Mode:')).map((note) => note.split('.')[0])).toEqual([
+          'Mode: supervisor',
+        ]);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: {
+            makeTurnProducer: makeCodeModeTurnProducer(),
+            extensions: () => ({ steps: true, supervisor: true }),
+          },
+          aiService: scriptedAiService([
+            { parts: [evalCall] },
+            { parts: [toolCall(Steps.STEP_ADD, { title: 'Say hello' })] },
+            { parts: [toolCall(Supervisor.START_WORK, {})] },
+            { parts: [evalCall] },
+            { parts: [toolCall(Steps.STEP_UPDATE, { id: 's1', status: 'done' })] },
+            { parts: [text('Said hello.')] },
+            ...nothingMore,
+          ]),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
 });
 
 const { EnableSkills, QueryOperations, QuerySkills } = SkillManagerSkill.Operations;
@@ -168,7 +365,7 @@ const NotesSkill = Skill.make({
   agentCanEnable: true,
 });
 
-const toolOf = (operation: Operation.Definition.Any) => JSON.stringify(Operation.toolName(operation));
+const toolOf = (operation: Operation.Definition.Any) => JSON.stringify(Skill.toolName(operation));
 const keyOf = (operation: Operation.Definition.Any) => String(operation.meta.key);
 
 /** One turn per dialect: find Score, run it and enable Notes, then run Notes' operation on the next model call. */
@@ -202,6 +399,69 @@ const SCENARIOS = [
   },
 ];
 
+describe('parallel threads', () => {
+  const requests: ScriptedLanguageModel.ScriptedRequest[] = [];
+
+  it.live(
+    'the notes a turn is given open no threads, and a thread can hand its request to the one running',
+    Effect.fnUntraced(
+      function* (_) {
+        requests.length = 0;
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Write a poem about the sea.');
+        yield* session.submitPrompt('Actually, make the poem short.');
+        yield* session.waitForCompletion();
+
+        const { state: view } = yield* TrajectoryStore.load(session.feed, Reducer.thread);
+        // One lane per prompt: a mode note is not a prompt.
+        expect(view.lanes.map((lane) => [lane.kind, lane.status])).toEqual([
+          ['turn', 'done'],
+          ['light', 'done'],
+        ]);
+        const notes = view.items.filter((item) =>
+          item.blocks.some((block) => block._tag === 'text' && block.text.startsWith('Mode: supervisor')),
+        );
+        expect(notes.map((item) => item.sender.role)).toEqual(['event', 'event']);
+        // The first turn read the handed-over request at its next step, and has the thread tools beside `eval`.
+        expect(requests.at(-1)?.text).toContain('Actually, make the poem short.');
+        expect(requests[0].tools).toEqual(
+          expect.arrayContaining([EVAL_TOOL_NAME, Lanes.THREAD_SEND, 'thread_wait', 'thread_delegate']),
+        );
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: {
+            makeTurnProducer: makeCodeModeTurnProducer({ dialect: EffectDialect }),
+            threading: () => ({ limit: 3 }),
+            extensions: () => ({ steps: true, supervisor: true }),
+          },
+          aiService: scriptedAiService((request) => {
+            requests.push(request);
+            const [, sibling] = /<thread id="([^"]+)"/.exec(request.text) ?? [];
+            const answered = request.prompt.content.at(-1)?.role === 'tool';
+            if (request.text.includes('You are thread')) {
+              return {
+                parts: [
+                  answered
+                    ? text('Handed over.')
+                    : toolCall(Lanes.THREAD_SEND, { thread: sibling, message: 'Make it short.', finish: true }),
+                ],
+              };
+            }
+            const started = JSON.stringify(request.prompt.content).includes('Mode: worker');
+            return started
+              ? { parts: [text('A short poem.')] }
+              : { delay: '3 seconds', parts: [toolCall(Supervisor.START_WORK, {})] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+});
+
 describe("code mode states the enabled skills and the Skill Manager's lookups", () => {
   describe.each(SCENARIOS)('$name dialect', ({ dialect, steps, querySkillsCall }) => {
     /** The system prompt, and the conversation's text, of every model call. */
@@ -223,9 +483,13 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
           expect(new Set(systems).size).toBe(1);
           const [system] = systems;
           expect(system).toContain('Today is Thursday, 2026-11-19 (UTC).');
-          expect(system).toContain('The skills enabled in this conversation are stated in this prompt');
-          // The plain dialect lists its operations; the Effect dialect has the model discover them in its catalog.
+          // The plain dialect lists its operations; the Effect dialect has the model discover them with `search`.
           const lists = dialect !== EffectDialect;
+          expect(system).toContain(
+            lists
+              ? 'The skills enabled in this conversation are stated in this prompt'
+              : '`yield* search(words)` finds the rest',
+          );
           expect(system.includes(querySkillsCall)).toBe(lists);
           expect(system.includes('yield* search(words)')).toBe(!lists);
           // Only a dialect that looks operations up mid-program can call an enabled skill's at once.
@@ -234,14 +498,19 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
               ? 'its instructions and operations are stated from your next eval call'
               : 'its operations resolve right after that, in the same program',
           );
-          // Named by the tool name the Operations section lists, not a bare `queryTypes` another skill also offers.
-          expect(system).toContain("find them, and their fields, with the Skill Manager's ");
-          // The Effect dialect names the lookup by the DXN its code resolves, which a model otherwise guesses.
-          expect(system).toContain(lists ? '`assistant-toolkit-query-types`' : 'assistantToolkit.queryTypes');
+          // The plain dialect names the lookup by the tool name the Operations section lists; the Effect dialect
+          // finds types with `search`, whose type hits carry their fields.
+          expect(system).toContain(
+            lists
+              ? "find them, and their fields, with the Skill Manager's `assistant-toolkit-query-types`"
+              : 'find them, and their fields, with `yield* search(words)`',
+          );
           // The enabled Scoring skill's rules and operation are stated; the Notes skill is not enabled yet.
-          // The plain dialect states an enabled skill's instructions; the Effect dialect names the skill and serves them in DOCS.
-          expect(system.includes('Score titles before ranking them')).toBe(lists);
+          // Both dialects state an enabled skill's instructions while they fit the budget; the Effect dialect's index
+          // also says they are stated, so the model does not read them again.
+          expect(system).toContain('Score titles before ranking them');
           expect(system.includes('## Enabled skills')).toBe(!lists);
+          expect(system.includes('are under "Skills Definitions" below')).toBe(!lists);
           expect(system.includes('Scores a title for urgency')).toBe(lists);
           // An operation the database API replaces is left out of the Effect dialect, though its skill is enabled; the
           // plain dialect has no database API to replace it with.
@@ -288,7 +557,7 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
               const code = steps[index];
               return code === undefined
                 ? { parts: [text('Scored and noted.')] }
-                : { parts: [toolCall(EVAL_TOOL_NAME, { code })] };
+                : { parts: [toolCall(EVAL_TOOL_NAME, { title: 'Run the program', code })] };
             }),
           }),
         ),
@@ -335,6 +604,7 @@ describe('code mode calls an enabled skill in the program that enabled it', () =
             {
               parts: [
                 toolCall(EVAL_TOOL_NAME, {
+                  title: 'Run the program',
                   code:
                     `const Enable = yield* Database.resolve('${keyOf(EnableSkills)}');\n` +
                     "yield* Operation.invoke(Enable, { keys: ['com.example.skill.notes'] });\n" +
@@ -345,7 +615,10 @@ describe('code mode calls an enabled skill in the program that enabled it', () =
             },
             {
               parts: [
-                toolCall(EVAL_TOOL_NAME, { code: "yield* Database.resolve('dxn:com.example.operation.missing');" }),
+                toolCall(EVAL_TOOL_NAME, {
+                  title: 'Run the program',
+                  code: "yield* Database.resolve('dxn:com.example.operation.missing');",
+                }),
               ],
             },
             { parts: [text('Noted.')] },
@@ -355,6 +628,27 @@ describe('code mode calls an enabled skill in the program that enabled it', () =
       TestHelpers.provideTestContext,
     ),
     { timeout: 30_000 },
+  );
+});
+
+describe('inlineWithinBudget', () => {
+  it.effect(
+    'states skills in order while their instructions fit, and skips one that would overflow',
+    Effect.fnUntraced(
+      function* (_) {
+        const skill = (name: string, length: number) =>
+          Skill.make({
+            key: `com.example.skill.${name}`,
+            name,
+            instructions: Template.make({ source: 'x'.repeat(length) }),
+          });
+        const [small, large, last] = [skill('small', 40), skill('large', 100), skill('last', 50)];
+        const inlined = yield* inlineWithinBudget([small, large, last], 100);
+        expect(inlined.map(({ name }) => name)).toEqual(['small', 'last']);
+      },
+      Effect.provide(AssistantTestLayer({})),
+      TestHelpers.provideTestContext,
+    ),
   );
 });
 

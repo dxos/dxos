@@ -63,3 +63,16 @@ export class FeedBranchMismatchError extends BaseError.extend(
     super({ context, ...options });
   }
 }
+
+/**
+ * A write of a feed item took a path that cannot store it: a change made on a client with no feed service, or a
+ * `db.remove` of an item only its feed can remove. The message names the path that does store it.
+ */
+export class FeedItemWriteError extends BaseError.extend(
+  'FeedItemWriteError',
+  'Feed item cannot be written this way.',
+) {
+  constructor(context: { objectId: string }, options?: BaseErrorOptions) {
+    super({ context, ...options });
+  }
+}

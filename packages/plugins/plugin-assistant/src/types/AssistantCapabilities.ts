@@ -9,9 +9,9 @@ import type * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 import * as Struct from 'effect/Struct';
 
-import type { MakeTurnProducer, SessionProcessDefinition } from '@dxos/agent-runtime';
+import type { SessionProcessDefinition } from '@dxos/agent-runtime';
 import * as Capability from '@dxos/app-framework/Capability';
-import type { AiContext } from '@dxos/assistant';
+import { type AiContext, type MakeTurnProducer } from '@dxos/assistant';
 import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
 import type * as ComputeAgent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';

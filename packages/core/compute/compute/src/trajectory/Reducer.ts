@@ -9,7 +9,7 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
 
-import { type Obj, type Ref } from '@dxos/echo';
+import { Feed, type Obj, type Ref } from '@dxos/echo';
 import { ContentBlock } from '@dxos/types';
 
 import * as Trajectory from './Trajectory.ts';
@@ -215,6 +215,8 @@ export type ThreadItem = {
   readonly thread?: Trajectory.ThreadId;
   /** The lane the message belongs to: the top-level thread or turn its thread nests in; absent outside any. */
   readonly lane?: Trajectory.ThreadId;
+  /** The feed block the message was read from, whose actor wrote it; absent until the store has echoed it. */
+  readonly block?: Feed.BlockId;
   readonly status: ItemStatus;
 };
 
@@ -235,6 +237,8 @@ export type Lane = {
   readonly waitingOn?: Trajectory.ThreadId;
   /** Whether another lane was running at some point while this one was. */
   readonly overlapped?: boolean;
+  /** The lanes that were running when this one opened. */
+  readonly beside?: readonly Trajectory.ThreadId[];
   /**
    * Whether a newer lane of the same owner opened while this one ran: the reader moved on to the newer request, so
    * this one works in the background from then on. Another owner's lane does not background it; agents talking to the
@@ -315,10 +319,11 @@ const openLane = (
     return parentLane !== undefined;
   }
   // A fork runs apart from main, so it neither overlaps the lanes on main nor sends them to the background.
-  const running = (lane.kind === 'fork' ? [] : [...view.running]).flatMap((id) => {
-    const index = view.laneIndex.get(id);
-    return index === undefined ? [] : [view.lanes[index]];
-  });
+  // In the order they opened: the set's own order differs once a view is resumed from a checkpoint.
+  const running = (lane.kind === 'fork' ? [] : [...view.running])
+    .flatMap((id) => view.laneIndex.get(id) ?? [])
+    .sort((left, right) => left - right)
+    .map((index) => view.lanes[index]);
   for (const other of running) {
     const sameOwner = other.owner.name === event.sender.name;
     updateLane(view, other.id, (existing) => ({
@@ -336,7 +341,7 @@ const openLane = (
     owner: event.sender,
     created: event.created,
     ...lane,
-    ...(running.length > 0 ? { overlapped: true } : {}),
+    ...(running.length > 0 ? { overlapped: true, beside: running.map((other) => other.id) } : {}),
     // A fresh thread on main is a delegated subagent: the reader never asked it anything, so it works out of view.
     ...(lane.kind === 'fresh' ? { backgrounded: true } : {}),
   });
@@ -345,6 +350,11 @@ const openLane = (
 
 const laneOfThread = (view: MutableView, thread: Trajectory.ThreadId | undefined) =>
   thread === undefined ? undefined : view.laneOf[thread];
+
+const blockOf = (event: Trajectory.Event): Pick<ThreadItem, 'block'> => {
+  const block = Feed.getBlockId(event);
+  return block === undefined ? {} : { block };
+};
 
 /** Applies one event to the view, in place; `false` when the event leaves the view as it was. */
 const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
@@ -360,6 +370,7 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
         created: event.created,
         thread: threadOf(event),
         ...(lane !== undefined ? { lane } : {}),
+        ...blockOf(event),
         status: event.sender.role === 'user' ? 'queued' : 'sent',
       });
       // A message after a wait means the lane is working again.
@@ -409,6 +420,7 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
           sender: { role: 'assistant', name: fork.purpose ?? 'fork' },
           blocks: payload.summary ?? [],
           created: event.created,
+          ...blockOf(event),
           status: 'sent',
         });
       }
@@ -944,6 +956,7 @@ const ThreadViewSchema = Schema.Struct({
       created: Schema.String,
       thread: Schema.optional(Trajectory.ThreadId),
       lane: Schema.optional(Trajectory.ThreadId),
+      block: Schema.optional(Schema.String),
       status: Schema.Literals(['queued', 'consumed', 'cancelled', 'sent', 'rewound']),
     }),
   ),
@@ -959,6 +972,7 @@ const ThreadViewSchema = Schema.Struct({
       purpose: Schema.optional(Schema.String),
       waitingOn: Schema.optional(Trajectory.ThreadId),
       overlapped: Schema.optional(Schema.Boolean),
+      beside: Schema.optional(Schema.Array(Trajectory.ThreadId)),
       backgrounded: Schema.optional(Schema.Boolean),
     }),
   ),
@@ -1015,7 +1029,7 @@ export const session: Durable<SessionState> = {
   }),
 };
 
-export const thread: Durable<ThreadView> = { ...threadFold, id: 'thread@5', schema: ThreadViewSchema };
+export const thread: Durable<ThreadView> = { ...threadFold, id: 'thread@7', schema: ThreadViewSchema };
 
 export const prompt: Durable<PromptState> = {
   ...promptFold,

@@ -17,6 +17,7 @@ import {
   DiscordPanel,
   FeedbackPanel,
   HelpMenu,
+  ReportIssueDialog,
   ShortcutsDialogContent,
   ShortcutsHints,
   ShortcutsList,
@@ -27,7 +28,7 @@ import {
 } from '#containers';
 import { Support } from '#types';
 
-import { SHORTCUTS_DIALOG } from '../constants.ts';
+import { REPORT_ISSUE_DIALOG, SHORTCUTS_DIALOG } from '../constants.ts';
 import { SupportNamespace } from '../namespace.ts';
 
 export default Capability.makeModule(() =>
@@ -93,6 +94,11 @@ export default Capability.makeModule(() =>
         id: SHORTCUTS_DIALOG,
         filter: AppSurface.component(AppSurface.Dialog, SHORTCUTS_DIALOG),
         component: ToolkitHooks.unlessReadOnly(ShortcutsDialogContent),
+      }),
+      Surface.create({
+        id: REPORT_ISSUE_DIALOG,
+        filter: AppSurface.component(AppSurface.Dialog, REPORT_ISSUE_DIALOG),
+        component: ToolkitHooks.unlessReadOnly(ReportIssueDialog),
       }),
       Surface.create({
         id: 'settings',

@@ -252,7 +252,7 @@ ext op
 ```
 
 Without `key`, a test cannot say which operation it means. The distinction is real and not
-academic: `plugin-markdown` declares one `op create` but ships two runtime operations —
+academic: `plugin-document` declares one `op create` but ships two runtime operations —
 `org.dxos.operation.markdown.create` (agent-facing, `Database.Service`) and
 `org.dxos.operation.markdown.createDraft` (the UI factory, `Capability.Service`). A test that
 guesses picks the wrong one and fails at runtime.
@@ -380,7 +380,7 @@ test QA-1: Create a space and a document, then delete the document
   after:
     - name: Delete the space
       do: Open the space's settings and delete the space; pick the default space.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: no "QA:" space remains and the workspace is the default space
       assert: return !$snapshot.spaces.some((s) => s.name?.startsWith('QA:'))
 ```

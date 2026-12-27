@@ -4,12 +4,11 @@
 
 import React, { Fragment, type ReactNode, useState } from 'react';
 
+import { type Autocue } from '@dxos/qa';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Layout from '@dxos/react-ui/Layout';
 import { Tag, type TagHue } from '@dxos/react-ui/Tag';
-
-import { type Demo, type Environment } from './types.ts';
 
 /** How safe an environment is to poke at: deployed ones are coloured so a production take stands out. */
 const ENVIRONMENT_HUES: Record<string, TagHue> = {
@@ -41,7 +40,7 @@ const ExternalLink = ({ href, children }: { href?: string; children: ReactNode }
     <>{children}</>
   );
 
-const EnvironmentValue = ({ value, version }: { value?: Environment; version?: string }) => {
+const EnvironmentValue = ({ value, version }: { value?: Autocue.Environment; version?: string }) => {
   if (!value?.url && !value?.environment) {
     return null;
   }
@@ -60,7 +59,7 @@ const EnvironmentValue = ({ value, version }: { value?: Environment; version?: s
 };
 
 /** Where and from what the take was recorded, so a viewer knows which build it shows. */
-export const Slate = ({ demo }: { demo: Demo }) => {
+export const Slate = ({ demo }: { demo: Autocue.Demo }) => {
   const { recording } = demo;
   const git = recording.git ?? {};
   const github = isGithub(git.remote);

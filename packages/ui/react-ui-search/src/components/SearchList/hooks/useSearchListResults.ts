@@ -3,7 +3,7 @@
 //
 
 import commandScore from 'command-score';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 export type UseSearchListResultsOptions<T> = {
   /** Items to filter. */
@@ -45,13 +45,6 @@ export const useSearchListResults = <T = unknown>({
   minScore = 0,
 }: UseSearchListResultsOptions<T>) => {
   const [query, setQuery] = useState<string>('');
-  const queryRef = useRef<string>('');
-
-  // Update results when items change.
-  useEffect(() => {
-    queryRef.current = '';
-    setQuery('');
-  }, [items]);
 
   const defaultExtract = useCallback((item: T) => {
     // If item is a string, return it directly
@@ -73,14 +66,8 @@ export const useSearchListResults = <T = unknown>({
 
   const filterFn = filter ?? defaultFilter;
 
-  const handleSearch = useCallback((searchQuery: string) => {
-    queryRef.current = searchQuery;
-    setQuery(searchQuery);
-  }, []);
-
   const results = useMemo(() => {
-    const currentQuery = queryRef.current;
-    if (!currentQuery) {
+    if (!query) {
       return items;
     }
 
@@ -89,16 +76,16 @@ export const useSearchListResults = <T = unknown>({
       const scored = items
         .map((item) => ({
           item,
-          score: commandScore(extractFn(item), currentQuery) as number,
+          score: commandScore(extractFn(item), query) as number,
         }))
         .filter(({ score }) => score > minScore)
         .sort((a, b) => b.score - a.score);
 
       return scored.map(({ item }) => item);
     } else {
-      return items.filter((item) => filterFn(item, currentQuery));
+      return items.filter((item) => filterFn(item, query));
     }
   }, [items, query, filterFn, fuzzy, extractFn, minScore]);
 
-  return { results, query, handleSearch };
+  return { results, query, handleSearch: setQuery };
 };

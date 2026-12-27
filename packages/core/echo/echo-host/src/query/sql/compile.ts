@@ -856,9 +856,12 @@ export class SqlPlanCompiler {
           }
           const path = EscapedPropPath.unescape(step.traversal.property);
           const at = jsonPathLiteral(sql, path);
-          // The property holds one reference or an array of them; either way each is `{"/": uri}`.
-          const refs = sql`json_each(CASE json_type(d.snapshot, ${at}) WHEN 'array' THEN json_extract(d.snapshot, ${at}) ELSE json_array(json_extract(d.snapshot, ${at})) END)`;
-          const uri = sql`json_extract(ref.value, '$."/"')`;
+          const refAt = jsonPathLiteral(sql, [...path, '/']);
+          // The property holds one reference, an array of them, or a map of them (`Record<string, Ref>`); each is
+          // `{"/": uri}`, so an object without a `/` member is a map, whose values `json_each` walks.
+          const refs = sql`json_each(CASE WHEN json_type(d.snapshot, ${at}) = 'array' OR (json_type(d.snapshot, ${at}) = 'object' AND json_type(d.snapshot, ${refAt}) IS NULL) THEN json_extract(d.snapshot, ${at}) ELSE json_array(json_extract(d.snapshot, ${at})) END)`;
+          // A map's other values (strings, numbers) are not JSON documents `json_extract` can read.
+          const uri = sql`CASE WHEN ref.type = 'object' THEN json_extract(ref.value, '$."/"') END`;
           // A target in a feed is reachable only when the plan scopes the space with its feeds.
           const target = this.#includeAllFeeds
             ? sql`objectMeta t INDEXED BY ${sql.literal(INDEX_SPACE_OBJECT)}`
@@ -874,15 +877,18 @@ export class SqlPlanCompiler {
               WHERE ${uri} LIKE 'echo:%'`,
           );
         }
-        // Incoming: the reverse index keys targets by their local form; the property narrows the
-        // referrer's path.
+        // Incoming: the reverse index keys targets by their local form, so a referrer in another space
+        // counts only when its reference names the anchor's space; the property narrows the referrer's path.
         const pathCondition = this.#propPathCondition(step.traversal.property);
         return this.#define(
           'edges',
           sql`${project('incoming-ref', sql`r.propPath`, sql`t`)} FROM ${wsRef} w
             JOIN reverseRef r ON r.targetDXN = 'echo:///' || w.objectId
             JOIN objectMeta t ON t.recordId = r.recordId
-            WHERE ${pathCondition}`,
+            WHERE ${pathCondition} AND (t.spaceId = w.spaceId OR EXISTS (
+              SELECT 1 FROM objectSnapshot d, json_tree(d.snapshot) ref
+              WHERE d.recordId = t.recordId AND ref.key = '/' AND ref.type = 'text'
+                AND ${spaceIdOfUri(sql, sql`ref.atom`)} = w.spaceId AND ${localIdOfUri(sql, sql`ref.atom`)} = w.objectId))`,
         );
       }
       case 'RelationTraversal': {

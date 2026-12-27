@@ -7,7 +7,7 @@ import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { TranscriptEvent } from '../types/index.ts';
 import { PipelineRuntime, type RunOptions } from './PipelineRuntime.ts';
@@ -17,8 +17,8 @@ import { PipelineRuntime, type RunOptions } from './PipelineRuntime.ts';
  * arrive rather than yielding a pre-materialized stream.
  */
 export type LivePipeline = {
-  /** Append a transcript block produced by the ASR source. */
-  block: (block: ContentBlock.Transcript) => void;
+  /** Append an utterance the ASR source finished. */
+  utterance: (utterance: Transcript.Utterance) => void;
   /** Report that the speaker has been silent for `sinceMs` (triggers on-silence stages). */
   silence: (sinceMs: number) => void;
   /** Emit a periodic tick (triggers periodic stages). */
@@ -28,12 +28,12 @@ export type LivePipeline = {
 };
 
 // A sentinel terminates the source after all queued events are consumed, so the run drains rather
-// than dropping in-flight blocks (Queue.shutdown would discard anything not yet pulled).
+// than dropping in-flight utterances (Queue.shutdown would discard anything not yet pulled).
 const END = Symbol('end');
 type Item = TranscriptEvent | typeof END;
 
 /**
- * Drives {@link PipelineRuntime} from a live ASR source: blocks pushed via the returned handle are
+ * Drives {@link PipelineRuntime} from a live ASR source: utterances pushed via the returned handle are
  * enqueued onto the runtime's source stream; `end` closes the stream so the run drains and resolves.
  * This is the single orchestration entry point for live capture — callers supply only the stages,
  * commit sink, and (optional) lookup, mirroring a scripted `PipelineRuntime.run`.
@@ -44,7 +44,7 @@ export const runLivePipeline = (options: Omit<RunOptions, 'source'>): LivePipeli
   const done = EffectEx.runPromise(PipelineRuntime.run({ ...options, source }));
   const offer = (item: Item) => Effect.runSync(Queue.offer(queue, item));
   return {
-    block: (block) => offer(TranscriptEvent.block(block)),
+    utterance: (utterance) => offer(TranscriptEvent.utterance(utterance)),
     silence: (sinceMs) => offer(TranscriptEvent.silence(sinceMs)),
     tick: () => offer(TranscriptEvent.tick()),
     end: async () => {

@@ -1,0 +1,517 @@
+---
+id: org.dxos.plugin.bitcoin
+name: BitcoinPlugin
+version: 0.1.0
+---
+
+Watch-only Bitcoin accounts for `DXOS` Composer. A Bitcoin account is a plugin-finance `Account` of kind `crypto` on
+chain `bitcoin`, a child of a `Portfolio`, holding one or more public addresses — never keys, and nothing is ever
+signed. A sync reads each address's confirmed balance and transaction history from a public Esplora API, appends the
+transactions not stored yet to the account's own feed, then materializes the account's ledger from every stored
+transaction: receives, sends and the network fees it paid, as `Transaction`s on the bitcoin `Instrument`, and its
+balance as one open `Lot` that plugin-finance's price cache values. plugin-finance renders the portfolio; this plugin
+adds the account dialog, the sync and the assistant skill.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.plugin.finance: The `Portfolio`, `Account`, `Instrument`, `Lot` and `Transaction` types, `MaterializeInstrument`, the ledger helpers the chain data materializes through, and the price cache that values the balance.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term        | URI                            |
+|-------------|--------------------------------|
+| `type`      | `org.dxos.mdl.type@1.0`       |
+| `feat`      | `org.dxos.mdl.feat@1.0`       |
+| `scenario`  | `org.dxos.mdl.scenario@1.0`   |
+| `component` | `org.dxos.mdl.component@1.0`  |
+| `op`        | `org.dxos.mdl.op@1.1`         |
+| `service`   | `org.dxos.mdl.service@1.0`    |
+| `test`      | `org.dxos.mdl.test@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
+
+## Architecture
+
+```mdl
+feat A-1: External access via operations
+
+  req A-1.1:
+    desc: |
+      Components and surfaces never call the Esplora API directly. All network I/O flows through op:SyncAccounts,
+      whose handler calls `service:Esplora`.
+```
+
+## Types
+
+```mdl
+type BitcoinAccount
+  desc: |
+    Not a type of its own: a Finance.Account (org.dxos.type.finance.account) with `kind: crypto` and
+    `chain: bitcoin`, a child of its portfolio. op:AddAccount creates one; the same address set in the same
+    portfolio is the same account.
+  fields:
+    name: string
+    institution: "Bitcoin"
+    kind: "crypto"
+    chain: "bitcoin"
+    addresses: string[]          # public addresses (P2PKH 1…, P2SH 3…, Bech32 bc1q…, Taproot bc1p…) or extended public keys (xpub, ypub, zpub)
+```
+
+```mdl
+type RawTransaction
+  desc: |
+    DXN typename: org.dxos.type.bitcoin.transaction@0.1.0.
+    A confirmed transaction as the Esplora API reports it (the fields the plugin reads), appended to the owning
+    account's own feed and keyed `bitcoin/<txid>`, so a transaction two of its addresses share is stored once. The ledger is
+    materialized from these, never from the network.
+  fields:
+    txid: string
+    address: string              # the address whose history listed it; that address's next sync stops here
+    json: string                 # Esplora transaction JSON
+    blockHeight: number
+    blockTime: number            # Unix seconds
+```
+
+```mdl
+type Movement
+  desc: |
+    Transient: one ledger row a transaction makes for an account, from the perspective of the account's addresses.
+    Inputs the account spent and outputs it received net to one deposit or withdrawal; the account paid the fee only
+    when every input was its own, which adds a fee row.
+  fields:
+    kind: deposit | withdrawal | fee
+    txid: string
+    date: string                 # ISO block time
+    quantity: number             # signed BTC: positive in, negative out
+    counterparty?: string        # first foreign address on the other side
+```
+
+## Components
+
+```mdl
+component PortfolioToolbarActions
+  desc: |
+    Not a React component: graph actions on every Finance.Portfolio node with the `toolbar` disposition, which
+    plugin-finance's portfolio Article merges into its toolbar. "Add Bitcoin account" opens
+    component:AddAccountDialog; "Sync Bitcoin", shown once the portfolio has a Bitcoin account, invokes
+    op:SyncAccounts and reports the result in a toast.
+  props:
+    subject: Finance.Portfolio
+  actions:
+    addAccount()                 # opens AddAccountDialog for subject
+    sync()                       # op:SyncAccounts for subject
+```
+
+```mdl
+component AddAccountDialog
+  desc: |
+    A dialog with a name and a multi-line address field. Addresses are split on whitespace, commas and new lines and
+    checked as Bitcoin addresses before submit. Submit invokes op:AddAccount, closes, then invokes op:SyncAccounts for
+    the new account and shows a toast with the transactions recorded and the balance, or the failure.
+  props:
+    portfolio: Finance.Portfolio
+  layout: |
+    ┌ Add Bitcoin account ──────────── × ┐
+    │ Watch-only: public addresses only… │
+    │ Name       [Bitcoin             ]  │
+    │ Addresses  [bc1q…               ]  │
+    │            [1Q2T…               ]  │
+    │                 [Cancel] [Add and sync] │
+    └────────────────────────────────────┘
+```
+
+## Services
+
+```mdl
+service Esplora
+  desc: |
+    Client for the keyless public Esplora REST API (`https://blockstream.info/api` by default; mempool.space and
+    self-hosted Esplora answer the same). Esplora sends CORS headers, so the browser calls it directly.
+  loading: lazy
+  ops:
+    fetchAddress(address: string) → EsploraAddress                        # GET /address/:address
+    fetchTransactionPage(address: string, lastTxid?: string) → EsploraTransaction[]   # GET /address/:address/txs/chain[/:lastTxid]
+  errors:
+    BitcoinSyncError: a request failed or answered something unreadable after retries
+  effects: [http]
+  note: |
+    Pages hold 25 confirmed transactions, newest first. Requests are sequential and each is retried up to four times
+    with exponential backoff from one second, since public instances answer 429 under load.
+```
+
+## Operations
+
+```mdl
+op AddAccount
+  key: org.dxos.operation.bitcoin.addAccount
+  desc: |
+    Adds a watch-only Bitcoin account to a portfolio from its public addresses or extended public keys and creates the
+    portfolio's daily sync trigger if it has none, also when the account already exists. Syncs nothing itself.
+  input:
+    portfolio: Ref<Finance.Portfolio>
+    name?: string                # default "Bitcoin"
+    addresses: string[]
+  output:
+    account: Ref<BitcoinAccount>
+    created: boolean             # false when the portfolio already had an account with these addresses
+  errors:
+    BitcoinAddressError: no address, or a string that is not a Bitcoin address
+  effects: [echo:read, echo:write]
+  requires: [Database]
+```
+
+```mdl
+op SyncAccounts
+  key: org.dxos.operation.bitcoin.syncAccounts
+  desc: |
+    Reads the confirmed balance and the new transactions of every address of the portfolio's Bitcoin accounts (or of
+    one account), appends the new transactions to each account's feed as RawTransactions, then materializes each
+    account: its Movements as Transactions and its balance as an open Lot. Driven by the portfolio's daily trigger,
+    the toolbar, the dialog and the assistant.
+  input:
+    portfolio: Ref<Finance.Portfolio>
+    account?: Ref<BitcoinAccount>
+    apiUrl?: string              # Esplora base URL; default https://blockstream.info/api
+  output:
+    accounts: number
+    fetched: number              # RawTransactions newly stored
+    transactions: number         # Transactions newly recorded
+    balances: { account: string, quantity: number }[]
+  errors:
+    BitcoinSyncError: the Esplora API failed after retries
+  effects: [http, echo:read, echo:write]
+  requires: [Esplora, Database, Operation]
+```
+
+## Features
+
+```mdl
+feat F-1: Watch-only accounts
+  uses: [AddAccount, AddAccountDialog, BitcoinAccount, PortfolioToolbarActions]
+
+  req F-1.1:
+    when: the user chooses "Add Bitcoin account" in a portfolio's toolbar and submits names and addresses
+    then: a BitcoinAccount is created as a child of the portfolio, and it syncs at once
+  req F-1.2:
+    desc: The plugin reads public chain data only. It never asks for, stores or uses a private key or seed, and never signs; an extended public key is the most it holds.
+  req F-1.4:
+    when: an account holds an extended public key (xpub, ypub or zpub)
+    then: |
+      the sync derives its receiving and change addresses, stops each branch after 20 unused addresses in a row, and
+      reads the used ones like listed addresses; an xpub is scanned as legacy, native SegWit and wrapped SegWit
+  req F-1.3:
+    when: an address is not a mainnet Bitcoin address
+    then: the dialog refuses it at the field, and op:AddAccount fails without creating anything
+```
+
+```mdl
+feat F-2: Sync
+  uses: [SyncAccounts, Esplora, RawTransaction]
+
+  req F-2.1:
+    when: an address is synced for the first time
+    then: its confirmed history is read page by page, up to 5,000 transactions
+  req F-2.2:
+    when: an address is synced again
+    then: paging stops at the newest transaction that address already stored, so a sync with nothing new reads one page
+  req F-2.3:
+    desc: Unconfirmed (mempool) transactions are not read; they are recorded once a block confirms them.
+  req F-2.4:
+    when: op:AddAccount adds or finds a Bitcoin account of a portfolio that has no daily sync trigger
+    then: |
+      a timer trigger on cron 30 6 * * * (06:30 UTC), parented to the portfolio with its serialized
+      op:SyncAccounts, runs the sync with the portfolio as input; the local timer fires only while the app is open
+```
+
+```mdl
+feat F-3: Materialization
+  uses: [SyncAccounts, Movement, RawTransaction]
+
+  req F-3.1:
+    desc: |
+      Each Movement is a Finance.Transaction in the account's feed with kind deposit, withdrawal or fee, the signed BTC
+      in `quantity`, `amount` 0 in USD, symbol BTC, the account and the bitcoin instrument; it is keyed
+      `bitcoin/<account id>/<txid>` (fee rows `/fee`), so a re-sync adds nothing and a payment between two accounts
+      of one portfolio is recorded on both sides.
+  req F-3.2:
+    desc: A transfer between two addresses of one account records only its fee.
+  req F-3.3:
+    desc: |
+      The bitcoin Instrument is keyed `crypto/BTC`, with symbol BTC, asset class crypto and currency USD, so
+      plugin-finance's price cache quotes it through the provider's dollar pair.
+  req F-3.4:
+    desc: |
+      The account's confirmed balance, summed over its addresses, is one open Finance.Lot keyed
+      `bitcoin/balance/<account id>`: updated in place on every sync and removed when the balance is zero. It carries
+      no price or cost; the price cache values it.
+```
+
+```mdl
+feat F-4: Assistant skill
+  uses: [AddAccount, SyncAccounts]
+
+  req F-4.1:
+    desc: The Bitcoin skill exposes op:AddAccount and op:SyncAccounts and tells the assistant never to ask for keys.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: An account is added once
+  given: a portfolio
+  when: op:AddAccount runs twice with the same addresses, in another order and case
+  then:
+    - one crypto Account on chain bitcoin exists, a child of the portfolio, with the addresses normalized
+    - the second call answers created false with the same account
+    - one daily timer trigger exists, parented to the portfolio
+```
+
+```mdl
+scenario T-2: A sync is idempotent
+  given: an account holding Hal Finney's address, and its recorded Esplora history (61 transactions)
+  when: the history is recorded twice
+  then:
+    - 61 RawTransactions and 66 Transactions (55 deposits, 6 withdrawals, 5 fees) exist after the first
+    - the second records nothing
+```
+
+```mdl
+scenario T-3: A self-transfer counts only its fee
+  given: an account holding Hal Finney's address and the address it swept its coins to
+  when: the sweep is materialized
+  then: the sweep is one fee Transaction of -0.00000697 BTC, with no deposit or withdrawal
+```
+
+```mdl
+scenario T-4: The balance is one lot
+  given: an account holding the genesis address
+  when: it is synced twice, then synced with a zero balance
+  then:
+    - one open Lot of 57.74016643 BTC exists after the syncs
+    - no Lot exists after the zero balance
+```
+
+## QA
+
+```mdl
+test QA-1: Add a Bitcoin account and sync it
+  desc: The core round-trip — add a watch-only account to a portfolio from a public address, sync it, and see its history and balance in the dashboard.
+  actors: both
+  covers: [F-1.1, F-2.1, F-3.1, F-3.4]
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open
+    - network access to https://blockstream.info
+  steps:
+    - name: Create a portfolio
+      do: Create a new object of kind "Portfolio".
+      expect: an empty portfolio opens, with "Add Bitcoin account" in its toolbar
+      capture: portfolio
+    - name: Add the account
+      do: Choose "Add Bitcoin account", enter the name "Genesis" and the address 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa, and submit.
+      invoke: [op:AddAccount] { portfolio: $portfolio, name: "Genesis", addresses: ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"] }
+      capture: added
+      expect: the dialog closes and the account appears in the dashboard's account filter
+      assert: return $added.created === true
+    - name: Sync
+      do: Wait for the "Bitcoin synced" toast, or choose "Sync Bitcoin" in the toolbar.
+      invoke: [op:SyncAccounts] { portfolio: $portfolio }
+      capture: synced
+      expect: a BTC holding with the address's balance appears, and the ledger lists the received transactions
+      assert: return $synced.accounts === 1 && $synced.balances[0].quantity > 50
+  after:
+    - name: Remove the portfolio
+      do: Right-click the portfolio and choose Delete.
+      invoke: org.dxos.operation.space.removeObjects { objects: [$portfolio] }
+      expect: the portfolio, its feed, its account, its lot and its daily trigger no longer exist
+```
+
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `org.dxos.spec.changelog` for the attribution rules.
+
+```mdl
+decision D-1: The user creates a crypto account in a portfolio, and a Bitcoin plugin syncs its transactions and balances from the Bitcoin chain.
+  date: 2026-12-05
+  by: user:dmaretskyi
+  affects: [BitcoinAccount, F-1.1, F-2.1]
+```
+
+```mdl
+decision D-2: An account is watch-only: public addresses in, nothing signed, no keys, seed or xpub accepted. Fills in [D-1].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2, AddAccount]
+  why: Balances and history are public chain data; holding a secret would make the space a wallet and its sync a signing surface.
+  rejected: xpub import, which derives every address of a wallet; recorded as a follow-up, since it needs address derivation and a gap-limit scan.
+```
+
+```mdl
+decision D-3: The chain is read from the keyless public Esplora API (blockstream.info by default; any Esplora, such as mempool.space, through `apiUrl`), sequentially with exponential backoff. Fills in [D-1].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Esplora, SyncAccounts]
+  why: It needs no account or key, sends CORS headers so the browser calls it directly, and pages an address's confirmed history.
+  rejected: A full node or Electrum server, which the user would have to run; a keyed indexer, which needs a connection before anything works.
+```
+
+```mdl
+decision D-4: Chain transactions are stored raw in the portfolio feed, keyed by txid, and the ledger is materialized from them; an address's sync stops paging at its newest stored transaction. Fills in [D-1].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [RawTransaction, F-2.2, SyncAccounts]
+  why: It is plugin-ibkr's source → feed → materialize shape, so the ledger can be rebuilt without the network, and a rerun with nothing new costs one request per address.
+  rejected: Fetching the whole history on every sync, which re-reads thousands of transactions a day for a busy address.
+```
+
+```mdl
+decision D-5: A movement is a deposit, withdrawal or fee Transaction carrying the signed BTC in `quantity` and no cash (`amount` 0, currency USD), on an instrument with symbol BTC-USD; the balance is one open Lot. Fills in [D-1].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1, F-3.3, F-3.4, Movement]
+  why: plugin-finance adds every transaction `amount` to the account's cash and converts every `currency` field through FX, so bitcoin in `amount` would be counted as dollars beside the lot; BTC-USD is the symbol its price cache quotes.
+  rejected: Amounts in BTC with currency BTC, which the dashboard would sum as cash and the FX cache would try to quote as a currency pair; a Valuation per sync, which needs a price the plugin does not fetch.
+```
+
+```mdl
+decision D-6: Movements are taken from the account's whole address set: a transfer between its own addresses is its fee alone, and the account pays a fee only when every input was its own. Fills in [D-1].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Movement, F-3.2]
+  why: Netting inputs against outputs per account is what makes a change output or a sweep between one's own addresses not look like money leaving and arriving; a coinjoin's fee is shared by parties the plugin cannot see.
+```
+
+```mdl
+decision D-7: "Add Bitcoin account" is a toolbar action on every portfolio that opens a dialog; adding an account creates the portfolio's daily sync trigger, and the dialog syncs the new account at once. Fills in [D-1].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AddAccountDialog, PortfolioToolbarActions, F-1.1, F-2.4]
+  why: An account lives inside a portfolio, so it is created from the portfolio; a sync right after adding shows the user the history they came for, and the trigger keeps it current without a second step.
+  rejected: A create-object entry, whose dialog targets a space or collection rather than a portfolio; a daily-sync switch in the portfolio properties like plugin-ibkr's, which a keyless sync does not need.
+```
+
+```mdl
+decision D-8: The bitcoin Instrument carries the asset's own symbol BTC and is keyed `crypto/BTC`; the price provider derives its dollar pair from the crypto asset class. Fills in [D-5].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1, F-3.3]
+  why: plugin-finance prices crypto by mapping the instrument's symbol and asset class to the provider's ticker and keeps provider tickers off user data; a `crypto/` key lets every chain plugin resolve one instrument per asset.
+  rejected: Symbol BTC-USD, which ties the instrument to one provider; a `ticker/BTC` key, which collides with an exchange-traded fund of that ticker.
+```
+
+```mdl
+decision D-9: An account's raw chain transactions, its Movements and its balance Lot are stored with the account — the first two in the account's own feed, the Lot as its child — not with the portfolio. Supersedes [D-4] on where they are stored.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [RawTransaction, SyncAccounts, F-3.1]
+  why: The user decided that data belongs to the account and a portfolio only groups accounts (plugin-finance D-49). With everything in the account's feed, moving the account to another portfolio moves its history, and the next sync continues from its newest stored transaction. Raw transactions stored in a portfolio feed before this are not moved: the sync finds none in the account's feed and reads the address history again.
+  rejected: Keeping raw transactions in the portfolio feed, which leaves them behind when the account moves and makes the sync refetch or, worse, materialize from another portfolio's feed.
+```
+
+```mdl
+decision D-10: An account may hold extended public keys beside addresses; the sync expands each into its used addresses with a gap limit of 20, and op:AddAccount ensures the daily trigger even when the account exists. Amends [F-1.2].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [BitcoinAccount, AddAccount, SyncAccounts, F-1.2, F-1.4]
+  why: Hardware wallets export an xpub, not a list of addresses, and a wallet spreads its coins over many derived addresses, so a watch-only account of such a wallet showed nothing. An xpub cannot spend; it only reveals the wallet's addresses. Accounts created by an import rather than the dialog had no trigger, so re-adding one is how the trigger is restored.
+  rejected: Asking the user to list every derived address, which misses change and future receipts; storing the derived addresses on the account, which goes stale as the wallet receives more.
+```
+
+
+## Appendix: Extension Definitions
+
+Extension block types used in this document are defined below using
+the core `ext` primitive — the only construct the base language provides.
+
+```mdl
+ext type
+  uri: org.dxos.mdl.type@1.0
+  desc: A named data structure with typed fields and optional literals.
+  fields:
+    desc?: Prose
+    fields?: FieldMap        # name[?]: TypeExpr  (# inline comment)
+    literals?: UnionList     # a | b | c
+    extends?: TypeRef[]
+```
+
+```mdl
+ext feat
+  uri: org.dxos.mdl.feat@1.0
+  desc: A named feature grouping one or more requirements.
+  fields:
+    desc?: Prose
+    req: RequirementList
+  nesting: self              # feat blocks may contain feat blocks
+```
+
+```mdl
+ext scenario
+  uri: org.dxos.mdl.scenario@1.0
+  desc: An acceptance scenario expressed as given / when / then steps.
+  fields:
+    given?: Step | Step[]
+    when?: Step | Step[]
+    then: Step | Step[]
+    tags?: TagList
+```
+
+```mdl
+ext component
+  uri: org.dxos.mdl.component@1.0
+  desc: A UI component with props, internal state, slots, actions, and events.
+  fields:
+    desc?: Prose
+    props?: FieldMap            # external inputs (immutable inside component)
+    state?: FieldMap            # internal reactive state
+    slots?: FieldMap            # named ReactNode injection points
+    actions?: ActionMap         # methods the component exposes or handles
+    emits?: EventMap            # events the component raises to its parent
+    layout?: CodeBlock          # ASCII sketch of visual structure (non-normative)
+```
+
+```mdl
+ext op
+  uri: org.dxos.mdl.op@1.1
+  desc: |
+    A named operation with typed inputs, outputs, and declared errors.
+    Pure ops have no effects or requires. Effectful ops declare both.
+  fields:
+    key?: NSID                  # runtime operation key — what the invoker receives
+    desc?: Prose
+    input?: FieldMap            # named input parameters
+    output?: TypeExpr           # return type
+    errors?: ErrorMap           # name: Prose  (when this error occurs)
+    effects?: EffectList        # echo:read | echo:write | http | fs | ...
+    requires?: ServiceList      # injected service dependencies
+    note?: Prose                # implementation guidance (non-normative)
+```
+
+```mdl
+ext service
+  uri: org.dxos.mdl.service@1.0
+  desc: An external or system-level dependency providing named operations.
+  fields:
+    desc?: Prose
+    loading?: eager | lazy
+    ops?: OpMap                 # name(params) → ReturnType
+    errors?: ErrorMap
+    note?: Prose
+```

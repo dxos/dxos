@@ -3,7 +3,7 @@
 //
 
 import { Obj, Ref } from '@dxos/echo';
-import { type MenuAction, type MenuItem, createLineSeparator, createMenuAction } from '@dxos/react-ui-menu';
+import { type MenuAction, type MenuItem, createGap, createMenuAction } from '@dxos/react-ui-menu';
 import { type Actor, type Person, Task } from '@dxos/types';
 
 import { PERSON_ICON, shortDid } from './assignee.ts';
@@ -127,7 +127,7 @@ export const assigneeMenuActions = ({
         checked: Task.refEntityId(assignee?.contact) === person.id,
       }),
     ),
-    ...(delegate || agents.length > 0 ? createLineSeparator('assignee-agents-separator').nodes : []),
+    ...(delegate || agents.length > 0 ? createGap('assignee-agents-separator').nodes : []),
     ...(delegate
       ? [
           createMenuAction('assignee-delegate', () => {}, {

@@ -9,7 +9,7 @@ import { useCallback, useMemo } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
-import { type MenuItem, createLineSeparator, createMenuAction } from '@dxos/react-ui-menu';
+import { type MenuItem, createGap, createMenuAction } from '@dxos/react-ui-menu';
 import { type Task } from '@dxos/types';
 
 import { TasksCapabilities } from '#types';
@@ -59,7 +59,7 @@ const useActionItems = (
         }
 
         if (items.length > 0 && action.group !== group) {
-          items.push(createLineSeparator(`${action.id}-separator`).nodes[0]);
+          items.push(createGap(`${action.id}-separator`).nodes[0]);
         }
         group = action.group;
 

@@ -22,9 +22,9 @@ import { daysAgo } from './util.ts';
 // groups them without an id scheme.
 //
 
-const OWNER: Actor.Actor = { role: 'user', name: 'Priya Raman', email: 'priya@northwind-sales.example' };
+export const OWNER: Actor.Actor = { role: 'user', name: 'Priya Raman', email: 'priya@northwind-sales.example' };
 
-type EmailSeed = {
+export type EmailSeed = {
   readonly from: ContactKey | 'owner';
   readonly subject: string;
   readonly body: string;
@@ -33,7 +33,8 @@ type EmailSeed = {
   readonly tags?: ReadonlyArray<SystemTags.SystemTagId>;
 };
 
-const EMAIL_SEEDS: ReadonlyArray<EmailSeed> = [
+/** Eight messages over twelve days; two are the owner's replies. */
+export const EMAIL_SEEDS: ReadonlyArray<EmailSeed> = [
   {
     from: 'ruth',
     subject: 'Question from the newsletter',
@@ -90,7 +91,8 @@ const EMAIL_SEEDS: ReadonlyArray<EmailSeed> = [
 
 const textBlock = (text: string): ContentBlock.Text => ({ _tag: 'text', text }) satisfies ContentBlock.Text;
 
-const senderOf = (seed: EmailSeed): Actor.Actor => {
+/** The actor a seed was sent by. */
+export const senderOf = (seed: EmailSeed): Actor.Actor => {
   if (seed.from === 'owner') {
     return OWNER;
   }

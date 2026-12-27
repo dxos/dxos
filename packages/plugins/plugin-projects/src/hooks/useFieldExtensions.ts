@@ -7,7 +7,7 @@ import { useCallback } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { type Obj } from '@dxos/echo';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { type FormExtensionsField } from '@dxos/react-ui-form';
 import { isTruthy } from '@dxos/util';
 

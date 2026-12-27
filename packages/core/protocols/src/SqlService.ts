@@ -21,13 +21,24 @@ const BigIntValue = Schema.Struct({ bigint: Schema.String }).pipe(
   ),
 );
 
+/** Tagged on the wire because JSON transports carry bytes as base64, which would decode as a string column. */
+const BlobValue = Schema.Struct({ blob: Schema.Uint8Array }).pipe(
+  Schema.decodeTo(
+    Schema.Uint8Array,
+    SchemaTransformation.transform({
+      decode: ({ blob }) => blob,
+      encode: (blob) => ({ blob }),
+    }),
+  ),
+);
+
 /** A SQLite storage-class value. */
 export const SqlValue = Schema.Union([
   Schema.Null,
   Schema.Boolean,
   Schema.Number,
   Schema.String,
-  Schema.Uint8Array,
+  BlobValue,
   BigIntValue,
 ]);
 export type SqlValue = Schema.Schema.Type<typeof SqlValue>;

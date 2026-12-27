@@ -8,14 +8,15 @@ import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { constants, homedir, platform } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import { log } from '@dxos/log';
 
 import { type ExecRequest, type ExecResult, type FileEntry, SandboxRecord } from '../services/SandboxClient.ts';
-import * as SandboxService from '../types/SandboxService.ts';
+import * as SandboxBackend from '../types/SandboxBackend.ts';
 import { type ResourceLimits, limitsPrelude } from './limits.ts';
 import { resolveSandboxPath } from './paths.ts';
 
@@ -97,7 +98,7 @@ type SandboxEntry = {
  * A sandbox is `<root>/<sandboxId>/` holding its record and a `workspace/` that is the command's
  * working directory and `$HOME`; `/workspace/…` paths in file calls map onto it.
  */
-export class LocalSandboxBackend implements SandboxService.Backend {
+export class LocalSandboxBackend implements SandboxBackend.Backend {
   readonly kind = 'local';
 
   readonly #root: string;
@@ -130,22 +131,51 @@ export class LocalSandboxBackend implements SandboxService.Backend {
   create(
     spaceId: string,
     sandboxId: string,
-    options: SandboxService.CreateOptions = {},
-  ): Effect.Effect<SandboxRecord, SandboxService.SandboxError> {
+    options: SandboxBackend.CreateOptions = {},
+  ): Effect.Effect<SandboxRecord, MachineService.MachineError> {
     return this.#ensureRecord(spaceId, sandboxId, options);
+  }
+
+  /** Every sandbox under the root, of `spaceId` when set; a directory with no readable record is skipped. */
+  list(spaceId?: string): Effect.Effect<readonly SandboxRecord[], MachineService.MachineError> {
+    return attempt('list sandboxes', async () => {
+      let names: string[];
+      try {
+        names = await readdir(this.#root);
+      } catch (error) {
+        if (isNotFound(error)) {
+          return [];
+        }
+        throw error;
+      }
+      const records = await Promise.all(
+        names.map(async (name) => {
+          try {
+            const text = await readFile(join(this.#root, name, 'sandbox.json'), 'utf8');
+            return Schema.decodeUnknownSync(SandboxRecord)(JSON.parse(text));
+          } catch {
+            return undefined;
+          }
+        }),
+      );
+      return records.filter(
+        (record): record is SandboxRecord =>
+          record !== undefined && (spaceId === undefined || record.spaceId === spaceId),
+      );
+    });
   }
 
   exec(
     spaceId: string,
     sandboxId: string,
     request: ExecRequest,
-  ): Effect.Effect<ExecResult, SandboxService.SandboxError> {
+  ): Effect.Effect<ExecResult, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       // Every command is bounded by its wall-clock timeout and runs one at a time, so one that
       // outlives the call would hold the sandbox for everything after it.
       if (request.background) {
         return yield* Effect.fail(
-          new SandboxService.SandboxError({ message: 'Local sandboxes cannot run background commands.' }),
+          new MachineService.MachineError({ message: 'Local sandboxes cannot run background commands.' }),
         );
       }
       const entry = yield* this.#open(spaceId, sandboxId);
@@ -155,15 +185,15 @@ export class LocalSandboxBackend implements SandboxService.Backend {
   }
 
   /** Commands reach only the allowed domains and nothing reaches them, so there is nothing to expose. */
-  exposePort(): Effect.Effect<never, SandboxService.SandboxError> {
-    return Effect.fail(new SandboxService.SandboxError({ message: 'Local sandboxes cannot expose ports; use EDGE.' }));
+  exposePort(): Effect.Effect<never, MachineService.MachineError> {
+    return Effect.fail(new MachineService.MachineError({ message: 'Local sandboxes cannot expose ports; use EDGE.' }));
   }
 
   readFileBytes(
     spaceId: string,
     sandboxId: string,
     path: string,
-  ): Effect.Effect<{ bytes: Uint8Array; type: string }, SandboxService.SandboxError> {
+  ): Effect.Effect<{ bytes: Uint8Array; type: string }, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       const entry = yield* this.#open(spaceId, sandboxId);
       const target = yield* this.#resolve(entry, path);
@@ -186,7 +216,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
     sandboxId: string,
     path: string,
     content: Uint8Array,
-  ): Effect.Effect<void, SandboxService.SandboxError> {
+  ): Effect.Effect<void, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       const entry = yield* this.#open(spaceId, sandboxId);
       const target = yield* this.#resolve(entry, path);
@@ -203,7 +233,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
     spaceId: string,
     sandboxId: string,
     path: string,
-  ): Effect.Effect<readonly FileEntry[], SandboxService.SandboxError> {
+  ): Effect.Effect<readonly FileEntry[], MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       const entry = yield* this.#open(spaceId, sandboxId);
       const target = yield* this.#resolve(entry, path);
@@ -222,7 +252,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
   }
 
   /** Stops the sandbox's proxies and deletes its directory. */
-  destroy(spaceId: string, sandboxId: string): Effect.Effect<void, SandboxService.SandboxError> {
+  destroy(spaceId: string, sandboxId: string): Effect.Effect<void, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       yield* this.#readRecord(spaceId, sandboxId);
       yield* this.#close(sandboxId);
@@ -231,7 +261,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
   }
 
   /** Stops every sandbox's proxies, leaving their files in place. */
-  close(): Effect.Effect<void, SandboxService.SandboxError> {
+  close(): Effect.Effect<void, MachineService.MachineError> {
     return Effect.forEach([...this.#entries.keys()], (sandboxId) => this.#close(sandboxId), { discard: true });
   }
 
@@ -243,17 +273,17 @@ export class LocalSandboxBackend implements SandboxService.Backend {
     return join(this.#root, sandboxId);
   }
 
-  #resolve(entry: SandboxEntry, path: string): Effect.Effect<string, SandboxService.SandboxError> {
+  #resolve(entry: SandboxEntry, path: string): Effect.Effect<string, MachineService.MachineError> {
     return Effect.try({
       try: () => resolveSandboxPath(entry.workspaceDir, path),
-      catch: (cause) => new SandboxService.SandboxError({ message: errorMessage(cause), cause }),
+      catch: (cause) => new MachineService.MachineError({ message: errorMessage(cause), cause }),
     });
   }
 
   #readRecord(
     spaceId: string,
     sandboxId: string,
-  ): Effect.Effect<SandboxRecord | undefined, SandboxService.SandboxError> {
+  ): Effect.Effect<SandboxRecord | undefined, MachineService.MachineError> {
     return attempt('read sandbox record', async () => {
       let text: string;
       try {
@@ -276,8 +306,8 @@ export class LocalSandboxBackend implements SandboxService.Backend {
   #ensureRecord(
     spaceId: string,
     sandboxId: string,
-    options: SandboxService.CreateOptions = {},
-  ): Effect.Effect<SandboxRecord, SandboxService.SandboxError> {
+    options: SandboxBackend.CreateOptions = {},
+  ): Effect.Effect<SandboxRecord, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       const existing = yield* this.#readRecord(spaceId, sandboxId);
       if (existing) {
@@ -304,7 +334,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
   }
 
   /** The sandbox's live state, creating the sandbox on first use as sandbox-service does. */
-  #open(spaceId: string, sandboxId: string): Effect.Effect<SandboxEntry, SandboxService.SandboxError> {
+  #open(spaceId: string, sandboxId: string): Effect.Effect<SandboxEntry, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       yield* this.#ensureRecord(spaceId, sandboxId);
       const existing = this.#entries.get(sandboxId);
@@ -325,7 +355,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
   #initializeManager(
     workspaceDir: string,
     tmpDir: string,
-  ): Effect.Effect<ISandboxManager, SandboxService.SandboxError> {
+  ): Effect.Effect<ISandboxManager, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       const home = homedir();
       const config = (socketFilterOff: boolean): SandboxRuntimeConfig => ({
@@ -388,11 +418,11 @@ export class LocalSandboxBackend implements SandboxService.Backend {
     });
   }
 
-  #run(entry: SandboxEntry, request: ExecRequest, cwd: string): Effect.Effect<ExecResult, SandboxService.SandboxError> {
+  #run(entry: SandboxEntry, request: ExecRequest, cwd: string): Effect.Effect<ExecResult, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       const exports = yield* Effect.try({
         try: () => envExports({ ...this.#options.env, ...request.env }),
-        catch: (cause) => new SandboxService.SandboxError({ message: errorMessage(cause), cause }),
+        catch: (cause) => new MachineService.MachineError({ message: errorMessage(cause), cause }),
       });
       const result = yield* this.#runScript(entry, [...exports, `cd ${shellQuote(cwd)} || exit 1`, request.command], {
         timeout: request.timeout ?? DEFAULT_EXEC_TIMEOUT,
@@ -424,7 +454,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
     entry: SandboxEntry,
     lines: readonly string[],
     options: { timeout: number; maxOutputBytes: number; input?: Uint8Array },
-  ): Effect.Effect<SpawnResult, SandboxService.SandboxError> {
+  ): Effect.Effect<SpawnResult, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       // The script travels as a file, so newlines, heredocs and quotes reach the shell intact.
       const script = join(entry.tmpDir, `.exec-${randomUUID()}.sh`);
@@ -463,11 +493,11 @@ export class LocalSandboxBackend implements SandboxService.Backend {
       maxOutputBytes,
       input,
     }: { cwd: string; timeout: number; maxOutputBytes: number; input?: Uint8Array },
-  ): Effect.Effect<SpawnResult, SandboxService.SandboxError> {
+  ): Effect.Effect<SpawnResult, MachineService.MachineError> {
     const hostEnv = this.#hostEnv;
     return Effect.gen(function* () {
       const wrapped = yield* attempt('wrap command', () => manager.wrapWithSandbox(command));
-      return yield* Effect.callback<SpawnResult, SandboxService.SandboxError>((resume) => {
+      return yield* Effect.callback<SpawnResult, MachineService.MachineError>((resume) => {
         // Its own process group, so a timeout kills everything the command started, not just the shell.
         const child = spawn('bash', ['-c', wrapped], {
           cwd,
@@ -502,7 +532,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
           clearTimeout(timer);
           resume(
             Effect.fail(
-              new SandboxService.SandboxError({ message: `failed to start command: ${cause.message}`, cause }),
+              new MachineService.MachineError({ message: `failed to start command: ${cause.message}`, cause }),
             ),
           );
         });
@@ -527,7 +557,7 @@ export class LocalSandboxBackend implements SandboxService.Backend {
     action: string,
     lines: readonly string[],
     input?: Uint8Array,
-  ): Effect.Effect<SpawnResult, SandboxService.SandboxError> {
+  ): Effect.Effect<SpawnResult, MachineService.MachineError> {
     return this.#runScript(entry, lines, { timeout: TRANSFER_TIMEOUT, maxOutputBytes: MAX_TRANSFER_BYTES, input }).pipe(
       Effect.flatMap((result) => {
         if (result.timedOut || result.exitCode !== 0 || result.stdout.truncated) {
@@ -536,14 +566,14 @@ export class LocalSandboxBackend implements SandboxService.Backend {
             : result.stdout.truncated
               ? `larger than ${MAX_TRANSFER_BYTES} bytes`
               : result.stderr.text().trim() || `exit ${result.exitCode}`;
-          return Effect.fail(new SandboxService.SandboxError({ message: `${action}: ${reason}` }));
+          return Effect.fail(new MachineService.MachineError({ message: `${action}: ${reason}` }));
         }
         return Effect.succeed(result);
       }),
     );
   }
 
-  #close(sandboxId: string): Effect.Effect<void, SandboxService.SandboxError> {
+  #close(sandboxId: string): Effect.Effect<void, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       const entry = this.#entries.get(sandboxId);
       if (!entry) {
@@ -679,8 +709,8 @@ const isNotFound = (error: unknown): boolean =>
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-const attempt = <T>(action: string, run: () => Promise<T>): Effect.Effect<T, SandboxService.SandboxError> =>
+const attempt = <T>(action: string, run: () => Promise<T>): Effect.Effect<T, MachineService.MachineError> =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new SandboxService.SandboxError({ message: `${action}: ${errorMessage(cause)}`, cause }),
+    catch: (cause) => new MachineService.MachineError({ message: `${action}: ${errorMessage(cause)}`, cause }),
   });

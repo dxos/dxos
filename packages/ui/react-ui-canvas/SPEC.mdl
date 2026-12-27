@@ -135,12 +135,13 @@ type GeometryOps
 ```mdl
 type CameraOps
   desc: >
-    The camera bar's maths over the camera of a dimension whose viewport moves none of its own (3D), given to
-    `createViewDimension`; 2D's camera bar is the engine's own commands.
+    The camera bar's maths over a dimension's camera: `camera3D` for the orbit camera, given to
+    `createViewDimension`, and `camera2D` for the 2D one. 2D's camera bar runs the engine's own animated commands, and
+    reads its zoom percent from `camera2D`.
   fields:
     fit: (camera, document, layout, size) => C        # frame the open layout's elements
     reset: (authored, document, layout, size) => C    # actual size: the authored camera's scale, centred on the content
-    zoom: (camera, factor) => C
+    zoom: (camera, factor, size) => C                 # below 1 closer, about the viewport's centre
     percent: (camera, authored) => number             # the zoom against the authored camera's
 ```
 
@@ -283,8 +284,8 @@ component SceneEditor.Root
 component SceneEditor.Viewport
   desc: >
     The dimension's viewport in the shared frame with the inspector panel (`InspectorPanel.Frame`); its children are
-    the floating panels drawn over it. It draws the editor's bottom bar (testid `scene-bar`), one `ActionToolbar` along
-    its bottom edge that the camera, actions and display parts add their items to (D-59).
+    the floating panels drawn over it. The actions and display parts among them add their items to the editor's one
+    toolbar (testid `scene-bar`), an `ActionToolbar` docked along the top of the canvas (D-67, D-68).
 ```
 
 ```mdl
@@ -306,21 +307,21 @@ component SceneEditor.Tools
 ```mdl
 component SceneEditor.Actions
   desc: >
-    The actions, in the bottom bar after the camera's: the command table's commands. Locked, they go, as every one
+    The actions, leading the toolbar: the command table's commands. Locked, they go, as every one
     edits but Copy.
 ```
 
 ```mdl
 component SceneEditor.Camera
   desc: >
-    The camera bar, leading the bottom bar: fit, actual size, zoom in and out by 1.25, and the zoom as a percentage of the
+    The camera's controls, in a bar of their own that floats at the view's bottom left (D-72): fit, actual size, zoom in and out by 1.25, and the zoom as a percentage of the
     authored camera's. It moves only this viewer's camera, never the scene's.
 ```
 
 ```mdl
 component SceneEditor.Display
   desc: >
-    The display panel (`DisplayPanel`), at the bottom bar's end: the look (each theme with its swatch and a sun or moon for its
+    The display panel (`DisplayPanel`), at the toolbar's end: the look (each theme with its swatch and a sun or moon for its
     mode), the grid, snapping, the axes toggle (its icon by dimension: `vector-two` in 2D, `vector-three` in 3D),
     where the dimension has them guides, and, where the host has shots, the Timeline toggle.
 ```
@@ -338,7 +339,7 @@ component SceneEditor.Notice
 ```mdl
 component SceneEditor.Timeline
   desc: >
-    The Timeline panel, above the actions bar, hidden until the display panel's Timeline toggle shows it: the shots
+    The Timeline panel, above the camera bar, hidden until the display panel's Timeline toggle shows it: the shots
     staging the open scene (a picker when there are several), a play button and a playhead, and a key button that keys
     the selection's animatable fields at the playhead.
 ```
@@ -348,7 +349,7 @@ component SceneEditor.Inspector
   desc: >
     The one inspector panel (`InspectorPanel`), docked beside the viewport or floating over it, with the dock toggle
     on its toolbar. Its sections stack in order — Properties, Views, Objects, Layers, Styles — then the dimension's
-    own; docked, Properties fills the upper half above the rest, split by a seam that can be dragged. In a frame
+    own, edge to edge with no frame of their own (D-74); docked, Properties fills the upper half above the rest, split by a seam that can be dragged. In a frame
     narrower than 800 px it folds to one icon (testid `dock-expand`) that opens it floating, closed again by its
     `dock-collapse` button (D-58).
   slots:
@@ -465,7 +466,14 @@ feat F-15: Display, snapping and axes
   req F-15.6: In 3D the display panel has a Debug toggle that shows the hidden geometry, a viewing aid as the axes
     are and so offered read-only too; a picture draws none. 2D has no such toggle: its engine offers a debug overlay
     of its own as a command ([D-62]).
-  req F-15.6: The Timeline is hidden until the viewer shows it from the display panel.
+  req F-15.7: The Timeline is hidden until the viewer shows it from the display panel.
+  req F-15.8: Snap to grid puts each selected element on the drawing's own grid as one undo step: its low corner on
+    a grid crossing, and its size the nearest whole number of steps, never under its kind's minimum size nor over its
+    maximum (D-69, D-70). A locked element stays as it is.
+  req F-15.9: What has no size of its own to change is only moved: an element that does not resize, a group, and in
+    3D a label and a body turned off the grid's axes. Drawn lines and faces move together, so the corners they share
+    stay joined; none of them moves where one shares a corner with a locked line (D-71). In 2D a link's free ends and
+    control points land on the grid, and a hull snaps the nodes inside it.
 ```
 
 ```mdl
@@ -485,15 +493,17 @@ feat F-17: Camera
   req F-17.2: Fit frames the open layout's elements; actual size takes the authored camera's scale, centred on the
     content; zoom steps by 1.25; the readout is the zoom as a percentage of the authored camera's.
   req F-17.3: A new `refitKey` frames the open layout's content even after the viewer moved the camera, so an
-    agent's edit can bring its result into view.
+    agent's edit can bring its result into view. A key that arrives with an edit frames the content as edited.
 ```
 
 ```mdl
 feat F-18: Panels and inspectors
   uses: [org.dxos.scene]
-  req F-18.1: The panels float over the viewport in the same places in both dimensions: the breadcrumbs top left,
-    the rail at the left below them, and one bar along the bottom with the Timeline above it: the camera's controls
-    at its start, the actions, and the display panel's at its end, with space between the three (D-59).
+  req F-18.1: One toolbar is docked along the top of the canvas in both dimensions, above the viewport and the
+    docked inspector: the actions at its start and the display panel's controls at its end, also where there are no
+    actions, as in a read-only scene (D-67, D-73, D-75). The other panels float over the viewport: the breadcrumbs top left, the camera bar bottom left, the
+    rail at the left between them, and the Timeline along the bottom, above the camera bar (D-72, D-73). A picture (a
+    card, section or slide) that a viewer may move has the breadcrumbs and the camera bar, and no toolbar.
   req F-18.2: One inspector panel serves both dimensions and docks in both; the dock choice is the canvas's view
     state, so it holds in either dimension ([org.dxos.scene#D-66]).
   req F-18.3: The sections are Properties, Views, Objects, Layers and Styles, in that order, then the dimension's
@@ -1099,6 +1109,123 @@ decision D-62: The display's view state gains `debug`, which the viewport contra
   for: user:richburdon
   affects: [F-15.6]
   why: A toggle beside the axes' reaches every host of the editor through one optional field, as the axes' did; wiring 2D's existing overlay to it would give one switch two unrelated meanings.
+```
+
+```mdl
+decision D-63: The Timeline requirement is F-15.7; it had shared the id F-15.6 with the Debug toggle's ([D-62]). Where [D-51] names F-15.6, it means this requirement, now F-15.7.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-15.7]
+  why: Two requirements with one id made Deus's codec test over the repository fail on main.
+```
+
+```mdl
+decision D-64: Both dimensions have `CameraOps`: `camera2D` (fit, reset, zoom and percent over the 2D camera) joins `camera3D`, each in its own module (`dimensions/camera2d.ts`, `camera3d.ts`). 2D's camera bar keeps the engine's animated fit and zoom, and takes its percent from `camera2D`. Both dimensions fill one view state (`ViewState`: selection, tool, drill path and parts as atoms, with the writes), and `viewAspects` builds the Selection and Tools aspects from it: `createViewState` holds the atoms for 3D, and 2D bridges the engine's `CanvasAtoms` into it. Its atoms are read-only, since 2D's drill path is derived; every write goes through the commands.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CameraOps, EditorStore, DimensionConfig]
+  why: The two editors built the same aspects from differently shaped state, and only 3D had camera maths; one shape lets a part read either without a branch (COMMON-CORE-PLAN Phase J.4). The engine keeps its animated moves because they know its fit inset and fit mode, which pure maths over a document does not.
+```
+
+```mdl
+decision D-65: After an agent edits a drawing, the view fits the drawing.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-17.3]
+```
+
+```mdl
+decision D-66: The editor fits one render after a new `refitKey`, once the engine holds the document that came with it. Fills in [D-65].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-17.3]
+  why: The 2D engine takes the document in a layout effect of the render after the key's own, so a fit in the key's own render framed the content from before the edit and left a new shape outside the view.
+  rejected: Reading the document again in plugin-canvas when the key changes; the engine still held the old one.
+```
+
+```mdl
+decision D-67: The toolbar at the bottom of the canvas is docked at the top of the canvas instead of floating over it.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-18.1, SceneEditor.Viewport]
+```
+
+```mdl
+decision D-68: `SceneEditor.Root` draws the docked toolbar as a panel header that spans the viewport and the docked inspector, so it takes room of its own and covers no part of the scene. A picture role a viewer may move keeps the toolbar floating at its bottom. The Timeline takes the bottom edge that the toolbar left. Fills in [D-67].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-18.1, SceneEditor.Root, SceneEditor.Viewport]
+  supersedes: D-59
+  why: Every other article in the app has its toolbar in a header of this kind. A picture has no header to spare in a card or a slide. The rest of [D-59] stands: one `ActionToolbar`, composed from the three parts' item graphs and collapsed by rank.
+```
+
+```mdl
+decision D-69: The canvas has an operation that snaps the selected objects to the grid, both position and size, and respects their minimum sizes.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-15.8, F-15.9]
+```
+
+```mdl
+decision D-70: Snap to grid is one command of the shared table, with the same label, icon and place in both dimensions, and one undo step. It uses the drawing's own grid step, not the level drawn at the current zoom. A minimum size off the grid is taken up to the next whole step. What has no size to change is only moved. Fills in [D-69].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.8, F-15.9]
+  why: The result must not depend on how far the viewer is zoomed. A shape held at an off-grid minimum would not be on the grid. 3D has no minimum size per kind, so one step is its minimum.
+  rejected: An operation for agents in the canvas plugin; an agent already writes any position and size, and the selection is the editor's.
+```
+
+```mdl
+decision D-71: Drawn lines and faces that share a corner with a locked line are not snapped to the grid. Refines [D-70].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.9]
+  why: The locked line stays where it is, so a move would part the corner, and a face whose lines no longer meet is not drawn.
+  rejected: Moving only the lines that do not touch it, which would part them from the others.
+```
+
+```mdl
+decision D-72: The zoom buttons at the left of the toolbar move to a floating menu at the bottom left.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-18.1, SceneEditor.Camera]
+```
+
+```mdl
+decision D-73: The zoom percentage moves with its buttons, in both dimensions and in a picture that a viewer may move, whose toolbar held nothing else. The tool rail ends above the camera bar, and the Timeline is drawn above it. Fills in [D-72].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-18.1, SceneEditor.Camera, SceneEditor.Tools, SceneEditor.Timeline]
+  supersedes: D-68
+  why: A narrow view has no room for the Timeline beside the camera bar. The rest of [D-68] stands: the toolbar is a panel header over the viewport and the docked inspector.
+```
+
+```mdl
+decision D-74: An inspector in the panel has no border, padding or rounded corners around it.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [SceneEditor.Inspector]
+```
+
+```mdl
+decision D-75: The buttons at the end of the top toolbar are always at the right, also when the scene is read-only and the buttons at the left are missing.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-18.1, SceneEditor.Display]
+```
+
+```mdl
+decision D-76: The first and last icons of the inspector panel's toolbar line up with the icons and the carets of the inspectors under it.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [SceneEditor.Inspector]
 ```
 
 ---

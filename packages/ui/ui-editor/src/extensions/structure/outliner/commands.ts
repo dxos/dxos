@@ -9,7 +9,7 @@ import { type Command, type EditorView, keymap } from '@codemirror/view';
 import { escapeLinkLabel } from '../../language/markdown/index.ts';
 import { blockSelectionField, setBlockSelection } from '../blocks/index.ts';
 import { mergeRanges, selectAllItems, selectDown, selectNoneItems, selectUp } from './dnd.ts';
-import { type Item, getRange, treeFacet } from './tree.ts';
+import { type Item, getRange, isSealedItem, treeFacet } from './tree.ts';
 
 //
 // Menu / action scope.
@@ -68,7 +68,9 @@ export const indentItemMore: Command = (view: EditorView) => {
   const current = tree.find(pos);
   if (current) {
     const previous = tree.prev(current);
-    if (previous && current.level <= previous.level) {
+    // The item becomes a child of its previous sibling.
+    const sealed = current.prevSibling && isSealedItem(view.state, current.prevSibling);
+    if (previous && current.level <= previous.level && !sealed) {
       // Indent the current line and all descendants so the whole subtree moves with its parent.
       // NOTE: The markdown extension doesn't provide an indentation service.
       const insert = ' '.repeat(getIndentUnit(view.state));
@@ -193,7 +195,11 @@ export type ItemLink = {
 };
 
 /** A whole item consisting of one markdown link, e.g. the result of {@link replaceItemWithLink}. */
-const ITEM_LINK = /^\[[^\]]*\]\([^)]+\)$/;
+const ITEM_LINK = /^\[(?:\\.|[^\]\\])*\]\(([^)]+)\)$/;
+
+/** The URL of an item that is one whole markdown link. */
+export const getItemLink = (state: EditorState, { contentRange }: Item): string | undefined =>
+  state.doc.sliceString(contentRange.from, contentRange.to).trim().match(ITEM_LINK)?.[1];
 
 /**
  * Whether the action scope's first item is already a single markdown link.
@@ -202,8 +208,8 @@ const ITEM_LINK = /^\[[^\]]*\]\([^)]+\)$/;
  * old link's label, silently orphaning the first one — so callers gate the convert action on this.
  */
 export const isItemLink = (state: EditorState): boolean => {
-  const text = getItemText(state)?.trim();
-  return !!text && ITEM_LINK.test(text);
+  const [item] = getActionScope(state);
+  return !!item && getItemLink(state, item) !== undefined;
 };
 
 /**

@@ -1,0 +1,47 @@
+# stories-support
+
+Storybook demos of a support inbox: messages run through pipeline stages picked from
+`@dxos/pipeline-support`, each message shown as a card with a row per stage.
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `test`     | `org.dxos.mdl.test@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+test QA-1: Run support messages through every stage, then through three picked stages
+  desc: |
+    The Support story sends recorded messages into a mailbox. Each runs through the stages picked for
+    the story: all of them in `Default`, and entity extraction, facts and tasks in `Picked`. No model
+    is involved, so every run gives the same drafts, tasks and document updates.
+  actors: human
+  status: verified
+  given:
+    - storybook serves `stories/stories-support/Support` `Default` and `Picked`
+    - the space holds five canonical documents about Cloudflare Workers, and Ada Okafor of Lumen Labs
+  steps:
+    - name: Send a question the documents answer
+      do: Click "Send next message".
+      expect: Ada's card shows seven stages that all end Done, and the Drafts column holds "Re: CPU time limit", which cites "Workers platform limits: CPU time".
+    - name: Send a question the documents cannot answer
+      do: Click "Send next message" again.
+      expect: Chen's card reads "Respond: 0 drafts", "Update documents: 1 document updated" and "Triage: 1 task"; the Tasks column holds his question and the Drafts column still holds one draft.
+    - name: Let the rest arrive
+      do: Click "Start the generators" and wait for the last message.
+      expect: twelve cards; new people and organizations appear in the Objects column, requests become tasks, and the last card shows Research as Failed with a task made all the same.
+    - name: Pick three stages
+      do: Open the `Picked` story, which sends the first message itself, and click "Send next message".
+      expect: each of the two cards has four rows (Ingest, Extract entities, Extract facts, Triage), both questions become tasks, and the Drafts column stays empty.
+
+## Changelog
+
+```mdl
+decision D-1: The Support story's stages are picked from a catalog. `Default` runs all of them and `Picked` runs entity extraction, facts and tasks, so a viewer sees that the stages compose.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-1]
+  why: The team asked for stages a pipeline can pick from, over both mail and Discord, and to extend the stories in stories-support.
+  rejected: A Discord feed in the story, left for a follow-up; the Discord path is covered by the tests of @dxos/pipeline-support.
+```

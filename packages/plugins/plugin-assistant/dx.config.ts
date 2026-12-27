@@ -13,8 +13,8 @@ import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabili
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownEvents from '@dxos/plugin-markdown/MarkdownEvents';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
 import * as RoutineEvents from '@dxos/plugin-routine/RoutineEvents';
 import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
@@ -175,14 +175,25 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
       // Present from startup so a comment posted before the assistant UI opens can still be answered. Headless hosts
       // (EDGE) provide no operation invoker and host no comment UI.
       Capability.lazyModule(
-        'CommentAgentRunner',
+        'CommentsAgentRunner',
         {
           requires: [Capabilities.OperationInvoker],
-          provides: [AppCapabilities.CommentAgentRunner],
+          provides: [AppCapabilities.CommentsAgentRunner],
           activatesOn: ActivationEvents.Startup,
           environments: ['browser', 'node', 'tauri'],
         },
-        () => import('./src/capabilities/comment-agent-runner.ts', { with: { type: 'module-url' } }),
+        () => import('./src/capabilities/comments-agent-runner.ts', { with: { type: 'module-url' } }),
+      ),
+      // As for comments: a chat can mention the agent before the assistant UI opens.
+      Capability.lazyModule(
+        'ChatAgentRunner',
+        {
+          requires: [Capabilities.OperationInvoker],
+          provides: [AppCapabilities.ChatAgentRunner],
+          activatesOn: ActivationEvents.Startup,
+          environments: ['browser', 'node', 'tauri'],
+        },
+        () => import('./src/capabilities/chat-agent-runner.ts', { with: { type: 'module-url' } }),
       ),
       Capability.lazyModule(
         'Agents',

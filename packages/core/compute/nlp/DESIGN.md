@@ -48,6 +48,16 @@ A single AI call via the existing `@dxos/ai` / `Operation` + `LanguageModel.gene
 deterministic rule/lexicon-based **stub tagger** ships alongside so stories and tests run offline
 with no Anthropic key (matching the pipeline-stub convention); a flag switches to the live model.
 
+### Local tagger
+
+`parseTextLocal` (and `localParser`, its `Parser` form), exported from `@dxos/nlp/local`, tags on
+the device with wink-nlp's English model, whose tags are already UPOS: no model request, about
+0.05 ms a line after a one-off 50 ms model load. It is less accurate than `parseText`, so it serves where every line is tagged, such as
+picking the names of a transcript line; it often calls a word in capitals a common noun ("ECHO").
+Its tokens go through the same alignment as the model's. It has an entry of its own, outside the
+package index, because a plugin bundle for EDGE vendors a package entry whole: through the index,
+every consumer of `@dxos/nlp` (`ui-editor`, and so `plugin-assistant`) would carry the 3.8 MB model.
+
 ## Part 2 — Decoration extension
 
 Lives where editor extensions live (`@dxos/ui-editor`, modeled on `annotations.ts`). The extension

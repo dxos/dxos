@@ -14,7 +14,7 @@ import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as Operation from '@dxos/compute/Operation';
 import { Obj } from '@dxos/echo';
 import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabilities';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { Selection } from '@dxos/react-ui-attention/types';
 import { createComment } from '@dxos/ui-editor/headless';
 import * as Position from '@dxos/util/Position';
@@ -91,6 +91,12 @@ export default Capability.makeModule(
                 const view = capabilities.getAll(MarkdownCapabilities.EditorViews)[0]?.getByDocumentId(objectUri)?.view;
                 if (view) {
                   createComment(view);
+                  return;
+                }
+
+                if (
+                  capabilities.getAll(MarkdownCapabilities.RichEditors)[0]?.getByDocumentId(objectUri)?.createComment()
+                ) {
                   return;
                 }
 

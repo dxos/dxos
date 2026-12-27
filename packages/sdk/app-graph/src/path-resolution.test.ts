@@ -680,6 +680,14 @@ describe('path-resolution', () => {
         url({ key: 'feed', kind: 'item', path: ['feeds'] }),
         url({ key: 'post', kind: 'item', path: ['feeds'], minDepth: 2 }),
         url({ key: 'pin', kind: 'item', path: ['feeds'], minDepth: 3 }),
+        url({ key: 'object', kind: 'item', path: ['collections'], resolve: () => Effect.succeed(null) }),
+        url({
+          key: 'page',
+          kind: 'item',
+          path: ['collections'],
+          resolve: () => Effect.succeed(null),
+          represents: (tail) => tail.at(-2) === 'pages',
+        }),
       ]);
       return builder;
     };
@@ -727,6 +735,11 @@ describe('path-resolution', () => {
       expect(represent('space/feeds/f1')?.key).toBe('feed');
       expect(represent('space/feeds/f1/p1')?.key).toBe('post');
       expect(represent('space/feeds/f1/p1/r1')?.key).toBe('pin');
+    });
+
+    test('a binding that tests its nodes claims them from a broader resolver on the same path', ({ expect }) => {
+      expect(represent('space/collections/c1/deck/pages/p1')).toEqual({ key: 'page', id: 'p1', workspace: 'space' });
+      expect(represent('space/collections/c1/deck/p1')).toEqual({ key: 'object', id: 'p1', workspace: 'space' });
     });
 
     test('a node its bindings do not shape has no URL', ({ expect }) => {

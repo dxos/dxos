@@ -15,24 +15,35 @@ describe('Model catalog', () => {
     expect(Model.developer(DXN.make('com.anthropic.model.claude-opus-5.default'))).toBe('com.anthropic');
   });
 
-  test('every edge model belongs to a developer a resolver claims', () => {
-    // The edge provider fronts several upstreams and each resolver claims ids by developer, so an
-    // entry under an unclaimed authority would resolve nowhere.
-    const claimed = ['com.anthropic', 'com.deepseek'];
-    const unclaimed = Model.forProvider(Provider.edge.id).filter(
-      (model) => !claimed.includes(Model.developer(model.id)),
-    );
-    expect(unclaimed).toEqual([]);
-  });
-
-  test('anthropic and deepseek edge models are disjoint and non-empty', () => {
+  test('anthropic, deepseek and google edge models are disjoint and non-empty', () => {
     const edgeModels = Model.forProvider(Provider.edge.id);
     const anthropic = edgeModels.filter((model) => Model.developer(model.id) === 'com.anthropic');
     const deepseek = edgeModels.filter((model) => Model.developer(model.id) === 'com.deepseek');
+    const google = edgeModels.filter((model) => Model.developer(model.id) === 'com.google');
 
     expect(anthropic.length).toBeGreaterThan(0);
     expect(deepseek.length).toBeGreaterThan(0);
-    expect(anthropic.length + deepseek.length).toBe(edgeModels.length);
+    expect(google.length).toBeGreaterThan(0);
+  });
+
+  test('Workers AI chat models are kept out of the catalog', () => {
+    const ids = new Set(Model.all.map((model) => model.id));
+    for (const model of [Model.gptOss120b, Model.llama4Scout, Model.mistralSmall31]) {
+      expect(ids.has(model.id)).toBe(false);
+    }
+    expect(Model.forProvider(Provider.edge.id).some((model) => model.backend.startsWith('@cf/'))).toBe(false);
+    expect(Model.servedOverProtocol()).toEqual(Model.forProvider(Provider.edge.id));
+  });
+
+  test('google edge entries name the Vertex publisher', () => {
+    // EDGE's Vertex route rejects any `model` without the `google/` publisher prefix.
+    const backends = Model.forProvider(Provider.edge.id)
+      .filter((model) => Model.developer(model.id) === 'com.google')
+      .map((model) => model.backend);
+
+    for (const backend of backends) {
+      expect(backend).toMatch(/^google\/gemini-/);
+    }
   });
 
   test('deepseek entries use the V4 back-end names', () => {

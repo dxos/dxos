@@ -5,8 +5,8 @@
 import React, { useMemo } from 'react';
 
 import { Fact } from '@dxos/echo-memory';
+import { Support } from '@dxos/pipeline-support';
 
-import { Support } from '../types/index.ts';
 import { ListModule, type ListRow } from './ListModule.tsx';
 import { useSupport } from './SupportContext.tsx';
 

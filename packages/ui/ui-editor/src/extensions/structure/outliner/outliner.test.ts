@@ -219,3 +219,10 @@ describe('outliner commands', () => {
     }
   });
 });
+
+describe('isItemLink', () => {
+  test('an escaped bracket stays in the label', ({ expect }) => {
+    const state = EditorState.create({ doc: '- [a \\[b\\]](echo:///1)', extensions, selection: { anchor: 3 } });
+    expect(isItemLink(state)).toBe(true);
+  });
+});

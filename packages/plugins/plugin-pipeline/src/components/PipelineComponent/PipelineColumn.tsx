@@ -30,10 +30,13 @@ import { usePipeline } from './PipelineContext.tsx';
 
 const PIPELINE_COLUMN_NAME = 'PipelineColumn';
 
-export type PipelineColumnProps = Pick<MosaicTileProps<Pipeline.Column>, 'classNames' | 'location' | 'data' | 'debug'>;
+export type PipelineColumnProps = Pick<
+  MosaicTileProps<Pipeline.Column>,
+  'classNames' | 'location' | 'data' | 'debug' | 'draggable'
+>;
 
 // TODO(wittjosiah): Support item DnD reordering (ordering needs to be stored on the view presentation collection).
-export const PipelineColumn = ({ data: column, location, classNames, debug }: PipelineColumnProps) => {
+export const PipelineColumn = ({ data: column, location, classNames, debug, draggable }: PipelineColumnProps) => {
   const { t } = Hooks.useTranslation(PipelineNamespace.key);
   const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
   // Subscribe to the view target for reactivity.
@@ -82,6 +85,7 @@ export const PipelineColumn = ({ data: column, location, classNames, debug }: Pi
         data={column}
         location={location}
         classNames={classNames}
+        draggable={draggable}
         dragHandle={dragHandle}
       >
         <Panel.Header>

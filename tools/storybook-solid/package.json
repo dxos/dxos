@@ -41,5 +41,6 @@
     "storybook-solidjs-vite": "catalog:",
     "vite": "catalog:",
     "vite-plugin-solid": "catalog:"
-  }
+  },
+  "slice": "testing"
 }

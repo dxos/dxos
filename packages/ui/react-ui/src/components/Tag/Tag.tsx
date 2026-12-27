@@ -13,6 +13,7 @@ import { type ChromaticPalette, type MessageValence, type NeutralPalette } from 
 
 import { translationKey } from '#translations';
 
+import { Flex } from '../../layout/Flex/Flex.tsx';
 import { recipes } from '../../recipes.ts';
 import { composable, composableProps } from '../../util/slots.ts';
 import * as Icon from '../Icon/Icon.tsx';
@@ -139,3 +140,52 @@ export const Tag = composable<HTMLElement, TagProps>(
 );
 
 Tag.displayName = 'Tag';
+
+export type TagIconItem = {
+  id: string;
+  icon: string;
+  /** Names the icon for assistive tech, and on hover. */
+  label: string;
+  hue?: TagHue;
+};
+
+export type TagIconGroupProps = Pick<TagProps, 'variant'> & {
+  items: readonly TagIconItem[];
+  /** The ids of the items that are on; the others are neutral. All are on by default. */
+  value?: readonly string[];
+  /** Makes each tag a toggle, and is called with the ids that are then on, in the order of `items`. */
+  onValueChange?: (value: string[]) => void;
+};
+
+/** A spaced row of square tags that each hold only an icon, e.g. the kinds of thing a list accepts. */
+export const IconGroup = composable<HTMLDivElement, TagIconGroupProps>(
+  ({ items, value, onValueChange, variant, ...props }, forwardedRef) => {
+    const isOn = (id: string) => value?.includes(id) ?? true;
+    const toggle = (id: string) =>
+      onValueChange?.(items.map((item) => item.id).filter((other) => isOn(other) !== (other === id)));
+
+    return (
+      <Flex
+        {...composableProps(props, { role: onValueChange ? 'group' : 'list' })}
+        gap='xs'
+        align='center'
+        ref={forwardedRef}
+      >
+        {items.map(({ id, icon, label, hue }) => (
+          <Tag
+            key={id}
+            {...(onValueChange ? { 'aria-pressed': isOn(id), 'onClick': () => toggle(id) } : { role: 'listitem' })}
+            title={label}
+            hue={isOn(id) ? hue : 'neutral'}
+            variant={variant}
+            classNames='aspect-square justify-center px-0'
+          >
+            <Icon.Icon icon={icon} label={label} />
+          </Tag>
+        ))}
+      </Flex>
+    );
+  },
+);
+
+IconGroup.displayName = 'Tag.IconGroup';

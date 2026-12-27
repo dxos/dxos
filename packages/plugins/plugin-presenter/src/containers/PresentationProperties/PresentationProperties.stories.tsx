@@ -12,6 +12,9 @@ import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { SlideFooterProvider, SlidePositionProvider } from '@dxos/react-ui-slides';
+import * as Layout from '@dxos/react-ui/Layout';
+import * as Panel from '@dxos/react-ui/Panel';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 
@@ -30,7 +33,10 @@ const greeting = 'Hello';
 \`\`\`
 `;
 
-/** A slide painted with the deck's theme and footer, as the third of twelve, so each change in the form shows at once. */
+/**
+ * A slide painted with the deck's theme and footer, as the third of twelve, beside the form so each change in it
+ * shows at once.
+ */
 const ExampleSlide = ({ presentation }: { presentation: Presentation.Presentation }) => {
   const [theme] = useObject(presentation, 'theme');
   const [footer] = useObject(presentation, 'footer');
@@ -57,14 +63,22 @@ const DefaultStory = () => {
   }
 
   return (
-    <div className='flex flex-col dx-fill overflow-hidden'>
-      {/* The form's root lays its rows out as the parent's children, so it gets its own box. */}
-      <div className='shrink-0'>
-        <PresentationProperties presentation={presentation} />
-      </div>
-      <div className='relative flex dx-grow p-4' data-testid='example-slide'>
+    <div className='grid grid-cols-3 dx-fill overflow-hidden'>
+      <div className='relative col-span-2 flex min-w-0 p-4' data-testid='example-slide'>
         <ExampleSlide presentation={presentation} />
       </div>
+      {/* The standard scrolling pane: the Body's first Container takes the panel's gutter on either side. */}
+      <Panel.Root>
+        <Panel.Body asChild>
+          <ScrollArea.Root>
+            <ScrollArea.Viewport asChild>
+              <Layout.Container padBlock>
+                <PresentationProperties presentation={presentation} />
+              </Layout.Container>
+            </ScrollArea.Viewport>
+          </ScrollArea.Root>
+        </Panel.Body>
+      </Panel.Root>
     </div>
   );
 };
@@ -94,8 +108,10 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+export const Default: Story = {};
+
 /** The deck's theme, colors and fonts are top-level fields; unset, the fonts name the theme's defaults. */
-export const Default: Story = {
+export const FieldsTest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     for (const label of [

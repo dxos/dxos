@@ -2,7 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
-import React, { forwardRef, useMemo, useState } from 'react';
+import React, { forwardRef, useCallback, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppGraph from '@dxos/app-graph/AppGraph';
@@ -11,7 +11,7 @@ import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import { getHotkeyScope, keySymbols } from '@dxos/react-focus';
-import { SearchList, useSearchListResults } from '@dxos/react-ui-search';
+import { SearchList, type SearchListItemProps, useSearchListInput, useSearchListResults } from '@dxos/react-ui-search';
 import * as Button from '@dxos/react-ui/Button';
 import * as Dialog from '@dxos/react-ui/Dialog';
 import * as UiHooks from '@dxos/react-ui/Hooks';
@@ -91,8 +91,9 @@ export const CommandsDialogContent = forwardRef<HTMLDivElement, CommandsDialogCo
               {results.map((action) => {
                 const shortcut = resolveKeyBinding(action.properties.keyBinding);
 
+                const Item = AppGraphNode.isActionGroup(action) ? ActionGroupItem : SearchList.Item;
                 return (
-                  <SearchList.Item
+                  <Item
                     value={action.id}
                     key={action.id}
                     label={Theme.toLocalizedString(action.properties.label, t)}
@@ -104,6 +105,7 @@ export const CommandsDialogContent = forwardRef<HTMLDivElement, CommandsDialogCo
                       }
 
                       if (AppGraphNode.isActionGroup(action)) {
+                        handleSearch('');
                         setSelected(action.id);
                         return;
                       }
@@ -143,3 +145,14 @@ export const CommandsDialogContent = forwardRef<HTMLDivElement, CommandsDialogCo
 );
 
 CommandsDialogContent.displayName = 'CommandsDialogContent';
+
+/** Clears the query that found the group, because its actions need not match it. */
+const ActionGroupItem = ({ onSelect, ...props }: SearchListItemProps) => {
+  const { onQueryChange } = useSearchListInput();
+  const handleSelect = useCallback(() => {
+    onQueryChange('');
+    onSelect?.();
+  }, [onQueryChange, onSelect]);
+
+  return <SearchList.Item {...props} onSelect={handleSelect} />;
+};

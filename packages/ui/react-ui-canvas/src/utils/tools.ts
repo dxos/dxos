@@ -162,8 +162,8 @@ export const foldRuns = <T>(entries: readonly ToolEntry<T>[]): ToolRun<T>[] =>
 export const toolEntries = (nodes: NodeRegistry, links: LinkRegistry, capabilities: Capabilities): ToolEntry[][] =>
   toolGroups(nodes, links, capabilities).map((group) => group.entries);
 
-/** Whether a press on an element selects (and drags) it: with Select, and with a create tool, which makes only on empty space. */
-export const pressSelects = (tool: Tool): boolean => tool.kind === 'select' || tool.kind === 'node';
+/** Whether a press on an element selects (and drags) it: only with Select, since a create tool draws over shapes. */
+export const pressSelects = (tool: Tool): boolean => tool.kind === 'select';
 
 export const sameTool = (left: Tool, right: Tool): boolean =>
   left.kind === 'node'
@@ -172,13 +172,14 @@ export const sameTool = (left: Tool, right: Tool): boolean =>
       ? right.kind === 'link' && left.path === right.path
       : left.kind === right.kind;
 
-/** The tool a key picks, among those the scene allows. */
+/** The tool a key picks, among those the scene allows and the host offers (`allow`; every tool when unset). */
 export const toolForKey = (
   nodes: NodeRegistry,
   links: LinkRegistry,
   capabilities: Capabilities,
   key: string,
+  allow?: (tool: Tool) => boolean,
 ): Tool | undefined =>
   toolEntries(nodes, links, capabilities)
     .flat()
-    .find((entry) => entry.key !== undefined && entry.key === key.toUpperCase())?.tool;
+    .find((entry) => entry.key !== undefined && entry.key === key.toUpperCase() && (allow?.(entry.tool) ?? true))?.tool;

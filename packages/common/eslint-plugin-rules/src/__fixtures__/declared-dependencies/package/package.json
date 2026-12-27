@@ -1,0 +1,7 @@
+{
+  "name": "@fixture/declared-dependencies",
+  "private": true,
+  "dependencies": { "@scope/runtime": "*", "@types/typed": "*" },
+  "devDependencies": { "dev-lib": "*", "known-lib": "*" },
+  "peerDependencies": { "peer-lib": "*" }
+}

@@ -2,18 +2,22 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import { Format } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { useDynamicRef } from '@dxos/react-hooks';
 import * as Button from '@dxos/react-ui/Button';
+import * as Dialog from '@dxos/react-ui/Dialog';
+import { useTranslation } from '@dxos/react-ui/Hooks';
 import * as Input from '@dxos/react-ui/Input';
 
+import { translationKey } from '#translations';
 import { type FormFieldRendererProps } from '#types';
 
 import { useFormExtensions } from '../../hooks/index.ts';
 import { FormStaticValue } from '../FormFieldRow.tsx';
+import { FormErrorText } from '../FormParts.tsx';
 import { presentationFor } from '../presentation.tsx';
 import { InputEditor } from './InputEditor.tsx';
 
@@ -42,6 +46,8 @@ export const TextField = ({
   // writes, through the latest callbacks, and only while the value is still the one it started from.
   const latest = useDynamicRef({ value, onValueChange, onBlur });
   const runRef = useRef(0);
+  const [actionFailed, setActionFailed] = useState(false);
+  const { t } = useTranslation(translationKey);
   useEffect(
     () => () => {
       runRef.current++;
@@ -68,6 +74,7 @@ export const TextField = ({
   const key = format === Format.TypeFormat.Key;
   const handleAction = () => {
     const run = ++runRef.current;
+    setActionFailed(false);
     return action
       ?.run(value || undefined)
       .then((next) => {
@@ -76,51 +83,62 @@ export const TextField = ({
           latest.current.onBlur();
         }
       })
-      .catch((error) => log.warn('field action failed', { error }));
+      .catch((error) => {
+        log.warn('field action failed', { error });
+        if (run === runRef.current && latest.current.value === value) {
+          setActionFailed(true);
+        }
+      });
   };
 
   return (
-    <Input.Root
-      noAutoFill
-      autoFocus={autoFocus}
-      disabled={!!readonly}
-      placeholder={placeholder}
-      // A row that draws no label names its control itself.
-      aria-label={showLabel ? undefined : label || undefined}
-      value={value}
-      onBlur={onBlur}
-      onChange={(event) => {
-        runRef.current++;
-        onValueChange(type, event.target.value);
-      }}
-      // Enter commits the field as leaving it does, so an auto-saving form saves without the user tabbing away.
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-          onBlur();
-        }
-        // Escape drops the uncommitted edit, so the field shows the saved value and its blur saves nothing.
-        if (event.key === 'Escape') {
+    <>
+      <Input.Root
+        noAutoFill
+        autoFocus={autoFocus}
+        // A popup moves the focus once it is open, to what is marked with this rather than to what already has it.
+        {...(autoFocus && { [Dialog.DIALOG_AUTOFOCUS_ATTRIBUTE]: '' })}
+        disabled={!!readonly}
+        placeholder={placeholder}
+        // A row that draws no label names its control itself.
+        aria-label={showLabel ? undefined : label || undefined}
+        value={value}
+        onBlur={onBlur}
+        onChange={(event) => {
           runRef.current++;
-          onRevert();
+          setActionFailed(false);
+          onValueChange(type, event.target.value);
+        }}
+        // Enter commits the field as leaving it does, so an auto-saving form saves without the user tabbing away.
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            onBlur();
+          }
+          // Escape drops the uncommitted edit, so the field shows the saved value and its blur saves nothing.
+          if (event.key === 'Escape') {
+            runRef.current++;
+            onRevert();
+          }
+        }}
+        data-testid={jsonPath}
+        end={
+          action && (
+            <Button.Root
+              variant='ghost'
+              compact
+              icon={action.icon}
+              iconOnly
+              label={action.label}
+              disabled={!!readonly}
+              data-testid={`${jsonPath}.action`}
+              onClick={handleAction}
+            />
+          )
         }
-      }}
-      data-testid={jsonPath}
-      end={
-        action && (
-          <Button.Root
-            variant='ghost'
-            compact
-            icon={action.icon}
-            iconOnly
-            label={action.label}
-            disabled={!!readonly}
-            data-testid={`${jsonPath}.action`}
-            onClick={handleAction}
-          />
-        )
-      }
-      {...((presentation === 'title' || presentation === 'plain') && { variant: presentation })}
-      {...(key && { variant: 'mono', spellCheck: false, autoCorrect: 'off', autoCapitalize: 'none' })}
-    />
+        {...((presentation === 'title' || presentation === 'plain') && { variant: presentation })}
+        {...(key && { variant: 'mono', spellCheck: false, autoCorrect: 'off', autoCapitalize: 'none' })}
+      />
+      <FormErrorText>{actionFailed && t('action-failed.error', { action: action?.label })}</FormErrorText>
+    </>
   );
 };

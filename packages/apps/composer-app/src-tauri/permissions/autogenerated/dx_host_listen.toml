@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dx-host-listen"
+description = "Enables the dx_host_listen command without any pre-configured scope."
+commands.allow = ["dx_host_listen"]
+
+[[permission]]
+identifier = "deny-dx-host-listen"
+description = "Denies the dx_host_listen command without any pre-configured scope."
+commands.deny = ["dx_host_listen"]

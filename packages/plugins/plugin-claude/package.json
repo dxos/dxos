@@ -77,6 +77,11 @@
       "types": "./dist/types/src/types/ClaudeAgentSession.d.ts",
       "import": "./dist/lib/ClaudeAgentSession.mjs"
     },
+    "./ClaudeCodeOperation": {
+      "source": "./src/types/ClaudeCodeOperation.ts",
+      "types": "./dist/types/src/types/ClaudeCodeOperation.d.ts",
+      "import": "./dist/lib/ClaudeCodeOperation.mjs"
+    },
     "./ClaudeEvents": {
       "source": "./src/types/ClaudeEvents.ts",
       "types": "./dist/types/src/types/ClaudeEvents.d.ts",
@@ -212,17 +217,16 @@
     "@dxos/plugin-connector": "workspace:*",
     "@dxos/plugin-projects": "workspace:*",
     "@dxos/protocols": "workspace:*",
+    "@dxos/react-ui-form": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/util": "workspace:*",
     "@tauri-apps/api": "catalog:",
-    "@tauri-apps/plugin-dialog": "catalog:",
     "@tauri-apps/plugin-shell": "catalog:",
     "effect": "catalog:",
     "ws": "catalog:"
   },
   "devDependencies": {
     "@dxos/echo-client": "workspace:*",
-    "@dxos/log": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/plugin-tasks": "workspace:*",
     "@dxos/react-ui": "workspace:*",
@@ -236,5 +240,6 @@
   "peerDependencies": {
     "@dxos/react-ui": "workspace:^",
     "react": "catalog:"
-  }
+  },
+  "slice": "plugin-integrations"
 }

@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 import { rmSync, writeFileSync } from 'node:fs';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import { afterAll, bench, describe } from 'vitest';
+import { afterAll, describe, test } from 'vitest';
 
 import { waitForCondition } from '@dxos/async';
 import { Filter, Obj, Order, Query, type QueryResult, Ref, Type } from '@dxos/echo';
@@ -514,19 +514,16 @@ describe(
   { tags: ['manual'], timeout: 1_200_000 },
   () => {
     for (const shape of SHAPES) {
-      bench(
-        `run: ${shape.label}`,
-        async () => {
+      test(`run: ${shape.label}`, async ({ bench }) => {
+        await bench(`run: ${shape.label}`, async () => {
           const results = await runExpecting(warm.db, shape);
           checksum += results.length;
-        },
-        WARM_OPTIONS,
-      );
+        }).run(WARM_OPTIONS);
+      });
     }
 
-    bench(
-      'reactive first result (type + property)',
-      async () => {
+    test('reactive first result (type + property)', async ({ bench }) => {
+      await bench('reactive first result (type + property)', async () => {
         const { value: count, unsubscribe } = await awaitFirstResult(
           warm.db,
           distinctPropertyQuery(),
@@ -537,13 +534,11 @@ describe(
           throw new Error(`reactive: expected ${EXPECTED_MATCHES} results, got ${count}`);
         }
         checksum += count;
-      },
-      WARM_OPTIONS,
-    );
+      }).run(WARM_OPTIONS);
+    });
 
-    bench(
-      'cold: reload + open + run type + property',
-      async () => {
+    test('cold: reload + open + run type + property', async ({ bench }) => {
+      await bench('cold: reload + open + run type + property', async () => {
         const reloadStart = performance.now();
         await cold.peer.reload();
         const db = await cold.peer.openLastDatabase();
@@ -570,8 +565,7 @@ describe(
           failures.push(`cold run: ${error instanceof Error ? error.message : String(error)}`);
           throw error;
         }
-      },
-      COLD_OPTIONS,
-    );
+      }).run(COLD_OPTIONS);
+    });
   },
 );

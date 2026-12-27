@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Measurement } from './score.ts';
+import { type Measurement, type Unit } from './score.ts';
 
 type Properties = Record<string, string | number | boolean>;
 
@@ -161,6 +161,20 @@ const RUN_METRICS: ReadonlyArray<{ id: string; keys: string[]; reduce: 'max' | '
   { id: 'run > turn to request p50', keys: ['turnToRequestP50Ms'], reduce: 'max', when: 'turnToRequestCount' },
   { id: 'run > turn to request max', keys: ['turnToRequestMaxMs'], reduce: 'max', when: 'turnToRequestCount' },
 ];
+
+const RUN_BYTES = new Set(
+  RUN_METRICS.filter(({ keys }) => keys.every((key) => key.includes('Bytes'))).map(({ id }) => id),
+);
+
+/** The unit of a metric that has no budget to name it. */
+export const unitOfId = (id: string): Unit =>
+  groupOfId(id) === WORK_GROUP
+    ? id.split(' > ')[0].endsWith('Bytes')
+      ? 'bytes'
+      : 'count'
+    : RUN_BYTES.has(id)
+      ? 'bytes'
+      : 'ms';
 
 /**
  * Every iteration's reading of each work counter, keyed `<name> > <stage>`. A counter whose

@@ -243,7 +243,7 @@ const formatResult = (n: number) => String(n);
 
 ### `index.ts` — Barrel with lazy handler set
 
-Export definitions and create a keyed handler set. See `packages/plugins/plugin-markdown/src/skills/functions/` for reference.
+Export definitions and create a keyed handler set. See `packages/plugins/plugin-document/src/skills/functions/` for reference.
 
 ```ts
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';

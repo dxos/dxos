@@ -3,3 +3,4 @@
 //
 
 export * from './EmojiPicker.tsx';
+export * from './shortcodes.ts';

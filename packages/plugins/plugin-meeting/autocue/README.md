@@ -1,14 +1,16 @@
 # Four-person meeting video
 
 How the QA-2 recordings (`PLUGIN.mdl`) are made: Alien Labs scopes the Cairn dashboard on a four-person call.
-Astrid (the local user) joins late and waves. Lucía leads and shares the DXOS Architecture "Plugin metrics" sheet.
-The transcript fills in beside the call. Every participant is a video file played through plugin-calls'
-simulated participants, so nothing needs a camera, EDGE or the Cloudflare media server.
+Astrid (the local user) finds the call in the Alien Labs calendar, creates its meeting, opens it from the event's
+heading, and joins late and waves. Lucía leads and shares the Alien Labs "Cache hit rate, last 60 days" sheet.
+The transcript fills in beside the call. Every call tile is a video file played through plugin-calls' simulated
+participants, so nothing needs a camera or the Cloudflare media server. The call does need the dev EDGE: Ben is a
+second browser context invited into the space, so Astrid can follow him and his sketch syncs to her.
 
 | File                                                                                  | Role                                                                    |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | [`fieldstone-dashboard.conversation.json`](fieldstone-dashboard.conversation.json)    | Cast, voices, motion prompts, Higgsfield prompts, script and timing.    |
-| [`plugin-metrics-screenshare.mjs`](plugin-metrics-screenshare.mjs)                    | Records the screen Lucía shares.                                        |
+| [`cache-hit-rate-screenshare.mjs`](cache-hit-rate-screenshare.mjs)                    | Records the screen Lucía shares.                                        |
 | [`four-person-call.mjs`](four-person-call.mjs)                                        | Records the call in Composer, with the live transcript (QA-2).          |
 | [`plugin-calls/autocue/simulated-call.mjs`](../../plugin-calls/autocue/simulated-call.mjs) | Records the `SimulatedCall` story.                                  |
 | [`autocue/scripts/heygen.mjs`](../../../../.agents/skills/autocue/scripts/heygen.mjs) | HeyGen avatars, line clips and whole-track takes.                       |
@@ -82,8 +84,8 @@ node .agents/skills/autocue/scripts/driver.mjs --url http://localhost:4173 --out
 node .agents/skills/autocue/scripts/trim-static.mjs --in temp/meeting/screenshare/session.webm --out temp/meeting/screenshare/demo.webm --theme light
 ```
 
-Run `plugin-metrics-screenshare.mjs` through the driver (`{"op":"run","file":…}`) between the two commands. It
-creates a DXOS Architecture space, opens Plugin metrics, then opens the chart, clears "Horizontal bars" and saves.
+Run `cache-hit-rate-screenshare.mjs` through the driver (`{"op":"run","file":…}`) between the two commands. It
+creates an Alien Labs space, opens the cache hit rate sheet, then opens its chart and runs the pointer along it.
 
 ## 6. Tracks
 
@@ -102,15 +104,15 @@ cp temp/meeting/tracks/*.webm temp/meeting/tracks/timeline.json tools/storybook-
 
 ## 7. Takes
 
-Record both in light mode, without captions, at scale 1, with autoplay allowed. `MEETING_TRACKS` points the
-flows at the tracks:
+Record both in light mode at scale 1, with autoplay allowed; the call take shows captions, so its follow is
+captioned. `MEETING_TRACKS` points the flows at the tracks:
 
 ```bash
-MEETING_TRACKS=$PWD/temp/meeting/tracks node .agents/skills/autocue/scripts/driver.mjs --scale 1 --theme light --captions off --out temp/meeting/take --url http://localhost:4173 --chromium-args --autoplay-policy=no-user-gesture-required
+MEETING_TRACKS=$PWD/temp/meeting/tracks node .agents/skills/autocue/scripts/driver.mjs --scale 1 --theme light --captions on --out temp/meeting/take --url http://localhost:4173 --chromium-args --autoplay-policy=no-user-gesture-required
 MEETING_TRACKS=$PWD/temp/meeting/tracks node .agents/skills/autocue/scripts/driver.mjs --scale 1 --theme light --captions off --out temp/meeting/story --url 'http://localhost:9009/iframe.html?id=plugins-plugin-calls-components-simulatedcall--default&viewMode=story' --chromium-args --autoplay-policy=no-user-gesture-required
 ```
 
-Run `four-person-call.mjs` on the first (after a `goto`) and `simulated-call.mjs` on the second, then stop each
+Run `four-person-call.mjs` on the first (after a `goto`, with `"countdown": false` on `run`) and `simulated-call.mjs` on the second, then stop each
 driver and trim with `trim-static.mjs` as in step 5. The call's moving video keeps the trimmer from cutting
 anything after the join, so the audio stays in step.
 

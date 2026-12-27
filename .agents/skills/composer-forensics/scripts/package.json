@@ -29,5 +29,6 @@
     "@dxos/keys": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "crc-32": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

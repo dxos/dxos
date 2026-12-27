@@ -367,7 +367,7 @@ A div that hosts a canvas, CodeMirror, iframe, epub.js, reveal.js, TradingView, 
 | library    | src/containers/BookArticle/BookArticle.tsx                                                                 | `grid grid-rows-[minmax(0,1fr)]` on `Panel.Body`                                                          |
 | lingo      | src/containers/FlashcardsArticle/FlashcardsArticle.tsx, src/containers/ReaderArticle/ReaderArticle.tsx     | `flex flex-col` on `Panel.Body`                                                                           |
 | magazine   | src/components/PostContent/PostContent.tsx                                                                 | `flex flex-col gap-3 p-4` on `ScrollArea.Viewport`                                                        |
-| markdown   | src/containers/MarkdownArticle/MarkdownArticle.tsx                                                         | `flex flex-col` on `Panel.Body`                                                                           |
+| markdown   | src/containers/DocumentArticle/DocumentArticle.tsx                                                         | `flex flex-col` on `Panel.Body`                                                                           |
 | onboarding | Welcome.tsx                                                                                                | `flex flex-col gap-6` on `Tabs.Root`                                                                      |
 | qa         | src/containers/TestPlanArticle/TestPlanArticle.tsx, src/containers/TestRunArticle/TestRunArticle.tsx       | `flex flex-col gap-4 p-4` on `Panel.Body`                                                                 |
 | studio     | src/containers/MediaArtifactArticle/MediaArtifactArticle.tsx, MediaArtifactForm.tsx                        | `grid grid-rows-[1fr_1fr] gap-2`, `grid grid-rows-[auto_1fr] dx-document overflow-hidden` on `Panel.Body` |
@@ -610,7 +610,7 @@ Clamped or faded snippet text in cards and collapsibles.
 | inbox    | src/components/ConversationStack/ConversationStack.tsx                                         | `line-clamp-2` in `Collapsible.Trigger`; `h-6 leading-6 line-clamp-1` |
 | library  | src/containers/BookArticle/BookInfo.tsx                                                        | `max-h-52 overflow-hidden`                                            |
 | magazine | MagazineTile.tsx, src/containers/PostCard/PostCard.tsx, src/components/PostStack/PostStack.tsx | `line-clamp-3`/`line-clamp-5`                                         |
-| markdown | src/containers/MarkdownCard/MarkdownCard.tsx                                                   | `mask-b-from-[calc(100%-8rem)] mask-b-to-100%`                        |
+| markdown | src/containers/DocumentCard/DocumentCard.tsx                                                   | `mask-b-from-[calc(100%-8rem)] mask-b-to-100%`                        |
 
 **Proposed:** `Card.Text`/`Typography` `lines` already exists. Split the first-line-centring metrics out of it (limitation (l)) so `lines` becomes a drop-in clamp, add a `fade` option to `Card.Row`/`Card.Text`, and give `Collapsible` a collapsed height.
 
@@ -771,7 +771,7 @@ Single-file needs with no shared pattern.
   - `dx-expand` on a top-level `Panel.Root`: code CodeArticle; sandbox RepositoryViewer.
   - Sole child of `Panel.Body` that could take `asChild`: tasks TaskSetArticle (`TaskList.Viewport dx-expand`); mobile MobileMain (`NavigationStack size-full`); support SupportCompanion/SupportHomeCompanion (`ScrollArea.Root` without `asChild`).
   - Atproto PdsBrowser: `dx-grow overflow-hidden` vs Flex `grow`, and `overflow-hidden` on `ScrollArea.Root`.
-  - Overflow and height classes: markdown EditableMarkdownCard (`Card.Section overflow-hidden`); inbox AttachmentArticle (`h-full` on viewport); sheet SheetContent (`min-h-0`).
+  - Overflow and height classes: markdown EditableDocumentCard (`Card.Section overflow-hidden`); inbox AttachmentArticle (`h-full` on viewport); sheet SheetContent (`min-h-0`).
   - Card.Row and status parts: inbox EventEditor (`items-center` on `Card.Row`); doctor DiagnosticsPanel (`Status.Progress block`); studio FrameDetail/EmptyPanel/StoryboardArticle/FrameCompanion (`Status.Empty h-full`).
   - Grow and spacing classes: calls Lobby/ResponsiveGrid (bare `grow` vs Flex `grow`); status-bar StatusBar (`space-x-2` → `gap`).
 - **Display toggles through `mx`:** deck ComplementarySidebar `hidden lg:grid`; chess ChessArticle `hidden @4xl:flex` (limitation (h)).

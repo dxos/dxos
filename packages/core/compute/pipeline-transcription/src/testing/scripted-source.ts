@@ -6,7 +6,7 @@ import * as Stream from 'effect/Stream';
 
 import { TranscriptEvent } from '../types/index.ts';
 
-export type ScriptedBlock = { text: string; started?: string };
+export type ScriptedUtterance = { text: string; started?: string };
 
 export type ScriptedSourceOptions = {
   /** Append a trailing silence event (drives on-silence stages). Default: true. */
@@ -14,18 +14,20 @@ export type ScriptedSourceOptions = {
 };
 
 /**
- * Build a deterministic {@link TranscriptEvent} stream from a fixture of blocks. Emits a `block`
+ * Build a deterministic {@link TranscriptEvent} stream from a fixture. Emits an `utterance`
  * event per entry, then (by default) a trailing `silence`. No audio or network — for testbench and CI.
  */
 export const scriptedSource = (
-  blocks: readonly ScriptedBlock[],
+  utterances: readonly ScriptedUtterance[],
   options: ScriptedSourceOptions = {},
 ): Stream.Stream<TranscriptEvent> => {
-  const events: TranscriptEvent[] = blocks.map((block, index) =>
-    TranscriptEvent.block({
-      _tag: 'transcript',
-      started: block.started ?? new Date(index * 1000).toISOString(),
-      text: block.text,
+  const events: TranscriptEvent[] = utterances.map(({ started, text }, index) =>
+    TranscriptEvent.utterance({
+      _tag: 'utterance',
+      id: `scripted-${index}`,
+      final: true,
+      text,
+      start: started ? Date.parse(started) : index * 1_000,
     }),
   );
   if (options.silence !== false) {

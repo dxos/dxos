@@ -27,4 +27,26 @@ describe('StubWidget', () => {
     expect(block('a').updateDOM(element, view)).toBe(true);
     view.destroy();
   });
+
+  test('stays mounted when CodeMirror draws it again before destroying the first drawing', ({ expect }) => {
+    const roots = new Map<string, HTMLElement>();
+    const widget = new StubWidget({
+      id: 'a',
+      Component: () => null,
+      props: { _tag: 'link', range: { from: 0, to: 0 } },
+      notifier: {
+        ...notifier,
+        mounted: ({ id, root }) => roots.set(id, root),
+        unmounted: (id, root) => roots.get(id) === root && roots.delete(id),
+      },
+    });
+    const view = new EditorView({ parent: document.createElement('div') });
+    const first = widget.toDOM(view);
+    const second = widget.toDOM(view);
+    widget.destroy(first);
+    expect(roots.get('a')).toBe(second);
+    widget.destroy(second);
+    expect(roots.size).toBe(0);
+    view.destroy();
+  });
 });

@@ -2,11 +2,15 @@
 // Copyright 2026 DXOS.org
 //
 
+import { existsSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
+import * as path from 'node:path';
 
 import { log } from '@dxos/log';
 
-import { Shell } from '#shell';
+import { DevShellError, Shell } from '#shell';
 
 import { materializeScripts } from './apply-edits-program.ts';
 import * as ExecRunner from './exec-runner.ts';
@@ -25,6 +29,10 @@ export const MAX_TIMEOUT = 600_000;
 /** Per-stream output cap, in characters; beyond this the stream is clipped and `truncated` is set. */
 export const MAX_OUTPUT_CHARS = 200_000;
 
+/** A dev server request: browsers use HTTP/2 when the server has TLS. */
+export type AnyRequest = IncomingMessage | Http2ServerRequest;
+export type AnyResponse = ServerResponse | Http2ServerResponse;
+
 export type MakeOptions = {
   /** Root every script starts in; a request may name a subdirectory but never escape it. */
   root: string;
@@ -33,13 +41,15 @@ export type MakeOptions = {
   maxOutputChars?: number;
   /** Route to answer on; defaults to {@link Shell.PATH}. */
   path?: string;
+  /** Route that serves files under the root; defaults to {@link Shell.FILES_PATH}. */
+  filesPath?: string;
   /** Shell binary; defaults to `bash`. */
   shell?: string;
   /** Process that runs the scripts; a vite host prepares one early, other hosts get one started on first request. */
   runner?: ExecRunner.ExecRunner;
 };
 
-export type Middleware = ((req: IncomingMessage, res: ServerResponse, next: () => void) => Promise<void>) & {
+export type Middleware = ((req: AnyRequest, res: AnyResponse, next: () => void) => Promise<void>) & {
   /** Stops the runner this middleware started or was given. */
   close: () => Promise<void>;
 };
@@ -61,6 +71,7 @@ export const make = ({
   maxTimeout = MAX_TIMEOUT,
   maxOutputChars = MAX_OUTPUT_CHARS,
   path = Shell.PATH,
+  filesPath = Shell.FILES_PATH,
   shell = 'bash',
   runner = ExecRunner.make(),
 }: MakeOptions): Middleware => {
@@ -73,8 +84,9 @@ export const make = ({
   // never call it — but the mounted root is the first thing to check when a tool misbehaves.
   log.debug('dev shell mounted', { path, root: realRoot, scriptsDir });
 
-  const middleware = async (req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> => {
-    if (req.method !== 'POST' || !req.url?.startsWith(path)) {
+  const middleware = async (req: AnyRequest, res: AnyResponse, next: () => void): Promise<void> => {
+    const isFiles = req.url?.startsWith(filesPath) ?? false;
+    if (req.method !== 'POST' || !(isFiles || req.url?.startsWith(path))) {
       return next();
     }
 
@@ -93,8 +105,12 @@ export const make = ({
 
     // Belt to the same braces, for a client that is not a browser and sends the header anyway.
     const origin = req.headers.origin;
-    if (origin && hostOf(origin) !== req.headers.host) {
+    if (origin && hostOf(origin) !== hostHeader(req)) {
       return fail(res, 403, 'cross-origin request');
+    }
+
+    if (isFiles) {
+      return serveFiles(realRoot, req, res);
     }
 
     let request: Shell.Request;
@@ -141,9 +157,98 @@ export const make = ({
   return Object.assign(middleware, { close: runner.close });
 };
 
+/**
+ * One file call under the root. A path that resolves outside it, through `..` or a symlink, is refused, as a `cwd`
+ * is; a file being written may not exist yet, so its parent directory is what is checked.
+ */
+const serveFiles = async (root: string, req: AnyRequest, res: AnyResponse): Promise<void> => {
+  let request: Shell.FilesRequest;
+  try {
+    request = JSON.parse(await readBody(req));
+  } catch (error) {
+    return fail(res, 400, `unparseable request: ${String(error)}`);
+  }
+  if (typeof request.path !== 'string' || request.path.length === 0) {
+    return fail(res, 400, 'path must be a non-empty string');
+  }
+  log.info('files', { op: request.op, path: request.path });
+
+  const answer = (body: unknown) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
+    res.end(JSON.stringify(body));
+  };
+  try {
+    switch (request.op) {
+      case 'read': {
+        const file = resolveWithin(root, request.path);
+        return answer({ content: (await fs.readFile(file)).toString('base64') });
+      }
+      case 'write': {
+        const target = path.resolve(root, request.path);
+        // Checked before anything is created: `mkdir` on a path that climbs out would make directories outside the root.
+        const offset = path.relative(root, target);
+        if (offset.startsWith('..') || path.isAbsolute(offset)) {
+          return fail(res, 403, 'path is outside the configured root');
+        }
+        // A symlinked ancestor would redirect `mkdir` outside the root, so the deepest existing one is resolved first.
+        let existing = path.dirname(target);
+        while (!existsSync(existing)) {
+          existing = path.dirname(existing);
+        }
+        resolveWithin(root, existing);
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        const directory = resolveWithin(root, path.dirname(target));
+        const file = path.join(directory, path.basename(target));
+        // The file may itself be a symlink, dangling or not, which `writeFile` would follow out of the root.
+        const link = await fs.lstat(file).catch(() => undefined);
+        if (link?.isSymbolicLink()) {
+          resolveWithin(root, file);
+        }
+        await fs.writeFile(file, Buffer.from(request.content, 'base64'));
+        return answer({});
+      }
+      case 'list': {
+        const directory = resolveWithin(root, request.path);
+        const dirents = await fs.readdir(directory, { withFileTypes: true });
+        const entries = await Promise.all(
+          dirents.map(async (entry): Promise<Shell.FileEntry> => {
+            if (entry.isDirectory()) {
+              return { name: entry.name, type: 'directory' };
+            }
+            // A dangling symlink has no size to report; it is listed rather than failing the whole listing.
+            const size = await fs.stat(path.join(directory, entry.name)).then(
+              (stats) => stats.size,
+              () => undefined,
+            );
+            return { name: entry.name, type: 'file', ...(size !== undefined && { size }) };
+          }),
+        );
+        return answer({ entries });
+      }
+      default:
+        return fail(res, 400, 'op must be read, write or list');
+    }
+  } catch (error) {
+    const missing = error instanceof DevShellError ? !existsSync(path.resolve(root, request.path)) : isNotFound(error);
+    return fail(
+      res,
+      missing ? 404 : error instanceof DevShellError ? 403 : 400,
+      missing ? `no such file: ${request.path}` : messageOf(error),
+    );
+  }
+};
+
+const isNotFound = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 /** Whether a peer address is this machine, including the IPv4-mapped IPv6 form. */
 export const isLoopback = (address: string | undefined): boolean =>
   address !== undefined && (address === '::1' || /^127\./.test(address) || /^::ffff:127\./.test(address));
+
+/** The host a request was sent to: HTTP/2, which browsers use over TLS, carries it as `:authority` and sends no `host`. */
+export const hostHeader = (req: AnyRequest) => req.headers.host ?? req.headers[':authority'];
 
 /** An opaque origin — `null`, from a sandboxed frame — has no host, so it can never match. */
 export const hostOf = (origin: string): string | undefined => {
@@ -164,12 +269,12 @@ export const hostOf = (origin: string): string | undefined => {
 const clampTimeout = (requested: number | undefined, fallback: number, max: number): number =>
   typeof requested === 'number' && Number.isFinite(requested) && requested > 0 ? Math.min(requested, max) : fallback;
 
-export const fail = (res: ServerResponse, status: number, error: string): void => {
+export const fail = (res: AnyResponse, status: number, error: string): void => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ error }));
 };
 
-export const readBody = (req: IncomingMessage): Promise<string> =>
+export const readBody = (req: AnyRequest): Promise<string> =>
   new Promise((resolve, reject) => {
     // Chunks are concatenated as bytes and decoded once: appending them as strings decodes each
     // independently, so a multi-byte character split across two packets arrives as replacement

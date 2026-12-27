@@ -17,7 +17,7 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { DXN } from '@dxos/keys';
 import * as DeckCapabilities from '@dxos/plugin-deck/DeckCapabilities';
 import type * as DeckSchema from '@dxos/plugin-deck/DeckSchema';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 
 import { PresenterOperation } from '#types';
 

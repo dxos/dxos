@@ -3,7 +3,7 @@
 //
 
 /**
- * The Transcription story's `File` variant plays an audio file and RealtimeKit transcribes it as it plays: the file's
+ * The TranscriptionInCall story's `File` variant plays an audio file and RealtimeKit transcribes it as it plays: the file's
  * track streams through the identity's one-person meeting on the preview EDGE, and each sentence RealtimeKit returns
  * appends as a message.
  *
@@ -13,7 +13,7 @@
  *
  *   DX_STORIES=plugins/plugin-transcription VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve
  *   node .agents/skills/autocue/scripts/driver.mjs --port 7333 --out /tmp/demo \
- *     --url 'http://localhost:9009/iframe.html?id=plugins-plugin-transcription-stories-transcription--file&viewMode=story' \
+ *     --url 'http://localhost:9009/iframe.html?id=plugins-plugin-transcription-stories-transcriptionincall--file&viewMode=story' \
  *     --chromium-args --autoplay-policy=no-user-gesture-required,--force-webrtc-ip-handling-policy=disable_non_proxied_udp
  *
  * The story binds its new identity to a `test+*@dxos.org` account itself, because calls-service serves only identities

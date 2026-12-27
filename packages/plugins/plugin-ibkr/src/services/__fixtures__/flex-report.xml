@@ -1,24 +1,54 @@
 <FlexQueryResponse queryName="Composer" type="AF">
-<FlexStatements count="1">
-<FlexStatement accountId="U0000000" fromDate="20250101" toDate="20251231">
+<FlexStatements count="2">
+<FlexStatement accountId="U0000001" fromDate="20250101" toDate="20251231">
+<AccountInformation accountId="U0000001" currency="USD" name="Fictional Trader" />
+<EquitySummaryInBase>
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20251230" cash="2090" stock="7300" total="9390" />
+<EquitySummaryByReportDateInBase accountId="U0000001" currency="USD" reportDate="20251231" cash="2102.47" stock="7440" total="9542.47" />
+</EquitySummaryInBase>
 <OpenPositions>
 <!-- Mirrors live Flex output: no levelOfDetail attribute. The aggregate row per instrument has an
      empty openDateTime (it spans every lot); each tax-lot row carries its own openDateTime. -->
-<OpenPosition accountId="U0000000" currency="USD" symbol="ACME" position="15" markPrice="200" positionValue="3000" costBasisPrice="160" costBasisMoney="2400" fifoPnlUnrealized="600" openDateTime="" />
-<OpenPosition accountId="U0000000" currency="USD" symbol="ACME" position="10" markPrice="200" positionValue="2000" costBasisPrice="150" costBasisMoney="1500" fifoPnlUnrealized="500" openDateTime="20240115;120000" />
-<OpenPosition accountId="U0000000" currency="USD" symbol="ACME" position="5" markPrice="200" positionValue="1000" costBasisPrice="180" costBasisMoney="900" fifoPnlUnrealized="100" openDateTime="20250820;120000" />
-<OpenPosition accountId="U0000000" currency="EUR" symbol="GLBX" position="8" markPrice="50" positionValue="400" costBasisPrice="55" costBasisMoney="440" fifoPnlUnrealized="-40" openDateTime="" />
-<OpenPosition accountId="U0000000" currency="EUR" symbol="GLBX" position="8" markPrice="50" positionValue="400" costBasisPrice="55" costBasisMoney="440" fifoPnlUnrealized="-40" openDateTime="20250610;100000" />
+<OpenPosition accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="ACME" description="ACME CORP" conid="1000001" isin="US0000000011" listingExchange="NASDAQ" position="15" markPrice="200" positionValue="3000" costBasisPrice="160" costBasisMoney="2400" fifoPnlUnrealized="600" openDateTime="" originatingTransactionID="" />
+<OpenPosition accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="ACME" description="ACME CORP" conid="1000001" isin="US0000000011" listingExchange="NASDAQ" position="10" markPrice="200" positionValue="2000" costBasisPrice="150" costBasisMoney="1500" fifoPnlUnrealized="500" openDateTime="20240115;120000" originatingTransactionID="5001" />
+<OpenPosition accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="ACME" description="ACME CORP" conid="1000001" isin="US0000000011" listingExchange="NASDAQ" position="5" markPrice="200" positionValue="1000" costBasisPrice="180" costBasisMoney="900" fifoPnlUnrealized="100" openDateTime="20250820;120000" originatingTransactionID="5002" />
+<OpenPosition accountId="U0000001" currency="EUR" fxRateToBase="1.1" assetCategory="STK" subCategory="ETF" symbol="GLBX" description="GLOBEX WORLD ETF" conid="1000002" isin="IE0000000022" listingExchange="IBIS" position="8" markPrice="50" positionValue="400" costBasisPrice="55" costBasisMoney="440" fifoPnlUnrealized="-40" openDateTime="" originatingTransactionID="" />
+<OpenPosition accountId="U0000001" currency="EUR" fxRateToBase="1.1" assetCategory="STK" subCategory="ETF" symbol="GLBX" description="GLOBEX WORLD ETF" conid="1000002" isin="IE0000000022" listingExchange="IBIS" position="8" markPrice="50" positionValue="400" costBasisPrice="55" costBasisMoney="440" fifoPnlUnrealized="-40" openDateTime="20250610;100000" originatingTransactionID="5003" />
+<OpenPosition accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="BOLT" description="BOLTWORKS INDUSTRIES" conid="1000003" isin="US0000000039" listingExchange="NYSE" position="20" markPrice="200" positionValue="4000" costBasisPrice="150" costBasisMoney="3000" fifoPnlUnrealized="1000" openDateTime="" originatingTransactionID="" />
+<OpenPosition accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="BOLT" description="BOLTWORKS INDUSTRIES" conid="1000003" isin="US0000000039" listingExchange="NYSE" position="20" markPrice="200" positionValue="4000" costBasisPrice="150" costBasisMoney="3000" fifoPnlUnrealized="1000" openDateTime="20250402;093000" originatingTransactionID="5004" />
 </OpenPositions>
 <Trades>
-<Trade accountId="U0000000" currency="USD" symbol="ACME" tradeDate="20240115" buySell="BUY" quantity="10" tradePrice="150" ibCommission="-1" />
-<Trade accountId="U0000000" currency="USD" symbol="WIDG" tradeDate="20260521" buySell="SELL" quantity="-4" tradePrice="200" ibCommission="-1" />
-<Lot accountId="U0000000" currency="USD" symbol="WIDG" openDateTime="20240301" tradeDate="20260521" quantity="-4" cost="700" proceeds="804.8" fifoPnlRealized="104.8" />
+<Trade accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" symbol="ACME" description="ACME CORP" conid="1000001" isin="US0000000011" listingExchange="NASDAQ" transactionID="5001" tradeID="7001" tradeDate="20240115" buySell="BUY" quantity="10" tradePrice="150" ibCommission="-1" />
+<Trade accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" symbol="WIDG" description="WIDGET HOLDINGS" conid="1000004" isin="US0000000047" listingExchange="NASDAQ" transactionID="5010" tradeID="7010" tradeDate="20260521" buySell="SELL" quantity="-4" tradePrice="200" ibCommission="-1" />
+<Lot accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" symbol="WIDG" description="WIDGET HOLDINGS" conid="1000004" isin="US0000000047" listingExchange="NASDAQ" transactionID="5010" originatingTransactionID="4999" openDateTime="20240301" tradeDate="20260521" quantity="-4" cost="700" proceeds="804.8" fifoPnlRealized="104.8" />
 </Trades>
+<CashTransactions>
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" symbol="ACME" description="ACME(US0000000011) CASH DIVIDEND USD 1.25 PER SHARE" conid="1000001" isin="US0000000011" listingExchange="NASDAQ" type="Dividends" dateTime="20250315;202000" amount="12.5" transactionID="6001" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="STK" symbol="ACME" description="ACME(US0000000011) CASH DIVIDEND - US TAX" conid="1000001" isin="US0000000011" listingExchange="NASDAQ" type="Withholding Tax" dateTime="20250315;202000" amount="-1.88" transactionID="6002" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="CASH" description="USD CREDIT INT FOR NOV-2025" type="Broker Interest Received" dateTime="20251203;202000" amount="3.21" transactionID="6003" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="CASH" description="CASH RECEIPTS / ELECTRONIC FUND TRANSFERS" type="Deposits/Withdrawals" dateTime="20250102" amount="1000" transactionID="6004" />
+<CashTransaction accountId="U0000001" currency="USD" fxRateToBase="1" assetCategory="CASH" description="MARKET DATA SUBSCRIPTION" type="Other Fees" dateTime="20250601" amount="-10" transactionID="6005" />
+</CashTransactions>
 <CashReport>
-<CashReportCurrency accountId="U0000000" currency="USD" endingCash="1234.56" />
-<CashReportCurrency accountId="U0000000" currency="EUR" endingCash="789.01" />
-<CashReportCurrency accountId="U0000000" currency="BASE_SUMMARY" endingCash="2099.57" />
+<CashReportCurrency accountId="U0000001" currency="USD" endingCash="1234.56" />
+<CashReportCurrency accountId="U0000001" currency="EUR" endingCash="789.01" />
+<CashReportCurrency accountId="U0000001" currency="BASE_SUMMARY" endingCash="2102.47" />
+</CashReport>
+</FlexStatement>
+<FlexStatement accountId="U0000002" fromDate="20250101" toDate="20251231">
+<AccountInformation accountId="U0000002" currency="USD" name="Fictional Trader IRA" />
+<OpenPositions>
+<OpenPosition currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="ACME" description="ACME CORP" conid="1000001" isin="US0000000011" listingExchange="NASDAQ" position="3" markPrice="200" positionValue="600" costBasisPrice="170" costBasisMoney="510" fifoPnlUnrealized="90" openDateTime="" originatingTransactionID="" />
+<OpenPosition currency="USD" fxRateToBase="1" assetCategory="STK" subCategory="COMMON" symbol="ACME" description="ACME CORP" conid="1000001" isin="US0000000011" listingExchange="NASDAQ" position="3" markPrice="200" positionValue="600" costBasisPrice="170" costBasisMoney="510" fifoPnlUnrealized="90" openDateTime="20250905;110000" originatingTransactionID="5101" />
+</OpenPositions>
+<Trades>
+</Trades>
+<CashTransactions>
+<CashTransaction currency="USD" fxRateToBase="1" assetCategory="CASH" description="DISBURSEMENT" type="Deposits/Withdrawals" dateTime="20251110" amount="-200" transactionID="6101" />
+</CashTransactions>
+<CashReport>
+<CashReportCurrency currency="USD" endingCash="500" />
+<CashReportCurrency currency="BASE_SUMMARY" endingCash="500" />
 </CashReport>
 </FlexStatement>
 </FlexStatements>

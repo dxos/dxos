@@ -7,7 +7,6 @@ import * as Effect from 'effect/Effect';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import { type SpaceId } from '@dxos/keys';
 
 import { SheetCapabilities } from '#types';
@@ -15,8 +14,7 @@ import { SheetCapabilities } from '#types';
 /**
  * Builds the per-space compute graph registry by adapting the shared
  * {@link Capabilities.ProcessManagerRuntime} into a
- * {@link FunctionsRuntimeProvider} that resolves {@link Operation.Service}
- * from the space's service layer.
+ * {@link FunctionsRuntimeProvider} whose invocations run in the sheet's space.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -33,7 +31,8 @@ export default Capability.makeModule(
         getRuntime: (spaceId: SpaceId) => ({
           runPromise: <A, E>(effect: Effect.Effect<A, E, Operation.Service>) =>
             processManagerRuntime.runPromise(
-              effect.pipe(Effect.provide(ServiceResolver.provide({ space: spaceId }, Operation.Service))),
+              // The invoker is the runtime's own, not a space-scoped service; the space reaches the run as an option.
+              effect.pipe(Effect.provide(Operation.withInvocationOptions({ spaceId }))),
             ),
         }),
       },

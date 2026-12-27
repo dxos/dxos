@@ -16,7 +16,7 @@ import {
   setSelectedCompletion,
   startCompletion,
 } from '@codemirror/autocomplete';
-import { type EditorState, type Extension, Facet, Prec } from '@codemirror/state';
+import { EditorState, type Extension, Facet, Prec } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, keymap } from '@codemirror/view';
 
 export type CommandData = { sentinel: string; description?: string };
@@ -116,7 +116,7 @@ const hiddenTooltipTheme = EditorView.theme({
   },
 });
 
-export type CommandCompletionOption = { label: string; detail?: string };
+export type CommandCompletionOption = { label: string; displayLabel?: string; detail?: string };
 
 export type CommandCompletionState = {
   open: boolean;
@@ -168,6 +168,51 @@ export const closeCommandCompletion = (view: EditorView): void => {
   closeCompletion(view);
 };
 
+/** Completes `$` instructions and prompt-leading `/` commands. */
+const commandSource = (getCommands: () => CommandData[]): Extension => {
+  const source = (context: CompletionContext): CompletionResult | null => {
+    const toOption = ({ sentinel, description }: CommandData) => ({
+      label: sentinel,
+      detail: description,
+      apply: /^\s/.test(context.state.sliceDoc(context.pos, context.pos + 1)) ? sentinel : `${sentinel} `,
+    });
+
+    if (context.explicit && context.pos === 0) {
+      const all = getCommands();
+      const narrowed = (typed: string): CompletionResult | null =>
+        /^[$/]?[\w:-]*$/.test(typed)
+          ? {
+              from: 0,
+              filter: false,
+              options: narrowCommands(all, typed).map(({ sentinel, description }) => ({
+                label: sentinel,
+                detail: description,
+                apply: applyAtStart(all, sentinel),
+              })),
+              update: (_current, from, to, { state }) => narrowed(state.sliceDoc(from, to)),
+            }
+          : null;
+      return narrowed('');
+    }
+
+    const word = context.matchBefore(/[$/][\w:-]*/);
+    if (!word || (word.from === word.to && !context.explicit)) {
+      return null;
+    }
+    // Slash commands are prompt-leading only, so a mid-sentence path fragment never completes.
+    if (context.state.sliceDoc(word.from, word.from + 1) === '/' && word.from !== 0) {
+      return null;
+    }
+    const options = matchCommands(getCommands(), context.state.sliceDoc(word.from, word.to));
+    if (options.length === 0) {
+      return null;
+    }
+    return { from: word.from, options: options.map(toOption) };
+  };
+
+  return EditorState.languageData.of(() => [{ autocomplete: source }]);
+};
+
 export const commands = ({ getCommands }: CommandsOptions): Extension => [
   commandCompletionHost.of(true),
   hiddenTooltipTheme,
@@ -210,49 +255,9 @@ export const commands = ({ getCommands }: CommandsOptions): Extension => [
       },
     ]),
   ),
-  autocompletion({
-    override: [
-      (context: CompletionContext): CompletionResult | null => {
-        const toOption = ({ sentinel, description }: CommandData) => ({
-          label: sentinel,
-          detail: description,
-          apply: /^\s/.test(context.state.sliceDoc(context.pos, context.pos + 1)) ? sentinel : `${sentinel} `,
-        });
-
-        if (context.explicit && context.pos === 0) {
-          const all = getCommands();
-          const narrowed = (typed: string): CompletionResult | null =>
-            /^[$/]?[\w:-]*$/.test(typed)
-              ? {
-                  from: 0,
-                  filter: false,
-                  options: narrowCommands(all, typed).map(({ sentinel, description }) => ({
-                    label: sentinel,
-                    detail: description,
-                    apply: applyAtStart(all, sentinel),
-                  })),
-                  update: (_current, from, to, { state }) => narrowed(state.sliceDoc(from, to)),
-                }
-              : null;
-          return narrowed('');
-        }
-
-        const word = context.matchBefore(/[$/][\w:-]*/);
-        if (!word || (word.from === word.to && !context.explicit)) {
-          return null;
-        }
-        // Slash commands are prompt-leading only, so a mid-sentence path fragment never completes.
-        if (context.state.sliceDoc(word.from, word.from + 1) === '/' && word.from !== 0) {
-          return null;
-        }
-        const options = matchCommands(getCommands(), context.state.sliceDoc(word.from, word.to));
-        if (options.length === 0) {
-          return null;
-        }
-        return { from: word.from, options: options.map(toOption) };
-      },
-    ],
-  }),
+  // Language data rather than `override`, so other completions (emojis) work in the same editor.
+  commandSource(getCommands),
+  autocompletion(),
   // The host editor's `submit()` extension also binds Enter at `Prec.highest`; ties between equal
   // precedences break by extension order, so the caller must place this extension ahead of `submit()`.
   // `completionStatus`/`acceptCompletion` are imported from the same module as `autocompletion()` above

@@ -26,6 +26,7 @@ const handler: Operation.WithHandler<typeof RegistryOperation.QueryPlugins> = Re
             id,
             name: plugin.meta.profile.name,
             description: plugin.meta.profile.description,
+            tags: plugin.meta.profile.tags,
             core: core.has(id),
             enabled: enabled.has(id),
             // Enabled is a choice, active is a fact: a plugin contributes nothing until one of its

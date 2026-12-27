@@ -12,6 +12,9 @@ export const translations = [
       [translationKey]: {
         'query-editor.placeholder': 'Enter text to filter, or a query (e.g., "#tag")',
 
+        'query-filter-save-button.label': 'Save',
+        'query-filter-clear-button.label': 'Clear',
+
         'picker-select.label': 'Select',
         'picker-none.label': 'None',
         'picker-type.placeholder': 'Type',

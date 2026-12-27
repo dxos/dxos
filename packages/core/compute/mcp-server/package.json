@@ -36,6 +36,7 @@
   "dependencies": {
     "@dxos/agent-code-mode": "workspace:*",
     "@dxos/compute": "workspace:*",
+    "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/keys": "workspace:*",
@@ -49,5 +50,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "beast": {}
+  "beast": {},
+  "slice": "runtime-shared"
 }

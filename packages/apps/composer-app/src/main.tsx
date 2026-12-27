@@ -60,11 +60,13 @@ import {
   initializeObservability,
   isFalse,
   isTrue,
+  parseScriptedModel,
   prespawnWorker,
   readBootAssetFailure,
   registerPreloadErrorHandler,
   reportBootAssetFailure,
   reportWebProcessTerminations,
+  requestPersistentStorage,
   restoreDragRegionFocus,
   runStorageResetMigration,
   setSafeModeUrl,
@@ -76,6 +78,7 @@ import {
   startupProfiler,
   translations,
 } from './util/index.ts';
+import { offerClientServices } from './util/offer-client-services.ts';
 import { consumeTakeover, showPausedPage } from './util/paused.ts';
 import { watchWindowCorners } from './util/window-corners.ts';
 
@@ -110,6 +113,7 @@ declare const __DX_BUILD_TIME__: number;
 // Session id for the agent debug port when the dev server was launched with the debug-port flag.
 // Always '' in production builds, so the port cannot be auto-started on a deployed origin.
 declare const __DX_DEBUG_PORT_SESSION__: string;
+declare const __DX_HOST_BRIDGE__: boolean;
 
 // Merged onto `@dxos/app-framework/Devtools`'s `ComposerDevtools` (the type behind `globalThis.composer`)
 // rather than declared fresh — a second `declare global { var composer }` here would collide with
@@ -238,6 +242,12 @@ const createAssetCache = async (isPwa: boolean, isTauri: boolean): Promise<Plugi
   }
   return PluginAssetCache.noop();
 };
+
+/**
+ * Drawings are stored as this plugin's canvases, which nothing else draws, and it became a default after many profiles
+ * had saved their list. By key, since not every plugin set holds it.
+ */
+const RECENT_DEFAULTS = ['org.dxos.plugin.canvas'];
 
 const createDedicatedWorker = () =>
   new Worker(new URL('./workers/dedicated-worker.ts', import.meta.url), {
@@ -517,6 +527,9 @@ const main = async () => {
     window.addEventListener(
       Hooks.STARTUP_ACTIVATED_EVENT,
       () => {
+        // Asked on every boot because Chromium grants by site engagement, so an early denial can later succeed.
+        void EffectEx.runPromise(requestPersistentStorage(navigator.storage));
+
         const failure = readBootAssetFailure();
         void observability
           .then(async (obs) => {
@@ -646,6 +659,11 @@ const main = async () => {
     getDebugPortController().start({ session: __DX_DEBUG_PORT_SESSION__, persist: true });
   }
 
+  // The popover is a second page of the same app, and one page answers `dx`.
+  if (!isPopover) {
+    void offerClientServices({ client, services, isDesktopApp: isTauri && !isMobile, isDevServer: __DX_HOST_BRIDGE__ });
+  }
+
   startupMark('plugins:start');
 
   const isPwa = !isFalse(getEnvString(config, 'DX_PWA'));
@@ -680,8 +698,9 @@ const main = async () => {
     isStrict: !isFalse(getEnvString(config, 'DX_STRICT')),
     // Loopback only: a shared link must not swap a reader's assistant for the perf script.
     scriptedModel:
-      url.searchParams.get(PARAM_MODEL) === 'scripted' &&
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'),
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+        ? parseScriptedModel(url.searchParams.get(PARAM_MODEL))
+        : undefined,
   };
 
   // `getPlugins` is synchronous: each plugin's main entry exposes only
@@ -809,7 +828,9 @@ const main = async () => {
       pluginRegistryProvider,
       plugins,
       defaults,
-      cacheEnabled: true,
+      recentDefaults: RECENT_DEFAULTS,
+      // The mocked scene needs its own plugin set, which a profile's saved list would replace.
+      cacheEnabled: conf.scriptedModel !== 'service-discovery',
       safeMode,
       // The useLoading state machine ticks every `debounce` ms (Loading → FadeIn → FadeOut → Done),
       // so the gap between `Startup` activated and `<Placeholder>` dismissed is at least 2× debounce.

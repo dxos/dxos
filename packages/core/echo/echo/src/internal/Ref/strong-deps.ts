@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { EID, type SpaceId, type URI } from '@dxos/keys';
+import { DXN, EID, type SpaceId, type URI } from '@dxos/keys';
 
 import { EntityKind } from '../common/types/entity.ts';
 import { MetaId, RelationSourceDXNId, RelationTargetDXNId } from '../common/types/model-symbols.ts';
@@ -29,18 +29,17 @@ export interface StrongDepRefs {
 }
 
 /**
- * Direct strong-dependency URIs of an entity: the schema (only when stored as an object), the
- * relation source/target, the parent, and the tags. Returns URIs (cross-space `echo:` EIDs and queue-item
- * EIDs included); a persisted schema is an `echo:` URI, a static/registry type is a `dxn:` URI.
+ * Direct strong-dependency URIs of an entity: the type, the relation source/target, the parent, and the
+ * tags. Returns URIs (cross-space `echo:` EIDs and queue-item EIDs included); a persisted schema is an
+ * `echo:` URI, a static/registry type is a `dxn:` URI.
  *
- * A static/registry type (`dxn:`) is intentionally NOT a strong dep: it is always synchronously
- * available through the registry, so gating on it would needlessly delay surfacing. Only a
- * persisted (db-backed) schema, addressed by an `echo:` URI, must load before its instances.
+ * A registry type may have to come from a remote registry, so resolvers wait for it, but they surface the
+ * entity without it when no registry knows it.
  */
 export const getStrongDependencyUris = (refs: StrongDepRefs, owningSpaceId?: SpaceId): URI.URI[] => {
   const res: URI.URI[] = [];
 
-  if (refs.type != null && EID.tryParse(refs.type) != null) {
+  if (refs.type != null && (DXN.isDXN(refs.type) || EID.tryParse(refs.type) != null)) {
     res.push(qualifyToSpace(refs.type, owningSpaceId));
   }
 

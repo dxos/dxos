@@ -23,6 +23,11 @@
       "types": "./dist/types/src/AiMetering.d.ts",
       "import": "./dist/lib/AiMetering.mjs"
     },
+    "./Budget": {
+      "source": "./src/Budget.ts",
+      "types": "./dist/types/src/Budget.d.ts",
+      "import": "./dist/lib/Budget.mjs"
+    },
     "./AgentIdentity": {
       "source": "./src/AgentIdentity.ts",
       "types": "./dist/types/src/AgentIdentity.d.ts",
@@ -62,6 +67,11 @@
       "source": "./src/types/Instructions.ts",
       "types": "./dist/types/src/types/Instructions.d.ts",
       "import": "./dist/lib/types/Instructions.mjs"
+    },
+    "./MachineService": {
+      "source": "./src/MachineService.ts",
+      "types": "./dist/types/src/MachineService.d.ts",
+      "import": "./dist/lib/MachineService.mjs"
     },
     "./Operation": {
       "source": "./src/Operation.ts",
@@ -109,11 +119,6 @@
       "types": "./dist/types/src/types/SpecReview.d.ts",
       "import": "./dist/lib/types/SpecReview.mjs"
     },
-    "./Runnable": {
-      "source": "./src/Runnable.ts",
-      "types": "./dist/types/src/Runnable.d.ts",
-      "import": "./dist/lib/Runnable.mjs"
-    },
     "./Script": {
       "source": "./src/types/Script.ts",
       "types": "./dist/types/src/types/Script.d.ts",
@@ -124,15 +129,25 @@
       "types": "./dist/types/src/Service.d.ts",
       "import": "./dist/lib/Service.mjs"
     },
-    "./ServiceResolver": {
-      "source": "./src/ServiceResolver.ts",
-      "types": "./dist/types/src/ServiceResolver.d.ts",
-      "import": "./dist/lib/ServiceResolver.mjs"
+    "./ServiceBroker": {
+      "source": "./src/ServiceBroker.ts",
+      "types": "./dist/types/src/ServiceBroker.d.ts",
+      "import": "./dist/lib/ServiceBroker.mjs"
     },
-    "./ShellService": {
-      "source": "./src/ShellService.ts",
-      "types": "./dist/types/src/ShellService.d.ts",
-      "import": "./dist/lib/ShellService.mjs"
+    "./ServiceEndpoint": {
+      "source": "./src/ServiceEndpoint.ts",
+      "types": "./dist/types/src/ServiceEndpoint.d.ts",
+      "import": "./dist/lib/ServiceEndpoint.mjs"
+    },
+    "./ServiceRegistry": {
+      "source": "./src/ServiceRegistry.ts",
+      "types": "./dist/types/src/ServiceRegistry.d.ts",
+      "import": "./dist/lib/ServiceRegistry.mjs"
+    },
+    "./ServiceStub": {
+      "source": "./src/ServiceStub.ts",
+      "types": "./dist/types/src/ServiceStub.d.ts",
+      "import": "./dist/lib/ServiceStub.mjs"
     },
     "./Skill": {
       "source": "./src/types/Skill.ts",
@@ -200,6 +215,7 @@
     "@dxos/errors": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
+    "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/permission": "workspace:*",
     "@dxos/protocols": "workspace:*",
@@ -219,5 +235,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "core-api"
 }

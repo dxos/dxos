@@ -42,6 +42,11 @@ const TIMESTAMP_FORMAT = 'HH:mm:ss';
 
 const hasShimmerEffect = (commit: Commit): boolean => commit.tags?.includes(SHIMMER_EFFECT_TAG) ?? false;
 
+/** Timeline tag on a commit an EDGE runtime produced, marked with a dim cloud at the end of its row. */
+export const REMOTE_RUNTIME_TAG = 'origin:edge';
+
+const isRemote = (commit: Commit): boolean => commit.tags?.includes(REMOTE_RUNTIME_TAG) ?? false;
+
 const empty = Object.freeze([]);
 
 export type TimelineProps = Util.ThemedClassName<{
@@ -421,13 +426,23 @@ const TimelineRowView = memo(
           />
         </div>
         {showIcon && <CommitIcon commit={commit} />}
-        <div
-          className={mx(
-            'text-sm truncate cursor-pointer group-aria-current/row:text-current-fg hover:text-current-fg',
-            hasLink && 'underline decoration-dotted underline-offset-2',
+        <div className='flex items-center gap-1 min-w-0'>
+          <div
+            className={mx(
+              'flex-1 min-w-0 text-sm truncate cursor-pointer group-aria-current/row:text-current-fg hover:text-current-fg',
+              hasLink && 'underline decoration-dotted underline-offset-2',
+            )}
+          >
+            {hasShimmerEffect(commit) ? <Shimmer>{message}</Shimmer> : message}
+          </div>
+          {isRemote(commit) && (
+            <Icon.Icon
+              icon='ph--cloud--regular'
+              size='sm'
+              classNames='shrink-0 text-fg-subtle'
+              data-testid='timeline.remote'
+            />
           )}
-        >
-          {hasShimmerEffect(commit) ? <Shimmer>{message}</Shimmer> : message}
         </div>
         {showTimestamp && (
           <div className='text-xs tabular-nums items-center'>

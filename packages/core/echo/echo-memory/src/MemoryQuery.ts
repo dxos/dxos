@@ -18,6 +18,8 @@ export const FactQuery = Schema.Struct({
   predicate: Schema.optional(Schema.String),
   /** The item the facts were read from. */
   source: Schema.optional(Fact.SourceUri),
+  /** The conversation the facts were read from. */
+  conversation: Schema.optional(Fact.SourceUri),
   /** Inclusive lower bound on factuality confidence. */
   minConfidence: Schema.optional(Schema.Number),
 });

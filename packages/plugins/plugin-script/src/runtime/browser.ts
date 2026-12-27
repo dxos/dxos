@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { transform } from 'esbuild-wasm';
+import { build } from 'esbuild-wasm';
 import wasmUrl from 'esbuild-wasm/esbuild.wasm?url';
 
 import { initializeBundler } from '@dxos/edge-compute/bundler';
@@ -12,9 +12,10 @@ import * as ModuleRunner from './ModuleRunner.ts';
 export { ModuleRunner };
 export { SCRIPT_MODULES } from './modules.ts';
 
+const transpileModule = ModuleRunner.makeTranspile(build);
+
 /** Transpiles a script module with esbuild's WASM build, which shares its one initialization with the deploy bundler. */
 export const transpile: ModuleRunner.Transpile = async (source) => {
   await initializeBundler({ wasmUrl });
-  const { code } = await transform(source, ModuleRunner.TRANSFORM_OPTIONS);
-  return code;
+  return transpileModule(source);
 };

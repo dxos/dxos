@@ -203,30 +203,21 @@ export class ClientRpcServer {
   }
 }
 
-export type ServeClientServicesOverIFrameOptions = {
-  iframe: HTMLIFrameElement;
-  origin: string;
-  channel?: string;
+export type ServeClientServicesOptions = {
+  port: RpcPort;
+  /** Resolved per call so the served set follows the host lifecycle. */
   services: () => Partial<ClientServicesHandlers>;
 };
 
 /**
- * Serves {@link ClientServices} to a child iframe (e.g. the shell) over the effect-rpc byte protocol
- * and opens the connection. The iframe uses a byte {@link RpcPort} transport (not a `MessagePort`),
- * matching the shell's {@link ClientServicesProxy} consumer, so this serves over
- * {@link layerProtocolRpcPortServer} rather than the Worker-runner protocol used by
- * {@link ClientRpcServer}. Kept here — alongside the rpc definitions — so the `RpcPort` binding is
- * resolved in this package's type universe rather than in `@dxos/client`, whose merged-with-`main`
- * build resolves `ClientRpcServer.port` as a `MessagePort`.
+ * Serves {@link ClientServices} over a byte {@link RpcPort}, the counterpart of a {@link ClientServicesProxy}
+ * consumer on the same kind of port, and opens the connection. Kept here — alongside the rpc definitions — so the
+ * `RpcPort` binding is resolved in this package's type universe rather than in `@dxos/client`, whose
+ * merged-with-`main` build resolves `ClientRpcServer.port` as a `MessagePort`.
  */
-export const serveClientServicesOverIFrame = async ({
-  iframe,
-  origin,
-  channel = DEFAULT_CLIENT_CHANNEL,
-  services,
-}: ServeClientServicesOverIFrameOptions): Promise<Rpc.GroupServer> => {
+export const serveClientServices = async ({ port, services }: ServeClientServicesOptions): Promise<Rpc.GroupServer> => {
   const server = Rpc.serveOverProtocol(
-    layerProtocolRpcPortServer(createIFramePort({ channel, iframe, origin })),
+    layerProtocolRpcPortServer(port),
     ClientServicesRpcs,
     makeClientServicesHandlers({ services }),
     { disableTracing: true, concurrency: 'unbounded' },
@@ -234,6 +225,22 @@ export const serveClientServicesOverIFrame = async ({
   await server.open();
   return server;
 };
+
+export type ServeClientServicesOverIFrameOptions = {
+  iframe: HTMLIFrameElement;
+  origin: string;
+  channel?: string;
+  services: () => Partial<ClientServicesHandlers>;
+};
+
+/** Serves {@link ClientServices} to a child iframe (e.g. the shell). */
+export const serveClientServicesOverIFrame = ({
+  iframe,
+  origin,
+  channel = DEFAULT_CLIENT_CHANNEL,
+  services,
+}: ServeClientServicesOverIFrameOptions): Promise<Rpc.GroupServer> =>
+  serveClientServices({ port: createIFramePort({ channel, iframe, origin }), services });
 
 /**
  * The rpc tag prefix a group was defined with (e.g. `DataService.`), read off its requests so a

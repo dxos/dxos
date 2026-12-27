@@ -20,11 +20,12 @@ export type QueryFormProps = Util.ThemedClassName<{
   initialQuery?: QueryAST.Query;
   types?: { value: URI.URI; label: string }[];
   tags?: Tag.Tag[];
+  readonly?: boolean;
   onChange?: (query: Query.Any) => void;
 }>;
 
 // TODO(wittjosiah): Support more complex queries and traversals.
-export const QueryForm = ({ classNames, initialQuery, types, tags, onChange }: QueryFormProps) => {
+export const QueryForm = ({ classNames, initialQuery, types, tags, readonly, onChange }: QueryFormProps) => {
   const { t } = Hooks.useTranslation(translationKey);
 
   const initialType = initialQuery ? Option.getOrUndefined(extractTypename(initialQuery)) : undefined;
@@ -67,10 +68,22 @@ export const QueryForm = ({ classNames, initialQuery, types, tags, onChange }: Q
   return (
     <div className={mx('grid grid-cols-2 gap-2', classNames)}>
       {types && (
-        <Picker placeholder={t('picker-type.placeholder')} values={types} value={type} onChange={handleTypeChange} />
+        <Picker
+          placeholder={t('picker-type.placeholder')}
+          values={types}
+          value={type}
+          readonly={readonly}
+          onChange={handleTypeChange}
+        />
       )}
       {tags && (
-        <Picker placeholder={t('picker-tag.placeholder')} values={tagOptions} value={tag} onChange={handleTagChange} />
+        <Picker
+          placeholder={t('picker-tag.placeholder')}
+          values={tagOptions}
+          value={tag}
+          readonly={readonly}
+          onChange={handleTagChange}
+        />
       )}
     </div>
   );

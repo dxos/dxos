@@ -120,5 +120,6 @@
     "@dxos/react-ui": "workspace:^",
     "react": "catalog:",
     "react-dom": "catalog:"
-  }
+  },
+  "slice": "plugin-integrations"
 }

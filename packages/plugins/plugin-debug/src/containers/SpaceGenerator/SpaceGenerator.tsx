@@ -14,8 +14,8 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { ComputeGraph } from '@dxos/conductor';
 import { Filter, Obj, Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { useClient } from '@dxos/react-client';
@@ -295,7 +295,7 @@ const useSpaceGeneratorMenu = ({
           { label: 'Collect garbage', icon: 'ph--recycle--regular', testId: 'spaceGenerator.collectGarbage' },
           handleCollectGarbage,
         )
-        .separator('gap')
+        .spacer()
         .build(),
     [updateInfo, handleReset, handleCollectGarbage],
   );

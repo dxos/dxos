@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-// Regenerates the City story's fixture, `src/components/Scene3DEditor/stories/covent-garden.ts`, from OpenStreetMap:
+// Regenerates the City story's fixture, `src/components/Interaction3D/stories/covent-garden.ts`, from OpenStreetMap:
 // every `way["building"]` in the box, from the Overpass API.
 //   pnpm exec tsx scripts/generate-covent-garden.ts [overpass.json]
 // Given a saved Overpass response it reads that instead, so the fixture rebuilds without the network.
@@ -157,7 +157,7 @@ const fixture = {
 };
 
 writeFileSync(
-  new URL('../src/components/Scene3DEditor/stories/covent-garden.ts', import.meta.url),
+  new URL('../src/components/Interaction3D/stories/covent-garden.ts', import.meta.url),
   `${header}/** Covent Garden's buildings: footprints as east, north pairs in metres from the box's centre, heights in metres. */
 export const COVENT_GARDEN: CityBlock = ${JSON.stringify(fixture, null, 2)};
 

@@ -330,6 +330,22 @@ describe('placement', () => {
     expect(placement.rebaseStart()).to.eq(0);
   });
 
+  test('the start is out of reach once the scroll runs out below row 0', () => {
+    const { placement } = create({ count: 200, extent: () => 100 });
+    placement.jumpTo(199, 'end');
+    expect(placement.startOutOfReach(0)).to.be.false;
+
+    const { first, last } = placement.layout();
+    for (let index = first; index <= last; index++) {
+      placement.measure(`row-${index}`, 150);
+    }
+    expect(placement.startOutOfReach(0)).to.be.true;
+    expect(placement.startOutOfReach(placement.scroll)).to.be.false;
+
+    placement.rebaseStart();
+    expect(placement.startOutOfReach(0)).to.be.false;
+  });
+
   test('an empty model has no window and no drift', () => {
     const { placement } = create({ count: 0 });
 

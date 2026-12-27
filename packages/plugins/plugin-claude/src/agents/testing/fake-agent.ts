@@ -8,7 +8,7 @@ import * as acp from '@agentclientprotocol/sdk';
  * A scripted ACP agent for tests, driven by words in the prompt:
  * `tool` makes a tool call, `permission` asks to run one and reports the answer, `slow` waits until
  * cancelled, `crash` asks to run one and fails without waiting, and every turn ends by echoing the
- * prompt in two chunks of one message. Reloading a session it never hosted fails as Claude Code's does.
+ * prompt in two chunks of one message; a prompt `env:NAME` echoes that environment variable's value instead. Reloading a session it never hosted fails as Claude Code's does.
  * Each session's `_meta`, from opening or reloading it, is pushed to `opened`, and how it was opened
  * with which MCP servers to `servers`, as `new: a, b` or `load: a, b`.
  */
@@ -130,10 +130,11 @@ export const makeFakeAgent = ({
         });
       }
 
-      const reply = `echo: ${text}`;
+      const echoed = text.startsWith('env:') ? (process.env[text.slice('env:'.length)] ?? '<unset>') : text;
+      const reply = `echo: ${echoed}`;
       const messageId = `message-${sessionId}-${(history.get(sessionId) ?? []).length}`;
       await update({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text: 'echo: ' } });
-      await update({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text } });
+      await update({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text: echoed } });
       history.get(sessionId)?.push(reply);
       return { stopReason: 'end_turn', usage: { inputTokens: 3, outputTokens: 5, totalTokens: 8 } };
     });

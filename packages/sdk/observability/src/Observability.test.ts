@@ -154,6 +154,21 @@ describe('Observability', () => {
         expect(ext2.disable).toHaveBeenCalled();
       }),
     );
+
+    it.effect('disable reaches every extension when one fails', () =>
+      Effect.gen(function* () {
+        const ext1 = createMockExtension({ disable: vi.fn(() => Effect.die(new Error('shutdown failed'))) });
+        const ext2 = createMockExtension();
+        const obs = yield* Function.pipe(
+          Observability.make(),
+          Observability.addExtension(Effect.succeed(ext1)),
+          Observability.addExtension(Effect.succeed(ext2)),
+          Observability.initialize,
+        );
+        yield* obs.disable();
+        expect(ext2.disable).toHaveBeenCalled();
+      }),
+    );
   });
 
   describe('flush', () => {
@@ -362,6 +377,8 @@ describe('Observability', () => {
         const uploadLogs = vi.fn(async () => 'logs/1.ndjson');
         const sessionContext = vi.fn(() => ({ distinctId: 'd', widgetSessionId: 'w' }));
         const flushLogs = vi.fn(async () => {});
+        const dump = new Blob(['{}']);
+        const exportLogs = vi.fn(async () => dump);
         const uploadNdjson = vi.fn(async () => 'trajectories/1.ndjson.gz');
         const supportExt = createMockExtension({
           apis: [
@@ -369,6 +386,7 @@ describe('Observability', () => {
               kind: 'support',
               isAvailable: () => Effect.succeed(true),
               uploadLogs,
+              exportLogs,
               uploadNdjson,
               sessionContext,
               flushLogs,
@@ -384,6 +402,7 @@ describe('Observability', () => {
         expect(yield* Effect.promise(() => obs.support.uploadNdjson('{}', 'trajectory'))).toBe(
           'trajectories/1.ndjson.gz',
         );
+        expect(yield* Effect.promise(() => obs.support.exportLogs())).toBe(dump);
         expect(uploadNdjson).toHaveBeenCalledWith('{}', 'trajectory');
         expect(obs.support.sessionContext()).toEqual({ distinctId: 'd', widgetSessionId: 'w' });
         yield* Effect.promise(() => obs.support.flushLogs({ ticketId: 'ticket-1' }));

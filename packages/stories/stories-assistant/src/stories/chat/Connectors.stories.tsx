@@ -9,18 +9,18 @@ import { Feed, Filter, Ref } from '@dxos/echo';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import * as ConnectorsSkill from '@dxos/plugin-connector/ConnectorsSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as Calendar from '@dxos/plugin-inbox/Calendar';
 import * as CalendarSkill from '@dxos/plugin-inbox/CalendarSkill';
 import * as InboxSkill from '@dxos/plugin-inbox/InboxSkill';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
 import * as TranscriptionSkill from '@dxos/plugin-transcription/TranscriptionSkill';
 import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Event, Message, Transcript } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import {
   config,
   createDecorators,
@@ -42,13 +42,13 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [InboxPlugin, MarkdownPlugin, ThreadPlugin] = await Promise.all([
+      const [InboxPlugin, DocumentPlugin, ThreadPlugin] = await Promise.all([
         import('@dxos/plugin-inbox/InboxPlugin'),
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-thread/ThreadPlugin'),
       ]);
       return {
-        plugins: [InboxPlugin.make(), MarkdownPlugin.make(), ThreadPlugin.make()],
+        plugins: [InboxPlugin.make(), DocumentPlugin.make(), ThreadPlugin.make()],
       };
     },
     onInit: async ({ space }) => {
@@ -73,8 +73,11 @@ export const Default: Story = {
   },
 };
 
+/** {@link WithGmail}'s request. */
+const GMAIL_REQUESTS = ['sync my email'];
+
 /**
- * Prompt: "sync my email".
+ * A mailbox beside the connector settings; pick the suggestion above the prompt to sync it.
  */
 export const WithGmail: Story = {
   decorators: createDecorators({
@@ -90,7 +93,7 @@ export const WithGmail: Story = {
       const mailbox = space.db.add(Mailbox.make({ name: 'Mailbox' }));
       StoryHarness.addToRootCollection(space, [mailbox]);
       return [
-        [StoryRole.Chat],
+        [{ type: StoryRole.Chat, data: { suggestions: GMAIL_REQUESTS } satisfies ChatModuleData }],
         [
           Cell.article(mailbox),
           {
@@ -146,7 +149,7 @@ export const WithConnectorPrompt: Story = {
   },
 };
 
-// Test with prompt: Sync my calendar.
+/** A calendar beside the connector settings; pick the suggestion above the prompt to sync it. */
 export const WithCalendar: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
@@ -170,7 +173,7 @@ export const WithCalendar: Story = {
   }),
   args: {
     layout: [
-      [StoryRole.Chat],
+      [{ type: StoryRole.Chat, data: { suggestions: ['Sync my calendar.'] } satisfies ChatModuleData }],
       [{ type: AppSurface.Article, data: { subject: `${ConnectorPlugin.meta.profile.key}.space-settings` } }],
       [StoryRole.Context],
     ],
@@ -188,11 +191,10 @@ export const WithTranscription: Story = {
         plugins: [TranscriptionPlugin.make(), PreviewPlugin.make()],
       };
     },
-    types: [Transcript.Transcript],
+    types: [Transcript.Transcript, Transcript.TranscriptEntry],
     onInit: async ({ space }) => {
       const feed = space.db.add(Feed.make());
-      const messages = createTestTranscription();
-      await space.db.appendToFeed(feed, messages);
+      await space.db.appendToFeed(feed, createTestTranscription());
       space.db.add(Transcript.make(Ref.make(feed)));
     },
     onChatCreated: async ({ db, binder }) => {

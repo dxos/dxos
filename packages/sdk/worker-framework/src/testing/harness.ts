@@ -351,6 +351,43 @@ export const postRunnerReady = (port: MessagePort): void => {
   port.postMessage([0]);
 };
 
+/**
+ * Relays the ports a tab hands its worker until `sever` is called, after which they carry nothing while
+ * the worker's own endpoint still works: what WebKit leaves behind when its network process dies.
+ */
+export const createSeverableWorker = (createWorker: () => MessagePort) => {
+  const severs: Array<() => void> = [];
+  let created = 0;
+  return {
+    createWorker: () => {
+      created++;
+      const worker = createWorker();
+      const postMessage = worker.postMessage.bind(worker);
+      worker.postMessage = (message: WorkerProtocol.DedicatedWorkerMessage) => {
+        if (message.type !== 'monitor-transport') {
+          postMessage(message);
+          return;
+        }
+        const relay = new MessageChannel();
+        const { port } = message;
+        port.onmessage = (event) => relay.port1.postMessage(event.data);
+        relay.port1.onmessage = (event) => port.postMessage(event.data);
+        severs.push(() => {
+          port.onmessage = null;
+          relay.port1.onmessage = null;
+        });
+        postMessage({ ...message, port: relay.port2 }, [relay.port2]);
+      };
+      return worker;
+    },
+    /** Kills the ports of every worker created so far. */
+    sever: () => severs.splice(0).forEach((sever) => sever()),
+    get created() {
+      return created;
+    },
+  };
+};
+
 /** Hands the tab the pair of ports a real worker returns for `start-session`, so its connect completes. */
 export const postStubSession = (workerEnd: MessagePort, clientId: string): void => {
   const clientToWorker = new MessageChannel();

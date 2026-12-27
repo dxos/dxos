@@ -3,8 +3,9 @@
 //
 
 import { type RefTypeId } from '../../Ref/ref.ts';
+import { defineHiddenProperty } from './define-hidden-property.ts';
 import { getProxyTarget, isProxy } from './proxy-utils.ts';
-import { ChangeId, EventId } from './symbols.ts';
+import { ChangeGuardId, ChangeId, EventId } from './symbols.ts';
 
 /**
  * Subscribe to changes on a reactive object.
@@ -52,6 +53,25 @@ export type Mutable<T> = T extends string | number | boolean | bigint | symbol |
 export type ChangeCallback<T> = (mutableObj: Mutable<T>) => void;
 
 /**
+ * Makes every later {@link change} of the object throw the error `guard` builds, or with `undefined` allows changes
+ * again. For an object read from a store that this client cannot write back to. Set it on the decoded object before
+ * it is made live: defining a property through a live proxy notifies subscribers.
+ */
+export const setChangeGuard = (obj: object, guard: (() => Error) | undefined): void => {
+  defineHiddenProperty(obj, ChangeGuardId, guard);
+};
+
+const changeGuardOf = (obj: unknown): (() => Error) | undefined => {
+  if (typeof obj !== 'object' || obj === null || !(ChangeGuardId in obj)) {
+    return undefined;
+  }
+  const guard = obj[ChangeGuardId];
+  return typeof guard === 'function' ? () => toError(guard()) : undefined;
+};
+
+const toError = (value: unknown): Error => (value instanceof Error ? value : new Error(String(value)));
+
+/**
  * Perform mutations on a reactive object within a change context.
  *
  * If the object has a change handler (via ChangeId), it will be called with the callback.
@@ -66,6 +86,11 @@ export type ChangeCallback<T> = (mutableObj: Mutable<T>) => void;
  * @param callback - Callback that receives a mutable view of the object.
  */
 export const change = <T>(obj: T, callback: ChangeCallback<T>): void => {
+  const guard = changeGuardOf(obj);
+  if (guard !== undefined) {
+    throw guard();
+  }
+
   // Check proxy first (allows handler to intercept), then fall back to target.
   // This order is important for EchoReactiveHandler which handles ChangeId in the proxy trap.
   //

@@ -20,6 +20,8 @@ import { type ProjectionModel, ViewModel } from '@dxos/schema';
 import { Pipeline } from '@dxos/types';
 import { arrayMove } from '@dxos/util';
 
+import { deleteColumn } from '#components';
+
 import { PipelineNamespace } from '../../namespace.ts';
 
 const ColumnFormSchema = Pipeline.Column.mapFields((fields) => Struct.pick(fields, ['name'])).mapFields(
@@ -119,14 +121,9 @@ export const PipelineProperties = ({ subject: pipeline }: PipelinePropertiesProp
         setExpandedId(undefined);
       }
 
-      const index = columns.findIndex((l) => l === column);
-      const viewToRemove = await column.view.load();
-      updateColumns((columns) => {
-        columns.splice(index, 1);
-      });
-      db?.remove(viewToRemove);
+      await deleteColumn(pipeline, column);
     },
-    [expandedId, columns, updateColumns, db],
+    [expandedId, pipeline],
   );
 
   const handleAdd = useCallback(() => {

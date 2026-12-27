@@ -2,7 +2,7 @@ $schema: https://moonrepo.dev/schemas/tasks.json
 tasks:
   test-workerd:
     # Runs `*.workerd.test.{ts,tsx}` suites inside the Cloudflare Workers runtime
-    # (`workerd`) via `@cloudflare/vitest-pool-workers`. See `createWorkerdProject`
+    # (`workerd`) via `@cloudflare/vitest-plugin`. See `createWorkerdProject`
     # in `vite.base.config.ts` for the shared project definition.
     command: dx-killorphans vitest run --passWithNoTests --project=workerd
     deps:

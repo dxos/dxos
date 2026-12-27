@@ -27,6 +27,13 @@ describe('parseFrontmatter', () => {
     expect(issues).toHaveLength(1);
   });
 
+  test('autosize is a flag; anything else is reported and dropped', () => {
+    expect(parseFrontmatter('autosize: true').frontmatter).toEqual({ autosize: true });
+    const { frontmatter, issues } = parseFrontmatter('autosize: small');
+    expect(frontmatter).toEqual({});
+    expect(issues).toHaveLength(1);
+  });
+
   test('rejects out-of-range and non-numeric opacity', () => {
     for (const source of ["backgroundOpacity: '0.5'", 'backgroundOpacity: 2']) {
       const { frontmatter, issues } = parseFrontmatter(source);

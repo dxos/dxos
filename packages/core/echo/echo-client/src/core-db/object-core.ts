@@ -1062,10 +1062,10 @@ export class ObjectCore {
   }
 
   /**
-   * URIs of the entities that this entity strongly depends on: the schema reference (when stored as
-   * an object), source/target for relations, and the parent ref. Strong dependencies are loaded
-   * together with the depending entity before it is surfaced. URIs may be cross-space `echo:` EIDs
-   * or queue-item EIDs; the resolver routes each to the appropriate backend.
+   * URIs of the entities that this entity strongly depends on: its type, source/target for relations,
+   * and the parent ref. Strong dependencies are loaded together with the depending entity before it is
+   * surfaced. URIs may be cross-space `echo:` EIDs, queue-item EIDs or registry DXNs; the resolver routes
+   * each to the appropriate backend.
    */
   getStrongDependencies(): URI.URI[] {
     const typeRef = this.getType();

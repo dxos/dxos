@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { type Point, isRectNode, linkPath } from '@dxos/scene';
+import { type Link, type Point, isRectNode, linkPath } from '@dxos/scene';
 
 import { type RenderList2D } from '../model/index.ts';
 import { createViewTree } from '../testing/index.ts';
@@ -16,6 +16,7 @@ import {
   moveNodes,
   resizeTo,
   retypeLink,
+  snapElements,
   updateElement,
 } from './edits.ts';
 
@@ -160,5 +161,74 @@ describe('scene edits', () => {
     expect('points' in retypeLink('free', 'ortho')(spline).links.free).toBe(false);
     expect(retypeLink('free', 'smart')(scene)).toBe(scene);
     expect(retypeLink('missing', 'line')(scene)).toBe(scene);
+  });
+});
+
+describe('snapElements', () => {
+  const STEP = 16;
+  const limits = { resizable: true, minSize: { width: 40, height: 32 } };
+  const box = (id: string, x: number, y: number, width: number, height: number) => ({
+    id,
+    kind: 'rect' as const,
+    z: 'a0',
+    center: { x: x + width / 2, y: y + height / 2 },
+    size: { width, height },
+  });
+  const sceneOf = (...nodes: ReturnType<typeof box>[]): RenderList2D => ({
+    ...fixture(),
+    nodes: Object.fromEntries(nodes.map((node) => [node.id, node])),
+    links: {},
+  });
+  const frameOf = (scene: RenderList2D, id: string) => {
+    const node = scene.nodes[id];
+    return [
+      node.center.x - node.size.width / 2,
+      node.center.y - node.size.height / 2,
+      node.size.width,
+      node.size.height,
+    ];
+  };
+
+  test('a node lands on the grid in place and in size', ({ expect }) => {
+    const scene = snapElements(['a'], STEP, () => limits)(sceneOf(box('a', 5, 27, 100, 60), box('b', 3, 3, 50, 50)));
+    expect(frameOf(scene, 'a')).toEqual([0, 32, 96, 64]);
+    expect(frameOf(scene, 'b')).toEqual([3, 3, 50, 50]);
+  });
+
+  test('a size never goes under the type minimum, which is taken up to a whole step', ({ expect }) => {
+    const scene = snapElements(['a'], STEP, () => limits)(sceneOf(box('a', 0, 0, 40, 33)));
+    expect(frameOf(scene, 'a')).toEqual([0, 0, 48, 32]);
+  });
+
+  test('a size never goes over the type maximum', ({ expect }) => {
+    const capped = { ...limits, maxSize: { width: 100, height: 100 } };
+    const scene = snapElements(['a'], STEP, () => capped)(sceneOf(box('a', 0, 0, 100, 90)));
+    expect(frameOf(scene, 'a')).toEqual([0, 0, 96, 96]);
+  });
+
+  test('a node that does not resize is only moved, and a locked one is left alone', ({ expect }) => {
+    const before = sceneOf(box('a', 5, 5, 50, 50), { ...box('b', 5, 5, 50, 50), ...{ locked: true } });
+    const scene = snapElements(['a', 'b'], STEP, () => ({ ...limits, resizable: false }))(before);
+    expect(frameOf(scene, 'a')).toEqual([0, 0, 50, 50]);
+    expect(frameOf(scene, 'b')).toEqual([5, 5, 50, 50]);
+  });
+
+  test("a link's free end and control points land on the grid, and its bound end stays bound", ({ expect }) => {
+    const link: Link = {
+      id: 'l',
+      kind: 'link',
+      z: 'a1',
+      source: { node: 'a' },
+      target: { point: { x: 101, y: 7 } },
+      points: [{ x: 50, y: 50 }],
+    };
+    const before = { ...sceneOf(box('a', 0, 0, 64, 64)), links: { l: link } };
+    const scene = snapElements(['l'], STEP, () => limits)(before);
+    expect(scene.links.l).toEqual({ ...link, target: { point: { x: 96, y: 0 } }, points: [{ x: 48, y: 48 }] });
+  });
+
+  test('what is on the grid already is no edit', ({ expect }) => {
+    const before = sceneOf(box('a', 16, 32, 96, 64));
+    expect(snapElements(['a'], STEP, () => limits)(before)).toBe(before);
   });
 });

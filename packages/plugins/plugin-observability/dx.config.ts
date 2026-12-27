@@ -81,6 +81,7 @@ const config: Plugin.PluginConfig<ObservabilityOptions.ObservabilityPluginOption
         () => import('./src/capabilities/observability.ts', { with: { type: 'module-url' } }),
       ),
       AppCapability.settings(() => import('./src/capabilities/settings.ts', { with: { type: 'module-url' } }), {
+        requires: [Capabilities.AtomRegistry],
         provides: [ObservabilityCapabilities.Settings],
         environments: ['browser', 'tauri'],
       }),

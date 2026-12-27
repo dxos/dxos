@@ -9,21 +9,21 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
+import * as AgentDemo from '@dxos/plugin-compute-samples/AgentDemo';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Tag from '@dxos/react-ui/Tag';
 
-import { type AgentDemoInput, type TranscriptEntry } from '../testing/index.ts';
 import { ProcessCard } from './ProcessCard.tsx';
 import { type SpawnedProcess } from './types.ts';
 
-export type AgentItem = SpawnedProcess<AgentDemoInput, AgentDemoInput, TranscriptEntry>;
+export type AgentItem = SpawnedProcess<AgentDemo.Input, AgentDemo.Input, AgentDemo.TranscriptEntry>;
 
 /**
  * Sends the prompt once and collects the transcript the process pushes. The subscription also drives a
  * remote handle's status polling.
  */
-const useTranscript = ({ handle, params }: AgentItem): TranscriptEntry[] => {
-  const [entries, setEntries] = useState<TranscriptEntry[]>([]);
+const useTranscript = ({ handle, params }: AgentItem): AgentDemo.TranscriptEntry[] => {
+  const [entries, setEntries] = useState<AgentDemo.TranscriptEntry[]>([]);
   // Survives a StrictMode remount, so the prompt is sent once however often the effect re-runs.
   const prompted = useRef(false);
   useEffect(() => {
@@ -48,7 +48,7 @@ const useTranscript = ({ handle, params }: AgentItem): TranscriptEntry[] => {
   return entries;
 };
 
-const TranscriptLine = ({ entry, done }: { entry: TranscriptEntry; done: boolean }) => {
+const TranscriptLine = ({ entry, done }: { entry: AgentDemo.TranscriptEntry; done: boolean }) => {
   switch (entry.kind) {
     case 'prompt':
       return (
@@ -89,7 +89,7 @@ const TranscriptLine = ({ entry, done }: { entry: TranscriptEntry; done: boolean
 };
 
 export type AgentTranscriptProps = {
-  entries: readonly TranscriptEntry[];
+  entries: readonly AgentDemo.TranscriptEntry[];
 };
 
 /** A read-only transcript that follows its newest entry. */
@@ -115,7 +115,7 @@ export const AgentTranscript = ({ entries }: AgentTranscriptProps) => {
 };
 
 /** The progress an agent card shows beside its elapsed time. */
-export const toolCallProgress = (entries: readonly TranscriptEntry[]): string => {
+export const toolCallProgress = (entries: readonly AgentDemo.TranscriptEntry[]): string => {
   const toolCalls = entries.filter(({ kind }) => kind === 'tool-call').length;
   return `${toolCalls} tool ${toolCalls === 1 ? 'call' : 'calls'}`;
 };

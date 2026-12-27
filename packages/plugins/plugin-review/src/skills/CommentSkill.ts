@@ -18,7 +18,7 @@ export const make = (): Skill.Skill =>
   Skill.make({
     key: SKILL_KEY,
     name: 'Comments',
-    tools: Skill.toolDefinitions({ operations: [CommentOperation.CreateProposals] }),
+    tools: Skill.toolDefinitions({ operations: [CommentOperation.CreateProposals, CommentOperation.Suggest] }),
     instructions: Template.make({
       // TODO(wittjosiah): Move example to function input schema annotation.
       source: trim`
@@ -29,6 +29,8 @@ export const make = (): Skill.Skill =>
           + "There is a typo in this sentence."
           - "This id goof."
           + "This is good."
+        To suggest one change with its reason, which the writer can apply, use Suggest with the character range of the
+        text to replace in the document's markdown.
       `,
     }),
   });

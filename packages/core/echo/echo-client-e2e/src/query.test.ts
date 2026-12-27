@@ -2497,6 +2497,21 @@ describe('Query', () => {
       expect(objects).toMatchObject([{ name: 'Alice' }]);
     });
 
+    test('traverse outbound references held in a map', async () => {
+      db.add(
+        Obj.make(TestSchema.Expando, {
+          name: 'Directory',
+          entries: { first: Ref.make(person1), note: 'not a ref' },
+        }),
+      );
+      await db.flush();
+
+      const objects = await db
+        .query(Query.select(Filter.type(TestSchema.Expando, { name: 'Directory' })).reference('entries'))
+        .run();
+      expect(objects).toMatchObject([{ name: 'Alice' }]);
+    });
+
     test('traverse inbound references', async () => {
       const objects = await db
         .query(
@@ -2569,6 +2584,28 @@ describe('Query', () => {
         .run();
       expect(referrers.map((o) => o.name).sort()).toEqual(['bare', 'qualified']);
     });
+
+    // Entity ids repeat across spaces (a space imported from an archive keeps them), and the reverse index is space-less.
+    test.each(['memory', 'sql'] as const)(
+      'referencedBy follows a referrer in another space only when its ref names the space (%s executor)',
+      async (queryExecutor) => {
+        const peer = await builder.createPeer({ types: [TestSchema.Person], queryExecutor });
+        const home = await peer.createDatabase();
+        const other = await peer.createDatabase();
+
+        const person = home.add(Obj.make(TestSchema.Person, { name: 'Alice' }));
+        home.add(Obj.make(TestSchema.Expando, { name: 'home', subject: Ref.make(person) }));
+        const localRef = Ref.fromURI(EID.make({ entityId: person.id }));
+        other.add(Obj.make(TestSchema.Expando, { name: 'local ref', subject: localRef }));
+        const qualifiedRef = Ref.fromURI(EID.make({ spaceId: home.spaceId, entityId: person.id }));
+        other.add(Obj.make(TestSchema.Expando, { name: 'qualified ref', subject: qualifiedRef }));
+        await home.flush();
+        await other.flush();
+
+        const referrers = await home.query(Query.select(Filter.id(person.id)).referencedBy(TestSchema.Expando)).run();
+        expect(referrers.map((object) => object.name).sort()).toEqual(['home', 'qualified ref']);
+      },
+    );
 
     test('traverse inbound array references', async () => {
       db.add(

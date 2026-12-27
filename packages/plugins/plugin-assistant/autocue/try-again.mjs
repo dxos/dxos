@@ -3,7 +3,7 @@
 //
 
 /**
- * A request fails because the AI service is unreachable, and "Try again" on the error answers it without sending the
+ * A request fails because the AI service is unreachable, and "Retry" on the error answers it without sending the
  * prompt a second time.
  *
  * @title Try again
@@ -56,12 +56,12 @@ export const steps = [
     },
   },
   {
-    name: 'Try again',
-    narration: 'Once it is back, Try again resumes the turn, and the prompt is not sent twice.',
+    name: 'Retry',
+    narration: 'Once it is back, Retry resumes the turn, and the prompt is not sent twice.',
     run: async ({ demo, page }) => {
       await page.context().unroute(AI_SERVICE, blockAi);
-      await demo.caption({ value: 'Restore the AI service and click "Try again"', subtitle: SUBTITLE });
-      await demo.click({ selector: RETRY, label: 'Try again' });
+      await demo.caption({ value: 'Restore the AI service and click "Retry"', subtitle: SUBTITLE });
+      await demo.click({ selector: RETRY, label: 'Retry' });
       await page.locator(ERROR).waitFor({ state: 'hidden', timeout: 10_000 });
       // The answer is in once the turn ends and the composer accepts a new prompt.
       await page.waitForFunction(
@@ -76,7 +76,7 @@ export const steps = [
       // A streaming prefix passes the check above, so the answer is complete only once the chat model is idle.
       const prompt = page.locator('[data-testid="assistant.prompt"][data-active="false"]');
       await prompt.waitFor({ timeout: ANSWER_TIMEOUT });
-      // The model's own error state, set before the turn ends; the toast follows it only after an effect runs.
+      // The model's own error state, set before the turn ends; the error row follows it a render later.
       if ((await prompt.getAttribute('data-error')) !== 'false') {
         throw new Error('the retried turn failed again');
       }

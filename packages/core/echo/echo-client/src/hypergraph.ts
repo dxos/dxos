@@ -7,7 +7,7 @@ import { type BlobBackend } from '@dxos/blob';
 import { Context } from '@dxos/context';
 import { StackTrace } from '@dxos/debug';
 import { type Database, type Entity, Feed, Filter, type Hypergraph, Query, Ref, type Registry, Type } from '@dxos/echo';
-import { EncodedReference, QueryAST } from '@dxos/echo-protocol';
+import { QueryAST } from '@dxos/echo-protocol';
 import {
   type AnyProperties,
   type RefResolverRequest,
@@ -40,6 +40,9 @@ import {
 import { RegistryImpl, type RegistrySource } from './registry/index.ts';
 
 const TRACE_REF_RESOLUTION = false;
+
+/** Milliseconds an entity waits for a registry source to supply its type before it is surfaced without one. */
+const REGISTRY_LOAD_TIMEOUT = 5_000;
 
 /**
  * A space database's answer for one id: the live entity, and whether its index holds the id at all — a
@@ -263,9 +266,6 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 
       resolveLegacy: async (uri, options) => {
         const obj = await this._resolveAsync(uri, context, options);
-        if (obj) {
-          await this.#resolveTypeOf(obj);
-        }
         return obj ? materializeStoredSchema(obj) : undefined;
       },
 
@@ -354,12 +354,19 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     },
     load: (uri, source, set) => {
       // A registry source is remote, so only a network-ceiling load reaches it; otherwise a probe miss is permanent.
-      if (source !== 'network') {
+      // Settled synchronously, so without a source an entity of an unknown type surfaces at once.
+      if (source !== 'network' || !this._registry.hasSources) {
         set('unavailable', undefined);
         return () => {};
       }
       let cancelled = false;
+      // A stalled source must not withhold the entities waiting on it.
+      const timer = setTimeout(() => {
+        log.warn('registry source did not answer in time', { uri });
+        set('unavailable', undefined);
+      }, REGISTRY_LOAD_TIMEOUT);
       void this._registry.resolve(uri).then((entity) => {
+        clearTimeout(timer);
         if (cancelled) {
           return;
         }
@@ -371,6 +378,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       });
       return () => {
         cancelled = true;
+        clearTimeout(timer);
       };
     },
   };
@@ -592,24 +600,6 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   async #resolveTypeFromSources(uri: URI.URI): Promise<Type.AnyEntity | undefined> {
     const entity = await this._registry.resolve(uri);
     return entity !== undefined && Type.isType(entity) ? entity : undefined;
-  }
-
-  /**
-   * Registers a loaded object's static type from the registry's sources when the registry lacks it. A `dxn:` type is not a
-   * strong dependency, on the premise that the registry always holds it; with a type source that does not hold — a
-   * plugin bundle on EDGE registers only its own types, and loads objects of types other bundles publish — and an
-   * object whose type is missing has no schema to read or write through.
-   */
-  async #resolveTypeOf(obj: Entity.Unknown): Promise<void> {
-    if (!isEchoObject(obj)) {
-      return;
-    }
-    const typeRef = getObjectCore(obj).getType();
-    const typeUri = typeRef ? EncodedReference.toURI(typeRef) : undefined;
-    if (typeUri === undefined || !DXN.isDXN(typeUri) || this._registry.getByURI(typeUri) !== undefined) {
-      return;
-    }
-    await this.#resolveTypeFromSources(typeUri);
   }
 
   /**

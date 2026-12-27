@@ -2,27 +2,30 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback } from 'react';
+import React from 'react';
 
-import * as Hooks from '@dxos/app-framework/Hooks';
-import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
+import * as MissingPlugin from '@dxos/app-toolkit/MissingPlugin';
+import * as Hooks from '@dxos/react-ui/Hooks';
 
-import { UnsupportedType, type UnsupportedTypeProps } from '../components/index.ts';
+import { PreviewNamespace } from '../namespace.ts';
 
-/** The typename's last segment (`org.dxos.type.kanban` → `kanban`), which plugin names and descriptions use. */
-const getSearchTerm = (typename: string): string => typename.split('.').at(-1) ?? typename;
+export type UnsupportedTypeArticleProps = {
+  /** The surface's own role. */
+  role?: string;
+  /** Typename of the object no enabled plugin can render. */
+  typename: string;
+};
 
-/** Offers the plugin registry, filtered by the type's name, when the build carries one. */
-export const UnsupportedTypeArticle = ({ role, typename }: Omit<UnsupportedTypeProps, 'onFindPlugin'>) => {
-  const { invokePromise } = Hooks.useOperationInvoker();
-  const registryAvailable = ToolkitHooks.usePluginRegistryAvailable();
-  const handleFindPlugin = useCallback(
-    () => void invokePromise(SettingsOperation.OpenPluginRegistry, { filter: getSearchTerm(typename) }),
-    [invokePromise, typename],
-  );
-
+/** Stand-in for an object no enabled plugin can render; which objects reach it is `react-surface.ts`'s call. */
+export const UnsupportedTypeArticle = ({ role, typename }: UnsupportedTypeArticleProps) => {
+  const { t } = Hooks.useTranslation(PreviewNamespace.key);
   return (
-    <UnsupportedType role={role} typename={typename} onFindPlugin={registryAvailable ? handleFindPlugin : undefined} />
+    <MissingPlugin.Article
+      role={role}
+      plugin={MissingPlugin.getPluginKey(typename)}
+      title={t('unsupported-type.title')}
+    >
+      {t('unsupported-type.message', { typename })}
+    </MissingPlugin.Article>
   );
 };

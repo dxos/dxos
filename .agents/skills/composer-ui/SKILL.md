@@ -66,6 +66,9 @@ is being phased out — prefer the kebab forms):
   `text-placeholder`, `text-accent-text`.
 - **Borders:** `border-separator`, `border-separator-subtle`, `border-primary-separator`,
   `border-active-separator`, `border-focus-ring`.
+- **Selection:** `border-focus` / `outline-focus` (`--color-focus`, orange) marks the selected item in an editor —
+  a canvas shape, a slide slot, a grid cell. Never `accent-*` (the brand blue), and never `border-focus-ring`, which is
+  the keyboard focus ring. A selected element that also takes focus shows the one selection border (`outline-none`).
 
 Themed primitives accept overrides via a `classNames` prop (string or array) — never `className`.
 Pass functional layout hints (`p-4`, `space-y-4`, `@container` queries) freely; pass color/size

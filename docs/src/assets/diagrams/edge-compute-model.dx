@@ -1,0 +1,28 @@
+diagram flow=down
+node Trigger "Trigger" @cell(0,0) ref="packages/core/compute/compute/src/types/Trigger.ts"
+node Person "Person" @cell(1,0)
+node Agent "Agent" @cell(0,1) ref="packages/core/compute/compute/src/Agent.ts"
+node Plugin "Plugin" @cell(3,0) ref="packages/sdk/app-framework/src/common/capabilities.ts"
+node Operation "Operation" @cell(1,1) ref="packages/core/compute/compute/src/Operation.ts"
+node Handler "Handler" @cell(2,1) ref="packages/core/compute/compute/src/Operation.ts"
+node Service "Service" @cell(3,1) ref="packages/core/compute/compute/src/Service.ts"
+node Host "Host" @cell(4,1) ref="packages/core/compute/compute/src/ServiceBroker.ts"
+node Authority "Authority" @cell(0,2) ref="packages/core/compute/compute/src/Process.ts"
+node Process "Process" @cell(1,2) ref="packages/core/compute/compute/src/Process.ts"
+node Function "Function" @cell(2,2) ref="packages/core/compute/compute/src/Operation.ts"
+node Script "Script" @cell(3,2) ref="packages/core/compute/compute/src/types/Script.ts"
+node Trace "Trace" @cell(1,3) ref="packages/core/compute/compute/src/Trace.ts"
+node AgentH "Agent" @cell(2,3) ref="packages/core/compute/assistant-toolkit/src/types/AgentOperation.ts"
+node Method "Service method" @cell(3,3) ref="packages/core/compute/compute/src/Service.ts"
+edge Trigger, Person, Agent -> Operation "invoke" bus
+edge Handler -> Operation "handles"
+edge Function extends Handler
+edge Script extends Handler
+edge AgentH extends Handler
+edge Method extends Handler stroke=dashed
+edge Operation -> Process "runs as"
+edge Process -> Trace "writes"
+edge Authority -> Process "admits"
+edge Handler depends-on Service "requires"
+edge Host -> Service "builds"
+edge Plugin -> Operation, Service "contributes" bus

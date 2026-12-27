@@ -232,15 +232,17 @@ const SearchListViewport = Util.composable<HTMLDivElement, SearchListViewportPro
     // and the thumb lands in the host's end gutter; standalone it keeps its own inset.
     const inGrid = Layout.useInGrid();
     return (
-      <ScrollArea.Root {...Util.composableProps<HTMLDivElement>(props)} role='listbox' ref={forwardedRef}>
-        {inGrid ? (
-          <ScrollArea.Viewport asChild>
-            <Layout.Container gutter='inherit'>{children}</Layout.Container>
-          </ScrollArea.Viewport>
-        ) : (
-          <ScrollArea.Viewport classNames={padding ? 'px-1' : undefined}>{children}</ScrollArea.Viewport>
-        )}
-      </ScrollArea.Root>
+      <Picker.List asChild>
+        <ScrollArea.Root {...Util.composableProps<HTMLDivElement>(props)} role='listbox' ref={forwardedRef}>
+          {inGrid ? (
+            <ScrollArea.Viewport asChild>
+              <Layout.Container gutter='inherit'>{children}</Layout.Container>
+            </ScrollArea.Viewport>
+          ) : (
+            <ScrollArea.Viewport classNames={padding ? 'px-1' : undefined}>{children}</ScrollArea.Viewport>
+          )}
+        </ScrollArea.Root>
+      </Picker.List>
     );
   },
 );

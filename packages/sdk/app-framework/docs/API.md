@@ -277,7 +277,7 @@ provider, or unsatisfiable requirement puts the owning plugin in an error state
 
 `Capabilities` (framework) — `ReactSurface`, `ReactContext`, `ReactRoot`, `OperationHandler`,
 `OperationInvoker`, `UndoMapping`, `Command`, `Layer`, `ServiceProvider`, `TraceSink`, `AtomRegistry`,
-`ServiceResolver`, `ProcessManagerRuntime`, `ProcessManager`, `PluginManager`.
+`ServiceBroker`, `ProcessManagerRuntime`, `ProcessManager`, `PluginManager`.
 
 `AppCapabilities` (`@dxos/app-toolkit`) — `Translations`, `Schema`, `Settings`, `AppGraph`,
 `AppGraphBuilder`, `SkillDefinition`, `PluginAsset`, `Toolkit`, `NavigationTargetResolver`,

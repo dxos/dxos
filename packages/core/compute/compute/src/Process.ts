@@ -8,6 +8,7 @@ import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import type * as Atom from 'effect/reactivity/Atom';
 import type * as Rpc from 'effect/rpc/Rpc';
@@ -17,7 +18,7 @@ import * as Stream from 'effect/Stream';
 
 import { Annotation, type Database } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
-import { type SpaceId, URI } from '@dxos/keys';
+import { SpaceId, URI } from '@dxos/keys';
 import { Grant, Principal } from '@dxos/permission';
 import type { SerializedError } from '@dxos/protocols';
 
@@ -125,6 +126,12 @@ export const AgentAnnotation = Annotation.make({
 export const ThreadAnnotation = Annotation.make({
   id: 'org.dxos.process.thread',
   schema: Schema.String,
+});
+
+/** The `Trigger` that fired the process; absent for work nothing triggered. A spawned child does not inherit it. */
+export const TriggerAnnotation = Annotation.make({
+  id: 'org.dxos.process.trigger',
+  schema: URI.Schema,
 });
 
 /** Whether `info` is a conversation's agent process (stamped {@link HarnessHostAnnotation} at spawn). */
@@ -316,6 +323,15 @@ export interface Status {
  * A process read from a tree or list is a cheap snapshot that reaches its runtime only once a
  * live member is used (see {@link make}).
  */
+/** Options for {@link Process.runUntilSettled}. */
+export interface RunUntilSettledOptions {
+  /**
+   * Also wait through an alarm set for a later time, not only one that is due now. Defaults to `true`.
+   * The wait can be very long (up to the longest timer the process sets), which is why drains turn it off.
+   */
+  readonly waitForFutureAlarms?: boolean;
+}
+
 export interface Process<_Input = any, _Output = any, _Rpcs extends Rpc.Any = any> extends Data {
   submitInput(input: _Input): Effect.Effect<void>;
   subscribeOutputs(): Stream.Stream<_Output>;
@@ -323,7 +339,9 @@ export interface Process<_Input = any, _Output = any, _Rpcs extends Rpc.Any = an
   /**
    * Subscribe to ephemeral trace messages for this process.
    * Replays buffered events, then streams new ones as they arrive.
-   * The stream completes when the process reaches a terminal state.
+   * The stream completes when the process reaches a terminal state, and not before it has delivered
+   * every message the process wrote while the subscription was open: a reader that runs it to its
+   * end has the whole of what the process said, however the messages travelled.
    *
    * When consuming this stream from a short-lived parent effect (e.g. React
    * `useEffect` that `runPromise(Effect.forEach(subscribe))` and returns), fork
@@ -364,9 +382,10 @@ export interface Process<_Input = any, _Output = any, _Rpcs extends Rpc.Any = an
    * Unlike {@link runToCompletion}, this does NOT wait for background children (e.g. delegated
    * sub-agents) to finish — so a supervisor's chat turn returns as soon as its reply is complete,
    * while sub-agents continue running and report back out of band. Still waits through
-   * alarm-pending hybernation (more queued turn work). Defects on {@link State.FAILED}.
+   * alarm-pending hybernation (more queued turn work) unless the alarm lies in the future and
+   * {@link RunUntilSettledOptions.waitForFutureAlarms} is off. Defects on {@link State.FAILED}.
    */
-  runUntilSettled(): Effect.Effect<void>;
+  runUntilSettled(options?: RunUntilSettledOptions): Effect.Effect<void>;
 
   /**
    * Submits each input in order, then streams outputs until the process reaches {@link State.IDLE}
@@ -399,6 +418,11 @@ export const Authority = Schema.Struct({
   principal: Principal.Principal,
   /** The grants the process holds for that principal. */
   grants: Schema.Array(Grant.Grant),
+  /**
+   * Operations of these mutation classes are refused whatever the grants, to the process and to those it spawns. An
+   * operation that states no class is not refused.
+   */
+  withhold: Schema.optional(Schema.Array(Operation.MutationAnnotation.schema)),
 }).pipe(Schema.annotate({ title: 'Authority' }));
 export type Authority = Schema.Schema.Type<typeof Authority>;
 
@@ -489,6 +513,18 @@ export interface ListOptions {
 
 /** Where a process runs: this runtime, or the remote (EDGE) runtime hosting `space`. */
 export type Location = { readonly kind: 'local' } | { readonly kind: 'edge'; readonly space: SpaceId };
+
+/**
+ * Where a process another runtime hosts runs, stamped by the manager that lists it into this client's tree; absent
+ * on this runtime's own processes.
+ */
+export const LocationAnnotation = Annotation.make({
+  id: 'org.dxos.process.location',
+  schema: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal('local') }),
+    Schema.Struct({ kind: Schema.Literal('edge'), space: SpaceId }),
+  ]),
+});
 
 export interface LocationOptions {
   /** Defaults to local. */
@@ -607,6 +643,44 @@ export const awaitOutput = <O>(handle: Process<any, O, any>): Effect.Effect<O> =
       }),
     ),
   );
+
+/** What {@link awaitOutputWithEvents} answers with. */
+export interface OutputWithEvents<O> {
+  /** The process's output, or the cause it failed with: {@link awaitOutput}, not failing the caller. */
+  readonly output: Exit.Exit<O>;
+  /** The events of the requested types the process wrote from `work` on, in the order it wrote them. */
+  readonly events: readonly Trace.FlatEvent[];
+}
+
+/**
+ * Runs `work` on a single-output process and waits for it to exit, answering with its output and
+ * the ephemeral events of `eventTypes` it wrote meanwhile (e.g. what a script printed).
+ *
+ * The subscription is taken before `work` and skips the replay, so the events are this work's and
+ * none of an earlier turn's; it is read to its end, which {@link Process.subscribeEphemeral} reaches
+ * only after delivering everything the process wrote.
+ */
+export const awaitOutputWithEvents = Effect.fnUntraced(function* <O, R>(
+  handle: Process<any, O, any>,
+  options: {
+    /** What makes the process produce its output, e.g. `handle.submitInput(input)`. */
+    readonly work: Effect.Effect<void, never, R>;
+    readonly eventTypes: readonly Trace.EventType<any>[];
+  },
+): Effect.fn.Return<OutputWithEvents<O>, never, R> {
+  const keys = new Set(options.eventTypes.map((eventType) => eventType.key));
+  // Started inline: a fork that is only scheduled would subscribe after `work` wrote its first event.
+  const collector = yield* handle
+    .subscribeEphemeral({ replay: false })
+    .pipe(Stream.runCollect, Effect.forkChild({ startImmediately: true }));
+  yield* options.work;
+  const output = yield* Effect.exit(awaitOutput(handle));
+  const messages = yield* Fiber.join(collector);
+  const events = [...messages].flatMap((message) => Trace.flatten(message).filter((event) => keys.has(event.type)));
+  // A remote handle delivers what its live source dropped only once the process has exited, after
+  // the events written later; the sort is stable, so events delivered in order stay in it.
+  return { output, events: events.sort((left, right) => left.timestamp - right.timestamp) };
+});
 
 export class ManagerService extends Context.Service<ManagerService, Manager>()(
   '@dxos/compute/Process.ManagerService',

@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
@@ -10,11 +11,29 @@ import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
+import { Obj } from '@dxos/echo';
 import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 import * as SpaceSchema from '@dxos/plugin-space/SpaceSchema';
+import { Channel, DraftMessage, Message, Thread } from '@dxos/types';
+import * as Position from '@dxos/util/Position';
 
-import { MEMORY_COMPANION_ID, MEMORY_SECTION_ID, MEMORY_SECTION_TYPE, PIPELINE_COMPANION_ID } from '../constants.ts';
+import { isArticle } from '../article-text.ts';
+import {
+  INSIGHTS_COMPANION_VARIANT,
+  MEMORY_COMPANION_ID,
+  MEMORY_SECTION_ID,
+  MEMORY_SECTION_TYPE,
+  PIPELINE_COMPANION_ID,
+} from '../constants.ts';
 import { BrainNamespace } from '../namespace.ts';
+
+/** A chat whose messages are in the space. */
+const isChat = (value: unknown): boolean =>
+  (Channel.instanceOf(value) && value.backend.kind === Channel.FeedBackendKind) || Obj.instanceOf(Thread.Thread, value);
+
+/** Such a chat, or an email: what a routine reads for facts. */
+const isConversation = (value: unknown): boolean =>
+  isChat(value) || (Obj.instanceOf(Message.Message, value) && !DraftMessage.instanceOf(value));
 
 /**
  * The memory view in two places: a "Memory" section under each space's settings, and a panel in the deck's context
@@ -23,6 +42,8 @@ import { BrainNamespace } from '../namespace.ts';
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
+    // Besides conversations, objects that take comments: the ones with prose, which facts are checked against.
+    const commentConfigsAtom = yield* Capability.atom(AppCapabilities.CommentConfig);
     const extensions = yield* Effect.all([
       AppGraphBuilder.createExtension({
         id: 'memorySection',
@@ -63,6 +84,26 @@ export default Capability.makeModule(
               label: ['pipeline-companion.label', { ns: BrainNamespace.key }],
               icon: 'ph--flow-arrow--regular',
               data: null,
+            }),
+          ]),
+      }),
+      AppGraphBuilder.createExtension({
+        id: 'insightsCompanion',
+        relation: AppNode.companion,
+        match: (node, get) =>
+          isConversation(node.data) ||
+          isArticle(node.data) ||
+          (Obj.isObject(node.data) && get(commentConfigsAtom).some(({ id }) => id === Obj.getTypename(node.data)))
+            ? Option.some(node)
+            : Option.none(),
+        connector: () =>
+          Effect.succeed([
+            AppNode.makeCompanion({
+              variant: INSIGHTS_COMPANION_VARIANT,
+              label: ['insights-companion.label', { ns: BrainNamespace.key }],
+              icon: 'ph--lightbulb--regular',
+              data: INSIGHTS_COMPANION_VARIANT,
+              position: Position.last,
             }),
           ]),
       }),

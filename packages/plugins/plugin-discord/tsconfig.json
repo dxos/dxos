@@ -40,13 +40,22 @@
       "path": "../../common/util"
     },
     {
+      "path": "../../core/compute/agent-runtime"
+    },
+    {
       "path": "../../core/compute/ai"
     },
     {
       "path": "../../core/compute/assistant"
     },
     {
+      "path": "../../core/compute/assistant-toolkit"
+    },
+    {
       "path": "../../core/compute/compute"
+    },
+    {
+      "path": "../../core/compute/compute-runtime"
     },
     {
       "path": "../../core/compute/crawler"
@@ -128,6 +137,9 @@
     },
     {
       "path": "../plugin-agent"
+    },
+    {
+      "path": "../plugin-brain"
     },
     {
       "path": "../plugin-client"

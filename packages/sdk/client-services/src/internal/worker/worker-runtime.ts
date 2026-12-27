@@ -91,6 +91,9 @@ export type WorkerRuntimeOptions = {
    * the runtime is ready, when the host's own status stream takes over.
    */
   onIndexStatus?: (status: DataService.IndexStatus) => void;
+
+  /** Whether the worker belongs to a native app, which its device profile then names instead of a browser. */
+  isNativeApp?: boolean;
 };
 
 /**
@@ -127,6 +130,7 @@ export const makeWorkerRuntime = ({
   sqliteLayer,
   memorySignalManagerContext,
   onIndexStatus,
+  isNativeApp,
 }: WorkerRuntimeOptions): Effect.Effect<WorkerRuntimeService, WorkerRuntimeStartError, Scope.Scope> =>
   Effect.gen(function* () {
     // Held so effects that outlive this construction — a session finalizer, which the framework runs
@@ -222,7 +226,7 @@ export const makeWorkerRuntime = ({
           // The dial is driven below once boot has drained, not on stack open.
           autoConnect: false,
           // Auto-activate spaces that were previously active after leader changeover.
-          runtimeProps: { autoActivateSpaces: true },
+          runtimeProps: { autoActivateSpaces: true, isNativeApp },
           // Edge signaling is created by the platform layer from the edge connection; otherwise fall
           // back to an in-memory manager (KUBE `WebsocketSignalManager` removed).
           signalManager: config.get('runtime.client.edgeFeatures')?.signaling
@@ -252,11 +256,11 @@ export const makeWorkerRuntime = ({
       const [identityService, devicesService] = yield* Effect.all([
         makeInProcessClient(
           IdentityService.Rpcs,
-          yield* built.getServiceResolver().resolve(IdentityService.Tag, {}).pipe(Scope.provide(stackScope)),
+          yield* built.getServiceBroker().resolve(IdentityService.Tag, {}).pipe(Scope.provide(stackScope)),
         ),
         makeInProcessClient(
           DevicesService.Rpcs,
-          yield* built.getServiceResolver().resolve(DevicesService.Tag, {}).pipe(Scope.provide(stackScope)),
+          yield* built.getServiceBroker().resolve(DevicesService.Tag, {}).pipe(Scope.provide(stackScope)),
         ),
       ]);
       setIdentityTags({
@@ -315,7 +319,7 @@ export const makeWorkerRuntime = ({
         // Every service registered itself with the stack's router; the session only attaches its
         // transport, so adding a service never touches this code.
         const router = yield* stack
-          .getServiceResolver()
+          .getServiceBroker()
           .resolve(RpcRouter.RpcRouter, {})
           .pipe(Effect.orDie, Effect.scoped);
         yield* Layer.build(

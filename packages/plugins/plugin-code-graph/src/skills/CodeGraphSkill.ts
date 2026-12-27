@@ -4,7 +4,6 @@
 
 // @import-as-namespace
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
@@ -26,7 +25,7 @@ const operations = [
   CodeGraphOperation.SetLayout,
 ];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 export const make = (): Skill.Skill =>
   Skill.make({
@@ -58,9 +57,9 @@ export const make = (): Skill.Skill =>
 
         Examples:
         \`\`\`sparql
-        # The @dxos packages plugin-markdown depends on.
+        # The @dxos packages plugin-document depends on.
         SELECT ?from ?to WHERE {
-          BIND(<https://dxos.org/deus/package/@dxos/plugin-markdown> AS ?from)
+          BIND(<https://dxos.org/deus/package/@dxos/plugin-document> AS ?from)
           ?from deus:usesPackage ?to . ?to deus:name ?name . FILTER(STRSTARTS(?name, "@dxos/"))
         }
         # Imports between the files of one package.

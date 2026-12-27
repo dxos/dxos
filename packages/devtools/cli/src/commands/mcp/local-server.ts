@@ -114,7 +114,7 @@ export const makeLocalServer = Effect.fn(function* (
 const normalizeKey = (key: string): string => key.replace(/^dxn:/, '');
 
 /** Operations reaching the merge from two sources; the first registration wins. */
-const dedupeOperations = (
+export const dedupeOperations = (
   handlers: readonly Operation.WithHandler<Operation.Definition.Any>[],
 ): Operation.WithHandler<Operation.Definition.Any>[] => {
   const seen = new Set<string>();

@@ -99,7 +99,7 @@ const ChatColumn = ({ db, chat, index, count, onMove, onDelete, suggestions, def
         <ChatPlane.Prompt>
           <Chat.Activity />
           {suggestions && <Chat.Suggestions suggestions={suggestions.slice(sent, sent + 1)} onSelect={handleSelect} />}
-          <Chat.Prompt {...chatProps} outline preset={preset?.id} />
+          <Chat.Prompt {...chatProps} preset={preset?.id} />
         </ChatPlane.Prompt>
       </ChatPlane.Column>
     </Chat.Root>

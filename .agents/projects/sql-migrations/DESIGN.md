@@ -32,6 +32,7 @@ Each store owns its history table, since several packages share one physical dat
 | `core/compute/crawler`          | `state_store_migrations`, `agent_registry_migrations`                                                 |
 | `core/compute/pipeline-rdf`     | `rdf_migrations`                                                                                      |
 | `core/compute/pipeline-discord` | `message_migrations`, `question_migrations`, `extracted_question_migrations`                          |
+| `plugins/plugin-support`        | `support_report_migrations`                                                                           |
 
 Two properties of the library are accepted rather than worked around, and both are discipline
 rules a manifest diff must catch:

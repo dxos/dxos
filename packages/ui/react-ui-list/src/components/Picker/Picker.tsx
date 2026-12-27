@@ -20,6 +20,7 @@ import React, {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -108,14 +109,35 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
     }
   }, [selectedValue]);
 
+  // Focus stays on the input, so a screen reader learns of the highlight only from the ids the input points at.
+  const pickerId = useId();
+  const itemCountRef = useRef(0);
+  const [listboxId, setListboxId] = useState<string>();
+  const [itemId, setItemId] = useState<string>();
+  useEffect(() => {
+    setItemId(selectedValue !== undefined ? itemsRef.current.get(selectedValue)?.element.id : undefined);
+  }, [selectedValue, itemVersion]);
+
+  const registerListbox = useCallback(
+    (element: HTMLElement | null) => {
+      if (element) {
+        element.id ||= `${pickerId}-listbox`;
+      }
+      setListboxId(element?.id);
+    },
+    [pickerId],
+  );
+
   const registerItem = useCallback(
     (value: string, element: HTMLElement | null, onSelect: (() => void) | undefined, disabled?: boolean) => {
       if (element) {
+        // Set here rather than by `Picker.Item`, so that custom items have one too.
+        element.id ||= `${pickerId}-item-${itemCountRef.current++}`;
         itemsRef.current.set(value, { element, onSelect, disabled });
         setItemVersion((v) => v + 1);
       }
     },
-    [],
+    [pickerId],
   );
 
   const unregisterItem = useCallback((value: string) => {
@@ -148,8 +170,9 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
       onSelectedValueChange: setSelectedValue,
       registerItem,
       unregisterItem,
+      registerListbox,
     }),
-    [selectedValue, registerItem, unregisterItem],
+    [selectedValue, registerItem, unregisterItem, registerListbox],
   );
 
   // Volatile values the input subscribes to (keyboard helpers).
@@ -159,8 +182,9 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
       onSelectedValueChange: setSelectedValue,
       getItemValues,
       triggerSelect,
+      highlight: { itemId, listboxId },
     }),
-    [selectedValue, getItemValues, triggerSelect],
+    [selectedValue, getItemValues, triggerSelect, itemId, listboxId],
   );
 
   return (
@@ -202,7 +226,7 @@ type PickerInputProps = Util.ThemedClassName<
 const PickerInput = forwardRef<HTMLInputElement, PickerInputProps>(
   ({ value, onValueChange, onChange, onKeyDown, autoFocus, escapeBehavior = 'clear', ...props }, forwardedRef) => {
     const hasIosKeyboard = Hooks.useIosKeyboard();
-    const { selectedValue, onSelectedValueChange, getItemValues, triggerSelect } =
+    const { selectedValue, onSelectedValueChange, getItemValues, triggerSelect, highlight } =
       usePickerInputContext('Picker.Input');
     const inputRef = useRef<HTMLInputElement>(null);
     const shouldAutoFocus = !!autoFocus && !hasIosKeyboard;
@@ -325,6 +349,11 @@ const PickerInput = forwardRef<HTMLInputElement, PickerInputProps>(
     return (
       <Field.Root>
         <Input.Root
+          role='combobox'
+          aria-autocomplete='list'
+          aria-expanded={highlight.listboxId !== undefined}
+          aria-controls={highlight.listboxId}
+          aria-activedescendant={highlight.itemId}
           {...props}
           autoFocus={shouldAutoFocus}
           {...(value !== undefined && { value })}
@@ -345,6 +374,37 @@ const PickerInput = forwardRef<HTMLInputElement, PickerInputProps>(
 );
 
 PickerInput.displayName = 'Picker.Input';
+
+//
+// List
+//
+
+type PickerListProps = Util.ThemedClassName<{ asChild?: boolean; children?: ReactNode }>;
+
+/** The listbox that holds the items. It registers itself, so the input can name it while it has no items. */
+const PickerList = Util.slottable<HTMLDivElement, PickerListProps>(({ asChild, children, ...props }, forwardedRef) => {
+  const { registerListbox } = usePickerItemContext('Picker.List');
+  // From the ref rather than an effect, so that an `asChild` child that swaps its element registers the new one.
+  const handleRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      registerListbox(node);
+      if (typeof forwardedRef === 'function') {
+        forwardedRef(node);
+      } else if (forwardedRef) {
+        forwardedRef.current = node;
+      }
+    },
+    [registerListbox, forwardedRef],
+  );
+
+  return (
+    <ark.div asChild={asChild} {...Util.composableProps<HTMLDivElement>(props, { role: 'listbox' })} ref={handleRef}>
+      {children}
+    </ark.div>
+  );
+});
+
+PickerList.displayName = 'Picker.List';
 
 //
 // Item
@@ -426,7 +486,8 @@ PickerItem.displayName = 'Picker.Item';
 export const Picker = {
   Root: PickerRoot,
   Input: PickerInput,
+  List: PickerList,
   Item: PickerItem,
 };
 
-export type { EscapeBehavior, PickerInputProps, PickerItemProps, PickerRootProps };
+export type { EscapeBehavior, PickerInputProps, PickerItemProps, PickerListProps, PickerRootProps };

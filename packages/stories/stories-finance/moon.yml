@@ -1,0 +1,15 @@
+layer: library
+language: typescript
+tags:
+  - ts-vite-build
+  - ts-test
+  - ts-test-storybook
+  - storybook
+tasks:
+  # Reads bank transaction notifications from a real Gmail account (no mailbox sync) and exports them as a statement CSV.
+  # Needs Gmail OAuth credentials; see src/bank-notifications/README.md. Pass options after `--`, e.g. `-- --dry-run`.
+  bank-import:
+    command: 'vite-node src/bank-notifications/cli.ts'
+    options:
+      runInCI: false
+      cache: false

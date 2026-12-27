@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database } from '@dxos/echo';
+import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { File } from '@dxos/types';
 import { safeFetchBytes, validateExternalUrl } from '@dxos/util';
 
@@ -89,7 +90,9 @@ const handler: Operation.WithHandler<typeof FileOperation.CreateFromSource> = Fi
       const object = yield* File.fromBytes(bytes, { name, type, storage }).pipe(
         Effect.catchTag('BlobTooLargeError', () => Effect.fail(new FileTooLargeError(bytes.byteLength))),
       );
-      yield* Database.add(object);
+      // Filed as an upload is, so an agent's file lands in a collection where the navtree shows it.
+      const { db } = yield* Database.Service;
+      yield* Operation.invoke(SpaceOperation.AddObject, { object }, { spaceId: db.spaceId });
       return { object };
     }),
   ),

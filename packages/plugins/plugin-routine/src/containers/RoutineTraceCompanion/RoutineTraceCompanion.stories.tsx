@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import React, { type ComponentProps, useEffect, useState } from 'react';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as Progress from '@dxos/app-toolkit/Progress';
@@ -34,27 +35,44 @@ const types = [Routine.Routine, Trigger.Trigger, Feed.Feed, Trace.Message];
 // Fixed base so the seeded runs render deterministically across reloads.
 const BASE = new Date('2026-06-26T09:00:00Z').getTime();
 
-const event = (type: string, offset: number, data: unknown = { key: 'summarize' }): Trace.Event => ({
+const event = (type: string, offset: number, data: unknown = { key: 'summarize' }, base = BASE): Trace.Event => ({
   type,
-  timestamp: BASE + offset,
+  timestamp: base + offset,
   data,
 });
 
 /** Build a single-message run whose events match the routine's trigger. */
 const runMessage = (opts: {
   pid: string;
+  runId?: string;
+  /** Another invocation carries on the run after this one (`Trace.Meta.continues`). */
+  continues?: boolean;
   trigger: Ref.Ref<Trigger.Trigger>;
   events: Trace.Event[];
   processName?: string;
 }) =>
   Obj.make(Trace.Message, {
-    meta: { pid: opts.pid, processName: opts.processName, trigger: opts.trigger },
+    meta: {
+      pid: opts.pid,
+      runId: opts.runId,
+      ...(opts.continues && { continues: true }),
+      processName: opts.processName,
+      trigger: opts.trigger,
+    },
     isEphemeral: false,
     events: opts.events,
   });
 
+type SeedOptions = {
+  empty?: boolean;
+  /** Seeds runs relative to the time the story loads, so one is still running and one has gone stale. */
+  live?: boolean;
+  /** Seeds a feed trigger's catch-up, one invocation per batch, and a later run for one new item. */
+  backfill?: boolean;
+};
+
 /** Seed a routine, its backing trace feed, and (unless `empty`) a spread of success/failure/pending runs. */
-const seed = (space: Space, { empty = false }: { empty?: boolean } = {}) =>
+const seed = (space: Space, { empty = false, live = false, backfill = false }: SeedOptions = {}) =>
   Effect.gen(function* () {
     const trigger = Trigger.make({ enabled: true });
     space.db.add(makeRoutine({ name: empty ? 'Sync Mail' : 'Summarize Notes', trigger }));
@@ -67,37 +85,108 @@ const seed = (space: Space, { empty = false }: { empty?: boolean } = {}) =>
     }
 
     const triggerRef = Ref.make(trigger);
-    const messages = [
-      runMessage({
-        pid: 'run-0001',
-        trigger: triggerRef,
-        processName: 'summarize-notes',
-        events: [
-          event(Trace.OperationStart.key, 0),
-          event('tool.call', 800, { tool: 'fetch' }),
-          event(Trace.OperationEnd.key, 2500, { key: 'summarize', outcome: 'success' }),
-        ],
-      }),
-      runMessage({
-        pid: 'run-0002',
-        trigger: triggerRef,
-        events: [
-          event(Trace.OperationStart.key, -60_000),
-          event(Trace.OperationEnd.key, -57_400, { key: 'summarize', outcome: 'failure' }),
-        ],
-      }),
-      runMessage({
-        pid: 'run-0003',
-        trigger: triggerRef,
-        events: [event(Trace.OperationStart.key, -300_000)],
-      }),
-    ];
+    const messages = live
+      ? liveRunMessages(triggerRef, Date.now())
+      : backfill
+        ? backfillRunMessages(triggerRef)
+        : [
+            runMessage({
+              pid: 'run-0001',
+              trigger: triggerRef,
+              processName: 'summarize-notes',
+              events: [
+                event(Trace.OperationStart.key, 0),
+                event('tool.call', 800, { tool: 'fetch' }),
+                event(Trace.OperationEnd.key, 2500, { key: 'summarize', outcome: 'success' }),
+              ],
+            }),
+            runMessage({
+              pid: 'run-0002',
+              trigger: triggerRef,
+              events: [
+                event(Trace.OperationStart.key, -60_000),
+                event(Trace.OperationEnd.key, -57_400, { key: 'summarize', outcome: 'failure' }),
+              ],
+            }),
+            runMessage({
+              pid: 'run-0003',
+              trigger: triggerRef,
+              events: [event(Trace.OperationStart.key, -300_000)],
+            }),
+          ];
 
     yield* Feed.append(feed, messages).pipe(Effect.provide(Database.layer(space.db)));
     yield* Effect.promise(() => space.db.flush({ indexes: true }));
   });
 
-const withCompanion = ({ empty }: { empty?: boolean } = {}) =>
+/**
+ * A finished run, one that started seconds ago and has no end yet, and one that never ended two hours ago: the
+ * first reads Success, the second Running with a duration that counts up, the third Lost.
+ */
+const liveRunMessages = (trigger: Ref.Ref<Trigger.Trigger>, now: number) => [
+  runMessage({
+    pid: 'run-finished',
+    trigger,
+    events: [
+      event(Trace.OperationStart.key, -10 * 60_000, undefined, now),
+      event(Trace.OperationEnd.key, -10 * 60_000 + 4_200, { key: 'summarize', outcome: 'success' }, now),
+    ],
+  }),
+  runMessage({
+    pid: 'run-running',
+    trigger,
+    events: [event(Trace.OperationStart.key, -12_000, undefined, now)],
+  }),
+  runMessage({
+    pid: 'run-stale',
+    trigger,
+    events: [event(Trace.OperationStart.key, -2 * 60 * 60_000, undefined, now)],
+  }),
+];
+
+/** Items in each batch of the catch-up, the last one short; and how many of a batch's items the filter passes. */
+const BACKFILL_BATCHES = [100, 100, 100, 100, 37];
+const passed = (batch: number) => Math.floor(batch / 4);
+
+/**
+ * A feed trigger catching up on a mailbox, as the dispatcher runs it: one process per batch, each after the first
+ * carrying the first one's pid as `runId`, each reporting the stages of its own batch and all but the last ending
+ * with the run continuing. Then one new message, a run of its own, which reports one item through the stages.
+ */
+const backfillRunMessages = (trigger: Ref.Ref<Trigger.Trigger>) => {
+  const stages = (batch: number) => [
+    { id: 'asks-a-question', kind: 'filter', in: batch, out: passed(batch), downstream: 2 },
+    { id: 'file', kind: 'map', in: passed(batch), out: passed(batch), downstream: 1, created: passed(batch) },
+    { id: 'Tasks', kind: 'sink', in: passed(batch), out: passed(batch), downstream: 0 },
+  ];
+  const invocation = (pid: string, runId: string | undefined, start: number, batch: number, continues?: boolean) =>
+    runMessage({
+      pid,
+      runId,
+      continues,
+      trigger,
+      processName: 'triage-mail',
+      events: [
+        event(Trace.OperationStart.key, start),
+        ...stages(batch).map((stage) => event(Trace.PipelineStage.key, start + 5_000, stage)),
+        event(Trace.OperationEnd.key, start + 6_000, { key: 'triage', outcome: 'success' }),
+      ],
+    });
+  return [
+    ...BACKFILL_BATCHES.map((batch, index) =>
+      invocation(
+        `backfill-${index + 1}`,
+        index === 0 ? undefined : 'backfill-1',
+        index * 6_000,
+        batch,
+        index < BACKFILL_BATCHES.length - 1 || undefined,
+      ),
+    ),
+    invocation('live-1', undefined, 10 * 60_000, 1),
+  ];
+};
+
+const withCompanion = ({ empty, live, backfill }: SeedOptions = {}) =>
   withPluginManager({
     plugins: [
       ...CorePlugins.make(),
@@ -108,7 +197,7 @@ const withCompanion = ({ empty }: { empty?: boolean } = {}) =>
             yield* Effect.promise(() => client.halo.createIdentity());
             const space = yield* Effect.promise(() => client.spaces.create());
             yield* Effect.promise(() => space.waitUntilReady());
-            yield* seed(space, { empty });
+            yield* seed(space, { empty, live, backfill });
           }),
       }),
       RoutinePlugin.make(),
@@ -274,4 +363,44 @@ export const Default: Story = {
 export const RunAgainChain: Story = {
   render: SyncChainStory,
   decorators: [withCompanion({ empty: true })],
+};
+
+/**
+ * A feed trigger's catch-up on 437 messages, run as five batches, reads as one run whose stages add up the batches;
+ * the message that arrived after it is a run of its own.
+ */
+export const Backfill: Story = {
+  decorators: [withCompanion({ backfill: true })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(async () => expect(await canvas.findAllByTestId('routine.run.status')).toHaveLength(2), {
+      timeout: 20_000,
+    });
+    const statuses = (await canvas.findAllByTestId('routine.run.status')).map((element) => element.textContent ?? '');
+    await expect(statuses).toEqual([expect.stringMatching(/^Success · /), expect.stringMatching(/^Success · 30\.0s$/)]);
+  },
+};
+
+/**
+ * A running, a stale and a finished run: the running row's duration counts up each second, and the run that never
+ * ended hours ago, with no live process behind it, reads Lost rather than Running.
+ */
+export const RunningAndLost: Story = {
+  decorators: [withCompanion({ live: true })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const statusOf = async () =>
+      (await canvas.findAllByTestId('routine.run.status', {}, { timeout: 20_000 })).map(
+        (element) => element.textContent ?? '',
+      );
+    await waitFor(async () => expect(await statusOf()).toHaveLength(3), { timeout: 20_000 });
+    const [running, finished, lost] = await statusOf();
+    await expect(running).toMatch(/^Running · \d+s$/);
+    await expect(finished).toMatch(/^Success · /);
+    await expect(lost).toMatch(/^Lost · /);
+
+    // The running row's duration counts up rather than holding at its first value.
+    const before = running;
+    await waitFor(async () => expect((await statusOf())[0]).not.toBe(before), { timeout: 3_000 });
+  },
 };

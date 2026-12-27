@@ -4,13 +4,13 @@
 
 import React, { type PointerEvent, useCallback, useMemo, useRef, useState } from 'react';
 
+import { type Autocue } from '@dxos/qa';
 import { mx } from '@dxos/ui-theme';
 
-import { type Chapter } from './types.ts';
 import { formatClock } from './usePlayback.ts';
 
 export type TimelineProps = {
-  chapters: Chapter[];
+  chapters: Autocue.Chapter[];
   time: number;
   duration: number;
   current: number;

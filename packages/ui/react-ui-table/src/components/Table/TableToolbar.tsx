@@ -12,9 +12,9 @@ import {
   ActionToolbar,
   type ActionToolbarProps,
   type MenuAction,
-  createGapSeparator,
   createMenuAction,
   createMenuItemGroup,
+  createSpacer,
   useMenuActions,
 } from '@dxos/react-ui-menu';
 import * as Util from '@dxos/react-ui/Util';
@@ -97,9 +97,9 @@ const createTableToolbarActions = ({
         edges.push({ source: exportGroup.id, target: action.id, relation: 'child' });
       }
     }
-    const gap = createGapSeparator();
-    nodes.push(...gap.nodes);
-    edges.push(...gap.edges);
+    const spacer = createSpacer();
+    nodes.push(...spacer.nodes);
+    edges.push(...spacer.edges);
 
     return {
       nodes,

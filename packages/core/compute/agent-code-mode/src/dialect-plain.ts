@@ -169,7 +169,8 @@ export const PlainDialect: Dialect = {
     You have exactly one tool, \`eval\`, which runs the body of an async JavaScript function against
     this workspace and returns whatever that code printed. Nothing else is visible to you: a value
     you do not \`print\` never reaches you. Do not use \`import\` or \`require\` — the API below is
-    in scope.
+    in scope. Give each call a short \`title\` that says what it does in the user's terms (e.g.
+    "Count mail per company"); the user sees it in place of the code.
 
     Prefer one \`eval\` call that does the whole job — query, inspect, change, print — over a call
     per step. Each call is a fresh program: nothing defined in an earlier call exists in the next,

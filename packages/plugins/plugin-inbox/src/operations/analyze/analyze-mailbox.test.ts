@@ -76,7 +76,7 @@ const capabilityService = (processors: readonly InboxCapabilities.MailboxProcess
 /**
  * The cascade reads its processors from the capability and nothing else, so the test layer has to
  * contribute them the way the app does — `extraServices`, not an ambient `provideService`, because the
- * operation runtime resolves declared services through the ServiceResolver rather than the caller's
+ * operation runtime resolves declared services through the ServiceBroker rather than the caller's
  * Effect context.
  */
 const makeTestLayer = (

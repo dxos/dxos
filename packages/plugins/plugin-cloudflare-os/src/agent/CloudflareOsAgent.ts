@@ -9,8 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 
-import { type MakeTurnProducer, type TurnRequest } from '@dxos/agent-runtime';
-import { AiAssistantError } from '@dxos/assistant';
+import { AiAssistantError, type MakeTurnProducer, type TurnRequest } from '@dxos/assistant';
 import type * as Agent from '@dxos/compute/Agent';
 import { Database, Feed, Filter, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';

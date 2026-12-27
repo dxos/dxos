@@ -37,6 +37,7 @@ export const translations = [
         'add-tag-query.label': 'Add tag “{{text}}”',
 
         'ref-field-combobox-input.placeholder': 'Search…',
+        'ref-field-navigate.label': 'Open object',
         'ref-field.placeholder': 'Select…',
         'ref-field.placeholder_one': 'Select…',
         'ref-field.placeholder_other': 'Select items…',
@@ -50,6 +51,8 @@ export const translations = [
         'cancel-button.label': 'Cancel',
         'save-button.label': 'Save',
         'create-text.label': 'Create text',
+        'choose-directory.label': 'Choose folder…',
+        'action-failed.error': '“{{action}}” did not work. Try again, or type the value.',
 
         // TypeFormat
         'format.boolean.label': 'Boolean',

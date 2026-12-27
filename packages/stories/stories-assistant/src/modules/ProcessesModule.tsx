@@ -47,6 +47,8 @@ export const processLabel = (process: Process.Process): string => {
   return `${name} · ${shortPrincipal(own.principal)}: ${commands.length > 0 ? commands.join(', ') : 'no permissions'}`;
 };
 
+const describeProcess = (process: Process.Process) => ({ label: processLabel(process) });
+
 /** Every process of the story's runtime as a tree, each row listing who it acts as and what it may do. */
 export const ProcessesModule = () => {
   const manager = Hooks.useCapability(Capabilities.ProcessManager);
@@ -56,7 +58,7 @@ export const ProcessesModule = () => {
       <Panel.Body asChild>
         <ScrollArea.Root>
           <ScrollArea.Viewport>
-            <ProcessTree processes={processes} depth={4} resolveLabel={processLabel} />
+            <ProcessTree processes={processes} depth={4} describe={describeProcess} />
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       </Panel.Body>

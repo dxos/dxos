@@ -1,0 +1,836 @@
+---
+id: org.dxos.compute.transcription
+name: Transcription
+version: 0.1.0
+---
+
+Transcription turns speech into text: a live stream as it is spoken, or a whole recording at once. The core is
+`TranscriptionService`, an Effect service that takes audio data and knows nothing of microphones, browsers or plugins, so
+an operation can use it wherever it runs [F-5]; it resolves a model id to a `TranscriptionModel`. The microphone is a browser layer over it: a `Transcriber` turns a
+`MediaStreamTrack` into audio data and delivers the resulting text. Both speak of text as one type, `Utterance`, from the
+model to the stored transcript.
+
+Meetings do not use `TranscriptionService`. Their audio is already in a Cloudflare RealtimeKit call, which pipes it to a
+transcription model by itself and sends the text back to everyone in the call, so a second connection to a model would send
+and pay for the same audio twice [F-4].
+
+| Layer                  | Package                         | Holds                                                              |
+| ---------------------- | ------------------------------- | ------------------------------------------------------------------ |
+| Speech                 | `@dxos/ai`                      | `TranscriptionService`, `TranscriptionModel`, the model catalog    |
+| Wire                   | `@dxos/ai/protocol`             | `ClientMessage`, `ServerMessage`                                   |
+| Session and pipeline   | `@dxos/pipeline-transcription`  | `Transcriber`, sentence joining, correction, entity links          |
+| Microphone             | `@dxos/react-ui-transcription`  | the direct and call transcribers over a `MediaStreamTrack`         |
+| App                    | `@dxos/plugin-transcription`    | `TranscriptionCapabilities.TrackTranscriber`, for components       |
+| Data                   | `@dxos/types`                   | the `Transcript` namespace: every type under Data model            |
+
+Who uses it, and how audio reaches a model:
+
+| Consumer                           | Uses                           | Path                                       |
+| ---------------------------------- | ------------------------------ | ------------------------------------------ |
+| Voice input in chat                | `TrackTranscriber`             | direct: a WebSocket to EDGE                |
+| Dictation into a document          | `TrackTranscriber`             | direct                                     |
+| Recording a transcript             | `TrackTranscriber`             | direct                                     |
+| A call with several people         | the call's own `onTranscript`  | the call's built-in transcription          |
+| Recording a meeting held elsewhere | `TranscriptionManagerProvider` | a one-person call's built-in transcription |
+| `transcribeFile` operation         | `TranscriptionService`         | one HTTP request, or EDGE's binding        |
+
+The `DirectTranscription` stories need no EDGE: they reach the models through a proxy in the Storybook dev server that
+holds the Cloudflare token.
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.ai-service: EDGE's ai-service serves the transcription route, and its `ErrorBody` and catalog model ids are reused here.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `route`    | `org.dxos.mdl.route@1.0`    |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Data model
+
+One family of types, the `Transcript` namespace of `@dxos/types`, describes a transcript from the first partial word to the
+stored, annotated text. It shares nothing with `Message` or `ContentBlock`; it reuses only `Actor`, the common type for a
+person or agent.
+
+```mdl
+type Utterance
+  desc: What one speaker said in one turn. The same value is a partial while it is spoken and the final text once finished.
+  fields:
+    _tag: 'utterance'
+    id: string                    # globally unique, since several devices write one feed; the same for a partial and its final text
+    final: boolean                # false while the speaker may still be in this turn
+    text: string                  # as the model heard it; never edited afterwards
+    start: number                 # ms on the transcript's clock
+    end?: number                  # ms on the transcript's clock; absent when the source does not say
+    speaker?: Speaker             # absent when the source cannot tell speakers apart
+    replyTo?: string              # the utterance this one answers, by id
+    words?: Word[]                # when the model times each word; live only, not stored
+```
+
+```mdl
+type Word
+  fields:
+    text: string
+    start: number                 # ms on the transcript's clock
+    end: number
+```
+
+```mdl
+type Speaker
+  desc: Who is speaking, which may be known only as "a different voice".
+  fields:
+    id: string                    # stable within a transcript: an identity DID, or the label the model gave a voice
+    actor?: Actor                 # who that is, once known
+```
+
+```mdl
+type Gap
+  desc: A time in which nothing was transcribed, so speech may be missing.
+  fields:
+    _tag: 'gap'
+    id: string                    # globally unique
+    start: number                 # ms on the transcript's clock
+    end: number
+```
+
+```mdl
+type Annotation
+  desc: Something learned about a transcript after it was written, told apart by `_tag`. It never changes an utterance.
+  fields:
+    entity: { utterance: string, start: number, end: number, quote: string, kind: 'noun' | 'proper-noun', reference?: Ref<Obj> }
+    correction: { utterance: string, text: string }                      # punctuation and words repaired; shown instead of `text`
+    translation: { utterance: string, language: string, text: string }
+    speaker: { speaker: string, actor: Actor }                           # names a voice in every utterance it spoke
+    outline: { through: string, text: string, document?: Ref<Obj> }      # a summary of everything up to that utterance, and the document it is a snapshot of
+    referent: { utterance: string, quote: string, referent: string, reference?: Ref<Obj> }   # who or what "I" or "there" means
+```
+
+An `entity` gives its place as character offsets into the text shown when it was written: the latest correction, or `text`
+without one. A reader ignores it when its `quote` is no longer at that place. A later annotation of the same kind and target
+replaces an earlier one; an entity's target is its span.
+
+The agent in a meeting is a speaker like any other, whose `actor` has the role `assistant`; its `replyTo` names the line it
+answers. A gap is written by the source that knows it was not listening, such as a meeting whose connection was lost.
+
+```mdl
+type Transcript
+  desc: The root object, `org.dxos.type.transcript`.
+  fields:
+    started?: string              # ISO-8601; zero on the transcript's clock; the epoch when absent
+    ended?: string
+    pipeline?: Ref<Obj>           # the configuration that produced it; absent for the default
+    feed: Ref<Feed>               # TranscriptEntry objects, in the order they were written
+```
+
+```mdl
+type TranscriptEntry
+  desc: One object in the feed, `org.dxos.type.transcriptEntry`. Entries are only ever appended.
+  fields:
+    content: Utterance | Gap | Annotation   # an Utterance here is always final
+```
+
+One utterance, from the model to the feed:
+
+```text
+live     { id: "u7", final: false, start: 2400, text: "Please schedule" }
+         { id: "u7", final: false, start: 2400, text: "Please schedule a meeting with" }
+         { id: "u7", final: true,  start: 2400, end: 5100, text: "please schedule a meeting with sarah" }
+stored   { id: "u7", final: true,  start: 2400, end: 5100, text: …, speaker: { id: "did:halo:…" } }
+later    { _tag: "correction", utterance: "u7", text: "Please schedule a meeting with Sarah." }
+         { _tag: "entity", utterance: "u7", start: 31, end: 36, quote: "Sarah", kind: "proper-noun", reference: Sarah }
+```
+
+A `TranscriptionModel` counts time from the first audio sample. Whoever writes the feed moves it onto the transcript's clock
+by adding when that audio began, less `started`.
+
+A transcript is written in this form only. A feed of `Message`s, the form before it, is not read [D-26].
+
+### Turns and pauses
+
+A model decides when a speaker's turn is over; a pause is never a value of its own, because no model reports one. It is the
+time between an utterance's `end` and the next one's `start`, or between two `words` within a turn.
+
+| Source         | End of a turn                                                              | Pause within a turn | Speakers                                     |
+| -------------- | -------------------------------------------------------------------------- | ------------------- | -------------------------------------------- |
+| Flux           | `EndOfTurn`, from what was said as well as silence; 5 s of silence at most | from word times     | none documented                              |
+| Nova-3, live   | `speech_final`, after a set length of silence                              | from word times     | a number per word, when diarization is on    |
+| Nova-3, file   | none; utterances are split at silences                                     | from word times     | a number per word, when diarization is on    |
+| RealtimeKit    | none; it sends final text, dated, with no end time                         | not known           | the participant, since each has their own audio |
+
+The Flux and Nova-3 facts are from Deepgram's documentation; Cloudflare's pages do not say which of them hold on Workers AI.
+The stories have used word times from both models.
+
+## Services
+
+The layers are those of AiService: a service resolves a model id to a layer for that model, and the model's layer makes the
+API calls.
+
+```text
+TranscriptionService ──transcriptionModel(id)──▶ TranscriptionModel (a layer) ──▶ EDGE's routes, or another provider's API
+```
+
+```mdl
+service TranscriptionService
+  desc: |
+    Resolves a speech-to-text model. Context tag `@dxos/ai/TranscriptionService`, beside `AiService`, and provided the same
+    way: the environment supplies the layer. Scope: the caller the layer was built for; no op takes an identity or a space.
+  ops:
+    TranscriptionService.transcriptionModel(model: DXN) → Layer<TranscriptionModel>
+  errors:
+    AiModelNotAvailableError: nothing here serves the model
+```
+
+```mdl
+service TranscriptionModel
+  desc: |
+    One resolved model. Context tag `@dxos/ai/TranscriptionModel`. A caller works with this and never learns how it is reached.
+  ops:
+    TranscriptionModel.stream(audio: Stream<PcmAudio>, options?: { onReady? }) → Stream<Utterance>   # live; partials, then the final, under one id [F-1]
+    TranscriptionModel.transcribe(file: AudioFile) → Effect<Utterance[]>                             # a whole recording; final utterances only [F-5]
+  errors:
+    AiError: EDGE or the model refused or failed, with the reason AiProtocol's `ErrorBody` maps to
+  note: |
+    `stream` is called by the direct transcriber, `transcribe` by the `transcribeFile` operation. In the browser the layer
+    (`TranscriptionProtocolClient`) talks to EDGE over route:transcribe and route:transcribeFile, signed by the user's
+    identity. On EDGE it goes through ai-service's binding, as `AiService` does through `FUNCTIONS_AI_SERVICE`; it serves only
+    `transcribe` there, since nothing on EDGE produces live audio.
+    One `stream` is one connection. Reconnecting and queueing while disconnected belong to the direct transcriber.
+```
+
+```mdl
+type PcmAudio
+  desc: A chunk of 16-bit little-endian PCM, 16 kHz, mono.
+  fields:
+    samples: Int16Array
+```
+
+```mdl
+type AudioFile
+  fields:
+    data: Uint8Array
+    mediaType: string             # e.g. audio/flac
+```
+
+```mdl
+service Transcriber
+  desc: |
+    One live session over one microphone track, declared in `@dxos/pipeline-transcription`. The direct, call and scripted
+    transcribers implement it alike, so a pipeline does not know which one it has.
+    App components get one from the capability `TranscriptionCapabilities.TrackTranscriber`, which takes the track and
+    TranscriberCallbacks and builds a direct transcriber. Scope: the client's current identity.
+  ops:
+    Transcriber.open() → void        # connects the session `start` began; rejects when it cannot
+    Transcriber.start() → void       # hears audio; may precede `open`, which then sends what was heard meanwhile
+    Transcriber.stop() → void        # hears nothing more; utterances for audio already heard still arrive
+    Transcriber.flush() → void       # stops, and resolves once every utterance for audio heard is delivered
+    Transcriber.abort() → void       # drops what `flush` waits for
+    Transcriber.close() → void
+    Transcriber.startedAt → number   # when the zero of its utterances' clock was, in epoch ms
+```
+
+```mdl
+type TranscriberCallbacks
+  fields:
+    onUtterance: (utterance: Utterance) => Promise<void>    # partials and finals, in spoken order
+    onConnectedChange?: (connected: boolean) => void        # audio reaches the model, or no longer does
+    onEnded?: (reason: string) => void                      # the session ended for good
+```
+
+## EDGE
+
+EDGE's ai-service serves a WebSocket route for live speech and an HTTP route for files. Their shapes are the same for
+every model: ai-service maps them onto the model's own, so a client learns neither Deepgram's messages nor which model it
+speaks to. They are declared once, as `TranscriptionProtocol` in `@dxos/ai/protocol`, and the routes serve nothing beyond
+them.
+
+```mdl
+route transcribe: Streams audio to a speech model and its text back, over one WebSocket.
+  method: GET
+  path: /v1/transcribe
+  app: ai-service `api`; the gateway strips `/ai`
+  auth: a verifiable presentation of the caller's identity, in `Sec-WebSocket-Protocol`, since a browser can set no other header on a WebSocket
+  input:
+    model?: string                # query: a catalog id; EDGE's default speech model when absent
+    messages: ClientMessage
+  output: WebSocket of ServerMessage
+  errors:
+    401: authentication — the identity was rejected
+    404: model-not-available — EDGE serves no such speech model
+    426: the request is not a WebSocket upgrade
+    429: quota-exceeded — the caller's metering limit is reached
+    502: upstream — the model refused the connection
+  note: |
+    Scope: the identity the presentation proves is the one metered. A browser sees a refused upgrade only as a close
+    with no status, so EDGE accepts the socket and sends the error as a ServerMessage once the caller is authenticated.
+    Workers AI documents a WebSocket price for these models but not how a Worker opens one through its `AI` binding.
+    What is proven is a WebSocket to Cloudflare's REST endpoint with an API token; ai-service already holds one
+    (`WORKERS_AI_API_TOKEN`).
+```
+
+```mdl
+route transcribeFile: Transcribes a whole recording in one request.
+  method: POST
+  path: /v1/transcribe
+  app: ai-service `api`; the gateway strips `/ai`
+  auth: a verifiable presentation of the caller's identity, or the admin key
+  input:
+    model?: string                # query: a catalog id; EDGE's default model for files when absent
+    Content-Type: string          # header: the recording's media type
+    body: binary
+  output: { utterances: Utterance[] }
+  errors:
+    400: invalid-request — the model cannot read this media type
+    401: authentication — the identity was rejected
+    404: model-not-available — EDGE serves no such speech model
+    413: the recording is larger than EDGE takes in one request [D-18]
+    429: quota-exceeded — the caller's metering limit is reached
+    502: upstream — the model failed
+  note: |
+    Scope: the identity the presentation proves is the one metered. Code on EDGE sends the same request through
+    ai-service's binding, where the binding is the credential and, as for `generate`, no profile is billed.
+```
+
+```mdl
+type ClientMessage
+  fields:
+    audio: binary                 # 16-bit little-endian PCM, 16 kHz, mono; 80 ms per message
+    finish: { type: 'finish' }    # no more audio; EDGE answers with what is left, then `finished`
+```
+
+```mdl
+type ServerMessage
+  fields:
+    ready: { type: 'ready' }                                  # audio now reaches the model
+    utterance: { type: 'utterance', utterance: Utterance }    # partial or final
+    finished: { type: 'finished' }                            # the answer to `finish`; EDGE then closes
+    error: { type: 'error', error: ErrorBody }                # EDGE then closes
+```
+
+## Features
+
+```mdl
+feat F-1: Direct transcription
+  uses: [TranscriptionService, Transcriber, Utterance, transcribe]
+
+  req F-1.1:
+    when: a consumer other than a meeting creates a transcriber
+    then: it streams over route:transcribe and joins no call
+  req F-1.2:
+    when: `start` precedes `ready`
+    then: the last 15 s of audio are queued and sent at once on `ready`, faster than they were spoken, so no delay remains
+  req F-1.3:
+    when: EDGE sends an utterance
+    then: `onUtterance` receives it, on the clock of the audio captured, queued audio included
+  req F-1.4:
+    when: `flush` is called
+    then: the transcriber sends what it has heard and `finish`, and resolves on `finished`, or after 3 s without it
+  req F-1.5:
+    when: the socket drops while recording
+    then: the transcriber reports itself disconnected, keeps up to 15 s of audio, dropping the oldest first, and reconnects; after three failed attempts in a row it calls `onEnded`
+  req F-1.6:
+    when: the socket drops during an utterance
+    then: its last partial is delivered as final, so text already shown is not lost
+```
+
+```mdl
+feat F-2: Speech models behind one protocol
+  uses: [transcribe, ClientMessage, ServerMessage]
+
+  req F-2.1:
+    when: EDGE changes its default speech model
+    then: no client changes
+  req F-2.2:
+    when: a client sends `finish`
+    then: EDGE makes the model finish the utterance in progress in the way that model needs, and sends `finished` after its last utterance
+  req F-2.3:
+    when: audio is transcribed
+    then: its duration is metered to the caller's identity, reserved a minute at a time, and a caller out of quota gets an `error` of `quota-exceeded`
+  req F-2.4:
+    when: no audio arrives for 60 s, or either side closes
+    then: EDGE closes the other side, so an abandoned session costs nothing
+  req F-2.5:
+    when: a model finishes text before the speaker's turn is over, as Nova-3 does
+    then: EDGE joins the pieces into one utterance and marks it `final` only when the turn ends, so `final` means the same for every model
+```
+
+Flux drops an utterance in progress when its socket closes and ends one only on hearing silence, so for F-2.2 EDGE sends
+it 2 s of silence; Nova-3 takes Deepgram's `CloseStream` message.
+
+```mdl
+feat F-3: Availability
+  uses: [Transcriber]
+
+  req F-3.1:
+    when: EDGE is not configured or there is no identity
+    then: no microphone is requested, and `TrackTranscriber` is undefined
+  req F-3.2:
+    when: `TrackTranscriber` is undefined
+    then: a control that starts recording is disabled and says so, instead of failing once pressed
+  req F-3.3:
+    when: route:transcribe refuses or cannot be reached
+    then: the session fails with that reason; it does not fall back to a call
+```
+
+```mdl
+feat F-4: Meetings
+  uses: [Transcriber, Utterance]
+
+  req F-4.1:
+    when: a meeting is transcribed
+    then: the text comes from the transcription built into its RealtimeKit call; neither TranscriptionService nor EDGE's transcription routes are used
+  req F-4.2:
+    when: several people are in the call
+    then: each participant stores only what they said, with their own identity as `speaker`, and may show everyone's partials, since the call sends them to all
+  req F-4.3:
+    when: a meeting held outside Composer is recorded
+    then: each audio source is published to a one-person call through `TranscriptionManagerProvider`
+  req F-4.4:
+    when: speech is heard while that one-person call connects, and for 1.5 s after the track is published
+    then: it is queued, then played into the call 1.5x faster at the same pitch until caught up, since a call carries audio only in real time
+```
+
+**Today** F-4.4 does not hold while the call connects: `TranscriptionManagerImpl` starts its
+transcriber only once `open` resolves.
+
+```mdl
+feat F-5: Files
+  uses: [TranscriptionService, Utterance, transcribeFile]
+
+  req F-5.1:
+    when: an operation that declares TranscriptionService transcribes a recording
+    then: it gets the same utterances whether it runs in the browser or on EDGE, and needs no audio device or DOM
+  req F-5.2:
+    when: a file is transcribed
+    then: it is sent whole, in its own format, not played through the live path
+  req F-5.3:
+    when: the `transcribeFile` operation is invoked with an audio file and the time it was recorded
+    then: it stores the utterances in a new Transcript whose `started` is that time
+  req F-5.4:
+    when: the model fails
+    then: the operation fails and no Transcript is created
+```
+
+```mdl
+feat F-6: Transcript data
+  uses: [Transcript, TranscriptEntry, Utterance, Annotation, Speaker]
+
+  req F-6.1:
+    when: a partial arrives
+    then: it is shown in place of the one with the same `id`, and never written to the feed
+  req F-6.2:
+    when: a stage corrects, translates, links or summarizes what was said
+    then: it appends an Annotation, on whichever device or worker it runs; the utterance keeps the model's text
+  req F-6.3:
+    when: a voice known only by the model's label is identified
+    then: one `speaker` annotation names it in every utterance it spoke
+  req F-6.4:
+    when: a consumer needs a pause
+    then: it computes it from times, and treats it as unknown where an `end` is missing
+```
+
+## Targets
+
+Measured in the `DirectTranscription` and `TranscriptionInCall` stories with one synthetic recording and one or two runs
+each, so they are a guide, not a benchmark. "Word" is from the end of a spoken word to its first appearance; "final" is
+from the end of an utterance to its final text.
+
+|                               | Flux, direct | Nova-3, direct | Call          | Target, direct |
+| ----------------------------- | ------------ | -------------- | ------------- | -------------- |
+| Record to audio being heard   | 0.4–1.0 s    | 1.1 s          | 4–5 s         | under 1.5 s    |
+| Word                          | 0.1–0.5 s    | 0.55 s         | not measured  | under 0.7 s    |
+| Final                         | 2.2 s        | 0.5 s          | not measured  | under 2.5 s    |
+
+The stories reach the model from the developer's machine; EDGE adds a hop and authentication, so the first check of the
+route is to measure these again through it.
+
+## Acceptance
+
+```mdl
+scenario T-1: Speech while connecting is kept
+  given: a direct transcriber that is not connected
+  when: `start` is called, a sentence is spoken, and the socket then becomes ready
+  then:
+    - the final utterances contain the whole sentence
+```
+
+```mdl
+scenario T-2: Stopping mid-sentence keeps the tail
+  given: a direct transcriber with a partial and no final
+  when: `flush` is called
+  then:
+    - `flush` resolves within 3 s
+    - the final utterances contain the words of the partial, once
+```
+
+```mdl
+scenario T-3: A meeting keeps its call
+  given: the meeting recorder is recording
+  when: its transcriber opens
+  then:
+    - it joins the identity's RealtimeKit meeting
+    - route:transcribe is not requested
+```
+
+```mdl
+scenario T-4: Transcribe a file on EDGE
+  given: a recording stored in a space, and the `transcribeFile` operation running on EDGE
+  when: the operation is invoked
+  then:
+    - a Transcript is created whose utterances contain the spoken sentences in order
+    - each utterance starts after the one before it
+```
+
+## Changelog
+
+```mdl
+decision D-1: Add a transcriber that connects to a speech model directly over a WebSocket, and make it the default everywhere except meetings.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1, F-4]
+```
+
+```mdl
+decision D-2: The WebSocket goes through a new ai-service route, `/ai/v1/transcribe`, not from the browser to Cloudflare. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [transcribe]
+  why: A browser cannot hold the Cloudflare token. ai-service already verifies identities on a WebSocket's `Sec-WebSocket-Protocol`, reaches Workers AI and meters usage.
+  rejected:
+    - The existing `transcription-service`: despite its name it extracts YouTube captions, and it has no identity check or metering.
+    - calls-service: it proxies RealtimeKit, which this path exists to avoid.
+```
+
+```mdl
+decision D-3: The route has its own small message set, the same for every model, declared in `@dxos/ai/protocol`. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ClientMessage, ServerMessage, F-2]
+  why: Flux and Nova-3 send different messages and finish differently. Mapping them on EDGE lets it change the model without a client release, as `/ai/v1/generate` does for language models.
+  rejected:
+    - Pass Deepgram's messages through: every client would then carry both models' rules.
+```
+
+```mdl
+decision D-4: App components get transcribers from one capability, `TranscriptionCapabilities.TranscriptionService`; meetings keep `TranscriptionManagerProvider`. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriptionService]
+  why: Three components each mint a call token and build a call transcriber, so changing the default would mean changing each one. With one service the choice is made in one place.
+  rejected:
+    - Swap the transcriber inside `useTranscriber`: its callers would still pass a call token they no longer need.
+```
+
+```mdl
+decision D-5: EDGE's default speech model is Flux. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: In the stories it showed words sooner than Nova-3 and kept whole sentences together, and it costs less ($0.0077 against $0.0092 a minute). Its slower final text matters only where partials are not shown [Q-1].
+```
+
+```mdl
+decision D-6: A direct session that fails does not fall back to a call. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3]
+  why: A silent fallback would hide an outage behind the slow path. It means the route must be deployed to an environment before clients that default to it.
+```
+
+```mdl
+decision D-7: Transcribing a meeting from the meeting's own call, rather than a one-person call beside it, is left for later; until then meetings are unchanged.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4]
+  why: [D-1] excludes meetings, and how the two calls relate has not been examined.
+```
+
+```mdl
+question Q-1: Do chat voice input, dictation and transcript recording show partial text?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriberCallbacks, F-1.3]
+  context: They show only final text today. Flux's words arrive in 0.1–0.5 s but its final text about 2.2 s after an utterance ends, so without partials these surfaces would not feel as fast as the stories.
+  options:
+    - All three: partial text appears as pending text and the final text replaces it.
+    - Chat and dictation: recording a transcript writes to a feed that others read, so it stays final-only.
+    - None: only final text, with Nova-3 as the default, whose final text comes sooner.
+```
+
+```mdl
+question Q-2: Must the default model understand languages other than English?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2, transcribe]
+  context: Cloudflare states no language support for Flux. Nova-3 takes a language hint and can detect the language. The call used today runs with Cloudflare's `en-US` default.
+  options:
+    - English only for now: Flux for everyone, matching what the call does today.
+    - A language setting: Flux for English, Nova-3 with the chosen language otherwise; the route gains a `language` query.
+```
+
+```mdl
+decision D-8: Transcription must also be available to an operation, including in a serverless environment, to transcribe a file.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-5]
+```
+
+```mdl
+decision D-9: Transcription is split in two: a core service beside `AiService` that takes audio data and streams live speech or transcribes a whole file, and a browser-only microphone part over it. The environment supplies the service: signed requests in the browser, ai-service's binding on EDGE. Live speech uses Flux over a WebSocket and files use Nova-3 over HTTP.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [TranscriptionService, F-1, F-5]
+  supersedes: D-4
+```
+
+```mdl
+decision D-10: Components get the microphone part from the capability `TranscriptionCapabilities.TrackTranscriber`. Fills in [D-9].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcriber]
+  why: Three components each build a transcriber themselves, so one place should choose the path. The name leaves TranscriptionService to the core service.
+```
+
+```mdl
+decision D-11: Meetings use the piping of audio to a transcription model that is built into Cloudflare's calls, not a separate transcription service binding.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-4]
+  supersedes: D-7
+```
+
+```mdl
+decision D-12: This holds for a call with several people, transcribed in the call itself, and for the meeting recorder, whose one-person call stays. Fills in [D-11].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4]
+  why: Calls with several people already work this way, which [D-7] missed. The recorder has no call of its own, so it could move to the direct path later without changing [F-4.2].
+```
+
+```mdl
+decision D-13: A transcript has its own data type that does not overlap with Message or its content blocks, and covers partials, annotations and who is speaking.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-6, Utterance, Annotation, Speaker]
+```
+
+```mdl
+decision D-14: One type, `Utterance`, serves the model's partials, its final text and the stored text; `id` links them and `final` tells them apart. The types live in the `Transcript` namespace of `@dxos/types`. Fills in [D-13].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Utterance, TranscriptEntry]
+  why: A consumer then handles partial and final text the same way, and nothing converts between a live shape and a stored one. `@dxos/ai` already depends on `@dxos/types`.
+  rejected:
+    - Separate partial, final and segment types: three shapes for one thing said.
+```
+
+```mdl
+decision D-15: Annotations are appended as their own entries and refer to an utterance by id; corrections, translations, speaker names and outlines are kinds of annotation. Fills in [D-13].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Annotation, F-6]
+  why: Several devices and EDGE routines annotate the same transcript, and appending never conflicts. The model's text stays available to check a correction against.
+  rejected:
+    - Optional fields on the utterance, as on today's block: each stage would rewrite an object another one may be writing.
+```
+
+```mdl
+decision D-16: Times are milliseconds from the transcript's `started`. Fills in [D-13].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Utterance, Transcript]
+  why: A file's text has offsets and no wall-clock time, and pauses are a subtraction either way. Participants' clocks may disagree slightly, as they can today.
+```
+
+```mdl
+decision D-17: The end of a turn is `final`; a pause is computed from times and has no type of its own. Word times are passed on live and not stored. Fills in [D-13].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Utterance, Word, F-2.5, F-6.4]
+  why: Flux and Nova-3 say when a turn ends but send no pause marker. Storing a time for every word would multiply a transcript's size for a use nobody has yet.
+```
+
+```mdl
+decision D-18: A recording too large for one request is refused for now; passing a stored file by reference is left for later. Fills in [D-8].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [transcribeFile, F-5]
+  why: The size and length Nova-3 takes over HTTP, and whether it reads MP3 and M4A directly, are not known yet and decide how long recordings should work.
+```
+
+```mdl
+question Q-3: What happens to transcripts already stored as Messages?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcript, TranscriptEntry, F-6]
+  context: Existing transcripts, including those of meetings, are feeds of `Message`s, and feeds are only appended to.
+  options:
+    - Migrate: a one-time migration writes each old transcript into a new feed and points the Transcript at it.
+    - Leave: old transcripts are no longer shown.
+    - Read both: readers accept the old form for good, which keeps the overlap this type removes.
+```
+
+```mdl
+decision D-19: The layering is that of the AI service: TranscriptionService resolves to a TranscriptionModel layer, which makes the API calls.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [TranscriptionService, TranscriptionModel]
+```
+
+```mdl
+decision D-20: TranscriptionService is its own service rather than another kind of model on AiService, and its models fail with `AiError`. Fills in [D-19].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriptionService, TranscriptionModel]
+  why: A host that only transcribes needs no language models, and `AiError` already tells a caller about quota, authentication and network failures.
+```
+
+```mdl
+decision D-21: A Transcript keeps its `pipeline`; `summary` and `summaryUpdatedAt` become `outline` annotations and `resolvedReferents` becomes a `referent` annotation.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [Transcript, Annotation]
+```
+
+```mdl
+decision D-22: Until they are answered, [Q-1] is built as all three surfaces showing partial text, [Q-2] as English only, and [Q-3] as a one-time migration.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.3, F-2, Transcript]
+  why: The user asked to start building with these three recommended and open; each can change without reworking the others.
+```
+
+```mdl
+decision D-23: Each `start` to `stop` is one connection with its own clock, whose zero `Transcriber.startedAt` gives, and audio waiting for a connection is kept to the last 15 s, for the first connection as for a reconnection. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcriber, F-1.2, F-1.5]
+  why: A model counts from its first sample, so a writer needs that moment to date the text, and an unbounded queue would grow for as long as EDGE cannot be reached.
+```
+
+```mdl
+decision D-24: Unavailability is `TrackTranscriber` being undefined rather than an error on opening. Fills in [D-10].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1, F-3.2]
+  why: The control is disabled from the value alone, so nothing can be pressed that would only fail.
+```
+
+```mdl
+decision D-25: `transcribeFile` creates its Transcript only after the model has answered. Fills in [D-8].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  why: A recording that cannot be transcribed would otherwise leave an empty transcript behind.
+```
+
+```mdl
+question Q-4: How does a feed hold what is neither an Utterance nor an Annotation?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriptEntry, F-6]
+  context: The meeting participant process also writes a marker where transcription was interrupted, and marks the agent's lines with the line each one answers. Neither has a place in TranscriptEntry.
+  options:
+    - Extend: a `gap` entry with a start and an end, and `replyTo` on an Utterance.
+    - Drop: gaps are not shown and an agent's line is known by its speaker alone.
+```
+
+```mdl
+question Q-5: When does the feed of a live meeting change to TranscriptEntry?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcript, TranscriptEntry, F-6]
+  context: A process on EDGE writes meeting feeds, and apps of different versions read them. After a one-time migration in the app, lines that process still writes as Messages would not be shown.
+  options:
+    - EDGE first: EDGE writes only entries once deployed, and the app's migration follows; an app not updated yet shows no new lines.
+    - New transcripts only: a Transcript keeps the form it was created with, and readers accept both until old ones are migrated.
+```
+
+```mdl
+decision D-26: Transcripts stored as Messages are not migrated and can be discarded.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  answers: Q-3
+  affects: [Transcript, TranscriptEntry]
+```
+
+```mdl
+decision D-27: No reader accepts the old form, and nothing deletes the old feeds. Fills in [D-26]; amends the part of [D-22] that answers [Q-3].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcript, TranscriptEntry]
+  why: A reader of both forms would keep the old blocks alive in every consumer for data nobody needs. Deleting stored data was not asked for.
+```
+
+```mdl
+decision D-28: What is neither an Utterance nor an Annotation is a `Gap` entry, and an answer names its line by `replyTo` on the Utterance. Fills in [D-13].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Gap, Utterance, TranscriptEntry]
+  why: A gap is said by nobody, so it cannot be an Utterance, and it is known when written, so it is not an Annotation. An answer is an Utterance with one more fact.
+  rejected:
+    - Leaving both out: the meeting shows a lost connection as silence, and no device can tell which turn of the agent has been answered.
+```
+
+```mdl
+decision D-29: Meetings change to TranscriptEntry together with every other writer and reader. Fills in [D-26].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriptEntry, F-4]
+  why: With no old transcripts to keep there is no migration to order. Until EDGE runs a meeting process built from this version, new lines of a meeting are still Messages and are not shown.
+```
+
+```mdl
+decision D-30: A Transcript's `started` is optional and is the time it was created unless given; without it, times count from the epoch. Amends [D-16].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcript]
+  why: Several devices write one feed, so no writer can set the zero later without moving what the others wrote.
+  rejected:
+    - Setting `started` on the first line: two devices that both write first would each pick a zero.
+```
+
+```mdl
+decision D-31: An `outline` may name the document it is a snapshot of, and the agent's lines have a speaker with the role `assistant`. Fills in [D-21].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Annotation, Speaker]
+  why: One transcript can keep several outlines, and a snapshot of one says nothing about what another covers. The role tells the agent apart from a person who has its name.
+```

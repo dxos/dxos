@@ -1,0 +1,159 @@
+{
+  "hash": "3a48b84b0a047f315fe7",
+  "style": "talking",
+  "duration": 137.62,
+  "lines": [
+    {
+      "speaker": "astrid",
+      "text": "Morning, everyone. Two things today: the usage billing launch, and whether cache version two is ready.",
+      "start": 1.5,
+      "end": 8.61
+    },
+    {
+      "speaker": "lucia",
+      "text": "Billing first. The migration plan moves every account to usage pricing on the second of November.",
+      "start": 9.06,
+      "end": 14.99
+    },
+    {
+      "speaker": "kofi",
+      "text": "That is tight for Northpine. Grace Liu needs thirty days' notice in writing before any price change.",
+      "start": 15.43,
+      "end": 21.78
+    },
+    {
+      "speaker": "astrid",
+      "text": "Then we move it. November sixteenth, for everyone, so nobody gets special treatment.",
+      "start": 22.23,
+      "end": 27.98
+    },
+    {
+      "speaker": "lucia",
+      "text": "Agreed, the sixteenth. I will update the billing migration plan today.",
+      "start": 28.43,
+      "end": 33.21
+    },
+    {
+      "speaker": "omar",
+      "text": "One risk there. We still count storage twice when a cache entry is rewritten. June has a fix in review.",
+      "start": 33.66,
+      "end": 40.09
+    },
+    {
+      "speaker": "kofi",
+      "text": "How big is the error?",
+      "start": 40.54,
+      "end": 42.52
+    },
+    {
+      "speaker": "omar",
+      "text": "About four percent. Okapi would have been overcharged six hundred dollars last month.",
+      "start": 42.97,
+      "end": 47.96
+    },
+    {
+      "speaker": "astrid",
+      "text": "Then nobody is billed until that fix is verified. Omar, can you check it against Okapi's September data?",
+      "start": 48.41,
+      "end": 55.73
+    },
+    {
+      "speaker": "omar",
+      "text": "Yes. I will have numbers by Thursday.",
+      "start": 56.18,
+      "end": 59
+    },
+    {
+      "speaker": "lucia",
+      "text": "Second topic, cache version two. Nine teams are in the beta, and the hit rate went from seventy one to eighty eight percent.",
+      "start": 59.45,
+      "end": 68.12
+    },
+    {
+      "speaker": "omar",
+      "text": "Reads are solid. What worries me is eviction. Under load it drops hot entries, and latency doubles.",
+      "start": 68.57,
+      "end": 75.47
+    },
+    {
+      "speaker": "astrid",
+      "text": "Does that block the release?",
+      "start": 75.92,
+      "end": 77.51
+    },
+    {
+      "speaker": "omar",
+      "text": "General availability, yes. But Meridian has a light load. I would turn it on for them this week.",
+      "start": 77.96,
+      "end": 83.81
+    },
+    {
+      "speaker": "kofi",
+      "text": "Please do. Ted Kowalski asks me about it every week.",
+      "start": 84.26,
+      "end": 88.52
+    },
+    {
+      "speaker": "astrid",
+      "text": "Good. Meridian gets it this week, and general availability waits for the eviction fix.",
+      "start": 88.97,
+      "end": 94.56
+    },
+    {
+      "speaker": "lucia",
+      "text": "Do we announce billing and the cache together, then?",
+      "start": 95.01,
+      "end": 97.91
+    },
+    {
+      "speaker": "kofi",
+      "text": "I would. One story is easier to sell.",
+      "start": 98.36,
+      "end": 101.83
+    },
+    {
+      "speaker": "astrid",
+      "text": "No, keep them apart. A price change should not hide behind a feature. Lucía, draft the billing email first.",
+      "start": 102.28,
+      "end": 109.99
+    },
+    {
+      "speaker": "lucia",
+      "text": "Fine. Kofi gets a draft to read by Wednesday.",
+      "start": 110.44,
+      "end": 113.94
+    },
+    {
+      "speaker": "omar",
+      "text": "A correction from me. I just looked, and the Okapi overcharge was four hundred dollars, not six hundred.",
+      "start": 114.39,
+      "end": 120.87
+    },
+    {
+      "speaker": "kofi",
+      "text": "Still worth a credit. I will call Nadia Petrov this afternoon.",
+      "start": 121.32,
+      "end": 125.71
+    },
+    {
+      "speaker": "omar",
+      "text": "And Meridian is switched on. I did it while we were talking.",
+      "start": 126.16,
+      "end": 129.86
+    },
+    {
+      "speaker": "astrid",
+      "text": "Perfect, one less thing. We meet again on Friday. Thanks, all.",
+      "start": 130.31,
+      "end": 135.17
+    }
+  ],
+  "media": "https://dx.pub/demo/product-demo-tracks/3a48b84b0a047f315fe7",
+  "tracks": {
+    "astrid": 16113741,
+    "lucia": 15954286,
+    "kofi": 15962025,
+    "omar": 16069402,
+    "kai": 63263
+  }
+}

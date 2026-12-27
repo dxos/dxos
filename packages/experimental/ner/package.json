@@ -33,5 +33,6 @@
   },
   "publishConfig": {
     "access": "restricted"
-  }
+  },
+  "slice": "apps"
 }

@@ -10,8 +10,14 @@ import { mx } from '@dxos/ui-theme';
 
 import { PANEL_FRAME, WidgetPanel } from './WidgetPanel.tsx';
 
-export const FallbackWidget = ({ _tag, ...props }: WidgetProps) => (
-  <WidgetPanel icon='ph--brackets-curly--regular' label={_tag} testId='assistant.fallback' lazyMount>
+export const FallbackWidget = ({ _tag, expanded, ...props }: WidgetProps) => (
+  <WidgetPanel
+    icon='ph--brackets-curly--regular'
+    label={_tag}
+    testId='assistant.fallback'
+    lazyMount
+    defaultOpen={expanded === 'true'}
+  >
     <JsonHighlighter
       data={props}
       // Inline axis only, as in the tool panel: a long line scrolls here rather than widening the row.
