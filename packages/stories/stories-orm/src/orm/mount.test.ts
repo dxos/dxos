@@ -144,6 +144,44 @@ describe('mount', () => {
     expect(db.getObjectById(organization.id)).toBeUndefined();
   });
 
+  test('a query of another space gets no mapped rows', async () => {
+    await mount();
+    const other = await peer.createDatabase();
+    const query = Query.select(Filter.type(Organization.Organization)).limit(5);
+    expect(await db.query(query).run()).toHaveLength(5);
+    expect(await other.query(query).run()).toEqual([]);
+    expect(await other.query(query.from([db, other])).run()).toHaveLength(5);
+  });
+
+  test('a live query loses the mapped rows when the mount closes', async () => {
+    const local = db.add(Obj.make(Organization.Organization, { name: 'AAA Local Co' }));
+    await db.flush({ indexes: true });
+    const within = Scope.makeUnsafe();
+    await mount(within);
+    const result = db.query(organizationsByName.limit(5));
+    const unsubscribe = result.subscribe(() => {}, { fire: true });
+    await expect.poll(() => result.results.length).toBe(5);
+
+    await EffectEx.runPromise(Scope.close(within, Exit.void));
+    await expect.poll(() => result.results.map(({ id }) => id)).toEqual([local.id]);
+    unsubscribe();
+  });
+
+  test('closing a mount that another has replaced leaves refs resolving', async () => {
+    const first = Scope.makeUnsafe();
+    await mount(first);
+    await mount();
+    const [organization] = await db.query(organizationsByName.limit(1)).run();
+    await EffectEx.runPromise(Scope.close(first, Exit.void));
+
+    const person = db.add(
+      Obj.make(Person.Person, {
+        organization: Ref.fromURI(EID.make({ spaceId: db.spaceId, entityId: organization.id })),
+      }),
+    );
+    expect((await person.organization?.load())?.id).toBe(organization.id);
+  });
+
   test('a star on a mapped row is recorded in the space, and outlives the mount', async () => {
     const firstMount = Scope.makeUnsafe();
     await mount(firstMount);

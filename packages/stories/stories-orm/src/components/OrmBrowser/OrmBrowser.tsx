@@ -562,6 +562,8 @@ type NotesFieldProps = {
 /** The subject's notes; the document is created with the first press, not with the row. */
 const NotesField = ({ notes, subject }: NotesFieldProps) => {
   const [note, setNote] = useState<Text.Text>();
+  // Until the lookup answers, a press would make a second document beside one the subject already has.
+  const [lookedUp, setLookedUp] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const find = () =>
@@ -569,9 +571,11 @@ const NotesField = ({ notes, subject }: NotesFieldProps) => {
         if (!cancelled) {
           // A document already shown stays: a later answer names the same one, or a second one made concurrently.
           setNote((current) => current ?? found);
+          setLookedUp(true);
         }
       });
     setNote(undefined);
+    setLookedUp(false);
     find();
     const unsubscribe = notes.subscribe(find);
     return () => {
@@ -588,6 +592,7 @@ const NotesField = ({ notes, subject }: NotesFieldProps) => {
         <Button.Root
           icon='ph--plus--regular'
           label='Add notes'
+          disabled={!lookedUp}
           data-testid='orm.detail.notes.add'
           onClick={() => setNote(notes.create(subject))}
         />
@@ -934,7 +939,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
             header={tabs}
           />
         ) : (
-          <SearchList.Root onSearch={setOrganizationText}>
+          <SearchList.Root defaultValue={organizationText} onSearch={setOrganizationText}>
             <Panel.Root>
               <Panel.Header>
                 <Layout.Flex column>
@@ -965,9 +970,10 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
                   items={options}
                   // Rows are mounted only near the view; `measured` because the loading row is shorter than the rest.
                   virtual='measured'
-                  // The card marks the selection on its own border, so the list holds none and draws no ring round the row.
-                  value=''
+                  // The card's border shows the selection, so `LIST_ROW` hides the row's own ring and fill.
+                  value={selectedId ?? ''}
                   onValueChange={select}
+                  onDeselect={() => selectedId && select(selectedId)}
                 >
                   <Listbox.Viewport>
                     <Listbox.Content classNames={LIST_EDGE} aria-label='Organizations' data-testid='orm.organizations'>

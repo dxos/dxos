@@ -11,9 +11,9 @@ import { Event } from '@dxos/async';
 import { type Context } from '@dxos/context';
 import { type Obj, type Query } from '@dxos/echo';
 import { type EchoDatabase, type LoadBackend, type RemoteQuerySource, type SourceEntry } from '@dxos/echo-client';
-import { type QueryAST } from '@dxos/echo-protocol';
+import { QueryAST } from '@dxos/echo-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { EID } from '@dxos/keys';
+import { EID, type SpaceId } from '@dxos/keys';
 
 import { type PageRequest, type Projection, type QueryPage } from './projection.ts';
 
@@ -38,6 +38,30 @@ const keyOf = (query: QueryAST.Query): string => (query.type === 'from' ? keyOf(
 const toEntries = (objects: Obj.Unknown[]): SourceEntry[] =>
   objects.map((object) => ({ id: object.id, result: object, resolution: { source: 'remote', time: 0 } }));
 
+/** Whether a query reads the space: one with no scope reads every space, and one of feeds or the registry reads none. */
+const readsSpace = (query: QueryAST.Query, spaceId: SpaceId): boolean => {
+  const scopes: QueryAST.Scope[] = [];
+  QueryAST.visit(query, (node) => {
+    if (node.type === 'from' && node.from._tag === 'scope') {
+      scopes.push(...node.from.scopes);
+    }
+  });
+  return (
+    scopes.length === 0 ||
+    scopes.some((scope) => scope._tag === 'space' && (scope.spaceId === undefined || scope.spaceId === spaceId))
+  );
+};
+
+/** What the query sources of one mount share. */
+type MountState = {
+  readonly projection: Projection;
+  readonly spaceId: SpaceId;
+  /** The sources of the live queries, which outlast the mount. */
+  readonly live: Set<MountQuerySource>;
+  pending?: PendingPage;
+  closed: boolean;
+};
+
 /** Answers the queries of one engine from a mount's foreign tables. */
 class MountQuerySource implements RemoteQuerySource {
   readonly changed = new Event<void>();
@@ -52,13 +76,10 @@ class MountQuerySource implements RemoteQuerySource {
   /** Discards the answer to a query the engine has since replaced. */
   #generation = 0;
 
-  constructor(
-    private readonly _projection: Projection,
-    private readonly _pendingPage: () => PendingPage | undefined,
-  ) {}
+  constructor(private readonly _mount: MountState) {}
 
   isServing(): boolean {
-    return this.#open && this.#query !== undefined && this._projection.serves(this.#query);
+    return this.#open && this.#query !== undefined && this.#serves(this.#query);
   }
 
   answers(): number {
@@ -79,11 +100,19 @@ class MountQuerySource implements RemoteQuerySource {
 
   open(): void {
     this.#open = true;
+    this._mount.live.add(this);
   }
 
   close(): void {
     this.#open = false;
+    this._mount.live.delete(this);
     this.#reset(undefined);
+  }
+
+  /** Withdraws the mapped rows from the live query, which keeps this source after the mount closes. */
+  unmount(): void {
+    this.#reset(undefined);
+    this.changed.emit();
   }
 
   getResults(): SourceEntry[] {
@@ -91,15 +120,15 @@ class MountQuerySource implements RemoteQuerySource {
   }
 
   async run(_ctx: Context, query: QueryAST.Query): Promise<SourceEntry[]> {
-    if (!this._projection.serves(query)) {
+    if (!this.#serves(query)) {
       return [];
     }
-    const pending = this._pendingPage();
+    const pending = this._mount.pending;
     if (pending?.key !== keyOf(query)) {
-      const { objects } = await EffectEx.runPromise(this._projection.run(query));
+      const { objects } = await EffectEx.runPromise(this._mount.projection.run(query));
       return toEntries(objects);
     }
-    pending.answer = await EffectEx.runPromise(this._projection.run(query, pending.request));
+    pending.answer = await EffectEx.runPromise(this._mount.projection.run(query, pending.request));
     return toEntries(pending.answer.objects);
   }
 
@@ -109,7 +138,7 @@ class MountQuerySource implements RemoteQuerySource {
       return;
     }
     const generation = this.#generation;
-    void EffectEx.runPromise(this._projection.run(query)).then(
+    void EffectEx.runPromise(this._mount.projection.run(query)).then(
       ({ objects, sources }) => {
         if (generation !== this.#generation) {
           return;
@@ -128,6 +157,11 @@ class MountQuerySource implements RemoteQuerySource {
         this.changed.emit();
       },
     );
+  }
+
+  #serves(query: QueryAST.Query): boolean {
+    const { closed, spaceId, projection } = this._mount;
+    return !closed && readsSpace(query, spaceId) && projection.serves(query);
   }
 
   #reset(query: QueryAST.Query | undefined): void {
@@ -188,26 +222,31 @@ export const mountProjection = (
   projection: Projection,
 ): Effect.Effect<MountedProjection, never, Scope.Scope> =>
   Effect.gen(function* () {
-    let pending: PendingPage | undefined;
+    const state: MountState = { projection, spaceId: db.spaceId, live: new Set(), closed: false };
     // One page at a time, so the pending page belongs to the query being run.
     const turn = yield* Semaphore.make(1);
 
-    const provider = { create: () => new MountQuerySource(projection, () => pending) };
+    const provider = { create: () => new MountQuerySource(state) };
+    const loadBackend = makeLoadBackend(projection);
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         db.graph.registerQuerySourceProvider(provider);
-        db.graph.registerFallbackLoadBackend(db.spaceId, makeLoadBackend(projection));
+        db.graph.registerFallbackLoadBackend(db.spaceId, loadBackend);
       }),
       () =>
         Effect.sync(() => {
           db.graph.unregisterQuerySourceProvider(provider);
-          db.graph.unregisterFallbackLoadBackend(db.spaceId);
+          db.graph.unregisterFallbackLoadBackend(db.spaceId, loadBackend);
+          state.closed = true;
+          for (const source of [...state.live]) {
+            source.unmount();
+          }
         }),
     );
 
     const readPage = Effect.fnUntraced(function* (query: Query.Query<Obj.Unknown>, request: PageRequest) {
       const page: PendingPage = { key: keyOf(query.ast), request };
-      pending = page;
+      state.pending = page;
       const objects = yield* Effect.tryPromise({
         try: () => db.query(query).run(),
         catch: (cause) => new PageError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
@@ -223,7 +262,7 @@ export const mountProjection = (
     return {
       runPage: (query, request) =>
         readPage(query, request).pipe(
-          Effect.ensuring(Effect.sync(() => (pending = undefined))),
+          Effect.ensuring(Effect.sync(() => (state.pending = undefined))),
           Semaphore.withPermit(turn),
         ),
     };

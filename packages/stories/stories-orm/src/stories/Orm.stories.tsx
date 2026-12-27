@@ -161,6 +161,31 @@ const LABELS: Omit<Label, 'uri'>[] = [
   { label: 'Lead', hue: 'violet' },
 ];
 
+/** Completes once the space holds `count` objects of the filter, whichever peer made them. */
+const whenHeld = <T extends Obj.Unknown>(space: Space, filter: Filter.Filter<T>, count: number): Effect.Effect<void> =>
+  Effect.callback((resume) => {
+    const unsubscribe = space.db.query(filter).subscribe(
+      ({ results }) => {
+        if (results.length >= count) {
+          resume(Effect.void);
+        }
+      },
+      { fire: true },
+    );
+    return Effect.sync(unsubscribe);
+  });
+
+/**
+ * Waits for what the host's `createAnnotations` made: a peer that did not find it yet would make its own, and
+ * neither peer would see the other's stars.
+ */
+const awaitAnnotations = (space: Space): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    yield* whenHeld(space, Filter.type(TagIndex.TagIndex), 1);
+    // The labels and the starred tag.
+    yield* whenHeld(space, Filter.type(Tag.Tag), LABELS.length + 1);
+  });
+
 /**
  * Creates what stars and labels on mapped rows need: the canonical starred tag, some user labels,
  * and the tag index that records which row carries which. All three are replicated objects.
@@ -252,6 +277,9 @@ const openSpaceSession = (
       space.id,
     );
     const mounted = yield* mountProjection(space.db, session.projection);
+    if (!seed) {
+      yield* awaitAnnotations(space);
+    }
     const annotations = yield* Effect.promise(() => createAnnotations(space));
     if (seed) {
       yield* Effect.promise(() => seedSpace(space));
