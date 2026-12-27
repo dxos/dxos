@@ -52,8 +52,9 @@ export const unknownNames = ({ select, filters, order }: Probe, valid: ServicePr
 
 /** The filter whose made-up value `refusal` repeats, as its name may then be right. */
 export const refusedValue = ({ filters }: Probe, refusal: string): string | undefined => {
-  const words = new Set<unknown>(refusal.match(/[\w-]+(?:\.[\w-]+)*/g) ?? []);
-  return filters.find(({ param, values }) => words.has(param) && values.some((value) => words.has(value)))?.param;
+  const words: ReadonlySet<string> = new Set(refusal.match(/[\w-]+(?:\.[\w-]+)*/g) ?? []);
+  return filters.find(({ param, values }) => words.has(param) && values.some((value) => words.has(String(value))))
+    ?.param;
 };
 
 /** `probe` without `names` where `of` says they are refused. */

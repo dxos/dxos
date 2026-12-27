@@ -100,6 +100,13 @@ describe('openalex profile', () => {
     }
   });
 
+  it('fails for text with a backslash, which may escape what follows it', ({ expect }) => {
+    for (const op of ['eq', 'neq', 'in', 'gt', 'lt', 'search'] as const) {
+      expect(Result.isFailure(filtered('display_name', op, 'a\\')), op).toBe(true);
+    }
+    expect(Result.isFailure(filtered('display_name', 'in', 'z', 'a\\b'))).toBe(true);
+  });
+
   it('spells inclusive bounds of integers as exclusive ones', () => {
     expectUrl(Result.getOrThrow(bounded('gte', 2020)).url, listUrl('publication_year:>2019'));
     expectUrl(Result.getOrThrow(bounded('lte', 2020)).url, listUrl('publication_year:<2021'));

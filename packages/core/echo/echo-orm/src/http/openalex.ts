@@ -72,6 +72,10 @@ const spellFilter = ({
   if (values.some((value) => typeof value === 'string' && COMPARISON.test(value))) {
     return unsupported(`Filter on ${param} holds a value that starts with < or >`);
   }
+  // Whether OpenAlex reads one as an escape is not known.
+  if (values.some((value) => typeof value === 'string' && value.includes('\\'))) {
+    return unsupported(`Filter on ${param} holds a value with a backslash`);
+  }
   const isEquality = op === 'eq' || op === 'neq' || op === 'in';
   if (isEquality && values.some((value) => typeof value === 'string' && value.includes('"'))) {
     return unsupported(`Filter ${op} on ${param} holds a value with a "`);

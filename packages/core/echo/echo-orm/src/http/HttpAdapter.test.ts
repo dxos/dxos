@@ -980,6 +980,27 @@ describe('HttpAdapter', () => {
       }),
     );
 
+    it.effect('a refusal of a number or a boolean the check made up is a warning too', ({ expect }) =>
+      Effect.gen(function* () {
+        const fetch = async (request: Request) => {
+          const filter = paramsOf(request.url).get('filter') ?? '';
+          const [name, value] = ['at:0', 'flag:true'].find((refused) => filter.includes(refused))?.split(':') ?? [];
+          return name === undefined
+            ? Response.json({ meta: { count: 0 }, results: [] })
+            : Response.json({ message: `${value} is not a valid value for ${name}.` }, { status: 400 });
+        };
+        const fields: Mount.FieldMapping[] = [
+          { kind: 'column', field: 'at', column: 'at', codec: 'unix-s', filter: 'at' },
+          { kind: 'column', field: 'flag', column: 'flag', codec: 'boolean', filter: 'flag' },
+        ];
+        const issues = yield* check({ ...openAlexMount, types: [{ ...institutions, fields }] }, { fetch }).issues;
+        expect(issues.map(({ severity, message }) => [severity, /tried for (\w+):/.exec(message)?.[1]])).toEqual([
+          ['warning', 'at'],
+          ['warning', 'flag'],
+        ]);
+      }),
+    );
+
     it.effect('a refusal that names nothing of the mapping is one error, and is not asked again', ({ expect }) =>
       Effect.gen(function* () {
         for (const message of ['Something is wrong', undefined]) {
