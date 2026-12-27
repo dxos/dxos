@@ -790,6 +790,45 @@ feat F-13: Stars and labels on mapped rows
           read-only [F-6.8]
 ```
 
+```mdl
+feat F-14: Relations that end on a mapped row
+
+  desc: |
+    A mapped object has the fields its mapping gives it and no others. What a space adds to a row, such
+    as a document of notes, is a replicated object joined to the row by a relation. The relation is
+    stored in the space and holds the row's id; the row is not copied.
+
+  req F-14.1:
+    when: a relation is created whose source or target is a mapped object
+    then: the relation is added to the space, and its endpoint is stored as the row's address
+          (space id and object id) alone; nothing is written to the source
+
+  req F-14.2:
+    when: a mapped object is built from a row
+    then: it carries its own address, so a relation or a Ref.make can name it without a copy [D-27]
+
+  req F-14.3:
+    when: a relation's mapped endpoint is loaded
+    then: the row is fetched through the fallback load backend [D-26]
+
+  req F-14.4:
+    when: a query traverses a relation from mapped rows selected by id
+    then: the space's own relations answer it; no source is asked
+
+  req F-14.5:
+    when: a query traverses a relation from mapped rows selected by a filter
+    then: the source returns at most one page of rows, their ids join the space's relations, and the
+          result is marked truncated when more rows exist
+
+  req F-14.6:
+    when: a relation ends on a mapped row
+    then: the row is pinned in the row cache as a row that a replicated object refs is [D-23]
+
+  req F-14.7:
+    when: the row a relation ends on no longer exists, or its source cannot be reached
+    then: the endpoint loads as missing; the relation and the object at its other end are kept
+```
+
 ## Scenarios
 
 ```mdl
@@ -1536,4 +1575,54 @@ decision D-60: Public only. EDGE refuses a Source address that resolves to a pri
   by: user:richburdon
   answers: Q-9
   affects: [Source]
+```
+
+```mdl
+decision D-61: What a space adds to a mapped row is joined to it by a relation, because a field cannot be added to a mapped object. The first case is a markdown document, created when it is first needed.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-14]
+```
+
+```mdl
+decision D-62: A relation may end on a mapped row; it is stored in the space.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-14.1]
+```
+
+```mdl
+decision D-63: The mapped endpoint of a relation is stored as the row's address alone, and a mapped object carries that address. Fills in [D-62].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-14.1, F-14.2]
+  why: A ref to a mapped row is already stored this way [D-27], and feed objects already carry their own address for the same purpose.
+  rejected: A replicated stand-in object per row, which gives each annotated row a second identity to keep in step.
+```
+
+```mdl
+decision D-64: A traversal from mapped rows selected by id is answered from the space's relations alone; one from rows selected by a filter asks the source for one page of rows at most. Fills in [D-62].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-14.4, F-14.5]
+  why: Relations are replicated, so only the choice of rows needs the source, and an id needs no choice.
+  rejected: Sending the relation's ids to the source to join there, which no source can do for data it does not hold.
+```
+
+```mdl
+decision D-65: A relation whose row is missing or unreachable is kept, and the row it ends on is pinned in the row cache. Fills in [D-62].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-14.3, F-14.6, F-14.7]
+  why: A source that cannot be reached looks the same as a deleted row, and deleting the relation would lose the document's link for good.
+  rejected: Removing the relation when its row is reported missing, as a tag membership is removed [F-13.5].
+```
+
+```mdl
+decision D-66: Approve [D-63] to [D-65].
+  date: 2026-12-27
+  by: user:richburdon
 ```
