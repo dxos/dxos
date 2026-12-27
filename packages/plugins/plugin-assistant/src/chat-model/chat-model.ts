@@ -30,10 +30,9 @@ import * as Operation from '@dxos/compute/Operation';
 import type * as Process from '@dxos/compute/Process';
 import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
-import type * as SqlService from '@dxos/compute/SqlService';
 import * as Trace from '@dxos/compute/Trace';
 import type * as Trajectory from '@dxos/compute/Trajectory';
-import { Database, Feed, Filter, Obj, Order, Query, Ref, type Registry, Scope } from '@dxos/echo';
+import { Database, Feed, Obj, Ref, type Registry } from '@dxos/echo';
 import { UsageQuotaExceededError } from '@dxos/edge-client';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError } from '@dxos/errors';
@@ -46,18 +45,13 @@ import { TurnReviewSkill } from '#skills';
 import { AssistantOperation } from '#types';
 
 import { findInCause } from '../util/error-cause.ts';
+import { makeFeedTrajectory } from './feed-trajectory.ts';
 import { arrangeLanes, makeLaneRowCache } from './lanes.ts';
 import { Outbox, type OutboxEntry, PromptCancelledError } from './outbox.ts';
 import { providerForModel } from './presets.ts';
 import { type ChatRequestContext, createPromptContent } from './prompt.ts';
 import { EMPTY_THREAD, type ThreadProjection, projectThread, streamedLanes } from './thread.ts';
-import {
-  EMPTY_VIEW,
-  type TrajectoryView,
-  loadViewBase,
-  makeCachedTrajectoryView,
-  selectThread,
-} from './trajectory-view.ts';
+import { EMPTY_VIEW, type TrajectoryView, selectThread } from './trajectory-view.ts';
 
 /**
  * Space-scoped services materialised by the layer passed into
@@ -94,11 +88,8 @@ export type ChatModelOptions = {
   sender?: Agent.PromptSender;
   /** Binds {@link TurnReviewSkill} so each turn is reviewed for struggles (opt-in setting). */
   reportStruggles?: boolean;
-  /**
-   * Where the chat's trajectory checkpoints are kept: the device's SQLite, which a local agent process folds into too.
-   * Without it, or when it does not resolve, the chat keeps checkpoints only for this process.
-   */
-  sqlLayer?: Layer.Layer<SqlService.SqlService, ServiceBroker.ServiceNotAvailableError>;
+  /** The chat's folded feed (see `feedTrajectory`); without it the model folds its own, with no stored checkpoints. */
+  trajectory?: Atom.Atom<TrajectoryView>;
   /** The fork this model shows and sends into: main up to the fork point, then the fork. Main when absent. */
   thread?: Trajectory.ThreadId;
 };
@@ -156,9 +147,6 @@ const promptText = (blocks: readonly ContentBlock.Any[]): string =>
   blocks
     .flatMap((block) => (block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : []))
     .join('\n');
-
-/** What the chat view reads off its feed: trajectory events and the legacy records an older feed holds. */
-const trajectoryItems = Filter.or(...TrajectoryStore.types.map((type) => Filter.type(type)));
 
 /** Wakes the agent to answer a turn that failed after its prompt was already delivered. */
 const RETRY_PROMPT = 'The previous request failed before you finished answering. Continue from where you left off.';
@@ -464,37 +452,7 @@ export class LiveChatModel implements ChatModel {
     this.#registry = this._options.observableRegistry ?? AtomRegistry.make();
     this.#outbox = new Outbox(this.#registry, (payload) => this.#dispatch(payload));
     this.outbox = this.#outbox.entries;
-    const db = Obj.getDatabase(this._feed);
-    const feedUri = Feed.getFeedUri(this._feed);
-    this.trajectory =
-      db && feedUri
-        ? makeCachedTrajectoryView({
-            load: () => {
-              const load = loadViewBase(this._feed).pipe(Effect.provide(Database.layer(db)));
-              const sqlLayer = this._options.sqlLayer;
-              return EffectEx.runPromise(
-                sqlLayer
-                  ? load.pipe(
-                      Effect.provide(sqlLayer),
-                      Effect.catch(() => load),
-                    )
-                  : load,
-              );
-            },
-            // Held until the view loads its checkpoints again: a query's atom is memoized per result, so the query
-            // must be too.
-            follow: (cursor) =>
-              db.query(
-                Query.select(
-                  cursor === undefined
-                    ? trajectoryItems
-                    : Filter.and(trajectoryItems, Filter.feedCursor({ begin: cursor })),
-                )
-                  .from(Scope.feed(feedUri.toString(), { walk: { branch: 'all' } }))
-                  .orderBy(Order.natural('asc')),
-              ).atom,
-          })
-        : Atom.make(EMPTY_VIEW);
+    this.trajectory = this._options.trajectory ?? makeFeedTrajectory(this._feed);
     this.#selected = Atom.make((get) => selectThread(get(this.trajectory), this._options.thread));
     this.#feedMessages = Atom.make((get) => {
       const withdrawn = get(this.#withdrawn);
@@ -552,12 +510,14 @@ export class LiveChatModel implements ChatModel {
   }
 
   async getTools(): Promise<Record<string, any>> {
+    await this._conversation.waitUntilOpen();
     return this._runtime.runPromise(
       Effect.provide(this._conversation.getTools(), ToolExecutionServices.pipe(Layer.provideMerge(this._spaceLayer))),
     );
   }
 
   async getSystemPrompt(): Promise<string> {
+    await this._conversation.waitUntilOpen();
     return this._runtime.runPromise(
       Effect.gen({ self: this }, function* () {
         const skills = this.context.getSkills();
@@ -1237,6 +1197,8 @@ export class LiveChatModel implements ChatModel {
     if (!this._options.reportStruggles) {
       return;
     }
+    // An opening session has yet to read what the feed binds, so the skill would look missing.
+    await this._conversation.waitUntilOpen();
     const bound = this.context.getSkills().some((skill) => Obj.getMeta(skill).key === TurnReviewSkill.key);
     if (!bound) {
       await this.context.bind({ skills: [Ref.fromURI(Skill.registryURI(TurnReviewSkill.key))] });

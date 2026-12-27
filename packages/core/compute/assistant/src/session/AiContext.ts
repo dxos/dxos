@@ -222,6 +222,12 @@ export class Binder extends Resource {
 
   #bindingsQuery: QueryResult.QueryResult<Obj.Unknown> | undefined;
 
+  /**
+   * The first read of the feed's bindings, while it runs. A write made meanwhile waits for it, since the read would
+   * otherwise fold over what the write put in the atoms; on an open binder a write shows at once.
+   */
+  #following: Promise<void> | undefined;
+
   /** {@link bindingWriteCount} at the last read of the bindings query. */
   #readWrites = 0;
 
@@ -318,7 +324,12 @@ export class Binder extends Resource {
       this.#pending = [];
       return;
     }
-    await this._follow();
+    this.#following = this._follow();
+    try {
+      await this.#following;
+    } finally {
+      this.#following = undefined;
+    }
   }
 
   /**
@@ -518,6 +529,9 @@ export class Binder extends Resource {
   }
 
   async bind({ skills, objects }: BindingProps): Promise<void> {
+    if (this.#following) {
+      await this.#following;
+    }
     const currentSkills = this._registry.get(this._skills);
     const currentObjects = this._registry.get(this._objects);
 
@@ -547,6 +561,9 @@ export class Binder extends Resource {
   async unbind({ skills, objects }: BindingProps): Promise<void> {
     if (!skills?.length && !objects?.length) {
       return;
+    }
+    if (this.#following) {
+      await this.#following;
     }
 
     (skills ?? []).forEach((ref) => this.#bound.skills.delete(refKey(ref.uri)));
@@ -579,6 +596,9 @@ export class Binder extends Resource {
 
   /** Turns a connection's MCP server on or off for this conversation. */
   async setConnection(connection: Ref.Ref<Obj.Unknown>, enabled: boolean): Promise<void> {
+    if (this.#following) {
+      await this.#following;
+    }
     const key = refKey(connection.uri);
     if (this.getConnections().get(key) === enabled) {
       return;
