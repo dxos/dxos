@@ -1089,7 +1089,8 @@ feat F-16: Sources and mounts in the space's settings
   req F-16.12:
     when: an admin removes a mount
     then: the panel asks for confirmation and states how many rows of the mount carry a tag or end a
-          relation; what happens to those is not settled [Q-11]
+          relation; on confirmation EDGE removes the mount and deletes its TagIndex, every relation
+          that ends on one of its rows, and each note such a relation attaches to a row
 
   req F-16.13:
     when: the panel runs in a story or a test
@@ -2129,4 +2130,25 @@ question Q-11: What happens to tags and relations on a mount's rows when the mou
     - Keep: they stay in the space and resolve again if the same mount is set again with the same tag.
     - Delete: removing the mount deletes its TagIndex and every relation that ends on one of its rows.
     - Ask: the confirmation offers both, and the admin chooses each time.
+```
+
+```mdl
+decision D-83: Delete.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-11
+  affects: [F-16.12, F-13, F-14]
+```
+
+```mdl
+decision D-84: Approve [D-77] to [D-82].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-85: Removing a mount also deletes the notes attached to its rows.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-16.12, F-14]
 ```
