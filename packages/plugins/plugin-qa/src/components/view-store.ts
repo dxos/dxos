@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import * as KvsStore from '@dxos/effect/KvsStore';
@@ -19,6 +20,9 @@ export const savedView = KvsStore.make({
     measure: Schema.String,
     kind: Schema.optional(TestKind),
     onlyTroubled: Schema.Boolean,
+    // Absent from what was stored before there was a choice, which must not cost the reader the others.
+    groupByDay: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_VIEW.groupByDay))),
+    onlyMain: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_VIEW.onlyMain))),
   }),
   defaultValue: (): DashboardView => DEFAULT_VIEW,
 });

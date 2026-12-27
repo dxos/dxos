@@ -2,13 +2,14 @@
 // Copyright 2024 DXOS.org
 //
 
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as ToolkitAccount from '@dxos/app-toolkit/Account';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import { SubscriptionList, type Trigger } from '@dxos/async';
+import { Mutex, SubscriptionList, type Trigger } from '@dxos/async';
 import { type Client } from '@dxos/client';
 import { type Credential, DeviceType, type Identity } from '@dxos/client/halo';
 import { Context } from '@dxos/context';
@@ -52,7 +53,17 @@ export type OnboardingManagerProps = {
   email?: string;
   /** Holds a space invitation across the welcome gate; defaults to `localStorage`. */
   pendingSpaceInvitation?: PendingSpaceInvitation;
+  /** Whether the local identity has an account. */
+  getAccountStatus?: (ctx: Context) => Promise<ToolkitAccount.AccountStatus>;
+  /** Resolves once no dialog is open, or when `ctx` is disposed. */
+  whenDialogClosed?: (ctx: Context) => Promise<void>;
 };
+
+/** The two halves of a link that invites someone to a space and to an account at once. */
+export type Invitation = { spaceCode: string; accountCode: string; email: string };
+
+/** Why a sign-up did not complete. */
+export type SignUpFailure = 'account-exists' | 'email-check-unavailable' | 'invitation-invalid' | 'signup';
 
 export class OnboardingManager {
   private readonly _ctx = new Context();
@@ -68,8 +79,25 @@ export class OnboardingManager {
   private readonly _accountInvitationCode?: string;
   private readonly _email?: string;
   private readonly _pendingSpaceInvitation: PendingSpaceInvitation;
+  private readonly _getAccountStatus: (ctx: Context) => Promise<ToolkitAccount.AccountStatus>;
+  private readonly _whenDialogClosed: (ctx: Context) => Promise<void>;
+  /** Held while join dialogs open one after another, since a second one would replace the first. */
+  private readonly _joining = new Mutex();
 
   private _identity: Identity | null = null;
+  /** Whether the open dialog, if any, is the gate's to close: the welcome screen or another way to sign in. */
+  private _gateShut: boolean;
+  /** The link left in the URL because it could not be stored. */
+  private _unsavedLink?: Invitation;
+  /** Whether the welcome screen is up to ask for the account a held space invitation waits for. */
+  private _askingForAccount = false;
+  /** Counts attempts to open the gate, so that one overtaken while it waited for Hub does nothing. */
+  private _admission = 0;
+  /**
+   * Keeps the gate shut although there is an identity, because its account is still being created. EDGE replicates no
+   * space for an identity without one, so a space joined before then would open empty.
+   */
+  private _gateHeld = false;
   /**
    * Set by {@link destroy}. `initialize` checks this at every `await` boundary
    * so it bails out instead of mutating state after the manager has been torn
@@ -91,8 +119,12 @@ export class OnboardingManager {
     accountInvitationCode,
     email,
     pendingSpaceInvitation = new PendingSpaceInvitation(),
+    getAccountStatus = async () => 'unknown',
+    whenDialogClosed = async () => {},
   }: OnboardingManagerProps) {
-    this._ctx.onDispose(() => this._subscriptions.clear());
+    this._ctx.onDispose(() => {
+      this._subscriptions.clear();
+    });
 
     this._invokePromise = invokePromise;
     this._client = client;
@@ -101,12 +133,19 @@ export class OnboardingManager {
     this._token = token;
     this._recoverIdentity = recoverIdentity || false;
     this._deviceInvitationCode = deviceInvitationCode;
-    this._spaceInvitationCode = spaceInvitationCode;
-    this._accountInvitationCode = accountInvitationCode;
-    this._email = email;
     this._pendingSpaceInvitation = pendingSpaceInvitation;
+    this._getAccountStatus = getAccountStatus;
+    this._whenDialogClosed = whenDialogClosed;
+    if (!this._skipAuth && spaceInvitationCode && accountInvitationCode && email) {
+      this._hold({ spaceCode: spaceInvitationCode, accountCode: accountInvitationCode, email });
+    } else {
+      this._spaceInvitationCode = spaceInvitationCode;
+      this._accountInvitationCode = accountInvitationCode;
+      this._email = email;
+    }
 
     this._identity = this._client.halo.identity.get();
+    this._gateShut = this._identity === null;
 
     const subscription = this._client.halo.identity.subscribe((identity) => {
       if (this._destroyed) {
@@ -114,15 +153,16 @@ export class OnboardingManager {
       }
       const wasNull = this._identity === null;
       this._identity = identity;
+      this._gateShut ||= identity === null;
 
-      // The gate is identity-presence: the moment a local identity exists, dismiss
-      // the welcome dialog. Account binding / activation can complete asynchronously.
-      if (identity && wasNull) {
-        void this._passGate();
+      // The gate is identity-presence, except during a sign-up, which opens it once the account exists.
+      if (identity && wasNull && !this._gateHeld) {
+        void this._admit();
       }
     });
     // Bound closure: a detached `subscription.unsubscribe` loses its receiver and throws on dispose.
     this._subscriptions.add(() => subscription.unsubscribe());
+    this._subscriptions.add(this._pendingSpaceInvitation.subscribe(() => void this.recheckAccount()));
   }
 
   async initialize(): Promise<void> {
@@ -161,9 +201,14 @@ export class OnboardingManager {
         if (aborted()) {
           return;
         }
+      } else if (this._pendingSpaceInvitation.account) {
+        // Asked for the account, the user gets the rest of this once they are in.
+        if (!(await this._admit())) {
+          return;
+        }
       } else {
         // A magic-link or OAuth tab can create the identity before this manager exists.
-        void this._claimHeldInvitation();
+        void this._openHeldInvitations();
       }
       // Ensure that recovery credential is present.
       await this._setupRecovery();
@@ -205,6 +250,9 @@ export class OnboardingManager {
       // landed here from the invitation email; redeem the code with the
       // emailed address.
       if (await this._redeemAccountInvitation()) {
+        // This is the account a held invitation waits for, whichever link it came from.
+        await this._pendingSpaceInvitation.settleAccount();
+        void this.recheckAccount();
         await this._setupRecovery();
         await this._startHelp();
         await this._createAgent();
@@ -233,6 +281,127 @@ export class OnboardingManager {
       // If skipping auth and a space invitation code is present, open join space flow.
       await this._openJoinSpace(this._spaceInvitationCode);
       removeQueryParamByValue(this._spaceInvitationCode);
+    }
+  }
+
+  /**
+   * Creates an account, and the identity it belongs to if there is none, then lets the user in. After a failure the
+   * welcome screen stays up, even if the identity was created, so that the user can try again.
+   */
+  async signUp({ email, code }: { email: string; code: string }): Promise<SignUpFailure | undefined> {
+    invariant(this._hubUrl, 'hubUrl required for sign-up');
+    const hub = ToolkitAccount.createHubClient(this._hubUrl);
+    this._gateHeld = true;
+    const signedUp: { did?: string } = {};
+
+    // Each call to Hub has its own time limit. One around the attempt could end it while the identity is being created.
+    const attempt = Effect.gen({ self: this }, function* () {
+      // Checked before the identity is created, since a spent code would leave it without an account.
+      if (!this._identity) {
+        const { valid } = yield* Effect.tryPromise(() =>
+          hub.validateInvitationCode(this._ctx, { code: ToolkitAccount.normalizeAccessCode(code) }),
+        ).pipe(Effect.timeout('10 seconds'));
+        if (!valid) {
+          return 'invitation-invalid' as const;
+        }
+      }
+      yield* ToolkitAccount.signUpWithEmail({
+        hub,
+        email,
+        code,
+        ensureIdentity: this._ensureIdentity({ displayName: email.split('@')[0] }).pipe(
+          Effect.tap(({ did }) => Effect.sync(() => Object.assign(signedUp, { did }))),
+        ),
+        redemptionTimeout: '30 seconds',
+      });
+      return undefined;
+    });
+    const failure = await EffectEx.runPromise(
+      attempt.pipe(
+        Effect.catchTag('EmailProbeUnavailableError', () => Effect.succeed('email-check-unavailable' as const)),
+        Effect.catchTag('EmailAlreadyRegisteredError', () => Effect.succeed('account-exists' as const)),
+        Effect.catchCause((cause) => Effect.sync(() => signUpFailure(Cause.squash(cause)))),
+      ),
+    );
+
+    // Read from the client: delivered later, an identity this attempt created would be let in as a login.
+    const identity = this._client.halo.identity.get();
+    this._identity = identity;
+    // An earlier attempt can have created the account without its response arriving.
+    const status = failure && identity ? await this._getAccountStatus(this._ctx) : undefined;
+    if (failure && status !== 'present') {
+      this._gateHeld = false;
+      const held = this._pendingSpaceInvitation.account;
+      if (held && held.code !== code && !this._destroyed) {
+        // Another link can have been opened meanwhile.
+        await this._showWelcome();
+      }
+      return failure;
+    }
+
+    this._askingForAccount = false;
+    // An identity that has replaced the one with the account meanwhile is asked for its own.
+    const owner = failure ? identity?.did : signedUp.did;
+    await this._pendingSpaceInvitation.settleAccount({
+      eligible: () => this._client.halo.identity.get()?.did === owner,
+    });
+    this._gateHeld = false;
+    await this._enter();
+    return undefined;
+  }
+
+  /**
+   * Lets a user who has an identity in without the account `accountCode` is for, unless one is being created. Another
+   * link that waits for an account is asked about in turn.
+   */
+  async skipSignUp(accountCode?: string): Promise<void> {
+    if (this._gateHeld) {
+      return;
+    }
+    invariant(this._identity);
+    if (accountCode) {
+      await this._pendingSpaceInvitation.settleAccount({ accountCode });
+    }
+    await this._enter();
+  }
+
+  /** Opens a link that carries both invitations while the app is running. */
+  async openInvitation(invitation: Invitation): Promise<void> {
+    if (this._destroyed || this._skipAuth) {
+      return;
+    }
+    const unsaved = this._unsavedLink;
+    if (unsaved?.accountCode === invitation.accountCode && unsaved.spaceCode !== invitation.spaceCode) {
+      // Merged into the URL, a native space link picks up the account of the link that was left there.
+      removeFromUrl(invitation);
+      await this._openSpaceLink(invitation.spaceCode);
+      return;
+    }
+    this._hold(invitation);
+    if (this._gateHeld) {
+      // The sign-up under way deals with what is held when it ends. A new screen now could start a second one.
+      return;
+    }
+    if (!this._identity) {
+      await this._showWelcome();
+    } else {
+      const admitted = await this._joining.executeSynchronized(async () => {
+        if (!this._gateShut) {
+          await this._whenDialogClosed(this._ctx);
+        }
+        return this._admit();
+      });
+      if (admitted) {
+        // An earlier link can have kept the set-up from the user until now.
+        await this._setUp();
+      }
+    }
+  }
+
+  /** Lets the user in if the account the welcome screen asks for has since been created, which did the set-up. */
+  async recheckAccount(): Promise<void> {
+    if (this._askingForAccount && this._identity && !this._gateHeld && !this._destroyed) {
+      await this._admit();
     }
   }
 
@@ -318,12 +487,6 @@ export class OnboardingManager {
     invariant(this._hubUrl, 'hubUrl required for redemption');
 
     const { _email: email, _accountInvitationCode: code } = this;
-    const ensureIdentity = Effect.gen({ self: this }, function* () {
-      yield* Effect.tryPromise(() => this._createIdentity());
-      invariant(this._identity, 'identity should exist after create');
-      return this._identity;
-    });
-
     // Errors are mapped inside the Effect — `runPromise` rejects with a FiberFailure, so the
     // typed errors are not matchable from a catch block. The catch-all matters: `initialize()` is a
     // fire-and-forget background side-effect, so a rejection here would vanish unhandled.
@@ -332,7 +495,7 @@ export class OnboardingManager {
         hub: ToolkitAccount.createHubClient(this._hubUrl),
         email,
         code,
-        ensureIdentity,
+        ensureIdentity: this._ensureIdentity(),
       }).pipe(
         Effect.map(() => 'redeemed' as const),
         Effect.catchTag('EmailProbeUnavailableError', () => Effect.succeed('probe-unavailable' as const)),
@@ -361,6 +524,18 @@ export class OnboardingManager {
     code && removeQueryParamByValue(code);
     removeQueryParamByValue(email);
     return true;
+  }
+
+  private _ensureIdentity(profile: { displayName?: string } = {}) {
+    return Effect.gen({ self: this }, function* () {
+      if (!this._identity) {
+        yield* Effect.tryPromise(() => this._createIdentity(profile));
+      }
+      // Read from the client, since the subscription can deliver the identity after the operation returns.
+      const identity = this._client.halo.identity.get();
+      invariant(identity, 'identity should exist after create');
+      return identity;
+    });
   }
 
   /**
@@ -393,6 +568,9 @@ export class OnboardingManager {
   }
 
   private async _showWelcome(): Promise<void> {
+    const { account } = this._pendingSpaceInvitation;
+    this._askingForAccount = account !== undefined;
+    this._gateShut = true;
     // NOTE: Active parts cannot contain '/' characters currently.
     await this._invokePromise(LayoutOperation.UpdateDialog, {
       subject: WELCOME_SCREEN,
@@ -402,37 +580,106 @@ export class OnboardingManager {
       // onboarding UI in the resident set.
       overlayClasses: 'dark bg-neutral-950! bg-no-repeat bg-center',
       overlayStyle: { backgroundImage: `url(${hero})` },
+      props: account && { invitation: { email: account.email, code: account.code } },
     });
   }
 
-  private async _closeWelcome(): Promise<void> {
-    await this._invokePromise(LayoutOperation.UpdateDialog, { state: false });
-  }
-
-  private async _passGate(): Promise<void> {
-    await this._closeWelcome();
-    await this._claimHeldInvitation();
+  /** Takes a link out of the URL, so that a reload does not open it a second time; one not stored stays until used. */
+  private _hold(link: Invitation): void {
+    if (this._pendingSpaceInvitation.stash(link.spaceCode, { code: link.accountCode, email: link.email })) {
+      removeFromUrl(link);
+    } else {
+      this._unsavedLink = link;
+    }
   }
 
   /**
-   * Opens the join dialog for a space invitation opened behind the gate. Every open tab shares the identity, so a
-   * hidden tab leaves the invitation to the one the user is looking at, and claims it only if they come back here first.
+   * Opens the gate for the local identity, unless a held invitation is for an account it is not known to have: then
+   * the welcome screen asks. Resolves whether the gate opened.
    */
-  private async _claimHeldInvitation(): Promise<void> {
-    // Eligibility is checked once the lock is granted. Hidden again by then: wait for the user to come back.
-    // Signed out: the invitation waits for the next sign-in.
-    let hidden = true;
-    while (hidden && !this._destroyed) {
-      hidden = false;
-      await whenPageVisible(this._ctx);
-      const code = await this._pendingSpaceInvitation.take(() => {
-        hidden = !isPageVisible();
-        return !hidden && !this._destroyed && this._identity !== null;
-      });
-      if (code && !this._destroyed) {
-        await this._openJoinSpace(code);
+  private async _admit(): Promise<boolean> {
+    const admission = ++this._admission;
+    const overtaken = () => this._destroyed || this._gateHeld || !this._identity || admission !== this._admission;
+    // Another link can be opened while this waits.
+    while (!overtaken() && this._pendingSpaceInvitation.account) {
+      const status = await this._getAccountStatus(this._ctx);
+      if (status === 'present') {
+        await this._pendingSpaceInvitation.settleAccount({ eligible: () => !overtaken() });
+      } else if (!overtaken() && this._pendingSpaceInvitation.account) {
+        // The sender typed the address, so an account is only ever made with one its owner has confirmed.
+        await this._showWelcome();
+        return false;
       }
     }
+    if (overtaken()) {
+      return false;
+    }
+    await this._passGate();
+    return true;
+  }
+
+  private async _enter(): Promise<void> {
+    if (await this._admit()) {
+      await this._setUp();
+    }
+  }
+
+  /** Opens a link that carries a space invitation only, once the gate is open and no dialog is. */
+  private async _openSpaceLink(spaceCode: string): Promise<void> {
+    this._pendingSpaceInvitation.stash(spaceCode);
+    if (!this._gateShut) {
+      await this._joining.executeSynchronized(() => this._whenDialogClosed(this._ctx));
+      await this._openHeldInvitations();
+    }
+  }
+
+  private async _passGate(): Promise<void> {
+    if (this._destroyed) {
+      return;
+    }
+    this._admission++;
+    this._askingForAccount = false;
+    if (this._gateShut) {
+      this._gateShut = false;
+      await this._invokePromise(LayoutOperation.UpdateDialog, { state: false });
+    }
+    // Not awaited, since it waits for the page to be visible.
+    void this._openHeldInvitations();
+  }
+
+  private async _setUp(): Promise<void> {
+    if (this._identity && !this._destroyed) {
+      await this._setupRecovery();
+      await this._createAgent();
+    }
+  }
+
+  /**
+   * Opens the join dialog for each space invitation opened behind the gate, in turn. Every open tab shares the identity,
+   * so a hidden tab leaves them to the one the user is looking at, and claims one only if they come back here first.
+   */
+  private async _openHeldInvitations(): Promise<void> {
+    await this._joining.executeSynchronized(async () => {
+      let done = false;
+      while (!done && !this._destroyed) {
+        await whenPageVisible(this._ctx);
+        // Eligibility is checked once the lock is granted. Hidden again by then: wait for the user to come back.
+        // Signed out, or asked for an account: the invitation waits for the gate to open.
+        let hidden = false;
+        const code = await this._pendingSpaceInvitation.take(() => {
+          hidden = !isPageVisible();
+          return !hidden && !this._destroyed && this._identity !== null && !this._gateShut;
+        });
+        if (code && !this._destroyed) {
+          if (this._unsavedLink?.spaceCode === code) {
+            removeFromUrl(this._unsavedLink);
+          }
+          await this._openJoinSpace(code);
+          await this._whenDialogClosed(this._ctx);
+        }
+        done = !code && !hidden;
+      }
+    });
   }
 
   /** Shown in place of the login form while a `?token=...` magic-link redemption is in flight. */
@@ -474,10 +721,10 @@ export class OnboardingManager {
     await this._createAgent();
   }
 
-  private async _createIdentity(): Promise<void> {
+  private async _createIdentity(profile: { displayName?: string } = {}): Promise<void> {
     // `invokePromise` resolves with `{ error }` rather than rejecting, so rethrow it — otherwise a
     // failed creation only surfaces later as an invariant defect.
-    const { error } = await this._invokePromise(ClientOperation.CreateIdentity, {});
+    const { error } = await this._invokePromise(ClientOperation.CreateIdentity, profile);
     if (error) {
       throw error;
     }
@@ -530,3 +777,22 @@ export class OnboardingManager {
     await this._invokePromise(HelpOperation.Start);
   }
 }
+
+const removeFromUrl = ({ spaceCode, accountCode, email }: Invitation) =>
+  [spaceCode, accountCode, email].forEach(removeQueryParamByValue);
+
+const signUpFailure = (error: unknown): SignUpFailure => {
+  const type = ToolkitAccount.accountErrorType(error);
+  log.warn('sign-up failed', { error: type ?? error });
+  switch (type) {
+    // Another sign-up can take the address between the check and the redemption.
+    case 'email_already_registered':
+      return 'account-exists';
+    case 'invitation_code_invalid':
+    case 'invitation_code_already_redeemed':
+    case 'invitation_code_revoked':
+      return 'invitation-invalid';
+    default:
+      return 'signup';
+  }
+};

@@ -22,6 +22,12 @@ const KEPT = '30 minutes';
 /** The links in a run or a demo are signed for an hour, so it must be read again within that. */
 const LINKS_KEPT = '15 minutes';
 
+/** The branch that every other one is merged into. */
+const MAIN = 'main';
+
+/** About as many runs of main as the service reads before it leaves rows out. */
+const MAIN_RUNS = 60;
+
 const fresh = Atom.swr({ staleTime: STALE });
 
 /** As many demos as fill a tall screen of cards; older ones are read when asked for. */
@@ -44,7 +50,10 @@ const readDemos = (client: QaService.Reader) =>
   );
 
 const makeQueries = (client: QaService.Reader) => ({
+  /** The newest runs of every branch. */
   matrix: Atom.make(client.getMatrix({})).pipe(Atom.setIdleTTL(KEPT), fresh),
+  /** The newest runs of the main branch, asked for apart, since the others push them out of the newest of all. */
+  mainMatrix: Atom.make(client.getMatrix({ branch: MAIN, runs: MAIN_RUNS })).pipe(Atom.setIdleTTL(KEPT), fresh),
   history: Atom.family((testId: string) => Atom.make(client.getHistory({ testId })).pipe(Atom.setIdleTTL(KEPT), fresh)),
   run: Atom.family((runId: string) => Atom.make(client.getRun({ runId })).pipe(Atom.setIdleTTL(LINKS_KEPT), fresh)),
   /** Page after page, newest first; writing to it reads the next. */
@@ -58,6 +67,11 @@ const makeQueries = (client: QaService.Reader) => ({
   selection: Atom.family((_design: Design) => Atom.make<Selection | undefined>(undefined).pipe(Atom.keepAlive)),
   /** The rows of a dashboard that the reader opened (true) or closed (false). */
   toggled: Atom.family((_design: Design) => Atom.make<ReadonlyMap<string, boolean>>(new Map()).pipe(Atom.keepAlive)),
+  /**
+   * Whether every branch is shown whatever the reader's own choice is: the overview is of every branch, so a node opened
+   * from it may have no run on main.
+   */
+  everyBranch: Atom.make(false).pipe(Atom.keepAlive),
   /** The run chosen on the overview. */
   chosenRun: Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive),
   /** The demo that is open. */

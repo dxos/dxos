@@ -2,7 +2,6 @@
 // Copyright 2024 DXOS.org
 //
 
-import * as Effect from 'effect/Effect';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
@@ -19,11 +18,12 @@ import { useIdentity } from '@dxos/react-client/halo';
 import * as Theme from '@dxos/react-ui/Theme';
 import { getHostPlatform, isTauri } from '@dxos/util';
 
+import { OnboardingCapabilities } from '../../capabilities/capabilities.ts';
 import { joinWaitlist, login } from '../../credentials/index.ts';
 import { useForceDarkTheme } from '../../hooks/index.ts';
 import { OnboardingOperation } from '../../operations/index.ts';
 import { translations } from '../../translations.ts';
-import { Welcome, type WelcomeError, WelcomeState, passkeyError } from './Welcome/index.ts';
+import { Welcome, type WelcomeError, type WelcomeInvitation, WelcomeState, passkeyError } from './Welcome/index.ts';
 
 const hostPlatform = isTauri() ? getHostPlatform() : undefined;
 
@@ -46,12 +46,16 @@ const NATIVE_EMAIL_LOGIN_ENABLED: boolean = false;
 
 const emailLoginEnabled = !passkeyOnly && (!isTauri() || NATIVE_EMAIL_LOGIN_ENABLED);
 
-export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
+export type WelcomeScreenContainerProps = { hubUrl: string; invitation?: WelcomeInvitation };
+
+export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProps) => {
   const client = useClient();
   const identity = useIdentity();
+  const manager = Hooks.useCapability(OnboardingCapabilities.Onboarding);
   const { invokePromise } = Hooks.useOperationInvoker();
   const [state, setState] = useState<WelcomeState>(WelcomeState.INIT);
   const [error, setError] = useState<WelcomeError | null>(null);
+  const [signUpStarted, setSignUpStarted] = useState(false);
   const pendingRef = useRef(false);
   const hub = useMemo(() => Account.createHubClient(hubUrl), [hubUrl]);
 
@@ -94,6 +98,8 @@ export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
           // already local. The onboarding manager dismisses this dialog off the back of the new identity;
           // closing it here as well would dismiss a space-join dialog the manager opened after it.
           void invokePromise(ClientOperation.CreateAgent);
+          // It looked for the account when the identity appeared, which was before this one was created.
+          void manager.recheckAccount();
           return;
         }
 
@@ -109,7 +115,7 @@ export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
         pendingRef.current = false;
       }
     },
-    [hubUrl, client, invokePromise, error],
+    [hubUrl, client, invokePromise, manager, error],
   );
 
   // `invokePromise` resolves with `{ error }` rather than rejecting, so a failed redemption is
@@ -161,12 +167,15 @@ export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
   );
 
   const handleValidateInvitationCode = useCallback(
-    (code: string) => EffectEx.runPromise(Account.checkAccessCode({ hub, code })),
+    (code: string) => {
+      setError(null);
+      return EffectEx.runPromise(Account.checkAccessCode({ hub, code }));
+    },
     [hub],
   );
 
   const handleCreateAccount = useCallback(
-    async ({ code, email }: { code: string; email: string }) => {
+    async (account: { code: string; email: string }) => {
       if (pendingRef.current) {
         return;
       }
@@ -174,57 +183,21 @@ export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
         setError(null);
       }
       pendingRef.current = true;
+      setSignUpStarted(true);
       try {
-        const ensureIdentity = Effect.gen(function* () {
-          if (identity) {
-            return identity;
-          }
-          // `invokePromise` resolves with `{ error }` rather than rejecting, so fail explicitly —
-          // otherwise a failed creation only surfaces via the invariant below, as a defect.
-          const { error: createError } = yield* Effect.promise(() =>
-            invokePromise(ClientOperation.CreateIdentity, { displayName: email.split('@')[0] }),
-          );
-          if (createError) {
-            return yield* Effect.fail(createError);
-          }
-          const created = client.halo.identity.get();
-          invariant(created, 'identity should exist after create');
-          return created;
-        });
-
-        // Errors are mapped to UI states inside the Effect — `runPromise` rejects with a
-        // FiberFailure, so the typed errors are not matchable from a catch block.
-        const outcome = await EffectEx.runPromise(
-          Account.signUpWithEmail({ hub, email, code, ensureIdentity }).pipe(
-            Effect.map(() => 'ok' as const),
-            Effect.catchTag('EmailProbeUnavailableError', () => Effect.succeed('email-check-unavailable' as const)),
-            Effect.catchTag('EmailAlreadyRegisteredError', () => Effect.succeed('account-exists' as const)),
-            Effect.catch((err) =>
-              Effect.sync(() => {
-                log.catch(err);
-                // Another signup can register the email between the probe and redemption, so the
-                // server remains the final duplicate-email check.
-                return Account.accountErrorType(err) === 'email_already_registered'
-                  ? ('account-exists' as const)
-                  : ('email' as const);
-              }),
-            ),
-          ),
-        );
-        if (outcome !== 'ok') {
-          setError(outcome);
-          return;
+        // On success the manager dismisses this dialog.
+        const failure = await manager.signUp(account);
+        if (failure) {
+          setError(failure);
         }
-        // The onboarding manager has already dismissed this dialog off the back of the new identity.
-        void invokePromise(ClientOperation.CreateAgent);
       } catch (err) {
         log.catch(err);
-        setError('email');
+        setError('signup');
       } finally {
         pendingRef.current = false;
       }
     },
-    [hub, identity, client, invokePromise, error],
+    [manager, error],
   );
 
   const handleCreateAccountWithOAuth = useCallback(
@@ -286,20 +259,29 @@ export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
     [hubUrl, identity],
   );
 
+  // An identity can still lack its account: it was invited to create one, or a sign-up failed after creating the identity.
+  const accountPending = invitation !== undefined || signUpStarted;
+  const canSignUp = !passkeyOnly && (!identity || accountPending);
+
   return (
     <Theme.Provider tx={Theme.defaultTx} themeMode='dark' resourceExtensions={translations}>
       <Welcome
         state={state}
         error={error}
         identity={identity}
-        onEmailLogin={emailLoginEnabled ? handleLogin : undefined}
+        invitation={invitation}
+        onEmailLogin={!identity && emailLoginEnabled ? handleLogin : undefined}
         onPasskey={!identity ? handlePasskey : undefined}
         onJoinIdentity={!identity && !passkeyOnly ? handleJoinIdentity : undefined}
         onRecoverIdentity={!identity && !passkeyOnly ? handleRecoverIdentity : undefined}
         onRecoverWithOAuth={!identity && !passkeyOnly ? handleRecoverWithOAuth : undefined}
-        onValidateInvitationCode={!identity && !passkeyOnly ? handleValidateInvitationCode : undefined}
-        onCreateAccount={!identity && !passkeyOnly ? handleCreateAccount : undefined}
-        onCreateAccountWithOAuth={!identity && !passkeyOnly ? handleCreateAccountWithOAuth : undefined}
+        onValidateInvitationCode={canSignUp ? handleValidateInvitationCode : undefined}
+        onCreateAccount={canSignUp ? handleCreateAccount : undefined}
+        onSkipAccount={identity && accountPending ? () => manager.skipSignUp(invitation?.code) : undefined}
+        onCreateAccountWithOAuth={
+          // It finishes in another tab, and until then both would go on asking for the account.
+          !identity && !passkeyOnly && !invitation ? handleCreateAccountWithOAuth : undefined
+        }
         onJoinWaitlist={!passkeyOnly ? handleJoinWaitlist : undefined}
       />
     </Theme.Provider>
