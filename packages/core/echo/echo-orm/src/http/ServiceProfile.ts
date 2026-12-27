@@ -53,6 +53,8 @@ export type ServiceProfile = {
   name: string;
   /** The filter that takes the keys of the records themselves. */
   keyParam: string;
+  /** The query parameter that holds the API key. */
+  keyName: string;
   maxPageSize: number;
   /** The most values one `in` filter holds. */
   maxKeys: number;

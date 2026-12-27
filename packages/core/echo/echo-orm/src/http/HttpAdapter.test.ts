@@ -698,6 +698,78 @@ describe('HttpAdapter', () => {
     }),
   );
 
+  it.effect('a refusal that repeats the key in any spelling shows none of it', ({ expect }) =>
+    Effect.gen(function* () {
+      const key = 'a b/c+d%e';
+      const lower = (text: string) => text.replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase());
+      const spellings = [
+        key,
+        encodeURIComponent(key),
+        encodeURI(key),
+        new URLSearchParams({ key }).toString().slice('key='.length),
+        'a+b/c+d%e',
+        'a+b%2Fc%2Bd%e',
+      ].flatMap((spelling) => [spelling, lower(spelling)]);
+      const messages = (request: Request) => [
+        `bad request ${request.url} here`,
+        `bad request ${lower(request.url)} here`,
+        `bad query ${new URL(request.url).search.slice(1)} here`,
+        `bad query "${lower(new URL(request.url).search.slice(1))}" here`,
+        // The service may cut the key short.
+        'bad query per-page=1&api_key=a%20b&select=id here',
+        ...spellings.map((spelling) => `bad key ${spelling} here`),
+      ];
+      const count = messages(new Request(`${BASE}?api_key=x`)).length;
+      for (let index = 0; index < count; index++) {
+        const fetch = async (request: Request) => Response.json({ message: messages(request)[index] }, { status: 400 });
+        const error = yield* Effect.flip(setup({}, { key, fetch }).ask(organizations));
+        const mount: Mount.Mount = { ...openAlexMount, types: [institutions] };
+        const issues = yield* HttpAdapter.check({ baseUrl: BASE, profile, fetch, key }, mount);
+        expect(issues.length).toBeGreaterThan(0);
+        for (const text of [printed(error), printed(issues)]) {
+          expect(text).toContain('bad ');
+          expect(text, text).not.toMatch(/a(?: |\+|%20)b|c(?:\+|%2b)d|d%(?:25)?e/i);
+        }
+      }
+    }),
+  );
+
+  it.effect('a request with a key follows no redirect', ({ expect }) =>
+    Effect.gen(function* () {
+      const target = 'http://elsewhere.example.org/institutions?api_key=test-key';
+      const service = makeOpenAlexService({ institutions: 3, authors: 3, works: 3 });
+      const reached: string[] = [];
+      // Follows a redirect as `fetch` does, unless the request forbids it.
+      const fetch = async (request: Request): Promise<Response> => {
+        reached.push(new URL(request.url).host);
+        if (request.redirect === 'error') {
+          throw new TypeError(`redirect from ${request.url} to ${target}`);
+        }
+        return service.fetch(request);
+      };
+      const mount: Mount.Mount = { ...openAlexMount, types: [institutions] };
+      const { ask } = setup({}, { fetch, key: 'test-key' });
+      for (const error of [
+        yield* Effect.flip(ask(organizations)),
+        yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1]) } })),
+        yield* Effect.flip(HttpAdapter.check({ baseUrl: BASE, profile, fetch, key: 'test-key' }, mount)),
+      ]) {
+        expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+        expect(printed(error)).not.toMatch(/test-key|https?:|example\.org|api\.openalex/);
+      }
+      expect(reached).toEqual(Array(3).fill('api.openalex.org'));
+
+      // One that comes back unfollowed is no answer either.
+      const answered = async () => new Response(null, { status: 302, headers: { location: target } });
+      const error = yield* Effect.flip(setup({}, { fetch: answered, key: 'test-key' }).ask(organizations));
+      expect(error).toMatchObject({ _tag: 'SourceError' });
+      expect(printed(error)).not.toMatch(/test-key|example\.org/);
+
+      // Without a key there is nothing to keep from the next host.
+      expect((yield* setup({}, { fetch }).ask(organizations)).objects).toHaveLength(3);
+    }),
+  );
+
   it.effect('a read by key goes on from the key of the position, though the list has changed', ({ expect }) =>
     Effect.gen(function* () {
       const { ask } = setup();

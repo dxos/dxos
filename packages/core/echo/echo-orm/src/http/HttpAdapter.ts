@@ -15,7 +15,7 @@ import * as Row from '../Row.ts';
 import { unsupported } from '../selection.ts';
 import { type SortValue, compareSortKeys, toSortKey } from '../sortKey.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
-import { type Compiled, compile, spellKey } from './compile.ts';
+import { type Compiled, type ValueField, compile, spellKey } from './compile.ts';
 import { makeProbe, refusedValue, unknownNames, without } from './probe.ts';
 import { toRow } from './record.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
@@ -516,7 +516,7 @@ const sortValuesOf = ({ mapping, order }: Compiled, row: Row.SqlRow): SortValue[
 ];
 
 /** The value the row shows, in the form in which SQL sources sort it, as the two are merged. */
-const toSortValue = (field: Parameters<typeof Row.readValue>[0], row: Row.SqlRow): SortValue => {
+const toSortValue = (field: ValueField, row: Row.SqlRow): SortValue => {
   const value = Row.readValue(field, row);
   // JSON writes a number that is not finite as null, in the row and in a cursor.
   if (value === null || value === undefined || (typeof value === 'number' && !Number.isFinite(value))) {
@@ -592,7 +592,7 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
   const toError = (collection: string, text: string) =>
     new SourceAdapter.SourceError({
       mount,
-      message: `Request to ${profile.name} for ${collection} failed: ${redact(text, key)}`,
+      message: `Request to ${profile.name} for ${collection} failed: ${redact(text, key, profile.keyName)}`,
     });
   // The text of the throw is left out, as it can quote a `baseUrl` that holds a password.
   const build = <T>(collection: string, make: () => T) =>
@@ -605,8 +605,9 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       }
       yield* Effect.fromResult(checkRequests(++sent));
       return yield* Effect.tryPromise({
-        try: (signal) => fetch(new Request(request, { signal })),
-        catch: (cause) => toError(collection, cause instanceof Error ? cause.message : String(cause)),
+        // A redirect could take the key to another host, or off https.
+        try: (signal) => fetch(new Request(request, { signal, ...(key !== undefined && { redirect: 'error' }) })),
+        catch: (cause) => toError(collection, withoutUrls(cause instanceof Error ? cause.message : String(cause))),
       });
     });
   const read = (collection: string, response: Response): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
@@ -633,7 +634,7 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
         }
         return yield* profile.response(response).pipe(
           Effect.as(undefined),
-          Effect.catchTag('SourceError', ({ message }) => Effect.succeed(redact(message, key))),
+          Effect.catchTag('SourceError', ({ message }) => Effect.succeed(redact(message, key, profile.keyName))),
         );
       }),
     one: (collection, id, select) =>
@@ -653,8 +654,29 @@ const isPrivate = ({ protocol, hostname }: URL): boolean =>
   protocol === 'https:' || (protocol === 'http:' && LOOPBACK_HOSTS.has(hostname));
 
 /** `text` without `key`, however it is encoded, and without the query of any URL. */
-const redact = (text: string, key: string | undefined): string => {
-  const encoded = key ? new URLSearchParams({ key }).toString().slice('key='.length) : '';
-  const spellings = key ? [key, encodeURIComponent(key), encoded] : [];
-  return spellings.reduce((rest, spelling) => rest.replaceAll(spelling, '***'), text).replace(/\?\S*/g, '');
+const redact = (text: string, key: string | undefined, keyName: string): string => {
+  const withoutKey = key ? text.replace(spellingsOf(key), '***') : text;
+  return (
+    withoutKey
+      // A service can quote a part of the key.
+      .replace(new RegExp(`(${escapePattern(keyName)}=)[^&\\s"']*`, 'gi'), '$1***')
+      .replace(/\?\S*/g, '')
+  );
 };
+
+/** Matches `key` with each character as it is or percent-encoded, as encoders differ in which ones they encode. */
+const spellingsOf = (key: string): RegExp => {
+  const encoder = new TextEncoder();
+  const characters = Array.from(key, (character) => {
+    const encoded = Array.from(encoder.encode(character), (byte) => {
+      const digits = byte.toString(16).padStart(2, '0');
+      return `%${digits.replace(/[a-f]/g, (digit) => `[${digit}${digit.toUpperCase()}]`)}`;
+    }).join('');
+    return `(?:${escapePattern(character)}|${encoded}${character === ' ' ? '|\\+' : ''})`;
+  });
+  return new RegExp(characters.join(''), 'g');
+};
+
+const escapePattern = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
+
+const withoutUrls = (text: string): string => text.replace(/\bhttps?:\/\/\S*/gi, '(URL)');

@@ -52,7 +52,7 @@ export type Compiled = {
 };
 
 /** A field that shows a value of the row, and not another row. */
-type ValueField = Exclude<Mount.FieldMapping, RefMapping>;
+export type ValueField = Exclude<Mount.FieldMapping, RefMapping>;
 
 /** What a filter asks of the service; every part must hold, and with no part at all every row matches. */
 type Predicate = {

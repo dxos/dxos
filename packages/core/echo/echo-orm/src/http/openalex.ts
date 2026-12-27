@@ -9,6 +9,8 @@ import * as Schema from 'effect/Schema';
 import * as SourceAdapter from '../SourceAdapter.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
 
+const KEY_NAME = 'api_key';
+
 /** Characters OpenAlex's filter syntax gives a meaning to and offers no escape for. */
 const RESERVED = /[,|!:]/;
 
@@ -100,7 +102,7 @@ const spellFilter = ({
 
 const toRequest = (url: URL, key: string | undefined): Request => {
   if (key !== undefined) {
-    url.searchParams.set('api_key', key);
+    url.searchParams.set(KEY_NAME, key);
   }
   // OpenAlex's syntax characters stay readable; `<` and `>` cannot, as the URL standard always encodes them.
   url.search = url.search.replace(/%(3A|2C|7C|21|2A)/g, (encoded) => decodeURIComponent(encoded));
@@ -202,6 +204,7 @@ const validNames: ServiceProfile.ServiceProfile['validNames'] = (refusal) => {
 export const profile: ServiceProfile.ServiceProfile = {
   name: 'openalex',
   keyParam: 'openalex',
+  keyName: KEY_NAME,
   maxPageSize: 200,
   maxKeys: 100,
   maxOffset: 10_000,
