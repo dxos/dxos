@@ -9,6 +9,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { AiServiceTestingPreset, ScriptedLanguageModel } from '@dxos/ai/testing';
 import { Filter, Obj } from '@dxos/echo';
+import { invariant } from '@dxos/invariant';
 import { ScriptedExtractor } from '@dxos/pipeline-conversation/testing';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import { translations as deckTranslations } from '@dxos/plugin-deck/translations';
@@ -26,6 +27,7 @@ import * as CompanionLayout from '@dxos/storybook-testing/CompanionLayout';
 import * as StoryAiPlugin from '@dxos/storybook-testing/StoryAiPlugin';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Organization, Outline, Person } from '@dxos/types';
+import { EditorView } from '@dxos/ui-editor';
 import { trim } from '@dxos/util';
 
 const DOCUMENT = trim`
@@ -204,17 +206,13 @@ export const TestWriting: Story = {
     await start(toggle, companion);
     await companion.findByText('annual billing', undefined, RUN);
 
-    editor.focus();
-    const lastLine = () => [...editor.querySelectorAll('.cm-line')].filter(({ textContent }) => textContent).at(-1);
-    // By selection, as `userEvent` has no arrow keys in an editable element.
-    document.getSelection()?.selectAllChildren(lastLine() ?? editor);
-    document.getSelection()?.collapseToEnd();
-    // Pasted, as each key redraws the editor, which on a slow machine takes longer than the pause.
-    await userEvent.keyboard('{Enter}{Enter}');
-    await userEvent.paste('Mei owns the search page.');
+    // Through the view: on a slow machine the editor redraws over a DOM selection before it has read it.
+    const view = EditorView.findFromDOM(editor);
+    invariant(view, 'the article has no editor');
+    const end = view.state.doc.length;
+    view.dispatch({ changes: { from: end, insert: '\n\nMei owns the search page.' }, userEvent: 'input.type' });
     await companion.findByText('the search page', undefined, PAUSE);
-    document.getSelection()?.selectAllChildren(lastLine() ?? editor);
-    await userEvent.keyboard('{Backspace}');
+    view.dispatch({ changes: { from: end, to: view.state.doc.length }, userEvent: 'delete.backward' });
     await waitFor(() => expect(companion.queryByText('the search page')).toBeNull(), RUN);
     await expect(companion.getByText('annual billing')).toBeVisible();
   },
