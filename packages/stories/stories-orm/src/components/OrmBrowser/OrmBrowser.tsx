@@ -594,17 +594,19 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
     [annotations],
   );
   const starredIds = useAtomValue(starredAtom);
+  // Undefined while the filter is off, so a star set then does not rebuild the query and reload the list.
+  const filterIds = starredOnly ? starredIds : undefined;
 
   const organizationQuery = useMemo(() => {
     // The stars live in the space's tag index, so the filter reaches the mounted database as a list of ids.
-    if (starredOnly && starredIds.length === 0) {
+    if (filterIds?.length === 0) {
       return undefined;
     }
     const base = Query.select(Filter.type(Organization.Organization));
-    const starred = starredOnly ? base.select(Filter.id(...starredIds)) : base;
+    const starred = filterIds ? base.select(Filter.id(...filterIds)) : base;
     const filtered = organizationText ? starred.select(Filter.text(organizationText)) : starred;
     return filtered.orderBy(Order.property('name', 'asc'));
-  }, [organizationText, starredOnly, starredIds]);
+  }, [organizationText, filterIds]);
   const organizations = usePagedQuery(runQuery, organizationQuery, isOrganization);
 
   const personQuery = useMemo(() => {
