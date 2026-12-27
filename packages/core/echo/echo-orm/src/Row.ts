@@ -143,8 +143,18 @@ const readValue = (field: Exclude<Mount.FieldMapping, { kind: 'ref' }>, row: Sql
       return code === null || code === undefined ? undefined : field.values[Number(code)];
     }
     case 'const':
-      return field.value;
+      // `setPath` may write into it.
+      return copyJson(field.value);
   }
+};
+
+const copyJson = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(copyJson);
+  }
+  return Predicate.isObject(value)
+    ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyJson(item)]))
+    : value;
 };
 
 const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {

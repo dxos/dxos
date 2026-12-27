@@ -158,6 +158,22 @@ describe('Row', () => {
     expect(json.jobTitle).toBe('Engineer');
   });
 
+  test('a constant is not shared between rows', async ({ expect }) => {
+    const value = { items: [], kind: 'list' };
+    const mapping: Mount.TypeMapping = {
+      ...contacts,
+      fields: [
+        { kind: 'const', field: 'data', value },
+        { kind: 'column', field: 'data.items.0', column: 'job' },
+      ],
+    };
+    const first = await toJson(mapping, { contact_id: 1, job: 'first' });
+    const second = await toJson(mapping, { contact_id: 2, job: 'second' });
+    expect(first.data).toEqual({ items: ['first'], kind: 'list' });
+    expect(second.data).toEqual({ items: ['second'], kind: 'list' });
+    expect(value).toEqual({ items: [], kind: 'list' });
+  });
+
   test('codecs convert column values to JSON', async () => {
     const mapping: Mount.TypeMapping = {
       ...organizations,
