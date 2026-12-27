@@ -196,10 +196,10 @@ export const TestDocument: Story = {
 };
 
 /**
- * A paragraph written after the start is read too, and its facts leave with it. Apart from `TestDocument`, since the
- * pause before what was written is read takes a third of a test's time.
+ * Each paragraph typed after the start is read too, and its facts leave with it. Apart from `TestDocument`, as the
+ * writer's pause alone takes a third of the time that a test has.
  */
-export const TestWriting: Story = {
+export const TestDocumentEdit: Story = {
   ...Document,
   play: async ({ canvasElement }) => {
     const { toggle, companion, editor } = await open(canvasElement);

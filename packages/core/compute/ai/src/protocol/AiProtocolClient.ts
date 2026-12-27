@@ -122,7 +122,11 @@ export const toAiError = (method: string, error: AiProtocol.ErrorBody, model?: s
   return AiError.make({ module: MODULE, method, reason });
 };
 
-const transportError = (method: string, cause: unknown): AiError.AiError =>
+const transportError = (
+  method: string,
+  cause: unknown,
+  description = cause instanceof Error ? cause.message : String(cause),
+): AiError.AiError =>
   AiError.make({
     module: MODULE,
     method,
@@ -130,7 +134,7 @@ const transportError = (method: string, cause: unknown): AiError.AiError =>
       reason: 'TransportError',
       method: 'POST',
       url: AiProtocol.GENERATE_PATH,
-      description: cause instanceof Error ? cause.message : String(cause),
+      description,
       cause,
     }),
   });
@@ -339,7 +343,7 @@ export const make = (config: Config): Effect.Effect<LanguageModel.LanguageModel,
                       method: 'streamText',
                       reason: new AiError.InvalidResponseError({ description: error.message }),
                     })
-                  : transportError('streamText', error),
+                  : transportError('streamText', error, 'The connection closed before the answer was complete.'),
               ),
               Stream.tap((event) =>
                 Effect.sync(() => {
