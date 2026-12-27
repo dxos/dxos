@@ -30,7 +30,7 @@ describe('whenAtom', () => {
     const ctx = new Context();
     const done = vi.fn();
     const waiting = whenAtom(ctx, Registry.make(), Atom.make(true), (open) => !open).then(done);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await Promise.resolve();
     expect(done).not.toHaveBeenCalled();
 
     await ctx.dispose();

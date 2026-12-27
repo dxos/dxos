@@ -8,6 +8,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import { Trigger } from '@dxos/async';
 import { Client } from '@dxos/client';
 import { TestBuilder } from '@dxos/client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -27,8 +28,7 @@ describe('NavigationHandler', () => {
     const link = new URL(
       'https://composer.space/?invite=space-code&accountInvitationCode=XK4F9P2A&email=guest%40example.com',
     );
-    const location = new URL(link);
-    vi.stubGlobal('window', { location });
+    vi.stubGlobal('window', { location: link });
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
@@ -45,9 +45,15 @@ describe('NavigationHandler', () => {
       .poll(() => open.mock.calls)
       .toEqual([[{ spaceCode: 'space-code', accountCode: 'XK4F9P2A', email: 'guest@example.com' }]]);
 
-    location.search = '';
+    const read = new Trigger();
+    vi.stubGlobal('window', {
+      get location() {
+        read.wake();
+        return new URL('https://composer.space/');
+      },
+    });
     await EffectEx.runPromise(handle(link));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await read.wait();
     expect(open).toHaveBeenCalledOnce();
   });
 });

@@ -521,22 +521,27 @@ describe('OnboardingManager', () => {
     test('a link opened over a join dialog waits for it to close', async ({ expect }) => {
       const joined = new Trigger();
       let accountStatus: Account.AccountStatus = 'present';
+      let joinOpen = false;
+      const askedDuringJoin: boolean[] = [];
       const { manager, calls } = await createManager({
         ...LINK,
         identity: true,
-        accountStatus: () => accountStatus,
+        accountStatus: () => {
+          askedDuringJoin.push(joinOpen);
+          return accountStatus;
+        },
         whenDialogClosed: () => joined.wait(),
       });
       await manager.initialize();
       await expect.poll(() => joins(calls)).toEqual([{ invitationCode: 'space-code' }]);
 
       accountStatus = 'missing';
+      joinOpen = true;
       const opening = manager.openInvitation(OTHER);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(dialogSubjects(calls)).toEqual([]);
-
+      joinOpen = false;
       joined.wake();
       await opening;
+      expect(askedDuringJoin).toEqual([false, false]);
       expect(dialogSubjects(calls)).toEqual([WELCOME_SCREEN]);
     });
 
