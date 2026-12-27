@@ -159,14 +159,21 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 
 - [x] **Answer Q-10** — merge as given (SPEC.mdl D-74, F-15.18).
 - [x] **User approves D-67 to D-73** — SPEC.mdl D-75.
-- [ ] **`HttpAdapter` and the `ServiceProfile` interface** in `echo-orm` — requests from the query AST and the mapping (F-15.1 to F-15.4), by key and by ref (F-15.7 to F-15.9), `limited` (F-15.11).
-- [ ] **Positions that carry a page cursor and an index** — the federator compares only the values `order` describes (F-15.5); check `Federator` and `Mounts.page` hold that.
-- [ ] **The OpenAlex profile and its mapping** — institutions, authors, works; ids strip `https://openalex.org/<letter>`.
-- [ ] **An in-process OpenAlex service for tests** — fixture rows; filter, order, cursor, key and count parameters; the read part of the contract suite runs on it (F-15.16, T-13 to T-16).
-- [ ] **Recorded responses of the live service** — one per collection, to fix the record shapes.
-- [ ] **Mount validation against the live service** (F-15.15).
+- [x] **`HttpAdapter` and the `ServiceProfile` interface** in `echo-orm` — requests from the query AST and the mapping (F-15.1 to F-15.4), by key and by ref (F-15.7 to F-15.9), `limited` (F-15.11).
+- [x] **Positions that carry a page cursor and an index** — the federator compares only the values `order` describes (F-15.5); check `Federator` and `Mounts.page` hold that.
+- [x] **The OpenAlex profile and its mapping** — institutions, authors, works; ids strip `https://openalex.org/<letter>`.
+- [x] **An in-process OpenAlex service for tests** — fixture rows; filter, order, cursor, key and count parameters; the read part of the contract suite runs on it (F-15.16, T-13 to T-16).
+- [x] **Recorded responses of the live service** — one per collection, to fix the record shapes.
+- [x] **Mount validation against the live service** (F-15.15).
 - [ ] **An `OpenAlex` story in `stories-orm`** — the service allows any origin, so the story can call it from the browser; paging past the first page needs a free API key, held in `.secrets/`.
 - [ ] **A research demo: the assistant reads OpenAlex through the mount** — a story in which the assistant answers a research question ("who publishes on X at institution Y, and what are their most cited works?") by querying the mounted `Organization`, `Person` and `Work` types with the ECHO query tools it already has; no OpenAlex-specific tool. Needs the `OpenAlex` story's mount, and decisions on which assistant tools query a mounted type and how a truncated or limited answer is told to the model.
 - [ ] **An integer codec** — a `number` field cannot say it holds integers, so `year >= 2020` over a web API returns a cut answer (an inclusive bound is exact only for integers).
 - [ ] **Ask the fallback backend after an empty feed search** — when a space has a known feed, a cold mapped-row load starts feed polling and never reaches the fallback; a change to Hypergraph's load flow, for the echo-client maintainer (PR #14947 review thread).
 - [ ] **A rebuilt story fixture needs a new identity** — it reuses numeric keys, so a saved note or label can attach to a different generated person; put the fixture's seed and size in the mount identity.
+- [ ] **A hop inside one web API mount** — a traversal from `Work` to its authors within the single OpenAlex mount is refused as unsupported; the research demo needs it.
+- [ ] **A resumed page that spends 50 requests with no match** ends the walk with a refusal that blames the cursor; give it its own reason, or let the walk go on.
+- [ ] **Where OpenAlex puts nulls in an ascending sort** is not checked live; if last, a service-ordered page disagrees with its positions.
+- [ ] **Not checked against the live service** — a quoted value after `!`, quoted dates, a changed `per-page` along one cursor (needs a key), the answer to an invalid key, and `redirect: 'manual'` on Workers.
+- [ ] **A one-shot query can receive another caller's page** in the story's mount bridge — the page cursor and limit sit in a slot keyed by query shape, not by execution (PR #14947 review).
+- [ ] **A reference held across a mount replacement** stays unavailable when the outgoing backend reports a miss after the successor registered (PR #14947 review).
+- [ ] **Codec grammar on D1 and Durable Objects** — the strict grammar shared by rows and SQL was run on local SQLite only.
