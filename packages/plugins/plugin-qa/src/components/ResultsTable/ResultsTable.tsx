@@ -117,7 +117,8 @@ export const ResultsTable = ({
     return index < 0 ? runId : runs[index].run.id;
   }, [days, runs, runId]);
   const runIndex = useMemo(() => currentRunIndex(matrix, columnRunId), [matrix, columnRunId]);
-  const selectedRunIndex = runId === undefined ? undefined : runIndex;
+  // A run of a branch that is not shown has no column to mark.
+  const selectedRunIndex = runs.some(({ run }) => run.id === columnRunId) ? runIndex : undefined;
   const selectedId = selection && findSelection(tree, selection)?.id;
 
   const tests = useMemo(() => countTests(tree), [tree]);
@@ -210,7 +211,8 @@ export const ResultsTable = ({
     const clicked = column === undefined ? undefined : columns.at(column);
     const index = clicked ? cellIndexOf(node, clicked) : -1;
     const day = days?.[index];
-    const summary = day ? node.row && runOfDay(day, node.row) : runs[index];
+    // On a day without the test, the day's newest run says so.
+    const summary = (day && node.row && runOfDay(day, node.row)) ?? runs[index];
     const nextRunId = summary?.run.id ?? runId;
     onSelectionChange({ ...selected, ...(nextRunId === undefined ? {} : { runId: nextRunId }) });
   };

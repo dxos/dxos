@@ -4,6 +4,7 @@
 
 import { type Cell, type Matrix, type MatrixRow, type RunSummary, TestStatus } from '@dxos/qa';
 
+import { withStageMetrics } from './combine.ts';
 import { medianOf } from './measure.ts';
 import { worstStatus } from './tree.ts';
 
@@ -69,13 +70,32 @@ const keyOf = ({ testId, stage }: MatrixRow): string => JSON.stringify([testId, 
 export const groupByDay = (matrix: Matrix): DayMatrix => {
   const groups = [...Map.groupBy(matrix.runs.keys(), (index) => dayOf(matrix.runs[index])).values()];
   const source = new Map(matrix.rows.map((row) => [keyOf(row), row]));
+  const stages = Map.groupBy(
+    matrix.rows.filter(({ stage }) => stage !== undefined),
+    ({ testId }) => testId,
+  );
+  // What a run's stages add up to is taken per run, since medians of the stages would not add up to the day's median.
+  const cellOf = (row: MatrixRow, index: number): Cell | null => {
+    const cell = row.cells[index];
+    const own = row.stage === undefined ? stages.get(row.testId) : undefined;
+    return (
+      cell &&
+      (own
+        ? withStageMetrics(
+            cell,
+            own.map(({ cells }) => cells[index]),
+            matrix.metrics,
+          )
+        : cell)
+    );
+  };
   return {
     matrix: {
       ...matrix,
       runs: groups.map((indexes) => combineRuns(indexes.map((index) => matrix.runs[index]))),
       rows: matrix.rows.map((row) => ({
         ...row,
-        cells: groups.map((indexes) => combineCells(indexes.map((index) => row.cells[index]))),
+        cells: groups.map((indexes) => combineCells(indexes.map((index) => cellOf(row, index)))),
       })),
     },
     days: groups.map((indexes) => ({

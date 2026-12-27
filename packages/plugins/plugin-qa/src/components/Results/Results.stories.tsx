@@ -201,6 +201,46 @@ export const SelectedInDay: Story = {
   },
 };
 
+/** The run of another branch, which has no column here, marks none. */
+export const SelectedElsewhere: Story = {
+  args: { matrix: makeBusyMatrix, selection: { testId: PROJECTS, runId: 'elsewhere' } },
+  play: async ({ canvasElement }) => {
+    const headers = await within(canvasElement).findAllByRole('columnheader');
+    await expect(headers.filter((header) => header.getAttribute('aria-current') === 'true')).toHaveLength(0);
+  },
+};
+
+/** The blank cell of a day without the test chooses that day, and not the day chosen before. */
+export const BlankDay: Story = {
+  args: {
+    matrix: () => {
+      const matrix = makeBusyMatrix();
+      const lastDay = Math.floor((matrix.runs.length - 1) / 4) * 4;
+      return {
+        ...matrix,
+        rows: matrix.rows.map((row) =>
+          row.testId === PROJECTS
+            ? { ...row, cells: row.cells.map((cell, index) => (index < lastDay ? cell : null)) }
+            : row,
+        ),
+      };
+    },
+    selection: { testId: PROJECTS, runId: seeded.runs[21].run.id },
+  },
+  play: async ({ canvasElement }) => {
+    const grid = await within(canvasElement).findByRole('treegrid');
+    const row = within(grid).getByText('Projects with tasks').closest<HTMLElement>('[role=row]');
+    const cell = row && within(row).getAllByRole('gridcell').at(-1);
+    if (!cell) {
+      throw new Error('The test has no cells.');
+    }
+    await userEvent.click(cell);
+    await waitFor(() =>
+      expect(within(grid).getAllByRole('columnheader').at(-1)).toHaveAttribute('aria-current', 'true'),
+    );
+  },
+};
+
 /** Only tests that failed or were flaky in a run shown. */
 export const OnlyFailing: Story = { args: { view: { onlyTroubled: true } } };
 

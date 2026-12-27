@@ -56,4 +56,17 @@ describe('groupByDay', () => {
     const { matrix, days } = groupByDay(matrixOf([cell('passed', 1), cell('passed', 1), null, null]));
     expect(runOfDay(days[0], matrix.rows[0])?.run.id).toBe('b');
   });
+
+  test('the worst stage of a test is taken in each run, and the median over the day', ({ expect }) => {
+    const matrix = matrixOf([cell('passed', 1), cell('passed', 1), null, null]);
+    const stage = (name: string, first: number, second: number) => ({
+      ...matrix.rows[0],
+      stage: name,
+      cells: [cell('passed', 1, { heapBytes: first }), cell('passed', 1, { heapBytes: second }), null, null],
+    });
+    const rows = [matrix.rows[0], stage('open', 100, 0), stage('close', 0, 100)];
+    const grouped = groupByDay({ ...matrix, rows }).matrix;
+    expect(grouped.rows[0].cells[0]?.metrics).toEqual({ heapBytes: 100 });
+    expect(grouped.rows[1].cells[0]?.metrics).toEqual({ heapBytes: 50 });
+  });
 });
