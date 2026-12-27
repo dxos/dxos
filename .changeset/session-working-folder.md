@@ -2,6 +2,8 @@
 '@dxos/compute': minor
 '@dxos/plugin-assistant': minor
 '@dxos/plugin-github': minor
+'@dxos/react-ui-assistant': patch
+'@dxos/react-ui-feed': patch
 ---
 
 A chat or a project can name the folder its agents work in on each device (`@dxos/compute/Workspace`): the dev shell's Bash and Edit tools and Claude Code run there, sessions created from a project inherit its folder, and a chat whose folder is on another device is told so instead of running elsewhere. The folder is set in a chat's properties or in the project's "Code folder on this device". A folder chosen for a project before this is copied onto the project when the app starts.
@@ -17,3 +19,5 @@ A parallel thread whose process died no longer reads as running, and stopping a 
 `dx session prompt` sends a prompt or an event to a chat of an open Composer app (`DX_HOST`), waits until its agent has finished, and prints the answer.
 
 Pull request walkthroughs are written by Gemini 4 Carbon instead of Claude Sonnet 5.
+
+Opening a long chat blocks the page for less time: token counts of long tool results are estimated from a sample, and only where they are shown, each row is rendered once, and a chat's messages are no longer compared in pairs.
