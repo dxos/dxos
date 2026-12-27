@@ -4,13 +4,26 @@
 
 import * as Result from 'effect/Result';
 
-import { type QueryAST, isEncodedReference } from '@dxos/echo-protocol';
-import { EID } from '@dxos/keys';
+import type { QueryAST } from '@dxos/echo-protocol';
 
-import * as Mount from '../Mount.ts';
-import { filterMappings, isRowOf, matchesType } from '../routing.ts';
+import type * as Mount from '../Mount.ts';
+import { matchesType } from '../routing.ts';
 import type * as RowId from '../RowId.ts';
-import * as SourceAdapter from '../SourceAdapter.ts';
+import {
+  type Context,
+  type RefMapping,
+  addLimit,
+  addSkip,
+  checkUnpaged,
+  findMapping,
+  keysOfIds,
+  mergeFilter,
+  notRef,
+  refKeyOf,
+  refTarget,
+  unsupported,
+} from '../selection.ts';
+import type * as SourceAdapter from '../SourceAdapter.ts';
 import { selectOf } from './record.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
 
@@ -59,10 +72,6 @@ type Selection = {
 };
 
 type OrderTerm = Compiled['order'][number] & { readonly param: string };
-
-type Context = Pick<SourceAdapter.SourceQuery, 'mount' | 'mounts' | 'resolveId'>;
-
-type RefMapping = Extract<Mount.FieldMapping, { kind: 'ref' }>;
 
 type ValueMapping = Extract<Mount.FieldMapping, { kind: 'column' | 'enum' }>;
 
@@ -136,10 +145,9 @@ const compileSelection = (
         return { mapping, where: compileFilter(query.filter, mapping, context), order: [], skip: 0 };
       }
       case 'filter': {
-        // One filter, so that a type named by either part gives the collection for both.
-        if (query.selection.type === 'select' || query.selection.type === 'filter') {
-          const filters = [query.selection.filter, query.filter];
-          return yield* compileSelection({ ...query.selection, filter: { type: 'and', filters } }, context);
+        const merged = mergeFilter(query);
+        if (merged) {
+          return yield* compileSelection(merged, context);
         }
         const selection = yield* compileSelection(query.selection, context);
         yield* checkUnpaged(selection, query.type);
@@ -158,17 +166,11 @@ const compileSelection = (
       }
       case 'limit': {
         const selection = yield* compileSelection(query.query, context);
-        return { ...selection, limit: Math.min(selection.limit ?? query.limit, query.limit) };
+        return addLimit(selection, query.limit);
       }
       case 'skip': {
         const selection = yield* compileSelection(query.query, context);
-        const skip = Math.max(0, Math.trunc(query.skip));
-        return {
-          ...selection,
-          skip: selection.skip + skip,
-          // A skip outside a limit drops rows of that window rather than moving it.
-          limit: selection.limit === undefined ? undefined : selection.limit - skip,
-        };
+        return addSkip(selection, query.skip);
       }
       case 'options': {
         const selection = yield* compileSelection(query.query, context);
@@ -184,30 +186,6 @@ const compileSelection = (
         return yield* unsupported(`Query clause is not supported: ${query.type}`);
     }
   });
-
-const unsupported = (message: string): Result.Result<never, SourceAdapter.UnsupportedQueryError> =>
-  Result.fail(new SourceAdapter.UnsupportedQueryError({ message }));
-
-/** One request applies its window last, so a clause outside the window would act on the wrong rows. */
-const checkUnpaged = (selection: Selection, clause: string): Result.Result<void, SourceAdapter.UnsupportedQueryError> =>
-  selection.limit !== undefined || selection.skip > 0
-    ? unsupported(`Query clause is not supported after limit or skip: ${clause}`)
-    : Result.succeed(undefined);
-
-const findMapping = (
-  filter: QueryAST.Filter,
-  context: Context,
-): Result.Result<Mount.TypeMapping, SourceAdapter.UnsupportedQueryError> => {
-  const [mapping, ...others] = filterMappings(filter, context) ?? [];
-  if (!mapping) {
-    return unsupported(`Query names no type of mount: ${context.mount.name}`);
-  }
-  if (others.length > 0) {
-    const typenames = [mapping, ...others].map((candidate) => candidate.typename);
-    return unsupported(`Query names several mapped types: ${typenames.join(', ')}`);
-  }
-  return Result.succeed(mapping);
-};
 
 const compileOrder = (
   order: QueryAST.Order,
@@ -245,7 +223,7 @@ const compileConstraint = (
   }
   const field = findField(mapping, property);
   if (field && field.kind !== 'ref') {
-    return unsupported(`Query property is not a mapped ref: ${property}`);
+    return notRef(property);
   }
   if (field?.filter === undefined) {
     return Result.succeed(UNSENT);
@@ -267,7 +245,7 @@ const compileFilter = (filter: QueryAST.Filter, mapping: Mount.TypeMapping, cont
         return field ? compileProperty(propertyFilter, field, context) : UNSENT;
       });
       if (filter.id && filter.id.length > 0) {
-        predicates.push(compileIds(filter.id, mapping, context));
+        predicates.push(compileKeys(keysOfIds(filter.id, mapping, context), mapping));
       }
       if ((filter.foreignKeys && filter.foreignKeys.length > 0) || filter.metaKey !== undefined) {
         predicates.push(UNSENT);
@@ -356,17 +334,6 @@ const compileRef = (field: RefMapping, param: string, op: 'eq' | 'in', targets: 
         ...(!field.many && { firstKeyOf: { path: field.columns[0], keys } }),
       };
 };
-
-/** Matches the rows of this mapping among `ids`; the ids of other collections match nothing here. */
-const compileIds = (ids: readonly string[], mapping: Mount.TypeMapping, context: Context): Predicate =>
-  compileKeys(
-    ids
-      .map(context.resolveId)
-      .filter((row) => row !== undefined)
-      .filter((row) => isRowOf(row, context.mount, mapping))
-      .map(({ key }) => key),
-    mapping,
-  );
 
 const compileKeys = (keys: readonly RowId.RowKey[], mapping: Mount.TypeMapping): Predicate =>
   mapping.id.columns.length === 1
@@ -486,18 +453,11 @@ const picksElement = (path: string): boolean => path.split('.').some((segment) =
 const findField = (mapping: Mount.TypeMapping, property: string): Mount.FieldMapping | undefined =>
   mapping.fields.find((candidate) => candidate.field === property);
 
-const refTarget = (field: RefMapping, context: Context) =>
-  Mount.findRefTarget([context.mount, ...(context.mounts ?? [])], field.target);
-
 /** The key a ref names, as the service spells it; undefined when it names no row the field can show. */
 const toRefKey = (field: RefMapping, value: unknown, context: Context): string | undefined => {
-  const eid = isEncodedReference(value) ? EID.tryParse(value['/']) : undefined;
-  const row = context.resolveId((eid && EID.getEntityId(eid)) ?? '');
-  // Another mount's row can have the same key, but `Row` never shows a ref to it.
+  const key = refKeyOf(field, value, context);
   const target = refTarget(field, context);
-  return row && target && row.key.length === 1 && isRowOf(row, target.mount, target.mapping)
-    ? spellKey(target.mapping, row.key[0])
-    : undefined;
+  return key?.length === 1 && target ? spellKey(target.mapping, key[0]) : undefined;
 };
 
 /** The value the service stores for an ECHO value; undefined when no stored value can equal it. */
