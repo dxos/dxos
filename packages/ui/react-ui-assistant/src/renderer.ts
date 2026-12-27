@@ -31,9 +31,9 @@ export type ToolkitBlock = ContentBlock.Any & { readonly info?: BlockInfo };
  * the model always carries everything, so switching views is a re-render, not a re-fetch.
  *
  * Consecutive tool blocks (`toolCall`/`toolResult`/`stats`) — along with the `status` and `reasoning`
- * blocks that narrate them — render as ONE `<toolkit>` tag carrying the run as JSON: the panel
- * widget shows a run of calls as tabs, and the item is rebuilt from its message alone — there is no
- * side channel accumulating widget state (the old `MessageSyncer` machinery this package retires).
+ * blocks that narrate them — render as ONE `<toolkit>` tag naming the run in the content's `data`: the
+ * panel widget shows a run of calls as tabs, and the item, text and data alike, is rebuilt from its
+ * message alone — there is no side channel accumulating widget state.
  *
  * Narration opens a run of its own where no call follows, so a turn the model spends only saying
  * what it is doing reads as one panel rather than a widget per block — and a call arriving later
@@ -52,6 +52,7 @@ export const createRenderer = (
       isBlockVisible(viewType, block) ? [{ block, index }] : [],
     );
     const segments: string[] = [];
+    const runs: ToolkitBlock[][] = [];
     let run: ToolkitBlock[] = [];
 
     // Debug shows the raw tags, verbose a line of its own above each block, and a prompt's count is the
@@ -70,7 +71,12 @@ export const createRenderer = (
     const flushRun = () => {
       if (run.length) {
         pushTokens(run);
-        segments.push(toolkitTag(run, { pretty: viewType === 'debug', expanded: verbose }));
+        if (viewType === 'debug') {
+          segments.push(toolkitSource(run));
+        } else {
+          segments.push(toolkitTag(runs.length, { expanded: verbose }));
+          runs.push(run);
+        }
         run = [];
       }
       if (deferred.length) {
@@ -154,7 +160,7 @@ export const createRenderer = (
       }, [])
       .join('\n\n');
 
-    return { kind: 'markdown', text };
+    return { kind: 'markdown', text, ...(runs.length ? { data: runs } : {}) };
   };
 };
 
@@ -294,23 +300,18 @@ const blockInfoTag = (block: ContentBlock.Any, { created, duration }: BlockInfo)
   return `<blockinfo ${attributes.join(' ')}/>`;
 };
 
-/** A run of tool blocks as one tag; the widget parses the payload back out. */
 /**
- * Debug shows the tag as text, so its JSON is indented, with JSON-string payloads expanded in place;
- * the widget parses either form.
+ * A run of tool blocks as one tag that names the run by its index in the content's `data`: a run's payloads reach
+ * megabytes, and in the document the markdown parser would read every character of them.
  */
-const toolkitTag = (
-  blocks: ToolkitBlock[],
-  { pretty = false, expanded = false }: { pretty?: boolean; expanded?: boolean } = {},
-): string => {
+const toolkitTag = (run: number, { expanded = false }: { expanded?: boolean } = {}): string =>
+  `<toolkit data="${run}"${expanded ? EXPANDED : ''}></toolkit>`;
+
+/** The run as text for the debug view, in one fenced block so the markdown parser renders it as code. */
+const toolkitSource = (blocks: readonly ToolkitBlock[]): string => {
   const pending = blocks.some((block) => block.pending);
-  const open = `<toolkit${pending ? ' pending="true"' : ''}${expanded ? EXPANDED : ''}>`;
-  if (pretty) {
-    // One fenced block holding the tags and the run, so the markdown parser renders it as code.
-    const json = JSON.stringify(blocks, expandJsonStrings, 2);
-    return `\`\`\`json\n${open}\n${json}\n</toolkit>\n\`\`\``;
-  }
-  return `${open}${escapeXml(JSON.stringify(blocks))}</toolkit>`;
+  const json = JSON.stringify(blocks, expandJsonStrings, 2);
+  return `\`\`\`json\n<toolkit${pending ? ' pending="true"' : ''}>\n${json}\n</toolkit>\n\`\`\``;
 };
 
 const expandJsonStrings = (key: string, value: unknown): unknown => {
