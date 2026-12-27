@@ -538,6 +538,12 @@ feat F-3: Identity
     then: the address is `echo-fk:<space>:<mount>:<id>`, the row's foreign key [F-3.4] written as a
           URI in this space; <id> is percent-encoded, and only the mount that issued it reads it
 
+  req F-3.9:
+    when: an `echo-fk` address is written
+    then: it has one spelling: the space is always present, and in <id> every character other than a
+          letter, a digit, `-`, `.`, `_` and `~` is percent-encoded with upper-case hex digits; two
+          addresses name the same row only when they are the same string
+
   req F-3.7:
     when: an adapter issues the <id> of a row
     then: the id is unique within the mount; the SQL adapter writes `<table>/<key>`, and an adapter
@@ -639,6 +645,10 @@ feat F-5: Refs and loading
     when: a ref that carries an `echo-fk` address is loaded
     then: the address names the mount, and the mount reads the row by the address's id; no id lookup
           is made
+
+  req F-5.6:
+    when: a replicated object in the space carries the same foreign key as an `echo-fk` address
+    then: the ref still resolves to the mount's row; the space is not searched by foreign key
 ```
 
 ```mdl
@@ -2242,4 +2252,24 @@ decision D-93: A mapped object keeps an ECHO id by its mapping's strategy, besid
   for: user:richburdon
   affects: [F-3.8, F-5.5]
   why: Obj.id, the row cache and Filter.id take an entity id, and the address is not one.
+```
+
+```mdl
+decision D-94: An `echo-fk` address has one spelling: the space is always present, and the id is percent-encoded by one fixed rule. Fills in [D-92].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.9]
+  why: The reverse-ref index files a ref of a scheme it does not know under the string as written and matches it exactly, so two spellings of one row would not find each other's refs.
+  rejected: Normalizing in the index as it does for `echo:` addresses, which makes the host parse a scheme it otherwise only stores.
+```
+
+```mdl
+decision D-95: An `echo-fk` ref resolves through its mount only, never to a replicated object that carries the same foreign key. Fills in [D-87].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.5, F-5.6]
+  why: Foreign keys have no index: the foreign-key filter walks the keys inside each object's stored snapshot, so a lookup per ref load is a scan of the space.
+  rejected: Asking the space first and the mount second, as [F-5.1] does for an id.
 ```
