@@ -23,8 +23,9 @@ import { EID, EntityId, PublicKey } from '@dxos/keys';
 import { FeedProtocol, RpcClosedError, makeInProcessClient } from '@dxos/protocols';
 import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 
+import { getObjectCore } from '../echo-handler/index.ts';
 import { EchoClientError, FeedItemWriteError } from '../errors.ts';
-import { type DatabaseSaveState } from '../proxy-db/index.ts';
+import { type DatabaseSaveState, type EchoDatabase } from '../proxy-db/index.ts';
 import { EchoTestBuilder, type EchoTestPeer } from '../testing/index.ts';
 import { FeedHandle } from './feed-handle.ts';
 
@@ -1290,6 +1291,105 @@ describe('Feed', () => {
     onTestFinished(() => fetchFeed.mockRestore());
     expect(await ref.tryLoad()).toBeUndefined();
     expect(fetchFeed).not.toHaveBeenCalled();
+  });
+
+  describe('loading a reference held by a feed item', () => {
+    /** Writes with one client, then reads the feed's only item with a fresh one, so its references use the resolver. */
+    const readReference = async (
+      write: (db: EchoDatabase, feed: Feed.Feed) => Promise<Ref.Ref<Obj.Unknown>>,
+    ): Promise<{ db: EchoDatabase; ref: Ref.Ref<Obj.Unknown> }> => {
+      const [spaceKey] = PublicKey.randomSequence();
+      const peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person, TestSchema.Container] });
+      const db = await peer.createDatabase(spaceKey);
+      const feed = db.add(Feed.make({ name: 'chat' }));
+      const target = await write(db, feed);
+      await Feed.append(feed, [Obj.make(TestSchema.Container, { objects: [target] })]).pipe(
+        Effect.provide(Database.layer(db)),
+        EffectEx.runAndForwardErrors,
+      );
+      await db.flush({ indexes: true });
+
+      const rootUrl = db.rootUrl;
+      invariant(rootUrl);
+      const client = await peer.createClient();
+      const reader = await peer.openDatabase(spaceKey, rootUrl, { client });
+      const [readerFeed] = await reader.query(Filter.type(Feed.Feed)).run();
+      const [item] = await Feed.query(readerFeed, Filter.type(TestSchema.Container)).run.pipe(
+        Effect.provide(Database.layer(reader)),
+        EffectEx.runAndForwardErrors,
+      );
+      const ref = item.objects?.[0];
+      invariant(ref);
+      return { db: reader, ref };
+    };
+
+    // Regression: the resolver searched the item's feed, then every feed of the space, before the objects already
+    // loaded. A chat loads each object it binds on every update, so an agent at work read its whole chat repeatedly.
+    test('reads no feed when the database object is already loaded', async ({ expect }) => {
+      const { db, ref } = await readReference(async (db) =>
+        Ref.make(db.add(Obj.make(TestSchema.Person, { name: 'alice' }))),
+      );
+      const [person] = await db.query(Filter.type(TestSchema.Person)).run();
+
+      const fetchFeed = vi.spyOn(FeedHandle.prototype, 'fetchObjectsJSON');
+      const query = vi.spyOn(db, 'query');
+      onTestFinished(() => {
+        fetchFeed.mockRestore();
+        query.mockRestore();
+      });
+      expect(await ref.load()).toBe(person);
+      expect(ref.target).toBe(person);
+      expect(fetchFeed).not.toHaveBeenCalled();
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    test('hides a deleted object that is loaded, unless deleted ones are included', async ({ expect }) => {
+      const { db, ref } = await readReference(async (db) =>
+        Ref.make(db.add(Obj.make(TestSchema.Person, { name: 'alice' }))),
+      );
+      const [person] = await db.query(Filter.type(TestSchema.Person)).run();
+      db.remove(person);
+
+      expect(ref.target).toBeUndefined();
+      expect(await ref.tryLoad()).toBeUndefined();
+      expect(await ref.load({ deleted: 'include' })).toBe(person);
+    });
+
+    test('follows a loaded object that was merged into another', async ({ expect }) => {
+      const { db, ref } = await readReference(async (db) => {
+        // Ids are minted in creation order, and a redirect must point at a smaller id.
+        db.add(Obj.make(TestSchema.Person, { name: 'winner' }));
+        return Ref.make(db.add(Obj.make(TestSchema.Person, { name: 'loser' })));
+      });
+      const people = await db.query(Filter.type(TestSchema.Person)).run();
+      const winner = people.find(({ name }) => name === 'winner');
+      const loser = people.find(({ name }) => name === 'loser');
+      invariant(winner && loser);
+      getObjectCore(loser).setMergedInto(winner.id, []);
+      db.remove(loser);
+
+      expect(ref.target).toBe(winner);
+      expect(await ref.load()).toBe(winner);
+      expect(await ref.load({ deleted: 'include' })).toBe(winner);
+    });
+
+    test('an item already read from the feed wins over a loaded database object with its id', async ({ expect }) => {
+      const { db, ref } = await readReference(async (db, feed) => {
+        const person = db.add(Obj.make(TestSchema.Person, { name: 'in the database' }));
+        const copy = await Obj.fromJSON({ ...Obj.toJSON(person), name: 'in the feed' });
+        await Feed.append(feed, [copy]).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
+        return Ref.make(person);
+      });
+      await db.query(Filter.type(TestSchema.Person)).run();
+      const [feed] = await db.query(Filter.type(Feed.Feed)).run();
+      const [item] = await Feed.query(feed, Filter.type(TestSchema.Person)).run.pipe(
+        Effect.provide(Database.layer(db)),
+        EffectEx.runAndForwardErrors,
+      );
+
+      expect(await ref.load()).toBe(item);
+      expect(ref.target).toMatchObject({ name: 'in the database' });
+    });
   });
 
   test('ref.load resolves queue item when feed queue is not in knownQueues', async ({ expect }) => {

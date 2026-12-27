@@ -828,6 +828,11 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     if (!db) {
       return { indexed: false };
     }
+    // A query for an object that is already loaded searches every feed, to answer with the same object.
+    const live = this.#getLoadedObject(spaceId, objectId);
+    if (live) {
+      return { entity: live, indexed: true };
+    }
     const select = Query.select(Filter.id(objectId));
     const scoped = options?.deleted === 'include' ? select.options({ deleted: 'include' }) : select;
     const [obj] = await db.query(scoped.from(db, { includeFeeds: true })).run();
@@ -837,6 +842,19 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       return { entity: obj, indexed: true };
     }
     return await this._followMergeRedirectAsync(db, objectId);
+  }
+
+  /**
+   * The database object a query for `objectId` would answer with, when the working set already holds it. Undefined for
+   * a deleted or merged-away object and for one whose strong dependencies are not loaded, which the query settles.
+   */
+  #getLoadedObject(spaceId: SpaceId, objectId: EntityId): Entity.Unknown | undefined {
+    const db = this._databases.get(spaceId);
+    const core = db?.getObjectCoreById(objectId, { load: false });
+    if (!db || !core || core.getMergedInto() != null || !db.areStrongDepsSatisfied(core)) {
+      return undefined;
+    }
+    return db.getObjectById(objectId);
   }
 
   /**
@@ -902,6 +920,14 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     const feedObjectId = EID.getEntityId(feedEchoUri);
     const feed = feedObjectId ? db.getObjectById<Feed.Feed>(feedObjectId) : undefined;
     const handle = db._getOrCreateFeedHandle(feedEchoUri, feed?.namespace);
+    // An item the handle does not hold is looked for by reading the feed whole, so an object of the space that is already
+    // loaded goes first.
+    if (!handle.getCachedObjectById(objectId)) {
+      const loaded = this.#getLoadedObject(spaceId, objectId);
+      if (loaded) {
+        return loaded;
+      }
+    }
     const [obj] = await handle.getObjectsById([objectId]);
     return obj;
   }
