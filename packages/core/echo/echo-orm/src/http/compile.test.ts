@@ -268,6 +268,58 @@ describe('compile', () => {
     }
   });
 
+  it('a text search is sent only for a text field', ({ expect }) => {
+    const search = 'any.search';
+    const column = (codec?: Mount.Codec, field = 'title'): Mount.FieldMapping => ({
+      kind: 'column',
+      field,
+      column: field,
+      codec,
+      search,
+    });
+    const concat: Mount.FieldMapping = { kind: 'concat', field: 'title', columns: ['a', 'b'], separator: ' ', search };
+    const ref: Mount.FieldMapping = { kind: 'ref', field: 'title', columns: ['org'], target: people.typename, search };
+    const enumerated: Mount.FieldMapping = { kind: 'enum', field: 'title', column: 'type', values: ['20'], search };
+    const unnamed: Mount.FieldMapping = { kind: 'column', field: 'other', column: 'other' };
+    const searchOf = (fields: Mount.FieldMapping[], filter: Filter.Any) => {
+      const { plan, keys, truncated } = compiled(Query.select(Filter.and(workType, filter)), {
+        mount: { ...mount, types: [people, { ...works, fields }] },
+      });
+      return { filters: plan.filters, truncated, keys, firstKeyOf: undefined };
+    };
+    const found = sent({ param: search, op: 'search', values: ['20'] });
+    const onField = Filter.props({ title: Filter.text('20') });
+    const onObject = Filter.text('20');
+
+    for (const field of [column(), column('string'), concat]) {
+      expect(searchOf([field], onField), field.kind).toEqual(found);
+      expect(searchOf([field], onObject), field.kind).toEqual(found);
+    }
+    // No row shows text in these.
+    for (const field of [ref, column('number'), column('boolean'), column('unix-s'), column('unix-ms')]) {
+      expect(searchOf([field], onField), JSON.stringify(field)).toEqual(nothing);
+      expect(searchOf([field], onObject), JSON.stringify(field)).toEqual(cut);
+      expect(searchOf([field, column(undefined, 'other')], onObject), JSON.stringify(field)).toEqual(found);
+    }
+    // Rows show text in these, which the service does not find as ECHO does.
+    for (const field of [enumerated, column('iso-date'), column('json'), column('bytes')]) {
+      expect(searchOf([field], onField), JSON.stringify(field)).toEqual(cut);
+      expect(searchOf([field], onObject), JSON.stringify(field)).toEqual(cut);
+      expect(searchOf([field, column(undefined, 'other')], onObject), JSON.stringify(field)).toEqual({
+        ...found,
+        truncated: true,
+      });
+    }
+
+    expect(searchOf([column(), unnamed], onObject)).toEqual({ ...found, truncated: true });
+    expect(searchOf([unnamed], onObject)).toEqual(cut);
+    expect(searchOf([column(), { kind: 'const', field: 'other', value: 'A20' }], onObject)).toEqual({
+      ...found,
+      truncated: true,
+    });
+    expect(searchOf([column(), { kind: 'const', field: 'other', value: 'B' }], onObject)).toEqual(found);
+  });
+
   it('an enum is compared by the code of its literal', ({ expect }) => {
     const byStatus = (status: unknown) => predicateOf(organizationType, Filter.props({ status }));
     expect(byStatus('prospect')).toEqual(sent({ param: 'type', op: 'eq', values: [0] }));
@@ -354,25 +406,31 @@ describe('compile', () => {
   });
 
   it('a path that leaves out values the service matches cuts a lookup', ({ expect }) => {
-    const mapping: Mount.TypeMapping = {
-      ...works,
-      fields: [
-        { kind: 'column', field: 'topic', column: 'topics.*.name', filter: 'topics.name' },
-        {
-          kind: 'ref',
-          field: 'authors',
-          columns: ['groups.0.members.*.id'],
-          target: people.typename,
-          many: true,
-          filter: 'groups.members.id',
-        },
-      ],
+    const withField = (field: Mount.FieldMapping): Options => ({
+      mount: { ...mount, types: [people, { ...works, fields: [field] }] },
+    });
+    const topic: Mount.FieldMapping = {
+      kind: 'column',
+      field: 'topic',
+      column: 'topics.*.name',
+      filter: 'topics.name',
     };
-    const options: Options = { mount: { ...mount, types: [people, mapping] } };
-    const byTopic = compiled(Query.select(Filter.type(Work, { topic: 'Biology' })), options);
-    const byAuthor = compiled(Query.select(workType), { ...options, constrain: { field: 'authors', keys: [[7n]] } });
-    for (const { keys, truncated } of [byTopic, byAuthor]) {
-      expect({ keys, truncated }).toEqual({ keys: [], truncated: true });
+    const byTopic = compiled(Query.select(Filter.type(Work, { topic: 'Biology' })), withField(topic));
+    expect(byTopic).toMatchObject({ keys: [], truncated: true });
+
+    // `Row` shows no ref for a path with two `*`.
+    for (const path of ['groups.0.members.*.id', 'groups.*.members.*.id']) {
+      const authors: Mount.FieldMapping = {
+        kind: 'ref',
+        field: 'authors',
+        columns: [path],
+        target: people.typename,
+        many: true,
+        filter: 'groups.members.id',
+      };
+      const constrain = { field: 'authors', keys: [[7n]] };
+      const byAuthor = compiled(Query.select(workType), { ...withField(authors), constrain });
+      expect(byAuthor, path).toMatchObject({ keys: [], truncated: true });
     }
   });
 

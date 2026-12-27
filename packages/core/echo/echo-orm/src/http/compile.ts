@@ -262,7 +262,7 @@ const compileFilter = (filter: QueryAST.Filter, mapping: Mount.TypeMapping, cont
       return and(predicates);
     }
     case 'text-search':
-      return compileTextSearch(filter, mapping.fields);
+      return compileTextSearch(filter, mapping);
     case 'and':
       return and(filter.filters.map((inner) => compileFilter(inner, mapping, context)));
     case 'or':
@@ -292,7 +292,7 @@ const compileProperty = (filter: QueryAST.Filter, field: Mount.FieldMapping, con
         ? NONE
         : and([compileValues(field, 'gte', [filter.from], context), compileValues(field, 'lte', [filter.to], context)]);
     case 'text-search':
-      return compileTextSearch(filter, [field]);
+      return compileTextSearch(filter, field);
     case 'and':
       return and(filter.filters.map((inner) => compileProperty(inner, field, context)));
     case 'or':
@@ -352,7 +352,7 @@ const compileRef = (field: RefMapping, param: string, op: 'eq' | 'in', targets: 
         filters: [{ param, op, values: [...keys] }],
         // The service matches any key of a list, and a single ref shows only the first.
         ...(field.many
-          ? { anyElement: picksIndex(field.columns[0]) }
+          ? { anyElement: leavesOutKeys(field.columns[0]) }
           : { firstKeyOf: { path: field.columns[0], keys } }),
       };
 };
@@ -363,28 +363,60 @@ const compileKeys = (keys: readonly RowId.RowKey[], mapping: Mount.TypeMapping):
     : // A service addresses a record by one value.
       UNSENT;
 
+/** Finds text in the one field `target`, or in any field of the mapping `target`. */
 const compileTextSearch = (
   { text, searchKind }: QueryAST.FilterTextSearch,
-  fields: readonly Mount.FieldMapping[],
+  target: Mount.FieldMapping | Mount.TypeMapping,
 ): Predicate => {
   // A blank text would match every row.
   if (text.trim() === '') {
     return NONE;
   }
-  const searchable = fields.filter((field) => field.kind !== 'const').filter((field) => field.search !== undefined);
-  const [field, ...others] = searchable;
-  if (field?.search === undefined || searchKind === 'vector' || pathsOf(field).some(picksElement)) {
+  if (searchKind === 'vector') {
     return UNSENT;
   }
-  return {
-    filters: [{ param: field.search, op: 'search', values: [text] }],
-    // Two filters would both have to hold, so rows that match only in another field are missing.
-    truncated: others.length > 0,
-  };
+  if (!('fields' in target)) {
+    return searchField(target, text);
+  }
+  const candidates = target.fields
+    .map((candidate) => searchField(candidate, text))
+    .filter((predicate) => !isNone(predicate));
+  const found = candidates.find((predicate) => !predicate.unsent);
+  // Two filters would both have to hold, so rows that match only in another field are missing.
+  return found ? { ...found, truncated: candidates.length > 1 } : UNSENT;
 };
 
-const pathsOf = (field: Exclude<Mount.FieldMapping, { kind: 'const' }>): readonly string[] =>
-  field.kind === 'column' || field.kind === 'enum' ? [field.column] : field.columns;
+/** Finds text in what one field shows. */
+const searchField = (field: Mount.FieldMapping, text: string): Predicate => {
+  switch (field.kind) {
+    case 'ref':
+      return NONE;
+    case 'enum':
+      return UNSENT;
+    case 'const':
+      return typeof field.value === 'string' && field.value.toLowerCase().includes(text.toLowerCase()) ? UNSENT : NONE;
+    case 'concat':
+      return searchPaths(field.search, field.columns, text);
+    case 'column':
+      switch (field.codec) {
+        case 'number':
+        case 'boolean':
+        case 'unix-ms':
+        case 'unix-s':
+          return NONE;
+        case 'string':
+        case undefined:
+          return searchPaths(field.search, [field.column], text);
+        default:
+          return UNSENT;
+      }
+  }
+};
+
+const searchPaths = (param: string | undefined, paths: readonly string[], text: string): Predicate =>
+  param === undefined || paths.some(picksElement)
+    ? UNSENT
+    : { ...ALL, filters: [{ param, op: 'search', values: [text] }] };
 
 const isNone = ({ keys }: Predicate): boolean => keys?.size === 0;
 
@@ -487,6 +519,10 @@ const intersect = (left: ReadonlySet<string>, right: ReadonlySet<string>): Reado
 
 /** Whether a path reads one element of an array. */
 const picksIndex = (path: string): boolean => path.split('.').some((segment) => /^\d+$/.test(segment));
+
+/** Whether a `many` ref leaves out keys its service matches; `toRow` reads nothing at a path with two `*`. */
+const leavesOutKeys = (path: string): boolean =>
+  picksIndex(path) || path.split('.').filter((segment) => segment === '*').length > 1;
 
 /** Whether a field that shows one value leaves out others its service matches; a `*` shows it no value at all. */
 const picksElement = (path: string): boolean => picksIndex(path) || path.split('.').includes('*');
