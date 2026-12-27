@@ -212,12 +212,13 @@ describe('compile', () => {
     }),
   );
 
-  it.effect('a page holds at most 1,000 rows', ({ expect }) =>
+  it.effect('a statement fetches at most one row past the page cap', ({ expect }) =>
     Effect.gen(function* () {
       const { statement } = yield* compileQuery(Query.select(Filter.type(Person.Person)).limit(5_000), {
         limit: 5_000,
       });
-      expect(statement.sql).toContain('LIMIT 1000');
+      // The extra row tells the adapter that the page is cut.
+      expect(statement.sql).toContain('LIMIT 1001');
     }),
   );
 

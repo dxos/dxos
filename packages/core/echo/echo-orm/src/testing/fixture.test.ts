@@ -9,7 +9,8 @@ import type * as SqlClient from 'effect/sql/SqlClient';
 import { EntityId } from '@dxos/keys';
 
 import * as Mount from '../Mount.ts';
-import { type FixtureSize, crmMount, makeSources, readCatalog, salesMount } from './index.ts';
+import { readCatalog } from '../sqlite/catalog.ts';
+import { type FixtureSize, crmMount, makeSources, salesMount } from './index.ts';
 
 const size: FixtureSize = { organizations: 20, contacts: 200, orders: 400, products: 10 };
 

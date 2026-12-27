@@ -48,7 +48,8 @@ export class UnsupportedQueryError extends Data.TaggedError('UnsupportedQueryErr
 /** Raised inside a filter or order for a field SQL cannot read; it cuts the answer rather than failing it. */
 class UnreadableFieldError extends Data.TaggedError('UnreadableFieldError')<{ field: string }> {}
 
-const MAX_ROWS = 1_000;
+/** The most rows of one page. */
+export const MAX_PAGE_ROWS = 1_000;
 const MAX_SKIP = 10_000;
 
 type Direction = QueryAST.OrderDirection;
@@ -129,8 +130,10 @@ const render = (
       // The alias of an integer is text, under which 10 sorts before 9.
       `${integer ? expression.sql : quote(alias)} ${direction === 'desc' ? 'DESC' : 'ASC'}`,
   );
+  // One row past the cap, so that a caller can tell a cut page from a complete one.
+  const fetched = MAX_PAGE_ROWS + 1;
   // SQLite reads a negative limit as no limit.
-  const limit = Math.max(0, Math.trunc(Math.min(requestLimit, selection.limit ?? MAX_ROWS, MAX_ROWS)));
+  const limit = Math.max(0, Math.trunc(Math.min(requestLimit, selection.limit ?? fetched, fetched)));
 
   return Result.succeed({
     mapping,

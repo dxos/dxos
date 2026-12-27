@@ -13,8 +13,6 @@ import { EntityId } from '@dxos/keys';
 import { random } from '@dxos/random';
 import { layerMemory } from '@dxos/sql-sqlite/Platform';
 
-import type * as Mount from '../Mount.ts';
-
 export type FixtureSize = {
   organizations: number;
   contacts: number;
@@ -200,22 +198,4 @@ export const makeSources = (
     yield* createCrm(size).pipe(Effect.provideService(SqlClient.SqlClient, crm));
     yield* createSales(size).pipe(Effect.provideService(SqlClient.SqlClient, sales));
     return { crm, sales };
-  });
-
-/** The tables and columns a SQLite database holds. */
-export const readCatalog = (sql: SqlClient.SqlClient): Effect.Effect<Mount.Catalog, SqlError.SqlError> =>
-  Effect.gen(function* () {
-    const names = yield* sql<{ name: string }>`
-      SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name
-    `;
-    const tables = yield* Effect.forEach(names, ({ name }) =>
-      // A pragma takes no bound parameters.
-      sql.unsafe<{ name: string; type: string; pk: number }>(`PRAGMA table_info("${name.replaceAll('"', '""')}")`).pipe(
-        Effect.map((columns) => ({
-          name,
-          columns: columns.map((column) => ({ name: column.name, type: column.type, primaryKey: column.pk > 0 })),
-        })),
-      ),
-    );
-    return { tables };
   });
