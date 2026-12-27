@@ -650,6 +650,10 @@ feat F-5: Refs and loading
   req F-5.6:
     when: a replicated object in the space carries the same foreign key as an `echo-fk` address
     then: the ref still resolves to the mount's row; the space is not searched by foreign key
+
+  req F-5.7:
+    when: a ref or a relation endpoint names a mapped row by an `echo:` address with this space's id
+    then: it is not read as a ref to the row, and no data is migrated to the `echo-fk` form
 ```
 
 ```mdl
@@ -2299,4 +2303,11 @@ decision D-98: A plain ref to a row of a removed mount is left dangling. It reso
   date: 2026-12-27
   by: user:richburdon
   affects: [F-16.14, F-5.5]
+```
+
+```mdl
+decision D-99: No migration. The `echo-fk` address replaces the earlier stored form outright, and the earlier form is not read.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-5.7]
 ```
