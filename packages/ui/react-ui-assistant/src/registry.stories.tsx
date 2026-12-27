@@ -3,10 +3,11 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React from 'react';
+import React, { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { MarkdownBlock, WidgetStateProvider, createWidgetStateStore } from '@dxos/react-ui-feed';
+import * as Button from '@dxos/react-ui/Button';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { ContentBlock, Message } from '@dxos/types';
@@ -28,19 +29,46 @@ const store = createWidgetStateStore();
  * conversation.
  */
 type StoryArgs = {
-  content: string;
-  /** The runs the content's `<toolkit>` tags name. */
-  data?: readonly unknown[];
+  content?: string;
+  /** Runs of tool blocks, each rendered after `content` as its own message. */
+  runs?: readonly ContentBlock.Any[][];
 };
 
+/** What the renderer emits: the text, and the runs its `<toolkit>` tags name. */
+type Rendered = { text: string; data: readonly unknown[] };
+
+/** One tag per run, which is what the thread's projection produces after folding a turn's messages. */
+const renderRun = (blocks: ContentBlock.Any[]): Rendered => {
+  const content = createRenderer(undefined)(Message.make({ sender: 'assistant', blocks }));
+  return content.kind === 'markdown' ? { text: content.text, data: content.data ?? [] } : { text: '', data: [] };
+};
+
+/** Several contents as one document, each tag still naming its own run. */
+const join = (parts: readonly Rendered[]): Rendered =>
+  parts.reduce<Rendered>(
+    (joined, { text, data }) => ({
+      text: [
+        ...(joined.text ? [joined.text] : []),
+        text.replace(/ data="(\d+)"/g, (_match, index) => ` data="${Number(index) + joined.data.length}"`),
+      ].join('\n\n'),
+      data: [...joined.data, ...data],
+    }),
+    { text: '', data: [] },
+  );
+
+const renderArgs = ({ content, runs = [] }: StoryArgs): Rendered =>
+  join([...(content ? [{ text: content, data: [] }] : []), ...runs.map(renderRun)]);
+
 // Stands in for the query container a thread gets from `Column.Center`, so `cqi` is not the viewport.
-const DefaultStory = ({ content, data }: StoryArgs) => (
+const Document = ({ text, data }: Rendered) => (
   <WidgetStateProvider store={store}>
     <div className='dx-container-type-inline-size p-4'>
-      <MarkdownBlock text={content} data={data} registry={assistantRegistry} />
+      <MarkdownBlock text={text} data={data} registry={assistantRegistry} />
     </div>
   </WidgetStateProvider>
 );
+
+const DefaultStory = (args: StoryArgs) => <Document {...renderArgs(args)} />;
 
 const meta = {
   title: 'ui/react-ui-assistant/widgets/Registry',
@@ -59,7 +87,7 @@ type Story = StoryObj<typeof meta>;
 /** Every widget in one column, in registry order, so their rows, carets and buttons can be compared. */
 // Resolved at render: the stories it collects are declared below it.
 const allWidgets = () =>
-  joinContent(
+  join(
     [
       Prompt,
       SyntheticVariants,
@@ -81,28 +109,14 @@ const allWidgets = () =>
       RequestAnswered,
       Surface,
       Json,
-    ].map((story): StoryArgs => story.args ?? { content: '' }),
-  );
-
-/** Several contents as one document, each tag still naming its own run. */
-const joinContent = (parts: readonly StoryArgs[]): StoryArgs =>
-  parts.reduce<Required<StoryArgs>>(
-    (joined, { content, data = [] }) => ({
-      content: [
-        ...(joined.content ? [joined.content] : []),
-        content.replace(/ data="(\d+)"/g, (_match, index) => ` data="${Number(index) + joined.data.length}"`),
-      ].join('\n\n'),
-      data: [...joined.data, ...data],
-    }),
-    { content: '', data: [] },
+    ].map((story) => renderArgs(story.args ?? {})),
   );
 
 export const AllWidgets: Story = {
-  args: { content: '' },
   render: () => (
     <ScrollArea.Root classNames='h-full'>
       <ScrollArea.Viewport>
-        <DefaultStory {...allWidgets()} />
+        <Document {...allWidgets()} />
       </ScrollArea.Viewport>
     </ScrollArea.Root>
   ),
@@ -312,11 +326,7 @@ const status = (text: string): ContentBlock.Status => ({ _tag: 'status', statusT
 
 const reasoning = (text: string): ContentBlock.Reasoning => ({ _tag: 'reasoning', reasoningText: text });
 
-/** One tag per run, which is what the thread's projection produces after folding a turn's messages. */
-const toolkit = (blocks: ContentBlock.Any[]): StoryArgs => {
-  const content = createRenderer(undefined)(Message.make({ sender: 'assistant', blocks }));
-  return content.kind === 'markdown' ? { content: content.text, data: content.data } : { content: '' };
-};
+const toolkit = (blocks: ContentBlock.Any[]): StoryArgs => ({ runs: [blocks] });
 
 const toolchain: [ContentBlock.ToolCall, ContentBlock.ToolResult][] = [
   [
@@ -363,6 +373,42 @@ export const Toolkit: Story = {
     call('tc-3', 'write_document'),
     result('tc-3', 'write_document', { ok: true }),
   ]),
+};
+
+/** A run that gains a call while the reader has it open: the tag stays the same, and the panel follows the run. */
+const GrowingRun = () => {
+  const [grown, setGrown] = useState(false);
+  const run = [
+    call('tc-1', 'read_document'),
+    result('tc-1', 'read_document', { rows: 'first payload' }),
+    call('tc-2', 'search_index'),
+    ...(grown ? [result('tc-2', 'search_index', { hits: 12 }), call('tc-3', 'write_document')] : []),
+  ];
+  return (
+    <>
+      <Button.Root onClick={() => setGrown(true)}>Grow</Button.Root>
+      <DefaultStory runs={[run]} />
+    </>
+  );
+};
+
+export const TestToolkitGrows: Story = {
+  render: () => <GrowingRun />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = await canvas.findByTestId('assistant.tool-run');
+    await expect(canvasElement).not.toHaveTextContent('first payload');
+    await userEvent.click(trigger);
+    await waitFor(() => expect(canvas.getAllByTestId('assistant.tool-call')).toHaveLength(2));
+    await userEvent.click(canvas.getAllByTestId('assistant.tool-call')[0]);
+    await waitFor(() => expect(canvasElement).toHaveTextContent('first payload'));
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Grow' }));
+    await waitFor(() => expect(canvas.getAllByTestId('assistant.tool-call')).toHaveLength(3));
+    // The open panel and row are the same ones, not a remount that closed them.
+    await expect(canvas.getByTestId('assistant.tool-run')).toBe(trigger);
+    await expect(canvasElement).toHaveTextContent('first payload');
+  },
 };
 
 /** A lone call whose payload is far taller than the panel: collapsed, it must not scroll. */
@@ -452,7 +498,7 @@ export const ToolkitCodeModeStreaming: Story = {
 
 /** The pre-fold shape, kept so a regression to one panel per message is visible. */
 export const ToolkitUnmerged: Story = {
-  args: joinContent(toolchain.map(([toolCall, toolResult]) => toolkit([toolCall, toolResult]))),
+  args: { runs: toolchain },
 };
 
 /** Operation-backed calls: the row shows the operation's name and icon, not the raw tool name. */
