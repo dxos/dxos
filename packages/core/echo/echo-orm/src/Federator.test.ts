@@ -9,7 +9,7 @@ import * as SqlError from 'effect/sql/SqlError';
 
 import { Filter, Order, Query } from '@dxos/echo';
 import { EID, EntityId } from '@dxos/keys';
-import { Organization, Person } from '@dxos/types';
+import { HasSubject, Organization, Person } from '@dxos/types';
 
 import * as Federator from './Federator.ts';
 import type * as Mount from './Mount.ts';
@@ -127,6 +127,17 @@ const failing = (error: SourceAdapter.SourceError | SourceAdapter.UnsupportedQue
 });
 
 describe('Federator', () => {
+  it.effect('leaves a traversal over relations to the space, which holds them', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture({ mounts: [crmMount] });
+      const row = Query.select(Filter.id(EntityId.deterministic('organization', 1)));
+      expect(federator.serves(row.targetOf(HasSubject.HasSubject).ast)).toBe(false);
+      expect(federator.serves(row.targetOf(HasSubject.HasSubject).source().ast)).toBe(false);
+      // A ref is a column of the source, so a traversal over one is still served.
+      expect(federator.serves(row.referencedBy(Person.Person, 'organization').ast)).toBe(true);
+    }),
+  );
+
   it.effect('serves a typed query and not an untyped one', () =>
     Effect.gen(function* () {
       const { federator, requests } = yield* makeFixture({ mounts: [crmMount] });

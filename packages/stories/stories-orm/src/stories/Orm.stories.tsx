@@ -9,11 +9,11 @@ import * as Fiber from 'effect/Fiber';
 import type * as Scope from 'effect/Scope';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { Filter, Obj, Order, Query, Ref, Tag } from '@dxos/echo';
+import { Filter, Obj, Order, Query, Ref, Relation, Tag } from '@dxos/echo';
 import { type FixtureSize, Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { EID } from '@dxos/keys';
+import { EID, type SpaceId } from '@dxos/keys';
 import { type Space, useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
@@ -21,12 +21,13 @@ import { translations as searchTranslations } from '@dxos/react-ui-search/transl
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
-import { TagIndex } from '@dxos/schema';
-import { Organization, Person } from '@dxos/types';
+import { TagIndex, Text } from '@dxos/schema';
+import { HasSubject, Organization, Person } from '@dxos/types';
 
 import {
   type Annotations,
   type Label,
+  type Notes,
   OrmBrowser,
   StatusRow,
   type RunQuery,
@@ -42,10 +43,16 @@ type Session = Sources & { projection: Projection };
 const formatCount = (value: number) => value.toLocaleString('en-US');
 
 /** Generates the foreign databases in the page and maps their rows onto ECHO types. */
-const openSession = (size: FixtureSize, refResolver: Ref.Resolver) =>
+const openSession = (size: FixtureSize, refResolver: Ref.Resolver, spaceId?: SpaceId) =>
   Effect.gen(function* () {
     const opened = yield* openSources(size);
-    const projection = yield* makeProjection({ mounts, sources: opened.sources, ids: opened.ids, refResolver });
+    const projection = yield* makeProjection({
+      mounts,
+      sources: opened.sources,
+      ids: opened.ids,
+      refResolver,
+      spaceId,
+    });
     return { ...opened, projection };
   });
 
@@ -171,6 +178,28 @@ const createAnnotations = async (space: Space): Promise<Annotations> => {
   return { index, starred: Obj.getURI(starred).toString(), labels };
 };
 
+/**
+ * Keeps a subject's notes as a `Text` in the space, joined to it by a `HasSubject` relation. The relation holds a
+ * mapped row's id alone, so the row is not copied into the space.
+ */
+const createNotes = (space: Space): Notes => ({
+  find: async (subject) => {
+    const relations = await space.db.query(Filter.type(HasSubject.HasSubject)).run();
+    for (const relation of relations) {
+      const source = Relation.getSource(relation);
+      if (EID.getEntityId(Relation.getTargetURI(relation)) === subject.id && Obj.instanceOf(Text.Text, source)) {
+        return source;
+      }
+    }
+    return undefined;
+  },
+  create: (subject) => {
+    const note = space.db.add(Text.make());
+    space.db.add(Relation.make(HasSubject.HasSubject, { [Relation.Source]: note, [Relation.Target]: subject }));
+    return note;
+  },
+});
+
 /** Adds objects the space replicates, so the lists show them beside mapped rows. */
 const seedSpace = async (space: Space) => {
   space.db.add(Obj.make(Organization.Organization, { name: 'Aardvark Replicated Co', status: 'active' }));
@@ -194,6 +223,7 @@ const seedSpace = async (space: Space) => {
 type SpaceSession = Session & {
   mounted: MountedProjection;
   annotations: Annotations;
+  notes: Notes;
 };
 
 const openSpaceSession = (
@@ -201,11 +231,15 @@ const openSpaceSession = (
   size: FixtureSize,
 ): Effect.Effect<SpaceSession, Effect.Error<ReturnType<typeof openSession>>, Scope.Scope> =>
   Effect.gen(function* () {
-    const session = yield* openSession(size, space.db.graph.createRefResolver({ context: { space: space.id } }));
+    const session = yield* openSession(
+      size,
+      space.db.graph.createRefResolver({ context: { space: space.id } }),
+      space.id,
+    );
     const mounted = yield* mountProjection(space.db, session.projection);
     const annotations = yield* Effect.promise(() => createAnnotations(space));
     yield* Effect.promise(() => seedSpace(space));
-    return { ...session, mounted, annotations };
+    return { ...session, mounted, annotations, notes: createNotes(space) };
   });
 
 /**
@@ -259,13 +293,14 @@ const SpaceStory = ({ organizations, contacts, orders, products }: StoryArgs) =>
   return (
     <Panel.Root>
       <Panel.Body>
-        <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={session.annotations} />
+        <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={session.annotations} notes={session.notes} />
       </Panel.Body>
       <Panel.Footer classNames='border-t border-separator'>
         <StatusRow data-testid='orm.fixture'>
           Two SQLite databases mounted into a space: crm with {formatCount(organizations)} organizations and{' '}
           {formatCount(contacts)} people, sales with {formatCount(orders)} orders and {formatCount(products)} products.
-          Every list is space.db.query; stars and labels are kept in a tag index in the space.
+          Every list is space.db.query; stars and labels are kept in a tag index in the space, and notes in a document
+          joined by a relation.
         </StatusRow>
       </Panel.Footer>
     </Panel.Root>
@@ -300,7 +335,16 @@ export const Mounted: Story = {
   args: { organizations: 10_000, contacts: 100_000, orders: 50_000, products: 1_000 },
   decorators: [
     withClientProvider({
-      types: [Organization.Organization, Person.Person, SalesOrder, Product, Tag.Tag, TagIndex.TagIndex],
+      types: [
+        Organization.Organization,
+        Person.Person,
+        SalesOrder,
+        Product,
+        Tag.Tag,
+        TagIndex.TagIndex,
+        Text.Text,
+        HasSubject.HasSubject,
+      ],
       createIdentity: true,
       createSpace: true,
     }),

@@ -496,10 +496,12 @@ const findRoot = (query: QueryAST.Query): Root | undefined => {
     case 'aggregate':
     case 'from':
       return findRoot(query.query);
-    case 'reference-traversal':
-    case 'incoming-references':
+    // Relations are held by the space, not by a source, so the space answers a traversal over them.
     case 'relation':
     case 'relation-traversal':
+      return undefined;
+    case 'reference-traversal':
+    case 'incoming-references':
     case 'hierarchy-traversal': {
       const root = findRoot(query.anchor);
       return root && { ...root, traversed: true };

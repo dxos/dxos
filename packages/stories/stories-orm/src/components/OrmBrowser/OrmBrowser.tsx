@@ -35,7 +35,7 @@ import * as Splitter from '@dxos/react-ui/Splitter';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
-import { Tagging, TagIndex } from '@dxos/schema';
+import { Tagging, TagIndex, type Text } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
 
 import { type PageRequest, type QueryPage } from '../../orm/index.ts';
@@ -102,6 +102,16 @@ export type Annotations = {
   labels: readonly Label[];
 };
 
+/**
+ * A markdown document the space keeps beside an object. A mapped row takes no new field, so the document is joined
+ * to it by a relation the space stores.
+ */
+export type Notes = {
+  find(subject: Obj.Unknown): Promise<Text.Text | undefined>;
+  /** Creates the document and its relation to the subject. */
+  create(subject: Obj.Unknown): Text.Text;
+};
+
 /** What a space holds of one type: rows a mount maps, how many are live objects, and replicated objects. */
 export type SpaceTypeStats = {
   typename: string;
@@ -121,6 +131,8 @@ export type OrmBrowserProps = {
   loadStats?: () => Promise<SpaceTypeStats[]>;
   /** Absent when no space is mounted: rows then show no stars or labels. */
   annotations?: Annotations;
+  /** Absent when no space is mounted: the detail then has no notes. */
+  notes?: Notes;
 };
 
 const AnnotationsContext = createContext<Annotations | undefined>(undefined);
@@ -506,10 +518,61 @@ type DetailFormProps = {
   detail?: Detail;
   /** The organization the person was reached through, which is the person's employer. */
   employer?: Organization.Organization;
+  notes?: Notes;
+};
+
+type NotesFieldProps = {
+  notes: Notes;
+  subject: Detail;
+};
+
+/** The subject's notes; the document is created with the first press, not with the row. */
+const NotesField = ({ notes, subject }: NotesFieldProps) => {
+  const [note, setNote] = useState<Text.Text>();
+  const [content, setContent] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    void notes.find(subject).then((found) => {
+      if (!cancelled) {
+        setNote(found);
+        setContent(found?.content ?? '');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [notes, subject]);
+
+  return (
+    <Form.Field label='Notes' standalone={!note}>
+      {note ? (
+        <Input.Textarea
+          autoResize
+          rows={4}
+          placeholder='Markdown'
+          value={content}
+          data-testid='orm.detail.notes'
+          onChange={({ target: { value } }) => {
+            setContent(value);
+            Obj.update(note, (note) => {
+              note.content = value;
+            });
+          }}
+        />
+      ) : (
+        <Button.Root
+          icon='ph--plus--regular'
+          label='Add notes'
+          data-testid='orm.detail.notes.add'
+          onClick={() => setNote(notes.create(subject))}
+        />
+      )}
+    </Form.Field>
+  );
 };
 
 /** The fields of the selected organization or person, read-only: a mapped row belongs to its own database. */
-const DetailForm = ({ detail, employer }: DetailFormProps) => {
+const DetailForm = ({ detail, employer, notes }: DetailFormProps) => {
   const type = Obj.instanceOf(Organization.Organization, detail) ? Organization.Organization : Person.Person;
   const style = styleOf(Type.getTypename(type));
   // The form's own ref field looks its target up in a database, and a mapped row is in none.
@@ -547,6 +610,7 @@ const DetailForm = ({ detail, employer }: DetailFormProps) => {
             <Form.Viewport scroll>
               <Form.Content>
                 <Form.Fields exclude={['id']} />
+                {notes && <NotesField notes={notes} subject={detail} />}
               </Form.Content>
             </Form.Viewport>
           </Form.Root>
@@ -725,7 +789,7 @@ const OrderList = ({ orders, empty }: OrderListProps) => {
  * Master-detail browser over mounted databases: organizations in a list on the left; on the right the people who
  * reference the selected organization as cards, over their orders. Each is one ECHO query, fetched a page at a time.
  */
-export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps) => {
+export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrowserProps) => {
   const [organizationText, setOrganizationText] = useState('');
   const [personText, setPersonText] = useState('');
   // The object is held, not its id: a search can drop it from the list while its detail stays open.
@@ -952,7 +1016,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
               <OrderList orders={orders} empty={selected ? 'No orders.' : 'Select an organization.'} />
             </Splitter.Panel>
           </Splitter.Root>
-          <DetailForm detail={detail} employer={selected} />
+          <DetailForm detail={detail} employer={selected} notes={notes} />
         </Layout.Grid>
       </DetailContext.Provider>
     </AnnotationsContext.Provider>

@@ -7,14 +7,14 @@ import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { Filter, Obj, Order, Query, Ref, Tag } from '@dxos/echo';
+import { Filter, Obj, Order, Query, Ref, Relation, Tag } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
-import { Tagging, TagIndex } from '@dxos/schema';
-import { Organization, Person } from '@dxos/types';
+import { Tagging, TagIndex, Text } from '@dxos/schema';
+import { HasSubject, Organization, Person } from '@dxos/types';
 
 import { type Sources, mounts, openSources } from '../testing/index.ts';
 import { type MountedProjection, mountProjection } from './mount.ts';
@@ -33,7 +33,16 @@ describe('mount', () => {
   beforeEach(async () => {
     builder = await new EchoTestBuilder().open();
     ({ db } = await builder.createDatabase({
-      types: [Organization.Organization, Person.Person, SalesOrder, Product, Tag.Tag, TagIndex.TagIndex],
+      types: [
+        Organization.Organization,
+        Person.Person,
+        SalesOrder,
+        Product,
+        Tag.Tag,
+        TagIndex.TagIndex,
+        Text.Text,
+        HasSubject.HasSubject,
+      ],
     }));
     scope = Scope.makeUnsafe();
     opened = await EffectEx.runPromise(
@@ -51,7 +60,13 @@ describe('mount', () => {
     EffectEx.runPromise(
       Effect.gen(function* () {
         const refResolver = db.graph.createRefResolver({ context: { space: db.spaceId } });
-        const projection = yield* makeProjection({ mounts, sources: opened.sources, ids: opened.ids, refResolver });
+        const projection = yield* makeProjection({
+          mounts,
+          sources: opened.sources,
+          ids: opened.ids,
+          refResolver,
+          spaceId: db.spaceId,
+        });
         return yield* mountProjection(db, projection);
       }).pipe(Scope.provide(within)),
     );
@@ -159,6 +174,30 @@ describe('mount', () => {
 
     Tagging.unset(second, uri, { index });
     expect(Tagging.get(second, { index })).toEqual([]);
+  });
+
+  test('a relation ends on a mapped row, and the row is not copied into the space', async () => {
+    const mounted = await mount();
+    const [page] = await walk(mounted, organizationsByName, 5);
+    const [organization] = page.objects;
+
+    const note = db.add(Obj.make(Text.Text, { content: 'A note' }));
+    const relation = db.add(
+      Relation.make(HasSubject.HasSubject, { [Relation.Source]: note, [Relation.Target]: organization }),
+    );
+    await db.flush({ indexes: true });
+
+    expect(Relation.getTargetURI(relation)).toContain(organization.id);
+    expect(db.getObjectById(organization.id)).toBeUndefined();
+
+    const [found] = await db.query(Filter.type(HasSubject.HasSubject)).run();
+    expect(Relation.getTargetURI(found)).toBe(Relation.getTargetURI(relation));
+    expect(Relation.getSource(found).id).toBe(note.id);
+    expect(Relation.getTarget(found).id).toBe(organization.id);
+
+    // No source holds relations, so a traversal over them is not sent to one.
+    const traversal = Query.select(Filter.id(organization.id)).targetOf(HasSubject.HasSubject).source();
+    await expect(db.query(traversal).run()).resolves.toBeDefined();
   });
 
   test('pages follow the cursor, with the replicated objects on the first', async () => {

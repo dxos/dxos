@@ -10,7 +10,7 @@ import type * as SqlError from 'effect/sql/SqlError';
 import { Filter, Obj, Query, type Ref } from '@dxos/echo';
 import { Federator, Mount, MountIdStore, type SourceAdapter, SqliteAdapter } from '@dxos/echo-orm';
 import { type QueryAST } from '@dxos/echo-protocol';
-import { type EntityId } from '@dxos/keys';
+import { EID, type EntityId, type SpaceId } from '@dxos/keys';
 
 /** A mount does not fit the database it maps. */
 export class InvalidMountError extends Data.TaggedError('InvalidMountError')<{ message: string }> {}
@@ -57,6 +57,8 @@ export type ProjectionOptions = {
   ids: SqlClient.SqlClient;
   /** Finds the types of the rows, and the targets of their refs. */
   refResolver: Ref.Resolver;
+  /** The space the rows are mounted into; with it each object carries its address, so a relation can end on it. */
+  spaceId?: SpaceId;
 };
 
 /**
@@ -68,6 +70,7 @@ export const makeProjection = ({
   sources,
   ids,
   refResolver,
+  spaceId,
 }: ProjectionOptions): Effect.Effect<Projection, InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError> =>
   Effect.gen(function* () {
     const adapters = Object.fromEntries(
@@ -101,7 +104,9 @@ export const makeProjection = ({
       if (existing) {
         return existing;
       }
-      const created = yield* Effect.promise(() => Obj.fromJSON(row, { refResolver }));
+      const created = yield* Effect.promise(() =>
+        Obj.fromJSON(row, { refResolver, uri: spaceId && EID.make({ spaceId, entityId: row.id }) }),
+      );
       // Another query may have made the same row's object in the meantime.
       const other = cached(row.id);
       if (other) {

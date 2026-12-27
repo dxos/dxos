@@ -111,6 +111,10 @@ Then:
 - [ ] **`MountLoadBackend` and the routing change in `hypergraph.ts`**
 - [ ] **Runtime types from a mapping**
 - [ ] **In-process `MountService` for tests; a story showing mapped rows in `useQuery`**
+- [ ] **Traverse a relation from a mapped row by id** — SPEC.mdl F-14.4. The host's query executor selects by id only what the space holds, so `Query.select(Filter.id(rowId)).targetOf(R)` returns nothing; the story finds a row's notes by reading every `HasSubject` relation.
+- [ ] **Traverse a relation from mapped rows selected by a filter** — F-14.5.
+- [ ] **Pin a row that a relation ends on** — F-14.6.
+- [ ] **An `echo-client` test for a relation whose endpoint carries its own address** — covered today only by `stories-orm`'s `mount.test.ts`.
 
 ## Phase 3: writes
 
