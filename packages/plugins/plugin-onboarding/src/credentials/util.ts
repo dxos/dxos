@@ -2,6 +2,11 @@
 // Copyright 2024 DXOS.org
 //
 
+import { type Identity } from '@dxos/client/halo';
+import { Context } from '@dxos/context';
+import { type HubHttpClient } from '@dxos/edge-client';
+import { requirePublicKey } from '@dxos/protocols/buf';
+
 /** Slash-terminated: a relative path would otherwise replace hub's `/hub` prefix. */
 const hubBase = (hubUrl: string): string => `${hubUrl.replace(/\/+$/, '')}/`;
 
@@ -28,39 +33,27 @@ export const joinWaitlist = async ({
   });
 };
 
+/** Rides out a transient failure; a rate-limited answer (`{}`) is a reply, not an error, so it is not retried. */
+const BIND_RETRY = { count: 2, timeout: 1_000, jitter: 500 };
+
 /**
- * POST `/account/login` on hub-service. Existing-account email recovery only;
- * never creates new accounts (other than the test-email carve-out). The link
- * is delivered out-of-band and the response is `{}` — a recovery token is
- * never returned inline. The response shape is identical for unknown emails
- * (enumeration-safe).
- *
- * Test-email carve-out: test accounts are never restored. The server always
- * returns `{ needsIdentity: true }` when no `identityDid` is supplied. The
- * caller creates a fresh local identity and retries with `identityDid`; the
- * retry replaces any prior test Account on that email and returns
- * `{ admitted: true }` (no token, since there's nothing to recover).
+ * Binds `identity` to the test account for `email` through `POST /account/login` (the dev-only test-email
+ * escape hatch, which replaces any earlier binding of that email). Resolves true only when the hub admits the
+ * identity: a rate-limited request answers `{}` and binds nothing.
  */
-export const login = async ({
-  hubUrl,
+export const bindTestAccount = async ({
+  hub,
   email,
-  identityDid,
-  identityKey,
-  redirectUrl,
+  identity,
 }: {
-  hubUrl: string;
+  hub: HubHttpClient;
   email: string;
-  identityDid?: string;
-  identityKey?: string;
-  redirectUrl?: string;
-}): Promise<{ needsIdentity?: boolean; admitted?: boolean }> => {
-  const response = await fetch(new URL('account/login', hubBase(hubUrl)), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, identityDid, identityKey, redirectUrl }),
-  });
-  if (!response.ok) {
-    throw new Error('login failed', { cause: response.statusText });
-  }
-  return response.json();
+  identity: Identity;
+}): Promise<boolean> => {
+  const response = await hub.login(
+    new Context(),
+    { email, identityDid: identity.did, identityKey: requirePublicKey(identity.identityKey).toHex() },
+    { retry: BIND_RETRY },
+  );
+  return response?.admitted === true;
 };

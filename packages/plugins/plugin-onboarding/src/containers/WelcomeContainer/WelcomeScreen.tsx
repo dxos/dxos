@@ -7,6 +7,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Account from '@dxos/app-toolkit/Account';
+import { Context } from '@dxos/context';
 import { createDidFromIdentityKey } from '@dxos/credentials';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
@@ -19,7 +20,8 @@ import { useIdentity } from '@dxos/react-client/halo';
 import * as Theme from '@dxos/react-ui/Theme';
 import { getHostPlatform, isTauri } from '@dxos/util';
 
-import { joinWaitlist, login } from '../../credentials/index.ts';
+import { OnboardingCapabilities } from '../../capabilities/capabilities.ts';
+import { joinWaitlist } from '../../credentials/index.ts';
 import { useForceDarkTheme } from '../../hooks/index.ts';
 import { OnboardingOperation } from '../../operations/index.ts';
 import { translations } from '../../translations.ts';
@@ -54,6 +56,7 @@ export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
   const [error, setError] = useState<WelcomeError | null>(null);
   const pendingRef = useRef(false);
   const hub = useMemo(() => Account.createHubClient(hubUrl), [hubUrl]);
+  const onboarding = Hooks.useCapability(OnboardingCapabilities.Onboarding);
 
   // The welcome screen always renders dark, regardless of the system theme.
   useForceDarkTheme();
@@ -70,29 +73,27 @@ export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
 
       try {
         pendingRef.current = true;
-        let result = await login({ hubUrl, email, redirectUrl: window.location.origin });
+        const result = await hub.login(new Context(), { email, redirectUrl: window.location.origin });
 
-        // Server signaled that this email needs a local identity to bind a
-        // fresh Account (test-email carve-out): create one and retry.
-        if (result.needsIdentity) {
-          await invokePromise(ClientOperation.CreateIdentity, {
-            displayName: email.split('@')[0],
-          });
-          const newIdentity = client.halo.identity.get();
-          invariant(newIdentity, 'identity should exist after create');
-          const newIdentityKey = requirePublicKey(newIdentity.identityKey);
-          result = await login({
-            hubUrl,
-            email,
-            identityDid: await createDidFromIdentityKey(newIdentityKey),
-            identityKey: newIdentityKey.toHex(),
-          });
-        }
-
-        if (result.admitted) {
-          // Direct admission (e.g. fresh test Account just created): nothing to recover, the identity is
-          // already local. The onboarding manager dismisses this dialog off the back of the new identity;
-          // closing it here as well would dismiss a space-join dialog the manager opened after it.
+        // The test-email escape hatch: the hub binds the email to a local identity instead of mailing a link.
+        if (result?.needsIdentity) {
+          // The manager binds the held email the moment the identity exists: `CreateIdentity` resolves only after
+          // the identity's spaces are seeded, and a page that goes away in that time would lose the bind.
+          onboarding.holdAccountBind(email);
+          if (!identity) {
+            const { error: createError } = await invokePromise(ClientOperation.CreateIdentity, {
+              displayName: email.split('@')[0],
+            });
+            if (createError) {
+              onboarding.dropAccountBind();
+              throw createError;
+            }
+          }
+          // The manager also lets the user through the welcome gate once the hub admits the identity.
+          if (!(await onboarding.completeAccountBind())) {
+            setError('email');
+            return;
+          }
           void invokePromise(ClientOperation.CreateAgent);
           return;
         }
@@ -109,7 +110,7 @@ export const WelcomeScreen = ({ hubUrl }: { hubUrl: string }) => {
         pendingRef.current = false;
       }
     },
-    [hubUrl, client, invokePromise, error],
+    [hub, identity, onboarding, invokePromise, error],
   );
 
   // `invokePromise` resolves with `{ error }` rather than rejecting, so a failed redemption is
