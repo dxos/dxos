@@ -301,6 +301,10 @@ const compileProperty = (filter: QueryAST.Filter, field: Mount.FieldMapping, con
     }
     case 'in':
       return compileValues(field, 'in', filter.values, context);
+    case 'contains':
+      return field.kind === 'ref' && field.many && field.filter !== undefined
+        ? compileRef(field, field.filter, 'eq', toRefKeys(field, [filter.value], context))
+        : UNSENT;
     case 'range':
       return typeof filter.from !== typeof filter.to
         ? NONE
@@ -325,22 +329,27 @@ const compileValues = (
   values: readonly unknown[],
   context: Context,
 ): Predicate => {
+  const isMembership = op === 'eq' || op === 'in';
+  // The row shows an array, which ECHO never finds equal to a ref.
+  if (field.kind === 'ref' && field.many && isMembership) {
+    return NONE;
+  }
   if (field.kind === 'const' || field.kind === 'concat' || field.filter === undefined) {
     return UNSENT;
   }
   if (field.kind === 'ref') {
-    return op === 'eq' || op === 'in'
-      ? compileRef(
-          field,
-          field.filter,
-          op,
-          values.map((value) => toRefKey(field, value, context)).filter((key) => key !== undefined),
-        )
-      : UNSENT;
+    return op === 'eq' || op === 'in' ? compileRef(field, field.filter, op, toRefKeys(field, values, context)) : UNSENT;
   }
-  const isMembership = op === 'eq' || op === 'in';
   // The codes of an enum have an order that ECHO does not see.
   if (field.kind === 'enum' ? !isMembership : field.codec === 'json' || field.codec === 'bytes') {
+    return UNSENT;
+  }
+  // With no codec the row shows what the service stores, whose type is not known; it never shows null.
+  if (
+    field.kind === 'column' &&
+    field.codec === undefined &&
+    values.some((value) => typeof value !== 'string' && !(isMembership && value === null))
+  ) {
     return UNSENT;
   }
   const stored = new Set(values.flatMap((value) => toServiceValues(field, value, isMembership)));
@@ -351,10 +360,11 @@ const compileValues = (
     return UNSENT;
   }
   const codec = field.kind === 'column' ? field.codec : undefined;
-  // A service with exclusive bounds alone could only shift this one, which would let decimals through.
-  if (codec === 'number' && (op === 'gte' || op === 'lte')) {
+  // A service with exclusive bounds alone could only shift these, which would let decimals and times of day through.
+  if ((codec === 'number' || codec === 'iso-date') && (op === 'gte' || op === 'lte')) {
     return UNSENT;
   }
+  const isInteger = codec !== undefined && INTEGER_CODECS.has(codec);
   return {
     ...ALL,
     filters: [
@@ -362,11 +372,22 @@ const compileValues = (
         param: field.filter,
         op: op === 'eq' && stored.size > 1 ? 'in' : op,
         values: [...stored],
-        ...(codec && INTEGER_CODECS.has(codec) && { integer: true }),
+        ...(isInteger && { integer: true, ...toExclusive(op, [...stored][0]) }),
       },
     ],
     anyElement: picksElement(field.column),
   };
+};
+
+/** An inclusive bound that lies between two integers, as the exclusive bound at the integer beyond it. */
+const toExclusive = (
+  op: ServiceProfile.HttpFilter['op'],
+  bound: ServiceProfile.Scalar,
+): Pick<ServiceProfile.HttpFilter, 'op' | 'values'> | undefined => {
+  if ((op !== 'gte' && op !== 'lte') || typeof bound !== 'number' || Number.isInteger(bound)) {
+    return undefined;
+  }
+  return op === 'gte' ? { op: 'gt', values: [Math.floor(bound)] } : { op: 'lt', values: [Math.ceil(bound)] };
 };
 
 const compileRef = (field: RefMapping, param: string, op: 'eq' | 'in', targets: readonly string[]): Predicate => {
@@ -555,6 +576,10 @@ const picksElement = (path: string): boolean => picksIndex(path) || path.split('
 
 const findField = (mapping: Mount.TypeMapping, property: string): Mount.FieldMapping | undefined =>
   mapping.fields.find((candidate) => candidate.field === property);
+
+/** The keys that refs name; none for a value that names no row the field can show. */
+const toRefKeys = (field: RefMapping, values: readonly unknown[], context: Context): string[] =>
+  values.map((value) => toRefKey(field, value, context)).filter((key) => key !== undefined);
 
 /** The key a ref names, as the service spells it; undefined when it names no row the field can show. */
 const toRefKey = (field: RefMapping, value: unknown, context: Context): string | undefined => {

@@ -97,6 +97,7 @@ const filterIds = (filter: QueryAST.Filter): string[] => {
     case 'object':
       return [...(filter.id ?? []), ...Object.values(filter.props).flatMap(filterIds)];
     case 'compare':
+    case 'contains':
       return refIds([filter.value]);
     case 'in':
       return refIds(filter.values);

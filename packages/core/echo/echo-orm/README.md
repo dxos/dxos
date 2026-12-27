@@ -83,6 +83,9 @@ client of a mounted source, whose schema must stay as it is.
   other mounts as `typenames` when a ref crosses to one.
 - A column that holds booleans needs the `boolean` codec. Without it the field shows 0 or 1, and a filter on `true` or
   `false` matches nothing.
+- A web API mount must declare `codec: 'number'` on a column that holds numbers and `codec: 'boolean'` on one that
+  holds booleans, even where the service already stores the value to show. Without it a filter with a number or a boolean
+  is not sent, and the answer is cut and reported as `truncated`.
 - A table is mapped by one type of a mount. `extras` is refused, as nothing reads it yet.
 - A filter or an order on a list element, such as `emails.0.value`, works only when the mount maps no later element of
   that list. A null leaves no gap in a list, so another column could show there; the answer is cut instead.
@@ -121,7 +124,8 @@ client of a mounted source, whose schema must stay as it is.
 - The filters that work are by type, by id, by property and by text, joined with `and`, `or` and `not`. A property
   filter is a comparison, `in` or a range. All others are refused as `unsupported`: `contains`, `in-query`, `tag`,
   `annotation`, `timestamp`, `feed-cursor`, `child-of`, `has-parent`, `mnemonic`, `changes`, a filter by foreign key or
-  meta key, and a filter on the properties of a nested object.
+  meta key, and a filter on the properties of a nested object. A web API takes `contains` on a ref to many rows, and
+  cuts the answer for the others.
 - A value compares only with a value of the same type, as in ECHO: the number 12 is not equal to the text `12`.
 - Text search looks for one literal substring in each text column, enum literal and text constant. ECHO splits the text
   into terms and finds them in any order. Text search leaves out numbers and times stored as numbers, and in columns it
@@ -171,7 +175,7 @@ These do not use an index:
 - a sort by a column declared with a collation other than `BINARY`
 - a sort by an enum or a `concat` field
 - a filter or a sort by a column with the `string`, `number`, `boolean`, `unix-ms` or `unix-s` codec, which is converted
-  first; leave the codec out where the column already stores the value to show
+  first; in a SQL mount, leave the codec out where the column already stores the value to show
 - text search
 
 ## Tests

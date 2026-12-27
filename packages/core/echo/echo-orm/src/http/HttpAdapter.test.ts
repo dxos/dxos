@@ -6,7 +6,8 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import { inspect } from 'node:util';
 
-import { Filter, Order, Query } from '@dxos/echo';
+import { Filter, Order, Query, Ref } from '@dxos/echo';
+import { EID, EntityId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import * as Limits from '../Limits.ts';
@@ -283,6 +284,50 @@ describe('HttpAdapter', () => {
         expect(answer.objects, time).toEqual([]);
         expect(answer.state.truncated).toBe(false);
       }
+    }),
+  );
+
+  it.effect('a number compares with a column only where the mount says that it holds numbers', ({ expect }) =>
+    Effect.gen(function* () {
+      const withCodec = (codec?: Mount.Codec): Mount.Mount => ({
+        ...openAlexMount,
+        types: [
+          {
+            ...institutions,
+            fields: [{ kind: 'column', field: 'worksCount', column: 'works_count', codec, filter: 'works_count' }],
+          },
+        ],
+      });
+      const { ask } = setup();
+      const byCount = (worksCount: unknown, codec?: Mount.Codec) =>
+        ask(Query.select(Filter.and(Filter.type(Organization.Organization), Filter.props({ worksCount }))), {
+          mount: withCodec(codec),
+        });
+      const all = yield* ask(organizations, { mount: withCodec() });
+      const [{ worksCount }] = all.objects;
+      const count = all.objects.filter((object) => object.worksCount === worksCount).length;
+      for (const filter of [worksCount, Filter.gt(worksCount), Filter.neq(worksCount)]) {
+        const answer = yield* byCount(filter);
+        expect(answer.objects).toEqual([]);
+        expect(answer.state.truncated).toBe(true);
+      }
+      expect((yield* byCount(worksCount, 'number')).objects).toHaveLength(count);
+      expect((yield* byCount(Filter.neq(worksCount), 'number')).objects).toHaveLength(size.institutions - count);
+    }),
+  );
+
+  it.effect('a filter that contains an author finds the works of that author', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup();
+      const [id] = yield* encodeIds(authors, [7]);
+      const ref = Ref.fromURI(EID.make({ entityId: EntityId.make(id) }));
+      const byAuthors = (authors: unknown) =>
+        ask(Query.select(Filter.and(Filter.type(Work), Filter.props({ authors }))));
+      const all = yield* ask(publications);
+      const expected = all.objects.filter((object) => JSON.stringify(object.authors).includes(id));
+      expect(expected.length).toBeGreaterThan(0);
+      expect((yield* byAuthors(Filter.contains(ref.noInline().encode()))).objects).toEqual(expected);
+      expect((yield* byAuthors(ref)).objects).toEqual([]);
     }),
   );
 

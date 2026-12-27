@@ -211,6 +211,38 @@ describe('compile', () => {
     }
   });
 
+  it('an inclusive bound on a date cuts the answer', ({ expect }) => {
+    const [from, to] = ['2020-01-01', '2021-01-01'];
+    for (const updated of [Filter.gte(from), Filter.lte(to), Filter.between(from, to)]) {
+      expect(predicateOf(workType, Filter.props({ updated })), Filter.pretty(updated)).toEqual(cut);
+    }
+  });
+
+  it('an inclusive bound between two stored seconds is the exclusive one beside it', ({ expect }) => {
+    const byPublished = (published: Filter.Any) => predicateOf(workType, Filter.props({ published }));
+    const param = { param: 'published', integer: true };
+    const time = '1970-01-01T00:01:00.500Z';
+    expect(byPublished(Filter.gte(time))).toEqual(sent({ ...param, op: 'gt', values: [60] }));
+    expect(byPublished(Filter.lte(time))).toEqual(sent({ ...param, op: 'lt', values: [61] }));
+    const before = '1969-12-31T23:59:58.500Z';
+    expect(byPublished(Filter.gte(before))).toEqual(sent({ ...param, op: 'gt', values: [-2] }));
+    expect(byPublished(Filter.lte(before))).toEqual(sent({ ...param, op: 'lt', values: [-1] }));
+  });
+
+  it('a number or a boolean cuts the answer where no codec says what the column shows', ({ expect }) => {
+    for (const value of [912, true]) {
+      const filters = [Filter.eq, Filter.neq, Filter.gt, Filter.gte, Filter.lt, Filter.lte].map((make) => make(value));
+      for (const filter of [
+        ...filters,
+        Filter.in<string | number | boolean>('A', value),
+        Filter.not(Filter.in(value)),
+        Filter.between(value, value),
+      ]) {
+        expect(predicateOf(organizationType, Filter.props({ name: filter })), Filter.pretty(filter)).toEqual(cut);
+      }
+    }
+  });
+
   it('a list element that can move is not sent', ({ expect }) => {
     const topic = (index: number): Mount.FieldMapping => ({
       kind: 'column',
@@ -403,9 +435,8 @@ describe('compile', () => {
 
   it('a value of a type the codec does not show never reaches the service', ({ expect }) => {
     const cases: [Filter.Any, string, unknown][] = [
-      [organizationType, 'name', 5],
-      [organizationType, 'name', true],
       [workType, 'topic', 5],
+      [workType, 'topic', true],
       [workType, 'updated', 2020],
       [workType, 'year', '2020'],
       [workType, 'open', 1],
@@ -418,9 +449,6 @@ describe('compile', () => {
       expect(predicateOf(type, Filter.props({ [field]: Filter.in(value) })), label).toEqual(nothing);
       expect(predicateOf(type, Filter.props({ [field]: Filter.neq(value) })), label).toEqual(sent());
     }
-    expect(predicateOf(organizationType, byName(Filter.in<string | number>('A', 5)))).toEqual(
-      sent({ param: 'display_name', op: 'in', values: ['A'] }),
-    );
     expect(predicateOf(workType, Filter.props({ open: true }))).toEqual(
       sent({ param: 'is_oa', op: 'eq', values: [true] }),
     );
@@ -640,11 +668,35 @@ describe('compile', () => {
         truncated: true,
       });
 
-      expect(predicateOf(workType, Filter.props({ authors: author }))).toEqual(
-        sent({ param: 'author.id', op: 'eq', values: ['A7'] }),
-      );
       // A row of another type is never the target.
       expect(predicateOf(personType, Filter.props({ organization: author }))).toEqual(nothing);
+    }),
+  );
+
+  it.effect('a ref to many rows equals no ref, and contains each of its own', ({ expect }) =>
+    Effect.gen(function* () {
+      const author = yield* refTo(people, 7n);
+      const other = yield* refTo(people, 8n);
+      const organization = yield* refTo(organizations, 7n);
+      const byAuthors = (authors: unknown) => predicateOf(workType, Filter.props({ authors }));
+      const [encoded, otherEncoded, foreign] = [author, other, organization].map((ref) => ref.noInline().encode());
+
+      // The field shows an array, which ECHO never finds equal to a ref.
+      expect(byAuthors(author)).toEqual(nothing);
+      expect(byAuthors(Filter.in(encoded, otherEncoded))).toEqual(nothing);
+      expect(byAuthors(Filter.neq(encoded))).toEqual(sent());
+      expect(byAuthors(Filter.not(Filter.in(encoded)))).toEqual(sent());
+
+      const param = 'author.id';
+      expect(byAuthors(Filter.contains(encoded))).toEqual(sent({ param, op: 'eq', values: ['A7'] }));
+      expect(byAuthors(Filter.not(Filter.contains(encoded)))).toEqual(sent({ param, op: 'neq', values: ['A7'] }));
+      expect(byAuthors(Filter.and(Filter.contains(encoded), Filter.contains(otherEncoded)))).toEqual(
+        sent({ param, op: 'eq', values: ['A7'] }, { param, op: 'eq', values: ['A8'] }),
+      );
+      for (const value of [foreign, 'A7', 7]) {
+        expect(byAuthors(Filter.contains(value)), JSON.stringify(value)).toEqual(nothing);
+      }
+      expect(predicateOf(personType, Filter.props({ organization: Filter.contains(foreign) }))).toEqual(cut);
     }),
   );
 

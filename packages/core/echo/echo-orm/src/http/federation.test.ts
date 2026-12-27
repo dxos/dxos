@@ -5,8 +5,8 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 
-import { Filter, Order, Query } from '@dxos/echo';
-import { EntityId } from '@dxos/keys';
+import { Filter, Order, Query, Ref } from '@dxos/echo';
+import { EID, EntityId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import * as Federator from '../Federator.ts';
@@ -287,6 +287,22 @@ describe('Federator over a web API', () => {
       const answer = yield* both.federator.query({ query: query.ast });
       expect(answer.rows).toEqual(expected.rows);
       expect(both.service.requests).toEqual([]);
+    }),
+  );
+
+  it.effect('a filter that contains an author finds its id in the query', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture([openAlexMount]);
+      const all = yield* federator.query({ query: publications.ast });
+      const [id] = targetsOf(all.rows[0].authors);
+      const ref = Ref.fromURI(EID.make({ entityId: EntityId.make(id) }));
+      const query = Query.select(
+        Filter.and(Filter.type(Work), Filter.props({ authors: Filter.contains(ref.noInline().encode()) })),
+      );
+      const answer = yield* federator.query({ query: query.ast });
+      expect(idsOf([answer])).toEqual(
+        all.rows.filter(({ authors }) => targetsOf(authors).includes(id)).map((row) => row.id),
+      );
     }),
   );
 
