@@ -1474,3 +1474,11 @@ decision D-52: Own worker. A developer deploys a Worker or Durable Object that s
   answers: Q-5
   affects: [Source, SourceAdapter, F-1.2]
 ```
+
+```mdl
+decision D-53: OpenAlex. Its authors, institutions and works are mapped through the virtual adapter of [D-51], as one service whose API filters and sorts on the most fields.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-2
+  affects: [F-11.2, SourceAdapter]
+```

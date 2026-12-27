@@ -18,7 +18,7 @@ Agree the design before any code.
 - [x] **Check the Cloudflare limits marked (p) against current documentation** — checked 2026-12-27; table updated.
 - [x] **Resolve whether `@effect/sql-d1` exists at the pinned Effect version** — 4.1.5 matches; needs a `@cloudflare/workers-types` bump.
 - [ ] **Confirm why a replicated object that refs a mapped row is missing from `referencedBy`**
-- [ ] **Choose a public dataset for the fixture** — SPEC.mdl Q-2, awaiting the user.
+- [x] **Choose a public dataset** — OpenAlex, reached through the virtual adapter (SPEC.mdl D-53, answers Q-2).
 - [ ] **Decide how the UI shows write state and the stale flag** — SPEC.mdl Q-1.
 - [ ] **Decide whether a versionless table may be written by comparing old values** — SPEC.mdl Q-3.
 - [ ] **Decide whether a tagged row is pinned in the row cache** — SPEC.mdl Q-4.
