@@ -13,6 +13,7 @@ import { useQuery } from '@dxos/echo-react';
 import { log } from '@dxos/log';
 import { Message, Task } from '@dxos/types';
 
+import { deskMessageOf } from '../desk/index.ts';
 import { CLIENTS } from '../fixtures/index.ts';
 import { useDesk } from './DeskProvider.tsx';
 
@@ -32,6 +33,32 @@ export const useMessages = (space: Space, feed: Feed.Feed): readonly Message.Mes
       .from(Scope.feed(Obj.getURI(feed)))
       .orderBy(Order.property('created', 'desc')),
   );
+
+/** The ids one Desk message goes by: its own, and that of the copy in its client's mailbox, which the tasks name. */
+export const useMessageIds = (id: string | undefined): ReadonlySet<string> => {
+  const { desk } = useDesk();
+  const [northbank, tallypay, fernlend] = CLIENTS.map(({ key }) => desk.client(key));
+  const copies = [
+    useMessages(northbank.space, northbank.feed),
+    useMessages(tallypay.space, tallypay.feed),
+    useMessages(fernlend.space, fernlend.feed),
+  ];
+  return useMemo(
+    () =>
+      new Set(
+        id === undefined
+          ? []
+          : [
+              id,
+              ...copies
+                .flat()
+                .filter((copy) => deskMessageOf(copy) === id)
+                .map((copy) => copy.id),
+            ],
+      ),
+    [id, ...copies],
+  );
+};
 
 /**
  * The tasks of several spaces, read by one query of the operator's: nothing is copied out of a client's space. The

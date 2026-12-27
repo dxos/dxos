@@ -17,6 +17,9 @@ export const REASON_KEY = 'org.dxos.stories.agent.isolation.reason';
 /** Foreign-key source on a task the fan-out made: one key for each general fact to assess the client against. */
 export const ASSESSMENT_KEY = 'org.dxos.stories.agent.isolation.assessment';
 
+/** Foreign-key source on a step done by the Rules analyst, naming the request in the requests space. */
+export const REQUEST_KEY = 'org.dxos.stories.agent.isolation.request';
+
 /** The Desk's record of where a message went. */
 export class Route extends Type.makeObject<Route>(DXN.make('org.dxos.stories.agent.isolation.type.route', '0.1.0'))(
   Schema.Struct({
@@ -49,11 +52,17 @@ export const REASON_LABELS: Record<Reason, string> = {
   'failed': 'Agent error',
 };
 
-export type CitationScope = 'client' | 'general';
+/** The kinds of knowledge a client's agent searches itself. */
+export type SearchScope = 'client' | 'general';
+
+export const CITATION_SCOPES = ['client', 'general', 'rulebook'] as const;
+
+/** Every kind an answer may rest on: `rulebook` is what the Rules analyst found for the agent. */
+export type CitationScope = (typeof CITATION_SCOPES)[number];
 
 /** What an answer relies on, and which kind of knowledge it is. */
 export const Citation = Schema.Struct({
-  scope: Schema.Literals(['client', 'general']),
+  scope: Schema.Literals(CITATION_SCOPES),
   title: Schema.String,
   heading: Schema.String,
   quote: Schema.String,

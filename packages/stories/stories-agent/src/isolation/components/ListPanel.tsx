@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type ReactNode } from 'react';
+import React from 'react';
 
 import { Listbox } from '@dxos/react-ui-list';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -23,22 +23,18 @@ export type ListPanelProps = {
   rows: readonly ListRow[];
   empty: string;
   testId: string;
-  /** Replaces the heading, for a list with controls. */
-  header?: ReactNode;
   /** Selection, for a list that has one. */
   selected?: string;
   onSelect?: (id: string | undefined) => void;
 };
 
 /** A heading over one scrolling list of rows. */
-export const ListPanel = ({ title, rows, empty, testId, header, selected, onSelect }: ListPanelProps) => (
+export const ListPanel = ({ title, rows, empty, testId, selected, onSelect }: ListPanelProps) => (
   <Panel.Root>
     <Panel.Header>
-      {header ?? (
-        <Toolbar.Root>
-          <Toolbar.Text>{rows.length > 0 ? `${title} (${rows.length})` : title}</Toolbar.Text>
-        </Toolbar.Root>
-      )}
+      <Toolbar.Root>
+        <Toolbar.Text>{rows.length > 0 ? `${title} (${rows.length})` : title}</Toolbar.Text>
+      </Toolbar.Root>
     </Panel.Header>
     <Panel.Body asChild>
       <ScrollArea.Root orientation='vertical'>

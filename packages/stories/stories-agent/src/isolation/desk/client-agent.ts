@@ -30,13 +30,24 @@ import {
   type Reason,
   REASON_KEY,
   REASON_LABELS,
+  REQUEST_KEY,
   SEND_PROPOSED,
   citationLabel,
   citationsOf,
   keyOf,
   messageOf,
 } from './model.ts';
-import { PROPOSAL_LEADS, STEP_TITLES, type StepKey, needsUnder, planOf, policyOf, replyBody } from './policy.ts';
+import {
+  PROPOSAL_LEADS,
+  STEP_TITLES,
+  type StepKey,
+  namesClient,
+  needsUnder,
+  operatorReplyBody,
+  planOf,
+  policyOf,
+  replyBody,
+} from './policy.ts';
 import { MINUTES, plusMinutes } from './timeline.ts';
 import { until } from './wait.ts';
 
@@ -48,6 +59,10 @@ export type ClientAgentOptions = {
   readonly space: Space;
   /** Knowledge, as the agent's own client opened it. */
   readonly knowledge: Space;
+  /** The space the agent shares with the Rules analyst, as the agent's own client opened it. */
+  readonly requests: Space;
+  /** Whom the agent asks about rules it cannot read itself. */
+  readonly analyst: Actor.Actor;
   /** Milliseconds to wait before each step, so that a viewer can follow. */
   readonly pace: number;
 };
@@ -251,21 +266,33 @@ export class ClientAgent {
           this.#note(step, describeFound(found.citations.filter(({ scope }) => scope === key)), clock);
         }
 
-        const reason = policy ?? found.reason;
+        const general = policy === undefined && found.reason ? this.#generalQuestion(item) : undefined;
+        const position = Math.max(steps.length - 1, 0);
+        let answered: readonly Citation[] = [];
+        if (general) {
+          const step = this.#addStep(task, STEP_TITLES.analyst, position, this.#options.analyst);
+          answered = yield* this.#delegate(step, general, clock);
+          clock = plusMinutes(clock, MINUTES.step);
+          Task.setStatus(step, 'done', at(clock));
+          this.#note(step, answered.length > 0 ? describeFound(answered) : 'The analyst could not settle this.', clock);
+        }
+        // What the analyst cites answers the question; the agent's own weak matches would only blur it.
+        const citations = answered.length > 0 ? answered : found.citations;
+        const reason = answered.length > 0 ? undefined : (policy ?? found.reason);
         const reply = steps.find(({ key }) => key === 'reply');
         if (reason === undefined) {
           reply && Task.setStatus(reply.task, 'started', at(clock));
           yield* this.#pause();
           clock = plusMinutes(clock, MINUTES.step);
-          const body = replyBody(item.sender.name, found.citations);
-          Task.addArtifact(task, this.#draft(item, mailbox, sentence, body, 'final', found.citations, clock));
+          const body = replyBody(item.sender.name, citations);
+          Task.addArtifact(task, this.#draft(item, mailbox, sentence, body, 'final', citations, clock));
           reply && Task.setStatus(reply.task, 'done', at(clock));
           Task.setStatus(task, 'done', at(clock));
         } else {
           yield* this.#pause();
           const operator =
             steps.find(({ key }) => key === 'operator')?.task ??
-            this.#addStep(task, STEP_TITLES.operator, Math.max(steps.length - 1, 0));
+            this.#addStep(task, STEP_TITLES.operator, general ? position + 1 : position);
           Task.setStatus(operator, 'started', at(clock));
           const body = replyBody(item.sender.name, found.citations, PROPOSAL_LEADS[reason]);
           Task.addArtifact(task, this.#draft(item, mailbox, sentence, body, 'proposed', found.citations, clock));
@@ -275,6 +302,63 @@ export class ClientAgent {
       yield* Effect.promise(() => db.flush());
       return { envelope, jobs };
     });
+  }
+
+  //
+  // Delegation.
+  //
+
+  /** The question to put to the analyst: what the message asks of the rules, with nothing of the client in it. */
+  #generalQuestion(item: Draft.Replied & { readonly text: string }): string | undefined {
+    const general = recordingOf(item.sender.email, item.text)?.general;
+    if (general && namesClient(general, this.#options.fixture)) {
+      log.warn('a request that names the client was not sent');
+      return undefined;
+    }
+    return general;
+  }
+
+  /**
+   * Files a request in the space shared with the analyst and waits for what it cites; nothing when it finds no answer.
+   * The link between step and request stays on the step, in the client's space, where the analyst cannot follow it.
+   */
+  #delegate(step: Task.Task, question: string, date: string): Effect.Effect<readonly Citation[]> {
+    return Effect.gen({ self: this }, function* () {
+      const { requests, analyst } = this.#options;
+      Task.setStatus(step, 'started', { actor: this.#actor, date });
+      const request = requests.db.add(
+        Task.make({
+          title: question,
+          status: 'todo',
+          delegate: { ...analyst },
+          history: [{ event: 'created', date }],
+        }),
+      );
+      Obj.update(step, (step) => {
+        Obj.getMeta(step).keys.push({ source: REQUEST_KEY, id: request.id });
+      });
+      yield* Effect.promise(() => requests.db.flush());
+      const [answer] = yield* until(
+        'The analyst did not answer',
+        Effect.promise(async () => {
+          if (request.status !== 'done') {
+            return undefined;
+          }
+          const answers = await draftsOf(request);
+          // The request can arrive before the answer it names.
+          return answers.length === (request.artifacts ?? []).length ? answers : undefined;
+        }),
+      );
+      return answer ? citationsOf(answer) : [];
+    }).pipe(
+      // Without the analyst the question goes to the operator, as it would have before.
+      Effect.catch((cause) =>
+        Effect.sync(() => {
+          log.warn('delegation failed', { cause });
+          return [];
+        }),
+      ),
+    );
   }
 
   /** Goes on with a task whose questions the operator has answered. */
@@ -303,7 +387,9 @@ export class ClientAgent {
       const done = plusMinutes(answer.date, MINUTES.step);
       if (message) {
         const accepted = answer.answer === SEND_PROPOSED && proposed !== undefined;
-        const body = accepted ? Message.extractText(proposed) : replyBody(message.sender.name, [], answer.answer);
+        const body = accepted
+          ? Message.extractText(proposed)
+          : operatorReplyBody(message.sender.name, answer.answer ?? '');
         const citations = accepted ? citationsOf(proposed) : [];
         const item = SupportStage.toItem({ message });
         Task.addArtifact(task, this.#draft(item, mailbox, task.title, body, 'final', citations, done));
@@ -407,7 +493,7 @@ export class ClientAgent {
   }
 
   //
-  // Writes, all to the client's own space.
+  // Writes, all to the client's own space but for a request to the analyst.
   //
 
   #file(taskSet: TaskSet.TaskSet, title: string, message: string, date: string): Task.Task {
@@ -424,8 +510,8 @@ export class ClientAgent {
     return task;
   }
 
-  #addStep(parent: Task.Task, title: string, index = Number.POSITIVE_INFINITY): Task.Task {
-    const step = this.#options.space.db.add(Task.make({ title, status: 'todo', delegate: { ...this.#actor } }));
+  #addStep(parent: Task.Task, title: string, index = Number.POSITIVE_INFINITY, delegate = this.#actor): Task.Task {
+    const step = this.#options.space.db.add(Task.make({ title, status: 'todo', delegate: { ...delegate } }));
     TaskSet.insertTaskAt(parent, step, index);
     return step;
   }

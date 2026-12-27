@@ -4,7 +4,7 @@
 
 import { type Support, Terms } from '@dxos/pipeline-support';
 
-import { type Citation, type CitationScope, type Reason } from './model.ts';
+import { type Citation, type Reason, type SearchScope } from './model.ts';
 
 /** The share of a question's terms its evidence must hold, together, for the agent to answer. */
 export const ANSWER_THRESHOLD = 0.6;
@@ -18,14 +18,14 @@ const HINT_THRESHOLD = 0.15;
 /** Passages cited of one kind: two only when they hold the question equally well. */
 const MAX_CITATIONS = 2;
 
-export type Library = Record<CitationScope, readonly Support.Passage[]>;
+export type Library = Record<SearchScope, readonly Support.Passage[]>;
 
 const ABOUT_CLIENT = /\b(our|we|us|my)\b/i;
 const ABOUT_RULES = /\b(rules?|must|required?|allowed)\b/i;
 
 /** The kinds of knowledge a question needs: "our" asks about the client, "rule" or "must" about every firm. */
-export const needsOf = (question: string): CitationScope[] => {
-  const needs: CitationScope[] = [];
+export const needsOf = (question: string): SearchScope[] => {
+  const needs: SearchScope[] = [];
   if (ABOUT_CLIENT.test(question)) {
     needs.push('client');
   }
@@ -37,7 +37,7 @@ export const needsOf = (question: string): CitationScope[] => {
 
 type Scored = { readonly citation: Citation; readonly shared: ReadonlySet<string>; readonly coverage: number };
 
-const score = (wanted: ReadonlySet<string>, scope: CitationScope, passages: readonly Support.Passage[]): Scored[] =>
+const score = (wanted: ReadonlySet<string>, scope: SearchScope, passages: readonly Support.Passage[]): Scored[] =>
   passages
     .map(({ document, title, heading, text }) => {
       const found = Terms.terms(`${title} ${heading} ${text}`);
@@ -70,7 +70,7 @@ export type Finding = {
 export const search = (
   question: string,
   library: Library,
-  needs: readonly CitationScope[] = needsOf(question),
+  needs: readonly SearchScope[] = needsOf(question),
 ): Finding => {
   const wanted = Terms.terms(question);
   const found = needs.map((scope) => score(wanted, scope, library[scope]));

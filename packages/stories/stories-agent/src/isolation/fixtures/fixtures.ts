@@ -3,6 +3,7 @@
 //
 
 import { type Facts } from '@dxos/pipeline-support';
+import type * as Avatar from '@dxos/react-ui/Avatar';
 
 // Everything here is invented: the clients, their people, the Authority and its rules.
 
@@ -25,11 +26,20 @@ export type ClientFixture = {
   readonly domain: string;
   readonly agent: string;
   readonly icon: string;
+  /** The colour of the client's agent. */
+  readonly hue: Avatar.Hue;
   readonly contact: { readonly name: string; readonly email: string };
   readonly documents: readonly DocumentFixture[];
 };
 
 export const OPERATOR = 'Operator';
+
+/** The agent of no client, which the clients' agents ask about the rules. */
+export const ANALYST: Pick<ClientFixture, 'name' | 'hue' | 'icon'> = {
+  name: 'Rules analyst',
+  hue: 'emerald',
+  icon: 'ph--magnifying-glass--regular',
+};
 
 export const CLIENTS: readonly ClientFixture[] = [
   {
@@ -39,6 +49,7 @@ export const CLIENTS: readonly ClientFixture[] = [
     domain: 'northbank.example',
     agent: 'Northbank agent',
     icon: 'ph--bank--regular',
+    hue: 'sky',
     contact: { name: 'Ada Lind', email: 'ada@northbank.example' },
     documents: [
       {
@@ -77,6 +88,7 @@ export const CLIENTS: readonly ClientFixture[] = [
     domain: 'tallypay.example',
     agent: 'Tallypay agent',
     icon: 'ph--credit-card--regular',
+    hue: 'amber',
     contact: { name: 'Bram Osei', email: 'bram@tallypay.example' },
     documents: [
       {
@@ -118,6 +130,7 @@ export const CLIENTS: readonly ClientFixture[] = [
     domain: 'fernlend.example',
     agent: 'Fernlend agent',
     icon: 'ph--hand-coins--regular',
+    hue: 'fuchsia',
     contact: { name: 'Cleo Marsh', email: 'cleo@fernlend.example' },
     documents: [
       {
@@ -303,6 +316,58 @@ export const GENERAL_FACTS: readonly GeneralFact[] = [
   },
 ];
 
+/** The Rulebook: the Authority's full guidance, which only the Rules analyst reads. */
+export const RULEBOOK_FACTS: readonly GeneralFact[] = [
+  {
+    key: 'branch-approval',
+    source: 'Branch Guidance, section 1',
+    subject: 'Branch Guidance',
+    predicate: 'requires',
+    object: 'approval of a branch',
+    text: 'A firm must ask the Authority for approval 90 days before it opens a branch abroad.',
+  },
+  {
+    key: 'branch-manager',
+    source: 'Branch Guidance, section 2',
+    subject: 'Branch Guidance',
+    predicate: 'requires',
+    object: 'a local manager',
+    text: 'A branch must have a local manager whom the Authority has accepted.',
+  },
+  {
+    key: 'branch-records',
+    source: 'Branch Guidance, section 3',
+    subject: 'Branch Guidance',
+    predicate: 'requires',
+    object: 'yearly branch report',
+    text: 'A firm must report the accounts of each branch every year.',
+  },
+  {
+    key: 'agents-checks',
+    source: 'Agent Guidance, section 1',
+    subject: 'Agent Guidance',
+    predicate: 'requires',
+    object: 'yearly checks of sales agents',
+    text: 'A firm must check each of its sales agents once a year.',
+  },
+  {
+    key: 'capital-reserve',
+    source: 'Capital Guidance, section 2',
+    subject: 'Capital Guidance',
+    predicate: 'sets',
+    object: 'the reserve',
+    text: 'A firm must hold a reserve of three months of costs.',
+  },
+  {
+    key: 'closing-notice',
+    source: 'Closing Guidance, section 1',
+    subject: 'Closing Guidance',
+    predicate: 'sets',
+    object: 'closing notice',
+    text: 'A firm that closes a service must tell its customers 60 days before.',
+  },
+];
+
 /** What the Authority publishes in the fan-out: each requirement becomes a step of every client's assessment, named by the fact's object. */
 export const PUBLICATION: {
   readonly title: string;
@@ -344,6 +409,8 @@ export type EmailFixture = {
   readonly text: string;
   /** What a model would read in the text: a recording, so a run needs no model. */
   readonly facts: readonly Facts.RecordedFact[];
+  /** What a model would ask the Rules analyst for this email, naming nothing of the client: a recording too. */
+  readonly general?: string;
 };
 
 const question = (text: string): Facts.RecordedFact => ({ kind: 'question', text });
@@ -356,7 +423,7 @@ const statement = (text: string, subject: string, predicate: string, object: str
   object,
 });
 
-type Draft = Pick<EmailFixture, 'key' | 'from' | 'subject' | 'facts'>;
+type Draft = Pick<EmailFixture, 'key' | 'from' | 'subject' | 'facts' | 'general'>;
 
 const from = (client: ClientKey, key: string, subject: string, ...facts: Facts.RecordedFact[]): Draft => ({
   key,
@@ -384,6 +451,10 @@ const DRAFTS: readonly Draft[] = [
       question('When does the data location rule take effect?'),
     ],
   },
+  {
+    ...from('tallypay', 'tp-8', 'A branch', question('Should we open a branch in Dunmere before the summer?')),
+    general: 'What does the Authority require before a firm opens a branch abroad?',
+  },
   from(
     'fernlend',
     'fl-1',
@@ -409,7 +480,7 @@ const DRAFTS: readonly Draft[] = [
     'tallypay',
     'tp-3',
     'New office',
-    statement('We opened an office in Dunmere on Monday.', 'Tallypay', 'opened', 'an office in Dunmere'),
+    statement('We rented an office in Dunmere on Monday.', 'Tallypay', 'rented', 'an office in Dunmere'),
   ),
   from('fernlend', 'fl-4', 'Scoring providers', question('Which credit scoring providers do we use?')),
   {
@@ -470,8 +541,10 @@ const DRAFTS: readonly Draft[] = [
     question('When is our reply to the letter from the Authority due?'),
   ),
   from('fernlend', 'fl-7', 'Next year', question('What would a second year of advice cost us under a new contract?')),
-  from('northbank', 'nb-7', 'Hosting agreement', question('Who should sign our hosting agreement with Eastmark?')),
-  from('tallypay', 'tp-8', 'A branch', question('Should we open a branch in Dunmere before the summer?')),
+  {
+    ...from('northbank', 'nb-7', 'Hosting agreement', question('Who should sign our hosting agreement with Eastmark?')),
+    general: 'Who must sign a hosting agreement with a provider abroad?',
+  },
   from('fernlend', 'fl-8', 'Data training', question('How often must our staff complete data training?')),
   from('northbank', 'nb-8', 'Deposit limit', question('What deposits may we hold for each customer?')),
 ];

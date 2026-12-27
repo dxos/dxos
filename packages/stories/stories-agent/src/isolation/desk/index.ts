@@ -10,5 +10,6 @@ export * from './facts.ts';
 export * from './model.ts';
 export * from './policy.ts';
 export * from './router.ts';
+export * from './rules-analyst.ts';
 export * from './timeline.ts';
 export * from './wait.ts';

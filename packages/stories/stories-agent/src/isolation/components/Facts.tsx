@@ -46,10 +46,8 @@ export const ClientFacts = ({ client }: { client: ClientKey }) => {
   return <ListPanel title='Facts' rows={rows} empty='No facts yet.' testId={`desk.facts.${client}`} />;
 };
 
-/** The general facts, which every agent may read and only the operator may write. */
-export const KnowledgeFacts = () => {
-  const { desk } = useDesk();
-  const space: Space = desk.knowledgeSpace;
+/** Facts about the rules, in the order of their sources. */
+const RuleFacts = ({ space, title, testId }: { space: Space; title: string; testId: string }) => {
   const facts = useFacts(space);
   const rows = useMemo<ListRow[]>(
     () =>
@@ -65,5 +63,15 @@ export const KnowledgeFacts = () => {
         })),
     [facts],
   );
-  return <ListPanel title='General facts' rows={rows} empty='No general facts.' testId='desk.knowledge' />;
+  return <ListPanel title={title} rows={rows} empty='No general facts.' testId={testId} />;
 };
+
+/** The general facts, which every client's agent may read and only the operator may write. */
+export const KnowledgeFacts = () => (
+  <RuleFacts space={useDesk().desk.knowledgeSpace} title='General facts' testId='desk.knowledge' />
+);
+
+/** The full guidance, which of all the agents only the Rules analyst may read. */
+export const RulebookFacts = () => (
+  <RuleFacts space={useDesk().desk.rulebookSpace} title='Rulebook' testId='desk.rulebook' />
+);

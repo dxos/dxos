@@ -9,7 +9,7 @@ import { type SpaceMember } from '@dxos/client/echo';
 import { SpaceMember_Role } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 import * as Layout from '@dxos/react-ui/Layout';
 
-import { CLIENTS, OPERATOR } from '../fixtures/index.ts';
+import { ANALYST, CLIENTS, OPERATOR } from '../fixtures/index.ts';
 import { useDesk } from './DeskProvider.tsx';
 import { ListPanel, type ListRow } from './ListPanel.tsx';
 
@@ -54,11 +54,12 @@ const Memberships = ({ client, name, testId }: { client: Client; name: string; t
 export const Spaces = () => {
   const { desk } = useDesk();
   return (
-    <Layout.Columns minColumnWidth={16} maxColumns={CLIENTS.length + 1} follow={false} classNames='dx-fill'>
+    <Layout.Columns minColumnWidth={16} maxColumns={CLIENTS.length + 2} follow={false} classNames='dx-fill'>
       <Memberships client={desk.operator} name={OPERATOR} testId='desk.spaces.operator' />
       {CLIENTS.map(({ key, agent }) => (
         <Memberships key={key} client={desk.client(key).agent.client} name={agent} testId={`desk.spaces.${key}`} />
       ))}
+      <Memberships client={desk.analyst.client} name={ANALYST.name} testId='desk.spaces.analyst' />
     </Layout.Columns>
   );
 };

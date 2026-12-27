@@ -18,6 +18,7 @@ import { TagIndex, Text } from '@dxos/schema';
 import { type Actor, Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
 import {
+  ANALYST,
   type ClientKey,
   CLIENTS,
   type DocumentFixture,
@@ -27,6 +28,7 @@ import {
   KNOWLEDGE_DATE,
   OPERATOR,
   PUBLICATION,
+  RULEBOOK_FACTS,
   clientOf,
 } from '../fixtures/index.ts';
 import { ClientAgent } from './client-agent.ts';
@@ -34,6 +36,7 @@ import { DeskError } from './errors.ts';
 import { generalFactId, toFact } from './facts.ts';
 import { ASSESSMENT_KEY, DESK_MESSAGE_KEY, REASON_KEY, REASON_LABELS, Route, keyOf, messageOf } from './model.ts';
 import { route } from './router.ts';
+import { RulesAnalyst } from './rules-analyst.ts';
 import { MINUTES, latest, plusMinutes } from './timeline.ts';
 
 const TYPES = [
@@ -67,12 +70,16 @@ type ClientEntry = {
   readonly feed: Feed.Feed;
   readonly taskSet: TaskSet.TaskSet;
   readonly agent: ClientAgent;
+  /** What the client's agent asked the Rules analyst, as the operator's client opened it. */
+  readonly requests: Space;
 };
 
 type DeskState = {
   readonly operator: Client;
   readonly desk: Space;
   readonly knowledge: Space;
+  readonly rulebook: Space;
+  readonly analyst: RulesAnalyst;
   readonly mailbox: Mailbox.Mailbox;
   readonly feed: Feed.Feed;
   readonly taskSet: TaskSet.TaskSet;
@@ -80,8 +87,8 @@ type DeskState = {
 };
 
 /**
- * The firm's desk on one page: the operator and one agent for each client, each with its own identity and store, and
- * five spaces that they share by invitation. A desk is opened once and closed once; a reset is a new desk.
+ * The firm's desk on one page: the operator, one agent for each client and a Rules analyst, each with its own identity
+ * and store, and the spaces that they share by invitation. A desk is opened once and closed once; a reset is a new desk.
  */
 export class ClientDesk {
   readonly #pace: number;
@@ -109,6 +116,14 @@ export class ClientDesk {
 
   get knowledgeSpace(): Space {
     return this.#ready.knowledge;
+  }
+
+  get rulebookSpace(): Space {
+    return this.#ready.rulebook;
+  }
+
+  get analyst(): RulesAnalyst {
+    return this.#ready.analyst;
   }
 
   get mailbox(): Mailbox.Mailbox {
@@ -144,19 +159,34 @@ export class ClientDesk {
 
   open(): Effect.Effect<void, DeskError> {
     return Effect.gen({ self: this }, function* () {
-      const [operator, ...agents] = yield* Effect.all(
+      const [operator, analystClient, ...agents] = yield* Effect.all(
         [
           this.#openClient(OPERATOR, 'amber'),
-          ...CLIENTS.map(({ agent }, index) => this.#openClient(agent, ['blue', 'green', 'purple'][index])),
+          this.#openClient(ANALYST.name, ANALYST.hue),
+          ...CLIENTS.map(({ agent, hue }) => this.#openClient(agent, hue)),
         ],
         { concurrency: 'unbounded' },
       );
       const desk = yield* createSpace(operator, 'Desk');
       const knowledge = yield* createSpace(operator, 'Knowledge');
-      yield* operator
-        .memory(knowledge.id)
-        .put(GENERAL_FACTS.map((entry) => toFact(entry, KNOWLEDGE_DATE)))
-        .pipe(Effect.mapError((cause) => new DeskError({ message: 'Knowledge could not be written', cause })));
+      const rulebook = yield* createSpace(operator, 'Rulebook');
+      yield* Effect.all([
+        operator.memory(knowledge.id).put(GENERAL_FACTS.map((entry) => toFact(entry, KNOWLEDGE_DATE))),
+        operator.memory(rulebook.id).put(RULEBOOK_FACTS.map((entry) => toFact(entry, KNOWLEDGE_DATE))),
+      ]).pipe(Effect.mapError((cause) => new DeskError({ message: 'The rules could not be written', cause })));
+      const requests: Space[] = [];
+      const analystRequests: Space[] = [];
+      for (const { name } of CLIENTS) {
+        const space = yield* createSpace(operator, `${name} requests`);
+        requests.push(space);
+        analystRequests.push(yield* join(space, analystClient, SpaceMember_Role.EDITOR));
+      }
+      const analyst = new RulesAnalyst({
+        client: analystClient,
+        rulebook: yield* join(rulebook, analystClient, SpaceMember_Role.READER),
+        requests: analystRequests,
+        pace: this.#pace,
+      });
 
       const clients = new Map<ClientKey, ClientEntry>();
       for (const [index, fixture] of CLIENTS.entries()) {
@@ -172,18 +202,23 @@ export class ClientDesk {
           fixture,
           space: yield* join(space, client, SpaceMember_Role.EDITOR),
           knowledge: yield* join(knowledge, client, SpaceMember_Role.READER),
+          requests: yield* join(requests[index], client, SpaceMember_Role.EDITOR),
+          analyst: analyst.actor,
           pace: this.#pace,
         });
-        clients.set(fixture.key, { space, agent, ...seeded });
+        clients.set(fixture.key, { space, agent, requests: requests[index], ...seeded });
       }
-      this.#state = { operator, desk, knowledge, clients, ...(yield* seedSpace(desk, 'Desk')) };
-      yield* Effect.forEach(clients.values(), ({ agent }) => agent.start(), { concurrency: 'unbounded' });
+      this.#state = { operator, desk, knowledge, rulebook, analyst, clients, ...(yield* seedSpace(desk, 'Desk')) };
+      yield* Effect.all([analyst.start(), ...[...clients.values()].map(({ agent }) => agent.start())], {
+        concurrency: 'unbounded',
+      });
     });
   }
 
   close(): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       yield* Effect.forEach(this.#state?.clients.values() ?? [], ({ agent }) => agent.stop());
+      yield* this.#state?.analyst.stop() ?? Effect.void;
       yield* Effect.promise(async () => {
         await Promise.all(this.#opened.splice(0).map((client) => client.destroy()));
         await this.#testBuilder.destroy();

@@ -70,6 +70,8 @@ Space membership is the access model. A space is a resource; being a member is t
 | Desk                        | Inbound mailbox, the routing record, exceptions with no client | none (the router is a rule) | Operator            |
 | Client space, one per client | That client's messages, facts, tasks, documents, drafts      | That client's agent only | Operator             |
 | Knowledge                   | General facts: the rules and the firm's approved interpretations | Every client agent, read only | Operator     |
+| Rulebook                    | The Authority's full guidance                                | Rules analyst, read only | Operator             |
+| Requests, one per client    | General questions from that client's agent, and the answers  | That client's agent, Rules analyst | Operator   |
 
 - **D-1: one agent identity per client.** No agent is a member of two client spaces. An agent in two
   client spaces would carry one client's content into the other's context.
@@ -79,6 +81,9 @@ Space membership is the access model. A space is a resource; being a member is t
   them.** Tasks are not copied or mirrored out of a client space.
 - **D-4: do not weaken or bypass space membership** to make a cross-space step work. If something cannot
   be done within memberships, stop and record it in TASKS.md.
+- **D-5: a client agent delegates general questions only.** The Rules analyst is a member of no client space, so the
+  question must carry everything it needs, and a question that names a client is refused. The client's agent writes the
+  reply; the analyst never sees who it is for beyond which agent asked.
 
 ## Pipeline
 
@@ -138,7 +143,7 @@ Verify each of these before relying on it, and say in TASKS.md what you reused a
 
 ## Storybook layout (the composed story)
 
-Tabs: **Master**, **Exceptions**, **Clients**, **Knowledge**.
+The inbox is the first column. Beside it, tabs: **Master**, **Exceptions**, **Clients**, **Knowledge**, **Rules analyst**.
 
 - **Master:** the task tree for all clients, grouped by client, with the handling agent and status on each
   row. A time-scaled (Gantt) view of the same tasks is a second view, if the existing component fits.

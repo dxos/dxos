@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { translations as inboxTranslations } from '@dxos/plugin-inbox/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import { translations as taskTranslations } from '@dxos/react-ui-task/translations';
 import { translations as traceTranslations } from '@dxos/react-ui-trace/translations';
@@ -29,7 +30,7 @@ const meta = {
   parameters: {
     layout: 'fullscreen',
     controls: { disable: true },
-    translations: [...menuTranslations, ...taskTranslations, ...traceTranslations],
+    translations: [...inboxTranslations, ...menuTranslations, ...taskTranslations, ...traceTranslations],
   },
 } satisfies Meta<typeof DefaultStory>;
 
@@ -52,7 +53,10 @@ export const Test: Story = {
 
     await step('The rule routes an email and its client agent answers it', async () => {
       await send();
-      await waitFor(() => expect(canvas.getByText('Northbank · Reply drafted')).toBeTruthy(), TIMEOUT);
+      await waitFor(
+        () => expect(canvas.getByTestId('inbox.message.status').textContent).toBe('Reply drafted'),
+        TIMEOUT,
+      );
     });
 
     await step('An incident waits for the operator, who accepts the proposed reply', async () => {
@@ -62,6 +66,16 @@ export const Test: Story = {
       await open(/Exceptions/);
       await userEvent.click(await canvas.findByRole('button', { name: /Use the proposed reply/ }, TIMEOUT));
       await waitFor(() => expect(canvas.queryAllByTestId('desk.exceptions.item')).toHaveLength(0), TIMEOUT);
+    });
+
+    await step('An agent asks the Rules analyst, and its answer reaches the client', async () => {
+      await open(/Master/);
+      await send();
+      await send();
+      await userEvent.click(await canvas.findByText('A branch', {}, TIMEOUT));
+      await waitFor(() => expect(canvas.getByText('Ask the Rules analyst')).toBeTruthy(), TIMEOUT);
+      await waitFor(() => expect(canvas.getAllByTestId('desk.citation.rulebook')).toHaveLength(1), TIMEOUT);
+      await userEvent.click(canvas.getByTestId('desk.clear'));
     });
 
     await step('A new rule gives every client an assessment of its own', async () => {
@@ -76,7 +90,7 @@ export const Test: Story = {
     await step('A reset starts from nothing', async () => {
       await userEvent.click(canvas.getByTestId('desk.reset'));
       await waitFor(() => expect(canvas.getByText('No tasks yet.')).toBeTruthy(), TIMEOUT);
-      await expect(canvas.queryAllByTestId('desk.inbox.item')).toHaveLength(0);
+      await expect(canvas.queryAllByTestId('inbox.message.row')).toHaveLength(0);
     });
   },
 };

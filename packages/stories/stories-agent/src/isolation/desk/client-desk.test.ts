@@ -8,16 +8,17 @@
 import { type ExpectStatic, describe, onTestFinished, test } from 'vitest';
 
 import { type Client } from '@dxos/client';
-import { Filter, Query, Scope } from '@dxos/echo';
+import { Filter, Obj, Query, Scope } from '@dxos/echo';
 import { MemoryQuery } from '@dxos/echo-memory';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type SpaceId } from '@dxos/keys';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Task, TaskSet } from '@dxos/types';
 
-import { type ClientKey, CLIENTS, EMAILS, GENERAL_FACTS } from '../fixtures/index.ts';
+import { type ClientKey, CLIENTS, EMAILS, GENERAL_FACTS, RULEBOOK_FACTS } from '../fixtures/index.ts';
 import { ClientDesk, NOT_A_CLIENT } from './client-desk.ts';
-import { SEND_PROPOSED, isWaiting, reasonOf } from './model.ts';
+import { REQUEST_KEY, SEND_PROPOSED, isWaiting, keyOf, reasonOf } from './model.ts';
+import { namesClient } from './policy.ts';
 import { snapshotSpace } from './snapshot.ts';
 
 const openDesk = async () => {
@@ -109,7 +110,19 @@ const run = async (desk: ClientDesk, expect: ExpectStatic) => {
     .toEqual([0, 0, 0]);
   await settle(desk, expected, expect);
   const spaces = await Promise.all(CLIENTS.map(({ key }) => snapshotSpace(desk.operator, desk.client(key).space)));
-  return { outcomes, spaces, desk: await snapshotSpace(desk.operator, desk.deskSpace) };
+  const requests = await Promise.all(
+    CLIENTS.map(async ({ key }) =>
+      (await desk.client(key).requests.db.query(Filter.type(Task.Task)).run()).map(
+        ({ title, status, description, history }) => ({
+          title,
+          status,
+          description,
+          dates: history?.map(({ date }) => date),
+        }),
+      ),
+    ),
+  );
+  return { outcomes, spaces, requests, desk: await snapshotSpace(desk.operator, desk.deskSpace) };
 };
 
 const OUTCOMES: Record<string, string> = {
@@ -127,7 +140,7 @@ const OUTCOMES: Record<string, string> = {
   'tallypay: How long may our test systems hold a copy of customer data under the data location rule?': 'answered',
   'tallypay: What should we do first?': 'incident',
   'tallypay: When is our reply to the letter from the Authority due?': 'answered',
-  'tallypay: Should we open a branch in Dunmere before the summer?': 'low-confidence',
+  'tallypay: Should we open a branch in Dunmere before the summer?': 'answered',
   'fernlend: When does the data location rule take effect?': 'answered',
   'fernlend: Is our credit scoring provider covered by the data location rule?': 'answered',
   'fernlend: When is our next licence renewal due?': 'answered',
@@ -139,48 +152,123 @@ const OUTCOMES: Record<string, string> = {
 };
 
 describe('ClientDesk', () => {
-  test('an agent opens its own space and Knowledge, and nothing else', { timeout: 60_000 }, async ({ expect }) => {
+  test(
+    'an agent opens its own space, Knowledge and its requests, and nothing else',
+    { timeout: 60_000 },
+    async ({ expect }) => {
+      const desk = await openDesk();
+      // Each client's space holds a fact, so an agent that finds none in another's was kept out.
+      for (let count = 0; count < 6; count++) {
+        await EffectEx.runPromise(desk.sendNext());
+      }
+      for (const { key } of CLIENTS) {
+        const { space } = desk.client(key);
+        await expect
+          .poll(async () => (await snapshotSpace(desk.operator, space)).facts.length, { timeout: 15_000 })
+          .toBeGreaterThan(0);
+      }
+      const names = (client: Client) =>
+        client.spaces
+          .get()
+          .map((space) => space.id)
+          .sort();
+      for (const { key } of CLIENTS) {
+        const { agent } = desk.client(key);
+        expect(names(agent.client)).toEqual(
+          [desk.client(key).space.id, desk.client(key).requests.id, desk.knowledgeSpace.id].sort(),
+        );
+
+        const documents = (ids: string[]) =>
+          agent.client.graph
+            .query(Query.select(Filter.type(Markdown.Document)).from(ids.map((id) => Scope.space({ id }))))
+            .run();
+        expect(await documents([desk.client(key).space.id])).toHaveLength(3);
+        const others = CLIENTS.filter((client) => client.key !== key).map((client) => desk.client(client.key).space.id);
+        expect(await documents([...others, desk.deskSpace.id])).toHaveLength(0);
+
+        // The operator reads the general facts; an agent reads them too, and none of another client's.
+        const facts = async (id: SpaceId) =>
+          EffectEx.runPromise(agent.client.memory(id).query(MemoryQuery.facts())).catch(() => []);
+        expect(await facts(desk.knowledgeSpace.id)).toHaveLength(GENERAL_FACTS.length);
+        for (const id of [...others, desk.rulebookSpace.id]) {
+          expect(await facts(id)).toHaveLength(0);
+        }
+      }
+    },
+  );
+
+  test('the analyst sees a general question, and nothing else of a client', { timeout: 60_000 }, async ({ expect }) => {
     const desk = await openDesk();
-    // Each client's space holds a fact, so an agent that finds none in another's was kept out.
     for (let count = 0; count < 5; count++) {
       await EffectEx.runPromise(desk.sendNext());
     }
-    for (const { key } of CLIENTS) {
-      const { space } = desk.client(key);
-      await expect
-        .poll(async () => (await snapshotSpace(desk.operator, space)).facts.length, { timeout: 15_000 })
-        .toBeGreaterThan(0);
-    }
-    const names = (client: Client) =>
+    const { client } = desk.analyst;
+    const tasksIn = (reader: Client, ids: readonly SpaceId[]) =>
+      reader.graph.query(Query.select(Filter.type(Task.Task)).from(ids.map((id) => Scope.space({ id })))).run();
+    const { space, requests } = desk.client('tallypay');
+    await expect
+      .poll(async () => (await tasksIn(client, [requests.id])).map(({ status }) => status), { timeout: 15_000 })
+      .toEqual(['done']);
+
+    // The analyst answered from the Rulebook, which its agent cannot read; the clients' spaces are closed to it.
+    const requestIds = CLIENTS.map(({ key }) => desk.client(key).requests.id);
+    expect(
       client.spaces
         .get()
-        .map((space) => space.id)
-        .sort();
-    for (const { key } of CLIENTS) {
-      const { agent } = desk.client(key);
-      expect(names(agent.client)).toEqual([desk.client(key).space.id, desk.knowledgeSpace.id].sort());
-
-      const documents = (ids: string[]) =>
-        agent.client.graph
-          .query(Query.select(Filter.type(Markdown.Document)).from(ids.map((id) => Scope.space({ id }))))
-          .run();
-      expect(await documents([desk.client(key).space.id])).toHaveLength(3);
-      const others = CLIENTS.filter((client) => client.key !== key).map((client) => desk.client(client.key).space.id);
-      expect(await documents([...others, desk.deskSpace.id])).toHaveLength(0);
-
-      // The operator reads the general facts; an agent reads them too, and none of another client's.
-      const facts = async (id: SpaceId) =>
-        EffectEx.runPromise(agent.client.memory(id).query(MemoryQuery.facts())).catch(() => []);
-      expect(await facts(desk.knowledgeSpace.id)).toHaveLength(GENERAL_FACTS.length);
-      for (const id of others) {
-        expect(await facts(id)).toHaveLength(0);
-      }
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([desk.rulebookSpace.id, ...requestIds].sort());
+    expect(await EffectEx.runPromise(client.memory(desk.rulebookSpace.id).query(MemoryQuery.facts()))).toHaveLength(
+      RULEBOOK_FACTS.length,
+    );
+    const closed = [...CLIENTS.map(({ key }) => desk.client(key).space.id), desk.deskSpace.id];
+    expect(await tasksIn(desk.operator, closed)).not.toHaveLength(0);
+    expect(await tasksIn(client, closed)).toHaveLength(0);
+    for (const id of closed) {
+      const facts = EffectEx.runPromise(client.memory(id).query(MemoryQuery.facts())).catch(() => []);
+      expect(await facts).toHaveLength(0);
     }
+
+    // Nothing in the request names the client or leads back to its space, and no other client's agent can read it.
+    const [request] = await tasksIn(client, [requests.id]);
+    const sent = JSON.stringify([request.title, request.description, request.history, Obj.getMeta(request).keys]);
+    for (const fixture of CLIENTS) {
+      expect(namesClient(sent, fixture)).toBe(false);
+    }
+    expect(sent).not.toContain(space.id);
+    for (const { key } of CLIENTS) {
+      const read = await tasksIn(desk.client(key).agent.client, [requests.id]);
+      expect(read).toHaveLength(key === 'tallypay' ? 1 : 0);
+    }
+
+    // The step reaches the operator from the agent's client, which the analyst's answer does not wait for.
+    await expect
+      .poll(
+        async () =>
+          (await tasksIn(desk.operator, [space.id]))
+            .filter((step) => keyOf(step, REQUEST_KEY) === request.id)
+            .map(({ delegate }) => delegate?.name),
+        { timeout: 15_000 },
+      )
+      .toEqual(['Rules analyst']);
+  });
+
+  test('a text that names the client is recognised', ({ expect }) => {
+    const [northbank] = CLIENTS;
+    expect(namesClient('What must Northbank report?', northbank)).toBe(true);
+    expect(namesClient('What did Ada ask?', northbank)).toBe(true);
+    expect(namesClient('What must a firm report?', northbank)).toBe(false);
   });
 
   test('two runs from the start are identical', { timeout: 180_000 }, async ({ expect }) => {
     const first = await run(await openDesk(), expect);
     expect(first.outcomes).toEqual(OUTCOMES);
+    // One question the Rulebook settles and one it does not, which then waited for the operator.
+    expect(first.requests.map((requests) => requests.map(({ description }) => description))).toEqual([
+      ['The Rulebook does not settle this.'],
+      ['Found: Branch Guidance: section 1.'],
+      [],
+    ]);
     const second = await run(await openDesk(), expect);
     expect(second).toEqual(first);
     expect(EMAILS).toHaveLength(26);

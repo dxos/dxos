@@ -175,6 +175,26 @@ Each block gets its own story and can run before the next exists.
   full runs give identical content and the expected outcome for each question); the `Test` story and the block stories
   drive the views.
 
+## Phase 1 additions (asked for after the first build)
+
+- [x] **Delegation:** an agent that serves no client, the Rules analyst, answers general questions for the client agents.
+- [x] **Inbox first:** the inbox is the left column; selecting a message shows the tasks that came of it. It is
+      `plugin-inbox`'s message list, with a status row on each card (`statusAtom`, new in `InboxStack`).
+- [x] **Task detail:** the email and reply in `plugin-inbox`'s conversation view, followed in the same column by the question, if any, and one card of details (`children`, new on
+      `ConversationStack.Content`).
+- [x] **Agent on each row:** an icon in the assignee column, coloured by client (`getAssigneeHue`, new in `react-ui-task`).
+- [x] **Client columns:** each client is a bordered column with sections for messages, tasks and facts.
+
+### Notes on the additions
+
+- **Four more spaces:** the Rulebook, which only the analyst and the operator belong to, and a requests space for each
+  client, shared by that client's agent, the analyst and the operator. One shared requests space would have let each
+  client's agent read what the others ask.
+- **What the analyst learns:** which client's agent asks, from the space it asks in. The request does not name the
+  client: one that does is refused and goes to the operator.
+- **Scripted:** the general form of a question is recorded in the fixture for each email that needs one.
+- **The conversation view shows copies held in memory**, so that its reply actions cannot write drafts to a client's space.
+
 ## Phase 2: firewall beats (later)
 
 - [ ] Same question, two clients, two answers.

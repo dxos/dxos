@@ -93,7 +93,7 @@ export const ClientPanel = ({ client: { key, name, kind }, wide, onWide }: Clien
     [key, name, kind, wide, onWide],
   );
   return (
-    <Panel.Root classNames='border-e border-separator' data-testid={`desk.client.${key}`}>
+    <Panel.Root classNames='overflow-hidden border border-separator rounded-md' data-testid={`desk.client.${key}`}>
       <Panel.Header>
         <ActionToolbar {...menu} alwaysActive />
       </Panel.Header>
@@ -117,7 +117,7 @@ export const Clients = () => {
   const [wide, setWide] = useState<ClientKey>();
   const shown = wide ? CLIENTS.filter(({ key }) => key === wide) : CLIENTS;
   return (
-    <Layout.Columns minColumnWidth={22} maxColumns={shown.length} follow={false} classNames='dx-fill'>
+    <Layout.Columns minColumnWidth={22} maxColumns={shown.length} gap={0.5} follow={false} classNames='dx-fill p-2'>
       {shown.map((client) => (
         <ClientPanel
           key={client.key}
