@@ -19,6 +19,8 @@ export type EchoJson = Record<string, unknown> & { id: string };
 
 export type RowVersion = { kind: 'row'; mount: string; version: string };
 
+type RefMapping = Extract<Mount.FieldMapping, { kind: 'ref' }>;
+
 /** `mounts` is where the mapping a ref targets is found. */
 export type ToJsonOptions = { mounts: readonly Mount.Mount[] };
 
@@ -61,6 +63,24 @@ export const toEchoJson = (
     return json;
   });
 
+/** The row that a ref field of `row` names, which may not exist; `mounts` starts with the mount of `row`. */
+export const refTargetOf = (
+  mounts: readonly Mount.Mount[],
+  field: RefMapping,
+  row: SqlRow,
+): RowId.Decoded | undefined => {
+  const [column] = field.columns;
+  const value = row[column];
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  const target = Mount.findRefTarget(mounts, field.target);
+  // One column cannot name a row keyed by several, so the ref would dangle.
+  return target?.mapping.id.columns.length === 1
+    ? { ...target, key: [toKeyValue(target.mapping, column, value)] }
+    : undefined;
+};
+
 /** The row's version; empty when the type has no version column. */
 export const versionOf = (mount: Mount.Mount, mapping: Mount.TypeMapping, row: SqlRow): RowVersion => ({
   kind: 'row',
@@ -83,23 +103,15 @@ const toKeyValue = (mapping: Mount.TypeMapping, column: string, value: unknown):
 
 const readRef = (
   mounts: readonly Mount.Mount[],
-  field: Extract<Mount.FieldMapping, { kind: 'ref' }>,
+  field: RefMapping,
   row: SqlRow,
 ): Effect.Effect<{ '/': string } | undefined> =>
   Effect.gen(function* () {
-    const [column] = field.columns;
-    const value = row[column];
-    if (value === null || value === undefined) {
+    const target = refTargetOf(mounts, field, row);
+    if (!target) {
       return undefined;
     }
-
-    const target = Mount.findRefTarget(mounts, field.target);
-    // One column cannot name a row keyed by several, so the ref would dangle.
-    if (target?.mapping.id.columns.length !== 1) {
-      return undefined;
-    }
-    const { mount, mapping } = target;
-    const entityId = yield* RowId.encode(mount, mapping, [toKeyValue(mapping, column, value)]);
+    const entityId = yield* RowId.encode(target.mount, target.mapping, target.key);
     return { '/': EID.make({ entityId }) };
   });
 

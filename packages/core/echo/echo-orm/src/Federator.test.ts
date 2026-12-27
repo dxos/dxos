@@ -5,9 +5,10 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import type * as SqlClient from 'effect/sql/SqlClient';
+import * as SqlError from 'effect/sql/SqlError';
 
 import { Filter, Order, Query } from '@dxos/echo';
-import { EntityId } from '@dxos/keys';
+import { EID, EntityId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import * as Federator from './Federator.ts';
@@ -24,6 +25,12 @@ const crm2Mount: Mount.Mount = { ...crmMount, name: 'crm2', source: 'crm2', tag:
 const organizations = Query.select(Filter.type(Organization.Organization));
 const people = Query.select(Filter.type(Person.Person));
 const orders = Query.select(Filter.type(SalesOrder));
+const products = Query.select(Filter.type(Product));
+
+const byId = (...ids: readonly string[]) => Query.select(Filter.id(...ids.map((id) => EntityId.make(id))));
+
+/** Whether an encoded ref names the object `id`. */
+const refersTo = (ref: unknown, id: string) => JSON.stringify(ref)?.includes(id) ?? false;
 
 type FixtureOptions = {
   mounts?: readonly Mount.Mount[];
@@ -74,7 +81,9 @@ const makeFixture = ({ mounts = [crmMount, crm2Mount, salesMount], ...options }:
     }
 
     const ids = yield* MountIdStore.make(local);
-    return { federator: Federator.make({ mounts, adapters, ids }), ids, requests, crm, crm2 };
+    /** Another federator over the same sources. */
+    const remake = (store = ids) => Federator.make({ mounts, adapters, ids: store });
+    return { federator: remake(), remake, ids, requests, crm, crm2, sales };
   });
 
 const replaceTitles = (sql: SqlClient.SqlClient, titles: readonly string[]) =>
@@ -352,6 +361,7 @@ describe('Federator', () => {
     Effect.gen(function* () {
       const { federator } = yield* makeFixture();
       const { next = '' } = yield* federator.query({ query: organizations.ast, limit: 3 });
+      yield* federator.query({ query: organizations.ast, cursor: next });
       const valid = JSON.parse(Buffer.from(next, 'base64url').toString());
       const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const garbage = [
@@ -359,9 +369,19 @@ describe('Federator', () => {
         'x',
         '%%%',
         encode(null),
-        encode({ ...valid, positions: { crm: 'elsewhere' } }),
-        encode({ ...valid, positions: { crm: [{ $big: 'abc' }], crm2: [{ $big: 'abc' }] } }),
-        encode({ ...valid, positions: { crm: ['1', '2', '3'], crm2: ['1', '2', '3'] } }),
+        ...[
+          'elsewhere',
+          [{ $big: 'abc' }],
+          [{ $big: String(2n ** 63n) }],
+          [{ $big: String(-(2n ** 63n) - 1n) }],
+          ['1', '2', '3'],
+          ['not an integer'],
+        ].flatMap((position) => [
+          encode({ ...valid, positions: { 'crm/organizations': position, 'crm2/organizations': position } }),
+          // Malformed for one of the two sources only.
+          encode({ ...valid, positions: { ...valid.positions, 'crm2/organizations': position } }),
+        ]),
+        encode({ ...valid, positions: { ...valid.positions, 'elsewhere/organizations': ['1'] } }),
       ];
       for (const cursor of garbage) {
         const error = yield* Effect.flip(federator.query({ query: organizations.ast, cursor }));
@@ -481,8 +501,422 @@ describe('Federator', () => {
       expect([...found.values()].every(({ mount, table }) => mount === 'sales' && table === 'orders')).toBe(true);
       expect(records).toHaveLength(1);
 
-      yield* federator.query({ query: Query.select(Filter.type(Product)).ast, limit: 5 });
-      expect(records).toHaveLength(1);
+      const listed = yield* federator.query({ query: products.ast, limit: 5 });
+      expect(records).toHaveLength(2);
+      expect((yield* store.lookup(idsOf([listed]))).size).toBe(5);
+    }),
+  );
+
+  it.effect('a query by integer id returns the row', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture();
+      const [row] = (yield* federator.query({ query: people.ast, limit: 1 })).rows;
+      const answer = yield* federator.query({ query: byId(row.id).ast });
+      expect(answer.rows).toEqual([row]);
+    }),
+  );
+
+  it.effect('a query by hash id returns the row after a new federator is made over the same id store', () =>
+    Effect.gen(function* () {
+      const { federator, remake, requests } = yield* makeFixture();
+      const [row] = (yield* federator.query({ query: orders.ast, limit: 1 })).rows;
+      requests.length = 0;
+      const answer = yield* remake().query({ query: byId(row.id).ast });
+      expect(answer.rows).toEqual([row]);
+      expect(requests).toHaveLength(1);
+    }),
+  );
+
+  it.effect('a query by column id returns the row', () =>
+    Effect.gen(function* () {
+      const { federator, requests } = yield* makeFixture();
+      const id = EntityId.deterministic('product', 3);
+      const answer = yield* federator.query({ query: byId(id).ast });
+      expect(idsOf([answer])).toEqual([id]);
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['sales', 'sales']);
+
+      // The probe recorded the id, so the table is not probed again.
+      yield* federator.query({ query: byId(id).ast });
+      expect(requests).toHaveLength(3);
+    }),
+  );
+
+  it.effect('ids of three strategies in one filter', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture();
+      const [organization] = (yield* federator.query({ query: organizations.ast, limit: 1 })).rows;
+      const [order] = (yield* federator.query({ query: orders.ast, limit: 1 })).rows;
+      const wanted = [organization.id, order.id, EntityId.deterministic('product', 1)];
+      for (const limit of [1, 10]) {
+        const pages = yield* walk(federator, byId(...wanted), limit);
+        expect(idsOf(pages).toSorted()).toEqual(wanted.toSorted());
+      }
+    }),
+  );
+
+  it.effect('an unknown id returns nothing', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture();
+      const unknown = EntityId.random();
+      for (const query of [
+        byId(unknown),
+        byId(unknown).referencedBy(SalesOrder, 'contact'),
+        byId(unknown).reference('contact'),
+        people.select(Filter.id(unknown)).referencedBy(SalesOrder, 'contact'),
+      ]) {
+        const answer = yield* federator.query({ query: query.ast });
+        expect(answer.rows).toEqual([]);
+        expect(answer.next).toBeUndefined();
+        expect(answer.sources.every(({ state }) => state === 'ok')).toBe(true);
+      }
+    }),
+  );
+
+  it.effect('a source that fails while an id is looked for is named', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture({
+        adapters: { sales: failing(new SourceAdapter.SourceError({ mount: 'sales', message: 'Offline' })) },
+      });
+      const answer = yield* federator.query({ query: byId(EntityId.deterministic('product', 1)).ast });
+      expect(answer.rows).toEqual([]);
+      expect(answer.sources).toMatchObject([{ mount: 'sales', state: 'failed' }]);
+    }),
+  );
+
+  it.effect('a ref is followed before any query has returned its target', () =>
+    Effect.gen(function* () {
+      const linked: Mount.Mount = {
+        ...crmMount,
+        types: crmMount.types.map((type) =>
+          type.table === 'contacts'
+            ? {
+                ...type,
+                fields: [
+                  ...type.fields.filter(({ field }) => field !== 'organization' && field !== 'department'),
+                  { kind: 'ref', field: 'order', columns: ['dept'], target: 'com.example.type.order' },
+                ],
+              }
+            : type,
+        ),
+      };
+      const { federator, requests } = yield* makeFixture({
+        mounts: [linked, salesMount],
+        setup: ["UPDATE contacts SET dept = 'SO-000007'"],
+      });
+      const answer = yield* federator.query({ query: people.ast, limit: 1 });
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['crm']);
+      const entityId = EID.getEntityId(EID.parse(JSON.parse(JSON.stringify(answer.rows[0].order))['/']));
+      const target = yield* federator.query({ query: byId(entityId ?? '').ast });
+      expect(target.rows).toHaveLength(1);
+      expect(target.rows[0]['@meta']).toEqual({ keys: [{ source: 'sales/orders', id: 'SO-000007' }] });
+    }),
+  );
+
+  it.effect('an id store that fails is a typed error', () =>
+    Effect.gen(function* () {
+      const { ids, remake } = yield* makeFixture();
+      const error = new SqlError.SqlError({
+        reason: new SqlError.UnknownError({ cause: new Error('Locked'), message: 'Locked' }),
+      });
+      const recording = remake({ ...ids, record: () => Effect.fail(error) });
+      expect(yield* Effect.flip(recording.query({ query: orders.ast }))).toMatchObject({ _tag: 'IdStoreError' });
+      const resolving = remake({ ...ids, resolve: () => Effect.fail(error) });
+      expect(yield* Effect.flip(resolving.query({ query: byId(EntityId.random()).ast }))).toMatchObject({
+        _tag: 'IdStoreError',
+      });
+    }),
+  );
+
+  it.effect('orders of a contact cross sources in one statement each', () =>
+    Effect.gen(function* () {
+      const { federator, requests, sales } = yield* makeFixture();
+      yield* sales.unsafe('UPDATE orders SET contact_id = 5 WHERE total_cents % 2 = 0');
+      const all = rowsOf(yield* walk(federator, orders));
+      const contact = (yield* federator.query({ query: people.ast, limit: 5 })).rows[4];
+      const expected = all.filter((order) => refersTo(order.contact, contact.id));
+      expect(expected.length).toBeGreaterThan(3);
+
+      const query = byId(contact.id).referencedBy(SalesOrder, 'contact');
+      requests.length = 0;
+      const answer = yield* federator.query({ query: query.ast });
+      expect(idsOf([answer]).toSorted()).toEqual(expected.map(({ id }) => id).toSorted());
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['crm', 'sales']);
+      expect(answer.sources.map(({ mount, state }) => [mount, state])).toEqual([
+        ['crm', 'ok'],
+        ['sales', 'ok'],
+      ]);
+
+      // The window counts the rows of the hop, not those of the table.
+      const byTotal = query.orderBy(Order.property('total', 'desc'));
+      const totals = expected.map(({ total }) => Number(total)).sort((left, right) => right - left);
+      const pages = yield* walk(federator, byTotal, 2);
+      expect(rowsOf(pages).map(({ total }) => total)).toEqual(totals);
+      const window = yield* walk(federator, byTotal.limit(3), 2);
+      expect(rowsOf(window).map(({ total }) => total)).toEqual(totals.slice(0, 3));
+      const skipped = yield* walk(federator, byTotal.skip(1), 2);
+      expect(rowsOf(skipped).map(({ total }) => total)).toEqual(totals.slice(1));
+    }),
+  );
+
+  it.effect('the contact of an order crosses back', () =>
+    Effect.gen(function* () {
+      const { federator, requests } = yield* makeFixture();
+      const [order] = (yield* federator.query({ query: orders.ast, limit: 1 })).rows;
+      requests.length = 0;
+      const answer = yield* federator.query({ query: byId(order.id).reference('contact').ast });
+      expect(answer.rows).toHaveLength(1);
+      expect(answer.rows[0]['@type']).toContain('person');
+      expect(refersTo(order.contact, answer.rows[0].id)).toBe(true);
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['sales', 'crm']);
+    }),
+  );
+
+  it.effect('a hop from two sources into one returns every object once', () =>
+    Effect.gen(function* () {
+      const sales2: Mount.Mount = { ...salesMount, name: 'sales2', source: 'sales2', tag: 4 };
+      const other = yield* makeSources({ ...size, seed: 2 });
+      const { federator } = yield* makeFixture({
+        mounts: [crmMount, crm2Mount, salesMount, sales2],
+        adapters: { sales2: SqliteAdapter.make(other.sales) },
+      });
+      const all = rowsOf(yield* walk(federator, orders));
+      expect(all).toHaveLength(60);
+      const wanted = new Set(all.map(({ contact }) => JSON.stringify(contact)));
+
+      const pages = yield* walk(federator, orders.reference('contact').orderBy(Order.property('fullName', 'asc')), 7);
+      expect(new Set(idsOf(pages)).size).toBe(rowsOf(pages).length);
+      expect(rowsOf(pages)).toHaveLength(wanted.size);
+      const names = rowsOf(pages).map(({ fullName }) => String(fullName));
+      expect(names).toEqual(byteSorted(names));
+
+      // The window of the anchor holds over both sources.
+      const highest = all.toSorted((left, right) => Number(right.total) - Number(left.total)).slice(0, 5);
+      const [first] = yield* walk(
+        federator,
+        orders.orderBy(Order.property('total', 'desc')).limit(5).reference('contact'),
+      );
+      expect(first.rows).toHaveLength(new Set(highest.map(({ contact }) => JSON.stringify(contact))).size);
+      expect(first.rows.every(({ id }) => highest.some(({ contact }) => refersTo(contact, id)))).toBe(true);
+    }),
+  );
+
+  it.effect('a hop within the anchor source stays one statement', () =>
+    Effect.gen(function* () {
+      const { federator, requests, sales } = yield* makeFixture({
+        setup: ['UPDATE contacts SET org_id = 1 WHERE contact_id <= 3'],
+      });
+      yield* sales.unsafe('UPDATE orders SET contact_id = 1 + total_cents % 6');
+      const [organization] = (yield* federator.query({ query: organizations.ast, limit: 1 })).rows;
+      requests.length = 0;
+      const members = yield* federator.query({
+        query: byId(organization.id).referencedBy(Person.Person, 'organization').ast,
+      });
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['crm']);
+      requests.length = 0;
+      const answer = yield* federator.query({
+        query: byId(organization.id).referencedBy(Person.Person, 'organization').referencedBy(SalesOrder, 'contact')
+          .ast,
+      });
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['crm', 'sales']);
+      const memberIds = idsOf([members]);
+      expect(answer.rows.length).toBeGreaterThan(0);
+      expect(answer.rows.every(({ contact }) => memberIds.some((id) => refersTo(contact, id)))).toBe(true);
+    }),
+  );
+
+  it.effect('two hops across sources are refused', () =>
+    Effect.gen(function* () {
+      const { federator, requests } = yield* makeFixture();
+      const [contact] = (yield* federator.query({ query: people.ast, limit: 1 })).rows;
+      requests.length = 0;
+      const query = byId(contact.id).referencedBy(SalesOrder, 'contact').reference('contact');
+      const error = yield* Effect.flip(federator.query({ query: query.ast }));
+      expect(error).toMatchObject({ _tag: 'QueryRefusedError', reason: 'hops' });
+      expect(requests).toEqual([]);
+    }),
+  );
+
+  it.effect('a traversal the hop cannot carry is refused before any source is asked', () =>
+    Effect.gen(function* () {
+      const doubled: Mount.Mount = {
+        ...salesMount,
+        types: salesMount.types.map((type) =>
+          type.table === 'orders'
+            ? {
+                ...type,
+                fields: [
+                  ...type.fields,
+                  { kind: 'ref', field: 'payer', columns: ['contact_id'], target: 'org.dxos.type.person' },
+                ],
+              }
+            : type,
+        ),
+      };
+      const { federator, requests } = yield* makeFixture({ mounts: [crmMount, doubled] });
+      for (const query of [people.referencedBy(SalesOrder), orders.reference('contact').reference('organization')]) {
+        const error = yield* Effect.flip(federator.query({ query: query.ast }));
+        expect(error).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
+      }
+      expect(requests).toEqual([]);
+
+      const named = yield* federator.query({ query: people.referencedBy(SalesOrder, 'contact').ast });
+      expect(named.rows).toHaveLength(size.orders);
+    }),
+  );
+
+  it.effect('an anchor of more than 1,000 rows makes the answer truncated on every page', () =>
+    Effect.gen(function* () {
+      for (const { contacts, truncated } of [
+        { contacts: 1_000, truncated: false },
+        { contacts: 1_001, truncated: true },
+      ]) {
+        const { federator, sales } = yield* makeFixture({ mounts: [crmMount, salesMount], size: { contacts } });
+        // The last contact is the one past the cap.
+        yield* sales.unsafe('UPDATE orders SET contact_id = CASE WHEN total_cents % 2 = 0 THEN 1 ELSE ? END', [
+          contacts,
+        ]);
+        const pages = yield* walk(federator, people.referencedBy(SalesOrder, 'contact').limit(100), 5);
+        expect(pages.length).toBeGreaterThan(1);
+        for (const { sources } of pages) {
+          expect(sources).toMatchObject([
+            { mount: 'crm', truncated },
+            { mount: 'sales', truncated: false },
+          ]);
+        }
+        expect(rowsOf(pages).length === size.orders).toBe(!truncated);
+      }
+    }),
+  );
+
+  it.effect('skip counts once per source over all pages', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture();
+      const query = organizations.orderBy(Order.property('name', 'asc'));
+      const [whole] = yield* walk(federator, query, 100);
+      const skipped = new Map<string, number>();
+      const expected = whole.rows
+        .filter((_, index) => {
+          const { mount } = whole.versions[index];
+          skipped.set(mount, (skipped.get(mount) ?? 0) + 1);
+          return (skipped.get(mount) ?? 0) > 5;
+        })
+        .map(({ id }) => id);
+      expect(expected).toHaveLength(70);
+      for (const limit of [1, 7, 100]) {
+        expect(idsOf(yield* walk(federator, query.skip(5), limit))).toEqual(expected);
+      }
+    }),
+  );
+
+  it.effect('a source that fails after the first page is waited for', () =>
+    Effect.gen(function* () {
+      const { crm: other } = yield* makeSources({ ...size, seed: 2 });
+      const adapter = SqliteAdapter.make(other);
+      let offline = false;
+      const { federator } = yield* makeFixture({
+        adapters: {
+          crm2: {
+            ...adapter,
+            query: (request) =>
+              Effect.suspend(() =>
+                offline
+                  ? Effect.fail(new SourceAdapter.SourceError({ mount: 'crm2', message: 'Offline' }))
+                  : adapter.query(request),
+              ),
+          },
+        },
+      });
+      const query = organizations.orderBy(Order.property('name', 'asc'));
+      const [whole] = yield* walk(federator, query, 100);
+      const first = yield* federator.query({ query: query.ast, limit: 10 });
+
+      offline = true;
+      const stalled = yield* federator.query({ query: query.ast, limit: 10, cursor: first.next });
+      expect(stalled).toMatchObject({ rows: [], versions: [], next: first.next });
+      expect(stalled.sources).toMatchObject([
+        { mount: 'crm', state: 'ok' },
+        { mount: 'crm2', state: 'failed' },
+      ]);
+
+      offline = false;
+      const rest = yield* federator.query({ query: query.ast, limit: 100, cursor: stalled.next });
+      expect(idsOf([first, rest])).toEqual(idsOf([whole]));
+    }),
+  );
+
+  it.effect('a source that fails on the first page is left out of the walk', () =>
+    Effect.gen(function* () {
+      const { crm: other } = yield* makeSources({ ...size, seed: 2 });
+      const adapter = SqliteAdapter.make(other);
+      let calls = 0;
+      const { federator } = yield* makeFixture({
+        adapters: {
+          crm2: {
+            ...adapter,
+            query: (request) =>
+              Effect.suspend(() =>
+                calls++ === 0
+                  ? Effect.fail(new SourceAdapter.SourceError({ mount: 'crm2', message: 'Offline' }))
+                  : adapter.query(request),
+              ),
+          },
+        },
+      });
+      const pages = yield* walk(federator, organizations.orderBy(Order.property('name', 'asc')), 7);
+      expect(new Set(mountsOf(pages))).toEqual(new Set(['crm']));
+      expect(idsOf(pages)).toHaveLength(40);
+      expect(namesOf(pages)).toEqual(byteSorted(namesOf(pages)));
+      expect(calls).toBe(1);
+      for (const { sources } of pages) {
+        expect(sources).toMatchObject([
+          { mount: 'crm', state: 'ok' },
+          { mount: 'crm2', state: 'failed' },
+        ]);
+      }
+    }),
+  );
+
+  it.effect('an anchor source that fails after the first page is waited for', () =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const adapter = SqliteAdapter.make(crm);
+      let offline = false;
+      const { federator } = yield* makeFixture({
+        mounts: [crmMount, salesMount],
+        adapters: {
+          crm: {
+            ...adapter,
+            query: (request) =>
+              Effect.suspend(() =>
+                offline
+                  ? Effect.fail(new SourceAdapter.SourceError({ mount: 'crm', message: 'Offline' }))
+                  : adapter.query(request),
+              ),
+          },
+        },
+      });
+      const query = people.referencedBy(SalesOrder, 'contact');
+      const first = yield* federator.query({ query: query.ast, limit: 10 });
+      offline = true;
+      const stalled = yield* federator.query({ query: query.ast, limit: 10, cursor: first.next });
+      expect(stalled).toMatchObject({ rows: [], next: first.next });
+      expect(stalled.sources).toMatchObject([
+        { mount: 'crm', state: 'failed' },
+        { mount: 'sales', state: 'ok' },
+      ]);
+      offline = false;
+      const rest = yield* federator.query({ query: query.ast, limit: 100, cursor: stalled.next });
+      expect(new Set(idsOf([first, rest])).size).toBe(size.orders);
+      expect(rowsOf([first, rest])).toHaveLength(size.orders);
+
+      offline = true;
+      const partial = yield* federator.query({ query: query.ast, limit: 10 });
+      expect(partial.rows).toEqual([]);
+      expect(partial.next).toBeUndefined();
+      expect(partial.sources).toMatchObject([
+        { mount: 'crm', state: 'failed' },
+        { mount: 'sales', state: 'ok' },
+      ]);
     }),
   );
 });

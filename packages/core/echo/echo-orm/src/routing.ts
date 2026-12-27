@@ -2,8 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type QueryAST } from '@dxos/echo-protocol';
-import { DXN } from '@dxos/keys';
+import { type QueryAST, isEncodedReference } from '@dxos/echo-protocol';
+import { DXN, EID } from '@dxos/keys';
 
 import type * as Mount from './Mount.ts';
 import type * as RowId from './RowId.ts';
@@ -64,3 +64,54 @@ export const matchesType = (mapping: Mount.TypeMapping, typename: string): boole
 
 export const isRowOf = (row: RowId.Decoded, mount: Mount.Mount, mapping: Mount.TypeMapping): boolean =>
   row.mount.name === mount.name && row.mapping.typename === mapping.typename;
+
+/** Every object id a query names, in a filter by id or as the target of a ref. */
+export const namedIds = (query: QueryAST.Query): string[] => {
+  switch (query.type) {
+    case 'select':
+      return filterIds(query.filter);
+    case 'filter':
+      return [...namedIds(query.selection), ...filterIds(query.filter)];
+    case 'order':
+    case 'limit':
+    case 'skip':
+    case 'options':
+    case 'aggregate':
+    case 'from':
+      return namedIds(query.query);
+    case 'reference-traversal':
+    case 'incoming-references':
+    case 'relation':
+    case 'relation-traversal':
+    case 'hierarchy-traversal':
+      return namedIds(query.anchor);
+    case 'union':
+      return query.queries.flatMap(namedIds);
+    case 'set-difference':
+      return [...namedIds(query.source), ...namedIds(query.exclude)];
+  }
+};
+
+const filterIds = (filter: QueryAST.Filter): string[] => {
+  switch (filter.type) {
+    case 'object':
+      return [...(filter.id ?? []), ...Object.values(filter.props).flatMap(filterIds)];
+    case 'compare':
+      return refIds([filter.value]);
+    case 'in':
+      return refIds(filter.values);
+    case 'and':
+    case 'or':
+      return filter.filters.flatMap(filterIds);
+    case 'not':
+      return filterIds(filter.filter);
+    default:
+      return [];
+  }
+};
+
+const refIds = (values: readonly unknown[]): string[] =>
+  values.flatMap((value) => {
+    const eid = isEncodedReference(value) ? EID.tryParse(value['/']) : undefined;
+    return (eid && EID.getEntityId(eid)) ?? [];
+  });

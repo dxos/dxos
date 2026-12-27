@@ -8,13 +8,14 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
+import type * as SqlError from 'effect/sql/SqlError';
 
 import { type QueryAST } from '@dxos/echo-protocol';
 import { DXN } from '@dxos/keys';
 
-import type * as Mount from './Mount.ts';
+import * as Mount from './Mount.ts';
 import type * as MountIdStore from './MountIdStore.ts';
-import { filterMappings } from './routing.ts';
+import { filterMappings, matchesType, namedIds } from './routing.ts';
 import * as Row from './Row.ts';
 import * as RowId from './RowId.ts';
 import * as SourceAdapter from './SourceAdapter.ts';
@@ -38,9 +39,14 @@ export type QueryAnswer = {
   rows: Row.EchoJson[];
   /** `versions[i]` is the version of `rows[i]`. */
   versions: Row.RowVersion[];
-  /** The cursor of the next page; absent on the last one. */
+  /**
+   * The cursor of the next page; absent on the last one.
+   * A source that fails on a page reached by a cursor makes that page return no rows, the state of every
+   * source, and the same cursor, so that the caller retries it: the walk never goes past a failed source.
+   * A source that fails on the first page is left out of the walk, and is named in `sources` of every page.
+   */
   next?: string;
-  /** One state per mount that maps a type of the query. */
+  /** One state per mount that maps a type of the query, or that could not be searched for an id it names. */
   sources: SourceAdapter.SourceState[];
 };
 
@@ -50,16 +56,20 @@ export class QueryRefusedError extends Data.TaggedError('QueryRefusedError')<{
   message: string;
 }> {}
 
+/** The id store could not record or look up the ids of a query. */
+export class IdStoreError extends Data.TaggedError('IdStoreError')<{ message: string; cause: unknown }> {}
+
 /** Answers one query from every source whose mount maps its types. */
 export interface Federator {
   /** False for a query that names no mapped type and filters by no id. */
   serves(query: QueryAST.Query): boolean;
-  query(request: QueryRequest): Effect.Effect<QueryAnswer, QueryRefusedError>;
+  query(request: QueryRequest): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
 }
 
 const DEFAULT_LIMIT = 500;
 const MAX_PAGE_ROWS = 1_000;
 const MAX_PAGE_BYTES = 4_000_000;
+const PROBE_LIMIT = MAX_PAGE_ROWS + 1;
 
 /** JSON has no bigint. */
 const BigIntSlot = Schema.Struct({ $big: Schema.BigIntFromString }).pipe(
@@ -67,13 +77,24 @@ const BigIntSlot = Schema.Struct({ $big: Schema.BigIntFromString }).pipe(
     decode: SchemaGetter.transform(({ $big }) => $big),
     encode: SchemaGetter.transform((value) => ({ $big: value })),
   }),
+  // A source's integers have 64 bits, and its driver may throw on a wider one.
+  Schema.check(Schema.isBetweenBigInt({ minimum: -(2n ** 63n), maximum: 2n ** 63n - 1n })),
 );
 
 /** The values a cursor carries without loss, which leaves out blobs and infinities. */
 const Position = Schema.Array(Schema.Union([Schema.Null, Schema.String, Schema.Finite, BigIntSlot]));
 type Position = Schema.Schema.Type<typeof Position>;
 
+/** The place of a leg that no page has taken a row of. */
+const START = 'start';
+/** The place of a leg with no rows left. */
 const DONE = 'done';
+
+const Place = Schema.Union([Schema.Literals([START, DONE]), Position]);
+type Place = Schema.Schema.Type<typeof Place>;
+
+const MissingState = Schema.Literals(['failed', 'timeout', 'unreachable']);
+type MissingState = Schema.Schema.Type<typeof MissingState>;
 
 const Cursor = Schema.StringFromBase64Url.pipe(
   Schema.decodeTo(
@@ -81,9 +102,11 @@ const Cursor = Schema.StringFromBase64Url.pipe(
       Schema.Struct({
         queryHash: Schema.String,
         /** The rows of the pages before, which count towards the query's own limit. */
-        count: Schema.Finite,
-        /** By leg; one that is absent starts at its first row. */
-        positions: Schema.Record(Schema.String, Schema.Union([Schema.Literal(DONE), Position])),
+        count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+        /** By leg; one that is absent joined the query later, and is no part of this walk. */
+        positions: Schema.Record(Schema.String, Place),
+        /** The legs that did not answer the first page. */
+        missing: Schema.Record(Schema.String, MissingState),
       }),
     ),
   ),
@@ -96,14 +119,40 @@ const encodeCursor = Schema.encodeEffect(Cursor);
 
 type ResolveId = SourceAdapter.SourceQuery['resolveId'];
 
-/** One query to one source: a mount, or one of its types when the query spans several. */
-type Leg = { key: string; mount: Mount.Mount; query: QueryAST.Query };
+/** One query to one source, over one mapped type. */
+type Leg = {
+  key: string;
+  mount: Mount.Mount;
+  /** The type of the rows it answers with. */
+  mapping: Mount.TypeMapping;
+  query: QueryAST.Query;
+};
+
+type Constraint = NonNullable<SourceAdapter.SourceQuery['constrain']>;
+
+type Traversal = QueryAST.QueryReferenceTraversalClause | QueryAST.QueryIncomingReferencesClause;
+
+/** A ref mapping that a traversal follows from the rows of `anchor` to those of `target`. */
+type Link = {
+  anchor: Leg;
+  target: { mount: Mount.Mount; mapping: Mount.TypeMapping };
+  field: Extract<Mount.FieldMapping, { kind: 'ref' }>;
+};
+
+/** A traversal whose anchor is read first, for the keys that constrain the legs. */
+type Hop = {
+  traversal: Traversal;
+  anchors: readonly Leg[];
+  links: readonly Link[];
+};
+
+type Plan = { legs: readonly Leg[]; hop?: Hop };
 
 type SortKey = null | number | bigint | Uint8Array;
 
 /** The rows a leg answered with, of which the merge takes the first `taken`. */
 type Page = {
-  mount: Mount.Mount;
+  leg: Leg;
   answer: SourceAdapter.SourceAnswer;
   positions: readonly Position[];
   sortKeys: readonly (readonly SortKey[])[];
@@ -112,36 +161,181 @@ type Page = {
   taken: number;
 };
 
-type Outcome = { leg: Leg; state: SourceAdapter.SourceState; page?: Page; unsupported?: string };
+type Outcome = {
+  leg: Leg;
+  state: SourceAdapter.SourceState;
+  page?: Page;
+  unsupported?: string;
+  /** Set when the source was asked and did not answer. */
+  failure?: MissingState;
+};
+
+type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrain?: Constraint };
 
 /** A federator over `mounts`, each read through the adapter of its source. */
 export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => {
-  const resolveId: ResolveId = (id) => RowId.decodeInteger(mounts, id);
-
-  const ask = (leg: Leg, position: Position | typeof DONE | undefined, limit: number): Effect.Effect<Outcome> => {
+  const ask = (leg: Leg, { place = START, limit, resolveId, constrain }: AskOptions): Effect.Effect<Outcome> => {
     const { mount, query } = leg;
-    if (position === DONE) {
+    // No key means no row, and saves the source a statement.
+    if (place === DONE || constrain?.keys.length === 0) {
       return Effect.succeed({ leg, state: emptyState(mount, 'ok') });
     }
     const adapter = Object.hasOwn(adapters, mount.source) ? adapters[mount.source] : undefined;
     if (!adapter) {
-      return Effect.succeed({ leg, state: emptyState(mount, 'unreachable') });
+      return Effect.succeed({ leg, state: emptyState(mount, 'unreachable'), failure: 'unreachable' });
     }
-    return adapter.query({ mount, mounts, query, limit, after: position, resolveId }).pipe(
-      Effect.flatMap((answer) => toPage(mount, answer, limit)),
+    const after = place === START ? undefined : place;
+    return adapter.query({ mount, mounts, query, limit, after, constrain, resolveId }).pipe(
+      Effect.filterOrFail(
+        ({ order }) => after === undefined || fitsOrder(after, order),
+        () => new SourceAdapter.UnsupportedQueryError({ message: 'Position does not fit the order of the query' }),
+      ),
+      Effect.flatMap((answer) => toPage(leg, answer, limit)),
       Effect.map((page): Outcome => ({ leg, state: page.answer.state, page })),
       Effect.tapError((error) => Effect.logWarning(`Source did not answer: ${mount.name}`, error)),
       Effect.catchTags({
-        SourceError: () => Effect.succeed({ leg, state: emptyState(mount, 'failed') }),
+        SourceError: () => Effect.succeed<Outcome>({ leg, state: emptyState(mount, 'failed'), failure: 'failed' }),
         UnsupportedQueryError: ({ message }) =>
-          Effect.succeed({ leg, state: emptyState(mount, 'failed'), unsupported: message }),
+          Effect.succeed<Outcome>({
+            leg,
+            state: emptyState(mount, 'failed'),
+            failure: 'failed',
+            unsupported: message,
+          }),
       }),
     );
   };
 
+  /** Asks the legs that answered the first page of the walk; the others keep the state they had on it. */
+  const askAll = (legs: readonly Leg[], cursor: Cursor | undefined, options: (leg: Leg) => AskOptions) => {
+    const missing = new Map(Object.entries(cursor?.missing ?? {}));
+    return Effect.forEach(
+      legs,
+      (leg): Effect.Effect<Outcome> => {
+        const state = missing.get(leg.key);
+        return state ? Effect.succeed({ leg, state: emptyState(leg.mount, state) }) : ask(leg, options(leg));
+      },
+      { concurrency: 'unbounded' },
+    );
+  };
+
+  /** Finds the rows of `named`: by arithmetic, then in the id store, then in the tables whose ids are a column. */
+  const resolveIds = Effect.fnUntraced(function* (named: readonly string[], cursor: Cursor | undefined) {
+    const resolved = new Map(yield* ids.resolve(mounts, named).pipe(Effect.mapError(toIdStoreError)));
+    const unknown = [...new Set(named)].filter((id) => !resolved.has(id));
+    const tables = mounts.flatMap((mount) =>
+      mount.types
+        .filter((mapping) => mapping.id.kind === 'column')
+        .map((mapping): Leg => ({
+          key: `probe:${legKey(mount, mapping)}`,
+          mount,
+          mapping,
+          query: selectType(mapping),
+        })),
+    );
+    const probes = yield* askAll(unknown.length > 0 ? tables : [], cursor, () => ({
+      limit: PROBE_LIMIT,
+      resolveId: () => undefined,
+      constrain: { keys: unknown.map((id) => [id]) },
+    }));
+    for (const { answer, leg } of probes.flatMap(({ page }) => page ?? [])) {
+      for (const [index, { id }] of answer.objects.entries()) {
+        if (!resolved.has(id)) {
+          resolved.set(id, { mount: leg.mount, mapping: leg.mapping, key: Row.keyOf(leg.mapping, answer.rows[index]) });
+        }
+      }
+    }
+    const resolveId: ResolveId = (id) => resolved.get(id);
+    return { resolveId, probes };
+  });
+
+  /** Reads the anchor of a hop, up to the page cap, for the keys its legs are constrained to. */
+  const readAnchor = Effect.fnUntraced(function* (
+    { traversal, anchors, links }: Hop,
+    cursor: Cursor | undefined,
+    resolveId: ResolveId,
+  ) {
+    const window = Math.max(0, Math.trunc(totalLimit(traversal.anchor) ?? Number.POSITIVE_INFINITY));
+    // One row past the cap tells an anchor that is cut from one that just fits.
+    const limit = Math.min(window, MAX_PAGE_ROWS + 1);
+    const outcomes = yield* askAll(anchors, cursor, () => ({ limit, resolveId }));
+    yield* checkSupported(outcomes, cursor);
+    const { taken } = merge(
+      outcomes.flatMap(({ page }) => page ?? []),
+      Math.min(window, MAX_PAGE_ROWS),
+    );
+
+    const incoming = traversal.type === 'incoming-references';
+    const constraints = new Map<string, { field?: string; keys: Map<string, RowId.RowKey> }>();
+    for (const { page, index } of taken) {
+      const { answer, leg } = page;
+      for (const { anchor, target, field } of links) {
+        const key =
+          anchor.key !== leg.key
+            ? undefined
+            : incoming
+              ? Row.keyOf(answer.mapping, answer.rows[index])
+              : Row.refTargetOf([leg.mount, ...mounts], field, answer.rows[index])?.key;
+        // `Row` shows no ref to a row keyed by several columns.
+        if (key?.length === 1) {
+          const targetKey = legKey(target.mount, target.mapping);
+          const constraint = constraints.get(targetKey) ?? {
+            field: incoming ? field.field : undefined,
+            keys: new Map(),
+          };
+          constraint.keys.set(String(key[0]), key);
+          constraints.set(targetKey, constraint);
+        }
+      }
+    }
+
+    return {
+      outcomes: outcomes.map(({ state, page, ...outcome }): Outcome => ({
+        ...outcome,
+        page,
+        state: {
+          ...state,
+          truncated: state.truncated || (taken.length < window && page !== undefined && hasMore(page)),
+        },
+      })),
+      constrain: ({ key }: Leg): Constraint => {
+        const constraint = constraints.get(key);
+        return { field: constraint?.field, keys: [...(constraint?.keys.values() ?? [])] };
+      },
+    };
+  });
+
+  /** Records the ids that carry no key of their own, of the rows of `pages` and of the rows their refs name. */
+  const recordIds = Effect.fnUntraced(function* (pages: readonly Page[]) {
+    const entries = new Map<string, MountIdStore.Entry>();
+    const add = (id: string, { mount, mapping, key }: RowId.Decoded) =>
+      entries.set(id, { id, mount: mount.name, table: mapping.table, key });
+    for (const {
+      leg: { mount },
+      answer: { mapping, objects, rows },
+    } of pages) {
+      const refs = mapping.fields.filter((field) => field.kind === 'ref');
+      for (const [index, { id }] of objects.entries()) {
+        if (mapping.id.kind !== 'integer') {
+          add(id, { mount, mapping, key: Row.keyOf(mapping, rows[index]) });
+        }
+        for (const field of refs) {
+          const target = Row.refTargetOf([mount, ...mounts], field, rows[index]);
+          if (target && target.mapping.id.kind !== 'integer') {
+            add(yield* RowId.encode(target.mount, target.mapping, target.key), target);
+          }
+        }
+      }
+    }
+    if (entries.size > 0) {
+      yield* ids.record([...entries.values()]).pipe(Effect.mapError(toIdStoreError));
+    }
+  });
+
   return {
     serves: (query) => {
       const root = findRoot(query);
+      const resolveId: ResolveId = (id) => RowId.decodeInteger(mounts, id);
       return (
         root !== undefined &&
         (filtersById(root.filter) ||
@@ -152,10 +346,15 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
     query: Effect.fnUntraced(function* ({ query, cursor: encoded, limit: requestLimit }) {
       const queryHash = yield* hashQuery(query);
       const cursor = encoded === undefined ? undefined : yield* readCursor(encoded, queryHash);
-      const legs = route(query, mounts, resolveId);
-      if (legs.length === 0) {
-        return { rows: [], versions: [], sources: [] };
+      const { resolveId, probes } = yield* resolveIds(namedIds(query), cursor);
+      const plan = yield* makePlan(query, mounts, resolveId);
+
+      const positions = new Map(Object.entries(cursor?.positions ?? {}));
+      const missing = new Map(Object.entries(cursor?.missing ?? {}));
+      if ([...positions.keys()].some((key) => !plan.legs.some((leg) => leg.key === key))) {
+        return yield* new QueryRefusedError({ reason: 'cursor', message: 'Cursor names a source the query does not' });
       }
+      const legs = cursor ? plan.legs.filter(({ key }) => positions.has(key) || missing.has(key)) : plan.legs;
 
       const count = cursor?.count ?? 0;
       const total = totalLimit(query);
@@ -163,37 +362,52 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
       const requested = Math.max(0, Math.trunc(Math.min(requestLimit ?? total ?? DEFAULT_LIMIT, remaining)));
       const limit = Math.min(requested, MAX_PAGE_ROWS);
 
-      const positions = new Map(Object.entries(cursor?.positions ?? {}));
-      const outcomes = yield* Effect.forEach(legs, (leg) => ask(leg, positions.get(leg.key), limit), {
-        concurrency: 'unbounded',
-      });
-      const reached = outcomes.filter(({ state }) => state.state !== 'unreachable');
-      const refused = reached.flatMap(({ unsupported }) => unsupported ?? []);
-      if (refused.length > 0 && refused.length === reached.length) {
-        // A query with a first page is supported, so its cursor is at fault on a later one.
-        return yield* new QueryRefusedError({ reason: cursor ? 'cursor' : 'unsupported', message: refused[0] });
+      const anchor = plan.hop && (yield* readAnchor(plan.hop, cursor, resolveId));
+      const outcomes = yield* askAll(legs, cursor, (leg) => ({
+        place: positions.get(leg.key),
+        limit,
+        resolveId,
+        constrain: anchor?.constrain(leg),
+      }));
+      yield* checkSupported(outcomes, cursor);
+
+      const anchors = anchor?.outcomes ?? [];
+      const lookups = [...probes, ...anchors];
+      const lookupStates = [
+        // A probe that succeeds says nothing about the sources of the query.
+        ...probes.filter(({ state }) => state.state !== 'ok' || state.truncated),
+        ...anchors,
+      ].map(({ state }) => state);
+      const failures = [...lookups, ...outcomes].filter(({ failure }) => failure !== undefined);
+      if (cursor && failures.length > 0) {
+        // Rows past a failed source would put its own rows out of order once it answers.
+        return {
+          rows: [],
+          versions: [],
+          next: encoded,
+          sources: statesByMount([...lookupStates, ...outcomes.map(({ state }) => state)]),
+        };
       }
 
       const pages = outcomes.flatMap(({ page }) => page ?? []);
+      yield* recordIds([...lookups.flatMap(({ page }) => page ?? []), ...pages]);
       const { taken, full } = merge(pages, limit);
-      const entries = taken
-        .filter(({ page }) => page.answer.mapping.id.kind === 'hash')
-        .map(({ page: { mount, answer }, index }): MountIdStore.Entry => ({
-          id: answer.objects[index].id,
-          mount: mount.name,
-          table: answer.mapping.table,
-          key: Row.keyOf(answer.mapping, answer.rows[index]),
-        }));
-      if (entries.length > 0) {
-        // An answer whose ids are not recorded holds objects nothing can load again.
-        yield* ids.record(entries).pipe(Effect.orDie);
-      }
 
+      for (const { leg, failure } of failures) {
+        if (failure) {
+          missing.set(leg.key, failure);
+        }
+      }
       for (const { leg, page } of outcomes) {
-        if (page && !hasMore(page)) {
+        if (missing.has(leg.key)) {
+          continue;
+        }
+        if (!page || !hasMore(page)) {
           positions.set(leg.key, DONE);
-        } else if (page && page.taken > 0) {
+        } else if (page.taken > 0) {
           positions.set(leg.key, page.positions[page.taken - 1]);
+        } else if (!positions.has(leg.key)) {
+          positions.set(leg.key, START);
         }
       }
       const next =
@@ -202,6 +416,7 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
               queryHash,
               count: count + taken.length,
               positions: Object.fromEntries(positions),
+              missing: Object.fromEntries(missing),
             }).pipe(Effect.orDie)
           : undefined;
 
@@ -209,20 +424,43 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
       const capped = full || requested > limit;
       return {
         rows: taken.map(({ page, index }) => page.answer.objects[index]),
-        versions: taken.map(({ page: { mount, answer }, index }) =>
-          Row.versionOf(mount, answer.mapping, answer.rows[index]),
+        versions: taken.map(({ page: { leg, answer }, index }) =>
+          Row.versionOf(leg.mount, answer.mapping, answer.rows[index]),
         ),
         ...(next !== undefined && { next }),
-        sources: statesByMount(
-          outcomes.map(({ state, page }) => ({
+        sources: statesByMount([
+          ...lookupStates,
+          ...outcomes.map(({ state, page }) => ({
             ...state,
             truncated: state.truncated || unlimited || (capped && page !== undefined && hasMore(page)),
           })),
-        ),
+        ]),
       };
     }),
   };
 };
+
+const toIdStoreError = (cause: SqlError.SqlError) => new IdStoreError({ message: cause.message, cause });
+
+/** Fails when no source that was reached can translate the query, or when a cursor asks for what one cannot. */
+const checkSupported = (
+  outcomes: readonly Outcome[],
+  cursor: Cursor | undefined,
+): Effect.Effect<void, QueryRefusedError> => {
+  const reached = outcomes.filter(({ state }) => state.state !== 'unreachable');
+  const refused = reached.flatMap(({ unsupported }) => unsupported ?? []);
+  // A source that answered the first page supports the query, so on a later one the cursor is at fault.
+  return refused.length > 0 && (cursor || refused.length === reached.length)
+    ? Effect.fail(new QueryRefusedError({ reason: cursor ? 'cursor' : 'unsupported', message: refused[0] }))
+    : Effect.void;
+};
+
+const fitsOrder = (position: Position, order: SourceAdapter.SourceAnswer['order']): boolean =>
+  position.length === order.length &&
+  order.every(({ integer }, slot) => {
+    const value = position[slot];
+    return !integer || value === null || typeof value === 'bigint' || /^-?\d+$/.test(String(value));
+  });
 
 type Root = {
   filter: QueryAST.Filter;
@@ -281,48 +519,174 @@ const filtersById = (filter: QueryAST.Filter): boolean => {
   }
 };
 
-/** The legs of a query, in the order that breaks ties between their rows. */
+const legKey = (mount: Mount.Mount, mapping: Mount.TypeMapping): string => `${mount.name}/${mapping.table}`;
+
+/** A cursor tells the anchor of a hop from a leg over the same table. */
+const toAnchor = (leg: Leg): Leg => ({ ...leg, key: `anchor:${leg.key}` });
+
+/** The order that breaks ties between the rows of two legs, which must be the same on every page. */
+const compareLegs = (left: Leg, right: Leg): number =>
+  compareText(left.mount.name, right.mount.name) || compareText(left.mapping.table, right.mapping.table);
+
+const compareText = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
+
+const selectType = ({ typename, version }: Mount.TypeMapping): QueryAST.QuerySelectClause => ({
+  type: 'select',
+  filter: { type: 'object', typename: DXN.make(typename, version), props: {} },
+});
+
+/** Which sources to ask, and what; a traversal is left to a source that holds both of its ends. */
+const makePlan = (
+  query: QueryAST.Query,
+  mounts: readonly Mount.Mount[],
+  resolveId: ResolveId,
+): Effect.Effect<Plan, QueryRefusedError> =>
+  Effect.gen(function* () {
+    const traversal = findCore(query);
+    if (traversal.type !== 'reference-traversal' && traversal.type !== 'incoming-references') {
+      return { legs: route(query, mounts, resolveId) };
+    }
+
+    const { legs: anchors, hop } = yield* makePlan(traversal.anchor, mounts, resolveId);
+    const links = findLinks(traversal, anchors, mounts);
+    const crosses = links.some(({ anchor, target }) => anchor.mount.name !== target.mount.name);
+    if (hop) {
+      return yield* crosses
+        ? new QueryRefusedError({ reason: 'hops', message: 'Query crosses sources more than once' })
+        : new QueryRefusedError({
+            reason: 'unsupported',
+            message: `Query clause is not supported after a hop across sources: ${traversal.type}`,
+          });
+    }
+
+    if (!crosses) {
+      // With no link at all, the source says what is wrong with the traversal.
+      const linked = anchors.filter((leg) => links.length === 0 || links.some(({ anchor }) => anchor === leg));
+      return {
+        legs: linked
+          .filter((leg, index) => linked.findIndex(({ mount }) => mount.name === leg.mount.name) === index)
+          .map((leg) => ({
+            ...leg,
+            mapping: links.find(({ anchor }) => anchor === leg)?.target.mapping ?? leg.mapping,
+            query,
+          })),
+      };
+    }
+
+    const targets = new Map<string, Link>();
+    for (const link of links) {
+      const key = legKey(link.target.mount, link.target.mapping);
+      const other = targets.get(key);
+      if (traversal.type === 'incoming-references' && other && other.field.field !== link.field.field) {
+        return yield* new QueryRefusedError({
+          reason: 'unsupported',
+          message: `Query must name one ref property of ${link.target.mapping.typename} to cross sources`,
+        });
+      }
+      targets.set(key, link);
+    }
+    return {
+      legs: Array.from(targets, ([key, { target }]): Leg => ({
+        key,
+        ...target,
+        query: replaceCore(query, () => selectType(target.mapping)),
+      })).sort(compareLegs),
+      hop: {
+        traversal,
+        links: links.map((link) => ({ ...link, anchor: toAnchor(link.anchor) })),
+        // A window counts the rows of every anchor, while without one an anchor no ref names adds nothing.
+        anchors: anchors
+          .filter((leg) => totalLimit(traversal.anchor) !== undefined || links.some(({ anchor }) => anchor === leg))
+          .map(toAnchor),
+      },
+    };
+  });
+
+/** The refs a traversal follows from the rows of `anchors`. */
+const findLinks = (traversal: Traversal, anchors: readonly Leg[], mounts: readonly Mount.Mount[]): Link[] =>
+  anchors.flatMap((anchor): Link[] => {
+    if (traversal.type === 'reference-traversal') {
+      const field = anchor.mapping.fields.find((candidate) => candidate.field === traversal.property);
+      const target = field?.kind === 'ref' && Mount.findRefTarget([anchor.mount, ...mounts], field.target);
+      return field?.kind === 'ref' && target ? [{ anchor, target, field }] : [];
+    }
+    const { property, typename } = traversal;
+    return mounts.flatMap((mount) =>
+      mount.types
+        .filter((mapping) => typename === null || matchesType(mapping, typename))
+        .flatMap((mapping) =>
+          mapping.fields
+            .filter((field) => field.kind === 'ref')
+            .filter((field) => {
+              const target = Mount.findRefTarget([mount, ...mounts], field.target);
+              return (
+                (property === null || field.field === property) &&
+                target?.mount.name === anchor.mount.name &&
+                target.mapping.typename === anchor.mapping.typename
+              );
+            })
+            .map((field) => ({ anchor, target: { mount, mapping }, field })),
+        ),
+    );
+  });
+
+/** One leg per mapped type a query selects, since an adapter reads one table per query. */
 const route = (query: QueryAST.Query, mounts: readonly Mount.Mount[], resolveId: ResolveId): Leg[] => {
   const root = findRoot(query);
   if (!root) {
     return [];
   }
-  return [...mounts]
-    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
-    .flatMap((mount): Leg[] => {
+  return mounts
+    .flatMap((mount) => {
       const mappings = filterMappings(root.filter, { mount, resolveId }) ?? [];
-      if (mappings.length === 0) {
-        return [];
-      }
-      // An adapter reads one table per query.
-      return mappings.length === 1 || root.traversed
-        ? [{ key: mount.name, mount, query }]
-        : mappings.map((mapping) => ({
-            key: `${mount.name}/${mapping.table}`,
-            mount,
-            query: narrow(query, mapping),
-          }));
-    });
+      return mappings.map((mapping): Leg => ({
+        key: legKey(mount, mapping),
+        mount,
+        mapping,
+        query: mappings.length === 1 ? query : narrow(query, mapping),
+      }));
+    })
+    .sort(compareLegs);
 };
 
 /** The part of a query that selects rows of `mapping`. */
-const narrow = (query: QueryAST.Query, mapping: Mount.TypeMapping): QueryAST.Query => {
+const narrow = (query: QueryAST.Query, mapping: Mount.TypeMapping): QueryAST.Query =>
+  replaceCore(query, (core) =>
+    core.type === 'select'
+      ? { ...core, filter: { type: 'and', filters: [selectType(mapping).filter, core.filter] } }
+      : core,
+  );
+
+/** The clause a query's rows come from, below those that filter, order and cut them. */
+const findCore = (query: QueryAST.Query): QueryAST.Query => {
   switch (query.type) {
-    case 'select': {
-      const typename = DXN.make(mapping.typename, mapping.version);
-      return { ...query, filter: { type: 'and', filters: [{ type: 'object', typename, props: {} }, query.filter] } };
-    }
     case 'filter':
-      return { ...query, selection: narrow(query.selection, mapping) };
+      return findCore(query.selection);
     case 'order':
     case 'limit':
     case 'skip':
     case 'options':
     case 'aggregate':
     case 'from':
-      return { ...query, query: narrow(query.query, mapping) };
+      return findCore(query.query);
     default:
       return query;
+  }
+};
+
+const replaceCore = (query: QueryAST.Query, replace: (core: QueryAST.Query) => QueryAST.Query): QueryAST.Query => {
+  switch (query.type) {
+    case 'filter':
+      return { ...query, selection: replaceCore(query.selection, replace) };
+    case 'order':
+    case 'limit':
+    case 'skip':
+    case 'options':
+    case 'aggregate':
+    case 'from':
+      return { ...query, query: replaceCore(query.query, replace) };
+    default:
+      return replace(query);
   }
 };
 
@@ -348,20 +712,20 @@ const totalLimit = (query: QueryAST.Query): number | undefined => {
 };
 
 const toPage = (
-  mount: Mount.Mount,
+  leg: Leg,
   answer: SourceAdapter.SourceAnswer,
   limit: number,
 ): Effect.Effect<Page, SourceAdapter.SourceError> => {
   const positions = answer.positions.filter((position) => isPosition(position));
   if (positions.length < answer.positions.length) {
     return Effect.fail(
-      new SourceAdapter.SourceError({ mount: mount.name, message: 'A sort value does not fit in a cursor' }),
+      new SourceAdapter.SourceError({ mount: leg.mount.name, message: 'A sort value does not fit in a cursor' }),
     );
   }
   // The key values that end a position only tell rows of one table apart.
   const terms = answer.order.slice(0, answer.order.length - answer.mapping.id.columns.length);
   return Effect.succeed({
-    mount,
+    leg,
     answer,
     positions,
     sortKeys: positions.map((position) => terms.map(({ integer }, slot) => toSortKey(position[slot], integer))),
@@ -469,7 +833,7 @@ const statesByMount = (states: readonly SourceAdapter.SourceState[]): SourceAdap
         : state,
     );
   }
-  return [...byMount.values()];
+  return [...byMount.values()].sort((left, right) => compareText(left.mount, right.mount));
 };
 
 const hashQuery = (query: QueryAST.Query): Effect.Effect<string> =>
