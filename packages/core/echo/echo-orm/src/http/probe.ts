@@ -40,29 +40,32 @@ export const makeProbe = (mount: Mount.Mount, mapping: Mount.TypeMapping): Probe
   };
 };
 
-/** What the text of a refusal says about a probe: the name it is about, and whether it objects to the value alone. */
-export const blame = (probe: Probe, refusal: string): { name: string; isValue: boolean } | undefined => {
-  const words: readonly string[] = refusal.match(/[\w-]+(?:\.[\w-]+)*/g) ?? [];
-  const names = new Set([
-    ...probe.select,
-    ...probe.filters.map(({ param }) => param),
-    ...probe.order.map(({ param }) => param),
-  ]);
-  // The first one, as a service may go on to list the names it does take.
-  const name = words.find((word) => names.has(word));
-  if (name === undefined) {
-    return undefined;
+/** The names of `probe` that a service which takes `valid` does not have. */
+export const unknownNames = ({ select, filters, order }: Probe, valid: ServiceProfile.ValidNames): string[] => {
+  if (valid.of === 'select') {
+    return select.filter((name) => !valid.names.includes(name));
   }
-  const values = probe.filters.filter(({ param }) => param === name).flatMap(({ values }) => values);
-  return { name, isValue: values.some((value) => typeof value === 'string' && words.includes(value)) };
+  const known = new Set(valid.names.map(toUnderscores));
+  const names = new Set([...filters, ...order].map(({ param }) => param));
+  return [...names].filter((name) => !known.has(toUnderscores(name)));
 };
 
-/** `probe` with `name` in no parameter. */
-export const without = ({ select, filters, order }: Probe, name: string): Probe => ({
-  select: select.filter((column) => column !== name),
-  filters: filters.filter(({ param }) => param !== name),
-  order: order.filter(({ param }) => param !== name),
-});
+/** The filter whose made-up value `refusal` repeats, as its name may then be right. */
+export const refusedValue = ({ filters }: Probe, refusal: string): string | undefined => {
+  const words = new Set<unknown>(refusal.match(/[\w-]+(?:\.[\w-]+)*/g) ?? []);
+  return filters.find(({ param, values }) => words.has(param) && values.some((value) => words.has(value)))?.param;
+};
+
+/** `probe` without `names` where `of` says they are refused. */
+export const without = (probe: Probe, { of, names }: ServiceProfile.ValidNames): Probe => {
+  const isKept = ({ param }: { param: string }) => !names.includes(param);
+  return of === 'select'
+    ? { ...probe, select: probe.select.filter((name) => !names.includes(name)) }
+    : { ...probe, filters: probe.filters.filter(isKept), order: probe.order.filter(isKept) };
+};
+
+/** A service may take a name in either spelling. */
+const toUnderscores = (name: string): string => name.replaceAll('-', '_');
 
 /** A value of the type the service compares the field with. */
 const probeValue = (

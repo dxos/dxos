@@ -45,6 +45,9 @@ export type HttpRecords = {
   total?: number;
 };
 
+/** Every name a service takes, in `select` or as a filter or sort. */
+export type ValidNames = { of: 'select' | 'filter'; names: readonly string[] };
+
 /** How one web service spells requests and responses. */
 export type ServiceProfile = {
   name: string;
@@ -61,4 +64,6 @@ export type ServiceProfile = {
   requestOne(baseUrl: string, collection: string, id: string, select: readonly string[], key?: string): Request;
   /** `limited` when the service refused for rate or budget. */
   response(response: Response): Effect.Effect<HttpRecords | 'limited', SourceAdapter.SourceError>;
+  /** Reads the names the service takes out of its refusal of another; undefined when `refusal` lists none. */
+  validNames(refusal: string): ValidNames | undefined;
 };

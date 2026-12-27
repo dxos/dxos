@@ -16,7 +16,7 @@ import { unsupported } from '../selection.ts';
 import { type SortValue, compareSortKeys, toSortKey } from '../sortKey.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
 import { type Compiled, compile, spellKey } from './compile.ts';
-import { blame, makeProbe, without } from './probe.ts';
+import { makeProbe, refusedValue, unknownNames, without } from './probe.ts';
 import { toRow } from './record.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
 
@@ -39,8 +39,8 @@ export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter =
 
 /**
  * Asks the service whether it takes every collection, field, filter, search and sort that `mount` names.
- * A clean mount costs one request for each type, and each refused name one more; the values sent are made up, so a
- * refusal of a value is a warning.
+ * A clean mount costs one request for each type, and one with unknown names two at most, as a refusal lists those the
+ * service has. The values sent are made up, so a refusal of one is a warning, for one more request.
  */
 export const check = (
   options: HttpAdapterOptions,
@@ -79,28 +79,34 @@ const checkType = (
   Effect.gen(function* () {
     const client = makeClient(options, mount.name);
     let probe = makeProbe(mount, mapping);
-    let previous: string | undefined;
-    while (true) {
+    const read = new Set<ServiceProfile.ValidNames['of']>();
+    // Each kind of names is listed in a refusal of its own, and with both read there is no name left to ask about.
+    while (read.size < 2) {
       const refusal = yield* client.probe({
         collection: mapping.table,
         ...probe,
         page: { kind: 'first' },
         pageSize: 1,
       });
-      // The same words again are about something else than the name they were taken to be about.
-      if (refusal === undefined || refusal === previous) {
+      if (refusal === undefined) {
         return;
       }
-      const blamed = blame(probe, refusal);
-      report(
-        blamed?.isValue ? 'warning' : 'error',
-        `Service does not take ${blamed?.name ?? mapping.table}: ${refusal}`,
-      );
-      if (!blamed) {
+      const valid = options.profile.validNames(refusal);
+      const unknown = valid ? unknownNames(probe, valid) : [];
+      if (valid && unknown.length > 0) {
+        const list = valid.names.join(', ');
+        unknown.forEach((name) => report('error', `Service does not take ${name}: the names it takes are ${list}`));
+        read.add(valid.of);
+        probe = without(probe, { of: valid.of, names: unknown });
+        continue;
+      }
+      const param = valid ? undefined : refusedValue(probe, refusal);
+      if (param === undefined) {
+        report('error', `Service does not take ${mapping.table}: ${refusal}`);
         return;
       }
-      previous = refusal;
-      probe = without(probe, blamed.name);
+      report('warning', `Service does not take the value tried for ${param}: ${refusal}`);
+      probe = without(probe, { of: 'filter', names: [param] });
     }
   });
 

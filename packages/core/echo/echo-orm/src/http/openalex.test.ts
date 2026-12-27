@@ -10,6 +10,10 @@ import * as Row from '../Row.ts';
 import * as RowId from '../RowId.ts';
 import { openAlexMount } from '../testing/index.ts';
 import authors from '../testing/openalex-records/authors.json';
+import twoUnknownFilters from '../testing/openalex-records/errors/two-unknown-filters.json';
+import unknownFilter from '../testing/openalex-records/errors/unknown-filter.json';
+import unknownSelect from '../testing/openalex-records/errors/unknown-select.json';
+import unknownSort from '../testing/openalex-records/errors/unknown-sort.json';
 import institutions from '../testing/openalex-records/institutions.json';
 import works from '../testing/openalex-records/works.json';
 import { profile } from './openalex.ts';
@@ -215,6 +219,24 @@ describe('openalex profile', () => {
       for (const body of ['<html>', { error: 'Invalid query' }, { message: 7 }]) {
         expect((yield* Effect.flip(answer(body, 400))).message).toBe('OpenAlex answered 400');
       }
+    }),
+  );
+
+  it.effect('reads the valid names out of the recorded refusals', ({ expect }) =>
+    Effect.gen(function* () {
+      const namesOf = (body: unknown) =>
+        Effect.map(Effect.flip(answer(body, 400)), ({ message }) => profile.validNames(message));
+      for (const body of [unknownFilter, unknownSort, twoUnknownFilters]) {
+        const valid = yield* namesOf(body);
+        expect(valid?.of).toBe('filter');
+        expect(valid?.names).toHaveLength(43);
+        expect(valid?.names).toEqual(expect.arrayContaining(['awards_count', 'display_name.search', 'x_concepts.id']));
+      }
+      const select = yield* namesOf(unknownSelect);
+      expect(select?.of).toBe('select');
+      expect(select?.names).toHaveLength(32);
+      expect([select?.names[0], select?.names.at(-1)]).toEqual(['id', 'created_date']);
+      expect(profile.validNames('OpenAlex answered 400: probe is not a valid value for country_code.')).toBeUndefined();
     }),
   );
 

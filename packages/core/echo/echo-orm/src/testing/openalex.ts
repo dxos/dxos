@@ -163,12 +163,18 @@ class RefusedError extends Error {
 const refuseName = (kind: string, name: string, valid: readonly string[]) =>
   new RefusedError(400, `${name} is not a valid ${kind}. Valid ${kind}s are: ${valid.join(', ')}.`);
 
-const lookUp = <T>(entries: Record<string, T>, kind: string, name: string): T => {
-  if (!Object.hasOwn(entries, name)) {
-    throw refuseName(kind, name, Object.keys(entries));
-  }
-  return entries[name];
-};
+/** The wording of the live service, which lists filters and sorts together. */
+const refuseField = (name: string, valid: readonly string[]) =>
+  new RefusedError(
+    400,
+    `${name} is not a valid field. Valid fields are underscore or hyphenated versions of: ${valid.join(', ')}`,
+  );
+
+const refuseSelect = (name: string, valid: readonly string[]) =>
+  new RefusedError(400, `${name} is not a valid select field. Valid fields for select are: ${valid.join(', ')}.`);
+
+/** The live service takes a name in either spelling. */
+const toUnderscores = (name: string): string => name.replaceAll('-', '_');
 
 /** An id as its last part, since a filter takes it with or without the address before it. */
 const shorten = (id: string): string => (id.startsWith(PREFIX) ? id.slice(PREFIX.length) : id);
@@ -207,12 +213,12 @@ const readInteger = (params: URLSearchParams, name: string, fallback: number): n
 const makeCollection = <Row extends Item>(rows: readonly Row[], definition: Definition<Row>): Collection => {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const { texts, codes = {}, numbers, searches } = definition;
-  const columns: Record<string, string> = Object.fromEntries(definition.columns.map((column) => [column, column]));
-  const sorts: Record<string, (row: Row) => Value> = { ...numbers, display_name: ({ display_name }) => display_name };
+  const columns: readonly string[] = definition.columns;
+  const fields = [...new Set([texts, numbers, searches].flatMap((entries) => Object.keys(entries)))].sort();
 
   const parseFilter = (text: string): ((row: Row) => boolean) => {
     const separator = text.indexOf(':');
-    const name = text.slice(0, separator);
+    const name = toUnderscores(text.slice(0, separator));
     const spelled = text.slice(separator + 1);
     if (separator === -1 || spelled === '') {
       throw new RefusedError(400, `Invalid filter: ${text}.`);
@@ -246,7 +252,7 @@ const makeCollection = <Row extends Item>(rows: readonly Row[], definition: Defi
       return (row) => texts[name](row).some((value) => keys.has(shorten(value)));
     }
     if (!Object.hasOwn(numbers, name)) {
-      throw refuseName('filter', name, [...Object.keys(texts), ...Object.keys(numbers), ...Object.keys(searches)]);
+      throw refuseField(name, fields);
     }
     const tests = values.map((value) => {
       const [, comparison, digits] = /^([<>]?)(-?\d+(?:\.\d+)?)$/.exec(value) ?? [];
@@ -260,13 +266,23 @@ const makeCollection = <Row extends Item>(rows: readonly Row[], definition: Defi
     return (row) => tests.some((test) => test(numbers[name](row)));
   };
 
+  const readSort = (name: string): ((row: Row) => Value) => {
+    if (Object.hasOwn(numbers, name)) {
+      return numbers[name];
+    }
+    if (Object.hasOwn(texts, name)) {
+      return (row) => texts[name](row)[0] ?? '';
+    }
+    throw fields.includes(name) ? new RefusedError(400, `Cannot sort by ${name}.`) : refuseField(name, fields);
+  };
+
   const parseSort = (text: string): ((left: Row, right: Row) => number) => {
     const terms = text.split(',').map((term) => {
       const [name, direction = 'asc'] = term.split(':');
       if (direction !== 'asc' && direction !== 'desc') {
         throw refuseName('sort direction', direction, ['asc', 'desc']);
       }
-      return { read: lookUp(sorts, 'sort', name), sign: direction === 'desc' ? -1 : 1 };
+      return { read: readSort(toUnderscores(name)), sign: direction === 'desc' ? -1 : 1 };
     });
     return (left, right) =>
       terms.reduce((result, { read, sign }) => result || sign * compareValues(fold(read(left)), fold(read(right))), 0);
@@ -274,7 +290,10 @@ const makeCollection = <Row extends Item>(rows: readonly Row[], definition: Defi
 
   const parseSelect = (params: URLSearchParams): ((row: Row) => Record<string, unknown>) => {
     const names = params.get('select')?.split(',');
-    names?.forEach((name) => lookUp(columns, 'select', name));
+    const unknown = names?.find((name) => !columns.includes(name));
+    if (unknown !== undefined) {
+      throw refuseSelect(unknown, columns);
+    }
     return (row) => (names ? Object.fromEntries(names.map((name) => [name, row[name]])) : row);
   };
 
@@ -421,6 +440,7 @@ const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
       columns: ['id', 'title', 'display_name', 'publication_year', 'cited_by_count', 'authorships'],
       texts: {
         'openalex': ({ id }) => [id],
+        'display_name': ({ display_name }) => [display_name],
         'author.id': ({ authorships }) => authorships.map(({ author }) => author.id),
       },
       numbers: {

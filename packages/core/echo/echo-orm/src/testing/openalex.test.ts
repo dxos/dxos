@@ -79,8 +79,15 @@ describe('in-process OpenAlex service', () => {
     for (const query of ['per-page=200&page=50', `filter=openalex:${values(100)}`]) {
       expect((await send(service, `institutions?${query}`)).status, query).toBe(200);
     }
-    const refused = await send(service, 'institutions?filter=nosuch:1');
-    expect(await refused.text()).toContain('works_count');
+    const messageOf = async (query: string) => (await (await send(service, `institutions?${query}`)).json()).message;
+    const fields = 'nosuch is not a valid field. Valid fields are underscore or hyphenated versions of: ';
+    const names = 'cited_by_count, country_code, display_name, display_name.search, openalex, works_count';
+    expect(await messageOf('filter=nosuch:1,other:1')).toBe(fields + names);
+    expect(await messageOf('sort=nosuch')).toBe(fields + names);
+    expect(await messageOf('select=nosuch')).toMatch(
+      /^nosuch is not a valid select field\. Valid fields for select are: id, .*\.$/,
+    );
+    expect((await send(service, 'institutions?filter=display-name:"x"&sort=works-count')).status).toBe(200);
     expect((await send(service, 'nosuch')).status).toBe(404);
     const empty = makeOpenAlexService({ institutions: 0, authors: 0, works: 0 });
     expect(await list(empty, 'works?select=id&cursor=*')).toMatchObject({ meta: { count: 0 }, results: [] });

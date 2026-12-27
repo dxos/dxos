@@ -21,6 +21,10 @@ const COMPARISON = /^[<>]/;
 /** What the body of a 403 names when the refusal passes with time, unlike one for a key or a plan. */
 const LIMIT = /budget|credit|quota|rate limit/i;
 
+/** The refusal of an unknown name, which lists the names OpenAlex has instead. */
+const UNKNOWN_NAME =
+  /is not a valid (select )?field\. Valid fields (?:for select are|are underscore or hyphenated versions of): (.*)$/s;
+
 /** The body of a refused request; `message` says what the service does not take. */
 const ErrorBody = Schema.Struct({ message: Schema.String });
 
@@ -187,6 +191,13 @@ const response: ServiceProfile.ServiceProfile['response'] = (response) =>
     };
   });
 
+const validNames: ServiceProfile.ServiceProfile['validNames'] = (refusal) => {
+  const [, select, list] = UNKNOWN_NAME.exec(refusal) ?? [];
+  return list === undefined
+    ? undefined
+    : { of: select === undefined ? 'filter' : 'select', names: list.match(/[\w-]+(?:\.[\w-]+)*/g) ?? [] };
+};
+
 /** OpenAlex (https://docs.openalex.org), whose lists are filtered, sorted and paged by query parameters. */
 export const profile: ServiceProfile.ServiceProfile = {
   name: 'openalex',
@@ -197,4 +208,5 @@ export const profile: ServiceProfile.ServiceProfile = {
   request,
   requestOne,
   response,
+  validNames,
 };

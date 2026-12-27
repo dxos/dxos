@@ -15,6 +15,8 @@ import * as Row from '../Row.ts';
 import * as RowId from '../RowId.ts';
 import type * as SourceAdapter from '../SourceAdapter.ts';
 import { type OpenAlexSize, Work, makeOpenAlexService, openAlexMount } from '../testing/index.ts';
+import twoUnknownFilters from '../testing/openalex-records/errors/two-unknown-filters.json';
+import unknownSelect from '../testing/openalex-records/errors/unknown-select.json';
 import * as HttpAdapter from './HttpAdapter.ts';
 import { profile } from './openalex.ts';
 
@@ -703,13 +705,13 @@ describe('HttpAdapter', () => {
       }),
     );
 
-    it.effect('each name the service refuses is an error of its type, for one more request', ({ expect }) =>
+    it.effect('every name the service does not have is an error of its type, for one more request', ({ expect }) =>
       Effect.gen(function* () {
         const sort = check(withFields({ kind: 'column', field: 'a', column: 'works_count', sort: 'nosuch' }));
         const issues = yield* sort.issues;
         expect(issues).toMatchObject([{ severity: 'error', path: 'types.0' }]);
         expect(issues[0].message).toContain('nosuch');
-        expect(issues[0].message).toContain('is not a valid sort');
+        expect(issues[0].message).toContain('works_count');
         expect(sort.service.requests).toHaveLength(4);
 
         const many = check(
@@ -723,11 +725,46 @@ describe('HttpAdapter', () => {
         expect(found.map(({ severity, path }) => [severity, path])).toEqual(Array(4).fill(['error', 'types.0']));
         for (const name of ['badColumn', 'badFilter', 'bad.search', 'badSort']) {
           expect(
-            found.filter(({ message }) => message.includes(`: ${name} is not a valid`)),
+            found.filter(({ message }) => message.includes(`does not take ${name}:`)),
             name,
           ).toHaveLength(1);
         }
-        expect(many.service.requests).toHaveLength(7);
+        // One refusal lists the filters and sorts, and one the fields.
+        expect(many.service.requests).toHaveLength(4);
+      }),
+    );
+
+    it.effect('every bad name is read from the wording of the live service', ({ expect }) =>
+      Effect.gen(function* () {
+        const bodies = [twoUnknownFilters, unknownSelect];
+        let sent = 0;
+        const fetch = async () => Response.json(bodies[sent++], { status: 400 });
+        const fields: Mount.FieldMapping[] = [
+          { kind: 'column', field: 'a', column: 'no_such_field', filter: 'no_such_a', sort: 'no_such_b' },
+          { kind: 'column', field: 'b', column: 'works_count', filter: 'works-count', search: 'display-name.search' },
+        ];
+        const mount = { ...openAlexMount, types: [{ ...institutions, fields: [...institutions.fields, ...fields] }] };
+        const issues = yield* check(mount, { fetch }).issues;
+        expect(issues.map(({ severity, message }) => [severity, /take (\S+):/.exec(message)?.[1]])).toEqual([
+          ['error', 'no_such_a'],
+          ['error', 'no_such_b'],
+          ['error', 'no_such_field'],
+        ]);
+        expect(sent).toBe(2);
+      }),
+    );
+
+    it.effect('a list of names that holds all of the mapping is one error, and is not asked again', ({ expect }) =>
+      Effect.gen(function* () {
+        let sent = 0;
+        const fetch = async () => {
+          sent++;
+          return Response.json(twoUnknownFilters, { status: 400 });
+        };
+        const issues = yield* check({ ...openAlexMount, types: [institutions] }, { fetch }).issues;
+        expect(issues).toMatchObject([{ severity: 'error', path: 'types.0' }]);
+        expect(issues[0].message).toContain('no_such_a');
+        expect(sent).toBe(1);
       }),
     );
 
@@ -753,7 +790,6 @@ describe('HttpAdapter', () => {
           expect(issues).toMatchObject([{ severity: 'error', path: 'types.0' }]);
           expect(sent).toBe(1);
         }
-        // The name is dropped, and the service says the same again.
         const stubborn = async () => Response.json({ message: 'display_name and id are odd' }, { status: 400 });
         const issues = yield* check({ ...openAlexMount, types: [institutions] }, { fetch: stubborn }).issues;
         expect(issues).toHaveLength(1);
