@@ -16,7 +16,8 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
 import { type Space, useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
-import { translations } from '@dxos/react-ui-search/translations';
+import { translations as formTranslations } from '@dxos/react-ui-form/translations';
+import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
@@ -277,7 +278,7 @@ const meta = {
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' }), withRegistry],
   parameters: {
     layout: 'fullscreen',
-    translations,
+    translations: [...searchTranslations, ...formTranslations],
   },
 } satisfies Meta<StoryArgs>;
 

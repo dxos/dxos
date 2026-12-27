@@ -6,6 +6,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
 import React, {
   type PropsWithChildren,
+  type ReactNode,
   createContext,
   useCallback,
   useContext,
@@ -18,17 +19,20 @@ import React, {
 
 import { Filter, Obj, Order, Query, Type } from '@dxos/echo';
 import { Order as SalesOrder, Product } from '@dxos/echo-orm/testing';
+import { Form, type FormFieldMap } from '@dxos/react-ui-form';
 import { Listbox } from '@dxos/react-ui-list';
 import { Masonry } from '@dxos/react-ui-masonry';
 import { SearchList } from '@dxos/react-ui-search';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Icon from '@dxos/react-ui/Icon';
+import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Menu from '@dxos/react-ui/Menu';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Splitter from '@dxos/react-ui/Splitter';
 import * as Tag from '@dxos/react-ui/Tag';
+import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { Tagging, TagIndex } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
@@ -315,10 +319,12 @@ type SpaceMetadataProps = {
   loadStats: () => Promise<SpaceTypeStats[]>;
   /** Changes when a query has run, so the counts are read again at once. */
   revision: number;
+  /** The column's first row, which the search view shows too. */
+  header: ReactNode;
 };
 
 /** The types of the space, with what each holds: rows in the source, live objects, and replicated objects. */
-const SpaceMetadata = ({ loadStats, revision }: SpaceMetadataProps) => {
+const SpaceMetadata = ({ loadStats, revision, header }: SpaceMetadataProps) => {
   const [stats, setStats] = useState<SpaceTypeStats[]>([]);
   useEffect(() => {
     let current = true;
@@ -356,6 +362,7 @@ const SpaceMetadata = ({ loadStats, revision }: SpaceMetadataProps) => {
 
   return (
     <Panel.Root>
+      <Panel.Header>{header}</Panel.Header>
       <Panel.Body>
         <Listbox.Root items={items}>
           <Listbox.Viewport>
@@ -448,14 +455,79 @@ const LabelTags = ({ object }: LabelTagsProps) => {
   );
 };
 
+type Detail = Organization.Organization | Person.Person;
+
+/** The object the detail column shows, and how a card puts itself there. */
+const DetailContext = createContext<{ detail?: Detail; setDetail: (detail: Detail) => void }>({ setDetail: () => {} });
+
+type DetailFormProps = {
+  detail?: Detail;
+  /** The organization the person was reached through, which is the person's employer. */
+  employer?: Organization.Organization;
+};
+
+/** The fields of the selected organization or person, read-only: a mapped row belongs to its own database. */
+const DetailForm = ({ detail, employer }: DetailFormProps) => {
+  const type = Obj.instanceOf(Organization.Organization, detail) ? Organization.Organization : Person.Person;
+  const style = styleOf(Type.getTypename(type));
+  // The form's own ref field looks its target up in a database, and a mapped row is in none.
+  const fieldMap = useMemo<FormFieldMap>(
+    () => ({
+      organization: ({ jsonPath, label, presentation }) => (
+        <Form.Field path={jsonPath} label={label} presentation={presentation}>
+          <Input.Root disabled value={employer?.name ?? ''} data-testid='orm.detail.employer' />
+        </Form.Field>
+      ),
+    }),
+    [employer],
+  );
+  return (
+    <Panel.Root>
+      <Panel.Header>
+        <Toolbar.Root>
+          {detail && (
+            <Layout.Block>
+              <Icon.Icon icon={style.icon} hue={style.hue} />
+            </Layout.Block>
+          )}
+          <Toolbar.Text classNames={detail ? undefined : 'text-fg-muted'}>
+            {detail ? (Obj.getLabel(detail) ?? detail.id) : 'Select an organization or a person'}
+          </Toolbar.Text>
+        </Toolbar.Root>
+      </Panel.Header>
+      <Panel.Body>
+        {detail && (
+          <Form.Root key={detail.id} schema={Type.getSchema(type)} values={detail} fieldMap={fieldMap} readonly>
+            <Form.Viewport scroll>
+              <Form.Content>
+                <Form.Fields exclude={['id']} />
+              </Form.Content>
+            </Form.Viewport>
+          </Form.Root>
+        )}
+      </Panel.Body>
+      <Panel.Footer>
+        <StatusRow data-testid='orm.detail.id'>{detail?.id}</StatusRow>
+      </Panel.Footer>
+    </Panel.Root>
+  );
+};
+
 /** A person as a card: the title row carries the star and the label menu. */
 const PersonTile = ({ data: person }: { data: Person.Person }) => {
   const { enabled, starred, labels, toggleStar } = useAnnotations(person);
+  const { detail, setDetail } = useContext(DetailContext);
   const name = person.fullName ?? person.id;
   const role = describe(person, [person.jobTitle, person.department]);
   const email = person.emails?.[0]?.value;
   return (
-    <Card.Root grid size='sm' data-testid='orm.person'>
+    <Card.Root
+      grid
+      size='sm'
+      selected={detail?.id === person.id}
+      data-testid='orm.person'
+      onClick={() => setDetail(person)}
+    >
       <Card.Header>
         <Layout.Block>
           <Icon.Icon icon={starred ? 'ph--star--fill' : PERSON_STYLE.icon} hue={PERSON_STYLE.hue} />
@@ -493,12 +565,12 @@ const PersonTile = ({ data: person }: { data: Person.Person }) => {
 };
 
 /** An organization as a card in the master list: the list row around it carries selection and the keys. */
-const OrganizationCard = ({ organization }: OrganizationHeaderProps) => {
+const OrganizationCard = ({ organization, selected }: OrganizationHeaderProps & { selected: boolean }) => {
   const { labels } = useAnnotations(organization);
   const name = organization.name ?? organization.id;
   return (
     // `full` gives the card the row's whole width, where a row otherwise places its parts in columns.
-    <Card.Root grid size='sm' data-place='full' data-testid='orm.organization.card'>
+    <Card.Root grid size='sm' selected={selected} data-place='full' data-testid='orm.organization.card'>
       <Card.Header>
         <Layout.Block>
           <Icon.Icon icon={ORGANIZATION_STYLE.icon} hue={ORGANIZATION_STYLE.hue} />
@@ -627,6 +699,8 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
   }, []);
 
   const [starredOnly, setStarredOnly] = useState(false);
+  const [view, setView] = useState('search');
+  const [detail, setDetail] = useState<Detail>();
   const starredAtom = useMemo(
     () => (annotations ? TagIndex.taggedIdsAtom(annotations.index, annotations.starred) : NO_IDS),
     [annotations],
@@ -683,138 +757,161 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
 
   const select = (id: string) => {
     const next = organizations.objects.find((organization) => organization.id === id);
+    if (next) {
+      setDetail(next);
+    }
     if (next && id !== selectedId) {
       setSelected(next);
       setPersonText('');
     }
   };
 
+  const tabs = (
+    <Toolbar.Root>
+      <Toolbar.ToggleGroup
+        type='single'
+        aria-label='View'
+        value={view}
+        // A press on the pressed tab reports no value, and one view is always shown.
+        onValueChange={(value) => value && setView(value)}
+      >
+        <ToggleGroup.Item value='search' label='Search' data-testid='orm.tab.search' />
+        {loadStats && <ToggleGroup.Item value='stats' label='Stats' data-testid='orm.tab.stats' />}
+      </Toolbar.ToggleGroup>
+    </Toolbar.Root>
+  );
+  const detailContext = useMemo(() => ({ detail, setDetail }), [detail]);
+
   return (
     <AnnotationsContext.Provider value={annotations}>
-      <Layout.Grid cols={loadStats ? [3, 6, 2] : [1, 2]} grow classNames='divide-x divide-separator'>
-        <SearchList.Root onSearch={setOrganizationText}>
-          <Panel.Root>
-            <Panel.Header>
-              <Layout.Flex column>
-                <Toolbar.Root>
-                  <Toolbar.Text>ECHO ORM</Toolbar.Text>
-                </Toolbar.Root>
-                {/* Inset as the cards are, so the filter star stands over the cards' stars. */}
-                <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
-                  <SearchList.Input
-                    placeholder='Search organizations'
-                    end={
-                      annotations && (
-                        <Button.Root
-                          variant='ghost'
-                          iconOnly
-                          icon={starredOnly ? 'ph--star--fill' : 'ph--star--regular'}
-                          label={starredOnly ? 'Show all organizations' : 'Show starred organizations'}
-                          aria-pressed={starredOnly}
-                          data-testid='orm.starred-only'
-                          onClick={() => setStarredOnly((value) => !value)}
-                        />
-                      )
-                    }
-                  />
-                </Layout.Flex>
-              </Layout.Flex>
-            </Panel.Header>
-            <Panel.Body>
-              <Listbox.Root
-                items={options}
-                // Rows are mounted only near the view; `measured` because the loading row is shorter than the rest.
-                virtual='measured'
-                value={selectedId ?? ''}
-                onValueChange={select}
-                // A keyboard move selects, while a pointer only highlights the rows it passes.
-                onHighlightChange={(id) => keyboard.current && id && select(id)}
-              >
-                <Listbox.Viewport>
-                  <Listbox.Content
-                    aria-label='Organizations'
-                    data-testid='orm.organizations'
-                    onKeyDownCapture={() => {
-                      keyboard.current = true;
-                    }}
-                    onPointerMove={() => {
-                      keyboard.current = false;
-                    }}
-                  >
-                    {organizations.objects.map((organization) => (
-                      <Listbox.Item key={organization.id} id={organization.id} classNames='p-1'>
-                        <OrganizationCard organization={organization} />
-                      </Listbox.Item>
-                    ))}
-                    {organizations.hasMore && (
-                      <LoadingRow
-                        key='loading'
-                        count={organizations.objects.length}
-                        onReached={organizations.loadMore}
-                      />
-                    )}
-                  </Listbox.Content>
-                </Listbox.Viewport>
-                <Listbox.Empty>No organizations match.</Listbox.Empty>
-              </Listbox.Root>
-            </Panel.Body>
-            <Panel.Footer>
-              <QueryStatus paged={organizations} />
-            </Panel.Footer>
-          </Panel.Root>
-        </SearchList.Root>
-
-        <Splitter.Root
-          orientation='vertical'
-          anchor='end'
-          resizable
-          minSize={8}
-          size={ordersSize}
-          onSizeChange={setOrdersSize}
-          ref={detailRef}
-        >
-          <Splitter.Panel position='start'>
-            <SearchList.Root key={selectedId} onSearch={setPersonText}>
+      <DetailContext.Provider value={detailContext}>
+        <Layout.Grid cols={[3, 5, 4]} grow classNames='divide-x divide-separator'>
+          {view === 'stats' && loadStats ? (
+            <SpaceMetadata
+              loadStats={loadStats}
+              revision={organizations.objects.length + people.objects.length + orders.objects.length}
+              header={tabs}
+            />
+          ) : (
+            <SearchList.Root onSearch={setOrganizationText}>
               <Panel.Root>
                 <Panel.Header>
                   <Layout.Flex column>
-                    {selected ? (
-                      <OrganizationHeader organization={selected} />
-                    ) : (
-                      <Toolbar.Root>
-                        <Toolbar.Text classNames='text-fg-muted'>Select an organization</Toolbar.Text>
-                      </Toolbar.Root>
-                    )}
+                    {tabs}
+                    {/* Inset as the cards are, so the filter star stands over the cards' stars. */}
                     <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
-                      <SearchList.Input placeholder='Search people' disabled={!selected} />
+                      <SearchList.Input
+                        placeholder='Search organizations'
+                        end={
+                          annotations && (
+                            <Button.Root
+                              variant='ghost'
+                              iconOnly
+                              icon={starredOnly ? 'ph--star--fill' : 'ph--star--regular'}
+                              label={starredOnly ? 'Show all organizations' : 'Show starred organizations'}
+                              aria-pressed={starredOnly}
+                              data-testid='orm.starred-only'
+                              onClick={() => setStarredOnly((value) => !value)}
+                            />
+                          )
+                        }
+                      />
                     </Layout.Flex>
                   </Layout.Flex>
                 </Panel.Header>
                 <Panel.Body>
-                  <Masonry.Root Tile={PersonTile}>
-                    <Masonry.Content>
-                      <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
-                    </Masonry.Content>
-                  </Masonry.Root>
+                  <Listbox.Root
+                    items={options}
+                    // Rows are mounted only near the view; `measured` because the loading row is shorter than the rest.
+                    virtual='measured'
+                    // The card marks the selection on its own border, so the list holds none and draws no ring round the row.
+                    value=''
+                    onValueChange={select}
+                    // A keyboard move selects, while a pointer only highlights the rows it passes.
+                    onHighlightChange={(id) => keyboard.current && id && select(id)}
+                  >
+                    <Listbox.Viewport>
+                      <Listbox.Content
+                        aria-label='Organizations'
+                        data-testid='orm.organizations'
+                        onKeyDownCapture={() => {
+                          keyboard.current = true;
+                        }}
+                        onPointerMove={() => {
+                          keyboard.current = false;
+                        }}
+                      >
+                        {organizations.objects.map((organization) => (
+                          <Listbox.Item key={organization.id} id={organization.id} classNames='p-1'>
+                            <OrganizationCard organization={organization} selected={organization.id === selectedId} />
+                          </Listbox.Item>
+                        ))}
+                        {organizations.hasMore && (
+                          <LoadingRow
+                            key='loading'
+                            count={organizations.objects.length}
+                            onReached={organizations.loadMore}
+                          />
+                        )}
+                      </Listbox.Content>
+                    </Listbox.Viewport>
+                    <Listbox.Empty>No organizations match.</Listbox.Empty>
+                  </Listbox.Root>
                 </Panel.Body>
                 <Panel.Footer>
-                  <QueryStatus paged={people} pager />
+                  <QueryStatus paged={organizations} />
                 </Panel.Footer>
               </Panel.Root>
             </SearchList.Root>
-          </Splitter.Panel>
-          <Splitter.ResizeTrigger aria-label='Resize orders' />
-          <Splitter.Panel position='end'>
-            <OrderList orders={orders} empty={selected ? 'No orders.' : 'Select an organization.'} />
-          </Splitter.Panel>
-        </Splitter.Root>
-        {loadStats && (
-          <SpaceMetadata
-            loadStats={loadStats}
-            revision={organizations.objects.length + people.objects.length + orders.objects.length}
-          />
-        )}
-      </Layout.Grid>
+          )}
+
+          <Splitter.Root
+            orientation='vertical'
+            anchor='end'
+            resizable
+            minSize={8}
+            size={ordersSize}
+            onSizeChange={setOrdersSize}
+            ref={detailRef}
+          >
+            <Splitter.Panel position='start'>
+              <SearchList.Root key={selectedId} onSearch={setPersonText}>
+                <Panel.Root>
+                  <Panel.Header>
+                    <Layout.Flex column>
+                      {selected ? (
+                        <OrganizationHeader organization={selected} />
+                      ) : (
+                        <Toolbar.Root>
+                          <Toolbar.Text classNames='text-fg-muted'>Select an organization</Toolbar.Text>
+                        </Toolbar.Root>
+                      )}
+                      <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
+                        <SearchList.Input placeholder='Search people' disabled={!selected} />
+                      </Layout.Flex>
+                    </Layout.Flex>
+                  </Panel.Header>
+                  <Panel.Body>
+                    <Masonry.Root Tile={PersonTile}>
+                      <Masonry.Content>
+                        <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
+                      </Masonry.Content>
+                    </Masonry.Root>
+                  </Panel.Body>
+                  <Panel.Footer>
+                    <QueryStatus paged={people} pager />
+                  </Panel.Footer>
+                </Panel.Root>
+              </SearchList.Root>
+            </Splitter.Panel>
+            <Splitter.ResizeTrigger aria-label='Resize orders' />
+            <Splitter.Panel position='end'>
+              <OrderList orders={orders} empty={selected ? 'No orders.' : 'Select an organization.'} />
+            </Splitter.Panel>
+          </Splitter.Root>
+          <DetailForm detail={detail} employer={selected} />
+        </Layout.Grid>
+      </DetailContext.Provider>
     </AnnotationsContext.Provider>
   );
 };
