@@ -240,32 +240,36 @@ describe('Federator over a web API', () => {
     }),
   );
 
-  it.effect('the rows before a refusal are kept, and the walk goes on after them', ({ expect }) =>
+  it.effect('a page refused part way holds no rows, and a retry of its cursor loses and repeats none', ({ expect }) =>
     Effect.gen(function* () {
       const { federator, service } = yield* makeFixture(countedMounts, { institutions: 450 });
       const query = byWorksCount('asc');
       const whole = yield* federator.query({ query: query.ast, limit: 1_000 });
       expect(whole.rows).toHaveLength(size.organizations + 450);
+      const first = yield* federator.query({ query: query.ast, limit: 25 });
+      const limited = [
+        { mount: 'crm', state: 'ok' },
+        { mount: 'openalex', state: 'limited' },
+      ];
 
-      let cursor: string | undefined;
-      const pages: Federator.QueryAnswer[] = [];
-      for (let page = 0; page < 2; page++) {
-        // One new list of 200 records is served, after the one that a later page asks for again.
-        service.refuse(429, page + 1);
-        const cut = yield* federator.query({ query: query.ast, limit: 1_000, cursor });
-        expect(mountsOf([cut]).filter((mount) => mount === 'openalex').length).toBeGreaterThan(0);
-        expect(cut.sources).toMatchObject([
-          { mount: 'crm', state: 'ok' },
-          { mount: 'openalex', state: 'limited', truncated: true },
-        ]);
-        expect(cut.next).toBeDefined();
-        pages.push(cut);
-        cursor = cut.next;
-      }
+      // One list of 200 records is served, and the next is refused.
+      service.requests.length = 0;
+      service.refuse(429, 1);
+      const stalled = yield* federator.query({ query: query.ast, limit: 1_000, cursor: first.next });
+      expect(service.requests).toHaveLength(2);
+      expect(stalled).toMatchObject({ rows: [], versions: [], next: first.next });
+      expect(stalled.sources).toMatchObject(limited);
+
       service.refuse(undefined);
-      const rest = yield* federator.query({ query: query.ast, limit: 1_000, cursor });
+      const rest = yield* federator.query({ query: query.ast, limit: 1_000, cursor: stalled.next });
       expect(rest.next).toBeUndefined();
-      expect(idsOf([...pages, rest])).toEqual(idsOf([whole]));
+      expect(idsOf([first, rest])).toEqual(idsOf([whole]));
+
+      service.refuse(429, 1);
+      const partial = yield* federator.query({ query: query.ast, limit: 1_000 });
+      expect(partial.rows).toHaveLength(size.organizations);
+      expect(new Set(mountsOf([partial]))).toEqual(new Set(['crm']));
+      expect(partial.sources).toMatchObject(limited);
     }),
   );
 

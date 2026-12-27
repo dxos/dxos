@@ -430,13 +430,14 @@ describe('HttpAdapter', () => {
     }),
   );
 
-  it.effect('a refusal later on keeps the rows read, when no row is missing before them', ({ expect }) =>
+  it.effect('a refusal later on drops the rows read before it, and is not retried', ({ expect }) =>
     Effect.gen(function* () {
       const { service, ask } = setup();
       service.refuse(429, 1);
       const answer = yield* ask(organizations);
-      expect(answer.objects).toHaveLength(200);
-      expect(answer.state).toMatchObject({ state: 'limited', truncated: true });
+      expect(answer).toMatchObject({ rows: [], objects: [], positions: [] });
+      expect(answer.state.state).toBe('limited');
+      expect(service.requests).toHaveLength(2);
 
       service.refuse(429, 1);
       const query = publications.orderBy(Order.property('year', 'desc'));

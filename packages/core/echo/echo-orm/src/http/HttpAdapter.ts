@@ -67,7 +67,7 @@ type Context = {
   client: Client;
 };
 
-/** Appends to `found`, so that the rows before a refusal are kept; returns whether matching rows may be missing. */
+/** Appends to `found`; returns whether matching rows may be missing. */
 type Read = (window: Window, found: Found[]) => Effect.Effect<boolean, ReadError>;
 
 const query = (
@@ -87,18 +87,19 @@ const query = (
     const found: Found[] = [];
     // One row past the cap tells an answer that is cut from one that just fits.
     const window = { position, skip: position ? 0 : skip, wanted: Math.min(limit, Limits.MAX_PAGE_ROWS + 1) };
-    const { state, cut } = yield* read(window, found).pipe(
-      Effect.map((cut) => ({ state: 'ok' as const, cut })),
-      Effect.catchTag('LimitedError', () => Effect.succeed({ state: 'limited' as const, cut: found.length > 0 })),
+    const { state, cut, records } = yield* read(window, found).pipe(
+      Effect.map((cut) => ({ state: 'ok' as const, cut, records: found })),
+      // A source that is refused gives no rows, so that a retry of the page passes over none.
+      Effect.catchTag('LimitedError', () => Effect.succeed({ state: 'limited' as const, cut: false, records: [] })),
     );
     const sqlMs = performance.now() - start;
 
     const objects = yield* toObjects(
       request,
       mapping,
-      found.map(({ row }) => row),
+      records.map(({ row }) => row),
     );
-    const kept = found.slice(0, objects.length);
+    const kept = records.slice(0, objects.length);
     const positions = yield* readable(request, () =>
       kept.map(({ row, token, index }) => [...sortValuesOf(compiled, row), token, index]),
     );
@@ -111,7 +112,7 @@ const query = (
       state: {
         mount: mount.name,
         state,
-        truncated: compiled.truncated || cut || kept.length < found.length,
+        truncated: compiled.truncated || cut || kept.length < records.length,
         scan: false,
         sourceOrder: order.some(({ text }) => text),
         sqlMs,
