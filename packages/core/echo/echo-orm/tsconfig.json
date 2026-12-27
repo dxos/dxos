@@ -1,0 +1,30 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {},
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../common/effect"
+    },
+    {
+      "path": "../../../common/keys"
+    },
+    {
+      "path": "../../../common/random"
+    },
+    {
+      "path": "../../../common/sql-sqlite"
+    },
+    {
+      "path": "../../../sdk/types"
+    },
+    {
+      "path": "../echo"
+    },
+    {
+      "path": "../echo-protocol"
+    }
+  ]
+}

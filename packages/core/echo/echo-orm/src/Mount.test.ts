@@ -1,0 +1,146 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Schema from 'effect/Schema';
+import { describe, test } from 'vitest';
+
+import * as Mount from './Mount.ts';
+
+const catalog: Mount.Catalog = {
+  tables: [
+    {
+      name: 'contacts',
+      columns: [
+        { name: 'contact_id', type: 'INTEGER', primaryKey: true },
+        { name: 'given', type: 'TEXT', primaryKey: false },
+        { name: 'family', type: 'TEXT', primaryKey: false },
+        { name: 'job', type: 'TEXT', primaryKey: false },
+        { name: 'dept', type: 'TEXT', primaryKey: false },
+        { name: 'mail', type: 'TEXT', primaryKey: false },
+        { name: 'org_id', type: 'INTEGER', primaryKey: false },
+        { name: 'ver', type: 'INTEGER', primaryKey: false },
+      ],
+    },
+    {
+      name: 'organizations',
+      columns: [
+        { name: 'org_id', type: 'INTEGER', primaryKey: true },
+        { name: 'title', type: 'TEXT', primaryKey: false },
+        { name: 'phase', type: 'INTEGER', primaryKey: false },
+      ],
+    },
+  ],
+};
+
+const contacts: Mount.TypeMapping = {
+  typename: 'org.dxos.type.person',
+  version: '0.1.0',
+  table: 'contacts',
+  id: { kind: 'integer', columns: ['contact_id'] },
+  rowVersion: { kind: 'column', column: 'ver' },
+  writable: true,
+  fields: [
+    { kind: 'concat', field: 'fullName', columns: ['given', 'family'], separator: ' ' },
+    { kind: 'column', field: 'jobTitle', column: 'job' },
+    { kind: 'column', field: 'department', column: 'dept' },
+    { kind: 'column', field: 'emails.0.value', column: 'mail', codec: 'string' },
+    { kind: 'ref', field: 'organization', columns: ['org_id'], target: 'org.dxos.type.organization' },
+  ],
+};
+
+const organizations: Mount.TypeMapping = {
+  typename: 'org.dxos.type.organization',
+  version: '0.1.0',
+  table: 'organizations',
+  id: { kind: 'integer', columns: ['org_id'] },
+  writable: false,
+  fields: [
+    { kind: 'column', field: 'name', column: 'title' },
+    { kind: 'enum', field: 'status', column: 'phase', values: ['prospect', 'active'] },
+    { kind: 'const', field: 'source', value: 'crm' },
+  ],
+};
+
+const mount: Mount.Mount = { name: 'crm', source: 'crm', tag: 1, types: [contacts, organizations] };
+
+const withContacts = (patch: Partial<Mount.TypeMapping>): Mount.Mount => ({
+  ...mount,
+  types: [{ ...contacts, ...patch }, organizations],
+});
+
+const withField = (index: number, field: Mount.FieldMapping): Mount.Mount =>
+  withContacts({ fields: contacts.fields.map((current, position) => (position === index ? field : current)) });
+
+describe('Mount', () => {
+  test('a valid mount has no issues', ({ expect }) => {
+    expect(Mount.validate(mount, catalog)).toEqual([]);
+  });
+
+  test('names the table the source lacks', ({ expect }) => {
+    expect(Mount.validate(withContacts({ table: 'nope' }), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.table', message: 'Table not in source: nope' },
+    ]);
+  });
+
+  test('names the column the source lacks', ({ expect }) => {
+    expect(Mount.validate(withField(1, { kind: 'column', field: 'jobTitle', column: 'nope' }), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.fields.1.column', message: 'Column not in source: contacts.nope' },
+    ]);
+  });
+
+  test('rejects a tag outside 16 bits', ({ expect }) => {
+    expect(Mount.validate({ ...mount, tag: 65536 }, catalog)).toEqual([
+      { severity: 'error', path: 'tag', message: 'Tag must be an integer from 0 to 65535' },
+    ]);
+  });
+
+  test('rejects a ref whose target no mount maps', ({ expect }) => {
+    const unmapped = withField(4, { kind: 'ref', field: 'organization', columns: ['org_id'], target: 'x.y' });
+    expect(Mount.validate(unmapped, catalog)).toEqual([
+      { severity: 'error', path: 'types.0.fields.4.target', message: 'Type is not mapped: x.y' },
+    ]);
+    expect(Mount.validate(unmapped, catalog, { typenames: ['x.y'] })).toEqual([]);
+  });
+
+  test('rejects a ref over more than one column', ({ expect }) => {
+    const compound = withField(4, {
+      kind: 'ref',
+      field: 'organization',
+      columns: ['org_id', 'ver'],
+      target: 'org.dxos.type.organization',
+    });
+    expect(Mount.validate(compound, catalog)).toEqual([
+      { severity: 'error', path: 'types.0.fields.4.columns', message: 'A ref takes exactly one column' },
+    ]);
+  });
+
+  test('rejects two fields with one path', ({ expect }) => {
+    const duplicate: Mount.Mount = {
+      ...mount,
+      types: [
+        contacts,
+        { ...organizations, fields: [...organizations.fields, { kind: 'const', field: 'name', value: 'x' }] },
+      ],
+    };
+    expect(Mount.validate(duplicate, catalog)).toEqual([
+      { severity: 'error', path: 'types.1.fields.3.field', message: 'Field is mapped twice: name' },
+    ]);
+  });
+
+  test('rejects an id column that is not in the table', ({ expect }) => {
+    expect(Mount.validate(withContacts({ id: { kind: 'integer', columns: ['nope'] } }), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.id.columns.0', message: 'Column not in source: contacts.nope' },
+    ]);
+  });
+
+  test('rejects writable without a rowVersion', ({ expect }) => {
+    expect(Mount.validate(withContacts({ rowVersion: undefined }), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.rowVersion', message: 'A writable type needs a rowVersion' },
+    ]);
+  });
+
+  test('the schema round-trips through JSON', ({ expect }) => {
+    expect(Schema.decodeUnknownSync(Mount.Mount)(JSON.parse(JSON.stringify(mount)))).toEqual(mount);
+  });
+});

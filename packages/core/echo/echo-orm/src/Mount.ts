@@ -1,0 +1,180 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import * as Schema from 'effect/Schema';
+
+/** How a column's value is converted to and from an ECHO field. */
+export const Codec = Schema.Literals(['string', 'number', 'boolean', 'json', 'unix-ms', 'unix-s', 'iso-date', 'bytes']);
+export type Codec = Schema.Schema.Type<typeof Codec>;
+
+/** How a row's key becomes an ECHO object id, and back. */
+export const IdStrategy = Schema.Struct({
+  kind: Schema.Literals(['column', 'integer', 'hash']),
+  columns: Schema.Array(Schema.String),
+});
+export type IdStrategy = Schema.Schema.Type<typeof IdStrategy>;
+
+/** How a row's version is read. */
+export const RowVersionStrategy = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('column'), column: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal('system') }),
+]);
+export type RowVersionStrategy = Schema.Schema.Type<typeof RowVersionStrategy>;
+
+/** How one ECHO field is read from, and written to, the row. */
+export const FieldMapping = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal('column'),
+    field: Schema.String,
+    column: Schema.String,
+    codec: Schema.optional(Codec),
+    writable: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal('concat'),
+    field: Schema.String,
+    columns: Schema.Array(Schema.String),
+    separator: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal('enum'),
+    field: Schema.String,
+    column: Schema.String,
+    values: Schema.Array(Schema.String),
+    writable: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal('ref'),
+    field: Schema.String,
+    columns: Schema.Array(Schema.String),
+    target: Schema.String,
+    writable: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal('const'),
+    field: Schema.String,
+    value: Schema.Unknown,
+  }),
+]);
+export type FieldMapping = Schema.Schema.Type<typeof FieldMapping>;
+
+/** One foreign table as one ECHO type. */
+export const TypeMapping = Schema.Struct({
+  typename: Schema.String,
+  version: Schema.String,
+  table: Schema.String,
+  id: IdStrategy,
+  rowVersion: Schema.optional(RowVersionStrategy),
+  writable: Schema.Boolean,
+  fields: Schema.Array(FieldMapping),
+  extras: Schema.optional(Schema.String),
+});
+export type TypeMapping = Schema.Schema.Type<typeof TypeMapping>;
+
+/** The mapping of one source into one space. */
+export const Mount = Schema.Struct({
+  name: Schema.String,
+  source: Schema.String,
+  tag: Schema.Number,
+  refetchSeconds: Schema.optional(Schema.Number),
+  types: Schema.Array(TypeMapping),
+});
+export type Mount = Schema.Schema.Type<typeof Mount>;
+
+/** The tables and columns a source holds. */
+export const Catalog = Schema.Struct({
+  tables: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      columns: Schema.Array(Schema.Struct({ name: Schema.String, type: Schema.String, primaryKey: Schema.Boolean })),
+    }),
+  ),
+});
+export type Catalog = Schema.Schema.Type<typeof Catalog>;
+
+/** One problem with a mount; `path` is the `.`-separated location in the mount. */
+export const Issue = Schema.Struct({
+  severity: Schema.Literals(['error', 'warning']),
+  path: Schema.String,
+  message: Schema.String,
+});
+export type Issue = Schema.Schema.Type<typeof Issue>;
+
+const MAX_TAG = 0xffff;
+
+/**
+ * Checks a mount against its source's catalog, collecting every issue.
+ * `typenames` are those every mount of the space maps, so a ref to another mount resolves.
+ */
+export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: readonly string[] } = {}): Issue[] => {
+  const issues: Issue[] = [];
+  const error = (path: string, message: string) => issues.push({ severity: 'error', path, message });
+  const typenames = new Set([...mount.types.map((type) => type.typename), ...(options.typenames ?? [])]);
+
+  if (!Number.isInteger(mount.tag) || mount.tag < 0 || mount.tag > MAX_TAG) {
+    error('tag', `Tag must be an integer from 0 to ${MAX_TAG}`);
+  }
+
+  mount.types.forEach((type, typeIndex) => {
+    const typePath = `types.${typeIndex}`;
+    const table = catalog.tables.find((candidate) => candidate.name === type.table);
+    if (!table) {
+      error(`${typePath}.table`, `Table not in source: ${type.table}`);
+    }
+
+    // A missing table is reported once rather than once per column.
+    const columns = table && new Set(table.columns.map((column) => column.name));
+    const checkColumn = (path: string, column: string) => {
+      if (columns && !columns.has(column)) {
+        error(path, `Column not in source: ${type.table}.${column}`);
+      }
+    };
+    const checkColumns = (path: string, names: readonly string[]) =>
+      names.forEach((column, index) => checkColumn(`${path}.${index}`, column));
+
+    checkColumns(`${typePath}.id.columns`, type.id.columns);
+    if (type.rowVersion?.kind === 'column') {
+      checkColumn(`${typePath}.rowVersion.column`, type.rowVersion.column);
+    }
+    if (type.writable && !type.rowVersion) {
+      error(`${typePath}.rowVersion`, 'A writable type needs a rowVersion');
+    }
+
+    const fields = new Set<string>();
+    type.fields.forEach((mapping, fieldIndex) => {
+      const fieldPath = `${typePath}.fields.${fieldIndex}`;
+      if (fields.has(mapping.field)) {
+        error(`${fieldPath}.field`, `Field is mapped twice: ${mapping.field}`);
+      }
+      fields.add(mapping.field);
+
+      switch (mapping.kind) {
+        case 'column':
+        case 'enum':
+          checkColumn(`${fieldPath}.column`, mapping.column);
+          break;
+        case 'concat':
+          checkColumns(`${fieldPath}.columns`, mapping.columns);
+          break;
+        case 'ref':
+          checkColumns(`${fieldPath}.columns`, mapping.columns);
+          if (mapping.columns.length !== 1) {
+            error(`${fieldPath}.columns`, 'A ref takes exactly one column');
+          }
+          if (!typenames.has(mapping.target)) {
+            error(`${fieldPath}.target`, `Type is not mapped: ${mapping.target}`);
+          }
+          break;
+      }
+    });
+  });
+
+  return issues;
+};
+
+/** The mapping of `typename` in this mount. */
+export const findType = (mount: Mount, typename: string): TypeMapping | undefined =>
+  mount.types.find((type) => type.typename === typename);
