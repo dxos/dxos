@@ -194,13 +194,40 @@ describe('createRenderer', () => {
       message([
         { _tag: 'stats' },
         ContentBlock.Text.make({ text: 'Scheduled alarm fired.', disposition: 'synthetic' }),
-        { _tag: 'toolCall', toolCallId: '1', name: 'a', input: '{}', providerExecuted: false },
-        { _tag: 'toolResult', toolCallId: '1', name: 'a', providerExecuted: false, result: 'ok' },
       ]),
     );
 
-    expect(markdown(rendered)).toContain('<synthetic>Scheduled alarm fired.</synthetic>');
-    expect(toolkitTags(rendered)).toBe(1);
+    expect(markdown(rendered)).toBe('<synthetic>Scheduled alarm fired.</synthetic>');
+  });
+
+  test('a synthetic notice collapses into the tool panel when activity follows it', ({ expect }) => {
+    const render = createRenderer('normal');
+    const folded = render(
+      userMessage([
+        ContentBlock.Text.make({ text: 'Mode: supervisor. Plan, do not work.', disposition: 'synthetic' }),
+        { _tag: 'toolCall', toolCallId: '1', name: 'step_add', input: '{}', providerExecuted: false },
+        { _tag: 'toolResult', toolCallId: '1', name: 'step_add', providerExecuted: false, result: 'ok' },
+        ContentBlock.Text.make({ text: 'Skills enabled in this turn.', disposition: 'synthetic' }),
+        { _tag: 'toolCall', toolCallId: '2', name: 'eval', input: '{}', providerExecuted: false },
+        { _tag: 'toolResult', toolCallId: '2', name: 'eval', providerExecuted: false, result: 'ok' },
+      ]),
+    );
+
+    expect(markdown(folded)).not.toContain('<synthetic>');
+    expect(toolkitTags(folded)).toBe(1);
+    expect(markdown(folded)).toContain('Mode: supervisor. Plan, do not work.');
+    expect(markdown(folded)).toContain('Skills enabled in this turn.');
+
+    // A synthetic prompt with no activity after it still renders its own panel.
+    const trailing = render(
+      userMessage([
+        { _tag: 'toolCall', toolCallId: '1', name: 'eval', input: '{}', providerExecuted: false },
+        { _tag: 'toolResult', toolCallId: '1', name: 'eval', providerExecuted: false, result: 'ok' },
+        ContentBlock.Text.make({ text: 'keep going', disposition: 'synthetic' }),
+      ]),
+    );
+    expect(toolkitTags(trailing)).toBe(1);
+    expect(markdown(trailing)).toContain('<synthetic>keep going</synthetic>');
   });
 
   // A message the renderer maps to nothing is dropped as an empty row, so a synthetic-only turn
