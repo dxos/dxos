@@ -168,14 +168,11 @@ const start = async (toggle: HTMLElement, companion: ReturnType<typeof within>) 
   await waitFor(() => expect(companion.getByTestId('brain.facts.toggle')).toHaveTextContent('Stop'), RUN);
 };
 
-/**
- * Before it is started only contacts are found; then the document is read, and so is each paragraph typed after. A
- * paragraph's facts leave with it.
- */
+/** Before it is started only contacts are found; then the document is read, and a name filters its facts. */
 export const TestDocument: Story = {
   ...Document,
   play: async ({ canvasElement }) => {
-    const { toggle, companion, editor } = await open(canvasElement);
+    const { toggle, companion } = await open(canvasElement);
     const names = () => within(companion.getByTestId('brain.insights.names'));
     await waitFor(() => expect(names().getByText('Priya')).toBeVisible(), RUN);
     await expect(names().queryByText('Halden Labs')).toBeNull();
@@ -193,15 +190,31 @@ export const TestDocument: Story = {
     // A fact selects its words in the text, whose bold is not in the quote.
     await userEvent.click(companion.getByText('40 TB of storage'));
     await waitFor(() => expect(canvasElement.querySelector('.cm-selectionBackground')).not.toBeNull(), RUN);
+  },
+};
+
+/**
+ * A paragraph written after the start is read too, and its facts leave with it. Apart from `TestDocument`, since the
+ * pause before what was written is read takes a third of a test's time.
+ */
+export const TestWriting: Story = {
+  ...Document,
+  play: async ({ canvasElement }) => {
+    const { toggle, companion, editor } = await open(canvasElement);
+    await start(toggle, companion);
+    await companion.findByText('annual billing', undefined, RUN);
 
     editor.focus();
-    const lastLine = [...editor.querySelectorAll('.cm-line')].filter(({ textContent }) => textContent).at(-1);
+    const lastLine = () => [...editor.querySelectorAll('.cm-line')].filter(({ textContent }) => textContent).at(-1);
     // By selection, as `userEvent` has no arrow keys in an editable element.
-    document.getSelection()?.selectAllChildren(lastLine ?? editor);
+    document.getSelection()?.selectAllChildren(lastLine() ?? editor);
     document.getSelection()?.collapseToEnd();
-    await userEvent.keyboard('{Enter}{Enter}Mei owns the search page.');
+    // Pasted, as each key redraws the editor, which on a slow machine takes longer than the pause.
+    await userEvent.keyboard('{Enter}{Enter}');
+    await userEvent.paste('Mei owns the search page.');
     await companion.findByText('the search page', undefined, PAUSE);
-    await userEvent.keyboard('{Backspace>25/}');
+    document.getSelection()?.selectAllChildren(lastLine() ?? editor);
+    await userEvent.keyboard('{Backspace}');
     await waitFor(() => expect(companion.queryByText('the search page')).toBeNull(), RUN);
     await expect(companion.getByText('annual billing')).toBeVisible();
   },
