@@ -417,13 +417,21 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   /**
    * Registers a backend that resolves the ids of `spaceId` the space's own database and feeds do not hold.
    * It is asked only after they settle `unavailable`, so it adds no cost to an object the space holds.
+   * A space has one: registering another replaces it.
    */
   registerFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
     this.#fallbackBackends.set(spaceId, backend);
+    this.#loadOpTable.retryUnavailable(backend, (uri) => {
+      const eid = EID.tryParse(uri);
+      return eid !== undefined && EID.getSpaceId(eid) === spaceId;
+    });
   }
 
-  unregisterFallbackLoadBackend(spaceId: SpaceId): void {
-    this.#fallbackBackends.delete(spaceId);
+  /** Does nothing when another backend has replaced `backend`. */
+  unregisterFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
+    if (this.#fallbackBackends.get(spaceId) === backend) {
+      this.#fallbackBackends.delete(spaceId);
+    }
   }
 
   /**

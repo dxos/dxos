@@ -161,6 +161,26 @@ export class LoadOpTable {
   }
 
   /**
+   * Ask a backend registered late for the held ops its space settled `unavailable` without it.
+   * An op stays `unavailable` until the backend has the entity, so no settled request goes back to waiting.
+   */
+  retryUnavailable(backend: LoadBackend, serves: (uri: URI.URI) => boolean): void {
+    for (const op of [...this.#ops.values()]) {
+      // A listener of an op settled earlier in this loop may have released this one.
+      if (op.refcount === 0 || op.state !== 'unavailable' || !serves(op.uri)) {
+        continue;
+      }
+      const probed = backend.probe(op.uri);
+      if (probed) {
+        this.#set(op, 'ready', probed);
+      } else if (op.maxCeiling !== 'working-set') {
+        op.cancel?.();
+        op.cancel = backend.load(op.uri, op.maxCeiling, (state, result) => this.#set(op, state, result));
+      }
+    }
+  }
+
+  /**
    * Decrement the refcount; at zero, cancel IO and drop the op (does not evict the entity from its
    * backing store's working set).
    */
