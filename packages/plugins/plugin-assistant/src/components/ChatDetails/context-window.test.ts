@@ -8,9 +8,6 @@ import { type ContentBlock, Message } from '@dxos/types';
 
 import { type ContextCategoryId, type ContextWindowBreakdown, computeContextWindow } from './context-window.ts';
 
-const make = (role: 'user' | 'assistant' | 'tool', ...blocks: ContentBlock.Any[]) =>
-  Message.make({ sender: { role }, blocks });
-
 const text = (text: string): ContentBlock.Any => ({ _tag: 'text', text });
 
 const note = (text: string): ContentBlock.Any => ({ _tag: 'text', text, disposition: 'synthetic' });
@@ -41,7 +38,11 @@ const tokens = ({ segments }: ContextWindowBreakdown, id: ContextCategoryId) =>
 describe('computeContextWindow', () => {
   test('counts tool calls and results as messages, not as tools', ({ expect }) => {
     const breakdown = computeContextWindow({
-      messages: [make('user', text('Go.')), make('assistant', call(words(100))), make('tool', result(words(1_000)))],
+      messages: [
+        Message.make({ sender: { role: 'user' }, blocks: [text('Go.')] }),
+        Message.make({ sender: { role: 'assistant' }, blocks: [call(words(100))] }),
+        Message.make({ sender: { role: 'tool' }, blocks: [result(words(1_000))] }),
+      ],
     });
     expect(tokens(breakdown, 'tools')).toBe(0);
     expect(breakdown.toolActivityTokens).toBeGreaterThan(1_000);
@@ -49,9 +50,16 @@ describe('computeContextWindow', () => {
   });
 
   test('counts the calls of earlier turns, kept as text, as messages', ({ expect }) => {
-    const turn = [make('user', text('Go.')), make('assistant', call(words(100))), make('tool', result(words(1_000)))];
+    const turn = [
+      Message.make({ sender: { role: 'user' }, blocks: [text('Go.')] }),
+      Message.make({ sender: { role: 'assistant' }, blocks: [call(words(100))] }),
+      Message.make({ sender: { role: 'tool' }, blocks: [result(words(1_000))] }),
+    ];
     const breakdown = computeContextWindow({
-      messages: [...turn, ...Array.from({ length: 5 }, () => make('user', text('And?')))],
+      messages: [
+        ...turn,
+        ...Array.from({ length: 5 }, () => Message.make({ sender: { role: 'user' }, blocks: [text('And?')] })),
+      ],
     });
     expect(tokens(breakdown, 'tools')).toBe(0);
     expect(breakdown.toolActivityTokens).toBeGreaterThan(100);
@@ -68,7 +76,10 @@ describe('computeContextWindow', () => {
 
   test('counts a harness note it does not recognise as context', ({ expect }) => {
     const breakdown = computeContextWindow({
-      messages: [make('user', note(`Mode: worker. ${words(200)}`)), make('user', note('Anything else.'))],
+      messages: [
+        Message.make({ sender: { role: 'user' }, blocks: [note(`Mode: worker. ${words(200)}`)] }),
+        Message.make({ sender: { role: 'user' }, blocks: [note('Anything else.')] }),
+      ],
     });
     expect(tokens(breakdown, 'context')).toBeGreaterThan(200);
     expect(tokens(breakdown, 'tools')).toBe(0);
@@ -77,16 +88,21 @@ describe('computeContextWindow', () => {
   test('counts an image in a tool result as an image, not as its base64 text', ({ expect }) => {
     const breakdown = computeContextWindow({
       messages: [
-        make(
-          'tool',
-          result({
-            _tag: '~@dxos/types/ContentBlock.ContentBlockResult',
-            content: [
-              { _tag: 'text', text: 'A chart.' },
-              { _tag: 'image', source: { type: 'base64', mediaType: 'image/png', data: 'iVBORw0KGgo'.repeat(10_000) } },
-            ],
-          }),
-        ),
+        Message.make({
+          sender: { role: 'tool' },
+          blocks: [
+            result({
+              _tag: '~@dxos/types/ContentBlock.ContentBlockResult',
+              content: [
+                { _tag: 'text', text: 'A chart.' },
+                {
+                  _tag: 'image',
+                  source: { type: 'base64', mediaType: 'image/png', data: 'iVBORw0KGgo'.repeat(10_000) },
+                },
+              ],
+            }),
+          ],
+        }),
       ],
     });
     expect(breakdown.toolActivityTokens).toBeGreaterThan(500);
@@ -96,7 +112,9 @@ describe('computeContextWindow', () => {
   test('counts an unnamed file by its type, not by the content in its URL', ({ expect }) => {
     const url = `data:application/pdf;base64,${'JVBERi0xLjQK'.repeat(10_000)}`;
     const breakdown = computeContextWindow({
-      messages: [make('user', { _tag: 'file', url, mediaType: 'application/pdf' })],
+      messages: [
+        Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'file', url, mediaType: 'application/pdf' }] }),
+      ],
     });
     expect(tokens(breakdown, 'context')).toBeLessThan(50);
   });
@@ -112,8 +130,13 @@ describe('computeContextWindow', () => {
   });
 
   test('shows what the provider counted beyond the estimates as other', ({ expect }) => {
-    const messages = [make('user', text(words(100))), make('assistant', text('Done.'), usage(50_000))];
-    const estimated = computeContextWindow({ messages: [make('user', text(words(100)))] });
+    const messages = [
+      Message.make({ sender: { role: 'user' }, blocks: [text(words(100))] }),
+      Message.make({ sender: { role: 'assistant' }, blocks: [text('Done.'), usage(50_000)] }),
+    ];
+    const estimated = computeContextWindow({
+      messages: [Message.make({ sender: { role: 'user' }, blocks: [text(words(100))] })],
+    });
     const breakdown = computeContextWindow({ messages });
     expect(breakdown.usedTokens).toBe(50_000);
     expect(tokens(breakdown, 'instructions')).toBe(tokens(estimated, 'instructions'));
@@ -123,7 +146,10 @@ describe('computeContextWindow', () => {
 
   test('scales estimates above the provider count down to it', ({ expect }) => {
     const breakdown = computeContextWindow({
-      messages: [make('tool', result(words(10_000))), make('assistant', text('Done.'), usage(5_000))],
+      messages: [
+        Message.make({ sender: { role: 'tool' }, blocks: [result(words(10_000))] }),
+        Message.make({ sender: { role: 'assistant' }, blocks: [text('Done.'), usage(5_000)] }),
+      ],
     });
     expect(breakdown.usedTokens).toBe(5_000);
     expect(tokens(breakdown, 'other')).toBe(0);
@@ -131,10 +157,13 @@ describe('computeContextWindow', () => {
   });
 
   test('adds what was written after the last request to its count', ({ expect }) => {
-    const messages = [make('user', text('Go.')), make('assistant', text('Done.'), usage(5_000))];
+    const messages = [
+      Message.make({ sender: { role: 'user' }, blocks: [text('Go.')] }),
+      Message.make({ sender: { role: 'assistant' }, blocks: [text('Done.'), usage(5_000)] }),
+    ];
     const breakdown = computeContextWindow({
-      messages: [...messages, make('tool', result(words(100)))],
-      laterMessages: [make('assistant', text(words(200)), usage(90_000))],
+      messages: [...messages, Message.make({ sender: { role: 'tool' }, blocks: [result(words(100))] })],
+      laterMessages: [Message.make({ sender: { role: 'assistant' }, blocks: [text(words(200)), usage(90_000)] })],
     });
     expect(breakdown.usedTokens).toBeGreaterThan(5_300);
     expect(breakdown.usedTokens).toBeLessThan(5_400);
