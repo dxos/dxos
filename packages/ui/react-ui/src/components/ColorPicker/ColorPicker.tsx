@@ -202,7 +202,7 @@ const ColorPickerTrigger = ({
                     )}
                   </Tabs.List>
                 )}
-                <Toolbar.Separator variant='gap' />
+                <Toolbar.Spacer />
                 <Button
                   variant='ghost'
                   iconOnly

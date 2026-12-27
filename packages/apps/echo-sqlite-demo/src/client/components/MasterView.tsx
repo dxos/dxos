@@ -181,7 +181,7 @@ export const MasterView = ({
           <Button.Root icon='ph--plus--regular' label='New' iconOnly onClick={onNew} />
 
           {/* The views sit at the end, with the actions that do not fit in the menu beyond them. */}
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
 
           <ToggleGroup.Root
             type='single'

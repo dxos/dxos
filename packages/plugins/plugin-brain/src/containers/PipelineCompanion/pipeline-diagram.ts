@@ -109,8 +109,13 @@ export const pipelineScene = (state: Pipeline.State): string => {
       y: 0,
       color: 'indigo',
     },
-    { id: 'first', text: `first ${moment(sum.first)}`, x: SIDE, y: -24, color: 'indigo', chip: true },
-    { id: 'last', text: `last ${moment(sum.last)}`, x: SIDE, y: 24, color: 'indigo', chip: true },
+    // The parts of a document have no dates, and are not messages.
+    ...(sum.first
+      ? [
+          { id: 'first', text: `first ${moment(sum.first)}`, x: SIDE, y: -24, color: 'indigo', chip: true },
+          { id: 'last', text: `last ${moment(sum.last)}`, x: SIDE, y: 24, color: 'indigo', chip: true },
+        ]
+      : []),
     ...stages.map((stage, index) => ({
       id: `stage${index}`,
       text: stage.label,
@@ -142,7 +147,7 @@ export const pipelineScene = (state: Pipeline.State): string => {
       from: index === 0 ? 'source' : `stage${index - 1}`,
       to: `stage${index}`,
       ...(index === 0
-        ? { text: `${count(sum.items)} ${sum.items === 1 ? 'message' : 'messages'}` }
+        ? { text: `${count(sum.items)}${sum.first ? (sum.items === 1 ? ' message' : ' messages') : ''}` }
         : stages[index - 1].items !== undefined
           ? { text: count(stages[index - 1].items ?? 0) }
           : {}),

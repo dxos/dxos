@@ -6,10 +6,10 @@ export * from './components/index.ts';
 export * from './hooks/index.ts';
 export * from './types.ts';
 export {
-  createGapSeparator,
-  createLineSeparator,
+  createGap,
   createMenuAction,
   createMenuItemGroup,
+  createSpacer,
   executeMenuAction,
   fallbackIcon,
 } from './util.ts';

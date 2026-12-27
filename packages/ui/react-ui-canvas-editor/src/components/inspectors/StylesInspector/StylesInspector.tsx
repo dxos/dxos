@@ -86,7 +86,7 @@ export const StylesInspector = ({
           data-testid='styles-clear'
           onClick={() => onApply?.(undefined)}
         />
-        <Toolbar.Separator variant='gap' />
+        <Toolbar.Spacer />
         <InspectorMenu data-testid='styles-menu'>
           <Menu.Item
             item={{ value: 'delete', label: 'Delete style', icon: 'ph--trash--regular' }}

@@ -112,7 +112,13 @@ const config: Plugin.PluginConfig = Plugin.config({
       { name: 'EditorOperationHandler', environments: ['browser', 'tauri'] },
     ),
     AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
-      roles: [AppSurface.Article, AppSurface.CardContent, AppSurface.Section, AppSurface.Tabpanel],
+      roles: [
+        AppSurface.Article,
+        AppSurface.CardContent,
+        AppSurface.ObjectProperties,
+        AppSurface.Section,
+        AppSurface.Tabpanel,
+      ],
     }),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
     AppCapability.skillDefinition(

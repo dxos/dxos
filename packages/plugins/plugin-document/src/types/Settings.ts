@@ -75,7 +75,8 @@ export const Settings = Schema.Struct({
   grammar: Schema.optional(
     GrammarEngine.annotate({
       title: 'Grammar',
-      description: "Underline grammar mistakes: 'model' sends changed paragraphs to a small, cheap model.",
+      description:
+        "Underline grammar mistakes: 'model' sends the text to a small, cheap model, when a document opens and as it changes.",
     }),
   ),
   experimental: Schema.optional(

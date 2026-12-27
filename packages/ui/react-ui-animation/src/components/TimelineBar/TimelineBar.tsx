@@ -11,6 +11,8 @@ import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
 export type TimelineBarProps = Util.ThemedClassName<{
+  /** Draws the toolbar's border and surface, for a bar floating over a scene. */
+  framed?: boolean;
   /** Shows its controls without letting them change the keys. */
   readonly?: boolean;
   /** Seconds. */
@@ -60,6 +62,7 @@ export const formatTime = (t: number, fps: number): string => {
  */
 export const TimelineBar = ({
   classNames,
+  framed,
   time,
   duration,
   playing,
@@ -129,7 +132,7 @@ export const TimelineBar = ({
   );
   const at = (t: number) => `${duration > 0 ? (t / duration) * 100 : 0}%`;
   return (
-    <Toolbar.Root classNames={mx('min-w-[24rem]', classNames)} data-testid='timeline'>
+    <Toolbar.Root framed={framed} classNames={mx('min-w-[24rem]', classNames)} data-testid='timeline'>
       <Button.Root
         variant='ghost'
         iconOnly

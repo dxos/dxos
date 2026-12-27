@@ -178,7 +178,7 @@ export const PublicationArticle = ({ role, attendableId, subject }: PublicationA
           },
           () => handleAddPost(),
         )
-        .separator()
+        .spacer()
         .action(
           'sync',
           {

@@ -34,7 +34,7 @@ export const FormatToolbar = () => {
           { label: 'Italic', icon: 'ph--text-italic--regular', iconOnly: true },
           () => setLast('Italic'),
         )
-        .separator('line')
+        .gap()
         .action(
           'share',
           {
@@ -94,7 +94,7 @@ export const RowMenu = () => {
           { label: 'Duplicate', icon: 'ph--copy--regular' },
           () => setLast('Duplicate'),
         )
-        .separator('line')
+        .gap()
         .action('delete', { label: 'Delete', icon: 'ph--trash--regular' }, () =>
           setLast('Delete'),
         )

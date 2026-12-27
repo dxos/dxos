@@ -235,7 +235,7 @@ export const TypeArticle = ({ role, space, type, attendableId }: TypeArticleProp
               );
             }),
         )
-        .separator()
+        .spacer()
         .group(
           'layout',
           {

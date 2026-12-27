@@ -22,9 +22,9 @@ On top of the store, the plugin contributes:
   `org.dxos.skill.brain` skill. Skill instructions describe HOW to use the tools (entity-slug
   conventions, confidence filtering, iterative narrowing) — task-specific behavior lives in the
   operations themselves.
-- A `FactsCompanion` surface rendering the plugin's `FactViewer` component over the
-  space's facts as a companion to article subjects, with an entity/predicate filter and an empty
-  state when no facts relate to the subject.
+- One `InsightsCompanion` beside a chat, an email, a document, an outline or any object that takes comments: the names
+  in it, the facts read from it or known to its space, and the runs that read them.
+- A switch for each document and outline that has it read for names and facts, on the device where someone writes.
 
 ## Extensions
 
@@ -189,6 +189,37 @@ op analyzeConversation
 ```
 
 ```mdl
+op analyzeArticle
+  key: org.dxos.operation.brain.analyzeArticle
+  desc: |
+    Brings the memory in step with one document or outline: reads the paragraphs or items it has not read, for facts and
+    for the names of people, organizations, places and events, and forgets what was read from those that were removed.
+    Does nothing while reading is off.
+  input:
+    subject: Ref<Document | Outline>
+    edited?: string[]          # Keys of the paragraphs written on this device; all unread ones otherwise
+    removed?: string[]         # Keys of the paragraphs this device saw removed
+    again?: boolean            # Forgets everything read from it first
+  output: { read: number, facts: number, forgotten: number }
+  requires: [Database, MemoryService, AiService]
+  effects: [memory:write, llm]
+  note: |
+    A paragraph has no id, so it is identified by its words, without formatting. Moving it, formatting it or renaming the
+    heading above it costs no model call.
+```
+
+```mdl
+op setArticleAnalysis
+  key: org.dxos.operation.brain.setArticleAnalysis
+  desc: Starts or stops reading a document or an outline, for everyone in the space.
+  input:
+    subject: Ref<Document | Outline>
+    enabled: boolean
+  output: void
+  requires: [Database]
+```
+
+```mdl
 op setConversationAnalysis
   key: org.dxos.operation.brain.setConversationAnalysis
   desc: Starts or stops a routine that runs op:analyzeConversation as messages arrive, for everyone in the space.
@@ -204,19 +235,30 @@ op setConversationAnalysis
 
 ```mdl
 component FactsCompanion
-  desc: |
-    Facts beside an object, over FactViewer (@dxos/react-ui-rdf), refreshed whenever the space's store applies a
-    batch. Beside a chat, the facts read from that chat; beside an email, those read from its thread; beside anything
-    else, the whole space's. A conversation's facts are listed under the message they were read from, newest first,
-    and a footer holds the switch that starts and stops reading it.
-  props:
-    companionTo?: Obj.Unknown  # The object beside it; none for the active space's facts
-    attendableId?: string      # That object's app-graph node, whose parent is an email's mailbox
+  desc: The facts of the active space over FactViewer (@dxos/react-ui-rdf), refreshed as the store applies a batch.
   state:
     facts: Fact[]              # Loaded from the memory; refreshed on store writes
-    filter: string             # Entity/predicate text filter (FactViewer built-in)
-  slots: {}
-  emits: {}
+```
+
+```mdl
+component InsightsCompanion
+  desc: |
+    What is known about the object beside it. The Insights tab lists the names in it and the facts read from it, under
+    the message, heading or outline item they were read from; the Pipeline tab is component:PipelineCompanion for it. An
+    object that is not read itself shows what its space knows. A footer holds the switch that starts and stops reading.
+  props:
+    companionTo: Obj.Unknown   # The object beside it
+    attendableId?: string      # That object's app-graph node, whose parent is an email's mailbox
+  state:
+    tab: insights | pipeline
+    scope: own | space         # Facts read from the object, or all of its space's
+    name?: string              # The name picked, which limits the facts to those about it
+  layout: |
+    [Insights | Pipeline          This document | Space]
+    [filter ........................................ {}]
+    [Names: Priya (Person · Contact · Facts: 3) …      ]
+    [heading: "quote", subject — predicate — object …  ]
+    [Extracting facts            Read again | Stop     ]
 ```
 
 ```mdl
@@ -250,14 +292,13 @@ component PipelineCompanion
     written beside the facts by `facts-cli trig`): a diagram of its sources with their first and last message,
     its stages in order, the facts written and the model each stage called with its calls and cost, drawn on a
     read-only canvas (`Scene2DView`); then the run's time, counters and cost, and its busiest channels with
-    their cursor. Beside a chat it shows what reading that chat did, and lists the people, organizations,
-    places and events its facts name.
+    their cursor. In component:InsightsCompanion it shows what reading that object did, and lists the names found in it.
   props:
-    companionTo?: Obj             # The chat it is shown beside; none for the active space's memory
+    conversation?: string         # The object it is shown for; none for the active space's memory
   state:
     tab: pipeline | stats         # The diagram, or the tables; the footer's status line shows under both
     pipelines: Pipeline.State[]   # Every run the store records, newest first; refreshed on store writes
-    entities: NamedEntity[]       # Beside a chat: each name in its facts, its kind and whether it is a contact
+    names: NamedEntity[]          # For an object: each name in it, its kind and whether it is a contact
 ```
 
 ## Features
@@ -319,13 +360,12 @@ feat F-2: Assistant access via the brain skill
 ```
 
 ```mdl
-feat F-3: FactViewer companion surface
-  uses: [FactsCompanion]
+feat F-3: Insights companion
+  uses: [InsightsCompanion, FactsCompanion]
 
   req F-3.1:
-    when: an article subject is companioned in a space with a FactStore
-    then: the FactsCompanion surface is available and renders FactViewer over the
-          space's facts
+    when: a layout asks for the space's facts by the `BrainSurface.Facts` role
+    then: FactsCompanion renders FactViewer over the active space's facts
 
   req F-3.2:
     when: the space store has no facts
@@ -333,11 +373,12 @@ feat F-3: FactViewer companion surface
 
   req F-3.3:
     when: a plank shows an object whose type takes comments (a text document)
-    then: a "Facts" companion tab beside it renders FactsCompanion over the facts of that object's space
+    then: an "Insights" companion tab beside it lists the facts and names of that object's space
 
   req F-3.4:
-    when: a plank shows a chat whose messages are in the space, a comment thread or an email
-    then: the Facts tab shows only the facts read from that chat or that email's thread
+    when: a plank shows a chat whose messages are in the space, a comment thread, an email, a document or an outline
+    then: Insights shows only the names in it and the facts read from it, and a switch shows the whole space's instead;
+          a document or an outline that no fact was read from opens on the space's
 
   req F-3.5:
     when: a fact beside a chat or an email is picked
@@ -346,6 +387,23 @@ feat F-3: FactViewer companion surface
   req F-3.6:
     when: a message is deleted
     then: its facts leave the companion at once, and the memory on the next run
+
+  req F-3.7:
+    when: nothing was read from the object
+    then: the people and organizations of the space that its text names are listed, with no model called
+
+  req F-3.8:
+    when: a name is picked
+    then: only the facts about it are listed, until it is picked again
+
+  req F-3.9:
+    when: a fact beside a document or an outline is picked
+    then: its quote is selected in the editor and scrolled into view
+
+  req F-3.10:
+    when: a document names something without saying anything about it
+    then: the name is listed with its kind, and is neither listed as a fact nor returned by a lookup that does not ask
+          for the predicate `mentions`
 ```
 
 ```mdl
@@ -407,8 +465,8 @@ feat F-6: Pipeline state beside the memory
           written, model calls, tokens and catalog cost, time worked, and whether the last run failed
 
   req F-6.4:
-    when: a chat has a companion panel
-    then: a Pipeline tab shows that chat's state, and each name in its facts with its kind and whether it is
+    when: a chat, an email, a document or an outline has a companion panel
+    then: its Pipeline tab shows that object's state, and each name in it with its kind and whether it is
           linked to a contact; no contact is created
 
   req F-6.6:
@@ -434,7 +492,7 @@ feat F-6: Pipeline state beside the memory
 
 ```mdl
 feat F-7: Facts from conversations as they happen
-  uses: [FactsCompanion]
+  uses: [InsightsCompanion]
 
   req F-7.1:
     when: nobody has turned reading on for a chat or mailbox
@@ -478,6 +536,61 @@ feat F-7: Facts from conversations as they happen
     when: a message names a person or organization that is an object of the space
     then: the fact is stored under that object with its type, and the list shows which it is; a name that two of
           them share is linked to neither
+```
+
+```mdl
+feat F-8: Facts from documents and outlines as they are written
+  uses: [InsightsCompanion]
+
+  req F-8.1:
+    when: nobody has turned reading on for a document or an outline
+    then: none of it is sent to a model, and the companion offers to start, saying that everyone in the space sees the
+          results, that reading uses the space's AI budget, and how many paragraphs or items there are to read
+
+  req F-8.2:
+    when: a member turns it on
+    then: that member's device reads the text as it stands, in batches that each keep what they read
+
+  req F-8.3:
+    when: someone writes in it and pauses for 5 seconds
+    then: the device they write on reads the paragraphs they changed, at most every 30 seconds; no other device reads them
+
+  req F-8.4:
+    when: the writer removes or rewrites a paragraph
+    then: the companion hides its facts at once, and the next run on that device forgets them
+
+  req F-8.5:
+    when: a device holds an older copy of the text, in which a paragraph that was read is missing
+    then: the paragraph's facts stay in the memory
+
+  req F-8.6:
+    when: a paragraph that was removed is written again
+    then: it is read again
+
+  req F-8.7:
+    when: reading is turned off while a run is going on, or before it starts, on this device or another
+    then: once this device knows, no more is sent to a model, and what was read is kept; it stays off until a member
+          turns it on again, also where two devices had each turned it on before they synced
+
+  req F-8.8:
+    when: the document or outline is deleted
+    then: a run that is going on stops and forgets what it stored, and a lookup does not return its facts
+
+  req F-8.9:
+    when: a document is in the rich text format
+    then: it is read when its companion opens and not while someone writes, as its editor does not report edits
+
+  req F-8.10:
+    when: a paragraph was read while its writer was still in the middle of it
+    then: the next run on that device forgets what the unfinished text said
+
+  req F-8.11:
+    when: reading a paragraph fails, for example because the AI service is overloaded
+    then: the next run on that device reads it again, without waiting for the document to be opened again
+
+  req F-8.12:
+    when: a document names someone whom an agent watches or is asked about
+    then: naming them alone neither wakes the agent nor counts as something it knows about them
 ```
 
 ## Acceptance
@@ -526,7 +639,7 @@ scenario T-3: SummarizeSubject grounds on facts
 ```mdl
 scenario T-4: FactsCompanion rendering
   given: a space store with facts (storybook)
-  when: FactsCompanion renders over a subject
+  when: FactsCompanion renders
   then:
     - FactViewer shows the facts grouped by subject
     - with an empty store the empty state renders
@@ -563,7 +676,7 @@ test QA-1: Query and summarize facts already in the store
   steps:
     - name: Query facts about the entity
       do: (no direct UI for a structured query — this is the assistant path; a human instead opens
-        the FactsCompanion below and types "alice-smith" into its filter)
+        the InsightsCompanion below and types "alice-smith" into its filter)
       invoke: org.dxos.operation.brain.queryFacts { entity: "alice-smith" }
       capture: queried
       expect: every returned fact has "alice-smith" as its subject or object entity, bounded by
@@ -574,11 +687,11 @@ test QA-1: Query and summarize facts already in the store
       invoke: org.dxos.operation.brain.summarizeSubject { subject: "alice-smith" }
       expect: a grounded summary is returned that cites at least one fact id, with factCount > 0
       assert: return $result.factCount > 0 && $result.summary.length > 0;
-    - name: Open the FactsCompanion
-      do: Companion an object touched by the seeded facts (e.g. the enriched mailbox message) and
-        open its Facts companion panel.
+    - name: Open the InsightsCompanion
+      do: Companion an object touched by the seeded facts (e.g. the enriched mailbox message), open its
+        Insights companion panel and pick Space.
       expect: FactViewer lists the space's facts, filterable by entity/predicate text
-      note: NO `invoke` — FactsCompanion is a read-only React surface, not backed by an operation.
+      note: NO `invoke` — InsightsCompanion is a read-only React surface, not backed by an operation.
 ```
 
 ```mdl
@@ -1029,6 +1142,155 @@ decision D-48: A deleted message's facts give no links, and a contact's new name
   for: user:richburdon
   affects: [F-6.7]
   why: A deleted message's facts stay stored until the next run, and the Facts tab already hides them.
+```
+
+```mdl
+decision D-49: Documents and outlines are read for names and facts as people work on them, with the results in a companion.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-8, F-3, InsightsCompanion]
+```
+
+```mdl
+decision D-50: A document is read on the device where someone writes in it, not on EDGE. Builds on [D-49].
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-8.3, analyzeArticle]
+```
+
+```mdl
+decision D-51: One Insights tab replaces the Facts and Pipeline tabs beside an object. Builds on [D-49].
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-3, F-6.4, InsightsCompanion]
+```
+
+```mdl
+decision D-52: A paragraph is identified by its words without formatting. Fills in [D-49].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.4, F-8.6, analyzeArticle]
+  why: Text has no ids, and a model leaves formatting out of a quote, which is looked for in the words it was given.
+```
+
+```mdl
+decision D-53: Only a device that saw a paragraph removed forgets its facts; the companion hides them everywhere. Fills in [D-50].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.4, F-8.5]
+  why: Facts and text sync separately, so a missing paragraph can be one that has not arrived.
+```
+
+```mdl
+decision D-54: What a document merely names is stored as a `mentions` fact, which lists and lookups leave out. Fills in [D-49].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.10, queryFacts]
+  why: There is one for each paragraph, and a lookup returns 50 rows at most.
+```
+
+```mdl
+decision D-55: The device that turns reading on reads the text as it stands. Fills in [D-50].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.2]
+  why: Every device that shows the companion would otherwise pay for the same text.
+```
+
+```mdl
+decision D-56: A document nothing was read from opens on the space's facts. Fills in [D-51].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.4]
+  why: The Facts tab showed them before, and an empty list would hide them.
+```
+
+```mdl
+decision D-57: A run also forgets paragraphs that this device's last run read and the text no longer has, and reads again those that failed. Fills in [D-53].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.10, F-8.11, analyzeArticle]
+  why: Opening the companion reads the text at once, which can be in the middle of a sentence that no edit reports as removed.
+```
+
+```mdl
+decision D-58: `mentions` facts are kept out of an agent's recall, profiles and watch rules. Fills in [D-54].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.12]
+  why: Recall returns the newest facts first, so one long document would crowd out what is known about a person.
+```
+
+```mdl
+decision D-59: A code fence that is not closed yet ends at the next blank line. Fills in [D-49].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.4, analyzeArticle]
+  why: Someone writing a code block would otherwise make every later paragraph count as removed, and pay to read them all again.
+  rejected: Leaving out the rest of the document, as a renderer does.
+```
+
+```mdl
+decision D-60: An article with several settings objects is read only while all of them say so, and turning reading on or off changes them all. Fills in [D-50].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.7, analyzeArticle]
+  why: Two devices can each make one before they sync, and a member's stop must not be undone by the other's.
+  rejected: Letting the oldest count, which can be the one that was not stopped.
+```
+
+```mdl
+decision D-61: A run stops when its document is deleted. Fills in [D-49].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.8, analyzeArticle]
+  why: It would otherwise store facts after the cleanup that a lookup makes.
+```
+
+```mdl
+decision D-62: The marker a list is written with is formatting. Extends [D-52].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.4, F-8.6]
+  why: `-`, `*` and `+` are drawn alike, so changing one would pay to read the same words again.
+```
+
+```mdl
+decision D-63: A run that stops because its document was deleted forgets the document's facts. Extends [D-61].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.8, analyzeArticle]
+  why: A batch being stored at that moment lands after a lookup's cleanup, and would stay until the next lookup.
+```
+
+```mdl
+decision D-64: What an editor saw edited and removed is reported again after a read that failed, with the next edit or when the editor closes. Extends [D-53].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8, analyzeArticle]
+  why: A read can fail before it reaches the operation, and only this editor knows that the paragraph was removed.
+```
+
+```mdl
+decision D-65: What is edited and removed in an article while its reading is off is remembered until the app closes, and acted on once reading is on again. Extends [D-64].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8, analyzeArticle]
+  why: Reading the text again does not tell a removed paragraph from one that has not synced yet, so its facts would stay.
 ```
 
 Extension block types used in this document are defined below using

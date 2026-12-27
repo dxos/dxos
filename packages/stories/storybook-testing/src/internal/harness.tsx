@@ -463,7 +463,7 @@ const PeersHost = ({ props, shared, onReady, contextId, themeMode, Story }: Peer
       <div className='fixed inset-0 grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-base-surface'>
         <Toolbar.Root>
           {props.title && <span className='px-2 font-medium'>{props.title}</span>}
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           {message && <span className='px-2 text-error-text truncate'>{message}</span>}
           {runtime.peers.length > 1 && (
             <Toolbar.ToggleGroup

@@ -651,7 +651,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
         );
     const tracks = (menu: GridEditorMenu) =>
       menu
-        .separator('line')
+        .gap()
         .group(
           'columns',
           {
@@ -690,7 +690,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
             }
           },
         )
-        .separator('line')
+        .gap()
         .action(
           'distribute',
           {
@@ -706,7 +706,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
         );
     const alignment = (menu: GridEditorMenu) =>
       menu
-        .separator('line')
+        .gap()
         .group(
           'align',
           {
@@ -756,7 +756,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
           },
         );
     const cellEdits = (menu: GridEditorMenu) =>
-      menu.separator('line').action(
+      menu.gap().action(
         'remove-cell',
         {
           label: label('grid.remove-cell.label'),
@@ -768,7 +768,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
       );
     const nesting = (menu: GridEditorMenu) =>
       menu
-        .separator('line')
+        .gap()
         .action(
           'nest',
           {

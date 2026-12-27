@@ -8,4 +8,4 @@ export * from './decorators.tsx';
 export * from './discord.ts';
 export * from './setup-plugin.ts';
 export * from './support-team.ts';
-export * from './fake-comment-agent.ts';
+export * from './fake-comments-agent.ts';

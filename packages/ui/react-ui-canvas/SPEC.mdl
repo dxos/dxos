@@ -284,8 +284,8 @@ component SceneEditor.Root
 component SceneEditor.Viewport
   desc: >
     The dimension's viewport in the shared frame with the inspector panel (`InspectorPanel.Frame`); its children are
-    the floating panels drawn over it. The camera, actions and display parts among them add their items to the editor's
-    one toolbar (testid `scene-bar`), an `ActionToolbar` docked along the top of the canvas (D-67, D-68).
+    the floating panels drawn over it. The actions and display parts among them add their items to the editor's one
+    toolbar (testid `scene-bar`), an `ActionToolbar` docked along the top of the canvas (D-67, D-68).
 ```
 
 ```mdl
@@ -307,14 +307,14 @@ component SceneEditor.Tools
 ```mdl
 component SceneEditor.Actions
   desc: >
-    The actions, in the toolbar after the camera's: the command table's commands. Locked, they go, as every one
+    The actions, leading the toolbar: the command table's commands. Locked, they go, as every one
     edits but Copy.
 ```
 
 ```mdl
 component SceneEditor.Camera
   desc: >
-    The camera's controls, leading the toolbar: fit, actual size, zoom in and out by 1.25, and the zoom as a percentage of the
+    The camera's controls, in a bar of their own that floats at the view's bottom left (D-72): fit, actual size, zoom in and out by 1.25, and the zoom as a percentage of the
     authored camera's. It moves only this viewer's camera, never the scene's.
 ```
 
@@ -339,7 +339,7 @@ component SceneEditor.Notice
 ```mdl
 component SceneEditor.Timeline
   desc: >
-    The Timeline panel, above the actions bar, hidden until the display panel's Timeline toggle shows it: the shots
+    The Timeline panel, above the camera bar, hidden until the display panel's Timeline toggle shows it: the shots
     staging the open scene (a picker when there are several), a play button and a playhead, and a key button that keys
     the selection's animatable fields at the playhead.
 ```
@@ -349,7 +349,7 @@ component SceneEditor.Inspector
   desc: >
     The one inspector panel (`InspectorPanel`), docked beside the viewport or floating over it, with the dock toggle
     on its toolbar. Its sections stack in order — Properties, Views, Objects, Layers, Styles — then the dimension's
-    own; docked, Properties fills the upper half above the rest, split by a seam that can be dragged. In a frame
+    own, edge to edge with no frame of their own (D-74); docked, Properties fills the upper half above the rest, split by a seam that can be dragged. In a frame
     narrower than 800 px it folds to one icon (testid `dock-expand`) that opens it floating, closed again by its
     `dock-collapse` button (D-58).
   slots:
@@ -500,10 +500,10 @@ feat F-17: Camera
 feat F-18: Panels and inspectors
   uses: [org.dxos.scene]
   req F-18.1: One toolbar is docked along the top of the canvas in both dimensions, above the viewport and the
-    docked inspector: the camera's controls at its start, the actions, and the display panel's at its end, with space
-    between the three (D-67, D-68). The other panels float over the viewport: the breadcrumbs top left, the rail at
-    the left below them, and the Timeline along the bottom. A picture (a card, section or slide) that a viewer may
-    move keeps the toolbar floating at its bottom.
+    docked inspector: the actions at its start and the display panel's controls at its end, also where there are no
+    actions, as in a read-only scene (D-67, D-73, D-75). The other panels float over the viewport: the breadcrumbs top left, the camera bar bottom left, the
+    rail at the left between them, and the Timeline along the bottom, above the camera bar (D-72, D-73). A picture (a
+    card, section or slide) that a viewer may move has the breadcrumbs and the camera bar, and no toolbar.
   req F-18.2: One inspector panel serves both dimensions and docks in both; the dock choice is the canvas's view
     state, so it holds in either dimension ([org.dxos.scene#D-66]).
   req F-18.3: The sections are Properties, Views, Objects, Layers and Styles, in that order, then the dimension's
@@ -1188,6 +1188,44 @@ decision D-71: Drawn lines and faces that share a corner with a locked line are 
   affects: [F-15.9]
   why: The locked line stays where it is, so a move would part the corner, and a face whose lines no longer meet is not drawn.
   rejected: Moving only the lines that do not touch it, which would part them from the others.
+```
+
+```mdl
+decision D-72: The zoom buttons at the left of the toolbar move to a floating menu at the bottom left.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-18.1, SceneEditor.Camera]
+```
+
+```mdl
+decision D-73: The zoom percentage moves with its buttons, in both dimensions and in a picture that a viewer may move, whose toolbar held nothing else. The tool rail ends above the camera bar, and the Timeline is drawn above it. Fills in [D-72].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-18.1, SceneEditor.Camera, SceneEditor.Tools, SceneEditor.Timeline]
+  supersedes: D-68
+  why: A narrow view has no room for the Timeline beside the camera bar. The rest of [D-68] stands: the toolbar is a panel header over the viewport and the docked inspector.
+```
+
+```mdl
+decision D-74: An inspector in the panel has no border, padding or rounded corners around it.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [SceneEditor.Inspector]
+```
+
+```mdl
+decision D-75: The buttons at the end of the top toolbar are always at the right, also when the scene is read-only and the buttons at the left are missing.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-18.1, SceneEditor.Display]
+```
+
+```mdl
+decision D-76: The first and last icons of the inspector panel's toolbar line up with the icons and the carets of the inspectors under it.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [SceneEditor.Inspector]
 ```
 
 ---

@@ -49,7 +49,7 @@ const DefaultStory = () => {
         <Toolbar.Root>
           <Button.Root icon='ph--plus--regular' iconOnly label='Add' data-testid='story.add' />
           <Button.Root icon='ph--magnifying-glass--regular' iconOnly label='Search' data-testid='story.search' />
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Button.Root icon='ph--dots-three-vertical--regular' iconOnly label='Menu' data-testid='story.menu' />
         </Toolbar.Root>
       </Panel.Header>
@@ -154,7 +154,7 @@ const LateStepsStory = () => {
         <Toolbar.Root>
           <Button.Root icon='ph--plus--regular' iconOnly label='Add' data-testid='story.add' />
           <Button.Root icon='ph--magnifying-glass--regular' iconOnly label='Search' data-testid='story.search' />
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Button.Root icon='ph--dots-three-vertical--regular' iconOnly label='Menu' data-testid='story.menu' />
         </Toolbar.Root>
       </Panel.Header>

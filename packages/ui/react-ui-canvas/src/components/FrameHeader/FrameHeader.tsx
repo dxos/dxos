@@ -8,11 +8,6 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { mx } from '@dxos/ui-theme';
 
-import { FLOATING_PANEL } from '../../utils/index.ts';
-
-/** The bar the canvas's own toolbars sit in, so the controls match them. */
-const BAR = mx('gap-1 px-2 py-1', FLOATING_PANEL);
-
 export type FrameHeaderProps = {
   title: string;
   caption: string;
@@ -54,7 +49,7 @@ export const FrameHeader = ({
       <div className='text-lg text-fg-muted'>{caption}</div>
     </div>
     <div className={mx('absolute top-2 right-2 w-max', !controls && 'invisible')}>
-      <Toolbar.Root classNames={BAR}>
+      <Toolbar.Root framed classNames='px-2'>
         <Button.Root
           variant='ghost'
           iconOnly

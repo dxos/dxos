@@ -15,7 +15,7 @@ import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { Channel, Message } from '@dxos/types';
 
-import * as ConversationRoutine from '../../ConversationRoutine.ts';
+import * as ConversationRoutine from '../ConversationRoutine.ts';
 import { useFacts } from './use-facts.ts';
 
 /** What a companion's facts were read from. */
@@ -77,6 +77,9 @@ export const useConversationFacts = (conversation: ConversationScope) => {
   const stored = useFacts(client, Obj.getDatabase(conversation.owner)?.spaceId, conversation.uri);
   const { messages, deleted } = useConversationMessages(conversation);
   // A deleted message's facts leave the memory on the routine's next run; until then they are only hidden.
-  const facts = useMemo(() => stored.filter(({ attribution }) => !deleted.has(attribution.source)), [stored, deleted]);
+  const facts = useMemo(
+    () => (stored ?? []).filter(({ attribution }) => !deleted.has(attribution.source)),
+    [stored, deleted],
+  );
   return { facts, messages };
 };

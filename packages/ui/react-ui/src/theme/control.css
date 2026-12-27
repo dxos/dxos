@@ -1051,20 +1051,50 @@
   .dx-toolbar[aria-orientation='vertical'] {
     flex-direction: column;
   }
-  /* A rule divides the toolbar from edge to edge: a horizontal one already spans its column. */
-  .dx-toolbar > .dx-separator[data-orientation='vertical'] {
+  /* As wide with a rule as without, and twice as far from its neighbours as they are from each other. */
+  .dx-toolbar-gap {
+    flex-shrink: 0;
     align-self: stretch;
-    height: auto;
+    width: 1px;
+    margin-inline: calc(3 * var(--dx-control-inset));
+  }
+  .dx-toolbar[aria-orientation='vertical'] > .dx-toolbar-gap {
+    width: auto;
+    height: 1px;
+    margin-inline: 0;
+    margin-block: calc(3 * var(--dx-control-inset));
+  }
+  .dx-toolbar[data-framed] {
+    --dx-toolbar-frame-inset: 0.25rem;
+    gap: var(--dx-toolbar-frame-inset);
+    padding: var(--dx-toolbar-frame-inset);
+    border: 1px solid var(--color-separator);
+    border-radius: var(--radius-sm, 0.25rem);
+    background-color: var(--color-modal-surface);
+    box-shadow: var(--shadow-sm);
+  }
+  /* Out over the frame's inset, so that the rule meets the border. */
+  .dx-toolbar[data-framed] > .dx-toolbar-gap {
+    margin-block: calc(-1 * var(--dx-toolbar-frame-inset));
+    background: var(--color-separator);
+  }
+  .dx-toolbar[data-framed][aria-orientation='vertical'] > .dx-toolbar-gap {
+    margin-block: calc(3 * var(--dx-control-inset));
+    margin-inline: calc(-1 * var(--dx-toolbar-frame-inset));
   }
   /*
    * A visible edge at either end of the toolbar starts one gap in, whether it is a labelled control or a square icon
    * button, so the two ends match. A Block is a cell of its own, even when empty (a Board column's place for a drag
    * handle it does not have). A vertical toolbar's ends are its top and bottom.
    */
-  .dx-toolbar:not([aria-orientation='vertical']):has(> :first-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-gap)) {
+  .dx-toolbar:not([aria-orientation='vertical'], [data-framed]):has(
+      > :first-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-spacer)
+    ) {
     padding-inline-start: calc(var(--dx-gap-size) - var(--dx-control-inset));
   }
-  .dx-toolbar:not([aria-orientation='vertical']):has(> :last-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-gap)) {
+  .dx-toolbar:not([aria-orientation='vertical'], [data-framed]):has(
+      > :last-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-spacer)
+    ) {
     padding-inline-end: calc(var(--dx-gap-size) - var(--dx-control-inset));
   }
   .dx-toolbar > .dx-input {
@@ -1077,7 +1107,7 @@
   .dx-toolbar > .dx-select > .dx-select-trigger {
     width: fit-content;
   }
-  .dx-toolbar-gap {
+  .dx-toolbar-spacer {
     flex: 1;
     min-width: 0;
   }

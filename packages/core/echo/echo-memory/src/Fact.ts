@@ -260,6 +260,18 @@ const holdsAt = (validTo: string | undefined, now: number): boolean => {
   return Number.isNaN(until) || until > now;
 };
 
+/** The predicate of a fact that only says that a document names something. */
+export const MENTIONS = 'mentions';
+
+/**
+ * Whether a fact only says that the document it was read from names something, rather than states anything about it.
+ * There is one for each name in each paragraph, so what looks for facts leaves them out.
+ */
+export const isMention = ({ assertion: { subject, predicate }, attribution }: Fact): boolean =>
+  predicate === MENTIONS &&
+  subject.kind === 'entity' &&
+  subject.entity === EntityKey.make(attribution.conversation ?? attribution.source);
+
 /** The value a term contributes as a join key: the entity key, else the literal. */
 export const termValue = (term: Term): string => (term.kind === 'entity' ? term.entity : term.literal);
 

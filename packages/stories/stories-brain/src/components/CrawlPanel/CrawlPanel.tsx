@@ -113,7 +113,7 @@ export const CrawlPanel = ({
             accept='.txt,.md,text/plain,text/markdown'
             onFileChange={handleFileChange}
           />
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root icon='ph--trash--regular' iconOnly label='Reset' disabled={!!busy} onClick={onReset} />
         </Toolbar.Root>
       </Panel.Header>

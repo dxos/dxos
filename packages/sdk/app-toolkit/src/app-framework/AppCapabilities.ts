@@ -509,7 +509,7 @@ export const CommentScope = Capability$.make<CommentScope>()('org.dxos.app-frame
  * the text of the turn's final reply (absent when the turn produced none), which the review plugin posts to the thread.
  * Contributed by the assistant, so the review plugin owns threads without depending on any AI stack.
  */
-export type CommentAgentRunner = Readonly<{
+export type CommentsAgentRunner = Readonly<{
   run: (input: {
     thread: Thread.Thread;
     subject: Obj.Unknown;
@@ -522,8 +522,8 @@ export type CommentAgentRunner = Readonly<{
 /**
  * @category Capability
  */
-export const CommentAgentRunner = Capability$.make<CommentAgentRunner>()(
-  'org.dxos.app-framework.capability.commentAgentRunner',
+export const CommentsAgentRunner = Capability$.make<CommentsAgentRunner>()(
+  'org.dxos.app-framework.capability.commentsAgentRunner',
 );
 
 /**

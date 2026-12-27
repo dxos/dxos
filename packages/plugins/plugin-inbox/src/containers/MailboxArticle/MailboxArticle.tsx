@@ -752,7 +752,7 @@ const useMailboxActions = (
       // Mailbox-wide jobs (sync, analyze, extract) share the trailing ⋮ menu so the toolbar row stays
       // with the per-view controls; other contributed toolbar actions (Connect) keep their place in the row.
       return builder
-        .separator('gap')
+        .spacer()
         .subgraph(graphActions(graph, get, nodeId, { filter: isToolbarAction, surface: TOOLBAR_DISPOSITION }))
         .action(
           'composeEmail',
@@ -778,7 +778,7 @@ const useMailboxActions = (
             }
             if (mailboxExtractorActions.length > 0) {
               if (jobs.nodes.length > 0 || mailboxActions.length > 0) {
-                menu.separator('line');
+                menu.gap();
               }
               menu.group(
                 'extract',

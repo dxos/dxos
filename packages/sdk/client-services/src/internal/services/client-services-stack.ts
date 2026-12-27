@@ -18,6 +18,7 @@ import * as SqlExport from '@dxos/sql-sqlite/SqlExport';
 
 import * as Events from '../../Events.ts';
 import { type InboxRelay } from '../identity/index.ts';
+import { type FeedRelay } from './feed-syncer.ts';
 import { clientServiceSpecs } from './layer-specs.ts';
 import { type ServiceContextRuntimeProps } from './service-stack.ts';
 
@@ -36,6 +37,8 @@ export type ClientServicesStackOptions = {
   transportFactory?: TransportFactory;
   /** Replaces the EDGE inbox; tests share one relay between clients. */
   inboxRelay?: InboxRelay;
+  /** Carries feed sync in place of EDGE; tests share one relay between clients. */
+  feedRelay?: FeedRelay;
   /** @default true */
   connectionLog?: boolean;
   /**
@@ -125,6 +128,7 @@ const layerSpecsFromConfig = (
           signalManager: options.signalManager,
           transportFactory: options.transportFactory,
           inboxRelay: options.inboxRelay,
+          feedRelay: options.feedRelay,
           connectionLog: options.connectionLog ?? true,
           autoConnect: options.autoConnect ?? true,
         }),
