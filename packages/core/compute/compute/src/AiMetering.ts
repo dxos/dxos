@@ -35,8 +35,8 @@ export const metered: Layer.Layer<AiService.AiService, never, AiService.AiServic
           spanName: call.spanName,
           inputTokens: call.inputTokens,
           outputTokens: call.outputTokens,
-          cacheReadTokens: call.cacheReadTokens,
-          cacheWriteTokens: call.cacheWriteTokens,
+          ...(call.cacheReadTokens !== undefined ? { cacheReadTokens: call.cacheReadTokens } : {}),
+          ...(call.cacheWriteTokens !== undefined ? { cacheWriteTokens: call.cacheWriteTokens } : {}),
           start: call.start,
           end: call.end,
         },
@@ -74,16 +74,11 @@ export const summarize = (events: Iterable<Trace.Event>): Total[] => {
       calls: 0,
       inputTokens: 0,
       outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
     };
     totals.set(key, {
       ...total,
+      ...AiUsage.addTokens(total, call),
       calls: total.calls + 1,
-      inputTokens: total.inputTokens + call.inputTokens,
-      outputTokens: total.outputTokens + call.outputTokens,
-      cacheReadTokens: total.cacheReadTokens + call.cacheReadTokens,
-      cacheWriteTokens: total.cacheWriteTokens + call.cacheWriteTokens,
     });
   }
   return [...totals.values()].map(({ modelId, ...total }) => {

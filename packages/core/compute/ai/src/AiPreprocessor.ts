@@ -16,6 +16,7 @@ import * as Effect from 'effect/Effect';
 import * as Function from 'effect/Function';
 import * as Match from 'effect/Match';
 import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 import * as TokenX from 'tokenx';
 
 import { invariant } from '@dxos/invariant';
@@ -49,19 +50,19 @@ export const preprocessPrompt: (
      */
     tools?: readonly string[];
     /**
-     * How many turns, counted back from the last and including it, keep their tool calls, tool results and reasoning;
-     * older turns keep only what was said (see {@link compactEarlierTurns}). Absent, every turn is kept whole.
+     * Which turns keep their tool calls, tool results and reasoning; older turns keep only what was said (see
+     * {@link compactEarlierTurns}). Absent, every turn is kept whole.
      */
-    fullTurns?: number;
+    turnWindow?: TurnWindow;
   },
 ) => Effect.Effect<Prompt.Prompt, PromptPreprocesorError, never> = Effect.fn('preprocessPrompt')(function* (
   messages,
-  { system, cacheControl = 'no-cache', tools, fullTurns } = {},
+  { system, cacheControl = 'no-cache', tools, turnWindow } = {},
 ) {
   return yield* Function.pipe(
     messages,
     applySummaryTrimming,
-    Effect.map(fullTurns === undefined ? Function.identity : compactEarlierTurns(fullTurns)),
+    Effect.map(turnWindow === undefined ? Function.identity : compactEarlierTurns(turnWindow)),
     Effect.map(tools === undefined ? Function.identity : retireUnofferedToolCalls(new Set(tools))),
     Effect.map(groupAssistantMessages),
     Effect.flatMap(
@@ -507,7 +508,7 @@ const convertAssistantMessagePart: (
           name: block.name,
           params,
           providerExecuted: block.providerExecuted,
-          ...(block.providerMetadata ? { options: block.providerMetadata } : {}),
+          ...(block.providerMetadata ? { options: withProtocolSignature(block.providerMetadata) } : {}),
         });
       }
       case 'toolResult':
@@ -843,10 +844,44 @@ const startsTurn = (message: Message.Message): boolean =>
       : !TURN_INTERNALS.has(block._tag),
   );
 
+/** Which turns of a conversation a request carries whole. */
+export type TurnWindow = {
+  /** Turns, counted back from the last and including it, that are always whole. */
+  readonly full: number;
+  /**
+   * How many turns are compacted at a time. Compacting a turn rewrites the prompt from that turn on, which the
+   * provider then reads at the full price instead of from its cache, so it happens once every `batch` turns.
+   */
+  readonly batch: number;
+};
+
+/** Where calls Gemini made before EDGE's AI protocol (12 to 16 December 2026) keep their signature. */
+const ChatCompletionsSignature = Schema.Struct({
+  chatCompletions: Schema.Struct({
+    extra_content: Schema.Struct({ google: Schema.Struct({ thought_signature: Schema.String }) }),
+  }),
+});
+
+/** Repeats an old call's signature under the protocol's key, since Gemini rejects a conversation that lost one. */
+const withProtocolSignature = (metadata: Prompt.ProviderOptions): Prompt.ProviderOptions =>
+  metadata.google === undefined && Schema.is(ChatCompletionsSignature)(metadata)
+    ? { ...metadata, google: { thoughtSignature: metadata.chatCompletions.extra_content.google.thought_signature } }
+    : metadata;
+
 /**
- * Compacts every turn before the last `fullTurns`: its tool results, reasoning and stats are dropped, and each tool call
- * becomes a note of what was called and with what input, so the prompts, the replies and everything the agent did
- * stay.
+ * How many turns, from the first, are compacted in a conversation of `turns` turns. It depends on the count alone, so
+ * every client and thread that reads the same history builds the same prompt, and it changes only every `batch` turns.
+ */
+export const compactedTurns = (turns: number, { full, batch }: TurnWindow): number => {
+  invariant(Number.isInteger(full) && full >= 0, 'full must be a non-negative integer');
+  invariant(Number.isInteger(batch) && batch >= 1, 'batch must be a positive integer');
+  return turns <= full ? 0 : Math.floor((turns - full) / batch) * batch;
+};
+
+/**
+ * Compacts the turns before the window (see {@link compactedTurns}): each one's tool results, reasoning and stats are
+ * dropped, and each tool call becomes a note of what was called and with what input, so the prompts, the replies and
+ * everything the agent did stay.
  *
  * A long conversation otherwise resends every earlier turn's tool output with every model call: a Discord thread four
  * days old added 11-15k input tokens to each call of a new turn, most of it results. The calls themselves stay because an
@@ -855,14 +890,14 @@ const startsTurn = (message: Message.Message): boolean =>
  * sequence.
  */
 const compactEarlierTurns =
-  (fullTurns: number) =>
+  (window: TurnWindow) =>
   (messages: readonly Message.Message[]): readonly Message.Message[] => {
-    invariant(Number.isInteger(fullTurns) && fullTurns >= 0, 'fullTurns must be a non-negative integer');
     const starts = messages.flatMap((message, index) => (startsTurn(message) ? [index] : []));
-    if (starts.length <= fullTurns) {
+    const compacted = compactedTurns(starts.length, window);
+    if (compacted === 0) {
       return messages;
     }
-    const keepFrom = fullTurns === 0 ? messages.length : starts[starts.length - fullTurns];
+    const keepFrom = compacted === starts.length ? messages.length : starts[compacted];
     const earlier = messages.slice(0, keepFrom).flatMap((message) => {
       if (!message.blocks.some((block) => TURN_INTERNALS.has(block._tag))) {
         return [message];

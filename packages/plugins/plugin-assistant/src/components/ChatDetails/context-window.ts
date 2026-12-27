@@ -2,8 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Model } from '@dxos/ai';
-import { createSystemPrompt } from '@dxos/assistant';
+import { AiPreprocessor, Model } from '@dxos/ai';
+import { AiRequest, createSystemPrompt } from '@dxos/assistant';
 import { DXN } from '@dxos/keys';
 import { estimateTokenCount } from '@dxos/react-ui-trace';
 import { ContentBlock, type Message } from '@dxos/types';
@@ -11,9 +11,6 @@ import { type Hue } from '@dxos/ui-theme';
 import { Unit } from '@dxos/util';
 
 import { DEFAULT_MODEL } from '../../chat-model/presets.ts';
-
-/** Turns kept with full tool calls and results before `AiRequest` compacts earlier turns. */
-const FULL_TURNS = 5;
 
 /** Characters kept when an earlier turn's tool call is retired into a text note. */
 const MAX_RETIRED_INPUT = 2_000;
@@ -50,6 +47,7 @@ export type ContextWindowBreakdown = {
   readonly usedTokens: number;
   readonly contextWindow?: number;
   readonly freeTokens?: number;
+  /** Prompt tokens of the last call read from the provider's cache; absent when it did not report them. */
   readonly cachedTokens?: number;
   readonly modelLabel?: string;
   readonly segments: readonly ContextWindowSegment[];
@@ -267,7 +265,8 @@ export const computeContextWindow = ({
 
   const active = trimToLatestSummary(messages);
   const starts = active.flatMap((message, index) => (startsTurn(message) ? [index] : []));
-  const keepFullFrom = starts.length <= FULL_TURNS ? 0 : starts[starts.length - FULL_TURNS];
+  const compactedTurns = AiPreprocessor.compactedTurns(starts.length, AiRequest.TURN_WINDOW);
+  const keepFullFrom = compactedTurns === 0 ? 0 : starts[compactedTurns];
 
   let lastStatsMessageIndex = -1;
   let lastStats: ContentBlock.Stats | undefined;
@@ -328,9 +327,8 @@ export const computeContextWindow = ({
   return {
     usedTokens,
     ...(contextWindow !== undefined ? { contextWindow, freeTokens: Math.max(0, contextWindow - usedTokens) } : {}),
-    ...(lastStats?.usage?.cacheReadTokens !== undefined && lastStats.usage.cacheReadTokens > 0
-      ? { cachedTokens: lastStats.usage.cacheReadTokens }
-      : {}),
+    // Zero is shown, as a prompt the provider read whole; a provider that does not report it shows nothing.
+    ...(lastStats?.usage?.cacheReadTokens !== undefined ? { cachedTokens: lastStats.usage.cacheReadTokens } : {}),
     ...(modelInfo.label ? { modelLabel: modelInfo.label } : {}),
     segments,
   };

@@ -438,6 +438,35 @@ describe('streamed finish part', () => {
     }),
   );
 
+  // OpenAI and Vertex count cached prompt tokens in one place, DeepSeek in another; a provider that says nothing must
+  // not read as one whose cache never hits.
+  it.effect.each([
+    { usage: { prompt_tokens_details: { cached_tokens: 8 } }, expected: { cacheRead: 8, uncached: 3 } },
+    { usage: { prompt_tokens_details: { cached_tokens: 0 } }, expected: { cacheRead: 0, uncached: 11 } },
+    { usage: { prompt_cache_hit_tokens: 6 }, expected: { cacheRead: 6, uncached: 5 } },
+    { usage: {}, expected: { cacheRead: undefined, uncached: undefined } },
+  ])(
+    'reports the cached prompt tokens of $usage',
+    Effect.fn(function* ({ usage, expected }) {
+      const parts = yield* LanguageModel.streamText({ prompt: 'hi' }).pipe(
+        Stream.runCollect,
+        Effect.provide(
+          serveSseStream([
+            delta('ok', 'stop'),
+            '',
+            chunk({ choices: [], usage: { prompt_tokens: 11, completion_tokens: 5, total_tokens: 16, ...usage } }),
+            '',
+            'data: [DONE]',
+            '',
+          ]),
+        ),
+      );
+      const [finish] = parts.filter((part) => part.type === 'finish');
+      const { total, cacheRead, uncached } = finish.usage.inputTokens;
+      expect({ total, cacheRead, uncached }).toEqual({ total: 11, ...expected });
+    }),
+  );
+
   // A stream cut off before any `finish_reason` reports no finish, rather than a synthetic one.
   it.effect(
     'is omitted when the stream never finishes',

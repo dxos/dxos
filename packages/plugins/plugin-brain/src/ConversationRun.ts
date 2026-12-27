@@ -39,11 +39,11 @@ const stagesOf = ({ unit }: Run): readonly (readonly [id: string, label: string]
 ];
 
 const usageOf = ({ model, modelId, ...call }: AiUsage.Call): Pipeline.ModelUsage => {
-  const tokens = {
+  const tokens: AiUsage.Tokens = {
     inputTokens: call.inputTokens,
     outputTokens: call.outputTokens,
-    cacheReadTokens: call.cacheReadTokens,
-    cacheWriteTokens: call.cacheWriteTokens,
+    ...(call.cacheReadTokens !== undefined ? { cacheReadTokens: call.cacheReadTokens } : {}),
+    ...(call.cacheWriteTokens !== undefined ? { cacheWriteTokens: call.cacheWriteTokens } : {}),
   };
   const pricing = modelId === undefined ? undefined : AiUsage.pricingOf(modelId);
   return { model, calls: 1, ...tokens, ...(pricing ? { costUsd: AiUsage.cost(tokens, pricing) } : {}) };
@@ -57,10 +57,7 @@ const addUsage = (usages: readonly Pipeline.ModelUsage[], next: Pipeline.ModelUs
   const sum: Pipeline.ModelUsage = {
     model: known.model,
     calls: known.calls + next.calls,
-    inputTokens: known.inputTokens + next.inputTokens,
-    outputTokens: known.outputTokens + next.outputTokens,
-    cacheReadTokens: known.cacheReadTokens + next.cacheReadTokens,
-    cacheWriteTokens: known.cacheWriteTokens + next.cacheWriteTokens,
+    ...AiUsage.addTokens(known, next),
     ...(known.costUsd !== undefined && next.costUsd !== undefined ? { costUsd: known.costUsd + next.costUsd } : {}),
   };
   return usages.map((usage) => (usage === known ? sum : usage));

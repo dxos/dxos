@@ -19,7 +19,7 @@ import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as AtomEx from '@dxos/effect/AtomEx';
 import { Text } from '@dxos/schema';
-import { Message } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import { ChatContextPanel } from './ChatDetails.tsx';
 import { computeContextWindow } from './context-window.ts';
@@ -158,5 +158,14 @@ describe('context drawer', () => {
     expect(trimmed.cachedTokens).toBe(3_200);
     expect(trimmed.segments.reduce((sum, segment) => sum + segment.tokens, 0)).toBe(trimmed.usedTokens);
     expect(trimmed.segments.find((segment) => segment.id === 'tools')).toBeUndefined();
+  });
+
+  test('computeContextWindow shows a cache that served nothing, and nothing when the provider did not report it', () => {
+    const cachedTokens = (usage: ContentBlock.Stats['usage']) =>
+      computeContextWindow({
+        messages: [Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'stats', usage }] })],
+      }).cachedTokens;
+    expect(cachedTokens({ inputTokens: 4_000, outputTokens: 100, cacheReadTokens: 0 })).toBe(0);
+    expect(cachedTokens({ inputTokens: 4_000, outputTokens: 100 })).toBeUndefined();
   });
 });

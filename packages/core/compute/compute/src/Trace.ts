@@ -860,8 +860,10 @@ export const ModelCall = EventType('ai.modelCall', {
     spanName: Schema.optional(Schema.String),
     inputTokens: Schema.Number,
     outputTokens: Schema.Number,
-    cacheReadTokens: Schema.Number,
-    cacheWriteTokens: Schema.Number,
+    /** Absent when the provider did not report it, which is not the same as zero. */
+    cacheReadTokens: Schema.optional(Schema.Number),
+    /** Absent when the provider did not report it. */
+    cacheWriteTokens: Schema.optional(Schema.Number),
     /** Epoch milliseconds. */
     start: Schema.Number,
     end: Schema.Number,

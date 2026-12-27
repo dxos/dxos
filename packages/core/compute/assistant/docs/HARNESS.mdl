@@ -668,6 +668,22 @@ feat F-5: The process host
     then: it is an extension or a producer, and `SessionProcess` changes only in what it passes
 ```
 
+```mdl
+feat F-10: Prompt caching
+
+  req F-10.1:
+    when: a turn makes another model call, or the conversation's next turn begins
+    then: the request begins with the whole of the request before it, so a provider that caches by prefix reads it from
+          its cache; the exceptions are [F-10.2], a summary, and a change of the system prompt or the tools
+  req F-10.2:
+    when: the conversation has 10 turns, and again at every fifth turn after
+    then: the five oldest turns still whole keep only what was said and which calls were made; the last five to nine
+          turns stay whole
+  req F-10.3:
+    when: two clients or threads read the same history
+    then: they compact the same turns, since the boundary follows from the number of turns alone
+```
+
 ## Changelog
 
 ```mdl
@@ -1299,4 +1315,30 @@ decision D-66: The host watches the session's tasks and records each change of s
   affects: [Timing, F-6.11, F-6.12]
   why: A tool, a person and another device can each set a task's status, and only the task sees them all.
   rejected: An event written by the task tool, which misses a task that a person marks done.
+```
+
+```mdl
+decision D-67: Prompt caching must work for the model the coding agent uses, with manual or e2e tests for it.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-10]
+```
+
+```mdl
+decision D-68: Old turns are compacted five at a time instead of one at each prompt. Fills in [D-67].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.2, F-10.3]
+  why: Compacting a turn rewrites the prompt from that turn on, and Gemini reads what follows at twenty times the cached price; one turn at each prompt paid that every time.
+  rejected: Compacting only when the conversation is summarized, which resends every old tool result until then and costs more on long chats of small turns.
+```
+
+```mdl
+decision D-69: Tests in CI compare consecutive requests as they are sent, for code mode and standard mode. Tests against Google itself are manual, and judge the cached share of several requests together. Fills in [D-67].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.1]
+  why: The prefix is ours to keep and can be checked for nothing, while Google's cache is best effort and each live run costs money.
 ```

@@ -882,7 +882,9 @@ describe('AiPreprocessor.preprocessPrompt with full turns', () => {
     'an earlier turn keeps what was said, and only the last turns keep their calls and results',
     Effect.fn(function* ({ expect }) {
       const parts = partsOf(
-        yield* AiPreprocessor.preprocessPrompt([...turn(1), ...turn(2), ...turn(3)], { fullTurns: 2 }),
+        yield* AiPreprocessor.preprocessPrompt([...turn(1), ...turn(2), ...turn(3)], {
+          turnWindow: { full: 2, batch: 1 },
+        }),
       );
       const callIds = parts.flatMap(({ part }) => (part.type === 'tool-call' ? [part.id] : []));
       expect(callIds).toEqual(['call-2', 'call-3']);
@@ -922,11 +924,34 @@ describe('AiPreprocessor.preprocessPrompt with full turns', () => {
           { _tag: 'toolResult', toolCallId: 'post-1', name: 'post', result: '"sent"', providerExecuted: false },
         ]),
       ];
-      const parts = partsOf(yield* AiPreprocessor.preprocessPrompt([...posted, ...turn(2)], { fullTurns: 1 }));
+      const parts = partsOf(
+        yield* AiPreprocessor.preprocessPrompt([...posted, ...turn(2)], { turnWindow: { full: 1, batch: 1 } }),
+      );
       const texts = parts.flatMap(({ part }) => (part.type === 'text' ? [part.text] : []));
       expect(texts.some((text) => text.includes('The migration moved to Friday.'))).toBe(true);
       expect(parts.some(({ part }) => part.type === 'tool-call' && part.id === 'post-1')).toBe(false);
       expect(parts.some(({ part }) => part.type === 'tool-result' && part.id === 'post-1')).toBe(false);
+    }),
+  );
+
+  it.effect(
+    'turns are compacted a batch at a time, so the prompt only grows in between',
+    Effect.fn(function* ({ expect }) {
+      const window = { full: 2, batch: 3 };
+      expect(Array.from({ length: 9 }, (_, turns) => AiPreprocessor.compactedTurns(turns, window))).toEqual([
+        0, 0, 0, 0, 0, 3, 3, 3, 6,
+      ]);
+      const history = Array.from({ length: 9 }, (_, index) => turn(index + 1));
+      const prompts = yield* Effect.forEach(history, (_, index) =>
+        AiPreprocessor.preprocessPrompt(history.slice(0, index + 1).flat(), { turnWindow: window }).pipe(
+          Effect.map((prompt) => partsOf(prompt).map((entry) => JSON.stringify(entry))),
+        ),
+      );
+      const rewritten = prompts.slice(1).flatMap((parts, index) => {
+        const before = prompts[index];
+        return before.every((part, position) => part === parts[position]) ? [] : [index + 2];
+      });
+      expect(rewritten).toEqual([5, 8]);
     }),
   );
 
@@ -941,7 +966,7 @@ describe('AiPreprocessor.preprocessPrompt with full turns', () => {
   it.effect(
     'no full turns keeps only what was said, once',
     Effect.fn(function* ({ expect }) {
-      const parts = partsOf(yield* AiPreprocessor.preprocessPrompt(turn(1), { fullTurns: 0 }));
+      const parts = partsOf(yield* AiPreprocessor.preprocessPrompt(turn(1), { turnWindow: { full: 0, batch: 1 } }));
       expect(parts.filter(({ part }) => part.type === 'tool-call')).toHaveLength(0);
       const texts = parts.flatMap(({ part }) => (part.type === 'text' ? [part.text] : []));
       expect(texts).toEqual(['Request 1.', '[Called `eval`. Input: {"code":"1"}]', 'Reply 1.']);
@@ -960,7 +985,7 @@ describe('AiPreprocessor.preprocessPrompt with full turns', () => {
       // Counted as a turn, the notice would push turn 2 out of the last two.
       const parts = partsOf(
         yield* AiPreprocessor.preprocessPrompt([...turn(1), ...turn(2), notice, image, ...turn(3).slice(1)], {
-          fullTurns: 2,
+          turnWindow: { full: 2, batch: 1 },
         }),
       );
       const callIds = parts.flatMap(({ part }) => (part.type === 'tool-call' ? [part.id] : []));

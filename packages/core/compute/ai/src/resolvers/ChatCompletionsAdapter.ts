@@ -210,11 +210,18 @@ type OpenAiChatResponse = {
     };
     finish_reason: string;
   }>;
-  usage?: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-  };
+  usage?: OpenAiUsage;
+};
+
+/** Token usage as OpenAI-format providers report it. */
+type OpenAiUsage = {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  /** Where OpenAI, and Vertex with it, report the prompt tokens read from the cache. */
+  prompt_tokens_details?: { cached_tokens?: number } | null;
+  /** Where DeepSeek reports them. */
+  prompt_cache_hit_tokens?: number;
 };
 
 /**
@@ -263,11 +270,7 @@ type OpenAiStreamChunk = {
     finish_reason: string | null;
   }>;
   /** Present only on the final chunk, and only when `stream_options.include_usage` was requested. */
-  usage?: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-  };
+  usage?: OpenAiUsage;
 };
 
 /**
@@ -631,6 +634,7 @@ const extractResponse = (
   reasoning?: string;
   toolCalls: NormalizedToolCall[];
   inputTokens?: number;
+  cachedTokens?: number;
   outputTokens?: number;
   finishReason: Response.FinishReason;
 } => {
@@ -657,12 +661,27 @@ const extractResponse = (
         reasoning: choice?.message?.reasoning_content ?? undefined,
         toolCalls,
         inputTokens: r.usage?.prompt_tokens,
+        cachedTokens: cachedTokenCount(r.usage),
         outputTokens: r.usage?.completion_tokens,
         finishReason: toolCalls.length > 0 ? 'tool-calls' : mappedReason,
       };
     }
   }
 };
+
+// The body is an unvalidated cast over `JSON.parse`; a non-numeric count would otherwise reach the finish payload and
+// telemetry as a string.
+const tokenCount = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined);
+
+/** Prompt tokens read from the provider's cache; `undefined` when the provider did not report any count. */
+const cachedTokenCount = (usage: OpenAiUsage | null | undefined): number | undefined =>
+  tokenCount(usage?.prompt_tokens_details?.cached_tokens) ?? tokenCount(usage?.prompt_cache_hit_tokens);
+
+/** Input usage as a finish part carries it: the cached share only when the provider reported it. */
+const inputUsage = (total: number | undefined, cached: number | undefined) =>
+  total === undefined || cached === undefined
+    ? { total }
+    : { total, cacheRead: cached, uncached: Math.max(total - cached, 0) };
 
 const mapOpenAiFinishReason = (reason: string | null | undefined): Response.FinishReason => {
   switch (reason) {
@@ -685,6 +704,7 @@ type ParsedStreamChunk = {
   reasoning?: string;
   done: boolean;
   inputTokens?: number;
+  cachedTokens?: number;
   outputTokens?: number;
   finishReason?: Response.FinishReason;
   /** Fully-assembled tool calls present in this chunk (Ollama). */
@@ -732,9 +752,6 @@ const parseStreamChunk = (line: string, apiFormat: ApiFormat): ParsedStreamChunk
         }
         const chunk = JSON.parse(data) as OpenAiStreamChunk;
         const choice = chunk.choices?.[0];
-        // The chunk is an unvalidated cast over `JSON.parse`; a non-numeric count would otherwise
-        // reach the finish payload and telemetry as a string.
-        const tokenCount = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined);
         const deltas = choice?.delta?.tool_calls?.map((tc) => ({
           index: tc.index,
           id: tc.id,
@@ -747,6 +764,7 @@ const parseStreamChunk = (line: string, apiFormat: ApiFormat): ParsedStreamChunk
           reasoning: choice?.delta?.reasoning_content ?? undefined,
           done: choice?.finish_reason !== null && choice?.finish_reason !== undefined,
           inputTokens: tokenCount(chunk.usage?.prompt_tokens),
+          cachedTokens: cachedTokenCount(chunk.usage),
           outputTokens: tokenCount(chunk.usage?.completion_tokens),
           finishReason: choice?.finish_reason ? mapOpenAiFinishReason(choice.finish_reason) : undefined,
           toolCallDeltas: deltas,
@@ -836,7 +854,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
             }),
           );
 
-          const { text, reasoning, toolCalls, inputTokens, outputTokens, finishReason } = extractResponse(
+          const { text, reasoning, toolCalls, inputTokens, cachedTokens, outputTokens, finishReason } = extractResponse(
             response,
             config.apiFormat,
           );
@@ -865,7 +883,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
             type: 'finish',
             reason: finishReason,
             usage: {
-              inputTokens: { total: inputTokens },
+              inputTokens: inputUsage(inputTokens, cachedTokens),
               outputTokens: { total: outputTokens },
             },
           });
@@ -950,6 +968,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
             let finishSeen = false;
             let finishReason: Response.FinishReason | undefined;
             let inputTokens: number | undefined;
+            let cachedTokens: number | undefined;
             let outputTokens: number | undefined;
 
             /**
@@ -1025,6 +1044,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
                     // Last reported value wins: a trailing usage-only chunk supersedes the counts on
                     // the chunk that carried `finish_reason`.
                     inputTokens = parsed.inputTokens ?? inputTokens;
+                    cachedTokens = parsed.cachedTokens ?? cachedTokens;
                     outputTokens = parsed.outputTokens ?? outputTokens;
 
                     if (parsed.reasoning && parsed.reasoning.length > 0) {
@@ -1166,7 +1186,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
                       type: 'finish',
                       reason,
                       usage: {
-                        inputTokens: { total: inputTokens },
+                        inputTokens: inputUsage(inputTokens, cachedTokens),
                         outputTokens: { total: outputTokens },
                       },
                     });

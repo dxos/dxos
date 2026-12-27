@@ -47,7 +47,7 @@ export const meter = (ai: Layer.Layer<AiService.AiService, ConfigError.ConfigErr
 };
 
 const usd = (value: number | undefined): string => (value === undefined ? 'n/a' : `$${value.toFixed(4)}`);
-const count = (value: number): string => value.toLocaleString('en-US');
+const count = (value: number | undefined): string => (value === undefined ? 'n/a' : value.toLocaleString('en-US'));
 
 /** A table of the run's model calls by stage and model, at catalog list prices, with the cost per 1,000 items. */
 export const costReport = (events: Iterable<Trace.Event>, items: number): string[] => {

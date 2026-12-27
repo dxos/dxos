@@ -43,10 +43,11 @@ import { formatSystemPrompt, formatUserPrompt } from './format.ts';
 import { GenerationObserver } from './observer.ts';
 
 /**
- * Turns a model call carries whole, counting the one in progress: it and the four before keep their tool calls and
- * results, so the agent can still build on what it just did; older turns keep only what was said.
+ * Turns a model call carries whole, counting the one in progress: it and at least the four before keep their tool calls
+ * and results, so the agent can still build on what it just did; older turns keep only what was said. Five turns are
+ * compacted at a time, since each time the provider's prompt cache is lost from the first of them on.
  */
-const FULL_TURNS = 5;
+export const TURN_WINDOW: AiPreprocessor.TurnWindow = { full: 5, batch: 5 };
 
 export type RunError = AiError.AiError | PromptPreprocessingError | AiToolNotFoundError | AiAssistantError;
 
@@ -375,7 +376,7 @@ export class Request {
       const prompt = yield* AiPreprocessor.preprocessPrompt([...this._history, ...this._pending], {
         system,
         cacheControl: 'ephemeral',
-        fullTurns: FULL_TURNS,
+        turnWindow: TURN_WINDOW,
         // History can hold calls to tools this turn does not offer (the toolkit changed); kept as
         // calls, they invite the model to call them again.
         tools: toolkit ? Object.keys(toolkit.tools) : undefined,
