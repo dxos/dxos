@@ -147,6 +147,54 @@ describe('QueryExecutor', () => {
     expect(results.map((result) => nameOf(result.documentJson)).sort()).toEqual(['branch-1', 'branch-2']);
   });
 
+  test('a query by id over every feed decodes only the blocks of that item', async ({ expect }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feed = { spaceId, feedId: EntityId.random(), feedNamespace: FeedProtocol.WellKnownNamespaces.data };
+    const id = EntityId.random();
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: false });
+        yield* feedStore.migrate();
+        yield* feedStore.setFeedOptions({ ...feed, options: { indexing: { enabled: false } } });
+        const append = (data: Uint8Array) => feedStore.appendLocal([{ ...feed, data }]);
+        const type = DXN.make('com.example.type.item', '0.1.0');
+        yield* append(EchoFeedCodec.encode({ id, [ATTR_TYPE]: type, name: 'before' }));
+        // Decoding this block throws, so the query below succeeds only if it leaves the block alone.
+        yield* append(new TextEncoder().encode('not JSON'));
+        yield* append(EchoFeedCodec.encode({ id, name: 'after' }));
+        return { indexEngine, feedStore };
+      }),
+    );
+    const run = async (filter: Filter.Any) => {
+      const executor = new QueryExecutor({
+        indexEngine,
+        runtime,
+        automergeHost: new AutomergeHost({ runtime }),
+        spaceStateManager: new SpaceStateManager({ runtime }),
+        queryId: 'test',
+        query: Query.select(filter).from([{ _tag: 'space', spaceId, includeAllFeeds: true }]).ast,
+        reactivity: QueryReactivity.ONE_SHOT,
+        executor: 'memory',
+        feedStore,
+      });
+      await executor.open();
+      onTestFinished(async () => {
+        await executor.close();
+      });
+      await executor.execQuery();
+      return (await executor.getResults()).map((result) => [result.id, nameOf(result.documentJson)]);
+    };
+
+    expect(await run(Filter.id(id))).toEqual([[id, 'after']]);
+    expect(await run(Filter.id(EntityId.random()))).toEqual([]);
+    await expect(run(Filter.everything())).rejects.toThrow();
+  });
+
   test('a limited backward walk gives the items of the whole walk and returns only their blocks', async ({
     expect,
   }) => {

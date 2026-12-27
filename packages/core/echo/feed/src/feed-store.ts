@@ -22,6 +22,7 @@ import { FeedProtocol } from '@dxos/protocols';
 
 import { type Cypher, CypherError } from './cypher.ts';
 import { MIGRATIONS, MIGRATIONS_TABLE } from './migrations/index.ts';
+import { ITEM_KEY, selectItems } from './select-items.ts';
 
 type AppendRequest = FeedProtocol.AppendRequest;
 type AppendResponse = FeedProtocol.AppendResponse;
@@ -1423,6 +1424,32 @@ export class FeedStore {
     });
 
   /**
+   * The opened blocks of the items `itemIds` names in one feed, of every branch, in local order. A sealed block hides
+   * its item id, so each one is returned too and the caller matches the id.
+   *
+   * @performance Finds each item by the index of item ids, so a read costs the blocks of the items, plus the sealed ones.
+   */
+  queryItems = Effect.fn('FeedStore.queryItems')(
+    { self: this },
+    function* (
+      this: FeedStore,
+      request: { spaceId: string; feedNamespace: string; feedId: string; itemIds: readonly string[] },
+    ) {
+      const sql = yield* SqlClient.SqlClient;
+      const [feed] = yield* sql<{ feedPrivateId: number }>`
+        SELECT feedPrivateId FROM feeds
+        WHERE spaceId = ${request.spaceId} AND feedId = ${request.feedId} AND feedNamespace = ${request.feedNamespace}
+      `;
+      if (feed === undefined || request.itemIds.length === 0) {
+        return [];
+      }
+      const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
+      const rows = yield* selectItems(sql, { feedPrivateId: feed.feedPrivateId, itemIds: request.itemIds, notExpired });
+      return yield* this.#openRows(rows, request.spaceId, request.feedNamespace);
+    },
+  );
+
+  /**
    * Walks one feed along the path from the root branch to a target branch, in local order: each branch
    * on the path up to the fork point of the next, then the target. A backward walk gives the same blocks
    * in reverse. With `forks`, the base block of each branch that forks at a walked block follows that
@@ -2365,13 +2392,6 @@ export type WalkRequest = {
    */
   now?: number;
 };
-
-/**
- * The `id` of a block's JSON payload, as migration 0007 indexes it; SQLite uses the index only for this exact
- * expression. A payload that is not JSON (a sealed one) has none.
- */
-const ITEM_KEY =
-  "CASE WHEN json_valid(CAST(blocks.data AS TEXT)) THEN json_extract(CAST(blocks.data AS TEXT), '$.id') END";
 
 /** True when a block's `id` is a JSON string; `json_extract` returns an array or object id as JSON text too. */
 const ITEM_KEY_IS_TEXT = "json_type(CAST(blocks.data AS TEXT), '$.id') = 'text'";
