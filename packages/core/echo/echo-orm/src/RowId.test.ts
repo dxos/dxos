@@ -79,6 +79,16 @@ describe('RowId', () => {
     expect(RowId.decodeInteger([crm, sales], id)).toBeUndefined();
   });
 
+  test('a hash id tells keys apart whatever characters they hold', async ({ expect }) => {
+    const [first, second] = await Promise.all(
+      [
+        ['a\0b', 'c'],
+        ['a', 'b\0c'],
+      ].map((key) => run(RowId.encode(sales, deals, key))),
+    );
+    expect(first).not.toBe(second);
+  });
+
   test('a column id is the column value', async ({ expect }) => {
     const value = EntityId.random();
     expect(await run(RowId.encode(sales, notes, [value]))).toBe(value);

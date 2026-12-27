@@ -42,7 +42,8 @@ export const encode = (mount: Mount.Mount, mapping: Mount.TypeMapping, key: RowK
       );
     }
     case 'hash': {
-      const input = [mount.name, mapping.table, ...key.map(String)].join('\0');
+      // JSON keeps the parts apart, where a delimiter could be part of a key.
+      const input = JSON.stringify([mount.name, mapping.table, ...key.map(String)]);
       return Effect.promise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))).pipe(
         Effect.map((digest) =>
           toEntityId(new Uint8Array(digest, 0, 16).reduce((bits, byte) => (bits << 8n) | BigInt(byte), 0n)),

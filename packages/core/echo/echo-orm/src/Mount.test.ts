@@ -156,6 +156,22 @@ describe('Mount', () => {
     ]);
   });
 
+  test('rejects two types over one table', ({ expect }) => {
+    const shared: Mount.Mount = {
+      ...mount,
+      types: [contacts, organizations, { ...organizations, typename: 'org.dxos.type.company' }],
+    };
+    expect(Mount.validate(shared, catalog)).toEqual([
+      { severity: 'error', path: 'types.2.table', message: 'Table is mapped twice: organizations' },
+    ]);
+  });
+
+  test('rejects extras, which nothing reads', ({ expect }) => {
+    expect(Mount.validate(withContacts({ extras: 'other' }), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.extras', message: 'Unmapped columns are not supported' },
+    ]);
+  });
+
   test('rejects a field path that reaches a prototype', ({ expect }) => {
     for (const field of ['__proto__.polluted', 'constructor', 'emails.0.prototype.value']) {
       expect(Mount.validate(withField(1, { kind: 'column', field, column: 'job' }), catalog)).toEqual([

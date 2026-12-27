@@ -85,6 +85,7 @@ export const TypeMapping = Schema.Struct({
   rowVersion: Schema.optional(RowVersionStrategy),
   writable: Schema.Boolean,
   fields: Schema.Array(FieldMapping),
+  /** The field that is to hold the unmapped columns, which `validate` refuses as nothing reads it yet. */
   extras: Schema.optional(Schema.String),
 });
 export type TypeMapping = Schema.Schema.Type<typeof TypeMapping>;
@@ -147,6 +148,12 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
     // A query reads only the first table of a type.
     if (mount.types.findIndex(({ typename }) => typename === type.typename) < typeIndex) {
       error(`${typePath}.typename`, `Type is mapped twice: ${type.typename}`);
+    } else if (mount.types.findIndex(({ table }) => table === type.table) < typeIndex) {
+      // An id names its row by table, so it could not tell the two types apart.
+      error(`${typePath}.table`, `Table is mapped twice: ${type.table}`);
+    }
+    if (type.extras !== undefined) {
+      error(`${typePath}.extras`, 'Unmapped columns are not supported');
     }
     const table = catalog.tables.find((candidate) => candidate.name === type.table);
     if (!table) {

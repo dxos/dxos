@@ -129,6 +129,20 @@ describe('MountIdStore', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('a recorded column id wins over the integer key it decodes to', ({ expect }) =>
+    Effect.gen(function* () {
+      const store = yield* makeStore;
+      const [, people] = crmMount.types;
+      const [, products] = salesMount.types;
+      const id = yield* RowId.encode(crmMount, people, [7n]);
+      const mounts = [crmMount, salesMount];
+      expect((yield* store.resolve(mounts, [id])).get(id)?.mapping).toBe(people);
+
+      yield* store.record([{ id, mount: 'sales', table: 'products', key: [id] }]);
+      expect((yield* store.resolve(mounts, [id])).get(id)).toEqual({ mount: salesMount, mapping: products, key: [id] });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('leaves out an entry whose mount is gone', ({ expect }) =>
     Effect.gen(function* () {
       const store = yield* makeStore;

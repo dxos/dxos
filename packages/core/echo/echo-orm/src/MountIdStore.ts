@@ -78,17 +78,20 @@ export const make = (sql: SqlClient.SqlClient): Effect.Effect<MountIdStore, SqlE
 
     const resolve: MountIdStore['resolve'] = Effect.fnUntraced(function* (mounts, ids) {
       const resolved = new Map<string, RowId.Decoded>();
-      const unknown: string[] = [];
+      const lookups: string[] = [];
+      // A column can hold an id of the form an integer key gives, and then the record says whose it is.
+      const ambiguous = mounts.some(({ types }) => types.some((type) => type.id.kind === 'column'));
       for (const id of ids) {
         const decoded = RowId.decodeInteger(mounts, id);
         if (decoded) {
           resolved.set(id, decoded);
-        } else {
-          unknown.push(id);
+        }
+        if (!decoded || ambiguous) {
+          lookups.push(id);
         }
       }
 
-      for (const [id, entry] of yield* lookup(unknown)) {
+      for (const [id, entry] of yield* lookup(lookups)) {
         const mount = mounts.find((candidate) => candidate.name === entry.mount);
         const mapping = mount?.types.find((type) => type.table === entry.table);
         if (mount && mapping) {

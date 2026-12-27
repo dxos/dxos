@@ -241,7 +241,9 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
           query: selectType(mapping),
         })),
     );
-    const probes = yield* askAll(unknown.length > 0 ? tables : [], cursor, () => ({
+    // A table that did not answer the first page stays in the states of every page.
+    const probed = tables.filter(({ key }) => unknown.length > 0 || Object.hasOwn(cursor?.missing ?? {}, key));
+    const probes = yield* askAll(probed, cursor, () => ({
       limit: PROBE_LIMIT,
       resolveId: () => undefined,
       constrain: { keys: unknown.map((id) => [id]) },

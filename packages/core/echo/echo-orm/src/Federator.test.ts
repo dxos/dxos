@@ -618,6 +618,23 @@ describe('Federator', () => {
     }),
   );
 
+  it.effect('a probe that fails on the first page is named on every page', () =>
+    Effect.gen(function* () {
+      const mirror: Mount.Mount = { ...salesMount, name: 'mirror', source: 'mirror', tag: 4 };
+      const { federator } = yield* makeFixture({
+        mounts: [crmMount, salesMount, mirror],
+        adapters: { mirror: failing(new SourceAdapter.SourceError({ mount: 'mirror', message: 'Offline' })) },
+      });
+      const [organization] = (yield* federator.query({ query: organizations.ast, limit: 1 })).rows;
+      const pages = yield* walk(federator, byId(organization.id, EntityId.deterministic('product', 1)), 1);
+      expect(idsOf(pages)).toHaveLength(2);
+      expect(pages.length).toBeGreaterThan(1);
+      for (const { sources } of pages) {
+        expect(sources).toContainEqual(expect.objectContaining({ mount: 'mirror', state: 'failed' }));
+      }
+    }),
+  );
+
   it.effect('a ref is followed before any query has returned its target', () =>
     Effect.gen(function* () {
       const linked: Mount.Mount = {
