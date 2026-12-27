@@ -85,6 +85,32 @@ rule operations-take-refs-not-ids: Operations identify objects by Ref, never by 
 ```
 
 ```mdl
+rule operation-capability-service-last-resort: An operation takes `Capability.Service` only when no other service can do the job
+  `Capability.Service` is the plugin system of the app that is open. An
+  operation that lists it is tied to that app: on EDGE there is no client, no
+  layout and none of the capabilities the app contributes, so what the handler
+  reads there is absent. Declare the service that owns what the handler needs
+  instead. The local identity or this device's key is `Identity.Service` of
+  `@dxos/halo`; objects are `Database.Service`, or `Hypergraph.Service` across
+  spaces; an agent is `Agent.Service`; EDGE calls are `EdgeHttpClientService`;
+  config is `ConfigService`; machines are `MachineService.MachineService`. When
+  none exists, define a service with a contract of its own and have the plugin
+  provide it as a `Capabilities.ServiceProvider`, so EDGE can provide another.
+  Flag an `Operation.make` that lists `Capability.Service` in its `services`
+  when what its handler reads from it has such a service, or when the handler
+  reads nothing from it. NOT violations: an operation that is about the open app
+  itself (layout, navigation, a dialog, settings, UI state), and a capability
+  module, which runs only in the app.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+  grep: services:[^\n]*Capability\.Service
+  context: diff
+  severity: warn
+  question: Does this change define an operation that lists `Capability.Service` in its `services` although it is not about the open app's own UI or layout?
+```
+
+```mdl
 rule declare-optional-services-with-noop-layers: An optional service is a declared requirement plus a noop layer, never a callback
   A layer that needs a service only sometimes must still DECLARE it — in the
   `Layer` signature's requirements, and in a `LayerSpec`'s `requires` — and the

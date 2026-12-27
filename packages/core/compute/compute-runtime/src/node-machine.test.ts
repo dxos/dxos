@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as MachineService from '@dxos/compute/MachineService';
+import { SpaceId } from '@dxos/keys';
 
 import * as NodeMachine from './node-machine.ts';
 
@@ -170,7 +171,7 @@ describe('NodeMachine', () => {
     'lists the host and fails to create a machine without a provider that can',
     Effect.fn(function* ({ expect }) {
       expect(yield* MachineService.list()).toEqual([NodeMachine.HOST_INFO]);
-      const exit = yield* MachineService.create({ spaceId: 'space', id: 'sandbox' }).pipe(Effect.exit);
+      const exit = yield* MachineService.create({ spaceId: SpaceId.random(), id: 'sandbox' }).pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
     }, Effect.provide(NodeMachine.layer)),
   );

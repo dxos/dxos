@@ -10,11 +10,12 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { SpaceId } from '@dxos/keys';
 
 import { canRunLocalSandboxes } from '../testing/probe.ts';
 import { LocalSandboxBackend, type LocalSandboxOptions, sniffMimeType, toolchainDirs } from './LocalSandboxBackend.ts';
 
-const SPACE_ID = 'space-a';
+const SPACE_ID = SpaceId.random();
 
 const unavailable = !(await canRunLocalSandboxes());
 
@@ -279,7 +280,7 @@ describe.skipIf(unavailable)('LocalSandboxBackend', { timeout: 60_000 }, () => {
       const backend = yield* makeBackend();
       const id = nextId();
       yield* backend.create(SPACE_ID, id);
-      const error = yield* backend.exec('space-b', id, { command: 'true' }).pipe(Effect.flip);
+      const error = yield* backend.exec(SpaceId.random(), id, { command: 'true' }).pipe(Effect.flip);
       expect(error.message).toMatch(/belongs to another space/);
     }),
   );

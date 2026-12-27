@@ -12,6 +12,7 @@ import * as Schema from 'effect/Schema';
 import { CommandConfig, Common } from '@dxos/cli-util';
 import { DXEnv } from '@dxos/client-protocol';
 import { invokeHostOperation, parseHostAddress } from '@dxos/host-bridge';
+import { EntityId } from '@dxos/keys';
 
 import { CliError } from '../../util/errors.ts';
 import { readText } from '../../util/read-text.ts';
@@ -21,10 +22,11 @@ const PROMPT_SESSION = 'org.dxos.operation.assistant.sendToSession';
 
 const Output = Schema.Struct({ answer: Schema.optional(Schema.String) });
 
+/** `dx session prompt`: sends a prompt to a chat of an open Composer and prints the answer. */
 export const prompt = Command.make(
   'prompt',
   {
-    session: Args.String('session').pipe(Args.withDescription('Object id of the chat.')),
+    session: Args.String('session').pipe(Args.withSchema(EntityId), Args.withDescription('Object id of the chat.')),
     text: Args.String('prompt').pipe(
       Args.withDescription('The prompt. Pass "-" (or nothing) to read stdin.'),
       Args.optional,

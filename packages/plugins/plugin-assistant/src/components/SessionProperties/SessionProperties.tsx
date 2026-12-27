@@ -13,11 +13,13 @@ import { AssistantNamespace } from '../../namespace.ts';
 
 type Values = { folder?: string };
 
+/** A session's folder on this device, and how it is changed. */
 export type SessionPropertiesProps = {
   /** The folder on this device the session's tools run in. */
   folder?: string;
   /** The folder it uses while it has none of its own. */
   defaultFolder?: string;
+  /** Called with the chosen folder, or `undefined` when it is cleared. */
   onFolderChange?: (folder: string | undefined) => void;
 };
 

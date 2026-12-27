@@ -5,11 +5,9 @@
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 
-import * as Capability from '@dxos/app-framework/Capability';
 import * as Agent from '@dxos/compute/Agent';
 import * as Workspace from '@dxos/compute/Workspace';
-import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
-import { toPublicKey } from '@dxos/protocols/buf';
+import { Identity } from '@dxos/halo';
 
 import { DevServerMachine } from '#shell';
 
@@ -25,7 +23,6 @@ export const workspaceMachine = Effect.gen(function* () {
   if (Option.isNone(session)) {
     return yield* DevServerMachine.get;
   }
-  const client = yield* Capability.getOption(ClientCapabilities.Client);
-  const device = Option.map(client, (client) => toPublicKey(client.halo.device?.deviceKey)?.toHex());
-  return yield* machineFor(session.value, Option.getOrUndefined(device));
+  const device = (yield* Identity.getDevicesSnapshot).find(({ current }) => current);
+  return yield* machineFor(session.value, device?.key);
 });

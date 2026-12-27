@@ -29,7 +29,7 @@ None.
 | `{{SPEC}}`        | A link to the spec that declares it, labelled with its file name: `[HARNESS.mdl](https://github.com/<owner>/<repo>/blob/<head sha>/<path>)`, a pushed commit, since a branch link dies with the branch. When none does, `no spec` and the package: `` no spec, `@dxos/compute` ``.     |
 | `{{CHANGE_KIND}}` | `added`, `changed`, `removed`, or `behaviour` (same signature, different contract). Append ` (breaking)` when an existing caller has to change.                                                                                |
 | `{{WHAT}}`        | One or two sentences: what a caller can or must now do. For a breaking change, what a caller changes.                                                                                                                          |
-| `{{SNIPPET}}`     | TypeScript. For `added`, `changed` and `removed`, cut from the diff: the declarations that changed, bodies and unchanged members elided with `// …`. For `changed` and `removed`, the old lines under `// Before` and the new under `// After`. For `behaviour`, the lines that make the difference, or a short call you write, with the old and the new result as comments. |
+| `{{SNIPPET}}`     | TypeScript. For `added`, `changed` and `removed`, cut from the diff: the declarations that changed, JSDoc included, bodies and unchanged members elided with `// …`. For `changed` and `removed`, the old lines under `// Before` and the new under `// After`. For `behaviour`, the lines that make the difference, or a short call you write, with the old and the new result as comments. |
 
 ## What to list
 
@@ -61,6 +61,9 @@ git grep -nE '^(type|service|component|op|surface|capability|module|route|skill|
 - Order: spec components first, grouped by spec, then the ones no spec declares. Within each, breaking
   changes first.
 - One entry per component, not per symbol: a new module is one entry whose snippet shows its exports.
+- Every declaration and every member shown in a snippet carries its JSDoc, copied from the code. When the code
+  has none, write it in the code first, then copy it (rule `jsdoc-every-exported-api`); the old lines under
+  `// Before` keep what they had.
 - Every identifier in a snippet exists in the diff or the tree; check it with `git grep` before posting.
 - A spec component whose code changed while its spec did not is worth a second look: update the spec,
   or say in `{{WHAT}}` why it still holds.

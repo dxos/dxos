@@ -60,6 +60,7 @@ export interface Extension {
 
 /** What an extension is built from. */
 export type Context = {
+  /** The session it is built for; its conversation is `chat.feed`. */
   readonly chat: Agent.Session;
 };
 

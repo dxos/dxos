@@ -9,6 +9,7 @@ import * as Layer from 'effect/Layer';
 import { describe, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { SpaceId } from '@dxos/keys';
 
 import { SandboxClient } from './SandboxClient.ts';
 
@@ -87,7 +88,7 @@ describe('SandboxClient.setRepositories', () => {
     const urls: URL[] = [];
     const record = {
       id: 'box',
-      spaceId: 'space',
+      spaceId: SpaceId.random(),
       baseImage: 'img',
       createdAt: 'now',
       expiresAt: 'later',

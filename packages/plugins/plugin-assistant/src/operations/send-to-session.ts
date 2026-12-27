@@ -23,7 +23,7 @@ const SubmissionAnnotation = Annotation.make({ id: 'org.dxos.assistant.submissio
 const handler: Operation.WithHandler<typeof AssistantOperation.SendToSession> = AssistantOperation.SendToSession.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ session, prompt, event }) {
-      const [chat] = Obj.ID.isValid(session) ? yield* Database.query(Filter.id(session)).run : [];
+      const [chat] = yield* Database.query(Filter.id(session)).run;
       if (!chat || !Obj.instanceOf(Agent.Session, chat)) {
         return yield* Effect.fail(new ChatNotFoundError({ context: { session } }));
       }

@@ -9,13 +9,28 @@ import * as RpcGroup from 'effect/rpc/RpcGroup';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 
+import { SpaceId } from '@dxos/keys';
 import { layerProtocolRpcPortClient } from '@dxos/rpc';
 import { type RpcConnection, connectWebSocket } from '@dxos/websocket-rpc';
 
 import { type HostAddress } from './address.ts';
 
 /** An operation of the app to run in it, for work that needs the app itself rather than its data. */
-export type InvokeOperation = (key: string, input: unknown, options: { spaceId?: string }) => Promise<unknown>;
+export type HostOperationRequest = {
+  /** Key of the operation's definition. */
+  readonly key: string;
+  /** The operation's input, as plain data. */
+  readonly input: unknown;
+  /** The space it runs in; the app's current one when unset. */
+  readonly spaceId?: SpaceId;
+};
+
+/** How the app runs an operation it is asked for; rejects for one it does not let `dx` run. */
+export type InvokeOperation = (
+  key: HostOperationRequest['key'],
+  input: HostOperationRequest['input'],
+  options: Pick<HostOperationRequest, 'spaceId'>,
+) => Promise<unknown>;
 
 /** The app ran no such operation, or the operation failed. */
 export class HostOperationError extends Schema.TaggedError<HostOperationError>()('HostOperationError', {
@@ -25,7 +40,7 @@ export class HostOperationError extends Schema.TaggedError<HostOperationError>()
 /** Served beside the client services on every connection. Input and output are JSON text. */
 export const HostOperationRpcs = RpcGroup.make(
   Rpc.make('HostOperation.invoke', {
-    payload: { key: Schema.String, input: Schema.String, spaceId: Schema.optional(Schema.String) },
+    payload: { key: Schema.String, input: Schema.String, spaceId: Schema.optional(SpaceId) },
     success: Schema.String,
     error: HostOperationError,
   }),
@@ -33,6 +48,7 @@ export const HostOperationRpcs = RpcGroup.make(
 
 const describe = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** Serves {@link HostOperationRpcs} with `invokeOperation`; every call fails when the app runs none. */
 export const makeHostOperationHandlers = (invokeOperation: InvokeOperation | undefined) =>
   HostOperationRpcs.toLayer({
     'HostOperation.invoke': ({ key, input, spaceId }) =>
@@ -57,7 +73,7 @@ const closed = (connection: RpcConnection) =>
 /** Runs an operation in the app at `address`, over a connection of its own, and returns its output. */
 export const invokeHostOperation = (
   { url }: HostAddress,
-  { key, input, spaceId }: { key: string; input: unknown; spaceId?: string },
+  { key, input, spaceId }: HostOperationRequest,
 ): Effect.Effect<unknown, HostOperationError> =>
   Effect.gen(function* (): Effect.fn.Return<unknown, HostOperationError, Scope.Scope> {
     const { connection, opened } = yield* Effect.acquireRelease(

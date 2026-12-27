@@ -9,6 +9,7 @@ import * as Stream from 'effect/Stream';
 
 import * as MachineService from '@dxos/compute/MachineService';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { type SpaceId } from '@dxos/keys';
 
 import type * as SandboxBackend from '../types/SandboxBackend.ts';
 import { type SandboxRecord } from './SandboxClient.ts';
@@ -83,7 +84,10 @@ export const makeSandboxProvider = ({ remote, local, preference }: SandboxProvid
   };
 };
 
-const toInfo = (record: SandboxRecord, location: MachineService.Location): MachineService.MachineInfo => ({
+/** A sandbox always belongs to a space. */
+type SandboxInfo = MachineService.MachineInfo & { readonly spaceId: SpaceId };
+
+const toInfo = (record: SandboxRecord, location: MachineService.Location): SandboxInfo => ({
   provider: MachineService.SANDBOX_PROVIDER,
   id: record.id,
   spaceId: record.spaceId,
@@ -97,9 +101,8 @@ const toInfo = (record: SandboxRecord, location: MachineService.Location): Machi
 });
 
 /** A sandbox as a machine; members its backend lacks are absent, so callers can tell what it can do. */
-const toMachine = (backend: SandboxBackend.Backend, info: MachineService.MachineInfo): MachineService.Machine => {
-  const { id } = info;
-  const spaceId = info.spaceId ?? '';
+const toMachine = (backend: SandboxBackend.Backend, info: SandboxInfo): MachineService.Machine => {
+  const { id, spaceId } = info;
   const { startJob, job, setRepositories, publish } = backend;
   return {
     info,

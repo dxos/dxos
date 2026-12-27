@@ -273,7 +273,7 @@ Universal rules. Deeper conventions live in skills — see the pointers below.
   **one load-bearing clause** — not a multi-sentence essay — end with a period,
   and never narrate history or this conversation. Delete a comment the code
   already makes obvious. Audit added comments in your diff before every commit,
-  same as casts. JSDoc public functions. Full rule → `code-style` skill.
+  same as casts. JSDoc every exported declaration and its public members. Full rule → `code-style` skill.
 - Prefer ES `#private` over the TypeScript `private` keyword in new code
   (`_private` is fine to keep).
 - No single-letter variable names. Remove/update TODOs as you touch them.

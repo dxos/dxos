@@ -61,7 +61,7 @@ type MachineInfo
     id: string                  # `host` for the host; the sandbox object's id for a sandbox
     location: local | remote    # remote runs elsewhere than this device (EDGE)
     isolated: boolean           # a sandbox, rather than the runtime's own machine
-    spaceId?: string            # the space a sandbox belongs to
+    spaceId?: SpaceId           # the space a sandbox belongs to
     name?: string
     baseImage?: string
     repositories?: Repository[]
@@ -75,7 +75,7 @@ type MachineRef
   fields:
     provider: string
     id: string                  # of a `host`: `host`, or an absolute path for the host working in that directory
-    spaceId?: string            # required by providers that key machines by space (sandboxes)
+    spaceId?: SpaceId           # required by providers that key machines by space (sandboxes)
     location?: local | remote   # overrides the provider's preference, for one that runs machines in both
 ```
 

@@ -15,6 +15,7 @@ import { WebSocket as NodeWebSocket, WebSocketServer } from 'ws';
 import { Config, createClientServices } from '@dxos/client';
 import { type ClientServicesRpc, makeDeferredClientServicesRpc } from '@dxos/client-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { SpaceId } from '@dxos/keys';
 import { ConfigSchema } from '@dxos/protocols/buf/dxos/config_pb';
 
 import { type HostAddress, parseHostAddress } from './address.ts';
@@ -149,11 +150,11 @@ describe('dev server bridge', () => {
       const { address } = await openOperations({
         invokeOperation: async (key, input, options) => ({ key, input, options }),
       });
-      const request = { key: 'org.example.echo', input: { text: 'hello' }, spaceId: 'space' };
+      const request = { key: 'org.example.echo', input: { text: 'hello' }, spaceId: SpaceId.random() };
       expect(await EffectEx.runPromise(invokeHostOperation(address, request))).toEqual({
         key: request.key,
         input: request.input,
-        options: { spaceId: 'space' },
+        options: { spaceId: request.spaceId },
       });
     });
 

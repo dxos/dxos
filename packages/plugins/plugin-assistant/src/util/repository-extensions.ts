@@ -31,6 +31,7 @@ const SEPARATOR = '\u001e';
 /** Milliseconds a read may take, as every turn waits for it. */
 const READ_TIMEOUT = 5_000;
 
+/** Name of the tool that reads a skill of the repository. */
 export const REPO_SKILL = 'repo_skill';
 
 type File = { readonly path: string; readonly text: string };
@@ -59,7 +60,15 @@ const readFiles = (
         ),
   );
 
-export type RepositorySkill = { readonly name: string; readonly description: string; readonly path: string };
+/** A skill found in the repository. */
+export type RepositorySkill = {
+  /** Name it is listed and read by. */
+  readonly name: string;
+  /** When to use it, from its front matter. */
+  readonly description: string;
+  /** Path of its `SKILL.md`, relative to the folder. */
+  readonly path: string;
+};
 
 const NOT_FOR_MODEL = 'disable-model-invocation';
 
@@ -117,6 +126,7 @@ const listSkills = Effect.fnUntraced(function* (folder: Workspace.Resolved) {
 const clip = (text: string, length: number): string =>
   text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;
 
+/** What the repository extensions need of the host. */
 export type RepositoryOptions = {
   /** The key of the device the chat's process runs on, which picks the chat's folder there. */
   readonly device: () => string | undefined;

@@ -13,6 +13,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as MachineService from '@dxos/compute/MachineService';
+import { SpaceId } from '@dxos/keys';
 
 import { type SandboxBackend, SandboxCapabilities, type Settings } from '#types';
 
@@ -23,9 +24,11 @@ const TestLayer = layer(provider).pipe(
   Layer.provide(Layer.sync(Capability.Service, () => CapabilityManager.make({ registry: AtomRegistry.make() }))),
 );
 
+const SPACE = SpaceId.random();
+
 const ref = (location?: MachineService.Location): MachineService.MachineRef => ({
   provider: MachineService.SANDBOX_PROVIDER,
-  spaceId: 'space',
+  spaceId: SPACE,
   id: 'sandbox',
   location,
 });
@@ -38,7 +41,7 @@ describe('sandbox machine provider', () => {
   it.effect('runs sandboxes on EDGE by default', () =>
     Effect.gen(function* () {
       const machine = yield* MachineService.get(ref());
-      expect(machine.info).toMatchObject({ location: 'remote', isolated: true, spaceId: 'space', id: 'sandbox' });
+      expect(machine.info).toMatchObject({ location: 'remote', isolated: true, spaceId: SPACE, id: 'sandbox' });
       expect(machine.exposePort).toBeDefined();
     }).pipe(Effect.provide(TestLayer)),
   );
@@ -136,10 +139,10 @@ describe('sandbox machine provider from capabilities', () => {
     Effect.gen(function* () {
       const { service } = setup('local');
       const exit = yield* service
-        .create({ spaceId: 'space', id: 'sandbox', repositories: [{ id: 'repo', name: 'origin' }] })
+        .create({ spaceId: SPACE, id: 'sandbox', repositories: [{ id: 'repo', name: 'origin' }] })
         .pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
-      const created = yield* service.create({ spaceId: 'space', id: 'sandbox' });
+      const created = yield* service.create({ spaceId: SPACE, id: 'sandbox' });
       expect(created.info).toMatchObject({ provider: 'sandbox', location: 'local', baseImage: 'local' });
     }),
   );

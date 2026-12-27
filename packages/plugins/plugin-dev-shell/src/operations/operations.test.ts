@@ -4,15 +4,13 @@
 
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import * as Registry from 'effect/reactivity/AtomRegistry';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 
-import * as Capability from '@dxos/app-framework/Capability';
-import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import { layerCurrentProcess } from '@dxos/compute-runtime/testing';
 import * as Agent from '@dxos/compute/Agent';
 import * as MachineService from '@dxos/compute/MachineService';
@@ -24,6 +22,7 @@ import * as Workspace from '@dxos/compute/Workspace';
 import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { Identity } from '@dxos/halo';
 
 import { DevShellOperationHandlerSet } from '#operations';
 import { DevServerMachine } from '#shell';
@@ -102,8 +101,9 @@ describe('dev shell operations', () => {
     expect(result.error).to.be.a('string');
   });
 
+  const DEVICE = 'this-device';
+
   describe('in a session', () => {
-    const DEVICE = 'this-device';
     let folder: string;
 
     beforeAll(() => {
@@ -145,6 +145,13 @@ describe('dev shell operations', () => {
       await expect(run(machine.exec({ command: 'pwd' }))).rejects.toThrow(/does not exist/);
     });
 
+    test('bash runs in the folder on this device', async ({ expect }) => {
+      const session = makeSession();
+      Workspace.setHostPath(session, DEVICE, folder);
+      const result = await invoke(DevShellOperation.Bash, { script: 'pwd' }, session);
+      expect(result.stdout).to.eq(`${folder}\n`);
+    });
+
     test('bash refuses to run when the folder is on another device', async ({ expect }) => {
       const session = makeSession();
       Workspace.setHostPath(session, 'another-device', folder);
@@ -161,7 +168,7 @@ describe('dev shell operations', () => {
     definition: Operation.Definition<
       I,
       O,
-      MachineService.MachineService | Process.ManagerService | Database.Service | Capability.Service
+      MachineService.MachineService | Process.ManagerService | Database.Service | Identity.Service
     >,
     input: I,
     session?: Agent.Session,
@@ -182,7 +189,12 @@ describe('dev shell operations', () => {
           Layer.mergeAll(
             machines,
             TestDatabaseLayer({ types: [Agent.Session, Feed.Feed] }),
-            Layer.succeed(Capability.Service, CapabilityManager.make({ registry: Registry.make() })),
+            Layer.mock(Identity.Service, {
+              getSnapshot: () => Option.none(),
+              subscribe: () => () => {},
+              getEdgeIdentity: () => Option.none(),
+              getDevicesSnapshot: () => [{ key: DEVICE, current: true }],
+            }),
           ),
         ),
       ),

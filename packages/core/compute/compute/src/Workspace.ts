@@ -16,6 +16,7 @@ import * as MachineService from './MachineService.ts';
 
 /** A directory on a machine that work happens in. */
 export const Workspace = Schema.Struct({
+  /** The machine that has the directory. */
   machine: MachineService.MachineRef,
   /** The device whose host `machine` is: every device calls its own machine `host`. Absent for a sandbox. */
   device: Schema.optional(Schema.String),
@@ -36,6 +37,7 @@ export const WorkspacesAnnotation = Annotation.make({
 /** The work belongs to a directory this device cannot reach. */
 export class UnavailableError extends BaseError.extend('WorkspaceUnavailable', 'Workspace is not on this device.') {}
 
+/** The directories stored on `object` itself, not those of its project; empty when it has none. */
 export const get = (object: Entity.Unknown | Entity.Snapshot): readonly Workspace[] =>
   Annotation.get(object, WorkspacesAnnotation).pipe(Option.getOrElse((): readonly Workspace[] => []));
 
@@ -113,7 +115,12 @@ export const resolveHostPath = (
 };
 
 /** A session's folder, and the machine that has it, working there. */
-export type Resolved = { readonly machine: MachineService.Machine; readonly path: string };
+export type Resolved = {
+  /** The host, with commands and relative paths starting in the folder. */
+  readonly machine: MachineService.Machine;
+  /** Absolute path of the folder. */
+  readonly path: string;
+};
 
 /** {@link resolveHostPath}, with the host at that directory; `undefined` when the session has no folder. */
 export const resolve = Effect.fnUntraced(function* (

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { SpaceId } from '@dxos/keys';
 
 import { LocalSandboxBackend } from '../local/LocalSandboxBackend.ts';
 
@@ -20,7 +21,9 @@ export const canRunLocalSandboxes = async (): Promise<boolean> => {
   const root = await mkdtemp(join(tmpdir(), 'dx-sandbox-probe-'));
   const backend = new LocalSandboxBackend({ root, path: process.env.PATH });
   try {
-    const result = await EffectEx.runPromise(backend.exec('probe', 'probe', { command: 'true', timeout: 30_000 }));
+    const result = await EffectEx.runPromise(
+      backend.exec(SpaceId.random(), 'probe', { command: 'true', timeout: 30_000 }),
+    );
     return result.success;
   } catch {
     return false;

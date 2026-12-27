@@ -9,6 +9,7 @@ import { type IncomingMessage, type ServerResponse, createServer } from 'node:ht
 import { posix } from 'node:path';
 
 import * as MachineService from '@dxos/compute/MachineService';
+import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 import * as SandboxBackend from '../types/SandboxBackend.ts';
@@ -33,7 +34,7 @@ export type SandboxServer = {
 export const FILES_PREFIX = '/files/';
 
 /** A directory `publish` exposed, keyed by the unguessable id in its URL. */
-type Published = { spaceId: string; sandboxId: string; path: string };
+type Published = { spaceId: SpaceId; sandboxId: string; path: string };
 
 /** Caps the directories one helper serves, so its registry cannot grow for as long as the app runs. */
 const MAX_PUBLISHED = 256;
@@ -75,13 +76,13 @@ export const serve = async ({ backend, token, port = 0 }: ServeOptions): Promise
 
 /** One backend call, decoded from a request. */
 type Call =
-  | { method: 'create'; spaceId: string; sandboxId: string; options: SandboxBackend.CreateOptions }
-  | { method: 'exec'; spaceId: string; sandboxId: string; request: ExecRequestBody }
-  | { method: 'read'; spaceId: string; sandboxId: string; path: string }
-  | { method: 'write'; spaceId: string; sandboxId: string; path: string; content: string }
-  | { method: 'list'; spaceId: string; sandboxId: string; path: string }
-  | { method: 'publish'; spaceId: string; sandboxId: string; path: string }
-  | { method: 'sandboxes'; spaceId?: string };
+  | { method: 'create'; spaceId: SpaceId; sandboxId: string; options: SandboxBackend.CreateOptions }
+  | { method: 'exec'; spaceId: SpaceId; sandboxId: string; request: ExecRequestBody }
+  | { method: 'read'; spaceId: SpaceId; sandboxId: string; path: string }
+  | { method: 'write'; spaceId: SpaceId; sandboxId: string; path: string; content: string }
+  | { method: 'list'; spaceId: SpaceId; sandboxId: string; path: string }
+  | { method: 'publish'; spaceId: SpaceId; sandboxId: string; path: string }
+  | { method: 'sandboxes'; spaceId?: SpaceId };
 
 type ExecRequestBody = { command: string; cwd?: string; env?: Record<string, string>; timeout?: number };
 
@@ -258,9 +259,10 @@ const dispatch = (
 /** Decodes a request into a {@link Call}, throwing on anything malformed. */
 const parseCall = (method: string, body: Record<string, unknown>): Call => {
   if (method === 'sandboxes') {
-    return { method, spaceId: optionalString(body, 'spaceId') };
+    const spaceId = optionalString(body, 'spaceId');
+    return { method, spaceId: spaceId === undefined ? undefined : SpaceId.make(spaceId) };
   }
-  const spaceId = string(body, 'spaceId');
+  const spaceId = SpaceId.make(string(body, 'spaceId'));
   const sandboxId = string(body, 'sandboxId');
   switch (method) {
     case 'create': {

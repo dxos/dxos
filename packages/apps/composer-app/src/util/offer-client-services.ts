@@ -5,7 +5,6 @@
 import type * as Devtools from '@dxos/app-framework/Devtools';
 import { type Client, type ClientServicesProvider } from '@dxos/client';
 import { type HostedServices } from '@dxos/host-bridge';
-import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 /**
@@ -51,9 +50,6 @@ export const offerClientServices = async ({
         }
         if (!composer.invoke) {
           throw new Error(`Composer is still starting, and cannot run ${key} yet.`);
-        }
-        if (spaceId !== undefined && !SpaceId.isValid(spaceId)) {
-          throw new Error(`Not a space id: ${spaceId}`);
         }
         return composer.invoke(key, input, { spaceId });
       },

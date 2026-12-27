@@ -10,8 +10,11 @@ import * as Stream from 'effect/Stream';
 
 import { CliError } from './errors.ts';
 
+/** Where a command's text may come from. */
 export type ReadTextOptions = {
+  /** The argument; `-` stands for stdin. */
   text: Option.Option<string>;
+  /** Path of a file to read. */
   file: Option.Option<string>;
   /** Names the text in the error shown when there is none. */
   what: string;

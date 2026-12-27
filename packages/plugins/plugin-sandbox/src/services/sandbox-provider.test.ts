@@ -9,9 +9,12 @@ import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
 import * as MachineService from '@dxos/compute/MachineService';
+import { SpaceId } from '@dxos/keys';
 
 import type * as SandboxBackend from '../types/SandboxBackend.ts';
 import { makeSandboxProvider } from './sandbox-provider.ts';
+
+const SPACE = SpaceId.random();
 
 /** An EDGE backend whose jobs print a fixed output and exit 0. */
 const fakeEdge = ({ failOutput = false }: { failOutput?: boolean } = {}) => {
@@ -71,7 +74,7 @@ describe('sandbox provider processes', () => {
   it.effect('spawns a job as a process with streamed output, quoting its arguments', () =>
     Effect.gen(function* () {
       const { provider, calls } = fakeEdge();
-      const machine = yield* provider.get({ provider: 'sandbox', spaceId: 'space', id: 'sandbox' });
+      const machine = yield* provider.get({ provider: 'sandbox', spaceId: SPACE, id: 'sandbox' });
       const result = yield* Effect.scoped(
         Effect.gen(function* () {
           const process = yield* machine.spawn({ command: 'echo', args: ["it's", 'fine'] });
@@ -94,7 +97,7 @@ describe('sandbox provider processes', () => {
   it.effect('still terminates a job whose output stream failed', () =>
     Effect.gen(function* () {
       const { provider, calls } = fakeEdge({ failOutput: true });
-      const machine = yield* provider.get({ provider: 'sandbox', spaceId: 'space', id: 'sandbox' });
+      const machine = yield* provider.get({ provider: 'sandbox', spaceId: SPACE, id: 'sandbox' });
       yield* Effect.scoped(
         Effect.gen(function* () {
           const process = yield* machine.spawn({ command: 'server' });
@@ -108,7 +111,7 @@ describe('sandbox provider processes', () => {
   it.effect('leaves a detached process running when its scope closes, and re-attaches by id', () =>
     Effect.gen(function* () {
       const { provider, calls } = fakeEdge();
-      const machine = yield* provider.get({ provider: 'sandbox', spaceId: 'space', id: 'sandbox' });
+      const machine = yield* provider.get({ provider: 'sandbox', spaceId: SPACE, id: 'sandbox' });
       const scope = yield* Scope.make();
       const process = yield* machine.spawn({ command: 'server', detached: true }).pipe(Scope.provide(scope));
       yield* Scope.close(scope, Exit.void);

@@ -369,3 +369,12 @@ decision D-13: A script runs in the dev server's environment without what moon, 
   rejected:
     - Starting scripts from a login shell, which runs the user's profile on every call and drops what they set for the dev server.
 ```
+
+```mdl
+decision D-14: The shell's tools learn which device they run on from the identity service, not from the app's capabilities. Fills in [D-12].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op bash, op edits]
+  why: An operation that needs the app's capabilities runs only in the app, and never on EDGE.
+```

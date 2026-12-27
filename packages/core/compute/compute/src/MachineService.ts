@@ -11,6 +11,7 @@ import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 
 import { BaseError } from '@dxos/errors';
+import { SpaceId } from '@dxos/keys';
 
 /**
  * A machine request that could not be carried out: the machine or its backend failed, not the command.
@@ -44,25 +45,38 @@ export type Repository = Schema.Schema.Type<typeof Repository>;
  * path as the id of a `host` names the host at that directory ({@link inDirectory}).
  */
 export const MachineRef = Schema.Struct({
+  /** Id of the provider that runs it, e.g. {@link HOST_PROVIDER}. */
   provider: Schema.String,
+  /** Its id at the provider. */
   id: Schema.String,
-  spaceId: Schema.optional(Schema.String),
+  /** The space it belongs to, for a provider that keys machines by space. */
+  spaceId: Schema.optional(SpaceId),
   /** Where the provider runs it, for a provider that runs machines in more than one place; its preference when unset. */
   location: Schema.optional(Location),
 });
 export type MachineRef = Schema.Schema.Type<typeof MachineRef>;
 
+/** What a provider says of a machine without running anything on it. */
 export const MachineInfo = Schema.Struct({
+  /** Id of the provider that runs it. */
   provider: Schema.String,
+  /** Its id at the provider; for a host in a folder, that folder's path. */
   id: Schema.String,
+  /** Where it runs. */
   location: Location,
   /** Confined away from the host: a sandbox, rather than the process's own machine. */
   isolated: Schema.Boolean,
-  spaceId: Schema.optional(Schema.String),
+  /** The space it belongs to; absent for a host. */
+  spaceId: Schema.optional(SpaceId),
+  /** Name given at creation. */
   name: Schema.optional(Schema.String),
+  /** Image a sandbox was created from. */
   baseImage: Schema.optional(Schema.String),
+  /** Repositories attached to it. */
   repositories: Schema.optional(Schema.Array(Repository)),
+  /** ISO 8601 time it was created. */
   createdAt: Schema.optional(Schema.String),
+  /** ISO 8601 time it is reclaimed. */
   expiresAt: Schema.optional(Schema.String),
 });
 export type MachineInfo = Schema.Schema.Type<typeof MachineInfo>;
@@ -205,13 +219,14 @@ export interface Machine {
 
 export type ListOptions = {
   /** Only machines of this space, and machines that belong to no space. */
-  readonly spaceId?: string;
+  readonly spaceId?: SpaceId;
 };
 
 export type CreateOptions = {
   /** The provider to create the machine with; the first provider that can create machines when unset. */
   readonly provider?: string;
-  readonly spaceId: string;
+  /** The space the machine belongs to. */
+  readonly spaceId: SpaceId;
   /** The id the machine is created under; a provider keyed by an object passes that object's id. */
   readonly id: string;
   /** Where to run it; the provider's preference when unset. */

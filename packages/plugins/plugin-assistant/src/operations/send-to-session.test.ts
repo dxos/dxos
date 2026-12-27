@@ -15,7 +15,7 @@ import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import { TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Feed, Ref } from '@dxos/echo';
+import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
 import { Message } from '@dxos/types';
@@ -110,7 +110,7 @@ describe('SendToSession', () => {
     Effect.fnUntraced(
       function* ({ expect }) {
         const chat = yield* makeChat;
-        for (const session of ['nonsense', chat.feed.target?.id ?? '']) {
+        for (const session of [EntityId.random(), Obj.ID.make(chat.feed.target?.id ?? '')]) {
           const result = yield* Effect.exit(
             Operation.invoke(AssistantOperation.SendToSession, { session, prompt: 'hello' }),
           );

@@ -49,7 +49,7 @@
       "path": "../../core/echo/echo-client"
     },
     {
-      "path": "../../core/protocols"
+      "path": "../../core/halo/halo"
     },
     {
       "path": "../../sdk/app-framework"
@@ -68,9 +68,6 @@
     },
     {
       "path": "../plugin-claude"
-    },
-    {
-      "path": "../plugin-client"
     },
     {
       "path": "../plugin-projects"

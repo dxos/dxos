@@ -17,8 +17,10 @@ import { useDirectoryPicker } from '@dxos/react-ui-form';
 
 import { SessionProperties as SessionPropertiesComponent } from '#components';
 
+/** The session whose properties are shown. */
 export type SessionPropertiesProps = AppSurface.ObjectPropertiesProps<Agent.Session>;
 
+/** A session's working folder on this device, read from and stored on the session. */
 export const SessionProperties = ({ subject: session }: SessionPropertiesProps) => {
   const client = Hooks.useCapability(ClientCapabilities.Client);
   const device = toPublicKey(client.halo.device?.deviceKey)?.toHex();
