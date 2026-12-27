@@ -208,6 +208,11 @@ feat F-4: Show threads in the chat
   req F-4.4:
     when: a lane waits on another lane
     then: its header says so, with the other lane's colour
+
+  req F-4.5:
+    when: a thread's title is shown in the chat
+    then: it is the agent's latest non-empty status message; until the first one arrives it is the start of the
+      request; a finished thread keeps its last title
 ```
 
 ```mdl
@@ -1201,4 +1206,13 @@ decision D-66: The requests a thread gets by stopping another one count as taken
   for: user:dmaretskyi
   affects: [F-3.5, F-3.7]
   why: The thread they came from has ended, so a request the next hand-over leaves out would be lost.
+```
+
+```mdl
+decision D-67: A thread's title in the chat is the agent's latest non-empty status message, falling back to the start of the request until the first status arrives, and a finished thread keeps its last title, read from the thread's messages without storing a second copy.
+  date: 2026-12-26
+  by: agent:composer
+  for: user:dmaretskyi
+  affects: [F-4.5]
+  why: A long request makes a poor title, and a static title set when the thread opens does not follow what the thread is doing.
 ```
