@@ -489,6 +489,41 @@ const PersonTile = ({ data: person }: { data: Person.Person }) => {
   );
 };
 
+/** An organization as a card in the master list: the list row around it carries selection and the keys. */
+const OrganizationCard = ({ organization }: OrganizationHeaderProps) => {
+  const { labels } = useAnnotations(organization);
+  const name = organization.name ?? organization.id;
+  return (
+    // `full` gives the card the row's whole width, where a row otherwise places its parts in columns.
+    <Card.Root grid size='sm' data-place='full' data-testid='orm.organization.card'>
+      <Card.Header>
+        <Layout.Block>
+          <Icon.Icon icon={ORGANIZATION_STYLE.icon} hue={ORGANIZATION_STYLE.hue} />
+        </Layout.Block>
+        <Card.Title>{name}</Card.Title>
+        <StarButton object={organization} name={name} />
+      </Card.Header>
+      {organization.status && (
+        <Card.Row icon='ph--flag--regular'>
+          <Card.Text variant='muted'>{organization.status}</Card.Text>
+        </Card.Row>
+      )}
+      {organization.website && (
+        <Card.Row icon='ph--globe--regular'>
+          <Card.Text variant='muted'>{organization.website}</Card.Text>
+        </Card.Row>
+      )}
+      {labels.length > 0 && (
+        <Card.Row icon='ph--tag--regular'>
+          <Layout.Flex gap='xs' wrap>
+            <LabelTags object={organization} />
+          </Layout.Flex>
+        </Card.Row>
+      )}
+    </Card.Root>
+  );
+};
+
 type OrganizationHeaderProps = {
   organization: Organization.Organization;
 };
@@ -653,26 +688,31 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
 
   return (
     <AnnotationsContext.Provider value={annotations}>
-      <Layout.Grid cols={loadStats ? [3, 5, 4] : [1, 2]} grow classNames='divide-x divide-separator'>
+      <Layout.Grid cols={loadStats ? [3, 6, 2] : [1, 2]} grow classNames='divide-x divide-separator'>
         <SearchList.Root onSearch={setOrganizationText}>
           <Panel.Root>
             <Panel.Header>
-              <SearchList.Input
-                placeholder='Search organizations'
-                end={
-                  annotations && (
-                    <Button.Root
-                      variant='ghost'
-                      iconOnly
-                      icon={starredOnly ? 'ph--star--fill' : 'ph--star--regular'}
-                      label={starredOnly ? 'Show all organizations' : 'Show starred organizations'}
-                      aria-pressed={starredOnly}
-                      data-testid='orm.starred-only'
-                      onClick={() => setStarredOnly((value) => !value)}
-                    />
-                  )
-                }
-              />
+              <Layout.Flex column>
+                <Toolbar.Root>
+                  <Toolbar.Text>ECHO ORM</Toolbar.Text>
+                </Toolbar.Root>
+                <SearchList.Input
+                  placeholder='Search organizations'
+                  end={
+                    annotations && (
+                      <Button.Root
+                        variant='ghost'
+                        iconOnly
+                        icon={starredOnly ? 'ph--star--fill' : 'ph--star--regular'}
+                        label={starredOnly ? 'Show all organizations' : 'Show starred organizations'}
+                        aria-pressed={starredOnly}
+                        data-testid='orm.starred-only'
+                        onClick={() => setStarredOnly((value) => !value)}
+                      />
+                    )
+                  }
+                />
+              </Layout.Flex>
             </Panel.Header>
             <Panel.Body>
               <Listbox.Root
@@ -696,11 +736,8 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                     }}
                   >
                     {organizations.objects.map((organization) => (
-                      <Listbox.Item key={organization.id} id={organization.id}>
-                        <Listbox.ItemIcon hue={ORGANIZATION_STYLE.hue} />
-                        <Listbox.ItemText />
-                        <Listbox.ItemDescription />
-                        <StarButton object={organization} name={organization.name ?? organization.id} />
+                      <Listbox.Item key={organization.id} id={organization.id} classNames='p-1'>
+                        <OrganizationCard organization={organization} />
                       </Listbox.Item>
                     ))}
                     {organizations.hasMore && (
