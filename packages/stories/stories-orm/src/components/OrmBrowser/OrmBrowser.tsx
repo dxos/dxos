@@ -4,10 +4,19 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
-import { Filter, Obj, Order, Query } from '@dxos/echo';
-import { Order as SalesOrder } from '@dxos/echo-orm/testing';
+import { Filter, Obj, Order, Query, Type } from '@dxos/echo';
+import { Order as SalesOrder, Product } from '@dxos/echo-orm/testing';
 import { Listbox } from '@dxos/react-ui-list';
 import { Masonry } from '@dxos/react-ui-masonry';
 import { SearchList } from '@dxos/react-ui-search';
@@ -17,6 +26,7 @@ import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Menu from '@dxos/react-ui/Menu';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as Splitter from '@dxos/react-ui/Splitter';
 import * as Tag from '@dxos/react-ui/Tag';
 import { Tagging, TagIndex } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
@@ -24,6 +34,27 @@ import { Organization, Person } from '@dxos/types';
 import { type PageRequest, type QueryPage } from '../../orm/index.ts';
 
 const PAGE_SIZE = 50;
+
+/** The share of the detail column's height the orders start with. */
+const ORDERS_SHARE = 0.4;
+
+type TypeStyle = { icon: string; hue: Icon.IconHue };
+
+/** One icon and hue for each mapped type, so an object shows its type wherever it is listed. */
+const TYPE_STYLES: Record<string, TypeStyle> = {
+  [Type.getTypename(Organization.Organization)]: { icon: 'ph--building-office--regular', hue: 'sky' },
+  [Type.getTypename(Person.Person)]: { icon: 'ph--user--regular', hue: 'emerald' },
+  [Type.getTypename(SalesOrder)]: { icon: 'ph--receipt--regular', hue: 'amber' },
+  [Type.getTypename(Product)]: { icon: 'ph--package--regular', hue: 'violet' },
+};
+
+const REPLICATED_STYLE: TypeStyle = { icon: 'ph--cube--regular', hue: 'neutral' };
+
+const styleOf = (typename: string): TypeStyle => TYPE_STYLES[typename] ?? REPLICATED_STYLE;
+
+const ORGANIZATION_STYLE = styleOf(Type.getTypename(Organization.Organization));
+const PERSON_STYLE = styleOf(Type.getTypename(Person.Person));
+const ORDER_STYLE = styleOf(Type.getTypename(SalesOrder));
 
 /** Runs one page of an ECHO query against the mounted databases. */
 export type RunQuery = (query: Query.Query<Obj.Unknown>, request: PageRequest) => Promise<QueryPage>;
@@ -71,6 +102,7 @@ export type OrmBrowserProps = {
 const AnnotationsContext = createContext<Annotations | undefined>(undefined);
 
 const NO_TAGS = Atom.make<string[]>(() => []);
+const NO_IDS = Atom.make<readonly string[]>(() => []);
 
 /** The labels on one object, and a toggle for each tag; reads the tag index, never the object. */
 const useAnnotations = (object: Obj.Unknown) => {
@@ -292,7 +324,7 @@ const SpaceMetadata = ({ loadStats, revision }: SpaceMetadataProps) => {
       stats.map((entry) => ({
         value: entry.typename,
         label: entry.table ? `${entry.typename} (${entry.table})` : entry.typename,
-        icon: entry.table ? 'ph--database--regular' : 'ph--cube--regular',
+        icon: styleOf(entry.typename).icon,
         description: [
           entry.rows !== undefined && `${formatCount(entry.rows)} rows`,
           entry.cached !== undefined && `${formatCount(entry.cached)} cached`,
@@ -319,7 +351,7 @@ const SpaceMetadata = ({ loadStats, revision }: SpaceMetadataProps) => {
             <Listbox.Content aria-label='Types' data-testid='orm.metadata'>
               {items.map((item) => (
                 <Listbox.Item key={item.value} id={item.value}>
-                  <Listbox.ItemIcon />
+                  <Listbox.ItemIcon hue={styleOf(item.value).hue} />
                   <Listbox.ItemText />
                   <Listbox.ItemDescription />
                 </Listbox.Item>
@@ -408,7 +440,7 @@ const PersonTile = ({ data: person }: { data: Person.Person }) => {
     <Card.Root grid size='sm' data-testid='orm.person'>
       <Card.Header>
         <Layout.Block>
-          <Icon.Icon icon={starred ? 'ph--star--fill' : 'ph--user--regular'} />
+          <Icon.Icon icon={starred ? 'ph--star--fill' : PERSON_STYLE.icon} hue={PERSON_STYLE.hue} />
         </Layout.Block>
         <Card.Title>{name}</Card.Title>
         {enabled && (
@@ -487,7 +519,7 @@ const OrderList = ({ orders, empty }: OrderListProps) => {
         value: order.id,
         // The order number is the row's key, which the mapping keeps in meta rather than in a field.
         label: Obj.getMeta(order).keys[0]?.id ?? order.id,
-        icon: 'ph--receipt--regular',
+        icon: ORDER_STYLE.icon,
         description: describe(order, [formatCurrency(order.total), order.state]),
       })),
     [orders.objects],
@@ -503,7 +535,7 @@ const OrderList = ({ orders, empty }: OrderListProps) => {
             <Listbox.Content aria-label='Orders' data-testid='orm.orders'>
               {items.map((item) => (
                 <Listbox.Item key={item.value} id={item.value}>
-                  <Listbox.ItemIcon />
+                  <Listbox.ItemIcon hue={ORDER_STYLE.hue} />
                   <Listbox.ItemText />
                   <Listbox.ItemDescription />
                 </Listbox.Item>
@@ -532,11 +564,34 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
   const selectedId = selected?.id;
   const keyboard = useRef(false);
 
+  // The splitter sizes a pane in rem, so the 40% the orders start with is measured from the column once.
+  const detailRef = useRef<HTMLDivElement>(null);
+  const [ordersSize, setOrdersSize] = useState<number>();
+  useLayoutEffect(() => {
+    const element = detailRef.current;
+    if (element) {
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setOrdersSize((element.clientHeight * ORDERS_SHARE) / rem);
+    }
+  }, []);
+
+  const [starredOnly, setStarredOnly] = useState(false);
+  const starredAtom = useMemo(
+    () => (annotations ? TagIndex.taggedIdsAtom(annotations.index, annotations.starred) : NO_IDS),
+    [annotations],
+  );
+  const starredIds = useAtomValue(starredAtom);
+
   const organizationQuery = useMemo(() => {
+    // The stars live in the space's tag index, so the filter reaches the mounted database as a list of ids.
+    if (starredOnly && starredIds.length === 0) {
+      return undefined;
+    }
     const base = Query.select(Filter.type(Organization.Organization));
-    const filtered = organizationText ? base.select(Filter.text(organizationText)) : base;
+    const starred = starredOnly ? base.select(Filter.id(...starredIds)) : base;
+    const filtered = organizationText ? starred.select(Filter.text(organizationText)) : starred;
     return filtered.orderBy(Order.property('name', 'asc'));
-  }, [organizationText]);
+  }, [organizationText, starredOnly, starredIds]);
   const organizations = usePagedQuery(runQuery, organizationQuery, isOrganization);
 
   const personQuery = useMemo(() => {
@@ -567,7 +622,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
       organizations.objects.map((organization) => ({
         value: organization.id,
         label: organization.name ?? organization.id,
-        icon: 'ph--building-office--regular',
+        icon: ORGANIZATION_STYLE.icon,
         description: describe(organization, [organization.status, organization.website]),
       })),
     [organizations.objects],
@@ -587,7 +642,22 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
         <SearchList.Root onSearch={setOrganizationText}>
           <Panel.Root>
             <Panel.Header>
-              <SearchList.Input placeholder='Search organizations' />
+              <SearchList.Input
+                placeholder='Search organizations'
+                end={
+                  annotations && (
+                    <Button.Root
+                      variant='ghost'
+                      iconOnly
+                      icon={starredOnly ? 'ph--star--fill' : 'ph--star--regular'}
+                      label={starredOnly ? 'Show all organizations' : 'Show starred organizations'}
+                      aria-pressed={starredOnly}
+                      data-testid='orm.starred-only'
+                      onClick={() => setStarredOnly((value) => !value)}
+                    />
+                  )
+                }
+              />
             </Panel.Header>
             <Panel.Body>
               <Listbox.Root
@@ -612,7 +682,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                   >
                     {organizations.objects.map((organization) => (
                       <Listbox.Item key={organization.id} id={organization.id}>
-                        <Listbox.ItemIcon />
+                        <Listbox.ItemIcon hue={ORGANIZATION_STYLE.hue} />
                         <Listbox.ItemText />
                         <Listbox.ItemDescription />
                         <StarButton object={organization} name={organization.name ?? organization.id} />
@@ -636,32 +706,45 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
           </Panel.Root>
         </SearchList.Root>
 
-        <Layout.Grid rows={[2, 1]} grow classNames='divide-y divide-separator'>
-          <SearchList.Root key={selectedId} onSearch={setPersonText}>
-            <Panel.Root>
-              <Panel.Header>
-                <Layout.Flex column>
-                  <SearchList.Input
-                    placeholder={selected ? `Search people at ${selected.name}` : 'Select an organization'}
-                    disabled={!selected}
-                  />
-                  {selected && <OrganizationHeader organization={selected} />}
-                </Layout.Flex>
-              </Panel.Header>
-              <Panel.Body>
-                <Masonry.Root Tile={PersonTile}>
-                  <Masonry.Content>
-                    <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
-                  </Masonry.Content>
-                </Masonry.Root>
-              </Panel.Body>
-              <Panel.Footer>
-                <QueryStatus paged={people} pager />
-              </Panel.Footer>
-            </Panel.Root>
-          </SearchList.Root>
-          <OrderList orders={orders} empty={selected ? 'No orders.' : 'Select an organization.'} />
-        </Layout.Grid>
+        <Splitter.Root
+          orientation='vertical'
+          anchor='end'
+          resizable
+          minSize={8}
+          size={ordersSize}
+          onSizeChange={setOrdersSize}
+          ref={detailRef}
+        >
+          <Splitter.Panel position='start'>
+            <SearchList.Root key={selectedId} onSearch={setPersonText}>
+              <Panel.Root>
+                <Panel.Header>
+                  <Layout.Flex column>
+                    <SearchList.Input
+                      placeholder={selected ? `Search people at ${selected.name}` : 'Select an organization'}
+                      disabled={!selected}
+                    />
+                    {selected && <OrganizationHeader organization={selected} />}
+                  </Layout.Flex>
+                </Panel.Header>
+                <Panel.Body>
+                  <Masonry.Root Tile={PersonTile}>
+                    <Masonry.Content>
+                      <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
+                    </Masonry.Content>
+                  </Masonry.Root>
+                </Panel.Body>
+                <Panel.Footer>
+                  <QueryStatus paged={people} pager />
+                </Panel.Footer>
+              </Panel.Root>
+            </SearchList.Root>
+          </Splitter.Panel>
+          <Splitter.ResizeTrigger aria-label='Resize orders' />
+          <Splitter.Panel position='end'>
+            <OrderList orders={orders} empty={selected ? 'No orders.' : 'Select an organization.'} />
+          </Splitter.Panel>
+        </Splitter.Root>
         {loadStats && (
           <SpaceMetadata
             loadStats={loadStats}

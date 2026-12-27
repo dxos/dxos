@@ -129,12 +129,12 @@ const DefaultStory = ({ organizations, contacts, orders, products }: StoryArgs) 
 
   return (
     <Layout.Flex column grow>
-      <Layout.Flex classNames='p-2 text-xs text-fg-muted border-b border-separator' data-testid='orm.fixture'>
+      <OrmBrowser runQuery={runQuery} loadStats={loadStats} />
+      <Layout.Flex classNames='p-2 text-xs text-fg-muted border-t border-separator' data-testid='orm.fixture'>
         Two SQLite databases, built in {Math.round(session.elapsedMs)} ms: crm with {formatCount(organizations)}{' '}
         organizations and {formatCount(contacts)} people, sales with {formatCount(orders)} orders and{' '}
         {formatCount(products)} products.
       </Layout.Flex>
-      <OrmBrowser runQuery={runQuery} loadStats={loadStats} />
     </Layout.Flex>
   );
 };
@@ -251,12 +251,12 @@ const SpaceStory = ({ organizations, contacts, orders, products }: StoryArgs) =>
 
   return (
     <Layout.Flex column grow>
-      <Layout.Flex classNames='p-2 text-xs text-fg-muted border-b border-separator' data-testid='orm.fixture'>
+      <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={session.annotations} />
+      <Layout.Flex classNames='p-2 text-xs text-fg-muted border-t border-separator' data-testid='orm.fixture'>
         Two SQLite databases mounted into a space: crm with {formatCount(organizations)} organizations and{' '}
         {formatCount(contacts)} people, sales with {formatCount(orders)} orders and {formatCount(products)} products.
         Every list is space.db.query; stars and labels are kept in a tag index in the space.
       </Layout.Flex>
-      <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={session.annotations} />
     </Layout.Flex>
   );
 };
