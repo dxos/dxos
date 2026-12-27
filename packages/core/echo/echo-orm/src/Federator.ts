@@ -69,7 +69,9 @@ export interface Federator {
 const DEFAULT_LIMIT = 500;
 const MAX_PAGE_ROWS = 1_000;
 const MAX_PAGE_BYTES = 4_000_000;
+/** One row past the cap tells an answer that is cut from one that just fits. */
 const PROBE_LIMIT = MAX_PAGE_ROWS + 1;
+const MAX_SKIP = 10_000;
 
 /** JSON has no bigint. */
 const BigIntSlot = Schema.Struct({ $big: Schema.BigIntFromString }).pipe(
@@ -144,6 +146,8 @@ type Hop = {
   traversal: Traversal;
   anchors: readonly Leg[];
   links: readonly Link[];
+  /** Some target is in another mount than its anchor. */
+  crosses: boolean;
 };
 
 type Plan = { legs: readonly Leg[]; hop?: Hop };
@@ -186,12 +190,20 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
     }
     const after = place === START ? undefined : place;
     return adapter.query({ mount, mounts, query, limit, after, constrain, resolveId }).pipe(
-      Effect.filterOrFail(
-        ({ order }) => after === undefined || fitsOrder(after, order),
-        () => new SourceAdapter.UnsupportedQueryError({ message: 'Position does not fit the order of the query' }),
+      Effect.flatMap(
+        (answer): Effect.Effect<Outcome, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> => {
+          const { state } = answer.state;
+          if (state !== 'ok') {
+            // Rows of a cut-off answer cannot be told from a whole one, so none are kept.
+            return Effect.succeed({ leg, state: emptyState(mount, state), failure: state });
+          }
+          return after === undefined || fitsOrder(after, answer.order)
+            ? Effect.map(toPage(leg, answer, limit), (page) => ({ leg, state: page.answer.state, page }))
+            : Effect.fail(
+                new SourceAdapter.UnsupportedQueryError({ message: 'Position does not fit the order of the query' }),
+              );
+        },
       ),
-      Effect.flatMap((answer) => toPage(leg, answer, limit)),
-      Effect.map((page): Outcome => ({ leg, state: page.answer.state, page })),
       Effect.tapError((error) => Effect.logWarning(`Source did not answer: ${mount.name}`, error)),
       Effect.catchTags({
         SourceError: () => Effect.succeed<Outcome>({ leg, state: emptyState(mount, 'failed'), failure: 'failed' }),
@@ -255,9 +267,10 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
     cursor: Cursor | undefined,
     resolveId: ResolveId,
   ) {
-    const window = Math.max(0, Math.trunc(totalLimit(traversal.anchor) ?? Number.POSITIVE_INFINITY));
-    // One row past the cap tells an anchor that is cut from one that just fits.
-    const limit = Math.min(window, MAX_PAGE_ROWS + 1);
+    // A source cuts a longer skip to the cap, so its rows would be ones the skip leaves out.
+    const skipsPastCap = totalSkip(traversal.anchor) > MAX_SKIP;
+    const window = skipsPastCap ? 0 : Math.max(0, Math.trunc(totalLimit(traversal.anchor) ?? Number.POSITIVE_INFINITY));
+    const limit = Math.min(window, PROBE_LIMIT);
     const outcomes = yield* askAll(anchors, cursor, () => ({ limit, resolveId }));
     yield* checkSupported(outcomes, cursor);
     const { taken } = merge(
@@ -295,7 +308,7 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
         page,
         state: {
           ...state,
-          truncated: state.truncated || (taken.length < window && page !== undefined && hasMore(page)),
+          truncated: state.truncated || skipsPastCap || (taken.length < window && page !== undefined && hasMore(page)),
         },
       })),
       constrain: ({ key }: Leg): Constraint => {
@@ -535,7 +548,7 @@ const selectType = ({ typename, version }: Mount.TypeMapping): QueryAST.QuerySel
   filter: { type: 'object', typename: DXN.make(typename, version), props: {} },
 });
 
-/** Which sources to ask, and what; a traversal is left to a source that holds both of its ends. */
+/** Which sources to ask, and what; a traversal is left to a source that holds both of its ends, when it can answer alone. */
 const makePlan = (
   query: QueryAST.Query,
   mounts: readonly Mount.Mount[],
@@ -551,15 +564,20 @@ const makePlan = (
     const links = findLinks(traversal, anchors, mounts);
     const crosses = links.some(({ anchor, target }) => anchor.mount.name !== target.mount.name);
     if (hop) {
-      return yield* crosses
+      return yield* crosses && hop.crosses
         ? new QueryRefusedError({ reason: 'hops', message: 'Query crosses sources more than once' })
         : new QueryRefusedError({
             reason: 'unsupported',
-            message: `Query clause is not supported after a hop across sources: ${traversal.type}`,
+            message: `Query clause is not supported after a traversal joined across sources: ${traversal.type}`,
           });
     }
 
-    if (!crosses) {
+    // Each source would apply the window to its own anchors alone.
+    const shared =
+      links.length > 0 &&
+      (totalLimit(traversal.anchor) !== undefined || totalSkip(traversal.anchor) > 0) &&
+      anchors.some(({ mount }) => mount.name !== anchors[0].mount.name);
+    if (!crosses && !shared) {
       // With no link at all, the source says what is wrong with the traversal.
       const linked = anchors.filter((leg) => links.length === 0 || links.some(({ anchor }) => anchor === leg));
       return {
@@ -593,6 +611,7 @@ const makePlan = (
       })).sort(compareLegs),
       hop: {
         traversal,
+        crosses,
         links: links.map((link) => ({ ...link, anchor: toAnchor(link.anchor) })),
         // A window counts the rows of every anchor, while without one an anchor no ref names adds nothing.
         anchors: anchors
@@ -708,6 +727,23 @@ const totalLimit = (query: QueryAST.Query): number | undefined => {
       return totalLimit(query.query);
     default:
       return undefined;
+  }
+};
+
+/** The rows a query's own `skip` clauses leave out of each source. */
+const totalSkip = (query: QueryAST.Query): number => {
+  switch (query.type) {
+    case 'skip':
+      return totalSkip(query.query) + Math.max(0, Math.trunc(query.skip));
+    case 'filter':
+      return totalSkip(query.selection);
+    case 'order':
+    case 'limit':
+    case 'options':
+    case 'from':
+      return totalSkip(query.query);
+    default:
+      return 0;
   }
 };
 

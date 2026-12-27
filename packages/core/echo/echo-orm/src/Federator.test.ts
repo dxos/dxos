@@ -919,4 +919,153 @@ describe('Federator', () => {
       ]);
     }),
   );
+
+  it.effect('an answer in a state that is not ok is a failure of its source', () =>
+    Effect.gen(function* () {
+      for (const state of ['failed', 'timeout', 'unreachable'] as const) {
+        const { crm: other } = yield* makeSources({ ...size, seed: 2 });
+        const adapter = SqliteAdapter.make(other);
+        let answers: 'ok' | 'rows' | 'nothing' = 'ok';
+        const { federator } = yield* makeFixture({
+          adapters: {
+            crm2: {
+              ...adapter,
+              query: (request) =>
+                Effect.map(adapter.query(request), (answer) =>
+                  answers === 'ok'
+                    ? answer
+                    : {
+                        ...answer,
+                        ...(answers === 'nothing' && { rows: [], objects: [], positions: [], order: [] }),
+                        state: { ...answer.state, state },
+                      },
+                ),
+            },
+          },
+        });
+        const query = organizations.orderBy(Order.property('name', 'asc'));
+        const sources = [
+          { mount: 'crm', state: 'ok' },
+          { mount: 'crm2', state },
+        ];
+        const [whole] = yield* walk(federator, query, 100);
+        const first = yield* federator.query({ query: query.ast, limit: 10 });
+
+        for (const kind of ['rows', 'nothing'] as const) {
+          answers = kind;
+          const stalled = yield* federator.query({ query: query.ast, limit: 10, cursor: first.next });
+          expect(stalled).toMatchObject({ rows: [], versions: [], next: first.next, sources });
+          const partial = yield* federator.query({ query: query.ast, limit: 100 });
+          expect(partial.sources).toMatchObject(sources);
+          expect(partial.rows).toHaveLength(size.organizations);
+          expect(new Set(mountsOf([partial]))).toEqual(new Set(['crm']));
+        }
+
+        answers = 'ok';
+        const rest = yield* federator.query({ query: query.ast, limit: 100, cursor: first.next });
+        expect(idsOf([first, rest])).toEqual(idsOf([whole]));
+      }
+    }),
+  );
+
+  it.effect('an anchor answer in a state that is not ok fails the page of the hop', () =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const adapter = SqliteAdapter.make(crm);
+      let late = false;
+      const { federator } = yield* makeFixture({
+        mounts: [crmMount, salesMount],
+        adapters: {
+          crm: {
+            ...adapter,
+            query: (request) =>
+              Effect.map(adapter.query(request), (answer) =>
+                late ? { ...answer, state: { ...answer.state, state: 'timeout' as const } } : answer,
+              ),
+          },
+        },
+      });
+      const query = people.referencedBy(SalesOrder, 'contact');
+      const sources = [
+        { mount: 'crm', state: 'timeout' },
+        { mount: 'sales', state: 'ok' },
+      ];
+      const first = yield* federator.query({ query: query.ast, limit: 10 });
+      late = true;
+      const stalled = yield* federator.query({ query: query.ast, limit: 10, cursor: first.next });
+      expect(stalled).toMatchObject({ rows: [], versions: [], next: first.next, sources });
+      const partial = yield* federator.query({ query: query.ast, limit: 10 });
+      expect(partial).toMatchObject({ rows: [], sources });
+      expect(partial.next).toBeUndefined();
+      late = false;
+      const rest = yield* federator.query({ query: query.ast, limit: 100, cursor: first.next });
+      expect(new Set(idsOf([first, rest])).size).toBe(size.orders);
+    }),
+  );
+
+  it.effect('the window of an anchor held by two mounts counts over both when each holds the target', () =>
+    Effect.gen(function* () {
+      const { federator, requests } = yield* makeFixture({
+        setup: ['UPDATE contacts SET org_id = 1 + contact_id % 40'],
+      });
+      const byName = organizations.orderBy(Order.property('name', 'asc'));
+      const [organization] = (yield* federator.query({ query: byName.limit(1).ast })).rows;
+      const everyone = rowsOf(yield* walk(federator, people, 500));
+      const expected = everyone.filter((person) => refersTo(person.organization, organization.id)).map(({ id }) => id);
+      expect(expected.length).toBeGreaterThan(0);
+
+      const members = byName.limit(1).referencedBy(Person.Person, 'organization');
+      for (const limit of [1, 100]) {
+        expect(idsOf(yield* walk(federator, members, limit)).toSorted()).toEqual(expected.toSorted());
+      }
+
+      const [person] = (yield* federator.query({
+        query: people.orderBy(Order.property('fullName', 'asc')).limit(1).ast,
+      })).rows;
+      const employer = yield* federator.query({
+        query: people.orderBy(Order.property('fullName', 'asc')).limit(1).reference('organization').ast,
+      });
+      expect(employer.rows).toHaveLength(1);
+      expect(refersTo(person.organization, employer.rows[0].id)).toBe(true);
+
+      // A skip counts per source, as it does in a query with no traversal.
+      const skipped = idsOf(yield* walk(federator, organizations.skip(35), 100));
+      const later = everyone.filter(({ organization }) => skipped.some((id) => refersTo(organization, id)));
+      const found = yield* walk(federator, organizations.skip(35).referencedBy(Person.Person, 'organization'), 100);
+      expect(idsOf(found).toSorted()).toEqual(later.map(({ id }) => id).toSorted());
+
+      // With no window each source joins for itself.
+      requests.length = 0;
+      yield* federator.query({ query: organizations.referencedBy(Person.Person, 'organization').ast });
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['crm', 'crm2']);
+    }),
+  );
+
+  it.effect('a traversal after a windowed anchor is refused by what it crosses', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture();
+      const members = organizations.limit(1).referencedBy(Person.Person, 'organization');
+      const error = yield* Effect.flip(federator.query({ query: members.referencedBy(SalesOrder, 'contact').ast }));
+      expect(error).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
+    }),
+  );
+
+  it.effect('an anchor skip over 10,000 joins no row, in one source and across two', () =>
+    Effect.gen(function* () {
+      const { federator, sales } = yield* makeFixture({
+        mounts: [crmMount, salesMount],
+        size: { contacts: 10_010 },
+      });
+      // An offset cut to 10,000 would reach this contact, which the skip leaves out.
+      yield* sales.unsafe('UPDATE orders SET contact_id = 10003');
+      const skipped = people.skip(10_005);
+      for (const query of [skipped.referencedBy(SalesOrder, 'contact'), skipped.reference('organization')]) {
+        const answer = yield* federator.query({ query: query.ast, limit: 10 });
+        expect(answer.rows).toEqual([]);
+        expect(answer.sources[0]).toMatchObject({ mount: 'crm', state: 'ok', truncated: true });
+      }
+      const reached = people.skip(10_000).referencedBy(SalesOrder, 'contact');
+      expect((yield* federator.query({ query: reached.ast, limit: 100 })).rows).toHaveLength(size.orders);
+    }),
+  );
 });
