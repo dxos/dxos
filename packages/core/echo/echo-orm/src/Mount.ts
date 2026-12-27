@@ -105,6 +105,15 @@ export type Issue = Schema.Schema.Type<typeof Issue>;
 
 const MAX_TAG = 0xffff;
 
+/** The highest array index a field path may name, since an array is as long as its highest index. */
+export const MAX_ARRAY_INDEX = 1_000;
+
+/** Path segments that lead from an object to the prototype it shares with others. */
+export const PROTOTYPE_SEGMENTS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** The properties `Row` sets itself, which give the object its identity. */
+const RESERVED_FIELDS: ReadonlySet<string> = new Set(['id', '@type', '@meta']);
+
 /**
  * Checks a mount against its source's catalog, collecting every issue.
  * `typenames` are those every mount of the space maps, so a ref to another mount resolves.
@@ -120,6 +129,10 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
 
   mount.types.forEach((type, typeIndex) => {
     const typePath = `types.${typeIndex}`;
+    // A query reads only the first table of a type.
+    if (mount.types.findIndex(({ typename }) => typename === type.typename) < typeIndex) {
+      error(`${typePath}.typename`, `Type is mapped twice: ${type.typename}`);
+    }
     const table = catalog.tables.find((candidate) => candidate.name === type.table);
     if (!table) {
       error(`${typePath}.table`, `Table not in source: ${type.table}`);
@@ -159,6 +172,16 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
         error(`${fieldPath}.field`, `Field is mapped twice: ${mapping.field}`);
       }
       fields.add(mapping.field);
+      const [head, ...rest] = mapping.field.split('.');
+      if ([head, ...rest].some((segment) => PROTOTYPE_SEGMENTS.has(segment))) {
+        error(`${fieldPath}.field`, `Field path is not allowed: ${mapping.field}`);
+      }
+      if (RESERVED_FIELDS.has(head)) {
+        error(`${fieldPath}.field`, `Field is reserved: ${mapping.field}`);
+      }
+      if (rest.some((segment) => /^\d+$/.test(segment) && Number(segment) > MAX_ARRAY_INDEX)) {
+        error(`${fieldPath}.field`, `Array index is over ${MAX_ARRAY_INDEX}: ${mapping.field}`);
+      }
 
       switch (mapping.kind) {
         case 'column':
@@ -167,6 +190,9 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
           break;
         case 'concat':
           checkColumns(`${fieldPath}.columns`, mapping.columns);
+          if (mapping.columns.length === 0) {
+            error(`${fieldPath}.columns`, 'A concat needs at least one column');
+          }
           break;
         case 'ref':
           checkColumns(`${fieldPath}.columns`, mapping.columns);

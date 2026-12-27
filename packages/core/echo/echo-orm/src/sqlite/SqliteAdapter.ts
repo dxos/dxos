@@ -7,12 +7,11 @@
 import * as Effect from 'effect/Effect';
 import type * as SqlClient from 'effect/sql/SqlClient';
 
+import * as Limits from '../Limits.ts';
 import * as Row from '../Row.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
 import { readCatalog } from './catalog.ts';
-import { MAX_PAGE_ROWS, compile, positionOf } from './compile.ts';
-
-const MAX_PAGE_BYTES = 4_000_000;
+import { compile, positionOf } from './compile.ts';
 
 const LIMITS = { maxParams: 32_766, maxStatementBytes: 1_000_000, maxRowBytes: 1_000_000 };
 
@@ -44,7 +43,7 @@ const query = (sql: SqlClient.SqlClient, request: SourceAdapter.SourceQuery) =>
     const encoder = new TextEncoder();
     const objects: Row.EchoJson[] = [];
     let bytes = 0;
-    for (const row of result.slice(0, MAX_PAGE_ROWS)) {
+    for (const row of result.slice(0, Limits.MAX_PAGE_ROWS)) {
       // `Row` dies on a value the mapping cannot read, which is a fault of the source's data.
       const object = yield* Row.toEchoJson(mount, compiled.mapping, row, { mounts }).pipe(
         Effect.catchDefect((cause) =>
@@ -53,7 +52,7 @@ const query = (sql: SqlClient.SqlClient, request: SourceAdapter.SourceQuery) =>
       );
       bytes += encoder.encode(JSON.stringify(object)).length;
       // The first row always goes out, so that a walk by position advances.
-      if (bytes > MAX_PAGE_BYTES && objects.length > 0) {
+      if (bytes > Limits.MAX_PAGE_BYTES && objects.length > 0) {
         break;
       }
       objects.push(object);

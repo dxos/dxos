@@ -127,6 +127,23 @@ describe('Row', () => {
     expect(json.tags).toStrictEqual(['a', null]);
   });
 
+  test('a field path never reaches a prototype', async ({ expect }) => {
+    const paths = ['__proto__.polluted', 'constructor.prototype.polluted', 'emails.0.__proto__.polluted'];
+    const mapping: Mount.TypeMapping = {
+      ...contacts,
+      fields: [
+        ...paths.map((field) => ({ kind: 'column' as const, field, column: 'job' })),
+        { kind: 'column', field: 'toString.polluted', column: 'job' },
+        { kind: 'column', field: 'jobTitle', column: 'job' },
+      ],
+    };
+    const json = await toJson(mapping, contactRow);
+    expect(Reflect.get({}, 'polluted')).toBeUndefined();
+    expect(Reflect.get(Object.prototype.toString, 'polluted')).toBeUndefined();
+    expect(Object.keys(json)).toEqual(['id', '@type', '@meta', 'toString', 'jobTitle']);
+    expect(json.jobTitle).toBe('Engineer');
+  });
+
   test('codecs convert column values to JSON', async () => {
     const mapping: Mount.TypeMapping = {
       ...organizations,
@@ -168,5 +185,7 @@ describe('Row', () => {
   test('versionOf reads the version column as a string', () => {
     expect(Row.versionOf(crmMount, contacts, contactRow)).toEqual({ kind: 'row', mount: 'crm', version: '3' });
     expect(Row.versionOf(crmMount, organizations, organizationRow).version).toBe('');
+    // A null version is no version, not the text `null`.
+    expect(Row.versionOf(crmMount, contacts, { ...contactRow, ver: null }).version).toBe('');
   });
 });

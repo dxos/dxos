@@ -8,6 +8,7 @@ import * as Result from 'effect/Result';
 import { type QueryAST, isEncodedReference } from '@dxos/echo-protocol';
 import { EID } from '@dxos/keys';
 
+import * as Limits from '../Limits.ts';
 import * as Mount from '../Mount.ts';
 import { filterMappings, isRowOf, matchesType } from '../routing.ts';
 import type * as Row from '../Row.ts';
@@ -30,26 +31,8 @@ export type Compiled = {
   truncated: boolean;
 };
 
-export type CompileRequest = {
-  mount: Mount.Mount;
-  /** The mounts of the space, where the mapping a ref targets is found; `mount` alone when absent. */
-  mounts?: readonly Mount.Mount[];
-  query: QueryAST.Query;
-  limit: number;
-  /** The position, from `positionOf`, that the rows come after; the query's own `skip` lies before it. */
-  after?: readonly unknown[];
-  /** Keeps the rows with these keys, or whose ref `field` holds one of them. */
-  constrain?: { field?: string; keys: readonly RowId.RowKey[] };
-  /** Finds the row an id names, for filters by id and by ref. */
-  resolveId: (id: string) => RowId.Decoded | undefined;
-};
-
 /** Raised inside a filter or order for a field SQL cannot read; it cuts the answer rather than failing it. */
 class UnreadableFieldError extends Data.TaggedError('UnreadableFieldError')<{ field: string }> {}
-
-/** The most rows of one page. */
-export const MAX_PAGE_ROWS = 1_000;
-const MAX_SKIP = 10_000;
 
 type Direction = QueryAST.OrderDirection;
 
@@ -77,7 +60,7 @@ type OrderTerm = {
   readonly integer: boolean;
 };
 
-type Context = Pick<CompileRequest, 'mount' | 'mounts' | 'resolveId'>;
+type Context = Pick<SourceAdapter.SourceQuery, 'mount' | 'mounts' | 'resolveId'>;
 
 const TRUE: Fragment = { sql: '1', params: [] };
 const FALSE: Fragment = { sql: '0', params: [] };
@@ -88,7 +71,9 @@ const BYTE_ORDER = 'COLLATE BINARY';
 const OPERATORS = { eq: '=', gt: '>', gte: '>=', lt: '<', lte: '<=' } as const;
 
 /** Translates an ECHO query over one mapped type into one SQLite statement. */
-export const compile = (request: CompileRequest): Result.Result<Compiled, SourceAdapter.UnsupportedQueryError> =>
+export const compile = (
+  request: SourceAdapter.SourceQuery,
+): Result.Result<Compiled, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     const selection = yield* compileSelection(request.query, request);
     return yield* render(yield* addConstraint(selection, request.constrain), request);
@@ -100,7 +85,7 @@ export const positionOf = (compiled: Compiled, row: Row.SqlRow): unknown[] =>
 
 const render = (
   selection: Selection,
-  { limit: requestLimit, after }: Pick<CompileRequest, 'limit' | 'after'>,
+  { limit: requestLimit, after }: Pick<SourceAdapter.SourceQuery, 'limit' | 'after'>,
 ): Result.Result<Compiled, SourceAdapter.UnsupportedQueryError> => {
   const { mapping } = selection;
   const keys = mapping.id.columns.map((column, index): OrderTerm => ({
@@ -130,7 +115,7 @@ const render = (
       `${integer ? expression.sql : quote(alias)} ${direction === 'desc' ? 'DESC' : 'ASC'}`,
   );
   // One row past the cap, so that a caller can tell a cut page from a complete one.
-  const fetched = MAX_PAGE_ROWS + 1;
+  const fetched = Limits.MAX_PAGE_ROWS + 1;
   // SQLite reads a negative limit as no limit.
   const limit = Math.max(0, Math.trunc(Math.min(requestLimit, selection.limit ?? fetched, fetched)));
 
@@ -142,12 +127,12 @@ const render = (
         `FROM ${quote(mapping.table)}`,
         `WHERE ${where.sql}`,
         `ORDER BY ${orderBy.join(', ')}`,
-        `LIMIT ${limit} OFFSET ${after ? 0 : Math.min(selection.skip, MAX_SKIP)}`,
+        `LIMIT ${limit} OFFSET ${after ? 0 : Math.min(selection.skip, Limits.MAX_SKIP)}`,
       ].join(' '),
       params: [...terms.flatMap(({ expression }) => expression.params), ...where.params],
     },
     order: order.map(({ alias, direction, integer }) => ({ alias, direction, integer })),
-    truncated: selection.unreadable || selection.skip > MAX_SKIP,
+    truncated: selection.unreadable || selection.skip > Limits.MAX_SKIP,
   });
 };
 
@@ -330,7 +315,7 @@ const joined = (mapping: Mount.TypeMapping, where: readonly Fragment[], anchor: 
   order: [],
   skip: 0,
   // Capping the skip of an anchor would join rows it leaves out.
-  unreadable: anchor.unreadable || anchor.skip > MAX_SKIP,
+  unreadable: anchor.unreadable || anchor.skip > Limits.MAX_SKIP,
 });
 
 /** Matches where `expression` is a value of `column` in the rows of `selection`. */
@@ -355,7 +340,7 @@ const semiJoin = (expression: string, { mapping, where, order, skip, limit }: Se
 
 const addConstraint = (
   selection: Selection,
-  constrain: CompileRequest['constrain'],
+  constrain: SourceAdapter.SourceQuery['constrain'],
 ): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> => {
   if (!constrain) {
     return Result.succeed(selection);

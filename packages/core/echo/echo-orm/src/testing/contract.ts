@@ -9,6 +9,7 @@ import type * as Scope from 'effect/Scope';
 import { Filter, Order, Query } from '@dxos/echo';
 import { Organization, Person } from '@dxos/types';
 
+import * as Limits from '../Limits.ts';
 import * as Row from '../Row.ts';
 import * as RowId from '../RowId.ts';
 import type * as SourceAdapter from '../SourceAdapter.ts';
@@ -16,9 +17,6 @@ import { type FixtureSize } from './fixture.ts';
 import { crmMount } from './mounts.ts';
 
 const size: FixtureSize = { organizations: 30, contacts: 200, orders: 1, products: 1 };
-
-const PAGE_ROWS = 1_000;
-const PAGE_BYTES = 4_000_000;
 
 /** A request against the `crm` mount for the first page of `query`. */
 const request = (
@@ -133,23 +131,23 @@ export const adapterContract = (
 
     it.effect('a page stops at the row cap and says it is truncated', () =>
       Effect.gen(function* () {
-        const adapter = yield* makeAdapter({ ...size, contacts: PAGE_ROWS + 200 });
-        const answer = yield* adapter.query(request(people, { limit: PAGE_ROWS + 500 }));
-        expect(answer.rows).toHaveLength(PAGE_ROWS);
-        expect(answer.positions).toHaveLength(PAGE_ROWS);
+        const adapter = yield* makeAdapter({ ...size, contacts: Limits.MAX_PAGE_ROWS + 200 });
+        const answer = yield* adapter.query(request(people, { limit: Limits.MAX_PAGE_ROWS + 500 }));
+        expect(answer.rows).toHaveLength(Limits.MAX_PAGE_ROWS);
+        expect(answer.positions).toHaveLength(Limits.MAX_PAGE_ROWS);
         expect(answer.state.truncated).toBe(true);
-        const pages = yield* walk(adapter, people, PAGE_ROWS + 500);
-        expect(ids(pages)).toHaveLength(PAGE_ROWS + 200);
-        expect(new Set(ids(pages)).size).toBe(PAGE_ROWS + 200);
+        const pages = yield* walk(adapter, people, Limits.MAX_PAGE_ROWS + 500);
+        expect(ids(pages)).toHaveLength(Limits.MAX_PAGE_ROWS + 200);
+        expect(new Set(ids(pages)).size).toBe(Limits.MAX_PAGE_ROWS + 200);
         expect(pages.at(-1)?.state.truncated).toBe(false);
       }),
     );
 
     it.effect('a result of exactly the row cap is not truncated', () =>
       Effect.gen(function* () {
-        const adapter = yield* makeAdapter({ ...size, contacts: PAGE_ROWS });
-        const answer = yield* adapter.query(request(people, { limit: PAGE_ROWS + 500 }));
-        expect(answer.rows).toHaveLength(PAGE_ROWS);
+        const adapter = yield* makeAdapter({ ...size, contacts: Limits.MAX_PAGE_ROWS });
+        const answer = yield* adapter.query(request(people, { limit: Limits.MAX_PAGE_ROWS + 500 }));
+        expect(answer.rows).toHaveLength(Limits.MAX_PAGE_ROWS);
         expect(answer.state.truncated).toBe(false);
       }),
     );
@@ -161,7 +159,7 @@ export const adapterContract = (
         expect(answer.rows.length).toBeGreaterThan(0);
         expect(answer.rows.length).toBeLessThan(size.organizations);
         expect(answer.positions).toHaveLength(answer.rows.length);
-        expect(byteLength(answer)).toBeLessThanOrEqual(PAGE_BYTES);
+        expect(byteLength(answer)).toBeLessThanOrEqual(Limits.MAX_PAGE_BYTES);
         expect(answer.state.truncated).toBe(true);
         const pages = yield* walk(adapter, organizations, 500);
         expect(ids(pages)).toHaveLength(size.organizations);

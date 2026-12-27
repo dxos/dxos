@@ -7,9 +7,11 @@
 import * as Data from 'effect/Data';
 import type * as Effect from 'effect/Effect';
 
+import type { QueryAST } from '@dxos/echo-protocol';
+
 import type * as Mount from './Mount.ts';
 import type * as Row from './Row.ts';
-import type { CompileRequest } from './sqlite/compile.ts';
+import type * as RowId from './RowId.ts';
 
 export type SourceState = {
   mount: string;
@@ -19,7 +21,20 @@ export type SourceState = {
   sqlMs: number;
 };
 
-export type SourceQuery = CompileRequest;
+/** One query to one source, over one mapped type. */
+export type SourceQuery = {
+  mount: Mount.Mount;
+  /** The mounts of the space, where the mapping a ref targets is found; `mount` alone when absent. */
+  mounts?: readonly Mount.Mount[];
+  query: QueryAST.Query;
+  limit: number;
+  /** The position, from `SourceAnswer`, that the rows come after; the query's own `skip` lies before it. */
+  after?: readonly unknown[];
+  /** Keeps the rows with these keys, or whose ref `field` holds one of them. */
+  constrain?: { field?: string; keys: readonly RowId.RowKey[] };
+  /** Finds the row an id names, for filters by id and by ref. */
+  resolveId: (id: string) => RowId.Decoded | undefined;
+};
 
 export type SourceAnswer = {
   mapping: Mount.TypeMapping;

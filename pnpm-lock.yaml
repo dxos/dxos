@@ -7401,9 +7401,6 @@ importers:
       '@dxos/echo-protocol':
         specifier: workspace:*
         version: link:../echo-protocol
-      '@dxos/effect':
-        specifier: workspace:*
-        version: link:../../../common/effect
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../../common/keys
@@ -7423,6 +7420,9 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../echo-client
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../../common/effect
       '@dxos/random':
         specifier: workspace:*
         version: link:../../../common/random

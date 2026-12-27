@@ -3,6 +3,7 @@
 //
 
 export * as Federator from './Federator.ts';
+export * as Limits from './Limits.ts';
 export * as Mount from './Mount.ts';
 export * as MountIdStore from './MountIdStore.ts';
 export * as Row from './Row.ts';

@@ -13,6 +13,7 @@ import type * as SqlError from 'effect/sql/SqlError';
 import { type QueryAST } from '@dxos/echo-protocol';
 import { DXN } from '@dxos/keys';
 
+import * as Limits from './Limits.ts';
 import * as Mount from './Mount.ts';
 import type * as MountIdStore from './MountIdStore.ts';
 import { filterMappings, matchesType, namedIds } from './routing.ts';
@@ -66,12 +67,8 @@ export interface Federator {
   query(request: QueryRequest): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
 }
 
-const DEFAULT_LIMIT = 500;
-const MAX_PAGE_ROWS = 1_000;
-const MAX_PAGE_BYTES = 4_000_000;
 /** One row past the cap tells an answer that is cut from one that just fits. */
-const PROBE_LIMIT = MAX_PAGE_ROWS + 1;
-const MAX_SKIP = 10_000;
+const PROBE_LIMIT = Limits.MAX_PAGE_ROWS + 1;
 
 /** JSON has no bigint. */
 const BigIntSlot = Schema.Struct({ $big: Schema.BigIntFromString }).pipe(
@@ -268,14 +265,14 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
     resolveId: ResolveId,
   ) {
     // A source cuts a longer skip to the cap, so its rows would be ones the skip leaves out.
-    const skipsPastCap = totalSkip(traversal.anchor) > MAX_SKIP;
+    const skipsPastCap = totalSkip(traversal.anchor) > Limits.MAX_SKIP;
     const window = skipsPastCap ? 0 : Math.max(0, Math.trunc(totalLimit(traversal.anchor) ?? Number.POSITIVE_INFINITY));
     const limit = Math.min(window, PROBE_LIMIT);
     const outcomes = yield* askAll(anchors, cursor, () => ({ limit, resolveId }));
     yield* checkSupported(outcomes, cursor);
     const { taken } = merge(
       outcomes.flatMap(({ page }) => page ?? []),
-      Math.min(window, MAX_PAGE_ROWS),
+      Math.min(window, Limits.MAX_PAGE_ROWS),
     );
 
     const incoming = traversal.type === 'incoming-references';
@@ -372,8 +369,8 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
       const count = cursor?.count ?? 0;
       const total = totalLimit(query);
       const remaining = Math.max(0, (total ?? Number.POSITIVE_INFINITY) - count);
-      const requested = Math.max(0, Math.trunc(Math.min(requestLimit ?? total ?? DEFAULT_LIMIT, remaining)));
-      const limit = Math.min(requested, MAX_PAGE_ROWS);
+      const requested = Math.max(0, Math.trunc(Math.min(requestLimit ?? total ?? Limits.DEFAULT_LIMIT, remaining)));
+      const limit = Math.min(requested, Limits.MAX_PAGE_ROWS);
 
       const anchor = plan.hop && (yield* readAnchor(plan.hop, cursor, resolveId));
       const outcomes = yield* askAll(legs, cursor, (leg) => ({
@@ -792,7 +789,7 @@ const merge = (pages: readonly Page[], limit: number): { taken: { page: Page; in
     // Only a smaller row displaces an earlier page, so ties go by the order of the legs.
     const page = others.reduce((best, candidate) => (compareHeads(candidate, best) < 0 ? candidate : best), first);
     bytes += encoder.encode(JSON.stringify(page.answer.objects[page.taken])).length;
-    if (bytes > MAX_PAGE_BYTES && taken.length > 0) {
+    if (bytes > Limits.MAX_PAGE_BYTES && taken.length > 0) {
       return { taken, full: true };
     }
     taken.push({ page, index: page.taken });

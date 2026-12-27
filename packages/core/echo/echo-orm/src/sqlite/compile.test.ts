@@ -14,17 +14,22 @@ import { Organization, Person } from '@dxos/types';
 import type * as Mount from '../Mount.ts';
 import * as Row from '../Row.ts';
 import * as RowId from '../RowId.ts';
+import type * as SourceAdapter from '../SourceAdapter.ts';
 import { type FixtureSize, Order, Product, crmMount, makeSources, salesMount } from '../testing/index.ts';
-import { type CompileRequest, compile, positionOf } from './compile.ts';
+import { compile, positionOf } from './compile.ts';
 
 const size: FixtureSize = { organizations: 20, contacts: 200, orders: 400, products: 10 };
 
 const resolveId = (id: string) => RowId.decodeInteger([crmMount, salesMount], id);
 
-const compileQuery = (query: Query.Any, options: Partial<Omit<CompileRequest, 'query'>> = {}) =>
+const compileQuery = (query: Query.Any, options: Partial<Omit<SourceAdapter.SourceQuery, 'query'>> = {}) =>
   Effect.fromResult(compile({ mount: crmMount, limit: 1_000, resolveId, ...options, query: query.ast }));
 
-const runQuery = (sql: SqlClient.SqlClient, query: Query.Any, options: Partial<Omit<CompileRequest, 'query'>> = {}) =>
+const runQuery = (
+  sql: SqlClient.SqlClient,
+  query: Query.Any,
+  options: Partial<Omit<SourceAdapter.SourceQuery, 'query'>> = {},
+) =>
   Effect.gen(function* () {
     const compiled = yield* compileQuery(query, options);
     const rows = yield* sql.unsafe<Row.SqlRow>(compiled.statement.sql, compiled.statement.params);
@@ -36,7 +41,7 @@ const walk = (
   sql: SqlClient.SqlClient,
   query: Query.Any,
   limit: number,
-  options: Partial<Omit<CompileRequest, 'query' | 'limit' | 'after'>> = {},
+  options: Partial<Omit<SourceAdapter.SourceQuery, 'query' | 'limit' | 'after'>> = {},
 ) =>
   Effect.gen(function* () {
     const rows: Row.SqlRow[] = [];

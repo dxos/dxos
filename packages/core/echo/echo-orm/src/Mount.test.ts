@@ -142,6 +142,52 @@ describe('Mount', () => {
     ]);
   });
 
+  test('rejects a type mapped twice', ({ expect }) => {
+    const duplicate: Mount.Mount = {
+      ...mount,
+      types: [contacts, organizations, { ...organizations, table: 'contacts', fields: [], id: contacts.id }],
+    };
+    expect(Mount.validate(duplicate, catalog)).toEqual([
+      {
+        severity: 'error',
+        path: 'types.2.typename',
+        message: 'Type is mapped twice: org.dxos.type.organization',
+      },
+    ]);
+  });
+
+  test('rejects a field path that reaches a prototype', ({ expect }) => {
+    for (const field of ['__proto__.polluted', 'constructor', 'emails.0.prototype.value']) {
+      expect(Mount.validate(withField(1, { kind: 'column', field, column: 'job' }), catalog)).toEqual([
+        { severity: 'error', path: 'types.0.fields.1.field', message: `Field path is not allowed: ${field}` },
+      ]);
+    }
+  });
+
+  test('rejects a field that overwrites the identity of the object', ({ expect }) => {
+    for (const field of ['id', '@type', '@meta', '@meta.keys']) {
+      expect(Mount.validate(withField(1, { kind: 'column', field, column: 'job' }), catalog)).toEqual([
+        { severity: 'error', path: 'types.0.fields.1.field', message: `Field is reserved: ${field}` },
+      ]);
+    }
+    expect(Mount.validate(withField(1, { kind: 'column', field: 'job.id', column: 'job' }), catalog)).toEqual([]);
+  });
+
+  test('rejects an array index past the bound', ({ expect }) => {
+    const withIndex = (index: number) => withField(1, { kind: 'column', field: `urls.${index}.value`, column: 'job' });
+    expect(Mount.validate(withIndex(Mount.MAX_ARRAY_INDEX), catalog)).toEqual([]);
+    expect(Mount.validate(withIndex(Mount.MAX_ARRAY_INDEX + 1), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.fields.1.field', message: 'Array index is over 1000: urls.1001.value' },
+    ]);
+  });
+
+  test('rejects a concat without a column', ({ expect }) => {
+    const empty = withField(0, { kind: 'concat', field: 'fullName', columns: [], separator: ' ' });
+    expect(Mount.validate(empty, catalog)).toEqual([
+      { severity: 'error', path: 'types.0.fields.0.columns', message: 'A concat needs at least one column' },
+    ]);
+  });
+
   test('rejects an id column that is not in the table', ({ expect }) => {
     expect(Mount.validate(withContacts({ id: { kind: 'integer', columns: ['nope'] } }), catalog)).toEqual([
       { severity: 'error', path: 'types.0.id.columns.0', message: 'Column not in source: contacts.nope' },

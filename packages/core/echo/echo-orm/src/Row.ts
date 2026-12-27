@@ -81,11 +81,11 @@ export const refTargetOf = (
     : undefined;
 };
 
-/** The row's version; empty when the type has no version column. */
+/** The row's version; empty when the type has no version column, or the row holds null in it. */
 export const versionOf = (mount: Mount.Mount, mapping: Mount.TypeMapping, row: SqlRow): RowVersion => ({
   kind: 'row',
   mount: mount.name,
-  version: mapping.rowVersion?.kind === 'column' ? String(row[mapping.rowVersion.column]) : '',
+  version: mapping.rowVersion?.kind === 'column' ? String(row[mapping.rowVersion.column] ?? '') : '',
 });
 
 const toKeyValue = (mapping: Mount.TypeMapping, column: string, value: unknown): string | bigint => {
@@ -163,7 +163,14 @@ const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {
   }
 };
 
-/** Writes `value` at a `.`-separated path, where a numeric segment indexes an array; collects the arrays written. */
+/** The own property `key` of `record`; an inherited one belongs to a prototype every object shares. */
+const getOwn = (record: Record<PropertyKey, unknown>, key: string): unknown =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
+
+/**
+ * Writes `value` at a `.`-separated path, where a numeric segment indexes an array; collects the arrays written.
+ * A path that names a prototype is ignored, as a mount need not have passed `Mount.validate`.
+ */
 const setPath = (target: Record<PropertyKey, unknown>, path: string, value: unknown, arrays: Set<unknown[]>): void => {
   const assignAt = (node: unknown, [head, ...rest]: readonly string[]): unknown => {
     if (head === undefined) {
@@ -177,10 +184,13 @@ const setPath = (target: Record<PropertyKey, unknown>, path: string, value: unkn
     }
 
     const record = Predicate.isObject(node) ? node : {};
-    record[head] = assignAt(record[head], rest);
+    record[head] = assignAt(getOwn(record, head), rest);
     return record;
   };
 
   const [head, ...rest] = path.split('.');
-  target[head] = assignAt(target[head], rest);
+  if ([head, ...rest].some((segment) => Mount.PROTOTYPE_SEGMENTS.has(segment))) {
+    return;
+  }
+  target[head] = assignAt(getOwn(target, head), rest);
 };

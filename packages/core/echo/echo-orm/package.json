@@ -38,7 +38,6 @@
   "dependencies": {
     "@dxos/echo": "workspace:*",
     "@dxos/echo-protocol": "workspace:*",
-    "@dxos/effect": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/sql-sqlite": "workspace:*",
     "@dxos/types": "workspace:*",
@@ -47,6 +46,7 @@
   },
   "devDependencies": {
     "@dxos/echo-client": "workspace:*",
+    "@dxos/effect": "workspace:*",
     "@dxos/random": "workspace:*",
     "@effect/vitest": "catalog:",
     "vitest": "catalog:"
