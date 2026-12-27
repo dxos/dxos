@@ -22,6 +22,9 @@ Three properties define it:
 The federator, the component that plans and runs mount queries, is a library with no Cloudflare
 dependency. EDGE hosts it in production and tests host it in the client's process [F-11.1].
 
+A source may also be a web API. Its collections are mapped as tables are, and the federator sends it
+requests in place of SQL statements [F-15].
+
 Out of scope: offline writes, CRDT merge or history for mapped objects, transactions that span objects
 or sources, row-level access rules, evaluating a new query against the local cache alone, and
 sharding one logical table across databases.
@@ -60,11 +63,34 @@ uses org.dxos.echo-sqlite: The precedent for raising UnsupportedOperationError o
 
 ```mdl
 type Source
-  desc: One external database. Held by EDGE and never sent to a client.
+  desc: One external database or web API. Held by EDGE and never sent to a client.
   fields:
     id: SourceId
-    dialect: sqlite | postgres | mysql
-    connection: D1Binding | DurableObjectStub | SecretRef
+    dialect: sqlite | postgres | mysql | http
+    connection: D1Binding | DurableObjectStub | SecretRef | HttpEndpoint
+```
+
+```mdl
+type HttpEndpoint
+  desc: Where a web API is reached, and how its requests are spelled.
+  fields:
+    baseUrl: string             # a public address [D-60]
+    profile: string             # the name of a ServiceProfile, such as openalex
+    secret?: SecretRef          # an API key; the adapter adds it to each request [F-15.14]
+```
+
+```mdl
+type ServiceProfile
+  desc: |
+    How one web API spells what every such API offers: a filter, an order, a page, a batch of keys and
+    a count. Code in the federator's package, one per service; it holds no mapping and no address.
+  fields:
+    name: string
+    maxPageSize: number         # rows in one response; 200 for OpenAlex
+    maxKeys: number             # keys in one filter; 100 for OpenAlex
+    maxOffset: number           # rows reachable by page number; 10,000 for OpenAlex
+    request: (collection, select, filters, order, page) → Request
+    response: (Response) → { rows, cursor?, total?, budget? }
 ```
 
 ```mdl
@@ -89,7 +115,7 @@ type TypeMapping
   fields:
     typename: string            # an existing type such as org.dxos.type.person, or a new one
     version: string             # ECHO type version
-    table: string
+    table: string               # for an http source, a collection of the service, such as institutions
     id: IdStrategy
     rowVersion?: RowVersionStrategy  # how a row's version is read; absent means the type is read-only
     writable: boolean
@@ -107,7 +133,7 @@ type FieldMapping
   fields:
     kind: column | concat | enum | ref | const
     field: JsonPath             # a nested path such as emails.0.value reaches into an array
-    column?: string             # column, enum
+    column?: string             # column, enum; for an http source, a path into the record
     columns?: string[]          # concat, ref
     separator?: string          # concat
     values?: string[]           # enum; the literal at each integer code
@@ -115,6 +141,10 @@ type FieldMapping
     codec?: Codec               # column
     value?: unknown             # const
     writable?: boolean          # column, enum, ref
+    many?: boolean              # ref; the path yields several keys and the field is an array of refs [F-15.9]
+    filter?: string             # http; the parameter that filters on this field, when the service has one
+    search?: string             # http; the parameter that finds text within this field
+    sort?: string               # http; the parameter that orders by this field
 ```
 
 ```mdl
@@ -123,6 +153,7 @@ type IdStrategy
   fields:
     kind: column | integer | hash
     columns: string[]
+    strip?: string              # integer; a prefix removed before the value is read, such as https://openalex.org/I
 ```
 
 ```mdl
@@ -218,7 +249,7 @@ type SourceAnswer
     mapping: TypeMapping        # the type of the rows; after a traversal, not the type the query starts from
     rows: Row[]
     objects: EchoJson[]         # one for each row
-    positions: unknown[][]      # one for each row: its sort values, then its key
+    positions: unknown[][]      # one for each row: its sort values, its key, then values only the adapter reads [F-15.5]
     order: { direction: asc | desc, integer: boolean }[]  # how each value of a position compares; `integer` marks decimal text that sorts as a number
     state: SourceState
 ```
@@ -236,7 +267,7 @@ type SourceState
   desc: What one mount contributed to a query answer.
   fields:
     mount: string
-    state: ok | failed | timeout | unreachable
+    state: ok | failed | timeout | unreachable | limited  # `limited`: the service refused the request for rate or budget [F-15.11]
     truncated: boolean          # the answer was cut at a limit, or a predicate could not be pushed down
     scan: boolean               # the statement reads the whole table
     sqlMs: number
@@ -274,11 +305,12 @@ service MountService
 ```mdl
 service SourceAdapter
   desc: |
-    One SQL backend as the federator sees it, with the same two verbs as MountService for a single
+    One backend as the federator sees it, with the same two verbs as MountService for a single
     source. The adapter owns the translation to its engine's SQL: the federator hands it a query or a
     mutation in ECHO terms with the mapping, and never SQL text. Adapters for one dialect share a
     compiler. D1 and Durable Object SQLite come first; node and in-memory SQLite serve tests; Postgres
-    and MySQL fit the same interface and are not in the first build.
+    and MySQL fit the same interface and are not in the first build. HttpAdapter serves a web API
+    through the same interface, with requests in place of statements [F-15].
   ops:
     SourceAdapter.introspect() → Catalog
     SourceAdapter.query(request: SourceQuery) → SourceAnswer  # [F-10.1]
@@ -829,6 +861,128 @@ feat F-14: Relations that end on a mapped row
     then: the endpoint loads as missing; the relation and the object at its other end are kept
 ```
 
+```mdl
+feat F-15: Web API sources
+
+  desc: |
+    A large dataset behind a web API is mapped where it is [D-51]. One adapter, HttpAdapter, serves
+    every such source; a ServiceProfile tells it how one service spells its requests. OpenAlex is the
+    first profile: institutions as Organization, authors as Person, and works as a new type whose
+    authors are refs to Person.
+
+  req F-15.1:
+    when: a query reaches a source whose dialect is http
+    then: HttpAdapter turns the SourceQuery into GET requests from the mapping and the source's
+          ServiceProfile, and builds rows from the records returned; it runs wherever the federator runs
+
+  req F-15.2:
+    when: HttpAdapter requests a list
+    then: the request names only the fields of the record that the mapping reads
+
+  req F-15.3:
+    when: a predicate is on a field whose mapping names a filter parameter
+    then: it is sent to the service: equal, one of, not, and a range of numbers or dates; a text match
+          uses the field's search parameter; any other predicate follows [F-4.4]
+
+  req F-15.4:
+    when: a query orders by a field whose mapping names no sort parameter
+    then: the query is refused for that mount with UnsupportedQueryError
+
+  req F-15.5:
+    when: a page is read
+    then: the adapter uses the service's own cursor; the position of a row holds its sort values, its
+          key, the cursor of the page it came on and its index in that page; to read the rows after
+          a position the adapter requests that page again and drops the rows up to the index
+
+  req F-15.6:
+    when: a query uses skip [F-4.10]
+    then: the adapter pages by number up to the profile's maxOffset and reports truncated beyond it
+
+  req F-15.7:
+    when: rows are loaded by key, for a ref, an id filter or a hop from another source [F-4.5]
+    then: one key is read at the record's own address, and several are read with one filter per
+          maxKeys keys
+
+  req F-15.8:
+    when: a query asks for the rows whose ref names given rows
+    then: the keys go to the ref field's filter parameter, one request per maxKeys keys
+
+  req F-15.9:
+    when: a ref field's path yields several keys
+    then: with `many` the field is an array of refs; without it the field is a ref to the first key,
+          and a row that the service returns for a later key is dropped from the answer to [F-15.8]
+
+  req F-15.10:
+    when: the service reports how many records match
+    then: Page.total carries that count
+
+  req F-15.11:
+    when: the service refuses a request for rate or for budget
+    then: the source reports `limited` in SourceState with no rows; rows and results already cached
+          still answer, marked stale [F-8.4]; the adapter does not retry within the query
+
+  req F-15.12:
+    when: an http source answers a query
+    then: EDGE keeps the answer in its result cache for the mount's refetchSeconds, which defaults to
+          3,600 for an http source, in place of the 5 seconds of [F-7.3]
+
+  req F-15.13:
+    when: a mapping of an http source is validated
+    then: `writable` and `rowVersion` are refused; every type is read-only and mutate returns
+          NotSupportedError
+
+  req F-15.14:
+    when: a Source holds an API key
+    then: HttpAdapter adds it to each request as the profile directs; it is stored and changed as any
+          Source secret is, and never reaches a client [F-1.4]
+
+  req F-15.15:
+    when: a mount of an http source is set
+    then: each mapped collection is asked for one row with every field, filter, search and sort name
+          the mapping uses; a name the service refuses fails the mount and is reported
+
+  req F-15.16:
+    when: tests run
+    then: HttpAdapter runs against a service in the test's process that holds fixture rows and answers
+          the profile's filter, order, cursor, key and count parameters; recorded responses of the
+          real service fix the shape of its records; no test needs the network [F-11.1]
+
+  req F-15.17:
+    when: a query plan needs more requests than the call limit of [F-9.4]
+    then: it is refused, as a plan of SQL statements is
+```
+
+Where HttpAdapter sits:
+
+```diagram
+diagram flow=down
+group client "Client" {
+  node Query "db.query"
+}
+group fed "Federator, in EDGE or a test" {
+  node Mounts "MountService"
+  node Fed "Federator"
+  node Sql "SqliteAdapter"
+  node Http "HttpAdapter"
+  node Profile "ServiceProfile"
+  node Cache "Result cache"
+}
+group sources "Sources" {
+  node D1 "D1 or DO SQLite"
+  node Api "OpenAlex API"
+  node Fake "In-process service"
+}
+edge Query -> Mounts "query AST"
+edge Mounts -> Fed
+edge Fed -> Cache "refetchSeconds"
+edge Fed -> Sql "SourceQuery"
+edge Fed -> Http "SourceQuery"
+edge Http depends-on Profile "spells requests"
+edge Sql -> D1 "SQL"
+edge Http -> Api "GET with key"
+edge Http -> Fake "tests"
+```
+
 ## Scenarios
 
 ```mdl
@@ -954,6 +1108,47 @@ scenario T-12: A star on a mapped row lives in the space
     - no statement was sent to the source
     - a second client of the space sees the star
   tags: [F-13.2, F-13.3]
+```
+
+```mdl
+scenario T-13: A web API answers an ECHO query
+  given: a mount of the OpenAlex profile over the in-process service, with institutions mapped to Organization
+  when: db.query filters Organization by country, orders by works count descending and limits to 50
+  then:
+    - one request is sent, with the filter, the order and the mapped fields only
+    - 50 organizations are returned in that order, and the page carries the total
+  tags: [F-15.1, F-15.2, F-15.3, F-15.10]
+```
+
+```mdl
+scenario T-14: Pages of a web API do not overlap
+  given: a mount of the OpenAlex profile and one replicated organization that sorts into the first page
+  when: Mounts.page is called three times with limit 50, each with the cursor of the page before
+  then:
+    - each page holds exactly 50 objects
+    - the three pages together equal the first 150 objects of the unpaged query
+    - the second page requests the first page of the service again, and no other request is repeated
+  tags: [F-15.5, F-4.7]
+```
+
+```mdl
+scenario T-15: A spent budget does not empty the result
+  given: a query answered once from OpenAlex, and a service that then refuses every request for budget
+  when: the query runs again
+  then:
+    - the cached rows are returned, marked stale
+    - SourceState names the mount as limited
+  tags: [F-15.11]
+```
+
+```mdl
+scenario T-16: People of an organization across a web API
+  given: authors mapped to Person with a ref to the first of their institutions
+  when: a query asks for the people whose organization is a given institution
+  then:
+    - the institution's key is sent to the authors' filter for that ref
+    - an author whose first institution is another one is not returned
+  tags: [F-15.8, F-15.9]
 ```
 
 ## Changelog
@@ -1625,4 +1820,87 @@ decision D-65: A relation whose row is missing or unreachable is kept, and the r
 decision D-66: Approve [D-63] to [D-65].
   date: 2026-12-27
   by: user:richburdon
+```
+
+```mdl
+decision D-67: A web API source is served by one HttpAdapter inside the federator, with a ServiceProfile for each service. OpenAlex is the first profile. Fills in [D-51].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source, HttpEndpoint, ServiceProfile, SourceAdapter, F-15.1]
+  why: Services differ in how a filter, an order, a cursor and a batch of keys are spelled and not in the plan, as SQL dialects share one compiler. A web API holds no database of ours, so a worker of our own beside it [D-52] would only add a hop.
+  rejected: Generating the adapter from an OpenAPI document, which names a service's parameters and does not say which one is a cursor or a batch of keys.
+```
+
+```mdl
+decision D-68: An http source uses TypeMapping and FieldMapping as they are: `table` is a collection and `column` is a path into the record. A field adds the names of its filter, search and sort parameters, `many` for a ref with several keys, and an id may strip a prefix. Fills in [D-51].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TypeMapping, FieldMapping, IdStrategy, F-15.3, F-15.4, F-15.9]
+  why: Ids, refs, the row cache and the client read one mapping, so a second mapping type would fork all four. OpenAlex names the filter of a field apart from the field: `display_name` is read and `display_name.search` finds text in it.
+  rejected: A mapping that names operations and response paths of an OpenAPI document.
+```
+
+```mdl
+decision D-69: An http source pages with the service's own cursor. A row's position carries the cursor of its page and its index in it, after the sort values and the key. Fills in [D-46].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceAnswer, F-15.5, F-15.6]
+  why: The federator may take only part of a source's page, so it resumes after a row and not after a page. OpenAlex cannot filter text by range (`display_name:>M` matched no author), so the position cannot be sent as a filter; its page numbers stop at 10,000 records.
+  rejected: Building the service's cursor from a row, whose format is not documented.
+```
+
+```mdl
+decision D-70: Every type of an http source is read-only. Fills in [D-51].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.13]
+  why: OpenAlex has no write operations, and a write to a web API has no row version to compare.
+  rejected: Mapping create, update and delete onto POST, PATCH and DELETE operations, which waits for a service that needs it.
+```
+
+```mdl
+decision D-71: A service that refuses a request for rate or budget makes its source `limited`, and cached rows still answer. An http source's answers are cached for the mount's refetchSeconds, 3,600 by default. Fills in [D-51].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceState, F-15.11, F-15.12]
+  why: OpenAlex bills each request: a list costs 1 credit, a text search 10 and one record by id none, against 1,000 credits a day with no key and 10,000 with a free key. Its data changes daily at most, and its changed-since filter needs a paid plan, so five seconds of cache would spend the budget on answers that cannot differ.
+  rejected: Retrying inside the query, which holds a page open while the budget stays spent.
+```
+
+```mdl
+decision D-72: A ref field whose path yields several keys is an array of refs when the mapping says `many`, and otherwise a ref to the first key. Fills in [D-68].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [FieldMapping, F-15.9]
+  why: An OpenAlex author lists several institutions and Person has one organization; a work lists its authors, and the new work type can hold them all. The authors' filter by institution matches any of an author's institutions, so the answer drops the authors whose first one differs.
+  rejected: A relation object generated for each pair, which no source can hold [D-62].
+```
+
+```mdl
+decision D-73: An http mount is checked against the live service when it is set, and tested against a service in the test's process. Fills in [D-67].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.15, F-15.16]
+  why: OpenAlex answers an unknown field, filter or select name with an error that lists the valid ones, so one row per collection proves a mapping. A recorded response fixes a shape and cannot answer a query the recording did not make.
+  rejected: Tests that call the live service, which spend a shared daily budget and need the network.
+```
+
+```mdl
+question Q-10: How is a text-ordered page of a web API merged with other sources?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.12, F-15]
+  context: Every source must sort text by its UTF-8 bytes so that pages merge [F-4.12]. A web API sorts text by its own rule and takes no parameter to change it. Person and Organization are existing types, so a query ordered by name in a space with an OpenAlex mount merges its rows with replicated objects and with rows of other mounts. Orders by a number or a date are not affected.
+  options:
+    - Merge as given: the page is merged by UTF-8 bytes although the service ordered it by its own rule; a row can appear a few places from where it belongs, and SourceState says the order is the source's.
+    - Refuse: a text-ordered query that would merge a web API source with anything else is refused for that mount.
+    - Sort in the federator: the adapter fetches up to 1,000 matching rows, the federator sorts them, and the answer is truncated past that.
 ```

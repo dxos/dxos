@@ -24,7 +24,7 @@ Agree the design before any code.
 - [ ] **Decide whether a tagged row is pinned in the row cache** — SPEC.mdl Q-4.
 - [x] **Decide how a developer adds a Source to EDGE** — own worker (SPEC.mdl D-52, answers Q-5).
 - [x] **Decide how a Source is secured** — signed requests (D-57), a current and a next secret (D-58), the secret encrypted in its own store (D-59), public addresses only (D-60).
-- [ ] **Design the virtual adapter that maps ECHO queries onto OpenAPI calls** (SPEC.mdl D-51: external datasets are not copied into SQL) — for example `Organization`, `Project` and `Person` served from GitHub and npm through OpenAPI requests. `SourceAdapter` already takes the query AST and the mapping, not SQL, so an adapter need not be a database; the mapping would name operations and response paths where it now names tables and columns. Open points: paging by the API's own cursors, rate limits, and which predicates an API can push down.
+- [x] **Design the virtual adapter that maps ECHO queries onto OpenAPI calls** — SPEC.mdl F-15, D-67 to D-73; Q-10 is open. Earlier note: (SPEC.mdl D-51: external datasets are not copied into SQL) — for example `Organization`, `Project` and `Person` served from GitHub and npm through OpenAPI requests. `SourceAdapter` already takes the query AST and the mapping, not SQL, so an adapter need not be a database; the mapping would name operations and response paths where it now names tables and columns. Open points: paging by the API's own cursors, rate limits, and which predicates an API can push down.
 - [x] **Phase 1: read-only federator** — plan in `.agents/superpowers/plans/2026-12-27-echo-orm-phase-1.md` (11 tasks).
 - [x] **User approves the fill-ins for paging and annotations** — SPEC.mdl D-45.
 - [x] **Third spike: stars and labels, paging, keyboard list, masonry, `@dxos/random` names** — findings in DESIGN.md.
@@ -148,3 +148,19 @@ Then:
 - [ ] **Filter by a composite key from an index**
 - [ ] **Sort by a ref to an integer id, and by a column with a non-binary collation, from an index**
 - [ ] **Read the anchor of a cross-source hop once per walk** — every page reads it again.
+
+## Phase 8: web API sources
+
+SPEC.mdl F-15. Read-only; OpenAlex is the first service.
+
+### Tasks
+
+- [ ] **Answer Q-10** — how a text-ordered page of a web API merges with other sources.
+- [ ] **User approves D-67 to D-73.**
+- [ ] **`HttpAdapter` and the `ServiceProfile` interface** in `echo-orm` — requests from the query AST and the mapping (F-15.1 to F-15.4), by key and by ref (F-15.7 to F-15.9), `limited` (F-15.11).
+- [ ] **Positions that carry a page cursor and an index** — the federator compares only the values `order` describes (F-15.5); check `Federator` and `Mounts.page` hold that.
+- [ ] **The OpenAlex profile and its mapping** — institutions, authors, works; ids strip `https://openalex.org/<letter>`.
+- [ ] **An in-process OpenAlex service for tests** — fixture rows; filter, order, cursor, key and count parameters; the read part of the contract suite runs on it (F-15.16, T-13 to T-16).
+- [ ] **Recorded responses of the live service** — one per collection, to fix the record shapes.
+- [ ] **Mount validation against the live service** (F-15.15).
+- [ ] **An `OpenAlex` story in `stories-orm`** — the service allows any origin, so the story can call it from the browser; paging past the first page needs a free API key, held in `.secrets/`.
