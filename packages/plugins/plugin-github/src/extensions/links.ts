@@ -5,9 +5,16 @@
 import { type Extension } from '@codemirror/state';
 import { createElement } from 'react';
 
-import { AnchorWidget, type LinkWidgetProps, type WidgetDef, linkWidgets, matchPattern } from '@dxos/ui-editor';
+import {
+  type AnchorTarget,
+  AnchorWidget,
+  type LinkWidgetProps,
+  type WidgetDef,
+  linkWidgets,
+  matchPattern,
+} from '@dxos/ui-editor';
 
-import { GITHUB_LINK, type GitHubLink, parseGitHubLink } from '../github-link.ts';
+import { GITHUB_LINK, type GitHubLink, type PullRequestReference, parseGitHubLink } from '../github-link.ts';
 
 export * from '../github-link.ts';
 
@@ -21,9 +28,16 @@ export const PULL_REQUEST_ICON = { icon: 'ph--git-pull-request--regular', classN
 export const githubLinkIcon = (url: string): typeof PULL_REQUEST_ICON | undefined =>
   parseGitHubLink(url)?.kind === 'pull' ? PULL_REQUEST_ICON : undefined;
 
+export type PullRequestLinkWatcher = (
+  reference: PullRequestReference,
+  onChange: (target: AnchorTarget) => void,
+) => () => void;
+
 export type GitHubLinksOptions = {
   /** Overrides the default chip's preview trigger. */
   trigger?: 'hover' | 'click';
+  /** Follows a pull request's stored state so its chip icon and colour track merges and closes. */
+  watchPullRequest?: PullRequestLinkWatcher;
   /** The inline widget for `[label](https://github.com/…/pull/123)`; the anchor chip by default. */
   link?: WidgetDef<GitHubLinkProps>;
 };
@@ -43,15 +57,24 @@ const bareLabel = ({ number, owner, repo }: GitHubLink): string => (number ? `#$
 
 export const githubLinks = ({
   trigger,
+  watchPullRequest,
   link = {
-    factory: (props) =>
-      new AnchorWidget(
-        props.label === props.url ? bareLabel(props) : props.label,
+    factory: (props) => {
+      const label = props.label === props.url ? bareLabel(props) : props.label;
+      if (props.kind === 'pull' && props.number !== undefined && watchPullRequest) {
+        const reference: PullRequestReference = { owner: props.owner, repo: props.repo, number: props.number };
+        return new AnchorWidget(label, props.url, trigger, undefined, undefined, (onChange) =>
+          watchPullRequest(reference, onChange),
+        );
+      }
+      return new AnchorWidget(
+        label,
         props.url,
         trigger,
         undefined,
         props.kind === 'pull' ? PULL_REQUEST_ICON : undefined,
-      ),
+      );
+    },
   },
 }: GitHubLinksOptions = {}): Extension =>
   linkWidgets({

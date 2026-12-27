@@ -10,7 +10,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Credential from '@dxos/compute/Credential';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import { Database, Filter } from '@dxos/echo';
+import { Database, Filter, Obj } from '@dxos/echo';
 import { Connection } from '@dxos/link';
 import { log } from '@dxos/log';
 import * as PreviewCapabilities from '@dxos/plugin-preview/PreviewCapabilities';
@@ -20,7 +20,7 @@ import { GitHubCapabilities } from '#types';
 
 import { GITHUB_CONNECTOR_IDS } from '../constants.ts';
 import { type GitHubLink, githubLinkIcon, parseGitHubLink } from '../extensions/index.ts';
-import { toPullRequestProps } from '../pull-request.ts';
+import { pullRequestChanges, toPullRequestProps } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
 
 /**
@@ -68,7 +68,7 @@ const fetchFromGitHub =
     Effect.gen(function* () {
       const tokens = db ? yield* connectionTokens(db, serviceBroker) : [];
       for (const token of [...tokens, '']) {
-        const object = yield* fetchLink(link).pipe(
+        const object = yield* fetchLink(link, db).pipe(
           Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token })),
           Effect.tapError((error) =>
             Effect.sync(() => log.warn('github link preview failed', { url: link.url, error })),
@@ -131,21 +131,50 @@ const NO_CREDENTIALS = Layer.succeed(Credential.CredentialsService, {
   },
 });
 
-const fetchLink = (link: GitHubLink) =>
+const fetchLink = (link: GitHubLink, db: PreviewCapabilities.PreviewLinkContext['db']) =>
   Effect.gen(function* () {
     const { owner, repo, number } = link;
     if (link.kind === 'repo' || number === undefined) {
       return toRepo(link, yield* GitHubApi.fetchRepo(owner, repo));
     }
     if (link.kind === 'pull') {
-      return toPullRequest(link, yield* GitHubApi.fetchPullRequest(owner, repo, number));
+      return yield* resolvePullRequestPreview(link, yield* GitHubApi.fetchPullRequest(owner, repo, number), db);
     }
     const issue = yield* GitHubApi.fetchIssue(owner, repo, number);
     // The issue endpoint answers for a pull request's number too; only the pull endpoint has its diff.
     if (issue.pull_request) {
-      return toPullRequest(link, yield* GitHubApi.fetchPullRequest(owner, repo, number));
+      return yield* resolvePullRequestPreview(link, yield* GitHubApi.fetchPullRequest(owner, repo, number), db);
     }
     return toIssue(link, issue);
+  });
+
+/**
+ * Builds the preview `PullRequest` without storing a new object (`F-8.2`), while updating any `PullRequest`
+ * the space already holds for the same coordinates so stale stored state heals on preview.
+ */
+const resolvePullRequestPreview = (
+  link: GitHubLink,
+  pull: GitHubApi.GitHubPull,
+  db: PreviewCapabilities.PreviewLinkContext['db'],
+) =>
+  Effect.gen(function* () {
+    if (db && link.number !== undefined) {
+      const stored = yield* Database.query(
+        Filter.type(PullRequest.PullRequest, { owner: link.owner, repo: link.repo, number: link.number }),
+      ).run.pipe(
+        Effect.provide(Database.layer(db)),
+        Effect.catch(() => Effect.succeed([])),
+      );
+      for (const existing of stored) {
+        const changes = pullRequestChanges(existing, pull);
+        if (Object.keys(changes).length > 0) {
+          Obj.update(existing, (existing) => {
+            Object.assign(existing, changes);
+          });
+        }
+      }
+    }
+    return toPullRequest(link, pull);
   });
 
 const toRepo = ({ owner, url }: GitHubLink, repo: GitHubApi.GitHubRepo): Repo.Repo =>
