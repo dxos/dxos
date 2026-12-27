@@ -28,10 +28,13 @@ describe('whenPageVisible', () => {
 describe('whenAtom', () => {
   test('stops waiting when the context is disposed', async ({ expect }) => {
     const ctx = new Context();
-    const waiting = whenAtom(ctx, Registry.make(), Atom.make(true), (open) => !open);
-    await ctx.dispose();
+    const done = vi.fn();
+    const waiting = whenAtom(ctx, Registry.make(), Atom.make(true), (open) => !open).then(done);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(done).not.toHaveBeenCalled();
 
-    await expect(waiting).resolves.toBeUndefined();
+    await ctx.dispose();
+    await waiting;
   });
 });
 

@@ -34,7 +34,7 @@ describe('PendingSpaceInvitation', () => {
     pending.stash('other-space', OTHER_ACCOUNT);
     expect(pending.account).toEqual(OTHER_ACCOUNT);
 
-    await pending.settleAccount(ACCOUNT.code);
+    await pending.settleAccount({ accountCode: ACCOUNT.code });
     expect(await pending.take()).toBe('space-code');
     expect(await pending.take()).toBeUndefined();
     expect(pending.account).toEqual(OTHER_ACCOUNT);

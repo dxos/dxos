@@ -67,8 +67,15 @@ export class PendingSpaceInvitation {
    * Stops invitations waiting for an account: all of them, since there is one now, or the one that came with
    * `accountCode`, whose holder chose to go without.
    */
-  async settleAccount(accountCode?: string): Promise<void> {
+  async settleAccount({
+    accountCode,
+    eligible = () => true,
+  }: { accountCode?: string; eligible?: () => boolean } = {}): Promise<void> {
     const settle = () => {
+      // Checked once the lock is granted, as in `take`.
+      if (!eligible()) {
+        return;
+      }
       for (const [key, { account, ...entry }] of this._held()) {
         if (account && (accountCode === undefined || account.code === accountCode)) {
           this._write(key, entry);

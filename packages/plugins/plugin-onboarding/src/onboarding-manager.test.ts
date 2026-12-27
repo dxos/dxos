@@ -541,31 +541,74 @@ describe('OnboardingManager', () => {
     });
 
     test('an account made for an identity that has since been replaced lets nobody in', async ({ expect }) => {
-      const redeeming = new Trigger();
-      const hub = stubHub({ redeem: () => redeeming.wait() });
+      stubHub();
+      const locks = stubHeldLocks();
       const { manager, client, calls } = await createManager({ ...LINK, accountStatus: 'missing' });
       await manager.initialize();
       const signingUp = manager.signUp(ACCOUNT);
-      await expect.poll(() => hub.redeemed).toHaveLength(1);
-      await client.halo.deleteIdentity();
-      await client.halo.createIdentity();
+      await expect.poll(() => locks.waiting).toBe(1);
+      await replaceIdentity(client);
 
-      redeeming.wake();
+      locks.grant();
       await signingUp;
       expect(joins(calls)).toEqual([]);
       expect(dialogSubjects(calls).at(-1)).toBe(WELCOME_SCREEN);
     });
 
-    test('a space link merged into the URL of one that was not stored opens by itself', async ({ expect }) => {
+    test('an account found for an identity that is replaced meanwhile lets nobody in', async ({ expect }) => {
+      stubHub({ redeem: () => Promise.reject(new Error('connection reset')) });
+      const client = await createClient();
+      let replaced = false;
+      const accountStatus = async () => {
+        if (replaced) {
+          return 'missing';
+        }
+        replaced = true;
+        await replaceIdentity(client);
+        return 'present';
+      };
+      const { manager, calls } = await createManager({ ...LINK, client, accountStatus });
+      await manager.initialize();
+
+      await manager.signUp(ACCOUNT);
+      expect(joins(calls)).toEqual([]);
+      expect(dialogSubjects(calls).at(-1)).toBe(WELCOME_SCREEN);
+    });
+
+    test('a link opened as another tab deals with the last one still waits for an account', async ({ expect }) => {
+      const locks = stubHeldLocks();
+      const storage = createMemoryStorage();
+      const accountStatus = () => {
+        storage.removeItem(`${PENDING_SPACE_INVITATION_KEY}/${LINK.spaceInvitationCode}`);
+        return 'missing' as const;
+      };
+      const { manager } = await createManager({ ...LINK, identity: true, storage, accountStatus });
+      void manager.initialize();
+      await expect.poll(() => locks.waiting).toBe(1);
+      const other = new PendingSpaceInvitation(storage);
+      other.stash(OTHER.spaceCode, { code: OTHER.accountCode, email: OTHER.email });
+
+      locks.grant();
+      expect(other.account?.code).toBe(OTHER.accountCode);
+    });
+
+    test('a space link merged into the URL of one that was not stored waits its turn', async ({ expect }) => {
+      const joined = new Trigger();
       const { manager, calls } = await createManager({
         ...LINK,
         identity: true,
         accountStatus: 'missing',
         storage: makeFullStorage(),
+        whenDialogClosed: () => joined.wait(),
       });
       await manager.initialize();
       await manager.openInvitation({ spaceCode: 'plain', accountCode: ACCOUNT.code, email: ACCOUNT.email });
-      expect(joins(calls)).toEqual([{ invitationCode: 'plain' }]);
+      expect(joins(calls)).toEqual([]);
+
+      await manager.skipSignUp(ACCOUNT.code);
+      await expect.poll(() => joins(calls)).toEqual([{ invitationCode: 'space-code' }]);
+      joined.wake();
+      await expect.poll(() => joins(calls)).toEqual([{ invitationCode: 'space-code' }, { invitationCode: 'plain' }]);
     });
 
     test('a link opened during a sign-up is asked about once that sign-up fails', async ({ expect }) => {
@@ -757,6 +800,11 @@ const closes = (calls: readonly { key: string; input: unknown }[]) =>
       call.key === String(LayoutOperation.UpdateDialog.meta.key) && (call.input as { state?: boolean }).state === false,
   ).length;
 
+const replaceIdentity = async (client: Client) => {
+  await client.halo.deleteIdentity();
+  await client.halo.createIdentity();
+};
+
 const createManager = async (options: {
   /** Shares another manager's client, as a second tab does. */
   client?: Client;
@@ -771,7 +819,7 @@ const createManager = async (options: {
   redeemTokenError?: Error;
   storage?: PendingSpaceInvitationStorage;
   pendingSpaceInvitation?: PendingSpaceInvitation;
-  accountStatus?: Account.AccountStatus | (() => Account.AccountStatus);
+  accountStatus?: Account.AccountStatus | (() => Account.AccountStatus | Promise<Account.AccountStatus>);
   whenDialogClosed?: () => Promise<void>;
 }) => {
   const client = options.client ?? (await createClient());

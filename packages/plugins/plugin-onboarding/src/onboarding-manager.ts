@@ -325,9 +325,10 @@ export class OnboardingManager {
     );
 
     // Read from the client: delivered later, an identity this attempt created would be let in as a login.
-    this._identity = this._client.halo.identity.get();
+    const identity = this._client.halo.identity.get();
+    this._identity = identity;
     // An earlier attempt can have created the account without its response arriving.
-    const status = failure && this._identity ? await this._getAccountStatus() : undefined;
+    const status = failure && identity ? await this._getAccountStatus() : undefined;
     if (failure && status !== 'present') {
       this._gateHeld = false;
       const held = this._pendingSpaceInvitation.account;
@@ -340,10 +341,10 @@ export class OnboardingManager {
 
     this._askingForAccount = false;
     // An identity that has replaced the one with the account meanwhile is asked for its own.
-    const owner = failure ? this._identity?.did : signedUp.did;
-    if (this._client.halo.identity.get()?.did === owner) {
-      await this._pendingSpaceInvitation.settleAccount();
-    }
+    const owner = failure ? identity?.did : signedUp.did;
+    await this._pendingSpaceInvitation.settleAccount({
+      eligible: () => this._client.halo.identity.get()?.did === owner,
+    });
     this._gateHeld = false;
     await this._enter();
     return undefined;
@@ -359,7 +360,7 @@ export class OnboardingManager {
     }
     invariant(this._identity);
     if (accountCode) {
-      await this._pendingSpaceInvitation.settleAccount(accountCode);
+      await this._pendingSpaceInvitation.settleAccount({ accountCode });
     }
     await this._enter();
   }
@@ -600,20 +601,18 @@ export class OnboardingManager {
     const admission = ++this._admission;
     const overtaken = () => this._destroyed || this._gateHeld || !this._identity || admission !== this._admission;
     // Another link can be opened while this waits.
-    while (this._pendingSpaceInvitation.account) {
+    while (!overtaken() && this._pendingSpaceInvitation.account) {
       const status = await this._getAccountStatus();
-      if (overtaken()) {
-        return false;
-      }
-      // The sender typed the address, so an account is only ever made with one its owner has confirmed.
-      if (status !== 'present' && this._pendingSpaceInvitation.account) {
+      if (status === 'present') {
+        await this._pendingSpaceInvitation.settleAccount({ eligible: () => !overtaken() });
+      } else if (!overtaken() && this._pendingSpaceInvitation.account) {
+        // The sender typed the address, so an account is only ever made with one its owner has confirmed.
         await this._showWelcome();
         return false;
       }
-      await this._pendingSpaceInvitation.settleAccount();
-      if (overtaken()) {
-        return false;
-      }
+    }
+    if (overtaken()) {
+      return false;
     }
     await this._passGate();
     return true;
@@ -625,12 +624,12 @@ export class OnboardingManager {
     }
   }
 
-  /** Opens a link that carries a space invitation only, once there is an identity to use it with. */
+  /** Opens a link that carries a space invitation only, once the gate is open and no dialog is. */
   private async _openSpaceLink(spaceCode: string): Promise<void> {
-    if (this._identity && !this._gateHeld) {
-      await this._openJoinSpace(spaceCode);
-    } else {
-      this._pendingSpaceInvitation.stash(spaceCode);
+    this._pendingSpaceInvitation.stash(spaceCode);
+    if (!this._gateShut) {
+      await this._joining.executeSynchronized(() => this._whenDialogClosed(this._ctx));
+      await this._openHeldInvitations();
     }
   }
 
@@ -665,11 +664,11 @@ export class OnboardingManager {
       while (!done && !this._destroyed) {
         await whenPageVisible(this._ctx);
         // Eligibility is checked once the lock is granted. Hidden again by then: wait for the user to come back.
-        // Signed out: the invitation waits for the next sign-in.
+        // Signed out, or asked for an account: the invitation waits for the gate to open.
         let hidden = false;
         const code = await this._pendingSpaceInvitation.take(() => {
           hidden = !isPageVisible();
-          return !hidden && !this._destroyed && this._identity !== null;
+          return !hidden && !this._destroyed && this._identity !== null && !this._gateShut;
         });
         if (code && !this._destroyed) {
           if (this._unsavedLink?.spaceCode === code) {
