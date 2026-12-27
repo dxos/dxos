@@ -131,8 +131,8 @@ A crossing reads at most 1,000 anchor rows and reports `truncated` past that. It
 - An `integer` id needs an integer key column.
 - A `hash` or `column` id needs a text key column. A filter by id does not find the integers of a column that has no
   declared type.
-- Each page writes the `hash` and `column` ids it returns, and those its refs name, to the id store. A read therefore
-  needs an id store that can be written.
+- Each page writes the `hash` and `column` ids of the rows it reads, and those their refs name, to the id store. That
+  includes rows read and not returned. A read of such ids therefore needs an id store that can be written.
 
 ### Order
 

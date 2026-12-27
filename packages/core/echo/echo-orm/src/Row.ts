@@ -176,7 +176,12 @@ const setPath = (target: Record<PropertyKey, unknown>, path: string, value: unkn
     if (head === undefined) {
       return value;
     }
-    if (Array.isArray(node) || (node === undefined && /^\d+$/.test(head))) {
+    const isIndex = /^\d+$/.test(head) && Number(head) <= Mount.MAX_ARRAY_INDEX;
+    if (Array.isArray(node) && !isIndex) {
+      // Any other segment would be read by `Number` as an index of any size.
+      return node;
+    }
+    if (Array.isArray(node) || (node === undefined && isIndex)) {
       const array: unknown[] = Array.isArray(node) ? node : [];
       array[Number(head)] = assignAt(array[Number(head)], rest);
       arrays.add(array);

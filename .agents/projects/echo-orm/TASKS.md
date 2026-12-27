@@ -1,6 +1,6 @@
 # ECHO ORM — Tasks
 
-_Resume: phase 2, the client read path; start with `MountQuerySource`. Uncommitted: none. Last: phase 1 done, with the differential suite and the README of `@dxos/echo-orm`._
+_Resume: phase 2, the client read path; start with the "Do these first" items. Uncommitted: none. Last: phase 1 done, with the differential suite and the README of `@dxos/echo-orm`._
 
 Spec and decisions: [SPEC.mdl](./SPEC.mdl). Notes, costs and spike findings: [DESIGN.md](./DESIGN.md).
 
@@ -94,6 +94,8 @@ The other differences are by design and are listed under Limits in the package R
 
 Do these first:
 
+- [ ] **Correct two spec lines** — in SPEC.mdl, `PageCursor.missing` also holds `anchor:mount/table` and `probe:mount/table` keys, and F-4.7 should say each mounted table, not each source, costs one keyset read.
+- [ ] **Clone `const` values in `Row`** — a `const` field's object is returned by reference, so a column field under it writes into the mapping.
 - [ ] **Split `Federator.ts` and `compile.ts`** — cursor codec, planning and merge; joins and filters.
 - [ ] **Pin the layout of a hash id to a literal in a test** — ids persist in refs, so the layout cannot change after this phase.
 - [ ] **Consider returning keys, versions and ref targets from the adapter** — the federator reads raw SQL rows through `Row.keyOf`, `Row.versionOf`, `Row.refTargetOf` and the `__key<n>` alias, so the web API adapter of phase 0 would have to fake rows.

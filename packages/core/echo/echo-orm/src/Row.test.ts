@@ -9,7 +9,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
-import type * as Mount from './Mount.ts';
+import * as Mount from './Mount.ts';
 import * as Row from './Row.ts';
 import * as RowId from './RowId.ts';
 
@@ -125,6 +125,20 @@ describe('Row', () => {
     expect(json.emails).toStrictEqual([{ value: 'ada@example.org' }]);
     expect(json.urls).toStrictEqual([{ value: 'https://example.com' }]);
     expect(json.tags).toStrictEqual(['a', null]);
+  });
+
+  test('an array is indexed only by a small decimal segment', async ({ expect }) => {
+    const mapping: Mount.TypeMapping = {
+      ...contacts,
+      fields: [
+        { kind: 'column', field: 'emails.0.value', column: 'mail' },
+        { kind: 'column', field: 'emails.1e7.value', column: 'other' },
+        { kind: 'column', field: 'emails.0x989680.value', column: 'other' },
+        { kind: 'column', field: `emails.${Mount.MAX_ARRAY_INDEX + 1}.value`, column: 'other' },
+      ],
+    };
+    const json = await toJson(mapping, { contact_id: 1, mail: 'ada@example.com', other: 'ada@example.org' });
+    expect(json.emails).toStrictEqual([{ value: 'ada@example.com' }]);
   });
 
   test('a field path never reaches a prototype', async ({ expect }) => {
