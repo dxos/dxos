@@ -5,19 +5,22 @@
 // @import-as-namespace
 
 import * as Cause from 'effect/Cause';
+import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
+import * as Semaphore from 'effect/Semaphore';
 
 import * as Agent from '@dxos/compute/Agent';
 import type * as Process from '@dxos/compute/Process';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import * as Transcript from '@dxos/compute/Transcript';
-import { type Database, Feed, Filter, type Obj, Ref } from '@dxos/echo';
+import { Database, Feed, Filter, type Obj, Ref } from '@dxos/echo';
 import { Message } from '@dxos/types';
 
+import type * as AiRequest from '../request/AiRequest.ts';
 import * as Legacy from './Legacy.ts';
 import { lastOn, readItems } from './trajectory-items.ts';
 import * as TrajectoryCache from './TrajectoryCache.ts';
@@ -105,10 +108,64 @@ export const history = Effect.fnUntraced(function* (
   { policy = DEFAULT_THREAD_POLICY }: { policy?: ThreadPolicy } = {},
 ): Effect.fn.Return<Message.Message[], never, Database.Service> {
   const { state } = yield* load(feed, Reducer.prompt);
-  const origin = state.origin ? yield* originHistory(state.origin) : [];
+  const origin = yield* originEntries(state.origin);
   const status = thread === undefined ? undefined : siblingStatus(state, thread, policy);
-  return [...origin, ...Reducer.promptFor(state, thread).map(toMessage), ...(status ? [status] : [])];
+  const entries = Reducer.compactEntries(
+    [...origin.entries, ...Reducer.entriesFor(state, thread)],
+    [...origin.compactions, ...state.compactions],
+  );
+  return [...entries.map(toMessage), ...(status ? [status] : [])];
 });
+
+/**
+ * Keeps the summaries of a request that runs as `turn` in the feed. A summary is written in the turn's own thread, like
+ * everything the turn writes, and holds for every thread that has what it covers (see `Trajectory.Compact`).
+ */
+export const compactionStore = (
+  feed: Feed.Feed,
+  turn: Trajectory.ThreadId,
+  database: Context.Service.Shape<typeof Database.Service>,
+): AiRequest.CompactionStore => ({
+  load: Effect.gen(function* () {
+    const { state } = yield* load(feed, Reducer.prompt);
+    const origin = yield* originEntries(state.origin);
+    const compactions = [...origin.compactions, ...state.compactions];
+    const parts = new Map<string, string>();
+    const assign = (part: string, entries: readonly Reducer.PromptEntry[]) =>
+      entries.filter((entry) => !entry.ephemeral).forEach((entry) => entry.source.forEach((id) => parts.set(id, part)));
+    assign('origin', origin.entries);
+    assign('main', state.entries);
+    Object.entries(state.threads).forEach(([id, buffer]) => assign(id, buffer.entries));
+    for (const { id, from } of compactions) {
+      const part = parts.get(from);
+      if (part !== undefined) {
+        parts.set(id, part);
+      }
+    }
+    return { compactions, parts };
+  }).pipe(Effect.provideService(Database.Service, database)),
+  write: ({ from, to, summary }) => {
+    const event = Trajectory.make({
+      payload: { _tag: 'compact', from, to, summary },
+      sender: { role: 'assistant' },
+      thread: turn,
+    });
+    return append(feed, [event]).pipe(Effect.as(event.id), Effect.provideService(Database.Service, database));
+  },
+  exclusive: (effect) => compactionLock(feed, database.db).withPermits(1)(effect),
+});
+
+/** One lock per conversation, for its threads that run in this process; two devices at worst both write a summary. */
+const compactionLocks = new WeakMap<object, Map<string, Semaphore.Semaphore>>();
+
+const compactionLock = (feed: Feed.Feed, db: object): Semaphore.Semaphore => {
+  const locks = compactionLocks.get(db) ?? new Map<string, Semaphore.Semaphore>();
+  compactionLocks.set(db, locks);
+  const id = TrajectoryCache.trajectoryId(feed);
+  const lock = locks.get(id) ?? Semaphore.makeUnsafe(1);
+  locks.set(id, lock);
+  return lock;
+};
 
 /** The message history of the session the calling process works for. */
 export const currentHistory: Effect.Effect<
@@ -479,21 +536,29 @@ export const waitForThread = Effect.fnUntraced(function* (
   return Transcript.render({ id: target, purpose: lane?.purpose, status: 'done', entries });
 });
 
+type Entries = Pick<Reducer.PromptState, 'entries' | 'compactions'>;
+
 /**
- * The prompt of the conversation a fork continues, up to and including the entry holding `origin.event`.
+ * The entries of the conversation a fork continues, up to and including the one holding `origin.event`, and that
+ * conversation's summaries; none without an origin.
  */
-const originHistory = Effect.fnUntraced(function* (
-  origin: Trajectory.ThreadOrigin,
-): Effect.fn.Return<Message.Message[], never, Database.Service> {
-  const source = origin.feed?.target;
-  if (!source) {
-    return [];
+const originEntries = Effect.fnUntraced(function* (
+  origin: Trajectory.ThreadOrigin | undefined,
+): Effect.fn.Return<Entries, never, Database.Service> {
+  const source = origin?.feed?.target;
+  if (!origin || !source) {
+    return { entries: [], compactions: [] };
   }
 
-  const messages = yield* history(source);
-  const cutoff = messages.findIndex((message) => message.id === origin.event);
+  const { state } = yield* load(source, Reducer.prompt);
+  const earlier: Entries = yield* originEntries(state.origin);
+  const entries = [...earlier.entries, ...state.entries];
+  const cutoff = entries.findIndex((entry) => entry.source.includes(origin.event));
   // A fork point the source no longer shows would otherwise splice in history the fork never had.
-  return cutoff === -1 ? [] : messages.slice(0, cutoff + 1);
+  return {
+    entries: cutoff === -1 ? [] : entries.slice(0, cutoff + 1),
+    compactions: [...earlier.compactions, ...state.compactions],
+  };
 });
 
 /** Messages already made for prompt entries: entries are immutable and keep their identity across loads. */

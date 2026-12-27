@@ -220,7 +220,9 @@ export type HookEnd = Schema.Schema.Type<typeof HookEnd>;
 //
 
 /**
- * Replaces the inclusive range `from`..`to` with `summary` in the prompt; the events themselves stay in the log.
+ * Replaces the inclusive range `from`..`to` with `summary` in the prompt of every thread that holds all of it, whichever
+ * thread the event is written in; the events themselves stay in the log. An end that names an earlier `compact` means
+ * the end of what that one covers.
  */
 export const Compact = Schema.TaggedStruct('compact', {
   from: EventId,

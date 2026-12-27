@@ -28,3 +28,6 @@ export class OllamaError extends BaseError.extend('OllamaError', 'Ollama admin r
     super({ message, ...options });
   }
 }
+
+/** The model gave no summary to put in place of a conversation. */
+export class SummarizationError extends BaseError.extend('SummarizationError', 'The conversation was not summarized') {}

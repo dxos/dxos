@@ -89,20 +89,8 @@ const resolveModelInfo = (
 ): { readonly label?: string; readonly contextWindow?: number } => {
   const candidate = (modelId ? DXN.tryMake(modelId) : undefined) ?? DEFAULT_MODEL;
   const entry = Model.byId(candidate)[0] ?? Model.all.find((item) => item.backend === modelId);
-  const explicit = entry?.characteristics?.contextWindow;
-  if (explicit !== undefined) {
-    return { label: entry?.label, contextWindow: explicit };
-  }
-  // Catalog entries whose upstream limit is fixed even when `Characteristics.contextWindow` is omitted.
-  const id = entry?.id ?? (modelId ? DXN.tryMake(modelId) : undefined);
-  const authority = id ? Model.developer(id) : undefined;
-  const fallback =
-    authority === 'com.anthropic'
-      ? 200_000
-      : authority === 'com.deepseek' || authority === 'com.openai'
-        ? 128_000
-        : undefined;
-  return { label: entry?.label, contextWindow: fallback };
+  const id = entry?.id ?? candidate;
+  return { label: entry?.label, contextWindow: Model.limits(id, entry?.provider).contextWindow };
 };
 
 const TURN_INTERNALS = new Set<ContentBlock.Any['_tag']>(['toolCall', 'toolResult', 'reasoning', 'status', 'stats']);
@@ -115,7 +103,10 @@ const startsTurn = (message: Message.Message): boolean =>
       : !TURN_INTERNALS.has(block._tag),
   );
 
-/** Mirrors `AiPreprocessor.applySummaryTrimming`: messages prior to the latest assistant summary are dropped. */
+/**
+ * Drops the messages prior to the latest summary, which stands for them. The few newest ones a summary leaves in the prompt are
+ * counted by the provider's total, not by category.
+ */
 const trimToLatestSummary = (messages: readonly Message.Message[]): readonly Message.Message[] => {
   let lastSummaryIndex = -1;
   for (let index = messages.length - 1; index >= 0; index--) {

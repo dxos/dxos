@@ -11,6 +11,7 @@
 // oxlint-disable-next-line @dxos/rules/effect-subpath-imports
 import type {} from '@effect/ai-anthropic/AnthropicLanguageModel';
 import * as Prompt from 'effect/ai/Prompt';
+import * as Tool from 'effect/ai/Tool';
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Function from 'effect/Function';
@@ -160,6 +161,89 @@ export const estimateTokens: (prompt: Prompt.Prompt) => Effect.Effect<number> = 
 
   return totalTokens;
 });
+
+/** Estimates already made: a message is immutable once in a history, and a long one costs a scan of all its text. */
+const messageTokens = new WeakMap<Message.Message, { full: number; earlier: number }>();
+
+/**
+ * Estimated tokens each message adds to the request that {@link preprocessPrompt} makes of `messages`: none before a
+ * summary, and only what was said for the turns before the last `fullTurns`.
+ */
+export const estimateMessages = (
+  messages: readonly Message.Message[],
+  { fullTurns }: { fullTurns?: number } = {},
+): number[] => {
+  const summary = messages.findLastIndex((message) => message.blocks.some(ContentBlock.is('summary')));
+  const starts = messages.flatMap((message, index) => (index >= summary && startsTurn(message) ? [index] : []));
+  const keepFrom = fullTurns === undefined || starts.length <= fullTurns ? 0 : (starts.at(-fullTurns) ?? 0);
+  return messages.map((message, index) => {
+    if (index < summary) {
+      return 0;
+    }
+    let tokens = messageTokens.get(message);
+    if (tokens === undefined) {
+      const spoken = message.blocks.filter((block) => !TURN_INTERNALS.has(block._tag));
+      const calls = message.blocks.filter(ContentBlock.is('toolCall'));
+      tokens = {
+        full: MESSAGE_DELIMITER_TOKENS + sum(message.blocks.map(estimateBlockTokens)),
+        earlier:
+          sum(spoken.map(estimateBlockTokens)) +
+          sum(calls.map((call) => TokenX.estimateTokenCount(capRetired(call.input || '{}')))),
+      };
+      messageTokens.set(message, tokens);
+    }
+    return index < keepFrom ? tokens.earlier : tokens.full;
+  });
+};
+
+const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+
+/** An image or file costs by its size, which is not known here; about what a provider charges for a page or picture. */
+const ATTACHMENT_TOKENS = 1_500;
+
+const estimateBlockTokens = (block: ContentBlock.Any): number => {
+  switch (block._tag) {
+    case 'text':
+    case 'transcript':
+      return TokenX.estimateTokenCount(block.text);
+    case 'summary':
+      return TokenX.estimateTokenCount(block.content);
+    case 'reasoning':
+      return TokenX.estimateTokenCount(`${block.reasoningText ?? ''}${block.redactedText ?? ''}`);
+    case 'toolCall':
+      return TokenX.estimateTokenCount(`${block.name}${block.input}`);
+    case 'toolResult':
+      return block.result !== undefined && ContentBlock.isContentBlockResult(block.result)
+        ? sum(block.result.content.map(estimateBlockTokens))
+        : TokenX.estimateTokenCount(`${block.name}${block.error ?? block.result ?? ''}`);
+    case 'image':
+    case 'file':
+      return ATTACHMENT_TOKENS;
+    case 'stats':
+    case 'status':
+    case 'anchor':
+      return 0;
+    default:
+      return TokenX.estimateTokenCount(JSON.stringify(block));
+  }
+};
+
+/** Estimated tokens of a request's system prompt and tool definitions, which it carries beside its messages. */
+export const estimateDefinitions = ({
+  system,
+  tools,
+}: {
+  system?: string;
+  tools?: Readonly<Record<string, Tool.Any>>;
+}): number =>
+  TokenX.estimateTokenCount(system ?? '') +
+  sum(
+    Object.values(tools ?? {}).map((tool) =>
+      TokenX.estimateTokenCount(
+        `${tool.name}${Tool.getDescription(tool) ?? ''}${JSON.stringify(Tool.getJsonSchema(tool))}`,
+      ),
+    ),
+  );
 
 /** Per-message overhead for role/start/end delimiter tokens. */
 const MESSAGE_DELIMITER_TOKENS = 4;

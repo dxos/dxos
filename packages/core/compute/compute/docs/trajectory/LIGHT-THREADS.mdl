@@ -62,12 +62,14 @@ type ThreadWait
 
 ```mdl
 type Compact
-  desc: Replaces the range `from`..`to` of main with `summary`.
+  desc: |
+    Shows the model `summary` in place of the range `from`..`to`, which lies in main or in one thread. Written in the
+    thread of the turn that made it; the thread it is written in does not limit where it holds.
   fields:
-    from: EventId
+    from: EventId                # an earlier `Compact` as an end means the end of its range
     to: EventId
     summary: ContentBlock[]
-    closure?: EventId[]          # threads whose merged entries the range holds; a running thread is never in it
+    closure?: ThreadId[]         # not written; the entries keep the ids of the events they come from
 ```
 
 ### Prompt state
@@ -276,8 +278,32 @@ feat F-6: Compaction
 
   req F-6.1:
     when: a compaction runs while threads are running
-    then: it covers main only; it lists in `closure` the threads whose merges fall inside its range; running
-      threads keep their buffers and see the summary in place of the entries they saw
+    then: every thread whose prompt holds the whole range has the summary in its place; a thread that saw only part of
+      the range keeps the entries it saw
+
+  req F-6.2:
+    when: a compaction is recorded
+    then: the entries it covers stay in the prompt state, so a rewind, a fork point and a merge find what they name
+
+  req F-6.3:
+    when: a thread's own entries are compacted and the thread merges into main as a `raw` merge
+    then: main has the summary in place of those entries, after whatever other threads merged first
+
+  req F-6.4:
+    when: two threads that share a history reach the size for a compaction at the same time in one process
+    then: one summarizes it and the other waits and uses that summary
+
+  req F-6.5:
+    when: two compactions overlap, such as two devices' of the same history
+    then: the one that covers more holds, in whichever order they were written
+
+  req F-6.6:
+    when: a range reaches from main into a thread, or names an event that is in neither
+    then: the compaction has no effect
+
+  req F-6.7:
+    when: a conversation is compacted
+    then: the thread view still has every item, and shows the summary where it was made
 ```
 
 ```mdl
@@ -1215,4 +1241,46 @@ decision D-67: A thread's title in the chat is the agent's latest non-empty stat
   for: user:dmaretskyi
   affects: [F-4.5]
   why: A long request makes a poor title, and a static title set when the thread opens does not follow what the thread is doing.
+
+```
+
+```mdl
+decision D-68: Each thread measures and compacts its own prompt, and a summary holds for every thread that has its whole range. Supersedes [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1, F-6.3, F-6.6, Compact]
+  why: A thread that runs for long fills the window with its own steps, which a compaction of main alone cannot shorten.
+  rejected:
+    - A summary per thread, so parallel threads would each pay for one of the same history.
+    - A range across main and a thread, which would come to cover what another thread merges between them.
+```
+
+```mdl
+decision D-69: The prompt state keeps compacted entries whole and puts the summaries in place when a prompt is read.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1, F-6.2, F-6.5]
+  why: A compaction that removed entries would lose a fork point or a rewind target inside its range, and give a thread that saw part of it a summary of what it never saw.
+```
+
+```mdl
+decision D-70: One compaction of a conversation runs at a time in a process. Fills in [D-68].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.4]
+  why: Threads that share a long history reach the limit together.
+  rejected:
+    - A lock across devices; the wider summary holds, so the only cost is one more model call.
+```
+
+```mdl
+decision D-71: The summary is shown to the reader as an item of the turn that made it, and nothing else in the chat changes.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.7]
+  why: The reader sees where the agent's memory was cut, and the chat stays whole.
 ```

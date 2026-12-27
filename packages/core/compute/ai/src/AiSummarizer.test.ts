@@ -11,6 +11,8 @@ import { EntityId } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
 import * as AiSummarizer from './AiSummarizer.ts';
+import { SummarizationError } from './errors.ts';
+import * as Model from './Model.ts';
 import { ScriptedLanguageModel } from './testing/index.ts';
 
 EntityId.dangerouslyDisableRandomness();
@@ -36,6 +38,47 @@ describe('AiSummarizer', () => {
         expect(summary.blocks[0]).toMatchObject({ _tag: 'summary', content: SUMMARY });
       },
       Effect.provide(TestLanguageModel),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  const requests: string[] = [];
+  it.effect(
+    'reads a conversation longer than the window in parts, each with the summary of those before it',
+    Effect.fnUntraced(
+      function* (_) {
+        const summary = yield* AiSummarizer.summarize([
+          message('user', `FIRST ${'word '.repeat(20_000)}LAST`),
+          message('assistant', 'It shipped on the 3rd.'),
+        ]).pipe(Effect.provideService(Model.CurrentLimits, { contextWindow: 20_000, maxTokens: 2_000 }));
+
+        expect(requests.length).toBeGreaterThan(1);
+        for (const request of requests) {
+          expect(request.split(' ').length).toBeLessThan(16_000);
+        }
+        // Nothing is left out where a message is cut to fit.
+        expect(requests.join(' ').match(/\bword\b/g)).toHaveLength(20_000);
+        expect(requests[1]).toContain('Part 0.');
+        expect(requests.at(-1)).toContain('It shipped on the 3rd.');
+        expect(summary.blocks[0]).toMatchObject({ content: `Part ${requests.length - 1}.` });
+      },
+      Effect.provide(
+        ScriptedLanguageModel.layer((request) => ({
+          parts: [ScriptedLanguageModel.text(`Part ${requests.push(request.text) - 1}.`)],
+        })),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'a model that writes nothing is a failure, not an empty summary',
+    Effect.fnUntraced(
+      function* (_) {
+        const error = yield* AiSummarizer.summarize([message('user', 'Hello.')]).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(SummarizationError);
+      },
+      Effect.provide(ScriptedLanguageModel.layer([{ parts: [], finishReason: 'length' }])),
       TestHelpers.provideTestContext,
     ),
   );

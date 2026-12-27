@@ -73,3 +73,19 @@ describe('Model catalog', () => {
     expect(Model.get(Provider.edge.id, Model.DEFAULT_EDGE)).toBeDefined();
   });
 });
+
+describe('Model limits', () => {
+  test('a model has the limits the catalog states, whichever provider is asked', () => {
+    const { id } = Model.gemini4Carbon;
+    expect(Model.limits(id, Provider.edge.id)).toEqual({ contextWindow: 1_048_576, maxTokens: 64_000 });
+    expect(Model.limits(id)).toEqual(Model.limits(id, Provider.edge.id));
+    expect(Model.limits(id, Provider.ollama.id).contextWindow).toBe(1_048_576);
+    expect(Model.limits(DXN.make('com.example.model.unknown')).contextWindow).toBeUndefined();
+  });
+
+  test('every model EDGE serves has a known window, and the assumed one is below all of them', () => {
+    for (const { id, provider } of Model.servedOverProtocol()) {
+      expect(Model.limits(id, provider).contextWindow, id).toBeGreaterThan(Model.DEFAULT_CONTEXT_WINDOW);
+    }
+  });
+});

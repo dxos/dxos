@@ -128,12 +128,6 @@ export type Options = {
 };
 
 /**
- * Summarization threshold in tokens.
- */
-// TODO(dmaretskyi): Take from model characteristics. opus has 200k max tokens.
-const SUMMARY_THRESHOLD = 80_000;
-
-/**
  * Durable conversation state (initiated by users and agents) backed by a Feed.
  * Executes tools based on AI responses and supports cancellation of in-progress requests.
  */
@@ -356,19 +350,16 @@ export class Session extends Resource {
           return text;
         });
 
-      // A summary says everything again, so the notes for a turn that only began are left out after one.
-      let compacted = false;
       const request = new AiRequest.Request({
-        summarizationThreshold: SUMMARY_THRESHOLD,
         observer: params.observer,
         persist: params.persist,
         toolGate: params.toolGate,
         afterSummary: params.notes
-          ? Effect.suspend(() => {
-              compacted = true;
-              return params.notes?.('compacted') ?? Effect.succeed([]);
-            }).pipe(Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)))
+          ? params
+              .notes('compacted')
+              .pipe(Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)))
           : undefined,
+        compaction: TrajectoryStore.compactionStore(this._feed, turn, Context.get(this._runtime, Database.Service)),
         onOutput: (message) =>
           TrajectoryStore.append(this._feed, this.#outputEvents(message, turn, prompt)).pipe(
             Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)),
@@ -377,17 +368,12 @@ export class Session extends Resource {
 
       yield* request.begin({
         history,
-        skills,
-        objects,
-        instructions: this.#instructions,
         prompt: params.prompt,
         sender: params.sender,
         promptId: source && 'message' in source ? source.message : undefined,
-        system: params.system,
-        systemPrompt: yield* formatSystem(skills, objects),
       });
 
-      if (params.notes && !compacted) {
+      if (params.notes) {
         for (const note of yield* params.notes('began')) {
           yield* request.submitNotice(note);
         }

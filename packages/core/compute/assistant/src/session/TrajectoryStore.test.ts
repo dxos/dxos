@@ -58,6 +58,49 @@ describe('TrajectoryStore', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect(
+    'a chat forked from another starts whole or summarized, whatever is summarized in the other one later',
+    () =>
+      Effect.gen(function* () {
+        const { db } = yield* Database.Service;
+        const source = db.add(TrajectoryStore.makeFeed());
+        const early = [message('one'), message('two', 'assistant')];
+        const late = [message('three'), message('four', 'assistant')];
+        yield* TrajectoryStore.appendMessages(source, [...early, ...late]);
+        const fork = db.add(TrajectoryStore.makeFeed());
+        yield* TrajectoryStore.append(fork, [
+          Trajectory.make({
+            payload: { _tag: 'fork', from: { feed: Ref.make(source), event: early[1].id } },
+            sender: { role: 'event', name: 'fork' },
+          }),
+        ]);
+        yield* TrajectoryStore.appendMessages(fork, [message('ask'), message('answer', 'assistant')]);
+
+        const summarize = Effect.fnUntraced(function* (feed: Feed.Feed, last: Message.Message, content: string) {
+          const turn = yield* TrajectoryStore.beginTurn(feed);
+          const store = TrajectoryStore.compactionStore(feed, turn, { db });
+          const from = early[0].id;
+          yield* store.write({ from, to: last.id, summary: [{ _tag: 'summary', content }] });
+          yield* TrajectoryStore.endTurn(feed, turn, Exit.void);
+          const { compactions, parts } = yield* store.load;
+          // The summary stands where what it covers stood, so a later one can take it in.
+          expect(parts.get(compactions.at(-1)?.id ?? '')).toBe(parts.get(from));
+        });
+
+        // It covers what the fork never saw, so the fork keeps the messages.
+        yield* summarize(source, late[1], 'one to four');
+        expect(texts(yield* TrajectoryStore.history(source))).toEqual([expect.stringContaining('one to four')]);
+        expect(texts(yield* TrajectoryStore.history(fork))).toEqual(['one', 'two', 'ask', 'answer']);
+
+        yield* summarize(fork, early[1], 'one and two');
+        expect(texts(yield* TrajectoryStore.history(fork))).toEqual([
+          expect.stringContaining('one and two'),
+          'ask',
+          'answer',
+        ]);
+      }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('a rewound legacy turn is not in the history', () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service;

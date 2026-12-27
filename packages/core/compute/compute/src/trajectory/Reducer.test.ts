@@ -406,7 +406,7 @@ describe('Reducer', () => {
         message('three'),
         event({ _tag: 'compact', from: first.id, to: second.id, summary: text('one and two') }),
       ]);
-      expect(texts(state.entries)).to.deep.eq(['one and two', 'three']);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['one and two', 'three']);
     });
 
     test('a compact starting at a queued message leaves the prompt unchanged', ({ expect }) => {
@@ -418,7 +418,7 @@ describe('Reducer', () => {
         reply,
         event({ _tag: 'compact', from: queued.id, to: reply.id, summary: text('summary') }),
       ]);
-      expect(texts(state.entries)).to.deep.eq(['earlier', 'reply']);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['earlier', 'reply']);
     });
 
     test('a compact starting inside an earlier summary starts at that summary', ({ expect }) => {
@@ -434,7 +434,7 @@ describe('Reducer', () => {
         event({ _tag: 'compact', from: first.id, to: second.id, summary: text('one and two') }),
         event({ _tag: 'compact', from: second.id, to: third.id, summary: text('one to three') }),
       ]);
-      expect(texts(state.entries)).to.deep.eq(['zero', 'one to three', 'four']);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['zero', 'one to three', 'four']);
     });
 
     test('a compact naming an event outside the prompt leaves it unchanged', ({ expect }) => {
@@ -446,7 +446,7 @@ describe('Reducer', () => {
         later,
         event({ _tag: 'compact', from: alarm.id, to: later.id, summary: text('summary') }),
       ]);
-      expect(texts(state.entries)).to.deep.eq(['earlier', 'later']);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['earlier', 'later']);
     });
 
     test('a reversed compact range leaves the prompt unchanged', ({ expect }) => {
@@ -459,7 +459,92 @@ describe('Reducer', () => {
         third,
         event({ _tag: 'compact', from: third.id, to: first.id, summary: text('reversed') }),
       ]);
-      expect(texts(state.entries)).to.deep.eq(['one', 'two', 'three']);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['one', 'two', 'three']);
+    });
+
+    test('a compact that covers less than an earlier one leaves the wider summary in place', ({ expect }) => {
+      const events = ['one', 'two', 'three', 'four'].map((value) => message(value));
+      const compact = (to: number, summary: string) =>
+        event({ _tag: 'compact', from: events[0].id, to: events[to].id, summary: text(summary) });
+      const [narrow, wide] = [compact(1, 'one and two'), compact(2, 'one to three')];
+      for (const order of [
+        [narrow, wide],
+        [wide, narrow],
+      ]) {
+        const { state } = Reducer.run(Reducer.prompt, [...events, ...order]);
+        expect(texts(Reducer.promptFor(state))).to.deep.eq(['one to three', 'four']);
+      }
+    });
+
+    test('a compact written in a turn holds for every thread that has its range, and for main once it merges', ({
+      expect,
+    }) => {
+      const first = message('one');
+      const second = message('two');
+      const early = event({ _tag: 'threadOpen', mode: 'fork', from: { event: first.id } }, user);
+      const turn = event({ _tag: 'turnBegin', model, from: { event: second.id } });
+      const steps = ['step 1', 'step 2', 'step 3'].map((value) => message(value, assistant, threadId(turn)));
+      const beside = event({ _tag: 'turnBegin', model, from: { event: second.id } });
+      const written = [
+        event({ _tag: 'compact', from: first.id, to: second.id, summary: text('history') }, assistant, threadId(turn)),
+        event(
+          { _tag: 'compact', from: steps[0].id, to: steps[1].id, summary: text('steps') },
+          assistant,
+          threadId(turn),
+        ),
+      ];
+      const open = Reducer.run(Reducer.prompt, [first, second, early, turn, beside, ...steps, ...written]);
+      const seen = (state: Reducer.PromptState, thread?: Trajectory.ThreadId) =>
+        texts(Reducer.promptFor(state, thread));
+      expect(seen(open.state, threadId(turn))).to.deep.eq(['history', 'steps', 'step 3']);
+      expect(seen(open.state, threadId(beside))).to.deep.eq(['history']);
+      // The fork saw only the first message, so a summary of both would tell it what it never knew.
+      expect(seen(open.state, threadId(early))).to.deep.eq(['one']);
+      expect(seen(open.state)).to.deep.eq(['history']);
+
+      // Another thread joins main first, so its work stands between the history and the turn's own.
+      const merged = Reducer.run(
+        Reducer.prompt,
+        [
+          message('beside', assistant, threadId(beside)),
+          event({ _tag: 'turnEnd', finishReason: 'stop' }, assistant, threadId(beside)),
+          event({ _tag: 'turnEnd', finishReason: 'stop' }, assistant, threadId(turn)),
+        ],
+        open,
+      );
+      expect(seen(merged.state)).to.deep.eq(['history', 'beside', 'steps', 'step 3']);
+    });
+
+    test('a rewind into a compacted range gives the messages before it back', ({ expect }) => {
+      const [first, second, third] = ['one', 'two', 'three'].map((value) => message(value));
+      const { state } = Reducer.run(Reducer.prompt, [
+        first,
+        second,
+        third,
+        event({ _tag: 'compact', from: first.id, to: second.id, summary: text('one and two') }),
+        event({ _tag: 'rewind', from: second.id }, user),
+      ]);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['one']);
+    });
+
+    test('the reader sees every message and where the conversation was summarized', ({ expect }) => {
+      const first = message('one');
+      const second = message('two');
+      const { state } = Reducer.run(Reducer.thread, [
+        first,
+        second,
+        event({
+          _tag: 'compact',
+          from: first.id,
+          to: second.id,
+          summary: [{ _tag: 'summary', content: 'one and two' }],
+        }),
+      ]);
+      expect(state.items.map((item) => item.blocks)).to.deep.eq([
+        text('one'),
+        text('two'),
+        [{ _tag: 'summary', content: 'one and two' }],
+      ]);
     });
   });
 
@@ -537,13 +622,14 @@ describe('Reducer', () => {
       return events;
     };
 
-    test('the prompt only grows, except at compact', ({ expect }) => {
+    test('the prompt only grows, except at compact and rewind', ({ expect }) => {
       for (let seed = 1; seed <= 50; seed++) {
         let state = Reducer.prompt.initial;
         for (const next of sequence(seed, 60)) {
           const after = Reducer.prompt.step(state, next);
           if (next.payload._tag !== 'compact' && next.payload._tag !== 'rewind') {
-            expect(after.entries.slice(0, state.entries.length), `seed ${seed}`).to.deep.eq(state.entries);
+            const sent = Reducer.promptFor(state);
+            expect(Reducer.promptFor(after).slice(0, sent.length), `seed ${seed}`).to.deep.eq(sent);
           }
           state = after;
         }

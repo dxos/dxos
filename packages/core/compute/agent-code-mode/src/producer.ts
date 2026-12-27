@@ -179,16 +179,10 @@ const runCodeModeTurn = ({
           let labelCall = labelEvalCall([]);
           let labelRun = labelEvaluation([]);
           const evaluations = makeEvaluationLog();
-          // A summary says everything again, so the notes for a turn that only began are left out after one.
-          let compacted = false;
           const request = new AiRequest.Request({
             toolGate: params.toolGate,
-            afterSummary: params.notes
-              ? Effect.suspend(() => {
-                  compacted = true;
-                  return params.notes?.('compacted') ?? Effect.succeed([]);
-                }).pipe(Effect.provide(runtime))
-              : undefined,
+            afterSummary: params.notes ? params.notes('compacted').pipe(Effect.provide(runtime)) : undefined,
+            compaction: TrajectoryStore.compactionStore(feed, turnThread, Context.get(runtime, Database.Service)),
             onOutput: (message) =>
               message.id === promptId
                 ? Effect.void
@@ -199,16 +193,12 @@ const runCodeModeTurn = ({
 
           yield* request.begin({
             history,
-            skills: session.context.getSkills(),
-            objects: session.context.getObjects(),
-            instructions,
             prompt: params.prompt,
             promptId,
             sender: params.sender,
-            system: params.system,
           });
 
-          if (params.notes && !compacted) {
+          if (params.notes) {
             for (const note of yield* params.notes('began')) {
               yield* request.submitNotice(note);
             }
