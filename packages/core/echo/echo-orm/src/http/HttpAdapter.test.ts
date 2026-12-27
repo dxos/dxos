@@ -1254,6 +1254,20 @@ describe('HttpAdapter', () => {
       }),
     );
 
+    it.effect('a refused value is a warning when the mount spells the name with hyphens', ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, issues } = check(
+          withFields({ kind: 'column', field: 'country', column: 'country_code', filter: 'country-code' }),
+        );
+        const found = yield* issues;
+        expect(found).toMatchObject([{ severity: 'warning', path: 'types.0' }]);
+        expect(found[0].message).toContain('tried for country-code:');
+        // The probe goes again without the filter that was refused.
+        expect(service.requests).toHaveLength(4);
+        expect(service.requests[1]).not.toContain('country-code');
+      }),
+    );
+
     it.effect('a refusal of a number or a boolean the check made up is a warning too', ({ expect }) =>
       Effect.gen(function* () {
         const fetch = async (request: Request) => {
