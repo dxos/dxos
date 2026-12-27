@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import * as Limits from '../Limits.ts';
+import type * as Mount from '../Mount.ts';
 import { toObjects, toSourceError } from '../page.ts';
 import * as Row from '../Row.ts';
 import { unsupported } from '../selection.ts';
@@ -40,14 +41,17 @@ class LimitedError extends Data.TaggedError('LimitedError')<{}> {}
 
 type ReadError = SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError | LimitedError;
 
-/** A row, and where to find it again: `token` names the page it came on, and `index` its place there. */
+/**
+ * A row, and where to go on after it: `token` names a page, and `index` the last record of it to leave out.
+ * That is the row itself, or -1 where a read stopped before the page.
+ */
 type Found = { row: Row.SqlRow; token: string; index: number };
 
 /** A place in an answer, after which the rows of the next page come. */
 type Position = { values: readonly SortValue[]; token: string; index: number };
 
-/** The rows a read collects: `skip` of them are left out, and then `wanted` are kept. */
-type Window = { position?: Position; skip: number; wanted: number };
+/** The rows a read collects: `skip` of them are left out, and then `wanted` are kept; `whole` refuses a part of them. */
+type Window = { position?: Position; skip: number; wanted: number; whole?: boolean };
 
 /** The filters of one list; `split` holds the part of a longer filter that this list asks for. */
 type Batch = {
@@ -63,7 +67,7 @@ type Context = {
   client: Client;
 };
 
-/** Appends to `found`, so that the rows before a refusal are kept; returns whether the service holds rows it cannot reach. */
+/** Appends to `found`, so that the rows before a refusal are kept; returns whether matching rows may be missing. */
 type Read = (window: Window, found: Found[]) => Effect.Effect<boolean, ReadError>;
 
 const query = (
@@ -83,9 +87,9 @@ const query = (
     const found: Found[] = [];
     // One row past the cap tells an answer that is cut from one that just fits.
     const window = { position, skip: position ? 0 : skip, wanted: Math.min(limit, Limits.MAX_PAGE_ROWS + 1) };
-    const { state, unreached } = yield* read(window, found).pipe(
-      Effect.map((unreached) => ({ state: 'ok' as const, unreached })),
-      Effect.catchTag('LimitedError', () => Effect.succeed({ state: 'limited' as const, unreached: found.length > 0 })),
+    const { state, cut } = yield* read(window, found).pipe(
+      Effect.map((cut) => ({ state: 'ok' as const, cut })),
+      Effect.catchTag('LimitedError', () => Effect.succeed({ state: 'limited' as const, cut: found.length > 0 })),
     );
     const sqlMs = performance.now() - start;
 
@@ -107,7 +111,7 @@ const query = (
       state: {
         mount: mount.name,
         state,
-        truncated: compiled.truncated || unreached || kept.length < found.length,
+        truncated: compiled.truncated || cut || kept.length < found.length,
         scan: false,
         sourceOrder: order.some(({ text }) => text),
         sqlMs,
@@ -156,10 +160,11 @@ const readList =
   (window, found) =>
     Effect.gen(function* () {
       const { plan, mapping } = compiled;
-      const accepts = makeAccepts(request, compiled, batches);
+      const judge = makeJudge(request, compiled, batches);
       // A skip by page number would count the rows that are dropped here.
       const drops = compiled.firstKeyOf !== undefined || batches.length > 1;
       let skip = drops ? window.skip : 0;
+      let cut = false;
       let place: Place | undefined = window.position
         ? yield* Effect.fromResult(resume(window.position, batches.length))
         : startAt(drops ? 0 : window.skip, profile);
@@ -174,6 +179,12 @@ const readList =
         if (page.kind === 'number' && page.page * pageSize > profile.maxOffset) {
           return true;
         }
+        const last = found.at(-1);
+        if (client.isSpent() && last && !window.whole) {
+          // Going on from the last row would scan the same records again, and might never reach the next match.
+          found[found.length - 1] = { ...last, token: tokenOf(batch, page), index: drop - 1 };
+          return true;
+        }
 
         const { filters } = batches[batch];
         const answer: ServiceProfile.HttpRecords = yield* client.list({ ...plan, filters, order, page, pageSize });
@@ -182,19 +193,22 @@ const readList =
           if (index < drop) {
             continue;
           }
-          const row = toRow(mapping, record);
-          if (!(yield* readable(request, () => accepts(row, batch)))) {
-            continue;
+          if (found.length === window.wanted) {
+            break;
           }
-          if (skip > 0) {
+          const row = toRow(mapping, record);
+          const verdict = yield* readable(request, () => judge(row, batch));
+          if (verdict !== 'keep') {
+            cut ||= verdict === 'hidden';
+          } else if (skip > 0) {
             skip--;
-          } else if (found.length < window.wanted) {
+          } else {
             found.push({ row, token, index });
           }
         }
         place = nextPlace(place, answer, pageSize, batches.length);
       }
-      return false;
+      return cut;
     });
 
 /** Reads records by key, in the order of `keys`. */
@@ -203,12 +217,10 @@ const readKeys =
   (window, found) =>
     Effect.gen(function* () {
       const { plan, mapping } = compiled;
-      const { position } = window;
-      if (position && position.token !== KEYS_TOKEN) {
-        return yield* Effect.fromResult(misplaced());
-      }
+      const start = yield* Effect.fromResult(resumeKeys(mapping, keys, window.position));
+      const token = isAscending(mapping, keys) ? ASCENDING_KEYS_TOKEN : KEYS_TOKEN;
 
-      const accepts = makeAccepts(request, compiled, []);
+      const judge = makeJudge(request, compiled, []);
       const readBatch = (batch: readonly string[]) =>
         batch.length === 1 && plan.filters.length === 0
           ? client.one(plan.collection, batch[0], plan.select)
@@ -221,11 +233,7 @@ const readKeys =
 
       const size = keyBatchSize(profile);
       let skip = window.skip;
-      for (
-        let offset = position ? position.index + 1 : 0;
-        offset < keys.length && found.length < window.wanted;
-        offset += size
-      ) {
+      for (let offset = start; offset < keys.length && found.length < window.wanted; offset += size) {
         const batch = keys.slice(offset, offset + size);
         const { records } = yield* readBatch(batch);
         const rows = yield* readable(
@@ -234,7 +242,7 @@ const readKeys =
             new Map(
               records
                 .map((record) => toRow(mapping, record))
-                .filter((row) => accepts(row, 0))
+                .filter((row) => judge(row, 0) === 'keep')
                 .map((row) => [spellKey(mapping, Row.keyOf(mapping, row)[0]), row]),
             ),
         );
@@ -246,7 +254,7 @@ const readKeys =
           if (skip > 0) {
             skip--;
           } else if (found.length < window.wanted) {
-            found.push({ row, token: KEYS_TOKEN, index: offset + index });
+            found.push({ row, token, index: offset + index });
           }
         }
       }
@@ -277,7 +285,7 @@ const sorted =
 
       // Not `found`, as a part of the rows is no first part of their order.
       const all: Found[] = [];
-      const unreached = yield* readAll({ skip: 0, wanted: Number.POSITIVE_INFINITY }, all);
+      const cut = yield* readAll({ skip: 0, wanted: Number.POSITIVE_INFINITY, whole: true }, all);
       const entries = yield* readable(request, () =>
         all.map(({ row }) => ({ row, keys: toKeys(sortValuesOf(compiled, row)) })),
       );
@@ -289,7 +297,7 @@ const sorted =
           .slice(skip, skip + wanted)
           .map(({ row }, index) => ({ row, token: SORTED_TOKEN, index })),
       );
-      return unreached;
+      return cut;
     });
 
 /** The page a list goes on from, whose first `drop` records are left out. */
@@ -297,6 +305,8 @@ type Place = { batch: number; page: ServiceProfile.HttpPage; drop: number };
 
 /** The tokens of the reads that have no page of a list to name. */
 const KEYS_TOKEN = 'k:';
+/** The keys were in ascending order, so a key has a place among them even when it is gone. */
+const ASCENDING_KEYS_TOKEN = 'k:asc';
 const SORTED_TOKEN = 's:';
 
 /** `c<batch>:<cursor>`, with neither for the first; or `p:<page number>`. */
@@ -304,6 +314,42 @@ const tokenOf = (batch: number, page: ServiceProfile.HttpPage): string =>
   page.kind === 'number'
     ? `p:${page.page}`
     : `c${batch === 0 ? '' : batch}:${page.kind === 'cursor' ? page.cursor : ''}`;
+
+/** The index in `keys` to go on from; the key of the position finds it, as the list may have changed since. */
+const resumeKeys = (
+  mapping: Mount.TypeMapping,
+  keys: readonly string[],
+  position: Position | undefined,
+): Result.Result<number, SourceAdapter.UnsupportedQueryError> => {
+  if (!position) {
+    return Result.succeed(0);
+  }
+  const { token, values } = position;
+  if (token !== KEYS_TOKEN && token !== ASCENDING_KEYS_TOKEN) {
+    return misplaced();
+  }
+  const key = spellKey(mapping, String(values.at(-1)));
+  const place = keys.indexOf(key);
+  if (place !== -1) {
+    return Result.succeed(place + 1);
+  }
+  // Both lists must be sorted: the few keys left of an unsorted one can look so by chance.
+  if (token !== ASCENDING_KEYS_TOKEN || !isAscending(mapping, keys)) {
+    return misplaced();
+  }
+  const next = keys.findIndex((candidate) => compareKeys(mapping, candidate, key) > 0);
+  return Result.succeed(next === -1 ? keys.length : next);
+};
+
+const isAscending = (mapping: Mount.TypeMapping, keys: readonly string[]): boolean =>
+  keys.every((key, index) => index === 0 || compareKeys(mapping, keys[index - 1], key) < 0);
+
+/** Compares two keys spelled for the service, integers by their value. */
+const compareKeys = (mapping: Mount.TypeMapping, left: string, right: string): number => {
+  const prefix = spellKey(mapping, '').length;
+  const toKey = (key: string) => toSortKey(key.slice(prefix), mapping.id.kind === 'integer');
+  return compareSortKeys(toKey(left), toKey(right));
+};
 
 const resume = (
   { token, index }: Position,
@@ -348,12 +394,15 @@ const nextPlace = (
   return batch + 1 < batchCount ? { batch: batch + 1, page: { kind: 'first' }, drop: 0 } : undefined;
 };
 
+/** `hidden` is a row the service matched by a key its record does not show. */
+type Verdict = 'keep' | 'drop' | 'hidden';
+
 /** Tells the rows to keep: those whose ref shows a key asked for, each in the first batch that asks for it. */
-const makeAccepts = (
+const makeJudge = (
   { mount, mounts = [] }: SourceAdapter.SourceQuery,
   { mapping, firstKeyOf }: Compiled,
   batches: readonly Batch[],
-): ((row: Row.SqlRow, batch: number) => boolean) => {
+): ((row: Row.SqlRow, batch: number) => Verdict) => {
   const refs = mapping.fields.filter((field) => field.kind === 'ref');
   const keysOf = (fields: typeof refs, row: Row.SqlRow): string[] =>
     fields.flatMap((field) =>
@@ -363,16 +412,18 @@ const makeAccepts = (
 
   return (row, batch) => {
     if (firstKeyOf && !keysOf(singles, row).some((key) => firstKeyOf.keys.has(key))) {
-      return false;
+      return 'drop';
     }
     const param = batches[batch]?.split?.param;
     const fields = refs.filter(({ filter }) => param !== undefined && filter === param);
     // A field that is no ref shows one value, which only one batch holds.
     if (fields.length === 0) {
-      return true;
+      return 'keep';
     }
     const keys = keysOf(fields, row);
-    return batches.findIndex(({ split }) => keys.some((key) => split?.values.has(key))) === batch;
+    const first = batches.findIndex(({ split }) => keys.some((key) => split?.values.has(key)));
+    // Which batches match a hidden key is unknown, so the row could come twice.
+    return first === -1 ? 'hidden' : first === batch ? 'keep' : 'drop';
   };
 };
 
@@ -410,7 +461,7 @@ const parsePosition = (
     typeof token === 'string' &&
     typeof index === 'number' &&
     Number.isInteger(index) &&
-    index >= 0 &&
+    index >= -1 &&
     rest.length === 0
     ? Result.succeed({ values, token, index })
     : misplaced();
@@ -438,34 +489,63 @@ const readable = <T>(
   Effect.try({ try: read, catch: (cause) => toSourceError(mount, cause) });
 
 type Client = {
+  /** No request is left. */
+  isSpent(): boolean;
   list(plan: ServiceProfile.HttpPlan): Effect.Effect<ServiceProfile.HttpRecords, ReadError>;
   /** Holds no record when the service has none with this id. */
   one(collection: string, id: string, select: readonly string[]): Effect.Effect<ServiceProfile.HttpRecords, ReadError>;
 };
 
-/** Sends the requests of one query, which are counted. */
+/**
+ * Sends the requests of one query, which are counted.
+ * Its errors carry no `cause`: that of a request can hold its URL, and so the API key, and errors are logged.
+ */
 const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount: string): Client => {
   let sent = 0;
-  const send = (request: Request) =>
+  const toError = (collection: string, text: string) =>
+    new SourceAdapter.SourceError({
+      mount,
+      message: `Request to ${profile.name} for ${collection} failed: ${redact(text, key)}`,
+    });
+  // The text of the throw is left out, as it can quote a `baseUrl` that holds a password.
+  const build = <T>(collection: string, make: () => T) =>
+    Effect.try({ try: make, catch: () => toError(collection, 'the request cannot be built') });
+
+  const send = (collection: string, request: Request) =>
     Effect.gen(function* () {
       yield* Effect.fromResult(checkRequests(++sent));
       return yield* Effect.tryPromise({
         try: (signal) => fetch(new Request(request, { signal })),
-        catch: (cause) => new SourceAdapter.SourceError({ mount, message: `Request to ${profile.name} failed`, cause }),
+        catch: (cause) => toError(collection, cause instanceof Error ? cause.message : String(cause)),
       });
     });
-  const read = (response: Response): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
+  const read = (collection: string, response: Response): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
     profile.response(response).pipe(
-      Effect.mapError(({ message, cause }) => new SourceAdapter.SourceError({ mount, message, cause })),
+      Effect.mapError(({ message }) => toError(collection, message)),
       Effect.flatMap((answer) => (answer === 'limited' ? Effect.fail(new LimitedError()) : Effect.succeed(answer))),
     );
 
   return {
+    isSpent: () => sent >= Limits.MAX_REQUESTS,
     list: (plan) =>
-      Effect.fromResult(profile.request(baseUrl, plan, key)).pipe(Effect.flatMap(send), Effect.flatMap(read)),
+      Effect.gen(function* () {
+        const { collection } = plan;
+        const built = yield* build(collection, () => profile.request(baseUrl, plan, key));
+        const request = yield* Effect.fromResult(built);
+        return yield* read(collection, yield* send(collection, request));
+      }),
     one: (collection, id, select) =>
-      send(profile.requestOne(baseUrl, collection, id, select, key)).pipe(
-        Effect.flatMap((response) => (response.status === 404 ? Effect.succeed({ records: [] }) : read(response))),
-      ),
+      Effect.gen(function* () {
+        const request = yield* build(collection, () => profile.requestOne(baseUrl, collection, id, select, key));
+        const response = yield* send(collection, request);
+        return response.status === 404 ? { records: [] } : yield* read(collection, response);
+      }),
   };
+};
+
+/** `text` without `key`, however it is encoded, and without the query of any URL. */
+const redact = (text: string, key: string | undefined): string => {
+  const encoded = key ? new URLSearchParams({ key }).toString().slice('key='.length) : '';
+  const spellings = key ? [key, encodeURIComponent(key), encoded] : [];
+  return spellings.reduce((rest, spelling) => rest.replaceAll(spelling, '***'), text).replace(/\?\S*/g, '');
 };

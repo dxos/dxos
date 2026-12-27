@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import { inspect } from 'node:util';
 
 import { Filter, Order, Query } from '@dxos/echo';
 import { Organization, Person } from '@dxos/types';
@@ -88,6 +89,38 @@ const rowKeys = (keys: readonly number[]): RowId.RowKey[] => keys.map((key) => [
 /** The institutions of author `index`, as the service makes them. */
 const institutionsOf = (index: number): number[] =>
   index % 10 === 9 ? [] : [index % size.institutions, (index + 1) % size.institutions];
+
+type Author = { id: string; display_name: string; last_known_institutions: { id: string }[] };
+
+/** A service that sends one author a page, whose second institution is always 7, and the first only for `matches`. */
+const sparseAuthors = (count: number, matches: readonly number[]) => {
+  const requests: string[] = [];
+  const fetch = async (request: Request): Promise<Response> => {
+    requests.push(request.url);
+    const cursor = new URL(request.url).searchParams.get('cursor');
+    const page = cursor === '*' ? 0 : Number(cursor);
+    const author: Author = {
+      id: `https://openalex.org/A${page}`,
+      display_name: `Author ${page}`,
+      last_known_institutions: [matches.includes(page) ? 7 : 8, 7].map((key) => ({
+        id: `https://openalex.org/I${key}`,
+      })),
+    };
+    const next = page + 1 < count ? String(page + 1) : null;
+    return Response.json({ meta: { count, next_cursor: next }, results: [author] });
+  };
+  return { fetch, requests };
+};
+
+/** A service that answers every request with the same records. */
+const fixedRecords = (records: readonly Record<string, unknown>[]) => async (): Promise<Response> =>
+  Response.json({ meta: { count: records.length, next_cursor: null }, results: records });
+
+/** Every text an error is printed as, down its chain of causes. */
+const printed = (error: unknown): string => {
+  const own = `${String(error)} ${JSON.stringify(error)} ${inspect(error, { depth: null, showHidden: true })}`;
+  return error instanceof Error ? `${own} ${error.message} ${error.stack} ${printed(error.cause)}` : own;
+};
 
 const encodeIds = (mapping: Mount.TypeMapping, keys: readonly number[]) =>
   Effect.forEach(rowKeys(keys), (key) => RowId.encode(openAlexMount, mapping, key));
@@ -439,7 +472,7 @@ describe('HttpAdapter', () => {
   it.effect('a position that does not fit the query is refused', ({ expect }) =>
     Effect.gen(function* () {
       const { service, ask } = setup();
-      for (const after of [['1'], ['1', 'c:*'], ['1', 'x:*', 0], ['1', 'c:*', -1], ['1', 'c9:*', 0], ['1', 'k:', 0]]) {
+      for (const after of [['1'], ['1', 'c:*'], ['1', 'x:*', 0], ['1', 'c:*', -2], ['1', 'c9:*', 0], ['1', 'k:', 0]]) {
         const error = yield* Effect.flip(ask(organizations, { after }));
         expect(error._tag, JSON.stringify(after)).toBe('UnsupportedQueryError');
       }
@@ -461,6 +494,136 @@ describe('HttpAdapter', () => {
       yield* ask(organizations, { limit: 1 });
       yield* ask(organizations, { constrain: { keys: rowKeys([1]) } });
       expect(service.requests.map((request) => paramsOf(request).get('api_key'))).toEqual(['test-key', 'test-key']);
+    }),
+  );
+
+  it.effect('no error holds the key', ({ expect }) =>
+    Effect.gen(function* () {
+      const key = 'secret/key +1';
+      const spellings = [key, encodeURIComponent(key), 'secret%2Fkey+%2B1', 'secret'];
+      const failing = [
+        { fetch: (request: Request) => Promise.reject(new Error(`request to ${request.url} failed`)) },
+        { fetch: () => Promise.reject(new Error(`bad key ${key}`, { cause: new Error(key) })) },
+        { fetch: () => Promise.reject(new Error(`GET /institutions?api_key=${encodeURI(key)} failed`)) },
+        { baseUrl: 'https://user:password@api.openalex.org' },
+        { fetch: () => Promise.resolve(new Response(`<html>${key}</html>`)) },
+      ];
+      for (const options of failing) {
+        const { ask } = setup({}, { key, ...options });
+        for (const constrain of [undefined, { keys: rowKeys([1]) }]) {
+          const error = yield* Effect.flip(ask(organizations, { constrain }));
+          expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+          expect(error.message).toContain('institutions');
+          const text = printed(error);
+          expect(spellings.filter((spelling) => text.includes(spelling))).toEqual([]);
+          expect(text).not.toContain('password');
+        }
+      }
+    }),
+  );
+
+  it.effect('a read by key goes on from the key of the position, though the list has changed', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup();
+      const read = (keys: readonly number[], options: Options = {}) =>
+        ask(organizations, { constrain: { keys: rowKeys(keys) }, ...options });
+
+      const first = yield* read(range(0, 10), { limit: 3 });
+      expect(keysOf(first)).toEqual([0, 1, 2]);
+      const after = first.positions.at(-1);
+      expect(keysOf(yield* read(range(1, 10), { after }))).toEqual(range(3, 10));
+      expect(keysOf(yield* read([0, 1, ...range(3, 10)], { after }))).toEqual(range(3, 10));
+      expect(keysOf(yield* read([0, 1], { after }))).toEqual([]);
+
+      const mixed = yield* read([5, 1, 9, 3], { limit: 1 });
+      const afterFive = mixed.positions.at(-1);
+      expect(keysOf(yield* read([1, 5, 9, 3], { after: afterFive }))).toEqual([9, 3]);
+      // What is left looks sorted, but the list the position comes from was not.
+      for (const keys of [
+        [1, 9, 3],
+        [1, 3],
+      ]) {
+        const error = yield* Effect.flip(read(keys, { after: afterFive }));
+        expect(error).toMatchObject({ _tag: 'UnsupportedQueryError', message: 'Position does not fit the query' });
+      }
+      expect(yield* Effect.flip(read([9, 1, 3], { after }))).toMatchObject({ _tag: 'UnsupportedQueryError' });
+    }),
+  );
+
+  it.effect(
+    'a row that matches a split filter by a key it does not show is left out, and the answer cut',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const work = (index: number, authors: number[]) => ({
+          id: `https://openalex.org/W${index}`,
+          title: `Work ${index}`,
+          authorships: authors.map((author) => ({ author: { id: `https://openalex.org/A${author}` } })),
+        });
+        const { ask } = setup({}, { fetch: fixedRecords([work(1, [0]), work(2, [999])]) });
+        const constrain = { field: 'authors', keys: rowKeys(range(0, 101)) };
+        for (const query of [publications, publications.orderBy(Order.property('year', 'asc'))]) {
+          const answer = yield* ask(query, { constrain });
+          expect(keysOf(answer)).toEqual([1]);
+          expect(answer.state).toMatchObject({ state: 'ok', truncated: true });
+        }
+      }),
+  );
+
+  it.effect('a list that reaches the call limit returns its rows, and goes on from where it stopped', ({ expect }) =>
+    Effect.gen(function* () {
+      const constrain = { field: 'organization', keys: rowKeys([7]) };
+      const { fetch, requests } = sparseAuthors(120, [0, 3, 110]);
+      const { ask } = setup({}, { fetch });
+      const first = yield* ask(people, { constrain });
+      expect(keysOf(first)).toEqual([0, 3]);
+      expect(first.state).toMatchObject({ state: 'ok', truncated: true });
+      expect(requests).toHaveLength(Limits.MAX_REQUESTS);
+      expect(first.positions[0].slice(-2)).toEqual(['c:', 0]);
+      expect(first.positions[1].slice(-2)).toEqual(['c:50', -1]);
+
+      // A caller that took the first row alone goes on after it.
+      const second = yield* ask(people, { constrain, limit: 1, after: first.positions[0] });
+      expect(keysOf(second)).toEqual([3]);
+
+      // 50 more requests reach page 99 and find nothing.
+      const error = yield* Effect.flip(ask(people, { constrain, after: first.positions[1] }));
+      expect(error._tag).toBe('UnsupportedQueryError');
+      expect(error.message).toContain('50');
+
+      const near = setup({}, { fetch: sparseAuthors(80, [0, 60]).fetch });
+      const pages = yield* near.walk(people, { constrain, limit: 500 });
+      expect(pages.map((page) => keysOf(page))).toEqual([[0], [60]]);
+    }),
+  );
+
+  it.effect('rows that must be sorted here are not returned in part at the call limit', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup({}, { fetch: sparseAuthors(120, [0, 3]).fetch });
+      const query = people.orderBy(Order.property('fullName', 'asc'));
+      const constrain = {
+        field: 'organization',
+        keys: rowKeys(
+          range(0, 101)
+            .filter((key) => key !== 8)
+            .concat(200),
+        ),
+      };
+      const error = yield* Effect.flip(ask(query, { constrain }));
+      expect(error._tag).toBe('UnsupportedQueryError');
+    }),
+  );
+
+  it.effect('a page stops at the byte cap, and the walk goes on', ({ expect }) =>
+    Effect.gen(function* () {
+      const records = range(0, 5).map((index) => ({
+        id: `https://openalex.org/I${index}`,
+        display_name: 'x'.repeat(1_000_000),
+      }));
+      const { ask, walk } = setup({}, { fetch: fixedRecords(records) });
+      const answer = yield* ask(organizations);
+      expect(answer.objects).toHaveLength(3);
+      expect(answer.state.truncated).toBe(true);
+      expect(keysOf(...(yield* walk(organizations, { limit: 500 })))).toEqual(range(0, 5));
     }),
   );
 
