@@ -234,7 +234,7 @@ describe('openalex profile', () => {
       }
       const select = yield* namesOf(unknownSelect);
       expect(select?.of).toBe('select');
-      expect(select?.names).toHaveLength(32);
+      expect(select?.names).toHaveLength(35);
       expect([select?.names[0], select?.names.at(-1)]).toEqual(['id', 'created_date']);
       expect(profile.validNames('OpenAlex answered 400: probe is not a valid value for country_code.')).toBeUndefined();
     }),
