@@ -1513,3 +1513,11 @@ decision D-57: Signed request. EDGE signs each request and a timestamp with the 
   answers: Q-6
   affects: [Source, SourceAdapter]
 ```
+
+```mdl
+decision D-58: Two secrets. A Source accepts a current and a next secret, so an admin changes one side at a time with no gap.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-7
+  affects: [Source]
+```
