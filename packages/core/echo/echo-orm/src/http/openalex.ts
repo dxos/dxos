@@ -12,6 +12,9 @@ import type * as ServiceProfile from './ServiceProfile.ts';
 /** Characters OpenAlex's filter syntax gives a meaning to and offers no escape for. */
 const RESERVED = /[,|!:]/;
 
+/** OpenAlex reads a `+` between two values as "and", outside of a search. */
+const CONJUNCTION = /\+/;
+
 /** A leading `<` or `>` turns a value into a comparison. */
 const COMPARISON = /^[<>]/;
 
@@ -41,6 +44,7 @@ const spellFilter = ({
   param,
   op,
   values,
+  integer,
 }: ServiceProfile.HttpFilter): Result.Result<string, SourceAdapter.UnsupportedQueryError> => {
   if (values.length === 0 || (op !== 'in' && values.length > 1)) {
     return unsupported(`Filter ${op} on ${param} cannot hold ${values.length} values`);
@@ -48,7 +52,9 @@ const spellFilter = ({
   if (values.some((value) => RESERVED.test(String(value)))) {
     return unsupported(`Filter on ${param} holds a value with one of , | ! :`);
   }
-
+  if (op !== 'search' && values.some((value) => CONJUNCTION.test(String(value)))) {
+    return unsupported(`Filter ${op} on ${param} holds a value with a +`);
+  }
   if (values.some((value) => typeof value === 'string' && COMPARISON.test(value))) {
     return unsupported(`Filter on ${param} holds a value that starts with < or >`);
   }
@@ -69,8 +75,8 @@ const spellFilter = ({
     case 'gte':
     case 'lte':
       // OpenAlex has exclusive bounds only, which shift to inclusive ones for integers alone.
-      if (typeof value !== 'number' || !Number.isInteger(value)) {
-        return unsupported(`Filter ${op} on ${param} needs an integer`);
+      if (!integer || typeof value !== 'number' || !Number.isSafeInteger(value)) {
+        return unsupported(`Filter ${op} on ${param} needs an integer field and an integer`);
       }
       return Result.succeed(op === 'gte' ? `${param}:>${value - 1}` : `${param}:<${value + 1}`);
   }
@@ -117,7 +123,8 @@ const request: ServiceProfile.ServiceProfile['request'] = (baseUrl, plan, key) =
 const requestOne: ServiceProfile.ServiceProfile['requestOne'] = (baseUrl, collection, id, select, key) => {
   const url = collectionUrl(baseUrl, `${collection}/${encodeURIComponent(id)}`);
   if (select.length > 0) {
-    url.searchParams.set('select', select.join(','));
+    // `response` tells a record by its id.
+    url.searchParams.set('select', [...new Set(['id', ...select])].join(','));
   }
   return toRequest(url, key);
 };

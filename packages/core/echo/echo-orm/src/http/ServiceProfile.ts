@@ -17,6 +17,8 @@ export type HttpFilter = {
   param: string;
   op: 'eq' | 'neq' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'search';
   values: readonly Scalar[];
+  /** Every value of the field is an integer, so an inclusive bound can be sent as an exclusive one. */
+  integer?: boolean;
 };
 
 /** One sort key, under the service's parameter name; earlier keys take precedence. */

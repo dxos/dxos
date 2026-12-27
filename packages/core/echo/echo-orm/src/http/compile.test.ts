@@ -188,7 +188,7 @@ describe('compile', () => {
   });
 
   it('comparisons, in and range are sent under the filter name of the field', ({ expect }) => {
-    for (const op of ['gt', 'gte', 'lt', 'lte', 'eq', 'neq'] as const) {
+    for (const op of ['gt', 'lt', 'eq', 'neq'] as const) {
       expect(predicateOf(workType, byYear(Filter[op](2020)))).toEqual(
         sent({ param: 'publication_year', op, values: [2020] }),
       );
@@ -196,12 +196,34 @@ describe('compile', () => {
     expect(predicateOf(organizationType, byName(Filter.in('A', 'B', 'A')))).toEqual(
       sent({ param: 'display_name', op: 'in', values: ['A', 'B'] }),
     );
-    expect(predicateOf(workType, byYear(Filter.between(2019, 2021)))).toEqual(
+    const published = Filter.between('1970-01-01T00:01:00.000Z', '1970-01-01T00:02:00.000Z');
+    expect(predicateOf(workType, Filter.props({ published }))).toEqual(
       sent(
-        { param: 'publication_year', op: 'gte', values: [2019] },
-        { param: 'publication_year', op: 'lte', values: [2021] },
+        { param: 'published', op: 'gte', values: [60], integer: true },
+        { param: 'published', op: 'lte', values: [120], integer: true },
       ),
     );
+  });
+
+  it('an inclusive bound on a number that may be a decimal cuts the answer', ({ expect }) => {
+    for (const filter of [Filter.gte(2020), Filter.lte(2020), Filter.between(2019, 2021)]) {
+      expect(predicateOf(workType, byYear(filter)), Filter.pretty(filter)).toEqual(cut);
+    }
+  });
+
+  it('a list element that can move is not sent', ({ expect }) => {
+    const topic = (index: number): Mount.FieldMapping => ({
+      kind: 'column',
+      field: `topics.${index}`,
+      column: `topic_${index}`,
+      filter: `topic_${index}`,
+    });
+    const byTopic = (fields: Mount.FieldMapping[]) =>
+      compiled(Query.select(Filter.and(workType, Filter.props({ 'topics.0': 'Biology' }))), {
+        mount: { ...mount, types: [{ ...works, fields }] },
+      });
+    expect(byTopic([topic(0), topic(1)])).toMatchObject({ keys: [], truncated: true });
+    expect(byTopic([topic(0)]).plan.filters).toEqual([{ param: 'topic_0', op: 'eq', values: ['Biology'] }]);
   });
 
   it('each of several properties is a filter', ({ expect }) => {
@@ -217,7 +239,7 @@ describe('compile', () => {
 
   it('a value is sent as the service stores it, and one the field cannot hold matches nothing', ({ expect }) => {
     expect(predicateOf(workType, Filter.props({ published: Filter.gt('1970-01-01T00:01:00.000Z') }))).toEqual(
-      sent({ param: 'published', op: 'gt', values: [60] }),
+      sent({ param: 'published', op: 'gt', values: [60], integer: true }),
     );
     expect(predicateOf(workType, Filter.props({ published: 'never' }))).toEqual(nothing);
     expect(predicateOf(workType, byYear('2020'))).toEqual(nothing);

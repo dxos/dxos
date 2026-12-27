@@ -33,6 +33,9 @@ const filtered = (
   ...values: ServiceProfile.Scalar[]
 ): Result.Result<Request, unknown> => profile.request(BASE, plan({ filters: [{ param, op, values }] }));
 
+const bounded = (op: 'gte' | 'lte', value: ServiceProfile.Scalar) =>
+  profile.request(BASE, plan({ filters: [{ param: 'publication_year', op, values: [value], integer: true }] }));
+
 const spelled = (param: string, op: ServiceProfile.HttpFilter['op'], ...values: ServiceProfile.Scalar[]): string =>
   Result.getOrThrow(filtered(param, op, ...values)).url;
 
@@ -69,12 +72,15 @@ describe('openalex profile', () => {
   });
 
   it('spells inclusive bounds of integers as exclusive ones', () => {
-    expectUrl(spelled('publication_year', 'gte', 2020), listUrl('publication_year:>2019'));
-    expectUrl(spelled('publication_year', 'lte', 2020), listUrl('publication_year:<2021'));
+    expectUrl(Result.getOrThrow(bounded('gte', 2020)).url, listUrl('publication_year:>2019'));
+    expectUrl(Result.getOrThrow(bounded('lte', 2020)).url, listUrl('publication_year:<2021'));
   });
 
   it('fails for an inclusive bound of a non-integer', ({ expect }) => {
-    expect(Result.isFailure(filtered('score', 'gte', 1.5))).toBe(true);
+    expect(Result.isFailure(bounded('gte', 1.5))).toBe(true);
+    expect(Result.isFailure(bounded('lte', 2 ** 53))).toBe(true);
+    // The field may hold decimals, which a shifted bound would let through.
+    expect(Result.isFailure(filtered('summary_stats.2yr_mean_citedness', 'gte', 2))).toBe(true);
     expect(Result.isFailure(filtered('publication_date', 'lte', '2020-01-01'))).toBe(true);
   });
 
@@ -83,6 +89,14 @@ describe('openalex profile', () => {
       expect(Result.isFailure(filtered('display_name', 'eq', value))).toBe(true);
       expect(Result.isFailure(filtered('openalex', 'in', 'I1', value))).toBe(true);
     }
+  });
+
+  it('fails for a + outside of a search, which would be read as an and', ({ expect }) => {
+    for (const op of ['eq', 'neq', 'in', 'gt', 'lt'] as const) {
+      expect(Result.isFailure(filtered('institutions.country_code', op, 'fr+gb')), op).toBe(true);
+    }
+    expect(Result.isFailure(filtered('works_count', 'lt', 1e21))).toBe(true);
+    expect(Result.isSuccess(filtered('display_name.search', 'search', 'C++'))).toBe(true);
   });
 
   it('fails for a string value that starts with a comparison', ({ expect }) => {
@@ -114,6 +128,10 @@ describe('openalex profile', () => {
   it('addresses one record', ({ expect }) => {
     expect(profile.requestOne(BASE, 'institutions', 'I27837315', ['id']).url).toBe(
       `${BASE}/institutions/I27837315?select=id`,
+    );
+    // The answer is not read as a record without its id.
+    expect(profile.requestOne(BASE, 'institutions', 'I1', ['display_name']).url).toBe(
+      `${BASE}/institutions/I1?select=id,display_name`,
     );
   });
 

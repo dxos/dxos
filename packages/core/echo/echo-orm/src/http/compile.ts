@@ -18,6 +18,7 @@ import {
   findMapping,
   keysOfIds,
   mergeFilter,
+  movesInArray,
   notRef,
   refKeyOf,
   refTarget,
@@ -79,6 +80,9 @@ type ValueMapping = Extract<Mount.FieldMapping, { kind: 'column' | 'enum' }>;
 
 /** The codecs whose values a service orders as ECHO does; text has an order of the service's own. */
 const ORDERED_CODECS: ReadonlySet<Mount.Codec> = new Set(['number', 'unix-ms', 'unix-s', 'iso-date']);
+
+/** The codecs whose stored values are all integers; the `number` codec also reads decimals. */
+const INTEGER_CODECS: ReadonlySet<Mount.Codec> = new Set(['unix-ms', 'unix-s']);
 
 const ALL: Predicate = { filters: [], truncated: false };
 const NONE: Predicate = { filters: [], keys: new Set(), truncated: false };
@@ -200,6 +204,9 @@ const compileOrder = (
     return unsupported(`Query order is not supported: ${order.kind}`);
   }
   const { property, direction } = order;
+  if (movesInArray(mapping, property)) {
+    return unsupported(`Query order names a list element that can move: ${property}`);
+  }
   const field = findField(mapping, property);
   if (field?.kind === 'enum') {
     // The service orders by code and ECHO by literal, so a merge with other sources would be wrong.
@@ -250,7 +257,7 @@ const compileFilter = (filter: QueryAST.Filter, mapping: Mount.TypeMapping, cont
         return NONE;
       }
       const predicates = Object.entries(filter.props).map(([property, propertyFilter]) => {
-        const field = findField(mapping, property);
+        const field = movesInArray(mapping, property) ? undefined : findField(mapping, property);
         return field ? compileProperty(propertyFilter, field, context) : UNSENT;
       });
       if (filter.id && filter.id.length > 0) {
@@ -336,9 +343,21 @@ const compileValues = (
   if (!isMembership && !(field.kind === 'column' && field.codec && ORDERED_CODECS.has(field.codec))) {
     return UNSENT;
   }
+  const codec = field.kind === 'column' ? field.codec : undefined;
+  // A service with exclusive bounds alone could only shift this one, which would let decimals through.
+  if (codec === 'number' && (op === 'gte' || op === 'lte')) {
+    return UNSENT;
+  }
   return {
     ...ALL,
-    filters: [{ param: field.filter, op: op === 'eq' && stored.size > 1 ? 'in' : op, values: [...stored] }],
+    filters: [
+      {
+        param: field.filter,
+        op: op === 'eq' && stored.size > 1 ? 'in' : op,
+        values: [...stored],
+        ...(codec && INTEGER_CODECS.has(codec) && { integer: true }),
+      },
+    ],
     anyElement: picksElement(field.column),
   };
 };
