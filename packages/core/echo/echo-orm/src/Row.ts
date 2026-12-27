@@ -63,22 +63,33 @@ export const toEchoJson = (
     return json;
   });
 
-/** The row that a ref field of `row` names, which may not exist; `mounts` starts with the mount of `row`. */
-export const refTargetOf = (
-  mounts: readonly Mount.Mount[],
-  field: RefMapping,
-  row: SqlRow,
-): RowId.Decoded | undefined => {
+/** The rows that a ref field of `row` names, which may not exist; `mounts` starts with the mount of `row`. */
+export const refTargetsOf = (mounts: readonly Mount.Mount[], field: RefMapping, row: SqlRow): RowId.Decoded[] => {
   const [column] = field.columns;
   const value = row[column];
   if (value === null || value === undefined) {
-    return undefined;
+    return [];
   }
   const target = Mount.findRefTarget(mounts, field.target);
   // One column cannot name a row keyed by several, so the ref would dangle.
-  return target?.mapping.id.columns.length === 1
-    ? { ...target, key: [toKeyValue(target.mapping, column, value)] }
-    : undefined;
+  if (target?.mapping.id.columns.length !== 1) {
+    return [];
+  }
+  if (field.many && !Array.isArray(value)) {
+    throw new Error(`Invalid keys in ${column}: ${String(value)}`);
+  }
+  const values: unknown[] = field.many && Array.isArray(value) ? value : [value];
+  return values
+    .filter((item) => item !== null && item !== undefined)
+    .map((item) => ({ ...target, key: [toKeyValue(target.mapping, column, item)] }));
+};
+
+/** `value` without the prefix the mapping strips from a key; unchanged when it does not start with it. */
+export const stripKey = (mapping: Mount.TypeMapping, value: unknown): unknown => {
+  const { strip } = mapping.id;
+  return strip !== undefined && typeof value === 'string' && value.startsWith(strip)
+    ? value.slice(strip.length)
+    : value;
 };
 
 /** The row's version; empty when the type has no version column, or the row holds null in it. */
@@ -88,7 +99,8 @@ export const versionOf = (mount: Mount.Mount, mapping: Mount.TypeMapping, row: S
   version: mapping.rowVersion?.kind === 'column' ? String(row[mapping.rowVersion.column] ?? '') : '',
 });
 
-const toKeyValue = (mapping: Mount.TypeMapping, column: string, value: unknown): string | bigint => {
+const toKeyValue = (mapping: Mount.TypeMapping, column: string, raw: unknown): string | bigint => {
+  const value = stripKey(mapping, raw);
   if (value !== null && value !== undefined) {
     if (mapping.id.kind !== 'integer') {
       return String(value);
@@ -105,14 +117,15 @@ const readRef = (
   mounts: readonly Mount.Mount[],
   field: RefMapping,
   row: SqlRow,
-): Effect.Effect<{ '/': string } | undefined> =>
+): Effect.Effect<{ '/': string } | { '/': string }[] | undefined> =>
   Effect.gen(function* () {
-    const target = refTargetOf(mounts, field, row);
-    if (!target) {
-      return undefined;
+    const refs = yield* Effect.forEach(refTargetsOf(mounts, field, row), ({ mount, mapping, key }) =>
+      Effect.map(RowId.encode(mount, mapping, key), (entityId) => ({ '/': EID.make({ entityId }) })),
+    );
+    if (!field.many) {
+      return refs[0];
     }
-    const entityId = yield* RowId.encode(target.mount, target.mapping, target.key);
-    return { '/': EID.make({ entityId }) };
+    return refs.length > 0 ? refs : undefined;
   });
 
 const readValue = (field: Exclude<Mount.FieldMapping, { kind: 'ref' }>, row: SqlRow): unknown => {

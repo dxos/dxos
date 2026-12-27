@@ -92,7 +92,7 @@ const DONE = 'done';
 const Place = Schema.Union([Schema.Literals([START, DONE]), Position]);
 type Place = Schema.Schema.Type<typeof Place>;
 
-const MissingState = Schema.Literals(['failed', 'timeout', 'unreachable']);
+const MissingState = Schema.Literals(['failed', 'timeout', 'unreachable', 'limited']);
 type MissingState = Schema.Schema.Type<typeof MissingState>;
 
 const Cursor = Schema.StringFromBase64Url.pipe(
@@ -280,14 +280,17 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
     for (const { page, index } of taken) {
       const { answer, leg } = page;
       for (const { anchor, target, field } of links) {
-        const key =
+        const keys =
           anchor.key !== leg.key
-            ? undefined
+            ? []
             : incoming
-              ? Row.keyOf(answer.mapping, answer.rows[index])
-              : Row.refTargetOf([leg.mount, ...mounts], field, answer.rows[index])?.key;
-        // `Row` shows no ref to a row keyed by several columns.
-        if (key?.length === 1) {
+              ? [Row.keyOf(answer.mapping, answer.rows[index])]
+              : Row.refTargetsOf([leg.mount, ...mounts], field, answer.rows[index]).map((decoded) => decoded.key);
+        for (const key of keys) {
+          // `Row` shows no ref to a row keyed by several columns.
+          if (key.length !== 1) {
+            continue;
+          }
           const targetKey = legKey(target.mount, target.mapping);
           const constraint = constraints.get(targetKey) ?? {
             field: incoming ? field.field : undefined,
@@ -330,9 +333,10 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
           add(id, { mount, mapping, key: Row.keyOf(mapping, rows[index]) });
         }
         for (const field of refs) {
-          const target = Row.refTargetOf([mount, ...mounts], field, rows[index]);
-          if (target && target.mapping.id.kind !== 'integer') {
-            add(yield* RowId.encode(target.mount, target.mapping, target.key), target);
+          for (const target of Row.refTargetsOf([mount, ...mounts], field, rows[index])) {
+            if (target.mapping.id.kind !== 'integer') {
+              add(yield* RowId.encode(target.mount, target.mapping, target.key), target);
+            }
           }
         }
       }
@@ -847,6 +851,7 @@ const emptyState = ({ name }: Mount.Mount, state: SourceAdapter.SourceState['sta
   state,
   truncated: false,
   scan: false,
+  sourceOrder: false,
   sqlMs: 0,
 });
 
@@ -863,6 +868,7 @@ const statesByMount = (states: readonly SourceAdapter.SourceState[]): SourceAdap
             state: other.state === 'ok' ? state.state : other.state,
             truncated: other.truncated || state.truncated,
             scan: other.scan || state.scan,
+            sourceOrder: other.sourceOrder || state.sourceOrder,
             sqlMs: other.sqlMs + state.sqlMs,
           }
         : state,

@@ -189,6 +189,41 @@ describe('Row', () => {
     });
   });
 
+  test('stripKey removes the prefix an id column carries', () => {
+    const mapping: Mount.TypeMapping = {
+      ...organizations,
+      id: { kind: 'integer', columns: ['org_id'], strip: 'https://openalex.org/I' },
+    };
+    expect(Row.stripKey(mapping, 'https://openalex.org/I27837315')).toBe('27837315');
+    expect(Row.stripKey(mapping, '27837315')).toBe('27837315');
+    expect(Row.stripKey(mapping, 27837315)).toBe(27837315);
+    expect(Row.stripKey(organizations, 'https://openalex.org/I1')).toBe('https://openalex.org/I1');
+    expect(Row.keyOf(mapping, { org_id: 'https://openalex.org/I27837315' })).toEqual([27837315n]);
+  });
+
+  test('a many ref becomes one ref per key, in order', async ({ expect }) => {
+    const target: Mount.TypeMapping = {
+      ...organizations,
+      id: { kind: 'integer', columns: ['org_id'], strip: 'https://openalex.org/I' },
+    };
+    const mapping: Mount.TypeMapping = {
+      ...contacts,
+      fields: [{ kind: 'ref', field: 'organizations', columns: ['org_ids'], target: target.typename, many: true }],
+    };
+    const mount = { ...crmMount, types: [mapping, target] };
+    const toRefs = (orgIds: unknown) =>
+      run(Row.toEchoJson(mount, mapping, { ...contactRow, org_ids: orgIds }, { mounts: [mount] }));
+    const refTo = async (key: bigint) => ({
+      '/': EID.make({ entityId: await run(RowId.encode(mount, target, [key])) }),
+    });
+
+    const json = await toRefs(['11', 'https://openalex.org/I12']);
+    expect(json.organizations).toEqual([await refTo(11n), await refTo(12n)]);
+    expect('organizations' in (await toRefs([]))).toBe(false);
+    expect('organizations' in (await toRefs(null))).toBe(false);
+    await expect(toRefs('11')).rejects.toThrow(/Invalid keys in org_ids/);
+  });
+
   test('keyOf prefers the text alias of an integer key', () => {
     expect(Row.keyOf(contacts, { contact_id: 9007199254740992, __key0: '9007199254740993' })).toEqual([
       9007199254740993n,

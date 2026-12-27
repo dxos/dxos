@@ -225,6 +225,47 @@ describe('Mount', () => {
     ]);
   });
 
+  test('a mount with nothing writable is read-only', ({ expect }) => {
+    expect(Mount.validateReadOnly({ ...mount, types: [organizations] })).toEqual([]);
+  });
+
+  test('a read-only mount rejects a writable type, a rowVersion and a writable field', ({ expect }) => {
+    const only = (patch: Partial<Mount.TypeMapping>): Mount.Mount => ({
+      ...mount,
+      types: [{ ...organizations, ...patch }],
+    });
+    expect(Mount.validateReadOnly(only({ writable: true }))).toEqual([
+      { severity: 'error', path: 'types.0.writable', message: 'A read-only source takes no writable type' },
+    ]);
+    expect(Mount.validateReadOnly(only({ rowVersion: { kind: 'system' } }))).toEqual([
+      { severity: 'error', path: 'types.0.rowVersion', message: 'A read-only source takes no rowVersion' },
+    ]);
+    const fields: Mount.FieldMapping[] = [
+      { kind: 'column', field: 'name', column: 'title' },
+      { kind: 'column', field: 'stage', column: 'phase', writable: true },
+    ];
+    expect(Mount.validateReadOnly(only({ fields }))).toEqual([
+      { severity: 'error', path: 'types.0.fields.1.writable', message: 'A read-only source takes no writable field' },
+    ]);
+  });
+
+  test('the schema keeps the fields of web API sources', ({ expect }) => {
+    const web: Mount.Mount = {
+      ...mount,
+      types: [
+        {
+          ...organizations,
+          id: { kind: 'integer', columns: ['org_id'], strip: 'https://openalex.org/I' },
+          fields: [
+            { kind: 'column', field: 'name', column: 'title', filter: 'name', search: 'name.search', sort: 'name' },
+            { kind: 'ref', field: 'authors', columns: ['authors'], target: 'x.y', many: true, filter: 'author.id' },
+          ],
+        },
+      ],
+    };
+    expect(Schema.decodeUnknownSync(Mount.Mount)(JSON.parse(JSON.stringify(web)))).toEqual(web);
+  });
+
   test('the schema round-trips through JSON', ({ expect }) => {
     expect(Schema.decodeUnknownSync(Mount.Mount)(JSON.parse(JSON.stringify(mount)))).toEqual(mount);
   });

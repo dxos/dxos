@@ -15,9 +15,12 @@ import type * as RowId from './RowId.ts';
 
 export type SourceState = {
   mount: string;
-  state: 'ok' | 'failed' | 'timeout' | 'unreachable';
+  /** `limited` when the service refused for rate or budget. */
+  state: 'ok' | 'failed' | 'timeout' | 'unreachable' | 'limited';
   truncated: boolean;
   scan: boolean;
+  /** The source ordered the rows its own way, which a merge cannot reproduce. */
+  sourceOrder: boolean;
   sqlMs: number;
 };
 

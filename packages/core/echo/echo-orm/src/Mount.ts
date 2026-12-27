@@ -14,6 +14,8 @@ export type Codec = Schema.Schema.Type<typeof Codec>;
 export const IdStrategy = Schema.Struct({
   kind: Schema.Literals(['column', 'integer', 'hash']),
   columns: Schema.Array(Schema.String),
+  /** A prefix the source puts before a key, such as the URL of its service. */
+  strip: Schema.optional(Schema.String),
 });
 export type IdStrategy = Schema.Schema.Type<typeof IdStrategy>;
 
@@ -24,6 +26,13 @@ export const RowVersionStrategy = Schema.Union([
 ]);
 export type RowVersionStrategy = Schema.Schema.Type<typeof RowVersionStrategy>;
 
+/** The names a web API source gives a field in its request parameters. */
+const requestParams = {
+  filter: Schema.optional(Schema.String),
+  search: Schema.optional(Schema.String),
+  sort: Schema.optional(Schema.String),
+};
+
 /** How one ECHO field is read from, and written to, the row. */
 export const FieldMapping = Schema.Union([
   Schema.Struct({
@@ -32,12 +41,14 @@ export const FieldMapping = Schema.Union([
     column: Schema.String,
     codec: Schema.optional(Codec),
     writable: Schema.optional(Schema.Boolean),
+    ...requestParams,
   }),
   Schema.Struct({
     kind: Schema.Literal('concat'),
     field: Schema.String,
     columns: Schema.Array(Schema.String),
     separator: Schema.String,
+    ...requestParams,
   }),
   Schema.Struct({
     kind: Schema.Literal('enum'),
@@ -45,13 +56,17 @@ export const FieldMapping = Schema.Union([
     column: Schema.String,
     values: Schema.Array(Schema.String),
     writable: Schema.optional(Schema.Boolean),
+    ...requestParams,
   }),
   Schema.Struct({
     kind: Schema.Literal('ref'),
     field: Schema.String,
     columns: Schema.Array(Schema.String),
     target: Schema.String,
+    /** The column holds an array of keys, one ref for each. */
+    many: Schema.optional(Schema.Boolean),
     writable: Schema.optional(Schema.Boolean),
+    ...requestParams,
   }),
   Schema.Struct({
     kind: Schema.Literal('const'),
@@ -206,6 +221,29 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
             error(`${fieldPath}.target`, `A ref needs a target with a one-column id: ${mapping.target}`);
           }
           break;
+      }
+    });
+  });
+
+  return issues;
+};
+
+/** The issues a mount has with a source that takes no writes, on top of those of `validate`. */
+export const validateReadOnly = (mount: Mount): Issue[] => {
+  const issues: Issue[] = [];
+  const error = (path: string, message: string) => issues.push({ severity: 'error', path, message });
+
+  mount.types.forEach((type, typeIndex) => {
+    const typePath = `types.${typeIndex}`;
+    if (type.writable) {
+      error(`${typePath}.writable`, 'A read-only source takes no writable type');
+    }
+    if (type.rowVersion) {
+      error(`${typePath}.rowVersion`, 'A read-only source takes no rowVersion');
+    }
+    type.fields.forEach((mapping, fieldIndex) => {
+      if ('writable' in mapping && mapping.writable) {
+        error(`${typePath}.fields.${fieldIndex}.writable`, 'A read-only source takes no writable field');
       }
     });
   });

@@ -70,6 +70,7 @@ const query = (sql: SqlClient.SqlClient, request: SourceAdapter.SourceQuery) =>
         state: 'ok' as const,
         truncated: compiled.truncated || rows.length < result.length,
         scan: false,
+        sourceOrder: false,
         sqlMs,
       },
     };
