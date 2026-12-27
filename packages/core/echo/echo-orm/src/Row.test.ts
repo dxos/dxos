@@ -1,0 +1,142 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, expect, test } from 'vitest';
+
+import { Obj, Ref } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
+import { EID } from '@dxos/keys';
+import { Organization, Person } from '@dxos/types';
+
+import type * as Mount from './Mount.ts';
+import * as Row from './Row.ts';
+import * as RowId from './RowId.ts';
+
+const contacts: Mount.TypeMapping = {
+  typename: 'org.dxos.type.person',
+  version: '0.1.0',
+  table: 'contacts',
+  id: { kind: 'integer', columns: ['contact_id'] },
+  rowVersion: { kind: 'column', column: 'ver' },
+  writable: false,
+  fields: [
+    { kind: 'concat', field: 'fullName', columns: ['given', 'family'], separator: ' ' },
+    { kind: 'column', field: 'jobTitle', column: 'job' },
+    { kind: 'column', field: 'emails.0.value', column: 'mail' },
+    { kind: 'ref', field: 'organization', columns: ['org_id'], target: 'org.dxos.type.organization' },
+  ],
+};
+
+const organizations: Mount.TypeMapping = {
+  typename: 'org.dxos.type.organization',
+  version: '0.1.0',
+  table: 'organizations',
+  id: { kind: 'integer', columns: ['org_id'] },
+  writable: false,
+  fields: [
+    { kind: 'column', field: 'name', column: 'title' },
+    { kind: 'enum', field: 'status', column: 'phase', values: ['prospect', 'qualified', 'active', 'commit', 'reject'] },
+  ],
+};
+
+const crmMount: Mount.Mount = { name: 'crm', source: 'crm', tag: 1, types: [contacts, organizations] };
+
+const contactRow = {
+  contact_id: 42,
+  given: 'Ada',
+  family: 'Lovelace',
+  job: 'Engineer',
+  mail: 'ada@example.com',
+  org_id: 7,
+  ver: 3,
+};
+
+const organizationRow = { org_id: 7, title: 'Analytical Engines', phase: 2 };
+
+const run = EffectEx.runPromise;
+
+const toJson = (mapping: Mount.TypeMapping, row: Row.SqlRow, mounts: readonly Mount.Mount[] = [crmMount]) =>
+  run(Row.toEchoJson(crmMount, mapping, row, { mounts }));
+
+describe('Row', () => {
+  test('a mapped row equals the JSON of the same object made in ECHO', async ({ expect }) => {
+    const json = await toJson(contacts, contactRow);
+    const expected = Obj.toJSON(
+      Obj.make(Person.Person, {
+        id: json.id,
+        fullName: 'Ada Lovelace',
+        jobTitle: 'Engineer',
+        emails: [{ value: 'ada@example.com' }],
+        organization: Ref.fromURI(EID.make({ entityId: await run(RowId.encode(crmMount, organizations, [7n])) })),
+        [Obj.Meta]: { keys: [{ source: 'crm/contacts', id: '42' }] },
+      }),
+    );
+    expect(json).toEqual(expected);
+    expect(json.id).toBe(await run(RowId.encode(crmMount, contacts, [42n])));
+    expect(json.organization).toEqual({ '/': expect.any(String) });
+  });
+
+  test('a null column is absent, not null', async () => {
+    const json = await toJson(contacts, { ...contactRow, job: null, family: null, mail: null, org_id: null });
+    expect('jobTitle' in json).toBe(false);
+    expect('emails' in json).toBe(false);
+    expect('organization' in json).toBe(false);
+    expect(json.fullName).toBe('Ada');
+  });
+
+  test('an enum code becomes its literal', async () => {
+    const json = await toJson(organizations, organizationRow);
+    expect(json.status).toBe('active');
+    expect(json['@type']).toBe(Obj.toJSON(Obj.make(Organization.Organization, {}))['@type']);
+  });
+
+  test('a ref whose target no mount maps is omitted', async () => {
+    const mount = { ...crmMount, types: [contacts] };
+    const json = await run(Row.toEchoJson(mount, contacts, contactRow, { mounts: [mount] }));
+    expect('organization' in json).toBe(false);
+  });
+
+  test('codecs convert column values to JSON', async () => {
+    const mapping: Mount.TypeMapping = {
+      ...organizations,
+      fields: [
+        { kind: 'column', field: 'millis', column: 'millis', codec: 'unix-ms' },
+        { kind: 'column', field: 'seconds', column: 'seconds', codec: 'unix-s' },
+        { kind: 'column', field: 'data', column: 'data', codec: 'json' },
+        { kind: 'column', field: 'flag', column: 'flag', codec: 'boolean' },
+        { kind: 'column', field: 'bytes', column: 'bytes', codec: 'bytes' },
+        { kind: 'column', field: 'large', column: 'large' },
+      ],
+    };
+    const json = await toJson(mapping, {
+      org_id: 1,
+      millis: 1_000,
+      seconds: 1n,
+      data: '{"tags":["a"]}',
+      flag: 0,
+      bytes: new Uint8Array([1, 2, 3]),
+      large: 5n,
+    });
+    expect(json).toMatchObject({
+      millis: '1970-01-01T00:00:01.000Z',
+      seconds: '1970-01-01T00:00:01.000Z',
+      data: { tags: ['a'] },
+      flag: false,
+      bytes: { '/': { bytes: 'AQID' } },
+      large: 5,
+    });
+  });
+
+  test('keyOf prefers the text alias of an integer key', () => {
+    expect(Row.keyOf(contacts, { contact_id: 9007199254740992, __key0: '9007199254740993' })).toEqual([
+      9007199254740993n,
+    ]);
+    expect(() => Row.keyOf(contacts, { contact_id: 2 ** 53 })).toThrow(/contacts\.contact_id/);
+  });
+
+  test('versionOf reads the version column as a string', () => {
+    expect(Row.versionOf(crmMount, contacts, contactRow)).toEqual({ kind: 'row', mount: 'crm', version: '3' });
+    expect(Row.versionOf(crmMount, organizations, organizationRow).version).toBe('');
+  });
+});

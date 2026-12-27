@@ -1,0 +1,167 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import * as Effect from 'effect/Effect';
+import * as Predicate from 'effect/Predicate';
+
+import { DXN, EID } from '@dxos/keys';
+import { encodeUint8ArrayToJson } from '@dxos/util';
+
+import * as Mount from './Mount.ts';
+import * as RowId from './RowId.ts';
+
+export type SqlRow = Record<string, unknown>;
+
+export type EchoJson = Record<string, unknown> & { id: string };
+
+export type RowVersion = { kind: 'row'; mount: string; version: string };
+
+/** `mounts` is where the mapping a ref targets is found. */
+export type ToJsonOptions = { mounts: readonly Mount.Mount[] };
+
+/** The key of `row`, preferring the `__key<n>` alias a query selects to keep an id column exact. */
+export const keyOf = (mapping: Mount.TypeMapping, row: SqlRow): RowId.RowKey =>
+  mapping.id.columns.map((column, index) => {
+    const alias = `__key${index}`;
+    return toKeyValue(mapping, column, alias in row ? row[alias] : row[column]);
+  });
+
+/** The ECHO JSON of one row; a null column is left out. */
+export const toEchoJson = (
+  mount: Mount.Mount,
+  mapping: Mount.TypeMapping,
+  row: SqlRow,
+  options: ToJsonOptions,
+): Effect.Effect<EchoJson> =>
+  Effect.gen(function* () {
+    const key = keyOf(mapping, row);
+    const json: EchoJson = {
+      'id': yield* RowId.encode(mount, mapping, key),
+      '@type': DXN.make(mapping.typename, mapping.version),
+      '@meta': { keys: [{ source: `${mount.name}/${mapping.table}`, id: key.map(String).join(',') }] },
+    };
+
+    for (const field of mapping.fields) {
+      const value =
+        field.kind === 'ref' ? yield* readRef([mount, ...options.mounts], field, row) : readValue(field, row);
+      if (value !== undefined) {
+        setPath(json, field.field, value);
+      }
+    }
+
+    return json;
+  });
+
+/** The row's version; empty when the type has no version column. */
+export const versionOf = (mount: Mount.Mount, mapping: Mount.TypeMapping, row: SqlRow): RowVersion => ({
+  kind: 'row',
+  mount: mount.name,
+  version: mapping.rowVersion?.kind === 'column' ? String(row[mapping.rowVersion.column]) : '',
+});
+
+const toKeyValue = (mapping: Mount.TypeMapping, column: string, value: unknown): string | bigint => {
+  if (value !== null && value !== undefined) {
+    if (mapping.id.kind !== 'integer') {
+      return String(value);
+    }
+    // A number past 2^53 is already rounded, so it would name another row.
+    if (typeof value === 'bigint' || typeof value === 'string' || Number.isSafeInteger(value)) {
+      return BigInt(String(value));
+    }
+  }
+  throw new Error(`Invalid key in ${mapping.table}.${column}: ${String(value)}`);
+};
+
+const readRef = (
+  mounts: readonly Mount.Mount[],
+  field: Extract<Mount.FieldMapping, { kind: 'ref' }>,
+  row: SqlRow,
+): Effect.Effect<{ '/': string } | undefined> =>
+  Effect.gen(function* () {
+    const [column] = field.columns;
+    const value = row[column];
+    if (value === null || value === undefined) {
+      return undefined;
+    }
+
+    for (const mount of mounts) {
+      const target = Mount.findType(mount, field.target);
+      if (target) {
+        const entityId = yield* RowId.encode(mount, target, [toKeyValue(target, column, value)]);
+        return { '/': EID.make({ entityId }) };
+      }
+    }
+    return undefined;
+  });
+
+const readValue = (field: Exclude<Mount.FieldMapping, { kind: 'ref' }>, row: SqlRow): unknown => {
+  switch (field.kind) {
+    case 'column': {
+      const value = row[field.column];
+      return value === null || value === undefined ? undefined : decode(field.codec, value);
+    }
+    case 'concat': {
+      const parts = field.columns.map((column) => row[column]).filter((part) => part !== null && part !== undefined);
+      return parts.length > 0 ? parts.join(field.separator) : undefined;
+    }
+    case 'enum': {
+      const code = row[field.column];
+      return code === null || code === undefined ? undefined : field.values[Number(code)];
+    }
+    case 'const':
+      return field.value;
+  }
+};
+
+const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {
+  switch (codec) {
+    case 'string':
+      return String(value);
+    case 'number':
+      return Number(value);
+    case 'boolean':
+      return Number(value) !== 0;
+    case 'json':
+      // Some drivers parse JSON columns themselves.
+      return typeof value === 'string' ? (JSON.parse(value) ?? undefined) : value;
+    case 'unix-ms':
+      return new Date(Number(value)).toISOString();
+    case 'unix-s':
+      return new Date(Number(value) * 1000).toISOString();
+    case 'iso-date':
+    case 'bytes':
+    case undefined:
+      // Drivers hand back types JSON has no form for.
+      if (value instanceof Date) {
+        return value.toISOString();
+      }
+      if (value instanceof Uint8Array) {
+        return encodeUint8ArrayToJson(value);
+      }
+      return typeof value === 'bigint' ? Number(value) : value;
+  }
+};
+
+/** Writes `value` at a `.`-separated path, where a numeric segment indexes an array. */
+const setPath = (target: Record<PropertyKey, unknown>, path: string, value: unknown): void => {
+  const [head, ...rest] = path.split('.');
+  target[head] = assignAt(target[head], rest, value);
+};
+
+const assignAt = (node: unknown, [head, ...rest]: readonly string[], value: unknown): unknown => {
+  if (head === undefined) {
+    return value;
+  }
+  if (Array.isArray(node) || (node === undefined && /^\d+$/.test(head))) {
+    const array: unknown[] = Array.isArray(node) ? node : [];
+    array[Number(head)] = assignAt(array[Number(head)], rest, value);
+    return array;
+  }
+
+  const record = Predicate.isObject(node) ? node : {};
+  record[head] = assignAt(record[head], rest, value);
+  return record;
+};

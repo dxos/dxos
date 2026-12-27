@@ -35,6 +35,7 @@
     "@dxos/echo-protocol": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/keys": "workspace:*",
+    "@dxos/util": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
