@@ -397,7 +397,7 @@ feat F-3: Scheduling
 
   req F-3.1: The GitHub connector entry sets `trigger` to a timer with a default schedule of every 3 minutes and `remote: true`, so polls run on EDGE with no client open. The interval belongs to that trigger: changing it means editing the trigger, and nothing on the binding mirrors it.
 
-  req F-3.2: RefreshPullRequests and its hourly trigger skip every pull request in a bound repository, which its binding's poll covers; they remain only for pull requests imported from repositories no binding targets.
+  req F-3.2: RefreshPullRequests and its five-minute trigger (backed by a five-minute browser poll while a space is open) skip every pull request in a bound repository, which its binding's poll covers; they remain only for pull requests imported from repositories no binding targets.
 
   req F-3.3: useSyncPullRequest stays as a refresh-on-open for pull requests in spaces with no binding.
 ```
@@ -749,4 +749,13 @@ decision D-30: A poll with a local Repo description edit first reads the reposit
   for: user:dmaretskyi
   affects: [F-2.2, F-2.6, T-1]
   why: Between hourly reads the stored snapshot can be older than GitHub's description, so pushing against it overwrote a GitHub edit made since; the read costs one request, answered 304 when GitHub did not change.
+```
+
+```mdl
+decision D-31: RefreshPullRequests polls unbound in-flight pull requests every 5 minutes (migrating legacy hourly triggers forward), and an open browser session polls ready spaces at the same interval. Revises [D-23].
+  date: 2026-12-27
+  by: agent:kai
+  for: user:dmaretskyi
+  affects: [F-3.2]
+  why: Hourly remote-only polling left imported pull requests stale during active coding and never ran in local sessions where remote triggers are skipped; a bounded 20-PR batch every 5 minutes stays well inside GitHub's rate limit.
 ```

@@ -38,9 +38,35 @@ const toLines = (message: Message.Message): LaneLine[] => {
   });
 };
 
-/** A lane's title: its own, else (a turn on main) the start of its request. */
-const titleOf = (lane: Reducer.Lane, messages: readonly Message.Message[]): string | undefined =>
-  (lane.purpose !== undefined ? Transcript.toTitle(lane.purpose) : undefined) ??
+const clipTitle = (value: string): string | undefined => {
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text.length === 0 ? undefined : text.length > 80 ? `${text.slice(0, 79)}…` : text;
+};
+
+/** Latest non-empty `status` block written in `messages`. */
+const lastStatus = (messages: readonly Message.Message[]): string | undefined => {
+  for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex--) {
+    const { blocks } = messages[messageIndex];
+    for (let blockIndex = blocks.length - 1; blockIndex >= 0; blockIndex--) {
+      const block = blocks[blockIndex];
+      if (block._tag === 'status') {
+        const text = clipTitle(block.statusText);
+        if (text !== undefined) {
+          return text;
+        }
+      }
+    }
+  }
+  return undefined;
+};
+
+/**
+ * A lane's title: its latest `status` block once one has arrived, else `purpose` (how the thread opened) or the start
+ * of its request, without what the system wrote.
+ */
+const titleOf = (messages: readonly Message.Message[], purpose?: string): string | undefined =>
+  lastStatus(messages) ??
+  (purpose !== undefined ? Transcript.toTitle(purpose) : undefined) ??
   Transcript.requestTitle(messages.filter(({ sender }) => sender.role === 'user').map(({ blocks }) => blocks));
 
 /**
@@ -170,12 +196,14 @@ export const arrangeLanes = ({
     }),
   );
 
+  const titleFor = (lane: Reducer.Lane): string | undefined => titleOf(buckets.get(lane.id) ?? [], lane.purpose);
+
   const toThreadLane = (lane: Reducer.Lane): ThreadLane => {
     const waitingOn = lane.waitingOn !== undefined ? byId.get(lane.waitingOn) : undefined;
     return {
       id: lane.id,
       hue: hueOf(lane),
-      title: titleOf(lane, buckets.get(lane.id) ?? []),
+      title: titleFor(lane),
       // A delegated lane is a thread of this chat, whoever runs it.
       ...(lane.kind === 'fresh'
         ? { owner: 'thread' }
@@ -183,9 +211,7 @@ export const arrangeLanes = ({
           ? { owner: lane.owner.name }
           : {}),
       status: lane.status,
-      ...(waitingOn
-        ? { waitingOn: { hue: hueOf(waitingOn), title: titleOf(waitingOn, buckets.get(waitingOn.id) ?? []) } }
-        : {}),
+      ...(waitingOn ? { waitingOn: { hue: hueOf(waitingOn), title: titleFor(waitingOn) } } : {}),
       started: lane.created,
       // A background lane's header rides on its final answer.
       first: finals.get(lane.id) ?? buckets.get(lane.id)?.[0]?.id,

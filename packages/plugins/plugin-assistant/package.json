@@ -156,6 +156,11 @@
       "types": "./dist/types/src/skills/plugin-manager/PluginManagerSkill.d.ts",
       "import": "./dist/lib/PluginManagerSkill.mjs"
     },
+    "./RepositorySkill": {
+      "source": "./src/skills/repository/RepositorySkill.ts",
+      "types": "./dist/types/src/skills/repository/RepositorySkill.d.ts",
+      "import": "./dist/lib/RepositorySkill.mjs"
+    },
     "./Settings": {
       "source": "./src/types/Settings.ts",
       "types": "./dist/types/src/types/Settings.d.ts",

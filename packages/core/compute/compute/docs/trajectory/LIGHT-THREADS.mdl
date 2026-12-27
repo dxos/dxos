@@ -210,11 +210,6 @@ feat F-4: Show threads in the chat
     then: the newest one, which the reader is in, has no gutter; every older one, a turn on main included, has a
       gutter in its colour under a header with the purpose and the status
 
-  req F-4.5:
-    when: a lane's title comes from its request
-    then: it is the start of what the person wrote, on one line: text the system added is left out, and a link shows
-      as its label
-
   req F-4.3:
     when: a newer request moves past a light thread
     then: the light thread is one row pinned after the transcript while it works, and its final answer is its block
@@ -223,6 +218,16 @@ feat F-4: Show threads in the chat
   req F-4.4:
     when: a lane waits on another lane
     then: its header says so, with the other lane's colour
+
+  req F-4.5:
+    when: a thread's title is shown in the chat
+    then: it is the agent's latest non-empty status message; until the first one arrives it is the start of the
+      request; a finished thread keeps its last title
+
+  req F-4.6:
+    when: a lane's title comes from its request
+    then: it is the start of what the person wrote, on one line: text the system added is left out, and a link shows
+      as its label
 ```
 
 ```mdl
@@ -1219,7 +1224,16 @@ decision D-66: The requests a thread gets by stopping another one count as taken
 ```
 
 ```mdl
-decision D-67: The process that starts to run a session's lanes first ends the threads an earlier process left open. Extends [F-3.2].
+decision D-67: A thread's title in the chat is the agent's latest non-empty status message, falling back to the start of the request until the first status arrives, and a finished thread keeps its last title, read from the thread's messages without storing a second copy.
+  date: 2026-12-26
+  by: agent:composer
+  for: user:dmaretskyi
+  affects: [F-4.5]
+  why: A long request makes a poor title, and a static title set when the thread opens does not follow what the thread is doing.
+```
+
+```mdl
+decision D-68: The process that starts to run a session's lanes first ends the threads an earlier process left open. Extends [F-3.2].
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1231,16 +1245,16 @@ decision D-67: The process that starts to run a session's lanes first ends the t
 ```
 
 ```mdl
-decision D-68: A lane's title leaves out text the system wrote and shows a link as its label. Fills in [F-4.2].
+decision D-69: A lane's title leaves out text the system wrote and shows a link as its label. Fills in [F-4.2].
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-4.5]
+  affects: [F-4.6]
   why: The mode note comes before every request, and an image's address fills the title's 80 characters, so neither told two threads apart.
 ```
 
 ```mdl
-decision D-69: Stopping the chat ends its open threads at once, as a restart does. Extends [D-67].
+decision D-70: Stopping the chat ends its open threads at once, as a restart does. Extends [D-68].
   date: 2026-12-26
   by: agent:composer
   for: user:dmaretskyi
@@ -1249,12 +1263,12 @@ decision D-69: Stopping the chat ends its open threads at once, as a restart doe
 ```
 
 ```mdl
-decision D-70: The service that stops a session's process ends its threads, once the process is gone. On EDGE that is left to the next process, since the last one's events may not have reached the device that stops it. Corrects [D-69].
+decision D-71: The service that stops a session's process ends its threads, once the process is gone. On EDGE that is left to the next process, since the last one's events may not have reached the device that stops it. Corrects [D-70].
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-3.9]
-  why: The chat's stop button ends the process and never reached the harness's own stop, where [D-69] ended the threads.
+  why: The chat's stop button ends the process and never reached the harness's own stop, where [D-70] ended the threads.
   rejected:
     - Ending them whenever a harness closes, which a process that only sleeps does too.
 ```

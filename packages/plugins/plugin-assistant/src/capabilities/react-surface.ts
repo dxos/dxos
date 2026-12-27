@@ -69,7 +69,7 @@ export default Capability.makeModule(() =>
         id: 'chatContext',
         filter: Surface.makeFilter(AssistantSurface.ChatDetails),
         component: ToolkitHooks.unlessReadOnly(ChatContextPanel),
-        props: ({ data: { chat, db, context } }) => ({ chat, db, context }),
+        props: ({ data: { chat, db, context, chatModel } }) => ({ chat, db, context, chatModel }),
         position: Position.first,
       }),
       Surface.create({
