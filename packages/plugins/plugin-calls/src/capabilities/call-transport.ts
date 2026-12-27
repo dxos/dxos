@@ -93,15 +93,18 @@ export default Capability.makeModule(
       });
     };
 
+    // Counts the joins asked for. One that waits for a name goes ahead only if no other came after it.
+    let latestRequest = 0;
+
     const join = async (roomId: string) => {
       const callManager = capabilities.get(CallsCapabilities.Manager);
-      // Joining is exclusive — a second join is ignored (and `setRoomId` is ignored while joined),
-      // so leave any in-progress call before switching rooms.
-      if (callManager.joined) {
-        await callManager.leave();
-      }
-      callManager.setRoomId(roomId);
       try {
+        // Joining is exclusive — a second join is ignored (and `setRoomId` is ignored while joined),
+        // so leave any in-progress call before switching rooms.
+        if (callManager.joined) {
+          await callManager.leave();
+        }
+        callManager.setRoomId(roomId);
         await callManager.join();
       } catch (error) {
         // Shown here, so that no control that starts a call can fail in silence.
@@ -118,13 +121,20 @@ export default Capability.makeModule(
         return Atom.make((get) => (get(missing) ? ACCOUNT_REQUIRED : undefined));
       },
       join: async (roomId) => {
+        const request = ++latestRequest;
         const identity = capabilities.get(ClientCapabilities.IdentityService).getSnapshot();
         // Asked here, so that no control that starts a call can skip it.
         if (Option.isSome(identity) && !identity.value.displayName?.trim()) {
           const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
           await invokePromise(LayoutOperation.UpdateDialog, {
             subject: DISPLAY_NAME_DIALOG,
-            props: { onSaved: () => join(roomId) } satisfies DisplayNameDialogProps,
+            props: {
+              onSaved: async () => {
+                if (request === latestRequest) {
+                  await join(roomId);
+                }
+              },
+            } satisfies DisplayNameDialogProps,
           });
           return;
         }

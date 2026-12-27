@@ -13,6 +13,7 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { RealtimeKitSessionImpl } from '@dxos/av';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
@@ -28,6 +29,7 @@ import { DISPLAY_NAME_DIALOG } from '../constants.ts';
 import callTransport from './call-transport.ts';
 
 const ROOM_ID = 'echo:/room-under-test';
+const OTHER_ROOM_ID = 'echo:/other-room';
 
 const config = new Config({
   runtime: { services: { edgeServices: [{ name: 'calls', endpoint: 'http://localhost:0/calls' }] } },
@@ -59,6 +61,35 @@ describe('CallTransport', () => {
       expect(app.roomId()).toBe(ROOM_ID);
     },
   );
+
+  test('a newer join replaces those that still wait for the name', async ({ expect }) => {
+    await using app = await setup({});
+    await app.provider.join(ROOM_ID);
+    await app.provider.join(ROOM_ID);
+    await app.dialogs[0].props?.onSaved();
+    expect(app.join).not.toHaveBeenCalled();
+
+    // The name can be seen before the save that sets it has ended, so this one joins at once.
+    await EffectEx.runPromise(app.identity.updateProfile({ displayName: 'Alice' }));
+    await app.provider.join(OTHER_ROOM_ID);
+    for (const { props } of app.dialogs) {
+      await props?.onSaved();
+    }
+
+    expect(app.dialogs).toHaveLength(2);
+    expect(app.join).toHaveBeenCalledOnce();
+    expect(app.roomId()).toBe(OTHER_ROOM_ID);
+  });
+
+  test('shows a failure to leave the call in progress', async ({ expect }) => {
+    await using app = await setup({ displayName: 'Alice' });
+    vi.spyOn(app.manager, 'joined', 'get').mockReturnValue(true);
+    vi.spyOn(app.manager, 'leave').mockRejectedValue(new Error('cannot leave'));
+
+    await expect(app.provider.join(ROOM_ID)).rejects.toThrow('cannot leave');
+    expect(app.toasts).toMatchObject([{ description: 'cannot leave' }]);
+    expect(app.join).not.toHaveBeenCalled();
+  });
 });
 
 /** The transport over a real identity, with a call manager whose join reaches no meeting. */
@@ -66,6 +97,10 @@ const setup = async ({ displayName }: { displayName?: string }) => {
   const dialogs: Operation.Definition.Input<typeof LayoutOperation.UpdateDialog>[] = [];
   const updateDialog = LayoutOperation.UpdateDialog.pipe(
     Operation.withHandler((input) => Effect.sync(() => void dialogs.push(input))),
+  );
+  const toasts: Operation.Definition.Input<typeof LayoutOperation.AddToast>[] = [];
+  const addToast = LayoutOperation.AddToast.pipe(
+    Operation.withHandler((input) => Effect.sync(() => void toasts.push(input))),
   );
   const TestPlugin = Plugin.define({
     profile: { key: 'org.dxos.test.callTransport', name: 'Call transport test' },
@@ -84,7 +119,9 @@ const setup = async ({ displayName }: { displayName?: string }) => {
     ),
     Plugin.addModule(
       Capability.inlineModule('layout', { provides: [Capabilities.OperationHandler] }, () =>
-        Effect.succeed(Capability.contribute(Capabilities.OperationHandler, OperationHandlerSet.make(updateDialog))),
+        Effect.succeed(
+          Capability.contribute(Capabilities.OperationHandler, OperationHandlerSet.make(addToast, updateDialog)),
+        ),
       ),
     ),
     Plugin.make,
@@ -116,7 +153,10 @@ const setup = async ({ displayName }: { displayName?: string }) => {
 
   return {
     dialogs,
+    identity,
     join,
+    manager,
+    toasts,
     provider: await harness.waitForCapability(CallsCapabilities.CallTransportProvider),
     roomId: () => harness.registry.get(manager.roomIdAtom),
     [Symbol.asyncDispose]: () => harness.dispose(),

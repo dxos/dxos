@@ -645,8 +645,9 @@ feat F-6: Display Name Gate
           no session is joined
   req F-6.3:
     when: user submits a display name in the dialog, with its button or Enter
-    then: identity.updateProfile is invoked with the name and the rest of the
-          profile unchanged; op:startCall resumes automatically
+    then: the dialog closes; identity.updateProfile is invoked with the name and
+          the rest of the profile unchanged; op:startCall resumes automatically,
+          unless the user asked to join again meanwhile, which replaces it
   req F-6.4:
     when: user closes the dialog
     then: the profile is unchanged and no session is joined
@@ -1362,6 +1363,17 @@ decision D-41: A user without a display name is asked for one in a dialog that t
   why: The prompt was lost when calls moved out of plugin-thread. A channel starts its call without a lobby, and every control that starts a call goes through the provider, so asking there covers them all.
   rejected:
     - A form in the Lobby: a call started from a channel's toolbar or its `/call` command never shows the Lobby.
+```
+
+```mdl
+decision D-42: Submitting the name is final, and the newest join wins: the dialog closes before the save, and a join that waits for the save is dropped if the user asks to join again meanwhile. Refines [D-41].
+  date: 2026-12-26
+  by: user:wittjosiah
+  affects: [CallsCapabilities.CallTransportProvider, DisplayNameDialog, F-6.3, F-6.4]
+  why: The save writes to every space in turn, so there is time to cancel it or to pick another call before the join.
+  rejected:
+    - Check after the save that a dialog is still open: another dialog opened meanwhile passes for this one.
+    - Keep the dialog open until the save ends: only the layout that hosts a dialog can stop it from closing.
 ```
 
 ## Appendix: Extension Definitions

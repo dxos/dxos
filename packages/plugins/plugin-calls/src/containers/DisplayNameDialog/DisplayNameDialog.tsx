@@ -27,6 +27,9 @@ const DisplayNameForm = Schema.Struct({
 
 type DisplayNameForm = Schema.Schema.Type<typeof DisplayNameForm>;
 
+// Ahead of Cancel, which otherwise takes the dialog's focus.
+const fieldOverrides = { displayName: { autoFocus: true } };
+
 /** The one field, submitted by a plain Enter. */
 const DisplayNameFields = () => {
   const { form } = useFormContext('DisplayNameFields');
@@ -46,7 +49,7 @@ export type DisplayNameDialogProps = {
   onSaved: () => Promise<void>;
 };
 
-/** Asks a user who has no display name for one, saves it to their profile, then goes on with the join. */
+/** Asks a user who has no display name for one, then closes, saves it to their profile and goes on with the join. */
 export const DisplayNameDialog = ({ onSaved }: DisplayNameDialogProps) => {
   const { t } = UiHooks.useTranslation(CallsNamespace.key);
   const { invokePromise } = Hooks.useOperationInvoker();
@@ -58,6 +61,8 @@ export const DisplayNameDialog = ({ onSaved }: DisplayNameDialogProps) => {
 
   const handleSave = useCallback(
     async ({ displayName }: DisplayNameForm) => {
+      // Closed before the save, so nothing is left to cancel once the join is on its way.
+      await handleClose();
       // An update replaces the whole profile, so the rest of it (avatar, color) is passed back.
       const { error } = await invokePromise(ClientOperation.UpdateProfile, {
         displayName: displayName.trim(),
@@ -74,7 +79,6 @@ export const DisplayNameDialog = ({ onSaved }: DisplayNameDialogProps) => {
         return;
       }
 
-      await handleClose();
       await onSaved().catch((error) => log.catch(error));
     },
     [invokePromise, identity, handleClose, onSaved],
@@ -83,8 +87,8 @@ export const DisplayNameDialog = ({ onSaved }: DisplayNameDialogProps) => {
   return (
     <Dialog.Content data-testid='calls.displayName.dialog'>
       <Form.Root
-        autoFocus
         schema={DisplayNameForm}
+        fieldOverrides={fieldOverrides}
         defaultValues={{ displayName: '' }}
         onSave={handleSave}
         onCancel={handleClose}

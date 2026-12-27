@@ -319,7 +319,10 @@ export const DisplayNameTest: Story = {
 
     const dialog = await openDialog();
     await expect(canvas.queryByRole('button', { name: 'Leave' })).toBeNull();
-    await userEvent.type(await dialog.findByRole('textbox'), `${CALLER}{Enter}`);
+    // Typed without a click, as someone who starts on their name at once does.
+    const input = await dialog.findByRole('textbox');
+    await waitFor(() => expect(input).toHaveFocus());
+    await userEvent.keyboard(`${CALLER}{Enter}`);
     await canvas.findByRole('button', { name: 'Leave' }, { timeout: 10_000 });
     await canvas.findByText(`${CALLER} (You)`);
     await waitFor(() => expect(body.queryByTestId('calls.displayName.dialog')).toBeNull());
