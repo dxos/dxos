@@ -6,9 +6,10 @@ import * as Data from 'effect/Data';
 import * as Result from 'effect/Result';
 
 import { type QueryAST, isEncodedReference } from '@dxos/echo-protocol';
-import { DXN, EID } from '@dxos/keys';
+import { EID } from '@dxos/keys';
 
 import * as Mount from '../Mount.ts';
+import { filterMappings, isRowOf, matchesType } from '../routing.ts';
 import type * as Row from '../Row.ts';
 import type * as RowId from '../RowId.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
@@ -458,54 +459,6 @@ const onlyMapping = (
   }
   return Result.succeed(mapping);
 };
-
-/** The mappings a filter can match rows of; undefined when it names neither a type nor an id. */
-const filterMappings = (filter: QueryAST.Filter, context: Context): readonly Mount.TypeMapping[] | undefined => {
-  const { mount, resolveId } = context;
-  switch (filter.type) {
-    case 'object': {
-      const { typename, id } = filter;
-      if (typename !== null) {
-        return mount.types.filter((mapping) => matchesType(mapping, typename)).slice(0, 1);
-      }
-      if (id && id.length > 0) {
-        const rows = id.map(resolveId);
-        return mount.types.filter((mapping) => rows.some((row) => row !== undefined && isRowOf(row, mount, mapping)));
-      }
-      return undefined;
-    }
-    case 'and': {
-      const named = filter.filters
-        .map((inner) => filterMappings(inner, context))
-        .filter((mappings) => mappings !== undefined);
-      // Ids that name no row here must not hide the type named beside them.
-      const [smallest] = named
-        .filter((mappings) => mappings.length > 0)
-        .sort((left, right) => left.length - right.length);
-      return smallest ?? named[0];
-    }
-    case 'or': {
-      const alternatives = filter.filters.map((inner) => filterMappings(inner, context));
-      const named = alternatives.filter((mappings) => mappings !== undefined);
-      return named.length === alternatives.length ? [...new Set(named.flat())] : undefined;
-    }
-    default:
-      return undefined;
-  }
-};
-
-/** An unversioned type name matches every version. */
-const matchesType = (mapping: Mount.TypeMapping, typename: string): boolean => {
-  const dxn = DXN.tryMake(typename);
-  if (!dxn || DXN.getName(dxn) !== mapping.typename) {
-    return false;
-  }
-  const version = DXN.getVersion(dxn);
-  return version === undefined || version === mapping.version;
-};
-
-const isRowOf = (row: RowId.Decoded, mount: Mount.Mount, mapping: Mount.TypeMapping): boolean =>
-  row.mount.name === mount.name && row.mapping.typename === mapping.typename;
 
 const compileFilter = (filter: QueryAST.Filter, mapping: Mount.TypeMapping, context: Context): FragmentResult =>
   Result.gen(function* () {
