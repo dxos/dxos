@@ -498,23 +498,21 @@ const OrganizationHeader = ({ organization }: OrganizationHeaderProps) => {
   const { enabled } = useAnnotations(organization);
   const name = organization.name ?? organization.id;
   return (
-    <Layout.Flex gap='sm' align='center' classNames='px-2 pb-2 text-sm' data-testid='orm.organization'>
-      <span className='truncate'>{describe(organization, [name, organization.status, organization.website])}</span>
+    <Toolbar.Root data-testid='orm.organization'>
+      <Toolbar.Text>{describe(organization, [name, organization.status, organization.website])}</Toolbar.Text>
       <LabelTags object={organization} />
-      <Layout.Flex grow={false} classNames='ms-auto'>
-        <StarButton object={organization} name={name} />
-        {enabled && (
-          <Menu.Root>
-            <Menu.Trigger asChild>
-              <Button.Root variant='ghost' iconOnly icon='ph--tag--regular' label={`Labels for ${name}`} />
-            </Menu.Trigger>
-            <Menu.Content>
-              <LabelMenuItems object={organization} />
-            </Menu.Content>
-          </Menu.Root>
-        )}
-      </Layout.Flex>
-    </Layout.Flex>
+      <StarButton object={organization} name={name} />
+      {enabled && (
+        <Menu.Root>
+          <Menu.Trigger asChild>
+            <Button.Root variant='ghost' iconOnly icon='ph--tag--regular' label={`Labels for ${name}`} />
+          </Menu.Trigger>
+          <Menu.Content>
+            <LabelMenuItems object={organization} />
+          </Menu.Content>
+        </Menu.Root>
+      )}
+    </Toolbar.Root>
   );
 };
 
@@ -735,11 +733,14 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
               <Panel.Root>
                 <Panel.Header>
                   <Layout.Flex column>
-                    <SearchList.Input
-                      placeholder={selected ? `Search people at ${selected.name}` : 'Select an organization'}
-                      disabled={!selected}
-                    />
-                    {selected && <OrganizationHeader organization={selected} />}
+                    {selected ? (
+                      <OrganizationHeader organization={selected} />
+                    ) : (
+                      <Toolbar.Root>
+                        <Toolbar.Text classNames='text-fg-muted'>Select an organization</Toolbar.Text>
+                      </Toolbar.Root>
+                    )}
+                    <SearchList.Input placeholder='Search people' disabled={!selected} />
                   </Layout.Flex>
                 </Panel.Header>
                 <Panel.Body>
