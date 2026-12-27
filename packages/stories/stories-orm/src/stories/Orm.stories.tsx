@@ -31,9 +31,9 @@ import {
   type Label,
   type Notes,
   OrmBrowser,
-  StatusRow,
   type RunQuery,
   type SpaceTypeStats,
+  StatusRow,
 } from '../components/OrmBrowser/index.ts';
 import { type MountedProjection, type Projection, makeProjection, mountProjection } from '../orm/index.ts';
 import { type Sources, countRows, mounts, openSources } from '../testing/index.ts';

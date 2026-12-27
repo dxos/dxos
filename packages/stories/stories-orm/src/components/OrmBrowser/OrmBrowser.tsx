@@ -19,7 +19,7 @@ import React, {
 
 import { Filter, Obj, Order, Query, Type } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { Order as SalesOrder, Product } from '@dxos/echo-orm/testing';
+import { Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import { Form, type FormFieldMap, InputEditor } from '@dxos/react-ui-form';
 import { Listbox } from '@dxos/react-ui-list';
 import { Masonry } from '@dxos/react-ui-masonry';
