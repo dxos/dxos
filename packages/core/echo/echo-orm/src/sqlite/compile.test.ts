@@ -8,7 +8,7 @@ import * as Result from 'effect/Result';
 import type * as SqlClient from 'effect/sql/SqlClient';
 
 import { Order as EchoOrder, Filter, Query, Ref, Type } from '@dxos/echo';
-import { EID } from '@dxos/keys';
+import { EID, EntityId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import type * as Mount from '../Mount.ts';
@@ -31,9 +31,12 @@ const runQuery = (sql: SqlClient.SqlClient, query: Query.Any, options: Partial<O
     return { ...compiled, rows };
   });
 
+/** The status literals of the crm mount, by code. */
+const statuses = ['prospect', 'qualified', 'active', 'commit', 'reject'];
+
 const column = (rows: readonly Row.SqlRow[], name: string) => rows.map((row) => row[name]);
 
-type OrganizationRow = { org_id: number; title: string; about: string | null; phase: number; ver: number };
+type OrganizationRow = { org_id: number; title: string; about: string | null; phase: number | null; ver: number };
 type ContactRow = { contact_id: number; given: string | null; family: string | null; job: string | null; dept: string };
 type OrderRow = { order_no: string; contact_id: number; total_cents: number; placed_at: number };
 
@@ -63,13 +66,13 @@ describe('compile', () => {
       const named = yield* runQuery(crm, Query.select(Filter.type(Organization.Organization, { name: title })));
       expect(column(named.rows, 'title')).toEqual([title]);
 
-      const statuses = yield* runQuery(
+      const byStatus = yield* runQuery(
         crm,
         Query.select(Filter.type(Organization.Organization, { status: Filter.in('active', 'commit') })),
       );
       const expected = organizations.filter(({ phase }) => phase === 2 || phase === 3);
       expect(expected.length).toBeGreaterThan(0);
-      expect(column(statuses.rows, '__key0')).toEqual(expected.map((row) => String(row.org_id)));
+      expect(column(byStatus.rows, '__key0')).toEqual(expected.map((row) => String(row.org_id)));
 
       const orders = yield* readOrders(sales);
       const totals = yield* runQuery(
@@ -333,11 +336,166 @@ describe('compile', () => {
       const { rows } = yield* runQuery(
         sales,
         Query.select(Filter.type(Type.getURI(Order), { contact: Filter.eq(contact) })),
-        { mount: salesMount },
+        { mount: salesMount, mounts: [crmMount] },
       );
       const expected = (yield* readOrders(sales)).filter((row) => row.contact_id === 5);
       expect(expected.length).toBeGreaterThan(0);
       expect(column(rows, '__key0')).toEqual(expected.map((row) => row.order_no));
+    }),
+  );
+
+  it.effect('a typed filter with ids of no row here returns nothing', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const typed = Filter.type(Organization.Organization);
+      const unknown = Filter.id(EntityId.random());
+      for (const filter of [Filter.and(typed, unknown), Filter.and(unknown, typed)]) {
+        const { rows, mapping, truncated } = yield* runQuery(crm, Query.select(filter));
+        expect(rows).toEqual([]);
+        expect(mapping.table).toBe('organizations');
+        expect(truncated).toBe(false);
+      }
+    }),
+  );
+
+  it.effect('a filter by 2,000 ids runs with one parameter', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const ids = yield* Effect.forEach(
+        Array.from({ length: 2_000 }, (_, index) => BigInt(index + 1)),
+        (key) => RowId.encode(crmMount, crmMount.types[1], [key]),
+      );
+      const { rows, statement } = yield* runQuery(crm, Query.select(Filter.id(...ids)));
+      expect(rows).toHaveLength(size.contacts);
+      expect(statement.params).toHaveLength(1);
+      const plan = yield* crm.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${statement.sql}`, statement.params);
+      expect(plan.map((step) => step.detail).join('; ')).toContain('SEARCH contacts USING INTEGER PRIMARY KEY');
+    }),
+  );
+
+  it.effect('a filter by id finds a negative key and one above 2^53', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm.unsafe(
+        "INSERT INTO contacts (contact_id, given) VALUES (-1, 'Minus'), (9007199254740992, 'Near'), (9007199254740993, 'Big')",
+      );
+      for (const key of [-1n, 9007199254740993n]) {
+        const id = yield* RowId.encode(crmMount, crmMount.types[1], [key]);
+        const { rows, mapping } = yield* runQuery(crm, Query.select(Filter.id(id)));
+        expect(rows.map((row) => Row.keyOf(mapping, row))).toEqual([[key]]);
+      }
+    }),
+  );
+
+  it.effect('a filter by text keys and by composite keys', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm, sales } = yield* makeSources(size);
+      const [product] = yield* sales<{ product_id: string }>`SELECT product_id FROM products ORDER BY label`;
+      const products = yield* runQuery(sales, Query.select(Filter.id(EntityId.make(product.product_id))), {
+        mount: salesMount,
+        resolveId: (id) => ({ mount: salesMount, mapping: salesMount.types[1], key: [id] }),
+      });
+      expect(column(products.rows, '__key0')).toEqual([product.product_id]);
+
+      const mapping: Mount.TypeMapping = {
+        ...crmMount.types[1],
+        table: 'memberships',
+        id: { kind: 'hash', columns: ['contact_id', 'org_id'] },
+        rowVersion: undefined,
+        fields: [{ kind: 'column', field: 'role', column: 'role' }],
+      };
+      const mount = { ...crmMount, types: [mapping] };
+      const [first, second] = yield* crm<{ contact_id: number; org_id: number }>`
+        SELECT contact_id, org_id FROM memberships ORDER BY contact_id LIMIT 2
+      `;
+      const keys = new Map([first, second].map((row) => [EntityId.random(), [row.contact_id, row.org_id].map(String)]));
+      const memberships = yield* runQuery(crm, Query.select(Filter.id(...keys.keys())), {
+        mount,
+        resolveId: (id) => ({ mount, mapping, key: keys.get(EntityId.make(id)) ?? [] }),
+      });
+      expect(memberships.rows.map((row) => Row.keyOf(mapping, row))).toEqual([...keys.values()]);
+    }),
+  );
+
+  it.effect('a ref filter takes only ids of the mount the ref resolves to', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm, sales } = yield* makeSources(size);
+      const other: Mount.Mount = { ...crmMount, name: 'crm2', tag: 3 };
+      const mounts = [crmMount, other];
+      const count = (
+        sql: SqlClient.SqlClient,
+        mount: Mount.Mount,
+        filter: (ref: Ref.Unknown) => Filter.Any,
+        target: Mount.Mount,
+        type: number,
+        withMounts = mounts,
+      ) =>
+        Effect.gen(function* () {
+          const entityId = yield* RowId.encode(target, target.types[type], [5n]);
+          const { rows } = yield* runQuery(sql, Query.select(filter(Ref.fromURI(EID.make({ entityId })))), {
+            mount,
+            mounts: withMounts,
+            resolveId: (id) => RowId.decodeInteger(mounts, id),
+          });
+          return rows.length;
+        });
+      const byContact = (contact: Ref.Unknown) => Filter.type(Type.getURI(Order), { contact });
+      expect(yield* count(sales, salesMount, byContact, crmMount, 1)).toBeGreaterThan(0);
+      expect(yield* count(sales, salesMount, byContact, other, 1)).toBe(0);
+      expect(yield* count(sales, salesMount, byContact, crmMount, 1, [])).toBe(0);
+
+      // A mount's own types come before those of the others.
+      const byOrganization = (organization: Ref.Unknown) => Filter.type(Type.getURI(Person.Person), { organization });
+      expect(yield* count(crm, other, byOrganization, other, 0)).toBeGreaterThan(0);
+      expect(yield* count(crm, other, byOrganization, crmMount, 0)).toBe(0);
+    }),
+  );
+
+  it.effect('an enum compares by its literal', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`UPDATE organizations SET phase = NULL WHERE org_id = 4`;
+      const organizations = yield* readOrganizations(crm);
+      const cases: [Filter.Any, (status: string) => boolean][] = [
+        [Filter.gt('commit'), (status) => status > 'commit'],
+        [Filter.gte('commit'), (status) => status >= 'commit'],
+        [Filter.lt('prospect'), (status) => status < 'prospect'],
+        [Filter.lte('prospect'), (status) => status <= 'prospect'],
+        // Literals that are not mapped still have a place among those that are.
+        [Filter.gt('d'), (status) => status > 'd'],
+        [Filter.between('b', 'q'), (status) => status >= 'b' && status <= 'q'],
+        [Filter.between('commit', 'prospect'), (status) => status >= 'commit' && status <= 'prospect'],
+        [Filter.gt('z'), () => false],
+      ];
+      for (const [status, predicate] of cases) {
+        const filter = Filter.type(Type.getURI(Organization.Organization), { status });
+        const { rows } = yield* runQuery(crm, Query.select(filter));
+        const expected = organizations.filter(({ phase }) => phase !== null && predicate(statuses[phase]));
+        expect(column(rows, '__key0'), Filter.pretty(filter)).toEqual(expected.map((row) => String(row.org_id)));
+      }
+    }),
+  );
+
+  it.effect('an enum sorts by its literal', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const organizations = yield* readOrganizations(crm);
+      const statusOf = (row: OrganizationRow) => statuses[row.phase ?? 0];
+      for (const direction of ['asc', 'desc'] as const) {
+        const sign = direction === 'asc' ? 1 : -1;
+        const expected = [...organizations].sort((left, right) =>
+          statusOf(left) === statusOf(right)
+            ? left.org_id - right.org_id
+            : statusOf(left) < statusOf(right)
+              ? -sign
+              : sign,
+        );
+        const { rows } = yield* runQuery(
+          crm,
+          Query.select(Filter.type(Organization.Organization)).orderBy(EchoOrder.property('status', direction)),
+        );
+        expect(column(rows, '__key0')).toEqual(expected.map((row) => String(row.org_id)));
+      }
     }),
   );
 

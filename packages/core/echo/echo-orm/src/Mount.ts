@@ -190,3 +190,17 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
 /** The mapping of `typename` in this mount. */
 export const findType = (mount: Mount, typename: string): TypeMapping | undefined =>
   mount.types.find((type) => type.typename === typename);
+
+/** The type a ref to `typename` points at: that of the first of `mounts` to map it. */
+export const findRefTarget = (
+  mounts: readonly Mount[],
+  typename: string,
+): { mount: Mount; mapping: TypeMapping } | undefined => {
+  for (const mount of mounts) {
+    const mapping = findType(mount, typename);
+    if (mapping) {
+      return { mount, mapping };
+    }
+  }
+  return undefined;
+};

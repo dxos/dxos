@@ -93,18 +93,14 @@ const readRef = (
       return undefined;
     }
 
-    for (const mount of mounts) {
-      const target = Mount.findType(mount, field.target);
-      if (target) {
-        // One column cannot name a row keyed by several, so the ref would dangle.
-        if (target.id.columns.length !== 1) {
-          return undefined;
-        }
-        const entityId = yield* RowId.encode(mount, target, [toKeyValue(target, column, value)]);
-        return { '/': EID.make({ entityId }) };
-      }
+    const target = Mount.findRefTarget(mounts, field.target);
+    // One column cannot name a row keyed by several, so the ref would dangle.
+    if (target?.mapping.id.columns.length !== 1) {
+      return undefined;
     }
-    return undefined;
+    const { mount, mapping } = target;
+    const entityId = yield* RowId.encode(mount, mapping, [toKeyValue(mapping, column, value)]);
+    return { '/': EID.make({ entityId }) };
   });
 
 const readValue = (field: Exclude<Mount.FieldMapping, { kind: 'ref' }>, row: SqlRow): unknown => {

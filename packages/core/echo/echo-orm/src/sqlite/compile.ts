@@ -8,7 +8,7 @@ import * as Result from 'effect/Result';
 import { type QueryAST, isEncodedReference } from '@dxos/echo-protocol';
 import { DXN, EID } from '@dxos/keys';
 
-import type * as Mount from '../Mount.ts';
+import * as Mount from '../Mount.ts';
 import type * as RowId from '../RowId.ts';
 
 export type Statement = { sql: string; params: unknown[] };
@@ -24,6 +24,8 @@ export type Compiled = {
 
 export type CompileRequest = {
   mount: Mount.Mount;
+  /** The mounts of the space, where the mapping a ref targets is found; `mount` alone when absent. */
+  mounts?: readonly Mount.Mount[];
   query: QueryAST.Query;
   limit: number;
   after?: readonly unknown[];
@@ -57,7 +59,7 @@ type Selection = {
   readonly unreadable: boolean;
 };
 
-type Context = Pick<CompileRequest, 'mount' | 'resolveId'>;
+type Context = Pick<CompileRequest, 'mount' | 'mounts' | 'resolveId'>;
 
 const TRUE: Fragment = { sql: '1', params: [] };
 const FALSE: Fragment = { sql: '0', params: [] };
@@ -223,7 +225,7 @@ const addOrder = (
           return yield* unsupported(`Query order is not supported: ${order.kind}`);
         }
         const field = yield* findField(selection.mapping, order.property);
-        terms.push({ expression: yield* fieldExpression(selection.mapping, field), direction: order.direction });
+        terms.push({ expression: yield* orderExpression(selection.mapping, field), direction: order.direction });
       }
       // The outer order dominates, and the inner one breaks its ties.
       return { ...selection, order: [...terms, ...selection.order] };
@@ -273,10 +275,14 @@ const filterMappings = (filter: QueryAST.Filter, context: Context): readonly Mou
       return undefined;
     }
     case 'and':
-      return filter.filters
-        .map((inner) => filterMappings(inner, context))
-        .filter((mappings) => mappings !== undefined)
-        .sort((left, right) => left.length - right.length)[0];
+      return (
+        filter.filters
+          .map((inner) => filterMappings(inner, context))
+          .filter((mappings) => mappings !== undefined)
+          // Ids that name no row here must not hide the type named beside them.
+          .filter((mappings) => mappings.length > 0)
+          .sort((left, right) => left.length - right.length)[0]
+      );
     case 'or': {
       const alternatives = filter.filters.map((inner) => filterMappings(inner, context));
       const named = alternatives.filter((mappings) => mappings !== undefined);
@@ -364,6 +370,12 @@ const compileProperty = (
               return FALSE;
           }
         }
+        if (field.kind === 'enum') {
+          const { operator, value } = filter;
+          return operator === 'neq'
+            ? negate(compileEnum(expression, field, (literal) => literal === value))
+            : compileEnum(expression, field, (literal) => compareLiteral(operator, literal, value));
+        }
         const value = toColumnValue(field, filter.value, context);
         if (value === undefined) {
           return filter.operator === 'neq' ? TRUE : FALSE;
@@ -372,6 +384,9 @@ const compileProperty = (
       }
       case 'in': {
         const expression = yield* fieldExpression(mapping, field);
+        if (field.kind === 'enum') {
+          return compileEnum(expression, field, (literal) => filter.values.includes(literal));
+        }
         const values = filter.values
           .map((value) => toColumnValue(field, value, context))
           .filter((value) => value !== undefined);
@@ -379,6 +394,13 @@ const compileProperty = (
       }
       case 'range': {
         const expression = yield* fieldExpression(mapping, field);
+        if (field.kind === 'enum') {
+          return compileEnum(
+            expression,
+            field,
+            (literal) => compareLiteral('gte', literal, filter.from) && compareLiteral('lte', literal, filter.to),
+          );
+        }
         const from = toColumnValue(field, filter.from, context);
         const to = toColumnValue(field, filter.to, context);
         return from === undefined || to === undefined ? FALSE : append(expression, 'BETWEEN ? AND ?', [from, to]);
@@ -399,23 +421,68 @@ const compileProperty = (
   });
 
 /** Matches the rows of this mapping among `ids`; the ids of other tables match nothing here. */
-const compileIds = (ids: readonly string[], mapping: Mount.TypeMapping, context: Context): Fragment =>
-  combine(
-    ids
-      .map(context.resolveId)
-      .filter((row) => row !== undefined)
-      .filter((row) => isRowOf(row, context.mount, mapping))
-      .map(({ key }) =>
-        combine(
-          mapping.id.columns.map((column, index) => ({
-            sql: `${columnOf(mapping, column)} = ?`,
-            params: [key[index]],
-          })),
-          'AND',
-        ),
+const compileIds = (ids: readonly string[], mapping: Mount.TypeMapping, context: Context): Fragment => {
+  const keys = ids
+    .map(context.resolveId)
+    .filter((row) => row !== undefined)
+    .filter((row) => isRowOf(row, context.mount, mapping))
+    .map(({ key }) => key);
+  if (keys.length === 0) {
+    return FALSE;
+  }
+
+  const [column, ...others] = mapping.id.columns;
+  if (others.length === 0) {
+    // One parameter, since a term or a parameter per key would hit SQLite's limits.
+    return {
+      sql: `${columnOf(mapping, column)} IN (SELECT value FROM json_each(?))`,
+      params: [toJsonArray(keys.map(([value]) => value))],
+    };
+  }
+  return combine(
+    keys.map((key) =>
+      combine(
+        mapping.id.columns.map((name, index) => ({ sql: `${columnOf(mapping, name)} = ?`, params: [key[index]] })),
+        'AND',
       ),
+    ),
     'OR',
   );
+};
+
+/** A bigint is written as a JSON integer, which SQLite reads exactly to 64 bits. */
+const toJsonArray = (values: RowId.RowKey): string =>
+  `[${values.map((value) => (typeof value === 'bigint' ? String(value) : JSON.stringify(value))).join(',')}]`;
+
+type EnumMapping = Extract<Mount.FieldMapping, { kind: 'enum' }>;
+
+/** Selects the codes whose literal matches, since the codes themselves have an order ECHO does not see. */
+const compileEnum = (expression: Fragment, field: EnumMapping, matches: (literal: string) => boolean): Fragment => {
+  const codes = field.values.flatMap((literal, code) => (matches(literal) ? [code] : []));
+  return codes.length === 0 ? FALSE : append(expression, `IN (${codes.map(() => '?').join(', ')})`, codes);
+};
+
+const compareLiteral = (
+  operator: Exclude<QueryAST.FilterCompare['operator'], 'neq'>,
+  literal: string,
+  value: unknown,
+): boolean => {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  switch (operator) {
+    case 'eq':
+      return literal === value;
+    case 'gt':
+      return literal > value;
+    case 'gte':
+      return literal >= value;
+    case 'lt':
+      return literal < value;
+    case 'lte':
+      return literal <= value;
+  }
+};
 
 const compileTextSearch = (text: string, mapping: Mount.TypeMapping): Fragment => {
   const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
@@ -465,6 +532,31 @@ const fieldExpression = (
   }
 };
 
+/** Like {@link fieldExpression}, but an enum sorts by the rank of its literal and not by its code. */
+const orderExpression = (
+  mapping: Mount.TypeMapping,
+  field: Mount.FieldMapping,
+): Result.Result<Fragment, UnreadableFieldError> => {
+  if (field.kind !== 'enum' || field.values.length === 0) {
+    return fieldExpression(mapping, field);
+  }
+  const ranked = [...new Set(field.values)].sort(compareUtf8);
+  const branches = field.values.map((literal, code) => `WHEN ${code} THEN ${ranked.indexOf(literal)}`);
+  return Result.succeed({ sql: `CASE ${columnOf(mapping, field.column)} ${branches.join(' ')} END`, params: [] });
+};
+
+/** The order of SQLite's `BINARY` collation, which `<` on UTF-16 strings differs from. */
+const compareUtf8 = (left: string, right: string): number => {
+  const encoder = new TextEncoder();
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  const difference = leftBytes.findIndex((byte, index) => byte !== rightBytes[index]);
+  // A prefix, or an equal string, has no differing byte of its own.
+  return difference === -1 || difference >= rightBytes.length
+    ? leftBytes.length - rightBytes.length
+    : leftBytes[difference] - rightBytes[difference];
+};
+
 /** Joins the columns that are not null, and is null when all are, as `Row` does. */
 const concatExpression = (
   mapping: Mount.TypeMapping,
@@ -481,16 +573,18 @@ const concatExpression = (
 type Scalar = string | number | bigint;
 
 /** The value the column stores for an ECHO value; undefined when no stored value can equal it. */
-const toColumnValue = (field: Mount.FieldMapping, value: unknown, context: Context): Scalar | undefined => {
+const toColumnValue = (
+  field: Exclude<Mount.FieldMapping, EnumMapping>,
+  value: unknown,
+  context: Context,
+): Scalar | undefined => {
   switch (field.kind) {
-    case 'enum': {
-      const index = field.values.findIndex((literal) => literal === value);
-      return index === -1 ? undefined : index;
-    }
     case 'ref': {
       const eid = isEncodedReference(value) ? EID.tryParse(value['/']) : undefined;
       const row = context.resolveId((eid && EID.getEntityId(eid)) ?? '');
-      return row?.mapping.typename === field.target ? row.key[0] : undefined;
+      // Another mount's row can have the same key, but `Row` never shows a ref to it.
+      const target = Mount.findRefTarget([context.mount, ...(context.mounts ?? [])], field.target);
+      return row && target && isRowOf(row, target.mount, target.mapping) ? row.key[0] : undefined;
     }
     case 'column':
       switch (field.codec) {
