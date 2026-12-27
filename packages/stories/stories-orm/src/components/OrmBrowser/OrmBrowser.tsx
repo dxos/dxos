@@ -149,6 +149,8 @@ export type RecordList = {
     | { by: 'people'; of: (people: readonly Person.Person[]) => Query.Query<Obj.Unknown> };
   /** The two texts of a row; undefined for an object that is not one of the list's. */
   describe: (object: Obj.Unknown) => { label: string; details: string[] } | undefined;
+  /** Each row has a star, where the browser has annotations. */
+  starrable?: boolean;
 };
 
 const STATS_INTERVAL_MS = 2_000;
@@ -803,6 +805,7 @@ const RecordListPanel = ({ list, scope, records, engine, empty }: RecordListPane
           ? [
               {
                 value: record.id,
+                record,
                 label: row.label,
                 icon: style.icon,
                 hue: style.hue,
@@ -829,6 +832,7 @@ const RecordListPanel = ({ list, scope, records, engine, empty }: RecordListPane
                   <Listbox.ItemIcon hue={item.hue} />
                   <Listbox.ItemText />
                   <Listbox.ItemDescription />
+                  {list.starrable && <StarButton object={item.record} name={item.label} />}
                 </Listbox.Item>
               ))}
             </Listbox.Content>

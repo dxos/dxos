@@ -184,37 +184,45 @@ const PUBLICATIONS: RecordList = {
   title: 'Publications',
   none: 'No publications.',
   query: { by: 'people', of: worksOf },
+  starrable: true,
   describe: (object) =>
     Obj.instanceOf(Work, object)
       ? { label: object.title, details: [String(object.year), `${formatCount(object.citations)} citations`] }
       : undefined,
 };
 
-/** Browses the institutions, authors and works of a web API; it is read-only and holds nothing beside its records. */
+/**
+ * Browses the institutions, authors and works of a web API, which are read-only. The space holds the stars and labels
+ * alone: the queries go to the API by itself, so none waits for the space.
+ */
 const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
+  const [space] = useSpaces();
   const open = useMemo(
     () =>
+      space &&
       Effect.gen(function* () {
+        yield* Effect.promise(() => space.waitUntilReady());
         const { adapters, ids } = yield* openAlex(fixture);
         const refResolver = new StaticRefResolver()
           .addSchema(Organization.Organization)
           .addSchema(Person.Person)
           .addSchema(Work);
-        return yield* makeProjection({ mounts: [openAlexMount], adapters, ids, refResolver, latency });
+        const projection = yield* makeProjection({ mounts: [openAlexMount], adapters, ids, refResolver, latency });
+        return { projection, annotations: yield* Effect.promise(() => createAnnotations(space)) };
       }),
-    [fixture, latency],
+    [space, fixture, latency],
   );
-  const { value: projection, error } = useScoped(open);
+  const { value: session, error } = useScoped(open);
 
   const runQuery = useCallback<RunQuery>(
     (query, request, signal) =>
-      projection
-        ? EffectEx.runPromise(projection.run(query.ast, request), { signal })
+      session
+        ? EffectEx.runPromise(session.projection.run(query.ast, request), { signal })
         : Promise.reject(new Error('Service is not ready.')),
-    [projection],
+    [session],
   );
 
-  if (!projection) {
+  if (!session) {
     return <Status error={error} progress='Opening OpenAlex…' />;
   }
 
@@ -223,6 +231,7 @@ const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
       <Panel.Body>
         <OrmBrowser
           runQuery={runQuery}
+          annotations={session.annotations}
           title={`OpenAlex · ${fixture ? 'fixture' : 'live'}`}
           peopleOf={authorsOf}
           records={PUBLICATIONS}
@@ -541,15 +550,23 @@ export const Collaboration: Story = {
   ],
 };
 
+/** The space of the OpenAlex stories, which keeps stars and labels. */
+const withAnnotationsSpace = withClientProvider({
+  types: [Tag.Tag, TagIndex.TagIndex],
+  createIdentity: true,
+  createSpace: true,
+});
+
 /**
- * The same browser over the public OpenAlex: its institutions, their authors and the authors' works, called from the page with no API key.
- * Out of the test runs, which must not depend on the network nor spend the service's daily budget.
+ * The same browser over the public OpenAlex: its institutions, their authors and the authors' works, called from the
+ * page with no API key. Out of the test runs, which must not depend on the network nor spend the service's daily budget.
  */
 export const OpenAlex: StoryObj<LatencyArgs> = {
   name: 'OpenAlex',
   tags: ['!test'],
   render: (args) => <OpenAlexStory {...args} />,
   args: { latency: 0 },
+  decorators: [withAnnotationsSpace],
 };
 
 /** The same adapter over a service in the page, which holds generated rows and uses no network. */
@@ -558,4 +575,5 @@ export const OpenAlexFixture: StoryObj<OpenAlexSize & LatencyArgs> = {
   render: OpenAlexFixtureStory,
   // Every tenth author has no institution, so a count that ten divides would leave some without people.
   args: { institutions: 333, authors: 10_000, works: 10_000, latency: 250 },
+  decorators: [withAnnotationsSpace],
 };
