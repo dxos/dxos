@@ -9,6 +9,7 @@ import { type QueryAST, isEncodedReference } from '@dxos/echo-protocol';
 import { DXN, EID } from '@dxos/keys';
 
 import * as Mount from '../Mount.ts';
+import type * as Row from '../Row.ts';
 import type * as RowId from '../RowId.ts';
 
 export type Statement = { sql: string; params: unknown[] };
@@ -28,7 +29,9 @@ export type CompileRequest = {
   mounts?: readonly Mount.Mount[];
   query: QueryAST.Query;
   limit: number;
+  /** The position, from `positionOf`, that the rows come after; the query's own `skip` lies before it. */
   after?: readonly unknown[];
+  /** Keeps the rows with these keys, or whose ref `field` holds one of them. */
   constrain?: { field?: string; keys: readonly RowId.RowKey[] };
   /** Finds the row an id names, for filters by id and by ref. */
   resolveId: (id: string) => RowId.Decoded | undefined;
@@ -56,7 +59,17 @@ type Selection = {
   readonly order: readonly { expression: Fragment; direction: Direction }[];
   readonly skip: number;
   readonly limit?: number;
+  /** Nothing can match, since a needed field or window cannot be read. */
   readonly unreadable: boolean;
+};
+
+/** One term of the total order rows come back in. */
+type OrderTerm = {
+  readonly alias: string;
+  readonly expression: Fragment;
+  readonly direction: Direction;
+  /** The SQL that reads a position's value back into the form `expression` has. */
+  readonly placeholder: string;
 };
 
 type Context = Pick<CompileRequest, 'mount' | 'mounts' | 'resolveId'>;
@@ -68,35 +81,55 @@ const OPERATORS = { eq: '=', neq: 'IS NOT', gt: '>', gte: '>=', lt: '<', lte: '<
 
 /** Translates an ECHO query over one mapped type into one SQLite statement. */
 export const compile = (request: CompileRequest): Result.Result<Compiled, UnsupportedQueryError> =>
-  Result.map(compileSelection(request.query, request), (selection) => render(selection, request.limit));
+  Result.gen(function* () {
+    const selection = yield* compileSelection(request.query, request);
+    return yield* render(yield* addConstraint(selection, request.constrain), request);
+  });
 
-const render = (selection: Selection, requestLimit: number): Compiled => {
+/** The keyset position of a row: its order values, then its key values, as the statement returned them. */
+export const positionOf = (compiled: Compiled, row: Row.SqlRow): unknown[] =>
+  compiled.order.map(({ alias }) => row[alias] ?? null);
+
+const render = (
+  selection: Selection,
+  { limit: requestLimit, after }: Pick<CompileRequest, 'limit' | 'after'>,
+): Result.Result<Compiled, UnsupportedQueryError> => {
   const { mapping } = selection;
-  const keys = mapping.id.columns.map((column, index) => ({
+  const keys = mapping.id.columns.map((column, index): OrderTerm => ({
     alias: `__key${index}`,
-    expression: columnOf(mapping, column),
+    expression: { sql: columnOf(mapping, column), params: [] },
+    direction: 'asc',
+    // The position holds decimal text, as a double cannot hold every 64-bit key.
+    placeholder: mapping.id.kind === 'integer' ? 'CAST(? AS INTEGER)' : '?',
   }));
-  const terms = selection.order.map(({ expression, direction }, index) => ({
+  const terms = selection.order.map(({ expression, direction }, index): OrderTerm => ({
     alias: `__o${index}`,
     expression,
     direction,
+    placeholder: '?',
   }));
+  const order = [...terms, ...keys];
+  if (after && !selection.unreadable && after.length !== order.length) {
+    return unsupported(`Position has ${after.length} values for an order of ${order.length} terms`);
+  }
 
   const select = [
     ...selectColumns(mapping),
-    ...keys.map(({ alias, expression }) => `CAST(${expression} AS TEXT) AS ${quote(alias)}`),
+    ...keys.map(({ alias, expression }) => `CAST(${expression.sql} AS TEXT) AS ${quote(alias)}`),
     ...terms.map(({ alias, expression }) => `${expression.sql} AS ${quote(alias)}`),
   ];
-  const where = selection.unreadable ? FALSE : combine(selection.where, 'AND');
+  const where = selection.unreadable
+    ? FALSE
+    : combine([...selection.where, ...(after ? [compileAfter(order, after)] : [])], 'AND');
   const orderBy = [
     ...terms.map(({ alias, direction }) => `${quote(alias)} ${direction === 'desc' ? 'DESC' : 'ASC'}`),
     // The column and not its text alias, under which 10 sorts before 9.
-    ...keys.map(({ expression }) => `${expression} ASC`),
+    ...keys.map(({ expression }) => `${expression.sql} ASC`),
   ];
   // SQLite reads a negative limit as no limit.
   const limit = Math.max(0, Math.trunc(Math.min(requestLimit, selection.limit ?? MAX_ROWS, MAX_ROWS)));
 
-  return {
+  return Result.succeed({
     mapping,
     statement: {
       sql: [
@@ -104,17 +137,30 @@ const render = (selection: Selection, requestLimit: number): Compiled => {
         `FROM ${quote(mapping.table)}`,
         `WHERE ${where.sql}`,
         `ORDER BY ${orderBy.join(', ')}`,
-        `LIMIT ${limit} OFFSET ${Math.min(selection.skip, MAX_SKIP)}`,
+        `LIMIT ${limit} OFFSET ${after ? 0 : Math.min(selection.skip, MAX_SKIP)}`,
       ].join(' '),
       params: [...terms.flatMap(({ expression }) => expression.params), ...where.params],
     },
-    order: [
-      ...terms.map(({ alias, direction }) => ({ alias, direction })),
-      ...keys.map(({ alias }) => ({ alias, direction: 'asc' as const })),
-    ],
+    order: order.map(({ alias, direction }) => ({ alias, direction })),
     truncated: selection.unreadable || selection.skip > MAX_SKIP,
-  };
+  });
 };
+
+/** Matches the rows after `position`, given that SQLite sorts null below every value. */
+const compileAfter = (order: readonly OrderTerm[], position: readonly unknown[]): Fragment =>
+  order.reduceRight((rest: Fragment, { expression, direction, placeholder }, index) => {
+    const value = position[index] ?? null;
+    const past =
+      value === null
+        ? direction === 'asc'
+          ? append(expression, 'IS NOT NULL')
+          : FALSE
+        : direction === 'asc'
+          ? append(expression, `> ${placeholder}`, [value])
+          : combine([append(expression, `< ${placeholder}`, [value]), append(expression, 'IS NULL')], 'OR');
+    const tied = append(expression, `IS ${placeholder}`, [value]);
+    return combine([past, combine([tied, rest], 'AND')], 'OR');
+  }, FALSE);
 
 /** Every column `Row` reads, once each under its own name. */
 const selectColumns = (mapping: Mount.TypeMapping): string[] => {
@@ -152,6 +198,11 @@ const compileSelection = (query: QueryAST.Query, context: Context): Result.Resul
         return yield* addFilter({ mapping, where: [], order: [], skip: 0, unreadable: false }, query.filter, context);
       }
       case 'filter': {
+        // One filter, so that a type named by either part gives the table for both.
+        if (query.selection.type === 'select' || query.selection.type === 'filter') {
+          const filters = [query.selection.filter, query.filter];
+          return yield* compileSelection({ ...query.selection, filter: { type: 'and', filters } }, context);
+        }
         const selection = yield* compileSelection(query.selection, context);
         yield* checkUnpaged(selection, query.type);
         return yield* addFilter(selection, query.filter, context);
@@ -185,10 +236,138 @@ const compileSelection = (query: QueryAST.Query, context: Context): Result.Resul
           return yield* unsupported('Query clause is not supported: from with a query');
         }
         return yield* compileSelection(query.query, context);
+      case 'reference-traversal':
+        return yield* compileReference(query, context);
+      case 'incoming-references':
+        return yield* compileIncoming(query, context);
       default:
         return yield* unsupported(`Query clause is not supported: ${query.type}`);
     }
   });
+
+/** The rows that a ref field of the anchor's rows points at. */
+const compileReference = (
+  { anchor, property }: QueryAST.QueryReferenceTraversalClause,
+  context: Context,
+): Result.Result<Selection, UnsupportedQueryError> =>
+  Result.gen(function* () {
+    const source = yield* compileSelection(anchor, context);
+    const field = source.mapping.fields.find((candidate) => candidate.field === property);
+    if (field?.kind !== 'ref') {
+      return yield* notRef(property);
+    }
+    const target = refTarget(field, context);
+    if (target?.mount.name !== context.mount.name) {
+      return yield* unsupported('Query clause is not supported across mounts: reference-traversal');
+    }
+
+    const { mapping } = target;
+    const [key, ...others] = mapping.id.columns;
+    // `Row` shows no ref to a row keyed by several columns.
+    const join = others.length > 0 ? FALSE : semiJoin(columnOf(mapping, key), source, field.columns[0]);
+    return joined(mapping, [join], source);
+  });
+
+/** The rows of another type with a ref to one of the anchor's rows. */
+const compileIncoming = (
+  { anchor, property, typename }: QueryAST.QueryIncomingReferencesClause,
+  context: Context,
+): Result.Result<Selection, UnsupportedQueryError> =>
+  Result.gen(function* () {
+    const target = yield* compileSelection(anchor, context);
+    const refsOf = (mapping: Mount.TypeMapping) =>
+      mapping.fields
+        .filter((field) => field.kind === 'ref')
+        .filter((field) => {
+          const candidate = refTarget(field, context);
+          return (
+            (property === null || field.field === property) &&
+            candidate?.mount.name === context.mount.name &&
+            candidate.mapping.typename === target.mapping.typename
+          );
+        });
+    const mapping = yield* onlyMapping(
+      context.mount.types.filter((type) => (typename === null ? refsOf(type).length > 0 : matchesType(type, typename))),
+      context,
+    );
+
+    const [key, ...others] = target.mapping.id.columns;
+    const joins =
+      others.length > 0
+        ? []
+        : refsOf(mapping).map((field) => semiJoin(columnOf(mapping, field.columns[0]), target, key));
+    const selection = joined(mapping, [combine(joins, 'OR')], target);
+    return property === null
+      ? selection
+      : yield* cutIfUnreadable(
+          selection,
+          Result.map(findField(mapping, property), () => selection),
+        );
+  });
+
+type RefMapping = Extract<Mount.FieldMapping, { kind: 'ref' }>;
+
+const refTarget = (field: RefMapping, context: Context) =>
+  Mount.findRefTarget([context.mount, ...(context.mounts ?? [])], field.target);
+
+const notRef = (property: string) => unsupported(`Query property is not a mapped ref: ${property}`);
+
+const joined = (mapping: Mount.TypeMapping, where: readonly Fragment[], anchor: Selection): Selection => ({
+  mapping,
+  where,
+  order: [],
+  skip: 0,
+  // Capping the skip of an anchor would join rows it leaves out.
+  unreadable: anchor.unreadable || anchor.skip > MAX_SKIP,
+});
+
+/** Matches where `expression` is a value of `column` in the rows of `selection`. */
+const semiJoin = (expression: string, { mapping, where, order, skip, limit }: Selection, column: string): Fragment => {
+  const filter = combine(where, 'AND');
+  const from = `SELECT ${columnOf(mapping, column)} FROM ${quote(mapping.table)} WHERE ${filter.sql}`;
+  if (limit === undefined && skip === 0) {
+    return { sql: `${expression} IN (${from})`, params: filter.params };
+  }
+
+  const orderBy = [
+    ...order.map((term) => `${term.expression.sql} ${term.direction === 'desc' ? 'DESC' : 'ASC'}`),
+    ...mapping.id.columns.map((name) => `${columnOf(mapping, name)} ASC`),
+  ];
+  // SQLite takes an offset only with a limit, and reads a negative one as none.
+  const window = `LIMIT ${limit === undefined ? -1 : Math.max(0, Math.trunc(limit))} OFFSET ${skip}`;
+  return {
+    sql: `${expression} IN (${from} ORDER BY ${orderBy.join(', ')} ${window})`,
+    params: [...filter.params, ...order.flatMap((term) => term.expression.params)],
+  };
+};
+
+const addConstraint = (
+  selection: Selection,
+  constrain: CompileRequest['constrain'],
+): Result.Result<Selection, UnsupportedQueryError> => {
+  if (!constrain) {
+    return Result.succeed(selection);
+  }
+  const { mapping } = selection;
+  const { field: property, keys } = constrain;
+  if (property === undefined) {
+    return Result.succeed({ ...selection, where: [...selection.where, compileKeys(keys, mapping)] });
+  }
+  return cutIfUnreadable(
+    selection,
+    Result.gen(function* () {
+      const field = yield* findField(mapping, property);
+      if (field.kind !== 'ref') {
+        return yield* notRef(property);
+      }
+      const fragment = inValues(
+        columnOf(mapping, field.columns[0]),
+        keys.map(([value]) => value),
+      );
+      return { ...selection, where: [...selection.where, fragment] };
+    }),
+  );
+};
 
 const unsupported = (message: string): Result.Result<never, UnsupportedQueryError> =>
   Result.fail(new UnsupportedQueryError({ message }));
@@ -247,8 +426,13 @@ const cutIfUnreadable = (
 const findMapping = (
   filter: QueryAST.Filter,
   context: Context,
+): Result.Result<Mount.TypeMapping, UnsupportedQueryError> =>
+  onlyMapping(filterMappings(filter, context) ?? [], context);
+
+const onlyMapping = (
+  [mapping, ...others]: readonly Mount.TypeMapping[],
+  context: Context,
 ): Result.Result<Mount.TypeMapping, UnsupportedQueryError> => {
-  const [mapping, ...others] = filterMappings(filter, context) ?? [];
   if (!mapping) {
     return unsupported(`Query names no type of mount: ${context.mount.name}`);
   }
@@ -274,15 +458,16 @@ const filterMappings = (filter: QueryAST.Filter, context: Context): readonly Mou
       }
       return undefined;
     }
-    case 'and':
-      return (
-        filter.filters
-          .map((inner) => filterMappings(inner, context))
-          .filter((mappings) => mappings !== undefined)
-          // Ids that name no row here must not hide the type named beside them.
-          .filter((mappings) => mappings.length > 0)
-          .sort((left, right) => left.length - right.length)[0]
-      );
+    case 'and': {
+      const named = filter.filters
+        .map((inner) => filterMappings(inner, context))
+        .filter((mappings) => mappings !== undefined);
+      // Ids that name no row here must not hide the type named beside them.
+      const [smallest] = named
+        .filter((mappings) => mappings.length > 0)
+        .sort((left, right) => left.length - right.length);
+      return smallest ?? named[0];
+    }
     case 'or': {
       const alternatives = filter.filters.map((inner) => filterMappings(inner, context));
       const named = alternatives.filter((mappings) => mappings !== undefined);
@@ -421,23 +606,23 @@ const compileProperty = (
   });
 
 /** Matches the rows of this mapping among `ids`; the ids of other tables match nothing here. */
-const compileIds = (ids: readonly string[], mapping: Mount.TypeMapping, context: Context): Fragment => {
-  const keys = ids
-    .map(context.resolveId)
-    .filter((row) => row !== undefined)
-    .filter((row) => isRowOf(row, context.mount, mapping))
-    .map(({ key }) => key);
-  if (keys.length === 0) {
-    return FALSE;
-  }
+const compileIds = (ids: readonly string[], mapping: Mount.TypeMapping, context: Context): Fragment =>
+  compileKeys(
+    ids
+      .map(context.resolveId)
+      .filter((row) => row !== undefined)
+      .filter((row) => isRowOf(row, context.mount, mapping))
+      .map(({ key }) => key),
+    mapping,
+  );
 
+const compileKeys = (keys: readonly RowId.RowKey[], mapping: Mount.TypeMapping): Fragment => {
   const [column, ...others] = mapping.id.columns;
   if (others.length === 0) {
-    // One parameter, since a term or a parameter per key would hit SQLite's limits.
-    return {
-      sql: `${columnOf(mapping, column)} IN (SELECT value FROM json_each(?))`,
-      params: [toJsonArray(keys.map(([value]) => value))],
-    };
+    return inValues(
+      columnOf(mapping, column),
+      keys.map(([value]) => value),
+    );
   }
   return combine(
     keys.map((key) =>
@@ -449,6 +634,12 @@ const compileIds = (ids: readonly string[], mapping: Mount.TypeMapping, context:
     'OR',
   );
 };
+
+/** One parameter, since a term or a parameter per value would hit SQLite's limits. */
+const inValues = (expression: string, values: RowId.RowKey): Fragment =>
+  values.length === 0
+    ? FALSE
+    : { sql: `${expression} IN (SELECT value FROM json_each(?))`, params: [toJsonArray(values)] };
 
 /** A bigint is written as a JSON integer, which SQLite reads exactly to 64 bits. */
 const toJsonArray = (values: RowId.RowKey): string =>
@@ -532,29 +723,25 @@ const fieldExpression = (
   }
 };
 
-/** Like {@link fieldExpression}, but an enum sorts by the rank of its literal and not by its code. */
+/** Like {@link fieldExpression}, but yields values that compare with those of another mapping of the type. */
 const orderExpression = (
   mapping: Mount.TypeMapping,
   field: Mount.FieldMapping,
 ): Result.Result<Fragment, UnreadableFieldError> => {
-  if (field.kind !== 'enum' || field.values.length === 0) {
-    return fieldExpression(mapping, field);
+  if (field.kind === 'enum') {
+    // `BINARY` collation puts the literals in UTF-8 byte order, with a place for those only another mapping has.
+    return Result.succeed(
+      field.values.length === 0
+        ? { sql: 'NULL', params: [] }
+        : {
+            sql: `CASE ${columnOf(mapping, field.column)} ${field.values.map((_, code) => `WHEN ${code} THEN ?`).join(' ')} END`,
+            params: field.values,
+          },
+    );
   }
-  const ranked = [...new Set(field.values)].sort(compareUtf8);
-  const branches = field.values.map((literal, code) => `WHEN ${code} THEN ${ranked.indexOf(literal)}`);
-  return Result.succeed({ sql: `CASE ${columnOf(mapping, field.column)} ${branches.join(' ')} END`, params: [] });
-};
-
-/** The order of SQLite's `BINARY` collation, which `<` on UTF-16 strings differs from. */
-const compareUtf8 = (left: string, right: string): number => {
-  const encoder = new TextEncoder();
-  const leftBytes = encoder.encode(left);
-  const rightBytes = encoder.encode(right);
-  const difference = leftBytes.findIndex((byte, index) => byte !== rightBytes[index]);
-  // A prefix, or an equal string, has no differing byte of its own.
-  return difference === -1 || difference >= rightBytes.length
-    ? leftBytes.length - rightBytes.length
-    : leftBytes[difference] - rightBytes[difference];
+  return Result.map(fieldExpression(mapping, field), (expression) =>
+    field.kind === 'column' && field.codec === 'unix-s' ? append(expression, '* 1000') : expression,
+  );
 };
 
 /** Joins the columns that are not null, and is null when all are, as `Row` does. */
@@ -583,7 +770,7 @@ const toColumnValue = (
       const eid = isEncodedReference(value) ? EID.tryParse(value['/']) : undefined;
       const row = context.resolveId((eid && EID.getEntityId(eid)) ?? '');
       // Another mount's row can have the same key, but `Row` never shows a ref to it.
-      const target = Mount.findRefTarget([context.mount, ...(context.mounts ?? [])], field.target);
+      const target = refTarget(field, context);
       return row && target && isRowOf(row, target.mount, target.mapping) ? row.key[0] : undefined;
     }
     case 'column':

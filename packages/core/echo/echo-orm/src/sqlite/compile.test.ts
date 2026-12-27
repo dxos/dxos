@@ -15,7 +15,7 @@ import type * as Mount from '../Mount.ts';
 import * as Row from '../Row.ts';
 import * as RowId from '../RowId.ts';
 import { type FixtureSize, Order, Product, crmMount, makeSources, salesMount } from '../testing/index.ts';
-import { type CompileRequest, compile } from './compile.ts';
+import { type CompileRequest, compile, positionOf } from './compile.ts';
 
 const size: FixtureSize = { organizations: 20, contacts: 200, orders: 400, products: 10 };
 
@@ -31,13 +31,54 @@ const runQuery = (sql: SqlClient.SqlClient, query: Query.Any, options: Partial<O
     return { ...compiled, rows };
   });
 
+/** Reads page after page by position; the page count is bounded so that a position that does not advance fails. */
+const walk = (
+  sql: SqlClient.SqlClient,
+  query: Query.Any,
+  limit: number,
+  options: Partial<Omit<CompileRequest, 'query' | 'limit' | 'after'>> = {},
+) =>
+  Effect.gen(function* () {
+    const rows: Row.SqlRow[] = [];
+    let after: unknown[] | undefined;
+    for (let page = 0; page < 500; page++) {
+      const compiled = yield* runQuery(sql, query, { ...options, limit, after });
+      rows.push(...compiled.rows);
+      const last = compiled.rows.at(-1);
+      if (!last || compiled.rows.length < limit) {
+        break;
+      }
+      // A cursor carries the position as JSON.
+      after = JSON.parse(JSON.stringify(positionOf(compiled, last)));
+    }
+    return rows;
+  });
+
+const byBytes = (left: string, right: string) => Buffer.compare(Buffer.from(left), Buffer.from(right));
+
 /** The status literals of the crm mount, by code. */
 const statuses = ['prospect', 'qualified', 'active', 'commit', 'reject'];
+
+/** A table keyed by two integer columns. */
+const membershipMapping: Mount.TypeMapping = {
+  ...crmMount.types[1],
+  table: 'memberships',
+  id: { kind: 'hash', columns: ['contact_id', 'org_id'] },
+  rowVersion: undefined,
+  fields: [{ kind: 'column', field: 'jobTitle', column: 'role' }],
+};
 
 const column = (rows: readonly Row.SqlRow[], name: string) => rows.map((row) => row[name]);
 
 type OrganizationRow = { org_id: number; title: string; about: string | null; phase: number | null; ver: number };
-type ContactRow = { contact_id: number; given: string | null; family: string | null; job: string | null; dept: string };
+type ContactRow = {
+  contact_id: number;
+  given: string | null;
+  family: string | null;
+  job: string | null;
+  dept: string;
+  org_id: number;
+};
 type OrderRow = { order_no: string; contact_id: number; total_cents: number; placed_at: number };
 
 const readOrganizations = (sql: SqlClient.SqlClient) =>
@@ -397,13 +438,7 @@ describe('compile', () => {
       });
       expect(column(products.rows, '__key0')).toEqual([product.product_id]);
 
-      const mapping: Mount.TypeMapping = {
-        ...crmMount.types[1],
-        table: 'memberships',
-        id: { kind: 'hash', columns: ['contact_id', 'org_id'] },
-        rowVersion: undefined,
-        fields: [{ kind: 'column', field: 'role', column: 'role' }],
-      };
+      const mapping = membershipMapping;
       const mount = { ...crmMount, types: [mapping] };
       const [first, second] = yield* crm<{ contact_id: number; org_id: number }>`
         SELECT contact_id, org_id FROM memberships ORDER BY contact_id LIMIT 2
@@ -559,10 +594,392 @@ describe('compile', () => {
     }),
   );
 
+  it.effect('pages by position cover every row once', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const people = Query.select(Filter.type(Person.Person));
+      const queries = [
+        people,
+        people.orderBy(EchoOrder.property('jobTitle', 'asc')),
+        people.orderBy(EchoOrder.property('jobTitle', 'desc')),
+        people.orderBy(EchoOrder.property('department', 'asc'), EchoOrder.property('fullName', 'desc')),
+      ];
+      for (const query of queries) {
+        const { rows: all } = yield* runQuery(crm, query);
+        const rows = yield* walk(crm, query, 7);
+        expect(rows).toEqual(all);
+        expect(new Set(column(rows, '__key0')).size).toBe(size.contacts);
+      }
+    }),
+  );
+
+  it.effect('pages over null sort keys cover every row once', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`UPDATE contacts SET job = NULL WHERE contact_id % 2 = 0`;
+      yield* crm`UPDATE contacts SET dept = NULL WHERE contact_id % 3 = 0`;
+      const people = Query.select(Filter.type(Person.Person));
+      const compareNullable = (left: string | null, right: string | null) =>
+        left === right ? 0 : left === null ? -1 : right === null ? 1 : byBytes(left, right);
+      const contacts = yield* readContacts(crm);
+      for (const first of ['asc', 'desc'] as const) {
+        for (const second of ['asc', 'desc'] as const) {
+          const expected = [...contacts].sort(
+            (left, right) =>
+              compareNullable(left.job, right.job) * (first === 'asc' ? 1 : -1) ||
+              compareNullable(left.dept, right.dept) * (second === 'asc' ? 1 : -1) ||
+              left.contact_id - right.contact_id,
+          );
+          const rows = yield* walk(
+            crm,
+            people.orderBy(EchoOrder.property('jobTitle', first), EchoOrder.property('department', second)),
+            3,
+          );
+          expect(column(rows, '__key0')).toEqual(expected.map((row) => String(row.contact_id)));
+        }
+      }
+    }),
+  );
+
+  it.effect('pages over duplicate sort values cover every row once', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`UPDATE contacts SET dept = CASE contact_id % 2 WHEN 0 THEN 'A' ELSE 'B' END`;
+      const contacts = yield* readContacts(crm);
+      const inDepartment = (dept: string) =>
+        contacts.filter((row) => row.dept === dept).map((row) => String(row.contact_id));
+      const query = Query.select(Filter.type(Person.Person)).orderBy(EchoOrder.property('department', 'desc'));
+      const rows = yield* walk(crm, query, 7);
+      expect(column(rows, '__key0')).toEqual([...inDepartment('B'), ...inDepartment('A')]);
+    }),
+  );
+
+  it.effect('pages over non-ASCII sort keys follow the byte order', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      // The last two sort the other way round by UTF-16 code unit.
+      const titles = ['É', 'Z', 'a', 'é', 'z', 'E\u0301', 'Ångström', 'Šimić', '\uff5e', '😀'];
+      yield* Effect.forEach(
+        titles,
+        (title, index) => crm`UPDATE organizations SET title = ${title} WHERE org_id = ${index + 1}`,
+      );
+      const expected = (yield* readOrganizations(crm)).map((row) => row.title).sort(byBytes);
+      const query = Query.select(Filter.type(Organization.Organization));
+      for (const limit of [1, 3]) {
+        const ascending = yield* walk(crm, query.orderBy(EchoOrder.property('name', 'asc')), limit);
+        expect(column(ascending, 'title')).toEqual(expected);
+        const descending = yield* walk(crm, query.orderBy(EchoOrder.property('name', 'desc')), limit);
+        expect(column(descending, 'title')).toEqual([...expected].reverse());
+      }
+    }),
+  );
+
+  it.effect('an enum position is its literal, in any mapping', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`UPDATE organizations SET phase = NULL WHERE org_id = 4`;
+      yield* crm`UPDATE organizations SET phase = 99 WHERE org_id = 5`;
+      const organizations = yield* readOrganizations(crm);
+      const statusOf = (row: OrganizationRow) => (row.phase === null ? undefined : statuses[row.phase]);
+      const query = Query.select(Filter.type(Organization.Organization));
+      for (const direction of ['asc', 'desc'] as const) {
+        const ordered = query.orderBy(EchoOrder.property('status', direction));
+        const { rows: all } = yield* runQuery(crm, ordered);
+        expect(yield* walk(crm, ordered, 3)).toEqual(all);
+        expect(all).toHaveLength(size.organizations);
+
+        // `demo` is a literal of some other mapping.
+        const compiled = yield* runQuery(crm, ordered, { after: ['demo', '1'] });
+        const expected = organizations.filter((row) => {
+          const status = statusOf(row);
+          return direction === 'asc'
+            ? status !== undefined && status > 'demo'
+            : status === undefined || status < 'demo';
+        });
+        expect(new Set(column(compiled.rows, '__key0'))).toEqual(new Set(expected.map((row) => String(row.org_id))));
+        for (const row of compiled.rows) {
+          const source = organizations.find(({ org_id }) => String(org_id) === row.__key0);
+          expect(positionOf(compiled, row)).toEqual([(source && statusOf(source)) ?? null, row.__key0]);
+        }
+      }
+    }),
+  );
+
+  it.effect('an enum with no literals sorts as null', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const mount = withFields(crmMount, 'organizations', [
+        { kind: 'enum', field: 'status', column: 'phase', values: [] },
+      ]);
+      const query = Query.select(Filter.type(Organization.Organization)).orderBy(EchoOrder.property('status', 'asc'));
+      const rows = yield* walk(crm, query, 7, { mount });
+      expect(column(rows, '__o0')).toEqual(Array.from({ length: size.organizations }, () => null));
+    }),
+  );
+
+  it.effect('a position in seconds compares with one in milliseconds', ({ expect }) =>
+    Effect.gen(function* () {
+      const { sales } = yield* makeSources(size);
+      yield* sales`UPDATE orders SET placed_at = placed_at / 1000`;
+      const mount = withFields(salesMount, 'orders', [
+        { kind: 'column', field: 'placedAt', column: 'placed_at', codec: 'unix-s' },
+      ]);
+      const orders = [...(yield* readOrders(sales))].sort((left, right) => left.placed_at - right.placed_at);
+      const query = Query.select(Filter.type(Order)).orderBy(EchoOrder.property('placedAt', 'asc'));
+      const rows = yield* walk(sales, query, 150, { mount });
+      expect(column(rows, '__o0')).toEqual(orders.map((row) => row.placed_at * 1000));
+    }),
+  );
+
+  it.effect('integer key positions are exact and numeric', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources({ ...size, contacts: 11 });
+      yield* crm.unsafe(
+        "INSERT INTO contacts (contact_id, given) VALUES (-1, 'x'), (9007199254740992, 'x'), (9007199254740993, 'x'), (9007199254740994, 'x')",
+      );
+      const people = Query.select(Filter.type(Person.Person));
+      const small = Array.from({ length: 11 }, (_, index) => String(index + 1));
+      const big = ['9007199254740992', '9007199254740993', '9007199254740994'];
+      const rows = yield* walk(crm, people, 1);
+      expect(column(rows, '__key0')).toEqual(['-1', ...small, ...big]);
+
+      const after = (key: string) =>
+        runQuery(crm, people, { after: [key] }).pipe(Effect.map((page) => column(page.rows, '__key0')));
+      expect(yield* after('9007199254740993')).toEqual(['9007199254740994']);
+      expect(yield* after('-1')).toEqual([...small, ...big]);
+      expect(yield* after('9')).toEqual(['10', '11', ...big]);
+    }),
+  );
+
+  it.effect('pages over a composite key cover every row once', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`INSERT INTO memberships (contact_id, org_id, role)
+        SELECT contact_id, org_id + 20, role FROM memberships`;
+      const mount = { ...crmMount, types: [membershipMapping] };
+      const query = Query.select(Filter.type(Person.Person)).orderBy(EchoOrder.property('jobTitle', 'asc'));
+      const { rows: all } = yield* runQuery(crm, query, { mount });
+      expect(all).toHaveLength(2 * size.contacts);
+      expect(yield* walk(crm, query, 7, { mount })).toEqual(all);
+    }),
+  );
+
+  it.effect('a skip is not taken again after a position', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const query = Query.select(Filter.type(Person.Person)).orderBy(EchoOrder.property('department', 'asc'));
+      const { rows: all } = yield* runQuery(crm, query);
+      expect(yield* walk(crm, query.skip(10), 7)).toEqual(all.slice(10));
+    }),
+  );
+
+  it.effect('a position of another order is a typed error', ({ expect }) =>
+    Effect.gen(function* () {
+      const query = Query.select(Filter.type(Person.Person)).orderBy(EchoOrder.property('department', 'asc'));
+      const error = yield* Effect.flip(compileQuery(query, { after: ['1'] }));
+      expect(error.message).toBe('Position has 1 values for an order of 2 terms');
+    }),
+  );
+
+  it.effect('constrain by key returns exactly those rows', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const people = Query.select(Filter.type(Person.Person));
+      const { rows, statement } = yield* runQuery(crm, people, { constrain: { keys: [[30n], [4n], [200n], [999n]] } });
+      expect(column(rows, '__key0')).toEqual(['4', '30', '200']);
+      expect(statement.params).toHaveLength(1);
+      expect((yield* runQuery(crm, people, { constrain: { keys: [] } })).rows).toEqual([]);
+
+      const [first] = yield* readContacts(crm);
+      const memberships = yield* runQuery(crm, people, {
+        mount: { ...crmMount, types: [membershipMapping] },
+        constrain: { keys: [[String(first.contact_id), String(first.org_id)]] },
+      });
+      expect(memberships.rows).toHaveLength(1);
+    }),
+  );
+
+  it.effect('constrain by a ref field', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const people = Query.select(Filter.type(Person.Person));
+      const expected = (yield* readContacts(crm)).filter(({ org_id }) => org_id === 1 || org_id === 2);
+      expect(expected.length).toBeGreaterThan(0);
+      // The text form is what a ref column is selected as.
+      for (const keys of [
+        [[1n], [2n]],
+        [['1'], ['2']],
+      ]) {
+        const { rows, statement } = yield* runQuery(crm, people, { constrain: { field: 'organization', keys } });
+        expect(column(rows, '__key0')).toEqual(expected.map((row) => String(row.contact_id)));
+        expect(statement.params).toHaveLength(1);
+      }
+
+      const unmapped = yield* runQuery(crm, people, { constrain: { field: 'nickname', keys: [[1n]] } });
+      expect(unmapped.rows).toEqual([]);
+      expect(unmapped.truncated).toBe(true);
+      const error = yield* Effect.flip(compileQuery(people, { constrain: { field: 'jobTitle', keys: [[1n]] } }));
+      expect(error.message).toBe('Query property is not a mapped ref: jobTitle');
+    }),
+  );
+
+  it.effect('constrain takes 5,000 keys in one parameter', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const keys = Array.from({ length: 5_000 }, (_, index) => [BigInt(index + 1)]);
+      const { rows, statement } = yield* runQuery(crm, Query.select(Filter.type(Person.Person)), {
+        constrain: { keys },
+      });
+      expect(rows).toHaveLength(size.contacts);
+      expect(statement.params).toHaveLength(1);
+    }),
+  );
+
+  it.effect('a traversal within the source is one statement', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const contacts = yield* readContacts(crm);
+      const { dept } = contacts[0];
+      const query = Query.select(Filter.type(Person.Person, { department: dept })).reference('organization');
+      const { rows, mapping } = yield* runQuery(crm, query);
+      const orgIds = new Set(contacts.filter((row) => row.dept === dept).map((row) => row.org_id));
+      expect(mapping.table).toBe('organizations');
+      expect(column(rows, '__key0')).toEqual(
+        [...orgIds].sort((left, right) => left - right).map((orgId) => String(orgId)),
+      );
+
+      const [{ title }] = (yield* readOrganizations(crm)).filter((row) => orgIds.has(row.org_id));
+      const filtered = yield* runQuery(crm, query.select(Filter.type(Organization.Organization, { name: title })));
+      expect(column(filtered.rows, 'title')).toEqual([title]);
+      const ordered = query.orderBy(EchoOrder.property('name', 'desc'));
+      expect(yield* walk(crm, ordered, 2)).toEqual((yield* runQuery(crm, ordered)).rows);
+    }),
+  );
+
+  it.effect('a traversal starts from the window of its anchor', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const people = Query.select(Filter.type(Person.Person)).orderBy(EchoOrder.property('fullName', 'desc'));
+      const run = (query: Query.Any) =>
+        runQuery(crm, query).pipe(Effect.map(({ rows }) => new Set(column(rows, '__key0'))));
+      const { rows: anchors } = yield* runQuery(crm, people);
+      const orgIds = (rows: readonly Row.SqlRow[]) => new Set(column(rows, 'org_id'));
+      expect(yield* run(people.limit(3).reference('organization'))).toEqual(orgIds(anchors.slice(0, 3)));
+      expect(yield* run(people.skip(2).limit(3).reference('organization'))).toEqual(orgIds(anchors.slice(2, 5)));
+      expect(yield* run(people.skip(198).reference('organization'))).toEqual(orgIds(anchors.slice(198)));
+
+      const over = yield* runQuery(crm, people.skip(10_001).reference('organization'));
+      expect(over.truncated).toBe(true);
+      const unreadable = yield* runQuery(
+        crm,
+        people.select(Filter.type(Person.Person, { nickname: 'x' })).reference('organization'),
+      );
+      expect(unreadable.rows).toEqual([]);
+      expect(unreadable.truncated).toBe(true);
+    }),
+  );
+
+  it.effect('incoming references within the source', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const id = yield* RowId.encode(crmMount, crmMount.types[0], [3n]);
+      const anchor = Query.select(Filter.id(id));
+      const expected = (yield* readContacts(crm)).filter(({ org_id }) => org_id === 3);
+      expect(expected.length).toBeGreaterThan(0);
+      for (const query of [
+        anchor.referencedBy(Person.Person, 'organization'),
+        anchor.referencedBy(Person.Person),
+        anchor.referencedBy(),
+      ]) {
+        const { rows, mapping } = yield* runQuery(crm, query);
+        expect(mapping.table).toBe('contacts');
+        expect(column(rows, '__key0')).toEqual(expected.map((row) => String(row.contact_id)));
+      }
+
+      const notRef = yield* runQuery(crm, anchor.referencedBy(Person.Person, 'jobTitle'));
+      expect(notRef.rows).toEqual([]);
+      expect(notRef.truncated).toBe(false);
+      const unmapped = yield* runQuery(crm, anchor.referencedBy(Person.Person, 'nickname'));
+      expect(unmapped.rows).toEqual([]);
+      expect(unmapped.truncated).toBe(true);
+
+      const colleagues = anchor.referencedBy(Person.Person, 'organization').reference('organization');
+      expect(column((yield* runQuery(crm, colleagues)).rows, '__key0')).toEqual(['3']);
+    }),
+  );
+
+  it.effect('a table that refers to itself joins', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const person = Type.getTypename(Person.Person);
+      const mount = withFields(crmMount, 'contacts', [
+        { kind: 'column', field: 'department', column: 'dept' },
+        { kind: 'ref', field: 'organization', columns: ['org_id'], target: person },
+      ]);
+      const contacts = yield* readContacts(crm);
+      const { dept } = contacts[0];
+      const anchor = Query.select(Filter.type(Type.getURI(Person.Person), { department: dept }));
+      const anchors = contacts.filter((row) => row.dept === dept);
+      const managers = new Set(anchors.map((row) => row.org_id));
+      const up = yield* runQuery(crm, anchor.reference('organization'), { mount });
+      expect(new Set(column(up.rows, '__key0'))).toEqual(new Set([...managers].map(String)));
+
+      const ids = new Set(anchors.map((row) => row.contact_id));
+      const down = yield* runQuery(crm, anchor.referencedBy(Person.Person, 'organization'), { mount });
+      expect(column(down.rows, '__key0')).toEqual(
+        contacts.filter((row) => ids.has(row.org_id)).map((row) => String(row.contact_id)),
+      );
+    }),
+  );
+
+  it.effect('a join across mounts is a typed error', ({ expect }) =>
+    Effect.gen(function* () {
+      const mounts = [crmMount, salesMount];
+      const forward = Query.select(Filter.type(Order)).reference('contact');
+      const error = yield* Effect.flip(compileQuery(forward, { mount: salesMount, mounts }));
+      expect(error.message).toBe('Query clause is not supported across mounts: reference-traversal');
+
+      const backward = Query.select(Filter.type(Person.Person)).referencedBy(Order, 'contact');
+      for (const mount of mounts) {
+        const failure = yield* Effect.flip(compileQuery(backward, { mount, mounts }));
+        expect(failure._tag).toBe('UnsupportedQueryError');
+      }
+    }),
+  );
+
+  it.effect('ids of no row here do not hide a type named elsewhere', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const organizations = Filter.type(Organization.Organization);
+      const unknown = () => Filter.id(EntityId.random());
+      const either = yield* runQuery(crm, Query.select(Filter.or(organizations, Filter.and(unknown(), unknown()))));
+      expect(either.mapping.table).toBe('organizations');
+      expect(either.rows).toHaveLength(size.organizations);
+
+      for (const query of [
+        Query.select(unknown()).select(organizations),
+        Query.select(unknown()).select(unknown()).select(organizations),
+      ]) {
+        const { rows, mapping, truncated } = yield* runQuery(crm, query);
+        expect(rows).toEqual([]);
+        expect(mapping.table).toBe('organizations');
+        expect(truncated).toBe(false);
+      }
+    }),
+  );
+
   it('an unsupported clause is a typed error', ({ expect }) => {
     const people = Query.select(Filter.type(Person.Person));
     const cases: [Query.Any, string][] = [
-      [people.reference('organization'), 'Query clause is not supported: reference-traversal'],
+      [people.sourceOf(), 'Query clause is not supported: relation'],
+      [people.reference('jobTitle'), 'Query property is not a mapped ref: jobTitle'],
+      [people.reference('nickname'), 'Query property is not a mapped ref: nickname'],
+      [people.referencedBy(Order, 'contact'), 'Query names no type of mount: crm'],
+      [Query.select(Filter.id(EntityId.random())), 'Query names no type of mount: crm'],
+      [
+        Query.select(Filter.and(Filter.id(EntityId.random()), Filter.id(EntityId.random()))),
+        'Query names no type of mount: crm',
+      ],
       [Query.all(people, people), 'Query clause is not supported: union'],
       [people.limit(5).select(Filter.type(Person.Person)), 'Query clause is not supported after limit or skip: filter'],
       [
