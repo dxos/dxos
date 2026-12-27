@@ -1466,3 +1466,11 @@ decision D-51: A large external dataset behind a web API is not copied into a SQ
   by: user:richburdon
   affects: [Source, SourceAdapter]
 ```
+
+```mdl
+decision D-52: Own worker. A developer deploys a Worker or Durable Object that serves the SourceAdapter contract next to its database, and an admin registers its address and a secret as a Source. A plugin ships the types and the Mount, never backend code.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-5
+  affects: [Source, SourceAdapter, F-1.2]
+```
