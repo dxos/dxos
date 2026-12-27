@@ -10,6 +10,7 @@ import { Filter, Obj, Order, Query, Scope } from '@dxos/echo';
 import { type Feed } from '@dxos/echo';
 import { type Fact, MemoryQuery } from '@dxos/echo-memory';
 import { useQuery } from '@dxos/echo-react';
+import { EID } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { Message, Task } from '@dxos/types';
 
@@ -110,33 +111,19 @@ export const useFacts = (space: Space): readonly Fact.Fact[] => {
   return facts;
 };
 
-const NO_DRAFTS: readonly Message.Message[] = [];
-
-/** The objects a task made that are messages, in order: the proposal, then the reply. */
+/**
+ * The objects a task made that are messages, in order: the proposal, then the reply. Queried rather than loaded through
+ * the task's refs: a draft can reach the operator's client after the task that names it, and a load does not look again.
+ */
 export const useDrafts = (task: Task.Task | undefined, version: number): readonly Message.Message[] => {
-  // Kept with its task, so another task's drafts are never shown under this one while its own load.
-  const [loaded, setLoaded] = useState<{ task?: string; drafts: readonly Message.Message[] }>({ drafts: NO_DRAFTS });
-  useEffect(() => {
-    let active = true;
-    Promise.all((task?.artifacts ?? []).map((ref) => ref.tryLoad())).then(
-      (artifacts) => {
-        if (active) {
-          setLoaded({
-            task: task?.id,
-            drafts: artifacts.filter((artifact) => Obj.instanceOf(Message.Message, artifact)),
-          });
-        }
-      },
-      (cause) => {
-        // A client that closes ends the loads still running; nobody is waiting for them by then.
-        if (active) {
-          log.warn('drafts could not be read', { cause });
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [task, version]);
-  return loaded.task === task?.id ? loaded.drafts : NO_DRAFTS;
+  const messages = useQuery(task && Obj.getDatabase(task), Filter.type(Message.Message));
+  return useMemo(
+    () =>
+      (task?.artifacts ?? []).flatMap((ref) => {
+        const uri = EID.tryParse(ref.uri);
+        const id = uri && EID.getEntityId(uri);
+        return messages.filter((message) => message.id === id);
+      }),
+    [task, version, messages],
+  );
 };
