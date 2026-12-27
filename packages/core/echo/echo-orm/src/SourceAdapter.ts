@@ -9,7 +9,7 @@ import type * as Effect from 'effect/Effect';
 
 import type * as Mount from './Mount.ts';
 import type * as Row from './Row.ts';
-import type { CompileRequest, UnsupportedQueryError } from './sqlite/compile.ts';
+import type { CompileRequest } from './sqlite/compile.ts';
 
 export type SourceState = {
   mount: string;
@@ -52,6 +52,7 @@ export type MutationResult = {
   state: 'ok' | 'conflict' | 'read-only' | 'constraint' | 'gone';
   row?: Row.EchoJson;
   version?: Row.RowVersion;
+  message?: string;
 };
 
 /** A source that could not answer; `mount` is empty for `introspect`, which names none. */
@@ -60,6 +61,9 @@ export class SourceError extends Data.TaggedError('SourceError')<{
   message: string;
   cause?: unknown;
 }> {}
+
+/** Raised for a query shape an adapter does not translate. */
+export class UnsupportedQueryError extends Data.TaggedError('UnsupportedQueryError')<{ message: string }> {}
 
 /** Raised for an operation this adapter does not implement. */
 export class NotSupportedError extends Data.TaggedError('NotSupportedError')<{ message: string }> {}

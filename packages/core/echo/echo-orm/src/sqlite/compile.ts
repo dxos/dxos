@@ -11,6 +11,7 @@ import { DXN, EID } from '@dxos/keys';
 import * as Mount from '../Mount.ts';
 import type * as Row from '../Row.ts';
 import type * as RowId from '../RowId.ts';
+import * as SourceAdapter from '../SourceAdapter.ts';
 
 export type Statement = { sql: string; params: unknown[] };
 
@@ -42,9 +43,6 @@ export type CompileRequest = {
   resolveId: (id: string) => RowId.Decoded | undefined;
 };
 
-/** Raised for a query shape the compiler does not translate. */
-export class UnsupportedQueryError extends Data.TaggedError('UnsupportedQueryError')<{ message: string }> {}
-
 /** Raised inside a filter or order for a field SQL cannot read; it cuts the answer rather than failing it. */
 class UnreadableFieldError extends Data.TaggedError('UnreadableFieldError')<{ field: string }> {}
 
@@ -56,7 +54,7 @@ type Direction = QueryAST.OrderDirection;
 
 type Fragment = { readonly sql: string; readonly params: readonly unknown[] };
 
-type FragmentResult = Result.Result<Fragment, UnsupportedQueryError | UnreadableFieldError>;
+type FragmentResult = Result.Result<Fragment, SourceAdapter.UnsupportedQueryError | UnreadableFieldError>;
 
 /** A query over one mapped table, before it is rendered to SQL. */
 type Selection = {
@@ -89,7 +87,7 @@ const BYTE_ORDER = 'COLLATE BINARY';
 const OPERATORS = { eq: '=', neq: 'IS NOT', gt: '>', gte: '>=', lt: '<', lte: '<=' } as const;
 
 /** Translates an ECHO query over one mapped type into one SQLite statement. */
-export const compile = (request: CompileRequest): Result.Result<Compiled, UnsupportedQueryError> =>
+export const compile = (request: CompileRequest): Result.Result<Compiled, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     const selection = yield* compileSelection(request.query, request);
     return yield* render(yield* addConstraint(selection, request.constrain), request);
@@ -102,7 +100,7 @@ export const positionOf = (compiled: Compiled, row: Row.SqlRow): unknown[] =>
 const render = (
   selection: Selection,
   { limit: requestLimit, after }: Pick<CompileRequest, 'limit' | 'after'>,
-): Result.Result<Compiled, UnsupportedQueryError> => {
+): Result.Result<Compiled, SourceAdapter.UnsupportedQueryError> => {
   const { mapping } = selection;
   const keys = mapping.id.columns.map((column, index): OrderTerm => ({
     alias: `__key${index}`,
@@ -197,7 +195,10 @@ const selectColumns = (mapping: Mount.TypeMapping): string[] => {
   ];
 };
 
-const compileSelection = (query: QueryAST.Query, context: Context): Result.Result<Selection, UnsupportedQueryError> =>
+const compileSelection = (
+  query: QueryAST.Query,
+  context: Context,
+): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     switch (query.type) {
       case 'select': {
@@ -256,7 +257,7 @@ const compileSelection = (query: QueryAST.Query, context: Context): Result.Resul
 const compileReference = (
   { anchor, property }: QueryAST.QueryReferenceTraversalClause,
   context: Context,
-): Result.Result<Selection, UnsupportedQueryError> =>
+): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     const source = yield* compileSelection(anchor, context);
     const field = source.mapping.fields.find((candidate) => candidate.field === property);
@@ -279,7 +280,7 @@ const compileReference = (
 const compileIncoming = (
   { anchor, property, typename }: QueryAST.QueryIncomingReferencesClause,
   context: Context,
-): Result.Result<Selection, UnsupportedQueryError> =>
+): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     const target = yield* compileSelection(anchor, context);
     const refsOf = (mapping: Mount.TypeMapping) =>
@@ -354,7 +355,7 @@ const semiJoin = (expression: string, { mapping, where, order, skip, limit }: Se
 const addConstraint = (
   selection: Selection,
   constrain: CompileRequest['constrain'],
-): Result.Result<Selection, UnsupportedQueryError> => {
+): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> => {
   if (!constrain) {
     return Result.succeed(selection);
   }
@@ -379,11 +380,11 @@ const addConstraint = (
   );
 };
 
-const unsupported = (message: string): Result.Result<never, UnsupportedQueryError> =>
-  Result.fail(new UnsupportedQueryError({ message }));
+const unsupported = (message: string): Result.Result<never, SourceAdapter.UnsupportedQueryError> =>
+  Result.fail(new SourceAdapter.UnsupportedQueryError({ message }));
 
 /** One statement applies its window last, so a clause outside the window would act on the wrong rows. */
-const checkUnpaged = (selection: Selection, clause: string): Result.Result<void, UnsupportedQueryError> =>
+const checkUnpaged = (selection: Selection, clause: string): Result.Result<void, SourceAdapter.UnsupportedQueryError> =>
   selection.limit !== undefined || selection.skip > 0
     ? unsupported(`Query clause is not supported after limit or skip: ${clause}`)
     : Result.succeed(undefined);
@@ -392,7 +393,7 @@ const addFilter = (
   selection: Selection,
   filter: QueryAST.Filter,
   context: Context,
-): Result.Result<Selection, UnsupportedQueryError> =>
+): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> =>
   cutIfUnreadable(
     selection,
     Result.map(compileFilter(filter, selection.mapping, context), (fragment) => ({
@@ -405,7 +406,7 @@ const addOrder = (
   selection: Selection,
   orders: readonly QueryAST.Order[],
   context: Context,
-): Result.Result<Selection, UnsupportedQueryError> =>
+): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> =>
   cutIfUnreadable(
     selection,
     Result.gen(function* () {
@@ -428,8 +429,8 @@ const addOrder = (
 
 const cutIfUnreadable = (
   selection: Selection,
-  result: Result.Result<Selection, UnsupportedQueryError | UnreadableFieldError>,
-): Result.Result<Selection, UnsupportedQueryError> => {
+  result: Result.Result<Selection, SourceAdapter.UnsupportedQueryError | UnreadableFieldError>,
+): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> => {
   if (Result.isSuccess(result)) {
     return Result.succeed(result.success);
   }
@@ -441,13 +442,13 @@ const cutIfUnreadable = (
 const findMapping = (
   filter: QueryAST.Filter,
   context: Context,
-): Result.Result<Mount.TypeMapping, UnsupportedQueryError> =>
+): Result.Result<Mount.TypeMapping, SourceAdapter.UnsupportedQueryError> =>
   onlyMapping(filterMappings(filter, context) ?? [], context);
 
 const onlyMapping = (
   [mapping, ...others]: readonly Mount.TypeMapping[],
   context: Context,
-): Result.Result<Mount.TypeMapping, UnsupportedQueryError> => {
+): Result.Result<Mount.TypeMapping, SourceAdapter.UnsupportedQueryError> => {
   if (!mapping) {
     return unsupported(`Query names no type of mount: ${context.mount.name}`);
   }

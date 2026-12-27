@@ -139,6 +139,7 @@ export const adapterContract = (
         expect(answer.positions).toHaveLength(PAGE_ROWS);
         expect(answer.state.truncated).toBe(true);
         const pages = yield* walk(adapter, people, PAGE_ROWS + 500);
+        expect(ids(pages)).toHaveLength(PAGE_ROWS + 200);
         expect(new Set(ids(pages)).size).toBe(PAGE_ROWS + 200);
         expect(pages.at(-1)?.state.truncated).toBe(false);
       }),
@@ -163,6 +164,7 @@ export const adapterContract = (
         expect(byteLength(answer)).toBeLessThanOrEqual(PAGE_BYTES);
         expect(answer.state.truncated).toBe(true);
         const pages = yield* walk(adapter, organizations, 500);
+        expect(ids(pages)).toHaveLength(size.organizations);
         expect(new Set(ids(pages)).size).toBe(size.organizations);
       }),
     );

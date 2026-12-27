@@ -4,7 +4,8 @@
 
 import * as Effect from 'effect/Effect';
 
-import { adapterContract, makeSources } from '../testing/index.ts';
+import { adapterContract } from '../testing/contract.ts';
+import { makeSources } from '../testing/index.ts';
 import * as SqliteAdapter from './SqliteAdapter.ts';
 
 adapterContract('sqlite memory', (size, setup = []) =>

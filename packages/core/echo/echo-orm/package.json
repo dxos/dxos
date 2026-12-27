@@ -23,6 +23,11 @@
       "source": "./src/testing/index.ts",
       "types": "./dist/types/src/testing/index.d.ts",
       "import": "./dist/lib/testing.mjs"
+    },
+    "./testing/contract": {
+      "source": "./src/testing/contract.ts",
+      "types": "./dist/types/src/testing/contract.d.ts",
+      "import": "./dist/lib/testing/contract.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
@@ -43,7 +48,20 @@
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",
-    "@effect/vitest": "catalog:"
+    "@effect/vitest": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@effect/vitest": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   },
   "slice": "runtime-shared"
 }
