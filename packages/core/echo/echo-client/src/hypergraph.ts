@@ -50,12 +50,14 @@ const REGISTRY_LOAD_TIMEOUT = 5_000;
  */
 type DatabaseResolution = { readonly entity?: Entity.Unknown; readonly indexed: boolean };
 
-/** A load handed to a space's fallback backend; `backend` is unset once its answers no longer count. */
+/** A load handed to a space's fallback backend; `backend` and `invocation` are unset once its answers no longer count. */
 type FallbackLoad = {
   readonly uri: URI.URI;
   readonly source: RefSource;
   readonly set: Parameters<LoadBackend['load']>[2];
   backend?: LoadBackend;
+  /** Tells one call of `backend.load` from another, as a backend can be registered again. */
+  invocation?: object;
   state: LoadOpState;
   cancel?: () => void;
 };
@@ -403,6 +405,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     return entry(this.#spaceBackends, spaceId).orInsert({
       probe: (uri) => this.#probeEntity(uri, spaceId) ?? this.#fallbackBackends.get(spaceId)?.probe(uri),
       load: (uri, source, set) => {
+        let cancelled = false;
         let cancelFallback: (() => void) | undefined;
         const cancel = this.#loadEntity(
           uri,
@@ -411,6 +414,10 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
             const fallback = state === 'unavailable' ? this.#fallbackBackends.get(spaceId) : undefined;
             if (fallback) {
               cancelFallback = this.#loadFromFallback(spaceId, fallback, uri, source, set);
+              // A synchronous answer can release the load before its cancellation is known.
+              if (cancelled) {
+                cancelFallback();
+              }
             } else {
               set(state, result);
             }
@@ -418,6 +425,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
           spaceId,
         );
         return () => {
+          cancelled = true;
           cancel();
           cancelFallback?.();
         };
@@ -435,8 +443,12 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     this.#fallbackBackends.set(spaceId, backend);
     this.#loadOpTable.retryUnavailable(
       {
-        probe: (uri) => backend.probe(uri),
-        load: (uri, source, set) => this.#loadFromFallback(spaceId, backend, uri, source, set),
+        // A listener of a load settled here may register another backend, which then serves the rest.
+        probe: (uri) => this.#fallbackBackends.get(spaceId)?.probe(uri),
+        load: (uri, source, set) => {
+          const current = this.#fallbackBackends.get(spaceId);
+          return current ? this.#loadFromFallback(spaceId, current, uri, source, set) : () => {};
+        },
       },
       (uri) => {
         const eid = EID.tryParse(uri);
@@ -444,14 +456,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       },
     );
     if (previous !== undefined && previous !== backend) {
-      this.#detachFallbackLoads(spaceId, previous, (load) => {
-        const probed = backend.probe(load.uri);
-        if (probed) {
-          load.set('ready', probed);
-        } else {
-          this.#startFallbackLoad(load, backend);
-        }
-      });
+      this.#detachFallbackLoads(spaceId, previous);
     }
   }
 
@@ -462,7 +467,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   unregisterFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
     if (this.#fallbackBackends.get(spaceId) === backend) {
       this.#fallbackBackends.delete(spaceId);
-      this.#detachFallbackLoads(spaceId, backend, (load) => load.set('unavailable', undefined));
+      this.#detachFallbackLoads(spaceId, backend);
     }
   }
 
@@ -485,15 +490,17 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   }
 
   #startFallbackLoad(load: FallbackLoad, backend: LoadBackend): void {
+    const invocation = {};
     load.backend = backend;
+    load.invocation = invocation;
     const cancel = backend.load(load.uri, load.source, (state, result) => {
-      if (load.backend === backend) {
+      if (load.invocation === invocation) {
         load.state = state;
         load.set(state, result);
       }
     });
     // A synchronous answer can release the load before its cancellation is known.
-    if (load.backend === backend) {
+    if (load.invocation === invocation) {
       load.cancel = cancel;
     } else {
       cancel();
@@ -503,20 +510,35 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   #stopFallbackLoad(load: FallbackLoad): void {
     const cancel = load.cancel;
     load.backend = undefined;
+    load.invocation = undefined;
     load.cancel = undefined;
     cancel?.();
   }
 
-  /** Stops the loads `backend` holds, and passes on each it has not answered. */
-  #detachFallbackLoads(spaceId: SpaceId, backend: LoadBackend, onUnanswered: (load: FallbackLoad) => void): void {
+  /** Stops the loads `backend` held; the backend registered now takes each it has not answered. */
+  #detachFallbackLoads(spaceId: SpaceId, backend: LoadBackend): void {
     for (const load of [...(this.#fallbackLoads.get(spaceId) ?? [])]) {
+      // A callback run earlier in this loop may have registered it again.
+      if (this.#fallbackBackends.get(spaceId) === backend) {
+        return;
+      }
       // A listener of a load settled earlier in this loop may have released this one.
       if (load.backend !== backend) {
         continue;
       }
       this.#stopFallbackLoad(load);
-      if (load.state !== 'ready' && load.state !== 'unavailable') {
-        onUnanswered(load);
+      if (load.state === 'ready' || load.state === 'unavailable') {
+        continue;
+      }
+      // Looked up for each load, as a callback run in this loop may have registered another.
+      const current = this.#fallbackBackends.get(spaceId);
+      const probed = current?.probe(load.uri);
+      if (probed) {
+        load.set('ready', probed);
+      } else if (current) {
+        this.#startFallbackLoad(load, current);
+      } else {
+        load.set('unavailable', undefined);
       }
     }
   }

@@ -178,12 +178,15 @@ export class LoadOpTable {
         this.#set(op, 'ready', probed);
       } else if (op.maxCeiling !== 'working-set') {
         op.cancel?.();
-        op.cancel = backend.load(op.uri, op.maxCeiling, (state, result) => {
-          // Progress would put a settled request back to waiting.
-          if (state === 'ready' || state === 'unavailable') {
-            this.#set(op, state, result);
-          }
-        });
+        this.#setCancel(
+          op,
+          backend.load(op.uri, op.maxCeiling, (state, result) => {
+            // Progress would put a settled request back to waiting.
+            if (state === 'ready' || state === 'unavailable') {
+              this.#set(op, state, result);
+            }
+          }),
+        );
       }
     }
   }
@@ -214,7 +217,19 @@ export class LoadOpTable {
     }
     op.cancel?.();
     op.state = 'requesting';
-    op.cancel = backend.load(op.uri, source, (state, result) => this.#set(op, state, result));
+    this.#setCancel(
+      op,
+      backend.load(op.uri, source, (state, result) => this.#set(op, state, result)),
+    );
+  }
+
+  /** A listener of a synchronous answer can release the op before its cancellation is known. */
+  #setCancel(op: LoadOp, cancel: () => void): void {
+    if (op.refcount > 0) {
+      op.cancel = cancel;
+    } else {
+      cancel();
+    }
   }
 
   #set(op: LoadOp, state: LoadOpState, result: LoadResult | undefined): void {

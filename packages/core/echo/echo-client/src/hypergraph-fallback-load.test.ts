@@ -44,12 +44,12 @@ describe('fallback load backend', () => {
 
   /** Holds nothing in memory; its load reports what the test tells it to, even once cancelled. */
   const makeManualBackend = () => {
-    let listener: Parameters<LoadBackend['load']>[2] | undefined;
+    const listeners: Parameters<LoadBackend['load']>[2][] = [];
     let active = false;
     const backend: LoadBackend = {
       probe: () => undefined,
       load: (_uri, _source, set) => {
-        listener = set;
+        listeners.push(set);
         active = true;
         return () => {
           active = false;
@@ -61,7 +61,12 @@ describe('fallback load backend', () => {
       get active() {
         return active;
       },
-      report: (state: LoadOpState, result?: LoadResult) => listener?.(state, result),
+      get invocations() {
+        return listeners.length;
+      },
+      report: (state: LoadOpState, result?: LoadResult) => listeners.at(-1)?.(state, result),
+      /** Reports as the given call of `load`, counted from 0. */
+      reportAs: (invocation: number, state: LoadOpState, result?: LoadResult) => listeners[invocation]?.(state, result),
     };
   };
 
@@ -177,6 +182,29 @@ describe('fallback load backend', () => {
       request.abort();
     });
 
+    test('ignores the first invocation of a backend registered again', async ({ expect }) => {
+      const person = Obj.make(TestSchema.Person, { name: 'john' });
+      const stale = Obj.make(TestSchema.Person, { name: 'jane' });
+      const manual = makeManualBackend();
+      const between = makeManualBackend();
+      const request = await startLoad(person, manual);
+      await expect.poll(() => manual.active).toBe(true);
+
+      db.graph.registerFallbackLoadBackend(db.spaceId, between.backend);
+      expect(between.active).toBe(true);
+      db.graph.registerFallbackLoadBackend(db.spaceId, manual.backend);
+      expect(between.active).toBe(false);
+      expect(manual.invocations).toBe(2);
+
+      manual.reportAs(0, 'ready', { result: stale, strongDeps: [] });
+      expect(request.getResult()).toBeUndefined();
+      manual.reportAs(1, 'ready', { result: person, strongDeps: [] });
+      expect(request.getResult()).toBe(person);
+      manual.reportAs(0, 'unavailable');
+      expect(request.getResult()).toBe(person);
+      request.abort();
+    });
+
     test('keeps an answer given before the backend is unregistered', async ({ expect }) => {
       const person = Obj.make(TestSchema.Person, { name: 'john' });
       const manual = makeManualBackend();
@@ -190,6 +218,64 @@ describe('fallback load backend', () => {
       request.abort();
     });
   });
+
+  test.for([true, false])(
+    'a load released during a synchronous answer is cancelled (registered first: %s)',
+    async (registeredFirst, { expect }) => {
+      const person = Obj.make(TestSchema.Person, { name: 'john' });
+      let cancelled = false;
+      const backend: LoadBackend = {
+        probe: () => undefined,
+        load: (_uri, _source, set) => {
+          set('ready', { result: person, strongDeps: [] });
+          request.abort();
+          return () => {
+            cancelled = true;
+          };
+        },
+      };
+      if (registeredFirst) {
+        db.graph.registerFallbackLoadBackend(db.spaceId, backend);
+      }
+      const request = resolve(person.id, 'disk');
+      if (!registeredFirst) {
+        await request.wait();
+        db.graph.registerFallbackLoadBackend(db.spaceId, backend);
+      }
+      await expect.poll(() => cancelled).toBe(true);
+    },
+  );
+
+  test.for(['replaced', 'unregistered'] as const)(
+    'a backend registered while another is %s takes every load',
+    async (change, { expect }) => {
+      const person = Obj.make(TestSchema.Person, { name: 'john' });
+      const latest = makeBackend(person, { cached: false });
+      const skipped = makeManualBackend();
+      let started = 0;
+      const first: LoadBackend = {
+        probe: () => undefined,
+        load: () => {
+          started++;
+          return () => db.graph.registerFallbackLoadBackend(db.spaceId, latest);
+        },
+      };
+      db.graph.registerFallbackLoadBackend(db.spaceId, first);
+      const requests = [EntityId.random(), EntityId.random()].map((entityId) => resolve(entityId, 'disk'));
+      await expect.poll(() => started).toBe(2);
+
+      if (change === 'replaced') {
+        db.graph.registerFallbackLoadBackend(db.spaceId, skipped.backend);
+      } else {
+        db.graph.unregisterFallbackLoadBackend(db.spaceId, first);
+      }
+      for (const request of requests) {
+        await expect.poll(() => request.getResult()).toBe(person);
+        request.abort();
+      }
+      expect(skipped.invocations).toBe(0);
+    },
+  );
 
   test('a load of another space is left alone', async ({ expect }) => {
     const person = Obj.make(TestSchema.Person, { name: 'john' });
