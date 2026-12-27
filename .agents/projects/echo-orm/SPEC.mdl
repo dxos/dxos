@@ -1499,3 +1499,9 @@ decision D-55: A source that returns exactly as many rows as it was asked for co
   why: A source is asked for the limit and no row more, so it cannot tell a full last page from a cut one. The page after it is empty and ends the walk.
   rejected: Asking each source for one row past the limit, which changes how pages merge and where the page caps fall.
 ```
+
+```mdl
+decision D-56: Approve [D-46] to [D-50] and [D-55].
+  date: 2026-12-27
+  by: user:richburdon
+```
