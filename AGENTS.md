@@ -318,11 +318,11 @@ Deeper conventions:
 - Creating or landing a PR is a procedure — use the `submit-pr` and `land`
   skills. A PR gets a Composer preview only with the `preview` label, added only on request; when it
   has one, surface the preview URL next to the PR link.
-- **Every PR body is built from the `pr-description` skill's templates.** Summary
-  and Safety always; Bugfix, Architecture (diagrams, new cross-component
-  dependencies) and UI (screenshots, Autocue videos) whenever they apply, and
-  several can apply at once. This holds for every PR an agent opens or edits,
-  whether or not `submit-pr` is in use.
+- **Every PR body is built from the `pr-description` skill's templates.** Summary,
+  API (every changed contract under its `.mdl` spec component's name, with TypeScript snippets) and
+  Safety always; Bugfix, Architecture (diagrams, new cross-component dependencies) and UI
+  (screenshots, Autocue videos) whenever they apply, and several can apply at once. This holds for
+  every PR an agent opens or edits, whether or not `submit-pr` is in use.
 - Consumer-relevant changes need a `.changeset/*.md`: written when opening the
   PR and rewritten before landing, as a summary of the whole PR — see
   [`.agents/instructions/changesets.md`](.agents/instructions/changesets.md)
