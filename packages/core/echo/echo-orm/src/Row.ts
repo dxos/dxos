@@ -177,7 +177,7 @@ const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {
 };
 
 /** The own property `key` of `record`; an inherited one belongs to a prototype every object shares. */
-const getOwn = (record: Record<PropertyKey, unknown>, key: string): unknown =>
+export const getOwn = (record: Record<PropertyKey, unknown>, key: string): unknown =>
   Object.hasOwn(record, key) ? record[key] : undefined;
 
 /**
