@@ -477,6 +477,30 @@ not a decision the user made, and can be overturned.
    source. The client sends the target's id, and EDGE resolves it to the key by the target's id
    strategy. A ref whose target is in another source is read-only.
 
+## Spike findings
+
+A throwaway spike, `packages/stories/stories-orm`, built on 2026-12-27. It generates a foreign SQLite
+database in the page, maps `companies` and `employees` onto the existing `Organization` and `Person`
+types, compiles ECHO queries to SQL, and browses the result in a master-detail story. It does not go
+through `space.db`, and it has no writes, cache, EDGE or D1.
+
+- **The mapping needs two more field kinds.** `concat` (two name columns into `fullName`) and `enum`
+  (an integer code into a string literal) were both needed for the first realistic table. Both push
+  down to SQL. `concat` is read-only. Add them to `FieldMapping`.
+- **A nested path is enough for simple arrays.** One `email` column maps to `emails.0.value`.
+- **A filter by id alone carries no type.** `Query.select(Filter.id(id)).referencedBy(Person)` failed
+  until the compiler could find the table from the id. This confirms review call 1.
+- **`EntityId.deterministic` already implements the `hash` id strategy.**
+- **`Obj.make` with an explicit id yields a strict typed live object** from a row, with the foreign key
+  in its meta. No ECHO database is needed to construct one.
+- **Measured in the browser, wasm SQLite in memory** (one run each, so indicative only): 550,000 rows
+  generated in 2.7 s. First page of 50 organizations ordered by name: 0.3 ms SQL. People of one
+  organization through the ref: 2.6 ms SQL, by index. Substring search over 10,000 organizations:
+  15 ms SQL, a walk of the whole index. Mapping 50 rows to objects: under 4 ms.
+- **Memory followed rows seen, not table size.** 58 live objects after browsing a 550,000 row database.
+- **React Compiler memoized a function call that read a mutable count**, so the count went stale. State
+  a component shows must arrive as a value in the query result.
+
 ## Open questions
 
 1. Does `@effect/sql-d1` exist at the Effect version this repo pins? Decides adapter work in phase 6.

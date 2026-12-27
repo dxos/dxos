@@ -1,6 +1,6 @@
 # ECHO ORM — Tasks
 
-_Resume: get the user's approval of DESIGN.md, then write the phase 1 implementation plan. Uncommitted: none. Last: design drafted._
+_Resume: get the user's approval of DESIGN.md, then write the phase 1 implementation plan. Uncommitted: none. Last: design drafted; throwaway spike `stories-orm` built and checked in Storybook._
 
 Design and decisions: [DESIGN.md](./DESIGN.md).
 
@@ -12,6 +12,7 @@ Agree the design before any code.
 
 - [x] **Clarify goals with the user** — nine decisions recorded in DESIGN.md.
 - [x] **Write DESIGN.md** — architecture, data model, protocol, performance limits, test strategy.
+- [x] **Spike: storybook demo in `packages/stories/stories-orm`** — throwaway; findings in DESIGN.md. Keeping any of it is a new decision.
 - [ ] **User approves DESIGN.md**
 - [ ] **Check the Cloudflare limits marked (p) against current documentation**
 - [ ] **Resolve open question 1** — whether `@effect/sql-d1` exists at the pinned Effect version.

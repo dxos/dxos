@@ -1,0 +1,37 @@
+{
+  "name": "@dxos/stories-orm",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Spike: ECHO types projected from a foreign SQLite database (see .agents/projects/echo-orm).",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "DXOS.org",
+  "sideEffects": true,
+  "type": "module",
+  "exports": {},
+  "dependencies": {
+    "@dxos/echo": "workspace:*",
+    "@dxos/echo-protocol": "workspace:*",
+    "@dxos/keys": "workspace:*",
+    "@dxos/react-ui": "workspace:*",
+    "@dxos/react-ui-list": "workspace:*",
+    "@dxos/react-ui-search": "workspace:*",
+    "@dxos/sql-sqlite": "workspace:*",
+    "@dxos/types": "workspace:*",
+    "effect": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@storybook/react-vite": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "vite": "catalog:"
+  },
+  "slice": "testing"
+}

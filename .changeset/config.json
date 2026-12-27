@@ -227,6 +227,7 @@
       "@dxos/stories-inbox",
       "@dxos/stories-lens",
       "@dxos/stories-meeting",
+      "@dxos/stories-orm",
       "@dxos/stories-projects",
       "@dxos/stories-services",
       "@dxos/stories-support",
