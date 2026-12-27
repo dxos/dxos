@@ -15,11 +15,16 @@ import { pullRequestChanges } from '../pull-request.ts';
 import { type GitHubAccess, fetchPullRequestWithFallback } from './pull-request.ts';
 
 /**
- * How often the space's refresh trigger polls its open pull requests: hourly, at an off-the-hour minute
- * so the fleet of spaces does not land on EDGE's busiest tick, and because every open pull request
- * costs a GitHub request against the connection's rate limit.
+ * How often the space's refresh trigger polls its open pull requests: every 5 minutes, bounded by
+ * {@link REFRESH_BATCH_SIZE} per run so even a busy space stays well inside GitHub's rate limit.
  */
-export const REFRESH_CRON = '17 * * * *';
+export const REFRESH_CRON = '*/5 * * * *';
+
+/** Legacy hourly schedule migrated forward when `ensureRefreshTrigger` runs. */
+const LEGACY_REFRESH_CRON = '17 * * * *';
+
+/** Period of {@link REFRESH_CRON} in milliseconds, shared by batch windowing and client-side polling. */
+export const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 /** States GitHub can still move a pull request out of; a closed or merged one is settled. */
 const IN_FLIGHT_STATES: readonly PullRequest.State[] = ['open', 'draft'];
@@ -120,6 +125,11 @@ export const ensureRefreshTrigger = Effect.fn('ensureRefreshTrigger')(function* 
     yield* Database.remove(duplicate);
   }
   if (keeper) {
+    if (keeper.spec?.kind === 'timer' && keeper.spec.cron === LEGACY_REFRESH_CRON) {
+      Obj.update(keeper, (keeper) => {
+        keeper.spec = Trigger.specTimer(REFRESH_CRON);
+      });
+    }
     return keeper;
   }
 
