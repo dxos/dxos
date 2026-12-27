@@ -9,7 +9,7 @@ This is phase 1. The federator only reads, and the ECHO client does not use it y
 
 ```ts
 import * as Effect from 'effect/Effect';
-import * as SqlClient from 'effect/sql/SqlClient';
+import type * as SqlClient from 'effect/sql/SqlClient';
 
 import { Filter, Order, Query } from '@dxos/echo';
 import { Federator, type Mount, MountIdStore, SqliteAdapter } from '@dxos/echo-orm';
@@ -31,24 +31,26 @@ const crm: Mount.Mount = {
   ],
 };
 
-const listOrganizations = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const federator = Federator.make({
-    mounts: [crm],
-    adapters: { crm: SqliteAdapter.make(sql) },
-    ids: yield* MountIdStore.make(sql),
-  });
+const listOrganizations = (crmSql: SqlClient.SqlClient, idsSql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    const federator = Federator.make({
+      mounts: [crm],
+      adapters: { crm: SqliteAdapter.make(crmSql) },
+      ids: yield* MountIdStore.make(idsSql),
+    });
 
-  const { ast: query } = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
-  const first = yield* federator.query({ query, limit: 50 });
-  const second = first.next ? yield* federator.query({ query, limit: 50, cursor: first.next }) : undefined;
-  return [...first.rows, ...(second?.rows ?? [])];
-});
+    const { ast: query } = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
+    const first = yield* federator.query({ query, limit: 50 });
+    const second = first.next ? yield* federator.query({ query, limit: 50, cursor: first.next }) : undefined;
+    return [...first.rows, ...(second?.rows ?? [])];
+  });
 ```
 
 `next` is absent on the last page. `sources` holds one state per mount, which says whether the mount answered and
-whether its answer is `truncated`. `MountIdStore.make` creates its own table, so give it a database you may write to.
-The example uses the CRM database for both.
+whether its answer is `truncated`.
+
+`MountIdStore.make` creates its own table, so it takes a client of your own database (`idsSql`). Never give it the
+client of a mounted source, whose schema must stay as it is.
 
 `@dxos/echo-orm/testing` has a larger example: two databases, `crm` and `sales`, with their mounts and a row generator.
 
@@ -61,6 +63,7 @@ The example uses the CRM database for both.
 | `SourceAdapter` | The interface one SQL backend implements.                                                 |
 | `SqliteAdapter` | The `SourceAdapter` for SQLite, over an Effect `SqlClient`.                               |
 | `MountIdStore`  | Remembers which row a `hash` or `column` id names.                                        |
+| `Limits`        | The default limit and the caps on a page and on `skip`.                                   |
 | `RowId`         | Turns a row's key into an object id, and an `integer` id back into the key.               |
 | `Row`           | Turns a row into ECHO JSON.                                                               |
 
@@ -71,6 +74,16 @@ The example uses the CRM database for both.
 **Read only.** `mutate` fails with `NotSupportedError`.
 
 **SQLite 3.44 or later.** A `concat` field compiles to `concat_ws`, which older versions lack.
+
+### Mounts
+
+- `Federator.make` does not check its mounts. Pass each one through `Mount.validate` first, with the catalog that the
+  adapter's `introspect` returns, and use no mount that has an error.
+- `Mount.validate` sees one mount at a time. Give every mount its own `name` and its own `tag`, and pass the types of the
+  other mounts as `typenames` when a ref crosses to one.
+- A column that holds booleans needs the `boolean` codec. Without it the field shows 0 or 1, and a filter on `true` or
+  `false` matches nothing.
+- An integer above 2^53 in the column of a plain field fails its whole source for that page.
 
 ### Size of an answer
 
@@ -86,6 +99,10 @@ The example uses the CRM database for both.
 - A filter or an order on a field the mount does not map returns no rows from that mount, and reports `truncated`.
 - These are refused as `unsupported`: unions, set differences, relations, parent and child traversals, aggregates,
   vector search, an order by anything but a property, and a filter or an order after a `limit` or `skip`.
+- The filters that work are by type, by id, by property and by text, joined with `and`, `or` and `not`. A property
+  filter is a comparison, `in` or a range. All others are refused as `unsupported`: `contains`, `in-query`, `tag`,
+  `annotation`, `timestamp`, `feed-cursor`, `child-of`, `has-parent`, `mnemonic`, `changes`, a filter by foreign key or
+  meta key, and a filter on the properties of a nested object.
 - A value compares only with a value of the same type, as in ECHO: the number 12 is not equal to the text `12`.
 - Text search looks for one literal substring in each text column, enum literal and text constant. ECHO splits the text
   into terms and finds them in any order. Text search leaves out numbers and times stored as numbers, and in columns it
@@ -114,6 +131,8 @@ A crossing reads at most 1,000 anchor rows and reports `truncated` past that. It
 - An `integer` id needs an integer key column.
 - A `hash` or `column` id needs a text key column. A filter by id does not find the integers of a column that has no
   declared type.
+- Each page writes the `hash` and `column` ids it returns, and those its refs name, to the id store. A read therefore
+  needs an id store that can be written.
 
 ### Order
 
@@ -122,7 +141,7 @@ A crossing reads at most 1,000 anchor rows and reports `truncated` past that. It
   Multilingual Plane.
 - An enum sorts by its literal, not by the code in the column.
 - Rows with no order, and rows that tie, go by key. ECHO uses the object id, so a `limit` with no order can keep other
-  rows.
+  rows. Rows of several mounts that tie go by mount name, then by table, then by key.
 
 ### Speed
 

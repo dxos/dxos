@@ -59,7 +59,9 @@ Traversals the federator refuses:
 `Mount.validate`:
 
 - [ ] **Check the type of key columns** — `integer` needs an integer column, `hash` and `column` a text one; the catalog already holds the declared types, and `validate` does not read them.
-- [ ] **Report duplicate tables and colliding tags** — two types over one table, two mounts with one tag, two tables with one table tag.
+- [ ] **Report duplicate tables and colliding tags** — two types over one table, two mounts with one tag, two tables with one table tag. Colliding tags block phase 3: an aliased id would write the wrong row.
+- [ ] **Reject overlapping field paths** — `emails` and `emails.0.value` in one type pass.
+- [ ] **List views in the catalog** — `introspect` reads tables only, so a mount over a view does not validate.
 
 Known differences from ECHO, each pinned by a `defect:` test in `src/differential.test.ts`:
 
@@ -67,10 +69,39 @@ Known differences from ECHO, each pinned by a `defect:` test in `src/differentia
 - [ ] **Search the ISO form of times**
 - [ ] **Ignore case outside ASCII in text search**
 
+Filters, not pinned by a test:
+
+- [ ] **Match null and undefined in `Filter.in`** — both are dropped from the list.
+- [ ] **Search the values of a JSON column** — text search matches the raw JSON text, with its keys and punctuation.
+- [ ] **Filter by id under a `NOCASE` key column** — the filter uses the column's collation, so it matches a key in the wrong case.
+- [ ] **Compare a time only with ISO text** — `Date.parse` accepts other forms.
+
+Ids and refs:
+
+- [ ] **Read a `Date` in a hash key independently of the locale** — `Row` uses `String(value)`; fix with the first adapter that is not SQLite.
+- [ ] **Report a cross-mount ref to a type with a multi-column id** — the ref is omitted, and `Mount.validate` raises no issue.
+- [ ] **Follow a `column` id whose row moves to another table** — the stored entry skips the probe, so the id resolves to the old table for ever.
+
+Cursor:
+
+- [ ] **Name a leg that is absent from the cursor in `sources`** — a type mapped after the first page leaves no trace.
+- [ ] **Hash a query independently of the key order of its AST** — the same query with its keys in another order refuses the cursor.
+- [ ] **Page over an `integer` key stored as `REAL`** — the next page breaks.
+
 The other differences are by design and are listed under Limits in the package README.
 
 ## Phase 2: client read path
 
+Do these first:
+
+- [ ] **Split `Federator.ts` and `compile.ts`** — cursor codec, planning and merge; joins and filters.
+- [ ] **Pin the layout of a hash id to a literal in a test** — ids persist in refs, so the layout cannot change after this phase.
+- [ ] **Consider returning keys, versions and ref targets from the adapter** — the federator reads raw SQL rows through `Row.keyOf`, `Row.versionOf`, `Row.refTargetOf` and the `__key<n>` alias, so the web API adapter of phase 0 would have to fake rows.
+- [ ] **Give `rows` one meaning** — `QueryAnswer.rows` is ECHO JSON, and `SourceAnswer.rows` is SQL rows.
+
+Then:
+
+- [ ] **Back off or bound the retries of a failed page** — a source that stays down after the first page returns the same cursor for ever.
 - [ ] **`MountQuerySource`** — read `docs/SYNC_QUERIES.md` §3.2 first.
 - [ ] **`MountLoadBackend` and the routing change in `hypergraph.ts`**
 - [ ] **Runtime types from a mapping**
@@ -96,11 +127,13 @@ The other differences are by design and are listed under Limits in the package R
 
 - [ ] **Host the federator in `dxos/edge`; D1 and DO adapters; admin calls; auth**
 - [ ] **Adapter contract tests under workerd**
+- [ ] **Bind the values of `Filter.in` as one parameter** — a field that is not an enum binds one per value, and a Durable Object allows 100. Nothing reads `SourceAdapter.limits()`.
 
 ## Phase 7: performance
 
 - [ ] **`pnpm perf` scenario over a 1 M row fixture**
-- [ ] **Scan detection and limit reporting**
+- [ ] **Scan detection and limit reporting** — `SourceState.scan` is always `false`, which states as fact what is not known.
+- [ ] **Refuse a plan of more than 50 database calls** — SPEC.mdl F-9.4.
 - [ ] **Page by a `hash` or `column` key from an index** — the key is cast to text, so SQLite sorts the table.
 - [ ] **Filter by a composite key from an index**
 - [ ] **Sort by a ref to an integer id, and by a column with a non-binary collation, from an index**

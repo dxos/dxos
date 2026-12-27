@@ -186,11 +186,41 @@ type Page
 ```mdl
 type PageCursor
   desc: |
-    Where a page ended: the sort key and id of its last object, for each source and for the space's
-    replicated objects. Opaque to the caller, and valid only for the query that produced it.
+    Where a page ended: the sort key and row key of the last object taken from each mounted table, and
+    from the space's replicated objects. Opaque to the caller, and valid only for the query that
+    produced it. The federator makes and reads it; a SourceAdapter sees only the position of its table.
   fields:
     queryHash: string
-    positions: Record<string, unknown[]>  # by mount name, plus one entry for replicated objects
+    count: number               # objects on the pages before; they count towards the query's own limit
+    positions: Record<string, unknown[] | start | done>  # by `mount/table`, plus one entry for replicated objects; `start` when no page took a row of it, `done` when none are left
+    missing: Record<string, failed | timeout | unreachable>  # by `mount/table`; those that did not answer the first page [F-8.6]
+```
+
+```mdl
+type SourceQuery
+  desc: One query from the federator to one source, over one mapped type.
+  fields:
+    mount: Mount
+    mounts?: Mount[]            # the mounts of the space, where the target of a ref is found; `mount` alone when absent
+    query: QueryAST
+    limit: number
+    after?: unknown[]           # the position the rows come after, from an earlier SourceAnswer
+    constrain?: { field?: JsonPath, keys: RowKey[] }  # keeps the rows with these keys, or whose ref `field` holds one of them
+    resolveId: (id: ObjectId) → { mount, mapping, key } | undefined  # the row an id in a filter names
+```
+
+```mdl
+type SourceAnswer
+  desc: |
+    The rows of one source, in the query's order. It carries no cursor: the federator builds the
+    PageCursor from the positions of the rows it takes.
+  fields:
+    mapping: TypeMapping        # the type of the rows; after a traversal, not the type the query starts from
+    rows: Row[]
+    objects: EchoJson[]         # one for each row
+    positions: unknown[][]      # one for each row: its sort values, then its key
+    order: { direction: asc | desc, integer: boolean }[]  # how each value of a position compares; `integer` marks decimal text that sorts as a number
+    state: SourceState
 ```
 
 ```mdl
@@ -251,7 +281,7 @@ service SourceAdapter
     and MySQL fit the same interface and are not in the first build.
   ops:
     SourceAdapter.introspect() → Catalog
-    SourceAdapter.query(mount: Mount, query: QueryAST, cursor?, limit) → { rows: Row[], next?: Cursor, state: SourceState }  # [F-10.1]
+    SourceAdapter.query(request: SourceQuery) → SourceAnswer  # [F-10.1]
     SourceAdapter.mutate(mount: Mount, mutations: Mutation[]) → MutationResult[]  # atomic [F-10.1]
     SourceAdapter.limits() → { maxParams, maxStatementBytes, maxRowBytes }
 ```
@@ -294,7 +324,7 @@ table mounts: One mount of the space, authoritative.
 ```
 
 ```mdl
-table mountIds: The way back from a `hash` id to its row key.
+table mountIds: The way back from a `hash` or `column` id to its table and row key.
   store: the space's Durable Object on EDGE
   columns:
     id: TEXT PRIMARY KEY      # the ECHO object id
@@ -417,7 +447,8 @@ feat F-3: Identity
 
   req F-3.1:
     when: a table's mapping uses the `column` strategy
-    then: the column value is the ECHO id, and id to row is an indexed lookup on that column
+    then: the column value is the ECHO id, and id to row is an indexed lookup on that column; EDGE
+          records the id in mountIds as [F-3.3] does, which names the table to look in
 
   req F-3.2:
     when: a table's mapping uses the `integer` strategy
@@ -469,13 +500,13 @@ feat F-4: Queries
 
   req F-4.6:
     when: several sources answer one ordered query
-    then: the federator merge-sorts their pages by the query's order and cuts to the limit; paging uses
-          one keyset cursor per source
+    then: the federator merge-sorts their pages by the query's order and cuts to the limit; paging keeps
+          one keyset position per mounted table in one PageCursor
 
   req F-4.7:
     when: a caller wants a query a page at a time
     then: Mounts.page returns one page and a cursor for the next; the cursor holds the last sort key of
-          each source and of the replicated objects, so a page costs each source one keyset read however
+          each mounted table and of the replicated objects, so a page costs each source one keyset read however
           deep it is, and no object appears on two pages
 
   req F-4.10:
@@ -495,6 +526,12 @@ feat F-4: Queries
     when: a query joins a mapped type with replicated objects
     then: the replicated half runs locally and the mapped half is fetched by id in one batched call;
           EDGE does not join against replicated documents
+
+  req F-4.12:
+    when: a query orders mapped rows
+    then: every source sorts alike, so that their pages merge: text by its UTF-8 bytes, whatever
+          collation the column declares; null first ascending and last descending; an enum by its
+          literal, not by the code in the column
 ```
 
 ```mdl
@@ -516,8 +553,8 @@ feat F-5: Refs and loading
 
   req F-5.4:
     when: a bare id must be routed to a mount
-    then: `integer` ids decode, `hash` ids use mountIds, and `column` ids probe only the tables that use
-          that strategy, in one batched call
+    then: `integer` ids decode, and `hash` and `column` ids are looked up in mountIds; an id found by
+          neither probes only the tables that use the `column` strategy, in one batched call per table
 ```
 
 ```mdl
@@ -611,8 +648,14 @@ feat F-8: Cache and bounded memory
           unreachable
 
   req F-8.6:
-    when: a fan-out query cannot reach one of its sources
-    then: it returns the rows of the sources it reached and names the missing ones in SourceState
+    when: a fan-out query cannot reach one of its sources on its first page
+    then: it returns the rows of the sources it reached and names the missing ones in SourceState; the
+          later pages leave those sources out and still name them
+
+  req F-8.7:
+    when: a source fails on a page reached by a cursor
+    then: the page holds no rows, names the source in SourceState and returns the same cursor, so the
+          caller retries the page and never passes over rows of the failed source
 ```
 
 ```mdl
@@ -1370,4 +1413,49 @@ question Q-9: May a Source name any address?
     - Public only: EDGE refuses an address that resolves to a private or internal host.
     - Allow list: an operator lists the hosts a Source may name.
     - Any: EDGE calls whatever address the admin gives.
+```
+
+```mdl
+decision D-46: SourceAdapter.query takes a SourceQuery, with a position, key constraints, an id resolver and the space's mounts, and returns a SourceAnswer with a position for each row. It returns no cursor; the federator owns it. Fills in [D-35] and [D-41].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceAdapter, SourceQuery, SourceAnswer]
+  why: The federator takes only some of the rows a source returns when it merges, so only the federator knows where the page ended. The key constraints carry a hop across sources, and the resolver keeps the id store out of the adapter.
+```
+
+```mdl
+decision D-47: PageCursor counts the objects already returned, lists the tables that did not answer the first page, and keys positions by `mount/table`, each a position, `start` or `done`. Fills in [D-41].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [PageCursor, F-4.6, F-4.7]
+  why: One query can read several tables of a mount, so a mount name does not identify a position. The count lets a query's own limit hold over all pages, and `start` and `done` tell a table not yet read from one that is used up.
+```
+
+```mdl
+decision D-48: mountIds records `column` ids as well as `hash` ids. Fills in [D-12] and [D-22].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [mountIds, F-3.1, F-5.4]
+  why: A `column` id does not say which table holds it, so without a record each lookup probes every table that uses the strategy.
+```
+
+```mdl
+decision D-49: A source that fails on a page reached by a cursor makes that page return no rows and the same cursor. Fills in [D-15] and [D-41].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.6, F-8.7]
+  why: Rows taken past a failed source would put its own rows out of order once it answers.
+```
+
+```mdl
+decision D-50: Mapped rows sort by the UTF-8 bytes of text, with null first ascending and last descending, and enums by literal. Fills in [D-41].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.12, F-4.6]
+  why: The merge compares values from several sources, so all must sort by one rule. The codes of an enum can differ between tables, while its literals belong to the ECHO type.
 ```
