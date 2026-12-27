@@ -197,7 +197,7 @@ describe('signUpWithEmail', () => {
     ).then(settled, settled);
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(settled).toHaveBeenCalledTimes(options.ended ? 1 : 0);
+    expect(settled.mock.calls).toEqual(options.ended ? [[expect.any(Account.AccountRedemptionError)]] : []);
   });
 });
 

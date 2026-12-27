@@ -2348,7 +2348,7 @@ decision D-155: A member invites someone who has no account by entering their em
 ```
 
 ```mdl
-decision D-156: The guest confirms the address before anything is redeemed, and joins the space only once the account exists or they choose to continue without one. A link made from an email address is single-use and admits an editor.
+decision D-156: The guest confirms the address before anything is redeemed, and joins the space only once the account exists. A link made from an email address is single-use and admits an editor.
   date: 2026-12-26
   by: agent:claude-code
   for: user:wittjosiah
@@ -2362,6 +2362,16 @@ decision D-157: A link that carries both invitations offers sign-up by email onl
   by: user:wittjosiah
   affects: [F-2.6]
   why: An Atmosphere sign-up finishes in another tab, and until it does the two tabs cannot tell it from a sign-up yet to start.
+```
+
+```mdl
+decision D-158: The guest confirms the address before anything is redeemed, and joins the space once the account exists. A guest whose sign-up fails after their identity was created can continue without an account, which also joins the space. A link made from an email address is single-use and admits an editor.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  supersedes: D-156
+  affects: [F-2.5, F-2.6]
+  why: An identity whose account cannot be created would otherwise leave its owner stuck on the welcome screen.
 ```
 
 ## Appendix: Extension Definitions
