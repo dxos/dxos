@@ -12,6 +12,8 @@ import { Federator, Mount, MountIdStore, type SourceAdapter, SqliteAdapter } fro
 import { type QueryAST } from '@dxos/echo-protocol';
 import { EID, type EntityId, type SpaceId } from '@dxos/keys';
 
+import { withLatency } from './latency.ts';
+
 /** A mount does not fit the database it maps. */
 export class InvalidMountError extends Data.TaggedError('InvalidMountError')<{ message: string }> {}
 
@@ -59,6 +61,8 @@ export type ProjectionOptions = {
   refResolver: Ref.Resolver;
   /** The space the rows are mounted into; with it each object carries its address, so a relation can end on it. */
   spaceId?: SpaceId;
+  /** Milliseconds each request to a source is delayed by, as if over a network; none by default. */
+  latency?: number;
 };
 
 /**
@@ -71,10 +75,11 @@ export const makeProjection = ({
   ids,
   refResolver,
   spaceId,
+  latency = 0,
 }: ProjectionOptions): Effect.Effect<Projection, InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError> =>
   Effect.gen(function* () {
     const adapters = Object.fromEntries(
-      Object.entries(sources).map(([source, sql]) => [source, SqliteAdapter.make(sql)] as const),
+      Object.entries(sources).map(([source, sql]) => [source, withLatency(SqliteAdapter.make(sql), latency)] as const),
     );
     // The federator trusts its mounts.
     const typenames = mounts.flatMap(({ types }) => types.map(({ typename }) => typename));

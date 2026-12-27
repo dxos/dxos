@@ -38,14 +38,19 @@ import {
 import { type MountedProjection, type Projection, makeProjection, mountProjection } from '../orm/index.ts';
 import { type Sources, countRows, mounts, openSources } from '../testing/index.ts';
 
-type StoryArgs = Required<Omit<FixtureSize, 'seed'>>;
+type LatencyArgs = {
+  /** Milliseconds each request to a source takes on top of its own time. */
+  latency: number;
+};
+
+type StoryArgs = Required<Omit<FixtureSize, 'seed'>> & LatencyArgs;
 
 type Session = Sources & { projection: Projection };
 
 const formatCount = (value: number) => value.toLocaleString('en-US');
 
 /** Generates the foreign databases in the page and maps their rows onto ECHO types. */
-const openSession = (size: FixtureSize, refResolver: Ref.Resolver, spaceId?: SpaceId) =>
+const openSession = (size: FixtureSize, latency: number, refResolver: Ref.Resolver, spaceId?: SpaceId) =>
   Effect.gen(function* () {
     const opened = yield* openSources(size);
     const projection = yield* makeProjection({
@@ -54,6 +59,7 @@ const openSession = (size: FixtureSize, refResolver: Ref.Resolver, spaceId?: Spa
       ids: opened.ids,
       refResolver,
       spaceId,
+      latency,
     });
     return { ...opened, projection };
   });
@@ -94,6 +100,8 @@ const useScoped = <A, E>(open: Effect.Effect<A, E, Scope.Scope> | undefined): { 
   return state;
 };
 
+const LatencyStatus = ({ latency }: LatencyArgs) => <span data-testid='orm.latency'>latency {latency} ms</span>;
+
 type StatusProps = {
   error?: string;
   progress: string;
@@ -107,21 +115,21 @@ const Status = ({ error, progress }: StatusProps) => (
 );
 
 /** Browses two foreign databases as ECHO objects, with no ECHO database, client or EDGE. */
-const DefaultStory = ({ organizations, contacts, orders, products }: StoryArgs) => {
+const DefaultStory = ({ organizations, contacts, orders, products, latency }: StoryArgs) => {
   const open = useMemo(() => {
     const types = new StaticRefResolver()
       .addSchema(Organization.Organization)
       .addSchema(Person.Person)
       .addSchema(SalesOrder)
       .addSchema(Product);
-    return openSession({ organizations, contacts, orders, products }, types);
-  }, [organizations, contacts, orders, products]);
+    return openSession({ organizations, contacts, orders, products }, latency, types);
+  }, [organizations, contacts, orders, products, latency]);
   const { value: session, error } = useScoped(open);
 
   const runQuery = useCallback<RunQuery>(
-    (query, request) =>
+    (query, request, signal) =>
       session
-        ? EffectEx.runPromise(session.projection.run(query.ast, request))
+        ? EffectEx.runPromise(session.projection.run(query.ast, request), { signal })
         : Promise.reject(new Error('Databases are not ready.')),
     [session],
   );
@@ -148,7 +156,7 @@ const DefaultStory = ({ organizations, contacts, orders, products }: StoryArgs) 
         <StatusRow data-testid='orm.fixture'>
           Two SQLite databases, built in {Math.round(session.elapsedMs)} ms: crm with {formatCount(organizations)}{' '}
           organizations and {formatCount(contacts)} people, sales with {formatCount(orders)} orders and{' '}
-          {formatCount(products)} products.
+          {formatCount(products)} products · <LatencyStatus latency={latency} />
         </StatusRow>
       </Panel.Footer>
     </Panel.Root>
@@ -261,18 +269,20 @@ type SpaceSessionOptions = {
   /** Off for a peer that joins a space another peer has seeded. */
   seed: boolean;
   presence?: Notes['presence'];
+  latency: number;
 };
 
 const openSpaceSession = (
   space: Space,
   size: FixtureSize,
-  { seed, presence }: SpaceSessionOptions,
+  { seed, presence, latency }: SpaceSessionOptions,
 ): Effect.Effect<SpaceSession, Effect.Error<ReturnType<typeof openSession>>, Scope.Scope> =>
   Effect.gen(function* () {
     // A peer that has just joined holds the space before its database has loaded.
     yield* Effect.promise(() => space.waitUntilReady());
     const session = yield* openSession(
       size,
+      latency,
       space.db.graph.createRefResolver({ context: { space: space.id } }),
       space.id,
     );
@@ -305,7 +315,7 @@ const PeerStory = (args: StoryArgs) => {
 
 type SpaceBrowserProps = StoryArgs & { space?: Space; seed: boolean };
 
-const SpaceBrowser = ({ space, seed, organizations, contacts, orders, products }: SpaceBrowserProps) => {
+const SpaceBrowser = ({ space, seed, organizations, contacts, orders, products, latency }: SpaceBrowserProps) => {
   const identity = useIdentity();
   const identityKey = identity && requirePublicKey(identity.identityKey).toHex();
   const open = useMemo(
@@ -314,17 +324,17 @@ const SpaceBrowser = ({ space, seed, organizations, contacts, orders, products }
         ? openSpaceSession(
             space,
             { organizations, contacts, orders, products },
-            { seed, presence: { messenger: space, identity: { identityKey } } },
+            { seed, presence: { messenger: space, identity: { identityKey } }, latency },
           )
         : undefined,
-    [space, seed, identityKey, organizations, contacts, orders, products],
+    [space, seed, identityKey, organizations, contacts, orders, products, latency],
   );
   const { value: session, error } = useScoped(open);
 
   const runQuery = useCallback<RunQuery>(
-    (query, request) =>
+    (query, request, signal) =>
       session
-        ? EffectEx.runPromise(session.mounted.runPage(query, request))
+        ? EffectEx.runPromise(session.mounted.runPage(query, request), { signal })
         : Promise.reject(new Error('Space is not ready.')),
     [session],
   );
@@ -367,7 +377,7 @@ const SpaceBrowser = ({ space, seed, organizations, contacts, orders, products }
           Two SQLite databases mounted into a space: crm with {formatCount(organizations)} organizations and{' '}
           {formatCount(contacts)} people, sales with {formatCount(orders)} orders and {formatCount(products)} products.
           Every list is space.db.query; stars and labels are kept in a tag index in the space, and notes in a document
-          joined by a relation.
+          joined by a relation · <LatencyStatus latency={latency} />
         </StatusRow>
       </Panel.Footer>
     </Panel.Root>
@@ -382,6 +392,9 @@ const meta = {
     layout: 'fullscreen',
     translations: [...searchTranslations, ...formTranslations],
   },
+  argTypes: {
+    latency: { control: { type: 'range', min: 0, max: 2_000, step: 50 } },
+  },
 } satisfies Meta<StoryArgs>;
 
 export default meta;
@@ -389,17 +402,17 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-  args: { organizations: 10_000, contacts: 100_000, orders: 50_000, products: 1_000 },
+  args: { organizations: 10_000, contacts: 100_000, orders: 50_000, products: 1_000, latency: 0 },
 };
 
 export const Large: Story = {
-  args: { organizations: 50_000, contacts: 500_000, orders: 250_000, products: 5_000 },
+  args: { organizations: 50_000, contacts: 500_000, orders: 250_000, products: 5_000, latency: 0 },
 };
 
 /** The same browser over `space.db`: mapped rows beside objects the space replicates. */
 export const Mounted: Story = {
   render: SpaceStory,
-  args: { organizations: 10_000, contacts: 100_000, orders: 50_000, products: 1_000 },
+  args: { organizations: 10_000, contacts: 100_000, orders: 50_000, products: 1_000, latency: 250 },
   decorators: [
     withClientProvider({
       types: [
@@ -424,7 +437,7 @@ export const Mounted: Story = {
  */
 export const Collaboration: Story = {
   render: PeerStory,
-  args: { organizations: 1_000, contacts: 10_000, orders: 5_000, products: 200 },
+  args: { organizations: 1_000, contacts: 10_000, orders: 5_000, products: 200, latency: 250 },
   decorators: [
     withMultiClientProvider({
       numClients: 2,

@@ -57,7 +57,7 @@ describe('mount', () => {
   });
 
   /** Mounts the databases for as long as `within` is open. */
-  const mount = (within: Scope.Scope = scope): Promise<MountedProjection> =>
+  const mount = (within: Scope.Scope = scope, latency = 0): Promise<MountedProjection> =>
     EffectEx.runPromise(
       Effect.gen(function* () {
         const refResolver = db.graph.createRefResolver({ context: { space: db.spaceId } });
@@ -67,6 +67,7 @@ describe('mount', () => {
           ids: opened.ids,
           refResolver,
           spaceId: db.spaceId,
+          latency,
         });
         return yield* mountProjection(db, projection);
       }).pipe(Scope.provide(within)),
@@ -287,6 +288,24 @@ describe('mount', () => {
     expect(organizations.objects.every(Obj.instanceOf(Organization.Organization))).toBe(true);
     expect(people.objects.every(Obj.instanceOf(Person.Person))).toBe(true);
     expect(idsOf([again])).toEqual(idsOf([organizations]));
+  });
+
+  test('a page that is no longer wanted does not hold up the next one', async () => {
+    const latency = 200;
+    const mounted = await mount(scope, latency);
+    const start = performance.now();
+    const controller = new AbortController();
+    const dropped = ['a', 'b', 'c'].map((text) =>
+      EffectEx.runPromise(mounted.runPage(organizationsByName.select(Filter.text(text)), { limit: 5 }), {
+        signal: controller.signal,
+      }),
+    );
+    controller.abort();
+    const results = await Promise.allSettled(dropped);
+    expect(results.map(({ status }) => status)).toEqual(['rejected', 'rejected', 'rejected']);
+    const page = await EffectEx.runPromise(mounted.runPage(organizationsByName, { limit: 5 }));
+    expect(page.objects).toHaveLength(5);
+    expect(performance.now() - start).toBeLessThan(latency * 3);
   });
 
   test('a page whose source fails is empty and keeps its cursor', async () => {

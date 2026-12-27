@@ -15,6 +15,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 
 import { Filter, Obj, Order, Query, Type } from '@dxos/echo';
@@ -46,8 +47,7 @@ import {
 } from '@dxos/ui-editor';
 
 import { type PageRequest, type QueryPage } from '../../orm/index.ts';
-
-const PAGE_SIZE = 50;
+import { type PagerState, makePager } from './pager.ts';
 
 /**
  * The organization rows carry half of the masonry's default gap (0.75rem) on each side, on top of the row's own inset,
@@ -87,8 +87,12 @@ const ORGANIZATION_STYLE = styleOf(Type.getTypename(Organization.Organization));
 const PERSON_STYLE = styleOf(Type.getTypename(Person.Person));
 const ORDER_STYLE = styleOf(Type.getTypename(SalesOrder));
 
-/** Runs one page of an ECHO query against the mounted databases. */
-export type RunQuery = (query: Query.Query<Obj.Unknown>, request: PageRequest) => Promise<QueryPage>;
+/** Runs one page of an ECHO query against the mounted databases; the signal tells that its answer is not wanted. */
+export type RunQuery = (
+  query: Query.Query<Obj.Unknown>,
+  request: PageRequest,
+  signal?: AbortSignal,
+) => Promise<QueryPage>;
 
 /** A label a user can put on a mapped row. */
 export type Label = {
@@ -183,88 +187,42 @@ const useAnnotations = (object: Obj.Unknown) => {
   };
 };
 
-type PagedQuery<T> = {
-  objects: T[];
-  /** The page fetched last. */
-  page?: QueryPage;
-  error?: string;
+type PagedQuery<T extends Obj.Unknown> = PagerState<T> & {
   hasMore: boolean;
   loadMore: () => void;
 };
 
-type PagedState<T> = Pick<PagedQuery<T>, 'objects' | 'page' | 'error'> & {
-  /** The cursor of the next page; absent at the end, or once a source stopped answering. */
-  next?: string;
-};
+const noop = () => {};
 
-/** Names the sources that did not answer, whose rows are missing from the list. */
-const describeFailures = ({ sources }: QueryPage): string | undefined => {
-  const failed = sources.filter(({ state }) => state !== 'ok');
-  return failed.length > 0
-    ? `Source did not answer: ${failed.map(({ mount, state }) => `${mount} (${state})`).join(', ')}`
-    : undefined;
-};
+/** The state of a list whose query names nothing to read. */
+const IDLE: PagerState<never> = { objects: [], loading: false };
+const getIdle = () => IDLE;
+const subscribeIdle = () => noop;
 
 /**
  * Runs `query` a page at a time: the first page whenever the query changes, the next on `loadMore`.
- * An answer to a query that has since changed is dropped.
+ * Each query has a pager of its own, so neither the rows nor the cursor of one before can show up in it.
  */
 const usePagedQuery = <T extends Obj.Unknown>(
   runQuery: RunQuery,
   query: Query.Query<T> | undefined,
   isResult: (object: Obj.Unknown) => object is T,
 ): PagedQuery<T> => {
-  const [{ next, ...state }, setState] = useState<PagedState<T>>({ objects: [] });
-  const generation = useRef(0);
-  const loading = useRef(false);
-
-  const fetchPage = useCallback(
-    (cursor?: string) => {
-      if (!query) {
-        return;
-      }
-      const current = generation.current;
-      loading.current = true;
-      runQuery(query, { cursor, limit: PAGE_SIZE }).then(
-        (page) => {
-          if (current === generation.current) {
-            loading.current = false;
-            setState((previous) => ({
-              objects: [...(cursor ? previous.objects : []), ...page.objects.filter(isResult)],
-              page,
-              error: describeFailures(page),
-              // The same cursor again means a source failed, and asking at once would repeat that without end.
-              next: page.next === cursor ? undefined : page.next,
-            }));
-          }
-        },
-        (cause) => {
-          if (current === generation.current) {
-            loading.current = false;
-            setState(({ objects, page }) => ({ objects, page, error: String(cause) }));
-          }
-        },
-      );
-    },
+  const pager = useMemo(
+    () => query && makePager((request, signal) => runQuery(query, request, signal), isResult),
     [runQuery, query, isResult],
   );
-
+  const state = useSyncExternalStore<PagerState<T>>(pager?.subscribe ?? subscribeIdle, pager?.getState ?? getIdle);
   useEffect(() => {
-    generation.current++;
-    loading.current = false;
-    setState({ objects: [] });
-    fetchPage();
-  }, [fetchPage]);
-
-  // Changes with each page, so a loading row still in view asks again even when a page added no rows.
-  const loadMore = useCallback(() => {
-    if (!loading.current && next !== undefined) {
-      fetchPage(next);
-    }
-  }, [fetchPage, next]);
-
-  return { ...state, hasMore: next !== undefined, loadMore };
+    pager?.start();
+    return pager?.close;
+  }, [pager]);
+  return { ...state, hasMore: state.next !== undefined, loadMore: pager?.loadMore ?? noop };
 };
+
+/** The text of a list with no rows, which says `none` only once its query has answered. */
+const describeEmpty = ({ loading, error }: Pick<PagerState<Obj.Unknown>, 'loading' | 'error'>, none: string) =>
+  loading ? 'Loading…' : error ? 'Not loaded.' : none;
 
 const isOrganization = Obj.instanceOf(Organization.Organization);
 const isPerson = Obj.instanceOf(Person.Person);
@@ -279,7 +237,7 @@ const describe = (object: Obj.Unknown, parts: (string | undefined)[]) =>
 const formatCount = (value: number) => value.toLocaleString('en-US');
 
 type QueryStatusProps = {
-  paged: PagedQuery<unknown>;
+  paged: PagedQuery<Obj.Unknown>;
   /** Shows a button for the next page; a list that pages as it scrolls needs none. */
   pager?: boolean;
 };
@@ -294,11 +252,11 @@ export const StatusRow = ({ children, ...props }: PropsWithChildren<{ 'role'?: s
 );
 
 /** Shows what the query cost: rows loaded, SQL and mapping time, and what each source reported. */
-const QueryStatus = ({ paged: { objects, page, error, hasMore, loadMore }, pager }: QueryStatusProps) => (
+const QueryStatus = ({ paged: { objects, page, error, loading, hasMore, loadMore }, pager }: QueryStatusProps) => (
   <Toolbar.Root>
     <Toolbar.Text classNames='text-xs text-fg-muted' role={error ? 'alert' : 'status'}>
       {error ??
-        (page && (
+        (page ? (
           <>
             <span data-testid='orm.status'>
               {formatCount(objects.length)}
@@ -314,7 +272,10 @@ const QueryStatus = ({ paged: { objects, page, error, hasMore, loadMore }, pager
                 )
                 .join('; ')}
             </span>
+            {loading && ' · loading…'}
           </>
+        ) : (
+          loading && 'Loading…'
         ))}
     </Toolbar.Text>
     {pager && (
@@ -358,8 +319,8 @@ const FadedBody = ({ children }: PropsWithChildren) => {
 };
 
 type LoadingRowProps = {
-  /** Rows loaded so far; the next page is asked for again each time it grows. */
-  count: number;
+  /** The cursor of the next page; a new one asks again, even when the page before added no rows. */
+  cursor?: string;
   onReached: () => void;
 };
 
@@ -367,10 +328,10 @@ type LoadingRowProps = {
  * The last row of a list that has more pages. A windowed list mounts it only when the view nears the
  * end, so mounting it is the signal to fetch the next page.
  */
-const LoadingRow = ({ count, onReached }: LoadingRowProps) => {
+const LoadingRow = ({ cursor, onReached }: LoadingRowProps) => {
   useEffect(() => {
     onReached();
-  }, [count, onReached]);
+  }, [cursor, onReached]);
   return (
     <Layout.Flex gap='sm' align='center' classNames='p-2 text-sm text-fg-muted' role='status' data-testid='orm.loading'>
       <Icon.Icon icon='ph--spinner--regular' classNames='animate-spin' />
@@ -983,15 +944,11 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
                         </Listbox.Item>
                       ))}
                       {organizations.hasMore && (
-                        <LoadingRow
-                          key='loading'
-                          count={organizations.objects.length}
-                          onReached={organizations.loadMore}
-                        />
+                        <LoadingRow key='loading' cursor={organizations.next} onReached={organizations.loadMore} />
                       )}
                     </Listbox.Content>
                   </Listbox.Viewport>
-                  <Listbox.Empty>No organizations match.</Listbox.Empty>
+                  <Listbox.Empty>{describeEmpty(organizations, 'No organizations match.')}</Listbox.Empty>
                 </Listbox.Root>
               </FadedBody>
               <Panel.Footer>
@@ -1049,7 +1006,10 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
           </Splitter.Panel>
           <Splitter.ResizeTrigger aria-label='Resize orders' />
           <Splitter.Panel position='end'>
-            <OrderList orders={orders} empty={selected ? 'No orders.' : 'Select an organization.'} />
+            <OrderList
+              orders={orders}
+              empty={selected ? describeEmpty(orders, 'No orders.') : 'Select an organization.'}
+            />
           </Splitter.Panel>
         </Splitter.Root>
         <DetailForm detail={detail} employer={selected} notes={notes} />

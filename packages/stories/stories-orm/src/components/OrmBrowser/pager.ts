@@ -1,0 +1,98 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Obj } from '@dxos/echo';
+
+import { type PageRequest, type QueryPage } from '../../orm/index.ts';
+
+const PAGE_SIZE = 50;
+
+export type PagerState<T extends Obj.Unknown> = {
+  objects: T[];
+  /** The page fetched last. */
+  page?: QueryPage;
+  error?: string;
+  /** The cursor of the next page; absent at the end, or once a source stopped answering. */
+  next?: string;
+  /** A page has been asked for and has not answered. */
+  loading: boolean;
+};
+
+export type Pager<T extends Obj.Unknown> = {
+  getState: () => PagerState<T>;
+  subscribe: (listener: () => void) => () => void;
+  /** Asks for the first page, again after `close`. */
+  start: () => void;
+  /** Asks for the next page, unless there is none or one is on its way. */
+  loadMore: () => void;
+  /** Cancels the request on its way, whose answer is then dropped. */
+  close: () => void;
+};
+
+/** Names the sources that did not answer, whose rows are missing from the list. */
+const describeFailures = ({ sources }: QueryPage): string | undefined => {
+  const failed = sources.filter(({ state }) => state !== 'ok');
+  return failed.length > 0
+    ? `Source did not answer: ${failed.map(({ mount, state }) => `${mount} (${state})`).join(', ')}`
+    : undefined;
+};
+
+/** Reads one query a page at a time. */
+export const makePager = <T extends Obj.Unknown>(
+  runPage: (request: PageRequest, signal: AbortSignal) => Promise<QueryPage>,
+  isResult: (object: Obj.Unknown) => object is T,
+): Pager<T> => {
+  // Loading before the first request, so that a list never says it is empty before it has asked.
+  let state: PagerState<T> = { objects: [], loading: true };
+  let controller = new AbortController();
+  const listeners = new Set<() => void>();
+  const setState = (next: PagerState<T>) => {
+    state = next;
+    listeners.forEach((listener) => listener());
+  };
+
+  const fetchPage = (cursor?: string) => {
+    const { signal } = controller;
+    setState({ ...state, loading: true });
+    runPage({ cursor, limit: PAGE_SIZE }, signal).then(
+      (page) => {
+        if (!signal.aborted) {
+          setState({
+            objects: [...state.objects, ...page.objects.filter(isResult)],
+            page,
+            error: describeFailures(page),
+            // The same cursor again means a source failed, and asking at once would repeat that without end.
+            next: page.next === cursor ? undefined : page.next,
+            loading: false,
+          });
+        }
+      },
+      (cause) => {
+        if (!signal.aborted) {
+          setState({ objects: state.objects, page: state.page, error: String(cause), loading: false });
+        }
+      },
+    );
+  };
+
+  return {
+    getState: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    start: () => {
+      controller.abort();
+      controller = new AbortController();
+      state = { objects: [], loading: true };
+      fetchPage();
+    },
+    loadMore: () => {
+      if (!state.loading && state.next !== undefined) {
+        fetchPage(state.next);
+      }
+    },
+    close: () => controller.abort(),
+  };
+};
