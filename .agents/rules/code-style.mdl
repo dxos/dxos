@@ -85,6 +85,32 @@ rule operations-take-refs-not-ids: Operations identify objects by Ref, never by 
 ```
 
 ```mdl
+rule agent-tool-is-an-operation: What an agent can call is an operation, unless it controls the harness itself
+  An operation with declared services is the general form of a callable: a skill
+  offers it to any agent, code mode calls it inside a program, a routine, `dx`
+  or another operation can invoke it, and any host that provides its services
+  can run it. A tool made with `Tool.make` and handed over in an extension's
+  `tools` works in one harness, and none of those reach it. Define an
+  `Operation.make`, list its services, and offer it through a skill. An
+  extension that has to tell the model about it does so with `restate`, and
+  names the operation.
+  Flag a `Tool.make` or `Toolkit.make` whose handler does work an operation
+  could: it reads or writes objects, files or a machine, or calls a service.
+  NOT violations: tools that control the harness's own turns, whose state exists
+  only inside it (threads, steps, the supervisor's start of work, polling
+  background calls, code mode's `eval`, the call that ends a scripted turn);
+  tools a model provider runs; tools made from another protocol, such as MCP;
+  the toolkit of one private model call; and tests.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+  grep: Tool\.make\(|Toolkit\.make\(
+  context: diff
+  severity: warn
+  question: Does this change add a tool with `Tool.make` that does work an operation could do, rather than controlling the agent harness's own turns, threads or steps?
+```
+
+```mdl
 rule operation-capability-service-last-resort: An operation takes `Capability.Service` only when no other service can do the job
   `Capability.Service` is the plugin system of the app that is open. An
   operation that lists it is tied to that app: on EDGE there is no client, no

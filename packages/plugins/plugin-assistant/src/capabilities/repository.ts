@@ -13,8 +13,8 @@ import { AssistantCapabilities } from '#types';
 import { repositoryInstructions, repositorySkills } from '../util/repository-extensions.ts';
 
 /** A chat with a working folder gets the instructions and the skills of the repository there. */
-export default Capability.makeModule(() =>
-  Effect.gen(function* () {
+export default Capability.makeModule(
+  Effect.fnUntraced(function* () {
     const manager = yield* Capability.Service;
     // Read per call, as the client can start after this module.
     const device = () => toPublicKey(manager.getAll(ClientCapabilities.Client).at(0)?.halo.device?.deviceKey)?.toHex();

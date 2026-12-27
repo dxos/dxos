@@ -38,7 +38,10 @@ export type RestateReason = 'began' | 'compacted';
 export interface Extension {
   /** Unique among the session's extensions; named in the notes {@link restate} places. */
   readonly name: string;
-  /** Tools every turn's list carries; a {@link Mode} says which turn may call them. */
+  /**
+   * Tools every turn's list carries; a {@link Mode} says which turn may call them. Only for control of the harness itself,
+   * such as its threads and steps: anything else an agent can call is an operation that a skill offers.
+   */
   readonly tools?: OpaqueToolkit.OpaqueToolkit;
   /** The mode of the turn that answers `entry`; the first extension with an opinion decides. */
   readonly route?: (entry: Entry) => Mode | undefined;

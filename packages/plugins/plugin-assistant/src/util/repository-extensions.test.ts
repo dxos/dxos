@@ -4,6 +4,8 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,13 +16,19 @@ import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { Alarm, TrajectoryStore } from '@dxos/assistant';
 import * as NodeMachine from '@dxos/compute-runtime/node-machine';
+import * as Skill from '@dxos/compute/Skill';
 import * as Workspace from '@dxos/compute/Workspace';
 import { Database, type Feed } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
+import { Identity } from '@dxos/halo';
 import { EntityId } from '@dxos/keys';
 import { type ContentBlock, Message } from '@dxos/types';
 
-import { REPO_SKILL, repositoryInstructions, repositorySkills } from './repository-extensions.ts';
+import { AssistantOperationHandlerSet } from '#operations';
+import { RepositorySkill } from '#skills';
+import { AssistantOperation } from '#types';
+
+import { repositoryInstructions, repositorySkills } from './repository-extensions.ts';
 
 const { text, toolCall, scriptedAiService } = ScriptedLanguageModel;
 
@@ -28,20 +36,32 @@ EntityId.dangerouslyDisableRandomness();
 
 const DEVICE = 'this-device';
 
+const READ_SKILL = Skill.toolName(AssistantOperation.ReadRepositorySkill);
+
 const layer = (script: ScriptedLanguageModel.ScriptedTurn[] = []) =>
   AssistantTestLayer({
-    types: [Alarm.Alarm],
+    types: [Alarm.Alarm, Skill.Skill],
+    skills: [RepositorySkill.make()],
+    operationHandlers: AssistantOperationHandlerSet,
     agent: {
       extensions: () => ({
         contributed: [repositoryInstructions({ device: () => DEVICE }), repositorySkills({ device: () => DEVICE })],
       }),
     },
     aiService: scriptedAiService([...script, ...Array.from({ length: 8 }, () => ({ parts: [text('Done.')] }))]),
-    extraServices: NodeMachine.layer,
+    extraServices: Layer.merge(
+      NodeMachine.layer,
+      Layer.mock(Identity.Service, {
+        getSnapshot: () => Option.none(),
+        subscribe: () => () => {},
+        getEdgeIdentity: () => Option.none(),
+        getDevicesSnapshot: () => [{ key: DEVICE, current: true }],
+      }),
+    ),
   });
 
 const run = Effect.fnUntraced(function* (folder: string | undefined, prompts: readonly string[]) {
-  const session = yield* AgentService.createSession();
+  const session = yield* AgentService.createSession({ skills: [RepositorySkill.make()] });
   if (folder !== undefined) {
     Workspace.setHostPath(session.chat, DEVICE, folder);
     yield* Database.flush();
@@ -117,13 +137,13 @@ describe('repository extensions', () => {
         expect(results[0].result).toContain('.agents/skills/ship');
         // By its folder's name too, which its own name differs from.
         expect(results[1].result).toBe(results[0].result);
-        expect(results[2].result).toContain("no skill '../../secret'");
+        expect(JSON.stringify(results[2])).toContain("no skill '../../secret'");
       },
       Effect.provide(
         layer([
-          { parts: [toolCall(REPO_SKILL, { name: 'deploy' })] },
-          { parts: [toolCall(REPO_SKILL, { name: 'ship' })] },
-          { parts: [toolCall(REPO_SKILL, { name: '../../secret' })] },
+          { parts: [toolCall(READ_SKILL, { name: 'deploy' })] },
+          { parts: [toolCall(READ_SKILL, { name: 'ship' })] },
+          { parts: [toolCall(READ_SKILL, { name: '../../secret' })] },
         ]),
       ),
       TestHelpers.provideTestContext,

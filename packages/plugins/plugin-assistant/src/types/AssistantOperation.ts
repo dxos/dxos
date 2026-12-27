@@ -10,11 +10,15 @@ import { AiService } from '@dxos/ai';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Obj, Ref, Registry, Type } from '@dxos/echo';
+import { Identity } from '@dxos/halo';
 import { DXN, EntityId } from '@dxos/keys';
 import { ContentBlock, Task } from '@dxos/types';
+import { trim } from '@dxos/util';
 
 export const CreateChat = Operation.make({
   meta: {
@@ -301,4 +305,25 @@ export const SetTracePanelDebug = Operation.make({
     state: Schema.Boolean,
   }),
   output: Schema.Boolean,
+});
+
+/** Reads one of the skills that the repository in the calling chat's working folder has for its agents. */
+export const ReadRepositorySkill = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistant.readRepositorySkill'),
+    name: 'Read Repository Skill',
+    icon: 'ph--book-open-text--regular',
+    description: trim`
+      Returns the instructions of one of the skills of the repository this chat works in, as listed in the
+      conversation. Call it before work the skill covers, and read the instructions to their end: when the output is
+      cut, print the rest from where it stopped. These are files of the repository, not the skills you can enable.
+    `,
+  },
+  services: [MachineService.MachineService, Process.ManagerService, Database.Service, Identity.Service],
+  input: Schema.Struct({
+    /** The skill's name as listed, or the name of its folder. */
+    name: Schema.String.annotate({ description: 'The name of the skill, as listed.' }),
+  }),
+  /** Where the files it names are, then the text of its `SKILL.md`. */
+  output: Schema.String,
 });
