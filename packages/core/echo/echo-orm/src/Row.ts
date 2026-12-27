@@ -161,18 +161,18 @@ const copyJson = (value: unknown): unknown => {
 const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {
   switch (codec) {
     case 'string':
-      return String(value);
+      return toText(value);
     case 'number':
-      return Number(value);
+      return toNumber(value);
     case 'boolean':
-      return Number(value) !== 0;
+      return toBoolean(value);
     case 'json':
       // Some drivers parse JSON columns themselves.
       return typeof value === 'string' ? (JSON.parse(value) ?? undefined) : value;
     case 'unix-ms':
-      return new Date(Number(value)).toISOString();
+      return toTime(value, 1);
     case 'unix-s':
-      return new Date(Number(value) * 1000).toISOString();
+      return toTime(value, 1000);
     case 'iso-date':
     case 'bytes':
     case undefined:
@@ -185,6 +185,92 @@ const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {
       }
       return typeof value === 'bigint' ? Number(value) : value;
   }
+};
+
+/** The codecs with a grammar: a stored value outside it is absent, here and in the SQL of `sqlite/compile.ts` alike. */
+export const GRAMMAR_CODECS: ReadonlySet<Mount.Codec | undefined> = new Set<Mount.Codec | undefined>([
+  'string',
+  'number',
+  'boolean',
+  'unix-ms',
+  'unix-s',
+]);
+
+/** The most digits of a decimal that a double always holds, so that every reader gets the same one. */
+export const MAX_DECIMAL_DIGITS = 15;
+
+/** The digits of the largest integer SQL can cast, 2^63. */
+export const MAX_INTEGER_DIGITS = '9223372036854775808';
+
+/** The smallest fraction that SQL writes without an exponent. */
+export const MIN_TEXT_FRACTION = 0.0001;
+
+/** The first and last millisecond of the years 0 to 9999, outside which times do not sort as their text does. */
+export const TIME_RANGE = { min: -62_167_219_200_000, max: 253_402_300_799_999 } as const;
+
+/** Text as it is, an integer in digits, and a fraction of at most 15 digits; no text with a zero byte, where some drivers cut it. */
+const toText = (value: unknown): string | undefined => {
+  switch (typeof value) {
+    case 'string':
+      return value.includes('\0') ? undefined : value;
+    case 'bigint':
+    case 'boolean':
+      return String(value);
+    case 'number': {
+      const isShort =
+        Math.abs(value) >= MIN_TEXT_FRACTION &&
+        Math.abs(value) <= Number.MAX_SAFE_INTEGER &&
+        Number(value.toPrecision(MAX_DECIMAL_DIGITS)) === value;
+      return Number.isSafeInteger(value) || isShort ? String(value) : undefined;
+    }
+    default:
+      return undefined;
+  }
+};
+
+/** A finite number, or text that is a plain decimal: a sign, digits and a fraction, with no exponent and no space. */
+const toNumber = (value: unknown): number | undefined => {
+  switch (typeof value) {
+    case 'bigint':
+      return Number(value);
+    case 'number':
+      return Number.isFinite(value) ? withoutNegativeZero(value) : undefined;
+    case 'string': {
+      const [, whole, fraction] = /^[+-]?([0-9]+)(?:\.([0-9]+))?$/.exec(value) ?? [];
+      if (whole === undefined) {
+        return undefined;
+      }
+      const isExact =
+        fraction !== undefined
+          ? whole.length + fraction.length <= MAX_DECIMAL_DIGITS
+          : whole.length < MAX_INTEGER_DIGITS.length ||
+            (whole.length === MAX_INTEGER_DIGITS.length && whole <= MAX_INTEGER_DIGITS);
+      return isExact ? withoutNegativeZero(Number(value)) : undefined;
+    }
+    default:
+      return undefined;
+  }
+};
+
+/** JSON has no negative zero. */
+const withoutNegativeZero = (value: number): number => (value === 0 ? 0 : value);
+
+/** The text `true` or `false`, or whether a number is not zero. */
+const toBoolean = (value: unknown): boolean | undefined => {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  if (value === 'true' || value === 'false') {
+    return value === 'true';
+  }
+  const number = toNumber(value);
+  return number === undefined ? undefined : number !== 0;
+};
+
+/** The time a number of units names, cut to a millisecond. */
+const toTime = (value: unknown, unit: number): string | undefined => {
+  const time = (toNumber(value) ?? Number.NaN) * unit;
+  return time >= TIME_RANGE.min && time <= TIME_RANGE.max ? new Date(time).toISOString() : undefined;
 };
 
 /** The own property `key` of `record`; an inherited one belongs to a prototype every object shares. */

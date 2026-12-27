@@ -91,6 +91,70 @@ const readOrganizations = (sql: SqlClient.SqlClient) =>
 const readContacts = (sql: SqlClient.SqlClient) => sql.unsafe<ContactRow>('SELECT * FROM contacts ORDER BY contact_id');
 const readOrders = (sql: SqlClient.SqlClient) => sql.unsafe<OrderRow>('SELECT * FROM orders ORDER BY order_no');
 
+/** Values whose reading differs between JS and SQLite, as SQL literals. */
+const STORED_VALUES = [
+  ...['NULL', '0', '1', '2', '10', '-4', '9007199254740991', '9007199254740993', '-9007199254740993'],
+  ...['12345678901234567', '9223372036854775807', '-9223372036854775808', '253402300800', '253402300800000'],
+  ...['0.0', '-0.0', '1.0', '1.5', '-0.5', '0.1', '0.1 + 0.2', '0.12345678901234568', '1234567.1234567891', '0.0001'],
+  ...['0.00001', '123456789012345.6', '9007199254740992.0', '1e21', '9e999', '-9e999', '1700000000.5'],
+  ...[
+    "'0x10'",
+    "'0x0'",
+    "'0b1'",
+    "'1e3'",
+    "'1E3'",
+    "' 12 '",
+    "'12 '",
+    "'+5'",
+    "'-0'",
+    "'--5'",
+    "'+-5'",
+    "'.5'",
+    "'5.'",
+  ],
+  ...["'Infinity'", "'-Infinity'", "'NaN'", "''", "' '", "'abc'", "'12abc'", "'1.2.3'", "'1_000'", "'.'", "'-'"],
+  ...["'2'", "'10'", "'007'", "'0.0'", "'1.50'", "'0.1'", "'1234567.12345678'", "'1234567.123456789'", "'\u0661'"],
+  ...["'12345678901234567'", "'9007199254740993'", "'9223372036854775807'", "'9223372036854775808'"],
+  ...["'-9223372036854775808'", "'9223372036854775809'", "'9999999999999999999'", "'12345678901234567890'"],
+  ...["'true'", "'false'", "'TRUE'", "'1970-01-01T00:00:01.000Z'", "'1700000000'", "'12' || char(0) || '3'"],
+  ...["x'31'", "x''", "x'74727565'"],
+];
+
+/** Per codec, values to compare with, among them those that a looser reading of a stored value gives. */
+const CODEC_OPERANDS: readonly [Mount.Codec, readonly Value[]][] = [
+  [
+    'string',
+    ['', ' 12 ', '0', '1', '1.0', '1.5', '10', '0.1', '0.3', '0.30000000000000004', '0.0001', '0.00001', '1e-05']
+      .concat(['9007199254740992', '9007199254740993', '1e+21', '1.0e+21', 'Infinity', 'Inf', 'abc', 'true', 'TRUE'])
+      .concat(['12345678901234567', '1234567.12345679']),
+  ],
+  [
+    'number',
+    [0, 1, 2, 5, 10, 12, 16, 1000, 0.5, 1.5, -0.5, 0.1, 0.1 + 0.2, 0.3, 0.12345678901234568, 1234567.12345678].concat([
+      1234567.123456789,
+      2 ** 53,
+      2 ** 53 - 1,
+      12345678901234568,
+      2 ** 63,
+      -(2 ** 63),
+      1e19,
+      1e21,
+      -4,
+    ]),
+  ],
+  ['boolean', [true, false]],
+  [
+    'unix-ms',
+    [0, 1, 2, 5, 10, 12, 16, 1000, -4, 1_700_000_000, 253_402_300_800].map((time) => new Date(time).toISOString()),
+  ],
+  [
+    'unix-s',
+    [0, 100, 500, -500, 1000, 1500, 5000, 12_000, 16_000, 1_000_000, 1_700_000_000_000, 1_700_000_000_500].map((time) =>
+      new Date(time).toISOString(),
+    ),
+  ],
+];
+
 describe('compile', () => {
   it.effect('type filter returns every row up to the limit', ({ expect }) =>
     Effect.gen(function* () {
@@ -455,79 +519,95 @@ describe('compile', () => {
     }),
   );
 
-  it.effect('a codec filters and sorts by the value the row shows', ({ expect }) =>
-    Effect.gen(function* () {
-      const { crm } = yield* makeSources(size);
-      yield* crm.unsafe('CREATE TABLE stored (id INTEGER PRIMARY KEY, value)');
-      yield* crm.unsafe(`INSERT INTO stored (value) VALUES
-        (2), ('2'), ('10'), (10), (' 7 '), ('1e3'), ('0.0'), (''), (0), (1.5), (3.0), (-4), (NULL), ('5')`);
-      const operators: ['eq' | 'gt' | 'gte' | 'lt' | 'lte', (left: Value, right: Value) => boolean][] = [
-        ['eq', (left, right) => left === right],
-        ['gt', (left, right) => left > right],
-        ['gte', (left, right) => left >= right],
-        ['lt', (left, right) => left < right],
-        ['lte', (left, right) => left <= right],
-      ];
-      const cases: [Mount.Codec, readonly Value[]][] = [
-        ['string', ['2', '10', '3', ' 7 ', '']],
-        ['number', [2, 10, 3, 7, 0, 1000, 1.5]],
-        ['boolean', [true, false]],
-        ['unix-ms', ['1970-01-01T00:00:00.002Z', '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:01.000Z']],
-        ['unix-s', ['1970-01-01T00:00:01.500Z', '1970-01-01T00:00:10.000Z']],
-      ];
-      for (const [codec, operands] of cases) {
-        const mount = valueMount('stored', { kind: 'column', field: 'value', column: 'value', codec });
-        const query = Query.select(Filter.type(Product));
-        const { rows, mapping } = yield* runQuery(crm, query, { mount });
-        const shown = yield* Effect.forEach(rows, (row) =>
-          Row.toEchoJson(mount, mapping, row, { mounts: [mount] }).pipe(
-            Effect.map(({ value }) => ({ key: row.__key0, value: isValue(value) ? value : undefined })),
-          ),
-        );
-        for (const operand of operands) {
-          for (const [operator, holds] of operators) {
-            const value = Filter[operator](operand);
-            const found = yield* runQuery(crm, Query.select(Filter.type(Type.getURI(Product), { value })), { mount });
-            expect(column(found.rows, '__key0'), `${codec} ${operator} ${operand}`).toEqual(
-              shown.filter((row) => row.value !== undefined && holds(row.value, operand)).map(({ key }) => key),
+  for (const declared of ['', 'TEXT COLLATE NOCASE', 'NUMERIC']) {
+    for (const [codec, operands] of CODEC_OPERANDS) {
+      it.effect(`the ${codec} codec answers from a "${declared}" column as the rows it shows do`, ({ expect }) =>
+        Effect.gen(function* () {
+          const { crm } = yield* makeSources(size);
+          yield* crm.unsafe(`CREATE TABLE stored (id INTEGER PRIMARY KEY, value ${declared})`);
+          yield* crm.unsafe(
+            `INSERT INTO stored (value) VALUES ${STORED_VALUES.map((value) => `(${value})`).join(', ')}`,
+          );
+          const mount = valueMount('stored', { kind: 'column', field: 'value', column: 'value', codec });
+          const products = Query.select(Filter.type(Product));
+          const { rows, mapping } = yield* runQuery(crm, products, { mount });
+          const shown = yield* Effect.forEach(rows, (row) =>
+            Row.toEchoJson(mount, mapping, row, { mounts: [mount] }).pipe(
+              Effect.map(({ value }) => ({ key: row.__key0, value: isValue(value) ? value : undefined })),
+            ),
+          );
+          expect(shown).toHaveLength(STORED_VALUES.length);
+
+          const check = (name: string, value: unknown, holds: (value: Value | undefined) => boolean) =>
+            Effect.gen(function* () {
+              const query = Query.select(Filter.type(Type.getURI(Product), { value }));
+              const found = yield* runQuery(crm, query, { mount });
+              expect(found.truncated, name).toBe(false);
+              expect(column(found.rows, '__key0'), name).toEqual(
+                shown.filter((row) => holds(row.value)).map(({ key }) => key),
+              );
+            });
+          yield* check('absent', Filter.eq(undefined), (value) => value === undefined);
+          for (const [index, operand] of operands.entries()) {
+            yield* check(`eq ${operand}`, Filter.eq(operand), (value) => value === operand);
+            yield* check(`neq ${operand}`, Filter.neq(operand), (value) => value !== operand);
+            yield* check(`gt ${operand}`, Filter.gt(operand), (value) => value !== undefined && value > operand);
+            yield* check(`gte ${operand}`, Filter.gte(operand), (value) => value !== undefined && value >= operand);
+            yield* check(`lt ${operand}`, Filter.lt(operand), (value) => value !== undefined && value < operand);
+            yield* check(`lte ${operand}`, Filter.lte(operand), (value) => value !== undefined && value <= operand);
+            const other = operands[(index + 1) % operands.length];
+            yield* check(
+              `in ${operand}, ${other}`,
+              Filter.in(operand, other),
+              (value) => value === operand || value === other,
+            );
+            yield* check(
+              `between ${operand} and ${other}`,
+              Filter.between(operand, other),
+              (value) => value !== undefined && value >= operand && value <= other,
             );
           }
-        }
 
-        const expected = [...shown].sort((left, right) => {
-          const [first, second] = [left.value, right.value];
-          const order =
-            first === second ? 0 : first === undefined ? -1 : second === undefined ? 1 : first < second ? -1 : 1;
-          return order || Number(left.key) - Number(right.key);
-        });
-        const ordered = {
-          type: 'order',
-          query: query.ast,
-          order: [{ kind: 'property', property: 'value', direction: 'asc' }],
-        } as const;
-        for (const limit of [1, 5]) {
-          const sorted = yield* walk(crm, Query.fromAst(ordered), limit, { mount });
-          expect(column(sorted, '__key0'), codec).toEqual(expected.map(({ key }) => key));
-        }
-      }
-    }),
-  );
+          const compareShown = (left?: Value, right?: Value) =>
+            left === right ? 0 : left === undefined ? -1 : right === undefined ? 1 : left < right ? -1 : 1;
+          for (const direction of ['asc', 'desc'] as const) {
+            const sign = direction === 'asc' ? 1 : -1;
+            const expected = [...shown]
+              .sort(
+                (left, right) => sign * compareShown(left.value, right.value) || Number(left.key) - Number(right.key),
+              )
+              .map(({ key }) => key);
+            const ordered = Query.fromAst({
+              type: 'order',
+              query: products.ast,
+              order: [{ kind: 'property', property: 'value', direction }],
+            });
+            expect(column((yield* runQuery(crm, ordered, { mount })).rows, '__key0'), direction).toEqual(expected);
+            for (const limit of [1, 5]) {
+              const walked = yield* walk(crm, ordered, limit, { mount });
+              expect(column(walked, '__key0'), `${direction} by ${limit}`).toEqual(expected);
+            }
+          }
+        }),
+      );
+    }
+  }
 
-  it.effect('text that is no number equals no number and is not absent', ({ expect }) =>
+  it.effect('text outside the grammar of a codec is absent', ({ expect }) =>
     Effect.gen(function* () {
       const { crm } = yield* makeSources(size);
       yield* crm.unsafe('CREATE TABLE stored (id INTEGER PRIMARY KEY, value TEXT)');
-      yield* crm.unsafe("INSERT INTO stored (value) VALUES ('12 apples'), ('zero'), (NULL)");
+      yield* crm.unsafe("INSERT INTO stored (value) VALUES ('12 apples'), ('zero'), (NULL), ('0x10'), ('16')");
       const keys = (codec: Mount.Codec, value: unknown) =>
         runQuery(crm, Query.select(Filter.type(Type.getURI(Product), { value })), {
           mount: valueMount('stored', { kind: 'column', field: 'value', column: 'value', codec }),
         }).pipe(Effect.map(({ rows }) => column(rows, '__key0')));
-      expect(yield* keys('number', 12)).toEqual([]);
-      expect(yield* keys('number', 0)).toEqual([]);
-      expect(yield* keys('number', Filter.eq(undefined))).toEqual(['3']);
-      // `Row` shows true for everything but zero.
-      expect(yield* keys('boolean', true)).toEqual(['1', '2']);
-      expect(yield* keys('boolean', false)).toEqual([]);
+      for (const codec of ['number', 'boolean', 'unix-ms', 'unix-s'] as const) {
+        expect(yield* keys(codec, Filter.eq(undefined)), codec).toEqual(['1', '2', '3', '4']);
+      }
+      expect(yield* keys('string', Filter.eq(undefined))).toEqual(['3']);
+      expect(yield* keys('number', 16)).toEqual(['5']);
+      expect(yield* keys('boolean', true)).toEqual(['5']);
     }),
   );
 

@@ -205,6 +205,68 @@ describe('Row', () => {
     });
   });
 
+  test('each codec shows the stored values of its grammar and no other', ({ expect }) => {
+    const shown = (codec: Mount.Codec, value: unknown) =>
+      Row.readValue({ kind: 'column', field: 'value', column: 'value', codec }, { value });
+    const blob = new Uint8Array([0x31]);
+    const cases: [Mount.Codec, unknown, unknown][] = [
+      ['number', 1.5, 1.5],
+      ['number', 0.1 + 0.2, 0.1 + 0.2],
+      ['number', -0, 0],
+      ['number', 9007199254740993n, 2 ** 53],
+      ['number', '+5', 5],
+      ['number', '-0', 0],
+      ['number', '007', 7],
+      ['number', '1.50', 1.5],
+      ['number', '9223372036854775808', 2 ** 63],
+      ['number', '9223372036854775809', undefined],
+      ['number', '0.1234567890123456', undefined],
+      ...['0x10', '1e3', '1E3', ' 12 ', '.5', '5.', 'Infinity', 'NaN', '', 'abc', '12abc', '12\n', '\u0661'].map(
+        (text): [Mount.Codec, unknown, unknown] => ['number', text, undefined],
+      ),
+      ...[Number.POSITIVE_INFINITY, Number.NaN, blob, true, [1]].map((value): [Mount.Codec, unknown, unknown] => [
+        'number',
+        value,
+        undefined,
+      ]),
+      ['boolean', 0, false],
+      ['boolean', 2, true],
+      ['boolean', '0.0', false],
+      ['boolean', 'true', true],
+      ['boolean', 'false', false],
+      ['boolean', false, false],
+      ['boolean', 'TRUE', undefined],
+      ['boolean', '0x0', undefined],
+      ['boolean', '', undefined],
+      ['boolean', blob, undefined],
+      ['string', ' a ', ' a '],
+      ['string', '', ''],
+      ['string', true, 'true'],
+      ['string', 9007199254740993n, '9007199254740993'],
+      ['string', 1.5, '1.5'],
+      ['string', -0, '0'],
+      ['string', 0.0001, '0.0001'],
+      ['string', 0.00001, undefined],
+      ['string', 0.1 + 0.2, undefined],
+      ['string', 1e21, undefined],
+      ['string', 2 ** 53, undefined],
+      ['string', 'a\0b', undefined],
+      ['string', blob, undefined],
+      ['unix-ms', '1000', '1970-01-01T00:00:01.000Z'],
+      ['unix-ms', 1.9, '1970-01-01T00:00:00.001Z'],
+      ['unix-ms', 253_402_300_799_999, '9999-12-31T23:59:59.999Z'],
+      ['unix-ms', 253_402_300_800_000, undefined],
+      ['unix-ms', -62_167_219_200_001, undefined],
+      ['unix-ms', '1970-01-01T00:00:01.000Z', undefined],
+      ['unix-s', 1.5, '1970-01-01T00:00:01.500Z'],
+      ['unix-s', '1e3', undefined],
+      ['unix-s', blob, undefined],
+    ];
+    for (const [codec, value, expected] of cases) {
+      expect(shown(codec, value), `${codec} ${String(value)}`).toBe(expected);
+    }
+  });
+
   test('stripKey removes the prefix an id column carries', () => {
     const mapping: Mount.TypeMapping = {
       ...organizations,

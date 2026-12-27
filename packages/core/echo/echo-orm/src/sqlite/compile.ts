@@ -10,7 +10,7 @@ import type { QueryAST } from '@dxos/echo-protocol';
 import * as Limits from '../Limits.ts';
 import type * as Mount from '../Mount.ts';
 import { matchesType } from '../routing.ts';
-import type * as Row from '../Row.ts';
+import * as Row from '../Row.ts';
 import type * as RowId from '../RowId.ts';
 import {
   type Context,
@@ -169,10 +169,14 @@ const compileAfter = (order: readonly OrderTerm[], position: readonly unknown[])
 /** Every column `Row` reads, once each under its own name. */
 const selectColumns = (mapping: Mount.TypeMapping): string[] => {
   const plain = new Set<string>(mapping.rowVersion?.kind === 'column' ? [mapping.rowVersion.column] : []);
+  // The columns that only codecs with a grammar read, which take a large integer as text.
+  const decoded = new Set<string>();
   const refs = new Set<string>();
   for (const field of mapping.fields) {
     switch (field.kind) {
       case 'column':
+        (Row.GRAMMAR_CODECS.has(field.codec) ? decoded : plain).add(field.column);
+        break;
       case 'enum':
         plain.add(field.column);
         break;
@@ -187,12 +191,22 @@ const selectColumns = (mapping: Mount.TypeMapping): string[] => {
 
   return [
     ...Array.from(plain, (column) => `${columnOf(mapping, column)} AS ${quote(column)}`),
+    ...Array.from(decoded)
+      .filter((column) => !plain.has(column))
+      .map((column) => `${exactColumn(columnOf(mapping, column))} AS ${quote(column)}`),
     // Text keeps a foreign key above 2^53 exact; a column another field reads must keep its own type.
     ...Array.from(refs)
-      .filter((column) => !plain.has(column))
+      .filter((column) => !plain.has(column) && !decoded.has(column))
       .map((column) => `CAST(${columnOf(mapping, column)} AS TEXT) AS ${quote(column)}`),
   ];
 };
+
+/** `column` as every driver returns it whole: a large integer as its digits, and null for text with a zero byte. */
+const exactColumn = (column: string): string =>
+  [
+    `CASE WHEN typeof(${column}) = 'integer' AND ${column} NOT BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER} THEN CAST(${column} AS TEXT)`,
+    `WHEN typeof(${column}) = 'text' AND NOT ${isWhole(column)} THEN NULL ELSE ${column} END`,
+  ].join(' ');
 
 const compileSelection = (
   query: QueryAST.Query,
@@ -477,13 +491,11 @@ const compileProperty = (
           return filter.operator === 'neq' ? TRUE : FALSE;
         }
         if (filter.value === undefined) {
-          // Text that is no number is null under its codec, but the field is not absent.
-          const stored = field.kind === 'column' ? { sql: columnOf(mapping, field.column), params: [] } : expression;
           switch (filter.operator) {
             case 'eq':
-              return append(stored, 'IS NULL');
+              return append(expression, 'IS NULL');
             case 'neq':
-              return append(stored, 'IS NOT NULL');
+              return append(expression, 'IS NOT NULL');
             default:
               return FALSE;
           }
@@ -772,32 +784,68 @@ const fieldExpression = (
   }
 };
 
-/** A column's value as `Row` decodes it, with a boolean as 0 or 1 and a time in milliseconds. */
+/**
+ * A column's value as `Row` decodes it, with a boolean as 0 or 1 and a time in milliseconds.
+ * It is null for a stored value outside the grammar of the codec, which `Row` leaves out.
+ */
 const decodedColumn = (column: string, codec: Exclude<Mount.Codec, 'json' | 'bytes'> | undefined): string => {
   switch (codec) {
-    case 'string': {
-      const integer = `CAST(${column} AS INTEGER)`;
-      // SQLite writes 1.0 where JS writes 1.
-      return `CAST(CASE WHEN typeof(${column}) = 'real' AND ${column} = ${integer} THEN ${integer} ELSE ${column} END AS TEXT)`;
-    }
+    case 'string':
+      return textOf(column);
     case 'number':
       return numberOf(column);
     case 'boolean':
-      return `CASE WHEN ${column} IS NOT NULL THEN ${numberOf(column)} IS NOT 0 END`;
+      return `CASE ${column} ${BYTE_ORDER} WHEN 'true' THEN 1 WHEN 'false' THEN 0 ELSE ${numberOf(column)} <> 0 END`;
     case 'unix-ms':
-      return `CAST(${numberOf(column)} AS INTEGER)`;
+      return timeOf(numberOf(column));
     case 'unix-s':
-      return `CAST(${numberOf(column)} * 1000 AS INTEGER)`;
+      return timeOf(`(${numberOf(column)}) * 1000`);
     case 'iso-date':
     case undefined:
       return column;
   }
 };
 
-/** What JS's `Number` makes of a column; null for text that is no decimal number, as SQL has no NaN. */
-const numberOf = (column: string): string =>
-  // Comparing with a numeric cast converts text only when all of it is a number, where the cast alone reads a prefix.
-  `CASE WHEN typeof(${column}) <> 'text' OR CAST(${column} AS NUMERIC) = ${column} THEN CAST(${column} AS REAL) WHEN trim(${column}, char(9, 10, 11, 12, 13, 32)) = '' THEN 0.0 END`;
+/** Tells text without a zero byte, where drivers and functions of SQLite cut it. */
+const isWhole = (column: string): string => `instr(${column}, char(0)) = 0`;
+
+/** The SQL of `toText` in `Row`. */
+const textOf = (column: string): string => {
+  const integer = `CAST(${column} AS INTEGER)`;
+  // A cast to text writes as many digits as the version of SQLite likes.
+  const decimal = `printf('%!.${Row.MAX_DECIMAL_DIGITS}g', ${column})`;
+  const real = [
+    `WHEN abs(${column}) > ${Number.MAX_SAFE_INTEGER} THEN NULL`,
+    // SQLite writes 1.0 where JS writes 1.
+    `WHEN ${column} = ${integer} THEN CAST(${integer} AS TEXT)`,
+    `WHEN abs(${column}) >= ${Row.MIN_TEXT_FRACTION} AND CAST(${decimal} AS REAL) = ${column} THEN ${decimal}`,
+  ];
+  return `CASE typeof(${column}) WHEN 'text' THEN CASE WHEN ${isWhole(column)} THEN ${column} END WHEN 'integer' THEN CAST(${column} AS TEXT) WHEN 'real' THEN CASE ${real.join(' ')} END END`;
+};
+
+/** The SQL of `toNumber` in `Row`. */
+const numberOf = (column: string): string => {
+  const unsigned = `substr(${column}, 1 + (substr(${column}, 1, 1) IN ('+', '-')))`;
+  const isPlain = [
+    `${unsigned} NOT GLOB '*[^0-9.]*'`,
+    `${unsigned} GLOB '[0-9]*'`,
+    `${unsigned} GLOB '*[0-9]'`,
+    `${unsigned} NOT GLOB '*.*.*'`,
+    isWhole(column),
+  ].join(' AND ');
+  const digits = Row.MAX_INTEGER_DIGITS;
+  const text = [
+    `WHEN NOT (${isPlain}) THEN NULL`,
+    `WHEN instr(${column}, '.') > 0 THEN CASE WHEN length(${unsigned}) <= ${Row.MAX_DECIMAL_DIGITS + 1} THEN CAST(${column} AS REAL) END`,
+    // By way of an integer, as a cast of long text to a real is not exact.
+    `WHEN length(${unsigned}) < ${digits.length} OR (length(${unsigned}) = ${digits.length} AND ${unsigned} <= '${digits}') THEN CAST(CAST(${column} AS INTEGER) AS REAL)`,
+  ];
+  return `CASE typeof(${column}) WHEN 'integer' THEN CAST(${column} AS REAL) WHEN 'real' THEN CASE WHEN abs(${column}) < 9e999 THEN ${column} END WHEN 'text' THEN CASE ${text.join(' ')} END END`;
+};
+
+/** The SQL of `toTime` in `Row`, given the number of milliseconds. */
+const timeOf = (millis: string): string =>
+  `CASE WHEN (${millis}) BETWEEN ${Row.TIME_RANGE.min} AND ${Row.TIME_RANGE.max} THEN CAST(${millis} AS INTEGER) END`;
 
 /** Like {@link fieldExpression}, but yields values that compare with those of another mapping of the type. */
 const orderExpression = (

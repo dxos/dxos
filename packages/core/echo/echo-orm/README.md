@@ -86,10 +86,20 @@ client of a mounted source, whose schema must stay as it is.
 - A table is mapped by one type of a mount. `extras` is refused, as nothing reads it yet.
 - A filter or an order on a list element, such as `emails.0.value`, works only when the mount maps no later element of
   that list. A null leaves no gap in a list, so another column could show there; the answer is cut instead.
-- The `number` codec reads decimal text only. Text such as `0x10` or `Infinity` matches no number.
-- The `string` codec compares a decimal of more than 15 digits, or one written with an exponent, as SQLite spells it,
-  which differs from the text the row shows.
-- An integer above 2^53 in the column of a plain field fails its whole source for that page.
+- A codec reads a stored value by the grammar below, in the row and in a filter or an order alike. A value outside it,
+  such as a blob, is absent.
+- An integer above 2^53 in the column of a plain field fails its whole source for that page, and so it does for a field
+  with one of these codecs that reads the same column.
+
+| Codec               | What it reads                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `number`            | A finite number, or text that is a sign (optional), digits, and a point with digits (optional).    |
+| `boolean`           | What `number` reads, where 0 is false and the rest true, and the text `true` or `false`.           |
+| `unix-ms`, `unix-s` | What `number` reads, cut to a millisecond, from the year 0 to 9999.                                |
+| `string`            | Text without a zero byte, an integer, and a real of up to 15 digits from 0.0001 to 2^53 in size.   |
+
+- Text such as `0x10`, `1e3`, `.5`, `Infinity` or ` 12 ` is therefore no number. Neither is text with a fraction of more
+  than 15 digits in all, or an integer beyond 2^63. ISO text is no time under `unix-ms` or `unix-s`.
 
 ### Size of an answer
 
