@@ -2311,3 +2311,9 @@ decision D-99: No migration. The `echo-fk` address replaces the earlier stored f
   by: user:richburdon
   affects: [F-5.7]
 ```
+
+```mdl
+decision D-100: Approve [D-89] to [D-93].
+  date: 2026-12-27
+  by: user:richburdon
+```
