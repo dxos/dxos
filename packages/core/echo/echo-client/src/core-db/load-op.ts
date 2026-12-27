@@ -172,10 +172,18 @@ export class LoadOpTable {
       }
       const probed = backend.probe(op.uri);
       if (probed) {
+        // A backend registered earlier may still be loading, and its late answer would overwrite this one.
+        op.cancel?.();
+        op.cancel = undefined;
         this.#set(op, 'ready', probed);
       } else if (op.maxCeiling !== 'working-set') {
         op.cancel?.();
-        op.cancel = backend.load(op.uri, op.maxCeiling, (state, result) => this.#set(op, state, result));
+        op.cancel = backend.load(op.uri, op.maxCeiling, (state, result) => {
+          // Progress would put a settled request back to waiting.
+          if (state === 'ready' || state === 'unavailable') {
+            this.#set(op, state, result);
+          }
+        });
       }
     }
   }

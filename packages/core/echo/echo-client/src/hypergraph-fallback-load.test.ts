@@ -8,7 +8,7 @@ import { Obj } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
 import { EID, EntityId } from '@dxos/keys';
 
-import { type LoadBackend } from './core-db/index.ts';
+import { type LoadBackend, type LoadOpState, type LoadResult } from './core-db/index.ts';
 import { type EchoDatabase } from './proxy-db/index.ts';
 import { EchoTestBuilder } from './testing/index.ts';
 
@@ -42,6 +42,27 @@ describe('fallback load backend', () => {
     };
   };
 
+  /** Holds nothing in memory; its load reports only what the test tells it to, until cancelled. */
+  const makeManualBackend = () => {
+    let listener: Parameters<LoadBackend['load']>[2] | undefined;
+    const backend: LoadBackend = {
+      probe: () => undefined,
+      load: (_uri, _source, set) => {
+        listener = set;
+        return () => {
+          listener = undefined;
+        };
+      },
+    };
+    return {
+      backend,
+      get active() {
+        return listener !== undefined;
+      },
+      report: (state: LoadOpState, result?: LoadResult) => listener?.(state, result),
+    };
+  };
+
   test('a load held since before the registration is answered by the backend', async ({ expect }) => {
     const person = Obj.make(TestSchema.Person, { name: 'john' });
     const request = resolve(person.id, 'disk');
@@ -65,6 +86,47 @@ describe('fallback load backend', () => {
     expect(request.getResult()).toBe(person);
     request.abort();
   });
+
+  test('a replaced backend does not overwrite the answer of its replacement', async ({ expect }) => {
+    const person = Obj.make(TestSchema.Person, { name: 'john' });
+    const request = resolve(person.id, 'disk');
+    expect(await request.wait()).toBeUndefined();
+
+    const replaced = makeManualBackend();
+    db.graph.registerFallbackLoadBackend(db.spaceId, replaced.backend);
+    expect(replaced.active).toBe(true);
+
+    db.graph.registerFallbackLoadBackend(db.spaceId, makeBackend(person, { cached: true }));
+    expect(request.getResult()).toBe(person);
+
+    replaced.report('unavailable');
+    expect(request.state).toBe('ready');
+    expect(request.getResult()).toBe(person);
+    expect(replaced.active).toBe(false);
+    request.abort();
+  });
+
+  test.for(['ready', 'unavailable'] as const)(
+    'a settled load does not wait on the progress of a backend that ends %s',
+    async (final, { expect }) => {
+      const person = Obj.make(TestSchema.Person, { name: 'john' });
+      const request = resolve(person.id, 'disk');
+      expect(await request.wait()).toBeUndefined();
+
+      const manual = makeManualBackend();
+      db.graph.registerFallbackLoadBackend(db.spaceId, manual.backend);
+      for (const progress of ['pending', 'requesting'] as const) {
+        manual.report(progress);
+        expect(request.state).toBe('unavailable');
+        expect(await request.wait()).toBeUndefined();
+      }
+
+      manual.report(final, final === 'ready' ? { result: person, strongDeps: [] } : undefined);
+      expect(request.state).toBe(final);
+      expect(await request.wait()).toBe(final === 'ready' ? person : undefined);
+      request.abort();
+    },
+  );
 
   test('a load of another space is left alone', async ({ expect }) => {
     const person = Obj.make(TestSchema.Person, { name: 'john' });
