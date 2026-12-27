@@ -134,6 +134,20 @@ describe('createInvitationLink', () => {
     expect(Account.accountErrorType(error)).toBe('no_invitations_remaining');
     expect(spent.calls).toEqual([]);
   });
+
+  test.for(['getAccount', 'issueAccountInvitation'] as const)(
+    'fails when Hub never answers %s',
+    async (call, { expect }) => {
+      useFakeTimers();
+      const { hub, create } = setup();
+      hub[call] = () => new Promise<never>(() => {});
+      const failed = vi.fn();
+      void create().catch(failed);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(failed).toHaveBeenCalledWith(expect.any(Account.InvitationIssueError));
+    },
+  );
 });
 
 describe('getStatus', () => {
@@ -171,7 +185,7 @@ describe('signUpWithEmail', () => {
     const ensureIdentity = Effect.succeed(
       buf.create(IdentitySchema, { did: 'did:halo:me', identityKey: fromPublicKey(PublicKey.random()) }),
     );
-    const failed = vi.fn();
+    const settled = vi.fn();
     void EffectEx.runAndForwardErrors(
       Account.signUpWithEmail({
         hub,
@@ -180,10 +194,10 @@ describe('signUpWithEmail', () => {
         ensureIdentity,
         redemptionTimeout: options.redemptionTimeout,
       }),
-    ).catch(failed);
+    ).then(settled, settled);
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(failed).toHaveBeenCalledTimes(options.ended ? 1 : 0);
+    expect(settled).toHaveBeenCalledTimes(options.ended ? 1 : 0);
   });
 });
 

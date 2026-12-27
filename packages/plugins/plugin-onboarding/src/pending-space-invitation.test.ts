@@ -28,6 +28,20 @@ describe('PendingSpaceInvitation', () => {
     expect(await pending.take()).toBe('space-code');
   });
 
+  test('an invitation that storage does not accept is held until the page closes', async ({ expect }) => {
+    const storage = createMemoryStorage();
+    storage.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    const pending = new PendingSpaceInvitation(storage);
+    pending.stash('space-code', { code: 'XK4F9P2A', email: 'guest@example.com' });
+    expect(pending.account).toEqual({ code: 'XK4F9P2A', email: 'guest@example.com' });
+
+    pending.settleAccount();
+    expect(await pending.take()).toBe('space-code');
+    expect(await pending.take()).toBeUndefined();
+  });
+
   test('an invitation held past a day is dropped', async ({ expect }) => {
     vi.useFakeTimers();
     onTestFinished(() => {

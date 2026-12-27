@@ -340,7 +340,12 @@ export const createInvitationLink = Effect.fn(function* <E>({
   const { invitationsRemaining } = yield* Effect.tryPromise({
     try: () => hub.getAccount(DxContext.default()),
     catch: InvitationIssueError.wrap(),
-  });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(LOOKUP_TIMEOUT_MS),
+      orElse: () => Effect.fail(new InvitationIssueError({ message: 'Hub did not answer.' })),
+    }),
+  );
   if (invitationsRemaining <= 0) {
     const type: AccountErrorType = 'no_invitations_remaining';
     return yield* Effect.fail(new InvitationIssueError({ context: { type } }));
@@ -350,7 +355,13 @@ export const createInvitationLink = Effect.fn(function* <E>({
   const { code } = yield* Effect.tryPromise({
     try: () => hub.issueAccountInvitation(DxContext.default()),
     catch: InvitationIssueError.wrap(),
-  });
+  }).pipe(
+    Effect.timeoutOrElse({
+      // Longer than a lookup, since Hub can still issue the invitation after this gives up.
+      duration: '20 seconds',
+      orElse: () => Effect.fail(new InvitationIssueError({ message: 'Hub did not answer.' })),
+    }),
+  );
   return { link: withAccountInvitation(link, { code, email }), code };
 });
 

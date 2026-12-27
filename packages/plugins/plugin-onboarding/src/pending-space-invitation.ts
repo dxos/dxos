@@ -35,6 +35,9 @@ const defaultStorage = (): PendingSpaceInvitationStorage | undefined => {
  * Kept in `localStorage` because a magic-link or OAuth sign-in finishes in a new tab.
  */
 export class PendingSpaceInvitation {
+  /** What storage did not accept, held for as long as the page is open. */
+  private _unsaved?: Entry;
+
   constructor(private readonly _storage: PendingSpaceInvitationStorage | undefined = defaultStorage()) {}
 
   stash(code: string, account?: AccountInvitation): void {
@@ -83,17 +86,19 @@ export class PendingSpaceInvitation {
     if (entry?.account) {
       return undefined;
     }
+    this._unsaved = undefined;
     this._storage?.removeItem(PENDING_SPACE_INVITATION_KEY);
     return entry?.code;
   }
 
   private _read(): Entry | undefined {
     try {
-      const raw = this._storage?.getItem(PENDING_SPACE_INVITATION_KEY);
-      if (!raw) {
+      const entry: Partial<Entry> | null =
+        this._unsaved ?? JSON.parse(this._storage?.getItem(PENDING_SPACE_INVITATION_KEY) ?? 'null');
+      if (!entry) {
         return undefined;
       }
-      const { code, storedAt, account }: Partial<Entry> = JSON.parse(raw);
+      const { code, storedAt, account } = entry;
       if (typeof code !== 'string' || typeof storedAt !== 'number' || Date.now() - storedAt >= MAX_AGE_MS) {
         return undefined;
       }
@@ -105,10 +110,14 @@ export class PendingSpaceInvitation {
   }
 
   private _write(entry: Entry): void {
+    this._unsaved = entry;
     try {
-      this._storage?.setItem(PENDING_SPACE_INVITATION_KEY, JSON.stringify(entry));
+      if (this._storage) {
+        this._storage.setItem(PENDING_SPACE_INVITATION_KEY, JSON.stringify(entry));
+        this._unsaved = undefined;
+      }
     } catch (error) {
-      log.warn('could not hold space invitation', { error });
+      log.warn('could not store space invitation', { error });
     }
   }
 }

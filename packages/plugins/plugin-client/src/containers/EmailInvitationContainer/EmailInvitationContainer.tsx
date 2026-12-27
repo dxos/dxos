@@ -4,7 +4,7 @@
 
 import { useAtom } from '@effect/atom-react/Hooks';
 import * as Effect from 'effect/Effect';
-import React, { type FormEvent, useState } from 'react';
+import React, { type FormEvent, useRef, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Account from '@dxos/app-toolkit/Account';
@@ -39,6 +39,7 @@ export const EmailInvitationContainer = ({ space, createLink }: EmailInvitationC
   const [created, setCreated] = useState<Created>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const issuedRef = useRef(false);
 
   UiHooks.useAsyncEffect(async () => {
     if (!hub) {
@@ -46,7 +47,10 @@ export const EmailInvitationContainer = ({ space, createLink }: EmailInvitationC
     }
     try {
       const account = await hub.getAccount(new Context());
-      setCache((prev) => ({ ...prev, account, fetchedAt: Date.now() }));
+      // Read before an invitation was issued, the account still counts it as unspent.
+      if (!issuedRef.current) {
+        setCache((prev) => ({ ...prev, account, fetchedAt: Date.now() }));
+      }
     } catch (err) {
       // Offline, the cached account still says how many invitations were left.
       if (Account.isAccountMissing(err)) {
@@ -69,6 +73,7 @@ export const EmailInvitationContainer = ({ space, createLink }: EmailInvitationC
         Account.createInvitationLink({ hub, email: address, createLink: Effect.tryPromise(() => createLink()) }),
       );
       if (code) {
+        issuedRef.current = true;
         setCache((prev) => AccountCache.recordIssuedInvitation(prev, code));
       }
       setCreated({ link, email: address, newAccount: code !== undefined });

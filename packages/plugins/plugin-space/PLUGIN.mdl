@@ -512,7 +512,8 @@ feat F-2: Membership and Sharing
     then: they get a single-use link that admits its holder as an editor; when the address has no account, the link also carries an account invitation and the address
   req F-2.6:
     when: someone without an account opens a link that carries both invitations
-    then: they confirm or change the address, the account is created, and only then do they join the space
+    then: they confirm or change the address, the account is created, and only then do they join the space. If creating
+          the account fails after their identity exists, they can continue without one, which also joins the space
 ```
 
 ```mdl
@@ -2347,7 +2348,7 @@ decision D-155: A member invites someone who has no account by entering their em
 ```
 
 ```mdl
-decision D-156: The guest confirms the address before anything is redeemed, and joins the space only once the account exists. A link made from an email address is single-use and admits an editor.
+decision D-156: The guest confirms the address before anything is redeemed, and joins the space only once the account exists or they choose to continue without one. A link made from an email address is single-use and admits an editor.
   date: 2026-12-26
   by: agent:claude-code
   for: user:wittjosiah
