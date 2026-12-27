@@ -81,6 +81,8 @@ const meta = {
         ClientPlugin.make({
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
+              // The space of the story before belongs to a closed client.
+              sharedSpace = undefined;
               yield* Effect.promise(() => client.halo.createIdentity());
               const space = yield* Effect.promise(() => client.spaces.create());
               yield* Effect.promise(() => space.waitUntilReady());
@@ -143,13 +145,13 @@ export const TestEmailInvitation: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const email = await canvas.findByTestId('emailInvitation.email', undefined, { timeout: 10_000 });
-    const space = required(sharedSpace, 'space');
+    const space = await waitFor(() => required(sharedSpace, 'space'), { timeout: 10_000 });
     const invitations = () =>
       space.invitations
         .get()
         .map((invitation) => invitation.get())
         .filter(({ state }) => state !== Invitation_State.CANCELLED);
-    await waitFor(() => expect(invitations()).toHaveLength(1));
+    await waitFor(() => expect(invitations()).toHaveLength(1), { timeout: 10_000 });
 
     await userEvent.type(email, 'member@example.com{Enter}');
     await canvas.findByTestId('emailInvitation.link', undefined, { timeout: 10_000 });
