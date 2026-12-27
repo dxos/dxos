@@ -1,6 +1,7 @@
 ---
 '@dxos/compute': minor
 '@dxos/plugin-assistant': minor
+'@dxos/plugin-github': minor
 ---
 
 A chat or a project can name the folder its agents work in on each device (`@dxos/compute/Workspace`): the dev shell's Bash and Edit tools and Claude Code run there, sessions created from a project inherit its folder, and a chat whose folder is on another device is told so instead of running elsewhere. The folder is set in a chat's properties or in the project's "Code folder on this device". A folder chosen for a project before this is copied onto the project when the app starts.
@@ -14,3 +15,5 @@ Gemini models can write up to 64,000 tokens, thinking included, where a turn tha
 A parallel thread whose process died no longer reads as running, and stopping a chat ends its threads. A thread is titled by what was asked, without the notes the system adds and with a link as its label. A long task list that was hidden and shown again draws its rows, and a long chat summarized with steps on no longer fails to record its prompt.
 
 `dx session prompt` sends a prompt or an event to a chat of an open Composer app (`DX_HOST`), waits until its agent has finished, and prints the answer.
+
+Pull request walkthroughs are written by Gemini 4 Carbon instead of Claude Sonnet 5.

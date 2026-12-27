@@ -24,7 +24,7 @@ import { fillWalkthrough } from '../walkthrough/fill.ts';
 import { SYSTEM_PROMPT, buildPrompt } from '../walkthrough/prompt.ts';
 import { fetchPullRequest, parsePullRequestUrl } from './github.ts';
 
-const MODEL = 'com.anthropic.model.claude-sonnet-5.default';
+const MODEL = 'com.google.model.gemini-4-carbon.default';
 
 type Phase = 'idle' | 'fetching' | 'generating' | 'filling' | 'done';
 
