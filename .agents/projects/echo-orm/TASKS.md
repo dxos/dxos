@@ -1,6 +1,6 @@
 # ECHO ORM — Tasks
 
-_Resume: phase 2, the client read path; start with the "Do these first" items. Uncommitted: none. Last: phase 1 done, with the differential suite and the README of `@dxos/echo-orm`._
+_Resume: phase 2, the client read path; start with the "Do these first" items. Uncommitted: none. Last: phase 1 done and reviewed; the `stories-orm` stories run on `@dxos/echo-orm`._
 
 Spec and decisions: [SPEC.mdl](./SPEC.mdl). Notes, costs and spike findings: [DESIGN.md](./DESIGN.md).
 
@@ -28,6 +28,7 @@ Agree the design before any code.
 - [x] **Phase 1: read-only federator** — plan in `.agents/superpowers/plans/2026-12-27-echo-orm-phase-1.md` (11 tasks).
 - [x] **User approves the fill-ins for paging and annotations** — SPEC.mdl D-45.
 - [x] **Third spike: stars and labels, paging, keyboard list, masonry, `@dxos/random` names** — findings in DESIGN.md.
+- [x] **Run the `stories-orm` stories on `@dxos/echo-orm`** — the spike's fixture, mapping and compiler are deleted; a thin in-process bridge in `stories-orm/src/orm` hands `space.db` queries to `Federator`. The detail pane lists orders from the second database.
 - [x] **User approves the decisions made after approval** — SPEC.mdl D-39.
 - [x] **Address dmaretskyi's review of the protocol** — two verbs, compute `Service` contract, adapter-owned SQL, read-only Mount record; SPEC.mdl D-30 to D-38.
 
@@ -94,6 +95,7 @@ The other differences are by design and are listed under Limits in the package R
 
 Do these first:
 
+- [ ] **Replace the story's bridge** — it passes the page cursor beside the query, because an ECHO query carries none; replicated objects sort before all mapped rows; a query the federator refuses rejects `db.query`; the federator reports no matched total or plan.
 - [ ] **Correct two spec lines** — in SPEC.mdl, `PageCursor.missing` also holds `anchor:mount/table` and `probe:mount/table` keys, and F-4.7 should say each mounted table, not each source, costs one keyset read.
 - [ ] **Clone `const` values in `Row`** — a `const` field's object is returned by reference, so a column field under it writes into the mapping.
 - [ ] **Split `Federator.ts` and `compile.ts`** — cursor codec, planning and merge; joins and filters.

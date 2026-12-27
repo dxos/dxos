@@ -527,7 +527,9 @@ const OrderList = ({ orders, empty }: OrderListProps) => {
 export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps) => {
   const [organizationText, setOrganizationText] = useState('');
   const [personText, setPersonText] = useState('');
-  const [selectedId, setSelectedId] = useState<string>();
+  // The object is held, not its id: a search can drop it from the list while its detail stays open.
+  const [selected, setSelected] = useState<Organization.Organization>();
+  const selectedId = selected?.id;
   const keyboard = useRef(false);
 
   const organizationQuery = useMemo(() => {
@@ -536,7 +538,6 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
     return filtered.orderBy(Order.property('name', 'asc'));
   }, [organizationText]);
   const organizations = usePagedQuery(runQuery, organizationQuery, isOrganization);
-  const selected = organizations.objects.find((organization) => organization.id === selectedId);
 
   const personQuery = useMemo(() => {
     if (!selectedId) {
@@ -573,8 +574,9 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
   );
 
   const select = (id: string) => {
-    if (id !== selectedId) {
-      setSelectedId(id);
+    const next = organizations.objects.find((organization) => organization.id === id);
+    if (next && id !== selectedId) {
+      setSelected(next);
       setPersonText('');
     }
   };
