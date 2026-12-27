@@ -23,7 +23,7 @@ Agree the design before any code.
 - [ ] **Decide whether a versionless table may be written by comparing old values** — SPEC.mdl Q-3.
 - [ ] **Decide whether a tagged row is pinned in the row cache** — SPEC.mdl Q-4.
 - [x] **Decide how a developer adds a Source to EDGE** — own worker (SPEC.mdl D-52, answers Q-5).
-- [ ] **Decide how a Source is secured** — SPEC.mdl Q-6 (how EDGE proves itself to a Source), Q-7 (changing and withdrawing the secret), Q-8 (where EDGE keeps it), Q-9 (which addresses a Source may name).
+- [x] **Decide how a Source is secured** — signed requests (D-57), a current and a next secret (D-58), the secret encrypted in its own store (D-59), public addresses only (D-60).
 - [ ] **Design the virtual adapter that maps ECHO queries onto OpenAPI calls** (SPEC.mdl D-51: external datasets are not copied into SQL) — for example `Organization`, `Project` and `Person` served from GitHub and npm through OpenAPI requests. `SourceAdapter` already takes the query AST and the mapping, not SQL, so an adapter need not be a database; the mapping would name operations and response paths where it now names tables and columns. Open points: paging by the API's own cursors, rate limits, and which predicates an API can push down.
 - [x] **Phase 1: read-only federator** — plan in `.agents/superpowers/plans/2026-12-27-echo-orm-phase-1.md` (11 tasks).
 - [x] **User approves the fill-ins for paging and annotations** — SPEC.mdl D-45.

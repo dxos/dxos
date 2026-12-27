@@ -1529,3 +1529,11 @@ decision D-59: Encrypted apart. A Source's secret is encrypted at rest in a stor
   answers: Q-8
   affects: [Source, F-1.2]
 ```
+
+```mdl
+decision D-60: Public only. EDGE refuses a Source address that resolves to a private or internal host.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-9
+  affects: [Source]
+```
