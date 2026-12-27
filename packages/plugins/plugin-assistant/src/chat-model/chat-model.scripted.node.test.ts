@@ -107,7 +107,12 @@ const providerFailure = (description: string) => ({
 const setup = Effect.fn(function* ({
   skills = [],
   decorateAgent,
-}: { skills?: Skill.Skill[]; decorateAgent?: (service: Agent.ServiceApi) => Agent.ServiceApi } = {}) {
+  reportStruggles,
+}: {
+  skills?: Skill.Skill[];
+  decorateAgent?: (service: Agent.ServiceApi) => Agent.ServiceApi;
+  reportStruggles?: boolean;
+} = {}) {
   const feed = yield* Database.add(Feed.make());
   const chat = yield* Database.add(Agent.makeSession({ name: 'Test', feed: Ref.make(feed) }));
   const runtime = yield* Effect.context<Database.Service>();
@@ -122,6 +127,7 @@ const setup = Effect.fn(function* ({
   const chatModel = new LiveChatModel(session, yield* makeTestRuntime, feed, spaceLayer, {
     chat: Ref.make(chat),
     observableRegistry: registry,
+    reportStruggles,
   });
   // Same options the chat model resolves with, so this is the session it drives rather than a rival.
   const agent = yield* AgentService.bindSession(chat, { location: 'local' });
@@ -172,6 +178,22 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         );
       },
       Effect.provide(testLayer([{ delay: '50 millis', parts: [text('Hello world.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a prompt still being sent when its chat closes reaches the agent',
+    Effect.fn(
+      function* ({ expect }) {
+        // Reporting struggles binds a skill before the request, which reads the session's bindings.
+        const { chatModel, recorder } = yield* setup({ reportStruggles: true });
+        yield* awaitPromise(() => chatModel.conversation.close());
+        chatModel.send({ message: 'Hello?' });
+        yield* awaitPromise(() => recorder.until((state) => state.thread === 'user[read]:"Hello?" | assistant:"Hi."'));
+        expect(recorder.values('error')).toEqual(['-']);
+      },
+      Effect.provide(testLayer([{ parts: [text('Hi.')] }])),
       TestHelpers.provideTestContext,
     ),
   );

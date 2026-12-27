@@ -222,11 +222,8 @@ export class Binder extends Resource {
 
   #bindingsQuery: QueryResult.QueryResult<Obj.Unknown> | undefined;
 
-  /**
-   * The first read of the feed's bindings, while it runs. A write made meanwhile waits for it, since the read would
-   * otherwise fold over what the write put in the atoms; on an open binder a write shows at once.
-   */
-  #following: Promise<void> | undefined;
+  /** Settles once the first read of the feed's bindings ends; undefined while it does not run. */
+  #reading: Promise<void> | undefined;
 
   /** {@link bindingWriteCount} at the last read of the bindings query. */
   #readWrites = 0;
@@ -324,12 +321,22 @@ export class Binder extends Resource {
       this.#pending = [];
       return;
     }
-    this.#following = this._follow();
-    try {
-      await this.#following;
-    } finally {
-      this.#following = undefined;
-    }
+    const following = this._follow();
+    const done = () => {
+      this.#reading = undefined;
+    };
+    // The caller of `open` gets the failure; a write needs only that the read is over.
+    this.#reading = following.then(done, done);
+    await following;
+  }
+
+  /**
+   * Settles once the bindings the feed already holds are read, if the binder is opening, and at once otherwise. It does
+   * not fail when that read does: `open` reports the failure, and the binder then has only what it is given. A write
+   * waits for it, since the read would otherwise fold over what the write put in the atoms.
+   */
+  async whenRead(): Promise<void> {
+    await this.#reading;
   }
 
   /**
@@ -529,8 +536,8 @@ export class Binder extends Resource {
   }
 
   async bind({ skills, objects }: BindingProps): Promise<void> {
-    if (this.#following) {
-      await this.#following;
+    if (this.#reading) {
+      await this.#reading;
     }
     const currentSkills = this._registry.get(this._skills);
     const currentObjects = this._registry.get(this._objects);
@@ -562,8 +569,8 @@ export class Binder extends Resource {
     if (!skills?.length && !objects?.length) {
       return;
     }
-    if (this.#following) {
-      await this.#following;
+    if (this.#reading) {
+      await this.#reading;
     }
 
     (skills ?? []).forEach((ref) => this.#bound.skills.delete(refKey(ref.uri)));
@@ -596,8 +603,8 @@ export class Binder extends Resource {
 
   /** Turns a connection's MCP server on or off for this conversation. */
   async setConnection(connection: Ref.Ref<Obj.Unknown>, enabled: boolean): Promise<void> {
-    if (this.#following) {
-      await this.#following;
+    if (this.#reading) {
+      await this.#reading;
     }
     const key = refKey(connection.uri);
     if (this.getConnections().get(key) === enabled) {

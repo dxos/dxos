@@ -510,14 +510,14 @@ export class LiveChatModel implements ChatModel {
   }
 
   async getTools(): Promise<Record<string, any>> {
-    await this._conversation.waitUntilOpen();
+    await this.context.whenRead();
     return this._runtime.runPromise(
       Effect.provide(this._conversation.getTools(), ToolExecutionServices.pipe(Layer.provideMerge(this._spaceLayer))),
     );
   }
 
   async getSystemPrompt(): Promise<string> {
-    await this._conversation.waitUntilOpen();
+    await this.context.whenRead();
     return this._runtime.runPromise(
       Effect.gen({ self: this }, function* () {
         const skills = this.context.getSkills();
@@ -1198,7 +1198,7 @@ export class LiveChatModel implements ChatModel {
       return;
     }
     // An opening session has yet to read what the feed binds, so the skill would look missing.
-    await this._conversation.waitUntilOpen();
+    await this.context.whenRead();
     const bound = this.context.getSkills().some((skill) => Obj.getMeta(skill).key === TurnReviewSkill.key);
     if (!bound) {
       await this.context.bind({ skills: [Ref.fromURI(Skill.registryURI(TurnReviewSkill.key))] });

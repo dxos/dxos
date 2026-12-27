@@ -160,7 +160,8 @@ export type CachedViewProps = {
 /**
  * A {@link TrajectoryView} that starts from cached checkpoints and folds only the items after them, so opening a long
  * chat reads what is new since the device last folded it rather than the whole feed. Until the checkpoints load it is
- * empty. A legacy record after them (whose conversion needs the whole feed) loads them again.
+ * empty; if they do not load, it folds the whole feed. A legacy record after them (whose conversion needs the whole
+ * feed) loads them again.
  */
 export const makeCachedTrajectoryView = ({ load, follow }: CachedViewProps): Atom.Atom<TrajectoryView> => {
   const base = Atom.make((get): Loaded | undefined => {
@@ -170,7 +171,13 @@ export const makeCachedTrajectoryView = ({ load, follow }: CachedViewProps): Ato
     });
     void load().then(
       (loaded) => open && get.setSelf({ base: loaded, tail: follow(loaded.cursor) }),
-      (error) => log.catch(error),
+      (error) => {
+        log.catch(error);
+        // The checkpoints only save work, and a view that is kept would stay empty for every chat that opens it.
+        if (open && Option.getOrUndefined(get.self<Loaded | undefined>()) === undefined) {
+          get.setSelf({ base: EMPTY_BASE, tail: follow(undefined) });
+        }
+      },
     );
     // A reload keeps showing what the view had until the new checkpoints arrive.
     return Option.getOrUndefined(get.self<Loaded>());

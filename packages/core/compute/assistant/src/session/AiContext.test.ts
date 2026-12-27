@@ -119,6 +119,38 @@ describe('AiContext.Binder', () => {
       .pipe(Effect.runPromise);
   });
 
+  test('a binding made while the first read of the feed fails is still written', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const object = yield* Database.add(Obj.make(TypeA, {}));
+
+      // The binder's query is private; any query result shares its prototype, which is where `run` lives.
+      const probe = yield* Effect.promise(() =>
+        RuntimeProvider.runPromise(Effect.succeed(runtime))(Feed.query(feed, Query.type(Trajectory.Event))),
+      );
+      const run = vi
+        .spyOn(Object.getPrototypeOf(probe), 'run')
+        .mockRejectedValueOnce(new Error('Timeout [30,000ms]: index query'));
+      const binder = new AiContext.Binder({ feed, runtime });
+      const opening = binder.open().then(
+        () => true,
+        () => false,
+      );
+      // `open` starts reading a microtask later.
+      yield* Effect.promise(() => Promise.resolve());
+      yield* Effect.promise(() => binder.bind({ objects: [Ref.make(object)] }));
+      const opened = yield* Effect.promise(() => opening);
+      run.mockRestore();
+
+      expect(opened).toBe(false);
+      expect(binder.getObjects().map(({ id }) => id)).toEqual([object.id]);
+      expect(yield* bindingEvents(feed)).toHaveLength(1);
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
   test('a holding binder writes its bindings only when flushed', async ({ expect }) => {
     await Effect.gen(function* () {
       const feed = Feed.make();
