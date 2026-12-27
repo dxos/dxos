@@ -11,7 +11,7 @@ A chat or a project can name the folder its agents work in on each device (`@dxo
 
 A chat with a working folder follows the repository there: the agent is given its `AGENTS.md` and `CLAUDE.md`, and a list of the skills in `.agents/skills` and `.claude/skills`, which it reads with `repo_skill`.
 
-Plugins can add behaviour around an agent's turns with `AssistantCapabilities.HarnessExtension`. Each chat gets its own extension, which can reach the chat's machine and folder. `Extension.restate` is now a function of the reason and is also asked when a turn begins; it answers with texts to keep in view, none to withdraw them, or `undefined` to leave them.
+Plugins can add behaviour around an agent's turns with `AssistantCapabilities.HarnessExtension`. Each chat gets its own extension, which asks for the services it uses, such as the machines, itself. `Extension.restate` is now a function of the reason and is also asked when a turn begins; it answers with texts to keep in view, none to withdraw them, or `undefined` to leave them.
 
 Gemini models can write up to 64,000 tokens, thinking included, where a turn that needed much thought used to end without a reply. A chat with Gemini goes on after a tool call that carries no signature, which includes a chat switched to it from another model.
 

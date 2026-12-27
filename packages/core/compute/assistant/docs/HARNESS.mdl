@@ -332,8 +332,6 @@ type ExtensionContext
   fields:
     chat:       Session
     feed:       Feed
-    machines?:  MachineService                       # absent: the runtime has none
-    workspace:  () → { machine, path } | null        # the session's folder on this device, resolved at each call
 ```
 
 ```mdl
@@ -671,8 +669,8 @@ feat F-10: Contributed extensions
     when: a contributed extension fails, or does not answer within 10 s
     then: that answer is left out, the failure is logged, and the turn goes on
   req F-10.5:
-    when: an extension asks for the session's folder and the folder is on another device
-    then: it gets an error that says so, never another folder
+    when: an extension uses something only some runtimes have, such as machines
+    then: it asks the session process for that service as it is built, and decides what to do without it
   req F-10.6:
     when: an extension that said a text answers that it has none
     then: a note withdraws the earlier text, once; an extension that cannot tell changes nothing
@@ -1364,4 +1362,12 @@ decision D-69: An extension's answer to `restate` is its texts, none to withdraw
   why: A text that stopped applying stayed in the conversation as the extension's latest word.
   rejected:
     - Withdrawing on a failure too, which would take back a true text over a passing fault.
+```
+
+```mdl
+decision D-70: What an extension is built from is the session and its feed. Machines and the session's folder are not part of it: an extension that uses them asks the session process for the service. Corrects [D-68].
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [ExtensionContext, F-10.5]
+  why: Machines are optional, and most extensions have no use for them.
 ```

@@ -32,8 +32,9 @@ const layer = (script: ScriptedLanguageModel.ScriptedTurn[] = []) =>
   AssistantTestLayer({
     types: [Alarm.Alarm],
     agent: {
-      extensions: () => ({ contributed: [repositoryInstructions, repositorySkills] }),
-      device: () => DEVICE,
+      extensions: () => ({
+        contributed: [repositoryInstructions({ device: () => DEVICE }), repositorySkills({ device: () => DEVICE })],
+      }),
     },
     aiService: scriptedAiService([...script, ...Array.from({ length: 8 }, () => ({ parts: [text('Done.')] }))]),
     extraServices: NodeMachine.layer,

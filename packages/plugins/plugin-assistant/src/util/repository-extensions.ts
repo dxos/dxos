@@ -5,13 +5,15 @@
 import * as Tool from 'effect/ai/Tool';
 import * as Toolkit from 'effect/ai/Toolkit';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import type * as Yaml from 'yaml';
 
 import { OpaqueToolkit } from '@dxos/ai';
 import { type Extension } from '@dxos/assistant';
+import type * as Agent from '@dxos/compute/Agent';
 import * as MachineService from '@dxos/compute/MachineService';
-import type * as Workspace from '@dxos/compute/Workspace';
+import * as Workspace from '@dxos/compute/Workspace';
 import { log } from '@dxos/log';
 
 import INSTRUCTIONS_SCRIPT from './read-instructions.sh?raw';
@@ -115,12 +117,33 @@ const listSkills = Effect.fnUntraced(function* (folder: Workspace.Resolved) {
 const clip = (text: string, length: number): string =>
   text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;
 
+export type RepositoryOptions = {
+  /** The key of the device the chat's process runs on, which picks the chat's folder there. */
+  readonly device: () => string | undefined;
+};
+
+type Folder = Effect.Effect<Workspace.Resolved | undefined, Workspace.UnavailableError | MachineService.MachineError>;
+
+/** The folder `chat` works in, looked up at each run as a person may change it; undefined where there are no machines. */
+const folderOf = Effect.fnUntraced(function* (
+  chat: Agent.Session,
+  { device }: RepositoryOptions,
+): Effect.fn.Return<Folder | undefined> {
+  const machines = Option.getOrUndefined(yield* Effect.serviceOption(MachineService.MachineService));
+  return (
+    machines &&
+    Effect.suspend(() => Workspace.resolve(chat, device())).pipe(
+      Effect.provideService(MachineService.MachineService, machines),
+    )
+  );
+});
+
 /**
  * What `read` says of the session's folder: nothing without one, which withdraws what an earlier folder said, and
  * `undefined` when it cannot be read, which its tools report.
  */
 const fromFolder =
-  (key: string, workspace: Extension.Context['workspace']) =>
+  (key: string, workspace: Folder) =>
   (
     read: (folder: Workspace.Resolved) => Effect.Effect<readonly string[], MachineService.MachineError>,
   ): Effect.Effect<readonly string[] | undefined> =>
@@ -137,11 +160,12 @@ const fromFolder =
 const INSTRUCTIONS_KEY = 'org.dxos.plugin.assistant.extension.repository-instructions';
 
 /** Keeps what a repository tells its agents (`AGENTS.md`, `CLAUDE.md`) in view of a chat that works in its folder. */
-export const repositoryInstructions: Extension.Definition = {
+export const repositoryInstructions = (options: RepositoryOptions): Extension.Definition => ({
   key: INSTRUCTIONS_KEY,
-  make: ({ machines, workspace }) =>
-    Effect.succeed(
-      machines && {
+  make: Effect.fnUntraced(function* ({ chat }) {
+    const workspace = yield* folderOf(chat, options);
+    return (
+      workspace && {
         name: 'repository-instructions',
         restate: () =>
           fromFolder(
@@ -167,9 +191,10 @@ export const repositoryInstructions: Extension.Definition = {
               ];
             }),
           ),
-      },
-    ),
-};
+      }
+    );
+  }),
+});
 
 const SKILLS_KEY = 'org.dxos.plugin.assistant.extension.repository-skills';
 
@@ -186,11 +211,12 @@ const RepoSkill = Tool.make(REPO_SKILL, {
 const SkillsToolkit = Toolkit.make(RepoSkill);
 
 /** Lists the skills of the repository a chat works in, and gives the model one's instructions when it asks. */
-export const repositorySkills: Extension.Definition = {
+export const repositorySkills = (options: RepositoryOptions): Extension.Definition => ({
   key: SKILLS_KEY,
-  make: ({ machines, workspace }) =>
-    Effect.succeed(
-      machines && {
+  make: Effect.fnUntraced(function* ({ chat }) {
+    const workspace = yield* folderOf(chat, options);
+    return (
+      workspace && {
         name: 'repository-skills',
         tools: OpaqueToolkit.make(
           SkillsToolkit,
@@ -232,6 +258,7 @@ export const repositorySkills: Extension.Definition = {
                   ],
             ),
           ),
-      },
-    ),
-};
+      }
+    );
+  }),
+});

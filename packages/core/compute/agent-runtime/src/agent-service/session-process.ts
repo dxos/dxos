@@ -33,7 +33,6 @@ import * as Skill from '@dxos/compute/Skill';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trajectory from '@dxos/compute/Trajectory';
-import * as Workspace from '@dxos/compute/Workspace';
 import { Annotation, Database, Feed, Obj, Ref, Registry } from '@dxos/echo';
 import { type DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -99,9 +98,6 @@ export interface SessionProcessOptions {
    * that plans each prompt into steps before any work starts (which needs steps), then those plugins contribute.
    */
   extensions?: () => ExtensionOptions | undefined;
-
-  /** The key of the device the process runs on, which picks the session's folder there (see `Workspace`). */
-  device?: () => string | undefined;
 
   /**
    * The MCP server a connection exposes. Defaults to the endpoint the connection stores itself, which
@@ -206,7 +202,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
       ServiceBroker.ServiceBroker,
     ],
     // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
-    // The machines are what contributed extensions read the session's folder with.
+    // Contributed extensions ask for the machines themselves (see `Extension.Definition`).
     optionalServices: [SqlService.SqlService, MachineService.MachineService],
     rpcs: Agent.SessionControlRpcs,
   }).pipe(
@@ -270,17 +266,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         const enabled = options.extensions?.();
         const threading = options.threading?.();
         const { db } = yield* Database.Service;
-        const machines = Option.getOrUndefined(yield* Effect.serviceOption(MachineService.MachineService));
-        const contributed = yield* buildExtensions(enabled?.contributed ?? [], {
-          chat,
-          feed,
-          machines,
-          workspace: machines
-            ? Effect.suspend(() => Workspace.resolve(chat, options.device?.())).pipe(
-                Effect.provideService(MachineService.MachineService, machines),
-              )
-            : Effect.succeed(undefined),
-        });
+        const contributed = yield* buildExtensions(enabled?.contributed ?? [], { chat, feed });
         const harness = yield* Harness.make({
           extensions: [
             ...(enabled?.steps || enabled?.supervisor

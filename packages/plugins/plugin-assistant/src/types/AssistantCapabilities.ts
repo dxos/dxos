@@ -164,8 +164,8 @@ export const SessionProcess = Capability.make<SessionProcessDefinition>()(
 
 /**
  * Behaviour around the turns of every chat the assistant's own agent runs on this device: tools, texts kept in the
- * model's view, follow-ups. Built for each chat as its process starts, with the machines it can reach and the folder it
- * works in; a contribution applies to processes started after it.
+ * model's view, follow-ups. Built for each chat as its process starts; a contribution applies to processes started after
+ * it.
  */
 export const HarnessExtension = Capability.make<Extension.Definition>()(
   `${AssistantNamespace.key}.capability.harnessExtension`,

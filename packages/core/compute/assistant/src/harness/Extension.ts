@@ -7,8 +7,6 @@ import type * as Scope from 'effect/Scope';
 
 import type { OpaqueToolkit } from '@dxos/ai';
 import type * as Agent from '@dxos/compute/Agent';
-import type * as MachineService from '@dxos/compute/MachineService';
-import type * as Workspace from '@dxos/compute/Workspace';
 import type { Database, Feed } from '@dxos/echo';
 import { Message } from '@dxos/types';
 
@@ -64,23 +62,17 @@ export interface Extension {
 export type Context = {
   readonly chat: Agent.Session;
   readonly feed: Feed.Feed;
-  /** The machines the session's process can reach; absent where its runtime has none. */
-  readonly machines?: MachineService.Service;
-  /**
-   * The folder the session works in and the machine that has it, as they are when it runs: a person may change the folder
-   * at any time. Undefined when the session has no folder, or its runtime no machines.
-   */
-  readonly workspace: Effect.Effect<
-    Workspace.Resolved | undefined,
-    Workspace.UnavailableError | MachineService.MachineError
-  >;
 };
 
 /** An extension a plugin contributes, built for each session as its process starts. */
 export type Definition = {
   /** Reverse-DNS id, named in the logs. */
   readonly key: string;
-  /** Undefined when the extension has nothing to do for the session. The scope closes with the session's process. */
+  /**
+   * Undefined when the extension has nothing to do for the session. The scope closes with the session's process. It runs
+   * with the services of that process, so one only some runtimes have, such as the machines, is asked for here with
+   * `Effect.serviceOption`.
+   */
   readonly make: (context: Context) => Effect.Effect<Extension | undefined, never, Database.Service | Scope.Scope>;
 };
 

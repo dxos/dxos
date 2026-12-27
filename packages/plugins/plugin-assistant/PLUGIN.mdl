@@ -1883,3 +1883,12 @@ ext op
     requires?: ServiceList
     note?: Prose
 ```
+
+```mdl
+decision D-95: The two repository extensions find the chat's machine and folder themselves, from the process's machine service and this device's key. Follows D-70 of the harness's spec; fills in [D-93].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13.5, F-13.6]
+  why: The harness and the agent service no longer know of machines, folders or devices.
+```

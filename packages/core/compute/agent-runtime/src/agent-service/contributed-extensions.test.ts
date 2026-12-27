@@ -6,6 +6,7 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import type * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as TestClock from 'effect/testing/TestClock';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +16,7 @@ import { afterEach, beforeEach, expect } from 'vitest';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { Alarm, type Extension, TrajectoryStore } from '@dxos/assistant';
 import * as NodeMachine from '@dxos/compute-runtime/node-machine';
-import type * as MachineService from '@dxos/compute/MachineService';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Workspace from '@dxos/compute/Workspace';
 import { Database, type Feed } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -38,27 +39,35 @@ const LONG_PROMPT = 'word '.repeat(100_000);
 const layer = (contributed: readonly Extension.Definition[], machines?: Layer.Layer<MachineService.MachineService>) =>
   AssistantTestLayer({
     types: [Alarm.Alarm],
-    agent: { extensions: () => ({ contributed }), device: () => DEVICE },
+    agent: { extensions: () => ({ contributed }) },
     aiService: scriptedAiService(Array.from({ length: 12 }, () => ({ parts: [text('Done.')] }))),
     ...(machines ? { extraServices: machines } : {}),
   });
 
-/** Keeps the text of the folder's `NOTES.md` in view, and says why when it cannot. */
+/** Keeps the text of the folder's `NOTES.md` in view with a service of the process, and says why when it cannot. */
 const notes: Extension.Definition = {
   key: 'com.example.extension.notes',
-  make: ({ workspace }) =>
-    Effect.succeed({
+  make: Effect.fnUntraced(function* ({ chat }) {
+    const machines = Option.getOrUndefined(yield* Effect.serviceOption(MachineService.MachineService));
+    if (!machines) {
+      return { name: 'notes', restate: () => Effect.succeed(['Notes: no machines.']) };
+    }
+    return {
       name: 'notes',
       restate: () =>
         Effect.gen(function* () {
-          const folder = yield* workspace;
+          const folder = yield* Workspace.resolve(chat, DEVICE);
           if (!folder) {
             return ['Notes: no folder.'];
           }
           const { bytes } = yield* folder.machine.readFile('NOTES.md');
           return [`Notes: ${new TextDecoder().decode(bytes)}`];
-        }).pipe(Effect.catch((error) => Effect.succeed([`Notes: ${error.name}.`]))),
-    }),
+        }).pipe(
+          Effect.provideService(MachineService.MachineService, machines),
+          Effect.catch((error) => Effect.succeed([`Notes: ${error.name}.`])),
+        ),
+    };
+  }),
 };
 
 const readNotes = (feed: Feed.Feed) =>
@@ -154,7 +163,7 @@ describe('contributed extensions (scripted)', () => {
               make: () => Effect.succeed({ name: 'stuck', restate: () => Effect.uninterruptible(Effect.never) }),
             },
           ],
-          { chat, feed, workspace: Effect.succeed(undefined) },
+          { chat, feed },
         );
         const answer = yield* Effect.forkChild(stuck.restate?.('began') ?? Effect.die('not built'));
         yield* TestClock.adjust('10 seconds');
@@ -175,7 +184,7 @@ describe('contributed extensions (scripted)', () => {
         const texts = (yield* TrajectoryStore.history(session.feed)).map((message) => Message.extractText(message));
         expect(texts).toContain('Done.');
         // The one after the failing ones still runs, in a process that has no machines.
-        expect(yield* readNotes(session.feed)).toEqual(['Notes: no folder.']);
+        expect(yield* readNotes(session.feed)).toEqual(['Notes: no machines.']);
       },
       Effect.provide(
         layer([
