@@ -10,6 +10,7 @@ export const AssistantSettings: ComponentType<any> = lazy(() => import('./Assist
 export const ChatCompanion: ComponentType<any> = lazy(() => import('./ChatCompanion/index.ts'));
 export const ChatArticle: ComponentType<any> = lazy(() => import('./ChatArticle/index.ts'));
 export const ChatCard: ComponentType<any> = lazy(() => import('./ChatCard/index.ts'));
+export const ChatContext: ComponentType<any> = lazy(() => import('./ChatContext/index.ts'));
 export const ChatDialog: ComponentType<any> = lazy(() => import('./ChatDialog/index.ts'));
 export const IntegrationPrompt: ComponentType<any> = lazy(() => import('./IntegrationPrompt/index.ts'));
 export const PluginPrompt: ComponentType<any> = lazy(() => import('./PluginPrompt/index.ts'));

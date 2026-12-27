@@ -53,7 +53,10 @@ export const EMPTY_VIEW: TrajectoryView = {
  * fork shows main up to the message it forks at, then its own messages; a subagent's thread shows only its own. Lanes
  * are those of the selection.
  */
-export const selectThread = (view: TrajectoryView, thread?: Trajectory.ThreadId): TrajectoryView => {
+export const selectThread = <V extends Pick<TrajectoryView, 'messages' | 'lanes' | 'laneOf'>>(
+  view: V,
+  thread?: Trajectory.ThreadId,
+): V => {
   // A fork merged whole is part of main now; any other fork stays out of it.
   const forks = new Set(
     view.lanes.filter((lane) => lane.kind === 'fork' && lane.merged !== 'raw').map((lane) => lane.id),

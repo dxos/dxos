@@ -312,6 +312,8 @@ export interface ChatModel {
   readonly outbox: Atom.Atom<readonly OutboxEntry[]>;
   /** The feed folded into what the chat renders. */
   readonly trajectory: Atom.Atom<TrajectoryView>;
+  /** The thread the model is opened on; main when absent. */
+  readonly threadId?: Trajectory.ThreadId;
   /** The rows the thread renders. */
   readonly thread: Atom.Atom<ThreadProjection>;
   readonly mcpErrors: Atom.Atom<readonly Trace.PayloadType<typeof Trace.McpServerError>[]>;
@@ -541,6 +543,11 @@ export class LiveChatModel implements ChatModel {
 
   get conversation() {
     return this._conversation;
+  }
+
+  /** The fork or subagent thread this model shows; main when absent. */
+  get threadId(): Trajectory.ThreadId | undefined {
+    return this._options.thread;
   }
 
   get registry() {

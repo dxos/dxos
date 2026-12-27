@@ -23,6 +23,7 @@ const CATEGORY_LABEL_KEYS: Record<ContextCategoryId, string> = {
   context: 'details.context-window.context',
   messages: 'details.context-window.messages',
   tools: 'details.context-window.tools',
+  other: 'details.context-window.other',
 };
 
 export type ContextWindowGraphicProps = Util.ThemedClassName<{
@@ -31,11 +32,12 @@ export type ContextWindowGraphicProps = Util.ThemedClassName<{
 
 /**
  * Stacked horizontal bar and legend showing how the model's context window is partitioned across
- * instructions, active skills, bound context, conversation messages, tool activity, and remaining headroom.
+ * instructions, active skills, bound context, conversation messages (with the part of them that is tool calls and
+ * results), tool definitions, what is not estimated, and remaining headroom.
  */
 export const ContextWindowGraphic = ({ breakdown, classNames }: ContextWindowGraphicProps) => {
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
-  const { segments, contextWindow, freeTokens, cachedTokens, modelLabel, usedTokens } = breakdown;
+  const { segments, contextWindow, freeTokens, cachedTokens, modelLabel, toolActivityTokens, usedTokens } = breakdown;
   const denominator = contextWindow && contextWindow > 0 ? contextWindow : Math.max(1, usedTokens);
 
   return (
@@ -66,7 +68,12 @@ export const ContextWindowGraphic = ({ breakdown, classNames }: ContextWindowGra
           return (
             <Layout.Flex key={segment.id} gap='xs' align='center' classNames='text-xs'>
               <span className={mx('size-2 rounded-full shrink-0', getStyles(segment.hue).bg)} />
-              <span className='text-fg-muted'>{label}</span>
+              <span
+                className='text-fg-muted'
+                title={segment.id === 'other' ? t('details.context-window.other.description') : undefined}
+              >
+                {label}
+              </span>
               <span className='text-fg-subtle tabular-nums'>{formatTokenCount(segment.tokens)}</span>
             </Layout.Flex>
           );
@@ -79,6 +86,14 @@ export const ContextWindowGraphic = ({ breakdown, classNames }: ContextWindowGra
           </Layout.Flex>
         )}
       </Layout.Flex>
+      {toolActivityTokens > 0 && (
+        <span
+          className='text-xs text-fg-subtle tabular-nums'
+          data-testid='assistant.details.context-window.tool-activity'
+        >
+          {t('details.context-window.tool-activity', { tokens: formatTokenCount(toolActivityTokens) })}
+        </span>
+      )}
       {(modelLabel || cachedTokens !== undefined) && (
         <span className='text-xs text-fg-subtle tabular-nums'>
           {[

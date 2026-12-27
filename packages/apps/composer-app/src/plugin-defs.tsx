@@ -262,6 +262,12 @@ const codeModeTurnProducer =
     );
   };
 
+const codeModeRequest = () =>
+  import('@dxos/agent-code-mode').then(({ EvalTool, INLINE_INSTRUCTIONS_BUDGET }) => ({
+    tools: [EvalTool],
+    instructionsBudget: INLINE_INSTRUCTIONS_BUDGET,
+  }));
+
 /** What every scripted scene's module exports. */
 type ScriptModule = { readonly makeScriptedModel: () => Effect.Effect<Layer.Layer<LanguageModel.LanguageModel>> };
 
@@ -285,11 +291,11 @@ const scriptedAiServiceMiddleware =
 const assistantOptions = (scene: ScriptedScene | undefined): Parameters<typeof AssistantPlugin.make>[0] => {
   switch (scene) {
     case undefined:
-      return { codeModeTurnProducer };
+      return { codeModeTurnProducer, codeModeRequest };
     case 'perf':
       return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene) };
     case 'service-discovery':
-      return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene), codeModeTurnProducer };
+      return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene), codeModeTurnProducer, codeModeRequest };
   }
 };
 
