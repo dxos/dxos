@@ -90,8 +90,8 @@ client of a mounted source, whose schema must stay as it is.
 - A table is mapped by one type of a mount. `extras` is refused, as nothing reads it yet.
 - A filter or an order on a list element, such as `emails.0.value`, works only when the mount maps no later element of
   that list. A null leaves no gap in a list, so another column could show there; the answer is cut instead.
-- A codec reads a stored value by the grammar below, in the row and in a filter or an order alike. A value outside it,
-  such as a blob, is absent.
+- The five codecs below read a stored value by a grammar, in the row and in a filter or an order alike. A value outside
+  it, such as a blob, is absent. The `bytes` codec shows a blob as an ECHO bytes value.
 - An integer above 2^53 in the column of a plain field fails its whole source for that page, and so it does for a field
   with one of these codecs that reads the same column.
 

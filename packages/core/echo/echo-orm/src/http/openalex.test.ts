@@ -5,6 +5,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
+import { test } from 'vitest';
 
 import * as Row from '../Row.ts';
 import * as RowId from '../RowId.ts';
@@ -55,13 +56,13 @@ const listUrl = (filter: string): string => `${BASE}/institutions?filter=${filte
 const expectUrl = (actual: string, expected: string) => expect(actual).toBe(href(expected));
 
 describe('openalex profile', () => {
-  it('states the limits of the service', ({ expect }) => {
+  test('states the limits of the service', ({ expect }) => {
     expect(profile.maxPageSize).toBe(200);
     expect(profile.maxKeys).toBe(100);
     expect(profile.maxOffset).toBe(10_000);
   });
 
-  it('spells filters, order, select and page', () => {
+  test('spells filters, order, select and page', () => {
     expectUrl(
       url({
         filters: [
@@ -75,14 +76,14 @@ describe('openalex profile', () => {
     );
   });
 
-  it('spells in, neq, lt and search', () => {
+  test('spells in, neq, lt and search', () => {
     expectUrl(spelled('openalex', 'in', 'I1', 'I2'), listUrl('openalex:"I1"|"I2"'));
     expectUrl(spelled('country_code', 'neq', 'US'), listUrl('country_code:!"US"'));
     expectUrl(spelled('works_count', 'lt', 10), listUrl('works_count:<10'));
     expectUrl(spelled('display_name.search', 'search', 'michigan'), listUrl('display_name.search:michigan'));
   });
 
-  it('quotes the text it compares for equality, and nothing else', () => {
+  test('quotes the text it compares for equality, and nothing else', () => {
     expectUrl(spelled('display_name', 'eq', 'Stanford University'), listUrl('display_name:"Stanford+University"'));
     expectUrl(spelled('display_name', 'neq', 'Stanford University'), listUrl('display_name:!"Stanford+University"'));
     expectUrl(spelled('display_name', 'in', 'A B', 'C'), listUrl('display_name:"A+B"|"C"'));
@@ -94,25 +95,25 @@ describe('openalex profile', () => {
     );
   });
 
-  it('fails for text with a double quote, which has no escape', ({ expect }) => {
+  test('fails for text with a double quote, which has no escape', ({ expect }) => {
     for (const op of ['eq', 'neq', 'in'] as const) {
       expect(Result.isFailure(filtered('display_name', op, 'The "Institute"')), op).toBe(true);
     }
   });
 
-  it('fails for text with a backslash, which may escape what follows it', ({ expect }) => {
+  test('fails for text with a backslash, which may escape what follows it', ({ expect }) => {
     for (const op of ['eq', 'neq', 'in', 'gt', 'lt', 'search'] as const) {
       expect(Result.isFailure(filtered('display_name', op, 'a\\')), op).toBe(true);
     }
     expect(Result.isFailure(filtered('display_name', 'in', 'z', 'a\\b'))).toBe(true);
   });
 
-  it('spells inclusive bounds of integers as exclusive ones', () => {
+  test('spells inclusive bounds of integers as exclusive ones', () => {
     expectUrl(Result.getOrThrow(bounded('gte', 2020)).url, listUrl('publication_year:>2019'));
     expectUrl(Result.getOrThrow(bounded('lte', 2020)).url, listUrl('publication_year:<2021'));
   });
 
-  it('fails for an inclusive bound of a non-integer', ({ expect }) => {
+  test('fails for an inclusive bound of a non-integer', ({ expect }) => {
     expect(Result.isFailure(bounded('gte', 1.5))).toBe(true);
     expect(Result.isFailure(bounded('lte', 2 ** 53))).toBe(true);
     // The field may hold decimals, which a shifted bound would let through.
@@ -120,14 +121,14 @@ describe('openalex profile', () => {
     expect(Result.isFailure(filtered('publication_date', 'lte', '2020-01-01'))).toBe(true);
   });
 
-  it('fails for a value holding a reserved character', ({ expect }) => {
+  test('fails for a value holding a reserved character', ({ expect }) => {
     for (const value of ['Smith, J', 'J|R', '!x', 'a:b']) {
       expect(Result.isFailure(filtered('display_name', 'eq', value))).toBe(true);
       expect(Result.isFailure(filtered('openalex', 'in', 'I1', value))).toBe(true);
     }
   });
 
-  it('fails for a + outside of a search, which would be read as an and', ({ expect }) => {
+  test('fails for a + outside of a search, which would be read as an and', ({ expect }) => {
     for (const op of ['eq', 'neq', 'in', 'gt', 'lt'] as const) {
       expect(Result.isFailure(filtered('institutions.country_code', op, 'fr+gb')), op).toBe(true);
     }
@@ -135,7 +136,7 @@ describe('openalex profile', () => {
     expect(Result.isSuccess(filtered('display_name.search', 'search', 'C++'))).toBe(true);
   });
 
-  it('fails for a string value that starts with a comparison', ({ expect }) => {
+  test('fails for a string value that starts with a comparison', ({ expect }) => {
     for (const op of ['eq', 'neq', 'in', 'gt', 'gte', 'lt', 'lte', 'search'] as const) {
       for (const value of ['>x', '<x']) {
         expect(Result.isFailure(filtered('display_name', op, value))).toBe(true);
@@ -144,24 +145,24 @@ describe('openalex profile', () => {
     expectUrl(spelled('display_name', 'eq', 'a>b'), listUrl('display_name:"a>b"'));
   });
 
-  it('fails for a filter with the wrong number of values', ({ expect }) => {
+  test('fails for a filter with the wrong number of values', ({ expect }) => {
     expect(Result.isFailure(filtered('openalex', 'in'))).toBe(true);
     expect(Result.isFailure(filtered('country_code', 'eq', 'US', 'CA'))).toBe(true);
   });
 
-  it('spells a cursor or a page number', ({ expect }) => {
+  test('spells a cursor or a page number', ({ expect }) => {
     expect(url({ page: { kind: 'cursor', cursor: 'abc' } })).toBe(`${BASE}/institutions?per-page=50&cursor=abc`);
     expect(url({ page: { kind: 'number', page: 3 } })).toBe(`${BASE}/institutions?per-page=50&page=3`);
   });
 
-  it('adds the key', ({ expect }) => {
+  test('adds the key', ({ expect }) => {
     expect(url({}, 'secret')).toBe(`${BASE}/institutions?per-page=50&cursor=*&api_key=secret`);
     expect(profile.requestOne(BASE, 'institutions', 'I1', [], 'secret').url).toBe(
       `${BASE}/institutions/I1?api_key=secret`,
     );
   });
 
-  it('addresses one record', ({ expect }) => {
+  test('addresses one record', ({ expect }) => {
     expect(profile.requestOne(BASE, 'institutions', 'I27837315', ['id']).url).toBe(
       `${BASE}/institutions/I27837315?select=id`,
     );

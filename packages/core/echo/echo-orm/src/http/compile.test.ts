@@ -6,6 +6,7 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
+import { test } from 'vitest';
 
 import { DXN, Filter, Order, Query, Ref, Type } from '@dxos/echo';
 import { EID, EntityId } from '@dxos/keys';
@@ -168,7 +169,7 @@ const refTo = (mapping: Mount.TypeMapping, key: bigint) =>
   Effect.map(RowId.encode(mount, mapping, [key]), (entityId) => Ref.fromURI(EID.make({ entityId })));
 
 describe('compile', () => {
-  it('a type gives its collection, fields, first page and page size', ({ expect }) => {
+  test('a type gives its collection, fields, first page and page size', ({ expect }) => {
     const { mapping, plan, order, limit, skip, truncated, keys, firstKeyOf } = compiled(Query.select(organizationType));
     expect(mapping).toBe(organizations);
     expect(plan).toEqual({
@@ -189,7 +190,7 @@ describe('compile', () => {
     });
   });
 
-  it('comparisons, in and range are sent under the filter name of the field', ({ expect }) => {
+  test('comparisons, in and range are sent under the filter name of the field', ({ expect }) => {
     for (const op of ['gt', 'lt', 'eq', 'neq'] as const) {
       expect(predicateOf(workType, byYear(Filter[op](2020)))).toEqual(
         sent({ param: 'publication_year', op, values: [2020] }),
@@ -207,20 +208,20 @@ describe('compile', () => {
     );
   });
 
-  it('an inclusive bound on a number that may be a decimal cuts the answer', ({ expect }) => {
+  test('an inclusive bound on a number that may be a decimal cuts the answer', ({ expect }) => {
     for (const filter of [Filter.gte(2020), Filter.lte(2020), Filter.between(2019, 2021)]) {
       expect(predicateOf(workType, byYear(filter)), Filter.pretty(filter)).toEqual(cut);
     }
   });
 
-  it('an inclusive bound on a date cuts the answer', ({ expect }) => {
+  test('an inclusive bound on a date cuts the answer', ({ expect }) => {
     const [from, to] = ['2020-01-01', '2021-01-01'];
     for (const updated of [Filter.gte(from), Filter.lte(to), Filter.between(from, to)]) {
       expect(predicateOf(workType, Filter.props({ updated })), Filter.pretty(updated)).toEqual(cut);
     }
   });
 
-  it('an inclusive bound between two stored seconds is the exclusive one beside it', ({ expect }) => {
+  test('an inclusive bound between two stored seconds is the exclusive one beside it', ({ expect }) => {
     const byPublished = (published: Filter.Any) => predicateOf(workType, Filter.props({ published }));
     const param = { param: 'published', integer: true };
     const time = '1970-01-01T00:01:00.500Z';
@@ -231,7 +232,7 @@ describe('compile', () => {
     expect(byPublished(Filter.lte(before))).toEqual(sent({ ...param, op: 'lt', values: [-1] }));
   });
 
-  it('a number or a boolean cuts the answer where no codec says what the column shows', ({ expect }) => {
+  test('a number or a boolean cuts the answer where no codec says what the column shows', ({ expect }) => {
     for (const value of [912, true]) {
       const filters = [Filter.eq, Filter.neq, Filter.gt, Filter.gte, Filter.lt, Filter.lte].map((make) => make(value));
       for (const filter of [
@@ -245,7 +246,7 @@ describe('compile', () => {
     }
   });
 
-  it('a list element that can move is not sent', ({ expect }) => {
+  test('a list element that can move is not sent', ({ expect }) => {
     const topic = (index: number): Mount.FieldMapping => ({
       kind: 'column',
       field: `topics.${index}`,
@@ -260,7 +261,7 @@ describe('compile', () => {
     expect(byTopic([topic(0)]).plan.filters).toEqual([{ param: 'topic_0', op: 'eq', values: ['Biology'] }]);
   });
 
-  it('each of several properties is a filter', ({ expect }) => {
+  test('each of several properties is a filter', ({ expect }) => {
     const expected = sent({ param: 'display_name', op: 'eq', values: ['A'] }, { param: 'type', op: 'eq', values: [2] });
     expect(predicateOf(Filter.type(Organization.Organization, { name: 'A', status: 'active' }))).toEqual(expected);
     expect(predicateOf(organizationType, byName('A'), Filter.props({ status: 'active' }))).toEqual(expected);
@@ -271,7 +272,7 @@ describe('compile', () => {
     expect(plan.filters).toEqual(expected.filters);
   });
 
-  it('a time is compared for equality only as the row writes it', ({ expect }) => {
+  test('a time is compared for equality only as the row writes it', ({ expect }) => {
     const [seconds] = works.fields.filter(({ field }) => field === 'published');
     const millis: Mount.FieldMapping = {
       kind: 'column',
@@ -311,7 +312,7 @@ describe('compile', () => {
     expect(predicateOf(workType, Filter.props({ published: '1970-01-01T00:01:00.500Z' }))).toEqual(nothing);
   });
 
-  it('a value is sent as the service stores it, and one the field cannot hold matches nothing', ({ expect }) => {
+  test('a value is sent as the service stores it, and one the field cannot hold matches nothing', ({ expect }) => {
     expect(predicateOf(workType, Filter.props({ published: Filter.gt('1970-01-01T00:01:00.000Z') }))).toEqual(
       sent({ param: 'published', op: 'gt', values: [60], integer: true }),
     );
@@ -323,7 +324,7 @@ describe('compile', () => {
     expect(predicateOf(organizationType, byName(Filter.in()))).toEqual(nothing);
   });
 
-  it('a text search uses the first field that names a search parameter', ({ expect }) => {
+  test('a text search uses the first field that names a search parameter', ({ expect }) => {
     // Rows that match only in the other field are missing.
     expect(predicateOf(organizationType, Filter.text('michigan'))).toEqual({
       ...sent({ param: 'display_name.search', op: 'search', values: ['michigan'] }),
@@ -342,7 +343,7 @@ describe('compile', () => {
     expect(predicateOf(organizationType, Filter.text('lab', { type: 'vector' }))).toEqual(cut);
   });
 
-  it('a predicate the service cannot take cuts the answer', ({ expect }) => {
+  test('a predicate the service cannot take cuts the answer', ({ expect }) => {
     const cases: [Filter.Any, Filter.Any][] = [
       [organizationType, Filter.props({ website: 'https://dxos.org' })],
       [organizationType, Filter.props({ unmapped: 1 })],
@@ -364,7 +365,7 @@ describe('compile', () => {
     }
   });
 
-  it('a text search is sent only for a text field', ({ expect }) => {
+  test('a text search is sent only for a text field', ({ expect }) => {
     const search = 'any.search';
     const column = (codec?: Mount.Codec, field = 'title'): Mount.FieldMapping => ({
       kind: 'column',
@@ -416,7 +417,7 @@ describe('compile', () => {
     expect(searchOf([column(), { kind: 'const', field: 'other', value: 'B' }], onObject)).toEqual(found);
   });
 
-  it('an enum is compared by the code of its literal', ({ expect }) => {
+  test('an enum is compared by the code of its literal', ({ expect }) => {
     const byStatus = (status: unknown) => predicateOf(organizationType, Filter.props({ status }));
     expect(byStatus('prospect')).toEqual(sent({ param: 'type', op: 'eq', values: [0] }));
     expect(byStatus(Filter.neq('active'))).toEqual(sent({ param: 'type', op: 'neq', values: [2] }));
@@ -435,7 +436,7 @@ describe('compile', () => {
     }
   });
 
-  it('a value of a type the codec does not show never reaches the service', ({ expect }) => {
+  test('a value of a type the codec does not show never reaches the service', ({ expect }) => {
     const cases: [Filter.Any, string, unknown][] = [
       [workType, 'topic', 5],
       [workType, 'topic', true],
@@ -456,7 +457,7 @@ describe('compile', () => {
     );
   });
 
-  it('only numbers and dates are compared by order', ({ expect }) => {
+  test('only numbers and dates are compared by order', ({ expect }) => {
     expect(predicateOf(workType, Filter.props({ updated: Filter.gt('2020-01-01') }))).toEqual(
       sent({ param: 'updated_date', op: 'gt', values: ['2020-01-01'] }),
     );
@@ -466,7 +467,7 @@ describe('compile', () => {
     expect(predicateOf(workType, Filter.props({ open: Filter.gt(false) }))).toEqual(cut);
   });
 
-  it('a range with bounds of two types matches nothing', ({ expect }) => {
+  test('a range with bounds of two types matches nothing', ({ expect }) => {
     const mixed = Filter.between<string | number>(2019, '2021');
     for (const field of ['year', 'published', 'updated', 'title']) {
       expect(predicateOf(workType, Filter.props({ [field]: mixed })), field).toEqual(nothing);
@@ -474,7 +475,7 @@ describe('compile', () => {
     expect(predicateOf(organizationType, byName(mixed))).toEqual(nothing);
   });
 
-  it('a field that shows one element of a list is not matched by the others', ({ expect }) => {
+  test('a field that shows one element of a list is not matched by the others', ({ expect }) => {
     const byTopic = (topic: unknown) => predicateOf(workType, Filter.props({ topic }));
     for (const topic of ['Biology', Filter.in('Biology', 'Physics'), Filter.gt('B'), Filter.text('bio')]) {
       expect(byTopic(topic)).toEqual(cut);
@@ -497,7 +498,7 @@ describe('compile', () => {
     expect(byTopic(5)).toEqual(nothing);
   });
 
-  it('a path that leaves out values the service matches cuts a lookup', ({ expect }) => {
+  test('a path that leaves out values the service matches cuts a lookup', ({ expect }) => {
     const withField = (field: Mount.FieldMapping): Options => ({
       mount: { ...mount, types: [people, { ...works, fields: [field] }] },
     });
@@ -526,18 +527,18 @@ describe('compile', () => {
     }
   });
 
-  it('one predicate that cannot be sent cuts the answer of those beside it', ({ expect }) => {
+  test('one predicate that cannot be sent cuts the answer of those beside it', ({ expect }) => {
     expect(predicateOf(organizationType, byName('A'), Filter.props({ website: 'https://dxos.org' }))).toEqual(cut);
     expect(predicateOf(organizationType, Filter.props({ website: 'https://dxos.org' }), byName('A'))).toEqual(cut);
   });
 
-  it('an or over one parameter is an in', ({ expect }) => {
+  test('an or over one parameter is an in', ({ expect }) => {
     const expected = sent({ param: 'display_name', op: 'in', values: ['A', 'B', 'C'] });
     expect(predicateOf(organizationType, Filter.or(byName('A'), byName(Filter.in('B', 'C'))))).toEqual(expected);
     expect(predicateOf(organizationType, byName(Filter.or(Filter.eq('A'), Filter.in('B', 'C'))))).toEqual(expected);
   });
 
-  it('a not of an eq or an in excludes each value', ({ expect }) => {
+  test('a not of an eq or an in excludes each value', ({ expect }) => {
     expect(predicateOf(organizationType, Filter.not(byName('A')))).toEqual(
       sentInPart({ param: 'display_name', op: 'neq', values: ['A'] }),
     );
@@ -550,7 +551,7 @@ describe('compile', () => {
     expect(predicateOf(organizationType, Filter.nothing())).toEqual(nothing);
   });
 
-  it('text and enums that were matched for equality are to be checked in the row', ({ expect }) => {
+  test('text and enums that were matched for equality are to be checked in the row', ({ expect }) => {
     const [name, , description, status] = organizations.fields;
     const updated = works.fields.find(({ field }) => field === 'updated');
     const checksOf = (type: Filter.Any, ...filters: Filter.Any[]) => {
@@ -574,7 +575,7 @@ describe('compile', () => {
     expect(checksOf(organizationType, byName(Filter.text('lab')))).toEqual([]);
   });
 
-  it('an or of two fields under one parameter cuts the answer, as a row is checked in one field', ({ expect }) => {
+  test('an or of two fields under one parameter cuts the answer, as a row is checked in one field', ({ expect }) => {
     const label: Mount.FieldMapping = { kind: 'column', field: 'label', column: 'label', filter: 'display_name' };
     const { keys, truncated } = compiled(
       Query.select(Filter.and(organizationType, Filter.or(byName('A'), Filter.props({ label: 'B' })))),
@@ -583,7 +584,7 @@ describe('compile', () => {
     expect({ keys, truncated }).toEqual({ keys: [], truncated: true });
   });
 
-  it('an order uses the sort name of the field and ends with the id', ({ expect }) => {
+  test('an order uses the sort name of the field and ends with the id', ({ expect }) => {
     const id = { direction: 'asc', integer: true, text: false };
     const [name] = organizations.fields;
     const [fullName] = people.fields;
@@ -599,7 +600,7 @@ describe('compile', () => {
     expect(joined.order[0]).toEqual({ field: fullName, direction: 'asc', integer: false, text: true });
   });
 
-  it('an order the service has no parameter for is refused', ({ expect }) => {
+  test('an order the service has no parameter for is refused', ({ expect }) => {
     for (const property of ['website', 'image', 'unmapped']) {
       const query = Query.select(Filter.type(Type.getURI(Organization.Organization)));
       expect(isUnsupported(query.orderBy(Order.property(property, 'asc'))), property).toBe(true);
@@ -607,7 +608,7 @@ describe('compile', () => {
     expect(isUnsupported(Query.select(organizationType).orderBy(Order.natural()))).toBe(true);
   });
 
-  it('an order by an enum is refused, with or without a sort parameter', ({ expect }) => {
+  test('an order by an enum is refused, with or without a sort parameter', ({ expect }) => {
     for (const sort of [undefined, 'type']) {
       const status: Mount.FieldMapping = { kind: 'enum', field: 'status', column: 'type', values: ['active'], sort };
       const query = Query.select(organizationType).orderBy(Order.property('status', 'asc'));
@@ -616,7 +617,7 @@ describe('compile', () => {
     }
   });
 
-  it('an order by a ref, or by a value that is no scalar, is refused, by key too', ({ expect }) => {
+  test('an order by a ref, or by a value that is no scalar, is refused, by key too', ({ expect }) => {
     const shared = { field: 'topic', sort: 'topic' } as const;
     const refTo = { ...shared, kind: 'ref', columns: ['topic.id'], target: people.typename } as const;
     const fields: Mount.FieldMapping[] = [
@@ -652,7 +653,7 @@ describe('compile', () => {
     }),
   );
 
-  it('a key with no prefix to strip is its own spelling', ({ expect }) => {
+  test('a key with no prefix to strip is its own spelling', ({ expect }) => {
     const mapping: Mount.TypeMapping = { ...organizations, id: { kind: 'hash', columns: ['ror'] } };
     const { keys, order } = compiled(Query.select(organizationType), {
       mount: { ...mount, types: [mapping] },
@@ -662,7 +663,7 @@ describe('compile', () => {
     expect(order).toEqual([{ direction: 'asc', integer: false, text: false }]);
   });
 
-  it('a key that holds a slash keeps all of it', ({ expect }) => {
+  test('a key that holds a slash keeps all of it', ({ expect }) => {
     const mapping: Mount.TypeMapping = {
       ...works,
       id: { kind: 'hash', columns: ['doi'], strip: 'https://doi.org/' },
@@ -738,7 +739,7 @@ describe('compile', () => {
     }),
   );
 
-  it('a constraint on a ref is an in filter', ({ expect }) => {
+  test('a constraint on a ref is an in filter', ({ expect }) => {
     const single = compiled(Query.select(personType), { constrain: { field: 'organization', keys: [[7n], [8n]] } });
     expect(single.plan.filters).toEqual([{ param: 'last_known_institutions.id', op: 'in', values: ['I7', 'I8'] }]);
     expect(single.firstKeyOf).toEqual({ path: 'last_known_institutions.0.id', keys: new Set(['I7', 'I8']) });
@@ -785,7 +786,7 @@ describe('compile', () => {
     }),
   );
 
-  it('a ref key is spelled by the mount that maps its target', ({ expect }) => {
+  test('a ref key is spelled by the mount that maps its target', ({ expect }) => {
     const target: Mount.Mount = { ...mount, name: 'other', tag: 4, types: [{ ...organizations, id: idOf('X') }] };
     const constrain = { field: 'organization', keys: [[7n]] };
     const only = { ...mount, types: [people] };
@@ -795,7 +796,7 @@ describe('compile', () => {
     expect(compiled(Query.select(personType), { mount: only, constrain }).keys).toEqual([]);
   });
 
-  it('a constraint the service cannot take returns no rows', ({ expect }) => {
+  test('a constraint the service cannot take returns no rows', ({ expect }) => {
     const mapping: Mount.TypeMapping = {
       ...people,
       fields: [
@@ -814,7 +815,7 @@ describe('compile', () => {
     expect({ keys, truncated }).toEqual({ keys: [], truncated: true });
   });
 
-  it('limit and skip', ({ expect }) => {
+  test('limit and skip', ({ expect }) => {
     const query = Query.select(organizationType);
     const pick = (value: Query.Any, limit = 500) => {
       const { plan, limit: rows, skip, truncated } = compiled(value, { limit });
@@ -834,7 +835,7 @@ describe('compile', () => {
     expect(past(20_000)).toEqual({ keys: [], truncated: true });
   });
 
-  it('query clauses that are not one list request are refused', ({ expect }) => {
+  test('query clauses that are not one list request are refused', ({ expect }) => {
     const cases: Query.Any[] = [
       Query.select(personType).reference('organization'),
       Query.select(organizationType).referencedBy(Person.Person, 'organization'),
@@ -849,7 +850,7 @@ describe('compile', () => {
     }
   });
 
-  it('deleted objects are never rows', ({ expect }) => {
+  test('deleted objects are never rows', ({ expect }) => {
     expect(compiled(Query.select(organizationType).options({ deleted: 'only' })).keys).toEqual([]);
   });
 });

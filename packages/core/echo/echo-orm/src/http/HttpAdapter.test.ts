@@ -362,23 +362,6 @@ describe('HttpAdapter', () => {
 
   describe('a service that ignores the case of a filter', () => {
     const caseless = ['country_code', 'display_name'];
-    const byCountry = (country: unknown) =>
-      Query.select(Filter.and(Filter.type(Organization.Organization), Filter.props({ country })));
-
-    /** Shows the country of every institution but each third in lower case. */
-    const mixCase = (service: OpenAlexService) => async (request: Request) => {
-      const response = await service.fetch(request);
-      if (!response.ok) {
-        return response;
-      }
-      const body: { results: { id: string; country_code: string }[] } = await response.json();
-      const results = body.results.map((record) => ({
-        ...record,
-        country_code:
-          Number(record.id.split('/I')[1]) % 3 === 0 ? record.country_code : record.country_code.toLowerCase(),
-      }));
-      return Response.json({ ...body, results });
-    };
 
     it.effect('gives no row that shows the value in another case', ({ expect }) =>
       Effect.gen(function* () {
@@ -1150,20 +1133,6 @@ describe('HttpAdapter', () => {
   );
 
   describe('check', () => {
-    const check = (mount: Mount.Mount, options: Partial<HttpAdapter.HttpAdapterOptions> = {}) => {
-      const service = makeOpenAlexService({ institutions: 10, authors: 10, works: 10 });
-      return {
-        service,
-        issues: HttpAdapter.check({ baseUrl: BASE, profile, fetch: service.fetch, ...options }, mount),
-      };
-    };
-
-    /** `openAlexMount` with these fields added to its institutions. */
-    const withFields = (...fields: Mount.FieldMapping[]): Mount.Mount => ({
-      ...openAlexMount,
-      types: [{ ...institutions, fields: [...institutions.fields, ...fields] }, authors, works],
-    });
-
     it.effect('a mount the service takes has no issue, for one request a collection', ({ expect }) =>
       Effect.gen(function* () {
         const { service, issues } = check(openAlexMount);
@@ -1369,4 +1338,35 @@ describe('HttpAdapter', () => {
       expect(adapter.limits().maxParams).toBe(profile.maxKeys);
     }),
   );
+});
+
+const byCountry = (country: unknown) =>
+  Query.select(Filter.and(Filter.type(Organization.Organization), Filter.props({ country })));
+
+/** Shows the country of every institution but each third in lower case. */
+const mixCase = (service: OpenAlexService) => async (request: Request) => {
+  const response = await service.fetch(request);
+  if (!response.ok) {
+    return response;
+  }
+  const body: { results: { id: string; country_code: string }[] } = await response.json();
+  const results = body.results.map((record) => ({
+    ...record,
+    country_code: Number(record.id.split('/I')[1]) % 3 === 0 ? record.country_code : record.country_code.toLowerCase(),
+  }));
+  return Response.json({ ...body, results });
+};
+
+const check = (mount: Mount.Mount, options: Partial<HttpAdapter.HttpAdapterOptions> = {}) => {
+  const service = makeOpenAlexService({ institutions: 10, authors: 10, works: 10 });
+  return {
+    service,
+    issues: HttpAdapter.check({ baseUrl: BASE, profile, fetch: service.fetch, ...options }, mount),
+  };
+};
+
+/** `openAlexMount` with these fields added to its institutions. */
+const withFields = (...fields: Mount.FieldMapping[]): Mount.Mount => ({
+  ...openAlexMount,
+  types: [{ ...institutions, fields: [...institutions.fields, ...fields] }, authors, works],
 });
