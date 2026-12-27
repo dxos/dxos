@@ -1752,6 +1752,14 @@ decision D-89: A panel attaches to its chat's session once the chat is saved, no
   why: An unsaved chat has no session to attach to, so a turn started from elsewhere, such as an outline item, ran beside a panel that looked idle.
 ```
 
+```mdl
+decision D-90: A plugin adds behaviour around the turns of every chat with the `HarnessExtension` capability, whose definitions the agent process builds for each chat. Not a setting: enabling the plugin is the choice.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: Steps and the supervisor were the only extensions, and were named in the agent process.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
