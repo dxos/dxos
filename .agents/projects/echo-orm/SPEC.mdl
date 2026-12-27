@@ -1309,3 +1309,15 @@ question Q-4: Is a row that carries a tag pinned in the row cache, as a row that
     - Pin: tagged rows are pinned and count against the same cap.
     - Do not pin: tagged rows are evicted like any other row.
 ```
+
+```mdl
+question Q-5: How does a developer add a Source to EDGE?
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [Source, SourceAdapter, F-1.2]
+  context: The spec says EDGE holds each Source and an admin sets a Mount that names one, but not how a Source comes to exist, nor whether a plugin takes part.
+  options:
+    - Own worker: the developer deploys a Worker or Durable Object that serves the SourceAdapter contract next to its database, and an admin registers its address and a secret as a Source. A plugin ships the types and the Mount, never backend code.
+    - EDGE binding: an operator adds a D1 or Durable Object binding to the EDGE deployment and a Source that names it. Only databases in our Cloudflare account can be mounted.
+    - Plugin: a plugin contributes the adapter as a capability and EDGE loads it. EDGE would run third-party code.
+```

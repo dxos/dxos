@@ -22,6 +22,8 @@ Agree the design before any code.
 - [ ] **Decide how the UI shows write state and the stale flag** — SPEC.mdl Q-1.
 - [ ] **Decide whether a versionless table may be written by comparing old values** — SPEC.mdl Q-3.
 - [ ] **Decide whether a tagged row is pinned in the row cache** — SPEC.mdl Q-4.
+- [ ] **Decide how a developer adds a Source to EDGE** — SPEC.mdl Q-5.
+- [ ] **Phase 1: read-only federator** — plan in `.agents/superpowers/plans/2026-12-27-echo-orm-phase-1.md` (11 tasks); not started.
 - [x] **User approves the fill-ins for paging and annotations** — SPEC.mdl D-45.
 - [x] **Third spike: stars and labels, paging, keyboard list, masonry, `@dxos/random` names** — findings in DESIGN.md.
 - [x] **User approves the decisions made after approval** — SPEC.mdl D-39.
