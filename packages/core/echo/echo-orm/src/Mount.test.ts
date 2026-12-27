@@ -134,6 +134,31 @@ describe('Mount', () => {
     ]);
   });
 
+  test('rejects an integer id without exactly one column', ({ expect }) => {
+    for (const columns of [[], ['contact_id', 'org_id']]) {
+      expect(Mount.validate(withContacts({ id: { kind: 'integer', columns } }), catalog)).toEqual([
+        { severity: 'error', path: 'types.0.id.columns', message: 'An integer id needs exactly one column' },
+      ]);
+    }
+  });
+
+  test('rejects a column id without exactly one column', ({ expect }) => {
+    for (const columns of [[], ['contact_id', 'org_id']]) {
+      expect(Mount.validate(withContacts({ id: { kind: 'column', columns } }), catalog)).toEqual([
+        { severity: 'error', path: 'types.0.id.columns', message: 'A column id needs exactly one column' },
+      ]);
+    }
+  });
+
+  test('rejects a hash id without a column', ({ expect }) => {
+    expect(Mount.validate(withContacts({ id: { kind: 'hash', columns: [] } }), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.id.columns', message: 'A hash id needs at least one column' },
+    ]);
+    expect(Mount.validate(withContacts({ id: { kind: 'hash', columns: ['contact_id', 'org_id'] } }), catalog)).toEqual(
+      [],
+    );
+  });
+
   test('rejects writable without a rowVersion', ({ expect }) => {
     expect(Mount.validate(withContacts({ rowVersion: undefined }), catalog)).toEqual([
       { severity: 'error', path: 'types.0.rowVersion', message: 'A writable type needs a rowVersion' },

@@ -136,6 +136,15 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
       names.forEach((column, index) => checkColumn(`${path}.${index}`, column));
 
     checkColumns(`${typePath}.id.columns`, type.id.columns);
+    // Surplus columns would be dropped, and none would leave nothing to tell rows apart.
+    if (type.id.kind === 'hash') {
+      if (type.id.columns.length === 0) {
+        error(`${typePath}.id.columns`, 'A hash id needs at least one column');
+      }
+    } else if (type.id.columns.length !== 1) {
+      const article = type.id.kind === 'integer' ? 'An' : 'A';
+      error(`${typePath}.id.columns`, `${article} ${type.id.kind} id needs exactly one column`);
+    }
     if (type.rowVersion?.kind === 'column') {
       checkColumn(`${typePath}.rowVersion.column`, type.rowVersion.column);
     }
