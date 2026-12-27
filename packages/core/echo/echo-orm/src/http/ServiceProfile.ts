@@ -1,0 +1,57 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import type * as Effect from 'effect/Effect';
+import type * as Result from 'effect/Result';
+
+import type * as SourceAdapter from '../SourceAdapter.ts';
+
+export type Scalar = string | number | boolean;
+
+/** One predicate, under the parameter name the service knows the field by. */
+export type HttpFilter = {
+  param: string;
+  op: 'eq' | 'neq' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'search';
+  values: readonly Scalar[];
+};
+
+export type HttpOrder = { param: string; direction: 'asc' | 'desc' };
+
+/** Where a page starts: the first page, a cursor of the service, or a page number. */
+export type HttpPage = { kind: 'first' } | { kind: 'cursor'; cursor: string } | { kind: 'number'; page: number };
+
+/** One list request, in no service's own syntax. */
+export type HttpPlan = {
+  collection: string;
+  select: readonly string[];
+  filters: readonly HttpFilter[];
+  order: readonly HttpOrder[];
+  page: HttpPage;
+  pageSize: number;
+};
+
+export type HttpRecords = {
+  records: readonly Record<string, unknown>[];
+  /** Absent on the last page. */
+  cursor?: string;
+  total?: number;
+};
+
+/** How one web service spells requests and responses. */
+export type ServiceProfile = {
+  name: string;
+  maxPageSize: number;
+  /** The most values one `in` filter holds. */
+  maxKeys: number;
+  /** The most records that page numbers reach. */
+  maxOffset: number;
+  /** Fails for a filter the service cannot spell. */
+  request(baseUrl: string, plan: HttpPlan, key?: string): Result.Result<Request, SourceAdapter.UnsupportedQueryError>;
+  /** The record at `id`'s own address. */
+  requestOne(baseUrl: string, collection: string, id: string, select: readonly string[], key?: string): Request;
+  /** `limited` when the service refused for rate or budget. */
+  response(response: Response): Effect.Effect<HttpRecords | 'limited', SourceAdapter.SourceError>;
+};
