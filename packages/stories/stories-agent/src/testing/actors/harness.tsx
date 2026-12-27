@@ -137,7 +137,8 @@ export const withActors = <T,>({ flow, bars = true }: WithActorsProps<T>): Decor
             StorybookPlugin.make({}),
             SpacePlugin.make({}),
             DocumentPlugin.make(),
-            ReviewPlugin.make({ agentIdentity: { name: 'Review' } }),
+            // The default identity (Kai) only where something answers it.
+            ReviewPlugin.make(flow.agent ? { agentRunner: flow.agent } : { agentIdentity: { name: 'Review' } }),
             StagePlugin({ hue: spec.hue }),
             ...(flow.plugins?.(spec, index) ?? []),
           ]}

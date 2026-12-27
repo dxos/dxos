@@ -202,7 +202,7 @@ export const createEditorToolbarActions = ({
       );
 
     return builder
-      .separator('gap')
+      .spacer()
       .subgraph(features?.showHistory !== false && addHistory(stateSnapshot, getView))
       .subgraph(customActions && get(customActions))
       .subgraph(features?.showSearch !== false && addSearch(getView))

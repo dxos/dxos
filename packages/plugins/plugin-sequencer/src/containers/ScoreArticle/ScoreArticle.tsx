@@ -404,7 +404,7 @@ export const ScoreArticle = ({ role, subject, attendableId }: ScoreArticleProps)
               );
           },
         )
-        .separator()
+        .spacer()
         .action(
           'import',
           {

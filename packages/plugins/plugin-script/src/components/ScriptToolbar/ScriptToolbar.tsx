@@ -10,7 +10,7 @@ import {
   type ActionGraphProps,
   ActionToolbar,
   type ActionToolbarProps,
-  createGapSeparator,
+  createSpacer,
   useMenuActions,
 } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -63,9 +63,9 @@ const createToolbarActions = ({
     get(state.atom);
     const templateSelect = createTemplateSelect(script);
     const format = createFormat(script);
-    const gap = createGapSeparator();
+    const spacer = createSpacer();
     const run = invoke ? createRun({ state, script, invoke }) : { nodes: [], edges: [] };
     const deploy = createDeploy({ state, script, ...options });
-    const groups = [templateSelect, format, gap, run, deploy];
+    const groups = [templateSelect, format, spacer, run, deploy];
     return { nodes: groups.flatMap(({ nodes }) => nodes), edges: groups.flatMap(({ edges }) => edges) };
   });

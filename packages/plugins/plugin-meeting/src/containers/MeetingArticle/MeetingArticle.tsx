@@ -129,7 +129,7 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId, companion
             },
           ),
         )
-        .separator()
+        .spacer()
         .menu('more', (group) => [
           group.action(
             'generate-summary',

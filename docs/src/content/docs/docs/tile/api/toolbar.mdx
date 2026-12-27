@@ -22,7 +22,8 @@ items. See [Focus and keyboard](/docs/tile/concepts/focus-and-keyboard/).
 | Part                  | What it is                                                                     |
 | --------------------- | ------------------------------------------------------------------------------ |
 | `Toolbar.Root`        | The row. Any TILE control inside it joins its arrow-key order                  |
-| `Toolbar.Separator`   | A rule, or with `variant='gap'` a spacer that pushes the items after it to the end |
+| `Toolbar.Gap`         | Parts two groups: a rule in a `framed` toolbar, a short space in any other     |
+| `Toolbar.Spacer`      | Pushes the items after it to the end                                           |
 | `Toolbar.Text`        | A label or count in the row                                                    |
 | `Toolbar.Link`        | A link that joins the arrow-key order                                          |
 | `Toolbar.ToggleGroup` | A set of toggles where one or several are on                                   |
@@ -35,6 +36,7 @@ items. See [Focus and keyboard](/docs/tile/concepts/focus-and-keyboard/).
 | --- | --- | --- |
 | `size` | `Size` | Sets the size of every control in the toolbar |
 | `orientation` | `'horizontal' \| 'vertical'` | Sets the axis the arrow keys move along |
+| `framed` | `boolean` | Draws a border and a surface, for a toolbar floating over content |
 | `loop` | `boolean` | Wraps from the last item to the first. `true` by default |
 | `disabled` | `boolean` | Disables every control |
 | `inactive` | `boolean` | Dims the controls without disabling them |

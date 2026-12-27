@@ -95,6 +95,13 @@ export type ExtractOptions = {
   readonly closed?: boolean;
   /** Entities the extractor is shown by name; a mention that names one is stored under its IRI. */
   readonly entities?: ReadonlyArray<KnownEntity>;
+  /**
+   * Also ask for every person, organization, place and event the text names, each stored as a `mentions` fact of the
+   * document's conversation. Only the LLM extractor does.
+   */
+  readonly names?: boolean;
+  /** Fail when the reply holds no payload at all, so that a caller can retry, rather than take it for no facts. */
+  readonly failUnparsed?: boolean;
   /** Defaults to `llm`; `model` and `provider` then name System One's fallback model. */
   readonly extractor?: Extractor;
   readonly systemOne?: SystemOneOptions;

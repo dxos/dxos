@@ -159,7 +159,7 @@ const DefaultStory = ({
           data-testid='window.next'
           onClick={() => step(1)}
         />
-        <Toolbar.Separator />
+        <Toolbar.Gap />
         <Button.Root
           icon='ph--arrow-line-up--regular'
           iconOnly
@@ -174,7 +174,7 @@ const DefaultStory = ({
           data-testid='window.bottom'
           onClick={() => controller.current?.scrollToIndex(total - 1, 'end')}
         />
-        {(append || prepend || grow) && <Toolbar.Separator />}
+        {(append || prepend || grow) && <Toolbar.Gap />}
         {prepend && (
           <Button.Root
             icon='ph--arrow-u-left-up--regular'

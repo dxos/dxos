@@ -4,7 +4,7 @@
 
 import React, { useCallback, useMemo } from 'react';
 
-import { ActionMenu, createLineSeparator, createMenuAction, createMenuItemGroup } from '@dxos/react-ui-menu';
+import { ActionMenu, createGap, createMenuAction, createMenuItemGroup } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { type Milestone } from '@dxos/types';
@@ -44,7 +44,7 @@ export const TaskMilestoneFilter = ({ milestones, value, onChange }: TaskMilesto
           testId: `tasks.filter.milestone.${milestone.id}`,
         }),
       ),
-      createLineSeparator('taskMilestoneFilterSeparator').nodes[0],
+      createGap('taskMilestoneFilterSeparator').nodes[0],
       createMenuAction('milestone-all', () => onChange(undefined), {
         label: t('filter-milestone-all.label'),
         icon: 'ph--list-checks--regular',

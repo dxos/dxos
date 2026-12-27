@@ -200,13 +200,14 @@ export const factText = (fact: Fact.Fact): string =>
 
 /**
  * The facts that still hold at `now` (ISO): none another graph superseded or retracted, and none past its `validTo`.
- * A graph with a `kind` records a free-text memory rather than a fact, so it is left out.
+ * A graph with a `kind` records a free-text memory rather than a fact, so it is left out, and so is a bare mention.
  */
 export const currentFacts = (facts: readonly Fact.Fact[], now: string): Fact.Fact[] => {
   const statuses = Fact.graphStatus(facts);
   return facts.filter(
     (fact) =>
       fact.kind === undefined &&
+      !Fact.isMention(fact) &&
       statuses.get(Fact.graphOf(fact)) === 'active' &&
       holdsAt(fact.assertion.validTo, Date.parse(now)),
   );

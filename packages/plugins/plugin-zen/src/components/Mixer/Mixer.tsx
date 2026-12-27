@@ -149,7 +149,7 @@ export const Mixer = ({ classNames, dream, engine }: MixerProps) => {
           <Panel.Header>
             <Toolbar.Root>
               <Button.Root icon='ph--plus--regular' iconOnly label='Add layer' onClick={handleAdd} />
-              <Toolbar.Separator />
+              <Toolbar.Gap />
               {playing && timed && <span className='tabular-nums text-fg-muted p-1'>{formattedTime}</span>}
               <Button.Root
                 icon={playing ? 'ph--stop--regular' : 'ph--play--regular'}

@@ -73,7 +73,7 @@ export const NavigationToolbar = ({ classNames, actions, children }: NavigationT
           children
             ? (builder) =>
                 builder
-                  .separator('line')
+                  .gap()
                   .custom('readout', { label: 'Readout' }, () => (
                     <Toolbar.Text classNames={readoutClasses}>{children}</Toolbar.Text>
                   ))
@@ -86,6 +86,7 @@ export const NavigationToolbar = ({ classNames, actions, children }: NavigationT
     <ActionToolbar
       {...menu}
       alwaysActive
+      framed
       size='sm'
       classNames={mx(menuBarClasses, classNames)}
       data-testid='canvas-toolbar'
@@ -143,7 +144,7 @@ export const cameraItems = (actions: CameraActions, readout: ReactNode): ActionG
       },
       actions.zoomOut,
     )
-    .separator('line')
+    .gap()
     .custom('readout', { label: 'Zoom' }, () => (
       <Toolbar.Text classNames={readoutClasses} data-testid='canvas-debug'>
         {readout}
@@ -154,5 +155,5 @@ export const cameraItems = (actions: CameraActions, readout: ReactNode): ActionG
 /** The camera's items as a bar of their own. */
 export const CameraToolbar = ({ classNames, actions, children }: CameraToolbarProps) => {
   const menu = useMenuBuilder(() => cameraItems(actions, children), [actions, children]);
-  return <ActionToolbar {...menu} alwaysActive classNames={mx(menuBarClasses, classNames)} />;
+  return <ActionToolbar {...menu} alwaysActive framed classNames={mx(menuBarClasses, classNames)} />;
 };

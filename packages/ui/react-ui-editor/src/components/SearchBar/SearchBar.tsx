@@ -123,7 +123,7 @@ export const SearchBar = ({ classNames, controller }: SearchBarProps) => {
               />
             ))}
           </Toolbar.ToggleGroup>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root
             variant='ghost'
             icon='ph--arrow-up--regular'
@@ -153,7 +153,7 @@ export const SearchBar = ({ classNames, controller }: SearchBarProps) => {
               data-testid='editor.search.select-all'
             />
           )}
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Button.Root
             variant='ghost'
             icon='ph--x--regular'

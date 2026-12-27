@@ -158,7 +158,7 @@ const DefaultStory = ({
           />
           <Button.Root icon='ph--trash--regular' iconOnly label='Reset' onClick={handleReset} />
           <Button.Root disabled={streaming} icon='ph--plus--regular' iconOnly label='Append' onClick={handleAppend} />
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Input.Switch label='Debug' checked={debug} onCheckedChange={({ checked }) => setDebug(checked)} />
         </Toolbar.Root>
       </Panel.Header>

@@ -7,19 +7,17 @@ import * as Effect from 'effect/Effect';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Filter, Obj, Ref } from '@dxos/echo';
 import { Fact } from '@dxos/echo-memory';
-import { EID } from '@dxos/keys';
 
 import { BrainService, Goal, MemoryOperation, Profile } from '#types';
 
 import { canonicalKey, expandKeys, identityGroups } from './identity.ts';
-import { entityKeys, knownIdentities, spaceFacts, strongEntityKeys } from './knowledge.ts';
+import { entityKeys, knownIdentities, sourceObjectId, spaceFacts, strongEntityKeys } from './knowledge.ts';
 
 /** The names of the facts' sources that are objects in the space (documents); a chat message is a feed item, so has none. */
 const sourceNames = Effect.fnUntraced(function* (facts: readonly Fact.Fact[]) {
   const names = new Map<string, string>();
   for (const uri of new Set(facts.map(({ attribution }) => attribution.source))) {
-    const eid = EID.tryParse(uri);
-    const id = eid && EID.getEntityId(eid);
+    const id = sourceObjectId(uri);
     const [object] = id ? yield* Database.query(Filter.id(id)).run : [];
     const label = object && Obj.getLabel(object);
     if (label) {
