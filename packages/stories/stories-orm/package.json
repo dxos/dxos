@@ -23,7 +23,6 @@
     "@dxos/effect": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/random": "workspace:*",
-    "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-masonry": "workspace:*",
@@ -37,6 +36,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@dxos/react-client": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

@@ -40,22 +40,26 @@
     "@dxos/echo-protocol": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/keys": "workspace:*",
-    "@dxos/random": "workspace:*",
     "@dxos/sql-sqlite": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/util": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/sql-sqlite-node": "catalog:",
+    "@dxos/echo-client": "workspace:*",
+    "@dxos/random": "workspace:*",
     "@effect/vitest": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
+    "@dxos/random": "workspace:^",
     "@effect/vitest": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
+    "@dxos/random": {
+      "optional": true
+    },
     "@effect/vitest": {
       "optional": true
     },

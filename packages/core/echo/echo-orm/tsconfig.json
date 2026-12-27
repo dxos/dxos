@@ -27,6 +27,9 @@
       "path": "../echo"
     },
     {
+      "path": "../echo-client"
+    },
+    {
       "path": "../echo-protocol"
     }
   ]

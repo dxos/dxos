@@ -1,6 +1,6 @@
 # ECHO ORM — Tasks
 
-_Resume: write the phase 1 implementation plan (superpowers:writing-plans). Uncommitted: none. Last: design approved; second spike mounts the projection into `space.db`._
+_Resume: phase 2, the client read path; start with `MountQuerySource`. Uncommitted: none. Last: phase 1 done, with the differential suite and the README of `@dxos/echo-orm`._
 
 Spec and decisions: [SPEC.mdl](./SPEC.mdl). Notes, costs and spike findings: [DESIGN.md](./DESIGN.md).
 
@@ -23,8 +23,9 @@ Agree the design before any code.
 - [ ] **Decide whether a versionless table may be written by comparing old values** — SPEC.mdl Q-3.
 - [ ] **Decide whether a tagged row is pinned in the row cache** — SPEC.mdl Q-4.
 - [ ] **Decide how a developer adds a Source to EDGE** — SPEC.mdl Q-5.
+- [ ] **Decide how a Source is secured** — SPEC.mdl Q-6 (how EDGE proves itself to a Source), Q-7 (changing and withdrawing the secret), Q-8 (where EDGE keeps it), Q-9 (which addresses a Source may name).
 - [ ] **Design a second kind of adapter that maps a virtual ERD onto web API calls** — for example `Organization`, `Project` and `Person` served from GitHub and npm through OpenAPI requests. `SourceAdapter` already takes the query AST and the mapping, not SQL, so an adapter need not be a database; the mapping would name operations and response paths where it now names tables and columns. Open points: paging by the API's own cursors, rate limits, and which predicates an API can push down.
-- [ ] **Phase 1: read-only federator** — plan in `.agents/superpowers/plans/2026-12-27-echo-orm-phase-1.md` (11 tasks); not started.
+- [x] **Phase 1: read-only federator** — plan in `.agents/superpowers/plans/2026-12-27-echo-orm-phase-1.md` (11 tasks).
 - [x] **User approves the fill-ins for paging and annotations** — SPEC.mdl D-45.
 - [x] **Third spike: stars and labels, paging, keyboard list, masonry, `@dxos/random` names** — findings in DESIGN.md.
 - [x] **User approves the decisions made after approval** — SPEC.mdl D-39.
@@ -35,15 +36,39 @@ Agree the design before any code.
 A new private package `@dxos/echo-orm` that answers ECHO queries from foreign SQLite databases, with no
 client change.
 
+Done: `@dxos/echo-orm` answers typed queries, id lookups and one cross-source hop over SQLite mounts, a page at a time by cursor.
+
 ### Tasks
 
-- [ ] **Create the package** — `private: true`, a `slice` from `.config/slices.yml`.
-- [ ] **Define `Mount`, `TypeMapping`, `FieldMapping`, `IdStrategy` schemas and mapping validation**
-- [ ] **Build the fixture** — `crm` and `sales` SQLite databases and a row generator.
-- [ ] **Write the SQL compiler** — AST plus mapping to one statement per mount; sqlite dialect.
-- [ ] **Write the federator** — route, push down, cross-source hop, merge, keyset cursors, limits.
-- [ ] **Implement the three id strategies**
-- [ ] **Federator tests and differential tests against replicated ECHO objects**
+- [x] **Create the package** — `private: true`, a `slice` from `.config/slices.yml`.
+- [x] **Define `Mount`, `TypeMapping`, `FieldMapping`, `IdStrategy` schemas and mapping validation**
+- [x] **Build the fixture** — `crm` and `sales` SQLite databases and a row generator.
+- [x] **Write the SQL compiler** — AST plus mapping to one statement per mount; sqlite dialect.
+- [x] **Write the federator** — route, push down, cross-source hop, merge, keyset cursors, limits.
+- [x] **Implement the three id strategies**
+- [x] **Federator tests and differential tests against replicated ECHO objects**
+
+### Defects to fix later
+
+Traversals the federator refuses:
+
+- [ ] **A second traversal after a cross-source hop** — order to contact to organization.
+- [ ] **A second traversal after an anchor with a `limit` that several mounts hold**
+- [ ] **A cross-source `referencedBy(T)` with no property when two ref fields of `T` fit**
+
+`Mount.validate`:
+
+- [ ] **Check the type of key columns** — `integer` needs an integer column, `hash` and `column` a text one; the catalog already holds the declared types, and `validate` does not read them.
+- [ ] **Report duplicate tables and colliding tags** — two types over one table, two mounts with one tag, two tables with one table tag.
+
+Known differences from ECHO, each pinned by a `fails` test in `src/differential.test.ts`:
+
+- [ ] **Compare values of one type only** — a number column matches a numeric string, and a text column sorts above every number.
+- [ ] **Compare a time column with text that is no time**
+- [ ] **Search the literals of enums and the ISO form of times**
+- [ ] **Ignore case outside ASCII in text search**
+
+The other differences are by design and are listed under Limits in the package README.
 
 ## Phase 2: client read path
 
@@ -77,3 +102,7 @@ client change.
 
 - [ ] **`pnpm perf` scenario over a 1 M row fixture**
 - [ ] **Scan detection and limit reporting**
+- [ ] **Page by a `hash` or `column` key from an index** — the key is cast to text, so SQLite sorts the table.
+- [ ] **Filter by a composite key from an index**
+- [ ] **Sort by a ref to an integer id, and by a column with a non-binary collation, from an index**
+- [ ] **Read the anchor of a cross-source hop once per walk** — every page reads it again.
