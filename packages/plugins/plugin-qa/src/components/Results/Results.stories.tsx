@@ -169,6 +169,8 @@ export const Timeline: Story = {
     const canvas = within(canvasElement);
     const page = within(canvasElement.ownerDocument.body);
     const grid = await canvas.findByRole('treegrid');
+    // The menu's region bounds the table, which scrolls within it.
+    await waitFor(() => expect(grid.scrollHeight).toBeGreaterThan(grid.clientHeight));
     const columns = () => within(grid).getAllByRole('columnheader').length;
     const byDay = columns();
     const choose = async (name: string) => {

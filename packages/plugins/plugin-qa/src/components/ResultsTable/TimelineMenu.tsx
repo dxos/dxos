@@ -19,7 +19,8 @@ export const TimelineMenu = ({ view, onViewChange, children }: TimelineMenuProps
   return (
     <Menu.Root>
       <Menu.ContextTrigger asChild>
-        <div className='h-full min-h-0 min-w-0'>{children}</div>
+        {/* A track of no minimum, or the table grows to all of its rows and does not scroll. */}
+        <div className='grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]'>{children}</div>
       </Menu.ContextTrigger>
       <Menu.Content>
         <Menu.CheckboxItem
