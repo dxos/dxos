@@ -646,6 +646,33 @@ describe('HttpAdapter', () => {
     }),
   );
 
+  it.effect('the key is sent over https alone, or to this machine', ({ expect }) =>
+    Effect.gen(function* () {
+      const key = 'test-key';
+      const refused = ['http://api.example.org', 'http://localhost.example.org', 'http://127.0.0.2', 'http://[::2]:80'];
+      for (const baseUrl of refused) {
+        const { service, ask } = setup({}, { baseUrl, key });
+        const errors = [
+          yield* Effect.flip(ask(organizations)),
+          yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1]) } })),
+          yield* Effect.flip(HttpAdapter.check({ baseUrl, profile, fetch: service.fetch, key }, openAlexMount)),
+        ];
+        for (const error of errors) {
+          expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+          expect(error.message).toContain('https');
+          expect(printed(error)).not.toContain(key);
+          expect(printed(error)).not.toContain(new URL(baseUrl).host);
+        }
+        expect(service.requests, baseUrl).toEqual([]);
+        expect((yield* setup({}, { baseUrl }).ask(organizations, { limit: 1 })).objects).toHaveLength(1);
+      }
+      for (const baseUrl of [BASE, 'http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080']) {
+        const answer = yield* setup({}, { baseUrl, key }).ask(organizations, { limit: 1 });
+        expect(answer.objects, baseUrl).toHaveLength(1);
+      }
+    }),
+  );
+
   it.effect('no error holds the key', ({ expect }) =>
     Effect.gen(function* () {
       const key = 'secret/key +1';

@@ -24,7 +24,7 @@ export type HttpAdapterOptions = {
   baseUrl: string;
   profile: ServiceProfile.ServiceProfile;
   fetch: (request: Request) => Promise<Response>;
-  /** The API key, sent with every request. */
+  /** The API key, sent with every request, which must then go over https or to this machine. */
   key?: string;
 };
 
@@ -600,6 +600,9 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
 
   const send = (collection: string, request: Request) =>
     Effect.gen(function* () {
+      if (key !== undefined && !isPrivate(new URL(request.url))) {
+        return yield* Effect.fail(toError(collection, 'an API key is sent over https alone'));
+      }
       yield* Effect.fromResult(checkRequests(++sent));
       return yield* Effect.tryPromise({
         try: (signal) => fetch(new Request(request, { signal })),
@@ -641,6 +644,13 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       }),
   };
 };
+
+/** The hosts that a request reaches without leaving this machine. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Whether nobody on the way can read a request to this address. */
+const isPrivate = ({ protocol, hostname }: URL): boolean =>
+  protocol === 'https:' || (protocol === 'http:' && LOOPBACK_HOSTS.has(hostname));
 
 /** `text` without `key`, however it is encoded, and without the query of any URL. */
 const redact = (text: string, key: string | undefined): string => {
