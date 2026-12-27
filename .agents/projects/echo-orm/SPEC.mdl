@@ -1125,6 +1125,11 @@ feat F-16: Sources and mounts in the space's settings
           relation; on confirmation EDGE removes the mount and deletes its TagIndex, every relation
           that ends on one of its rows, and each note such a relation attaches to a row
 
+  req F-16.14:
+    when: a mount is removed and a replicated object holds a plain ref to one of its rows
+    then: the ref is left as it is and resolves to nothing; it resolves again when a mount of the
+          same name is set
+
   req F-16.13:
     when: the panel runs in a story or a test
     then: it takes MountService as a prop and runs against the in-process provider over in-memory
@@ -2287,4 +2292,11 @@ decision D-97: A mount's name is fixed once set, and the panel shows it read-onl
   date: 2026-12-27
   by: user:richburdon
   affects: [Mount, F-16.9, F-3.6]
+```
+
+```mdl
+decision D-98: A plain ref to a row of a removed mount is left dangling. It resolves to nothing, as a ref to a deleted object does, and resolves again if a mount of the same name is set.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-16.14, F-5.5]
 ```
