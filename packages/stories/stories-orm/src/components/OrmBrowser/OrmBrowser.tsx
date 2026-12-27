@@ -621,7 +621,7 @@ const DetailForm = ({ detail, employer, notes }: DetailFormProps) => {
                 <Icon.Icon icon={style.icon} hue={style.hue} />
               </Layout.Block>
             )}
-            <Toolbar.Text classNames={detail ? undefined : 'text-fg-muted'}>
+            <Toolbar.Text classNames={detail ? 'px-0' : 'text-fg-muted'}>
               {detail ? (Obj.getLabel(detail) ?? detail.id) : 'Select an organization or a person'}
             </Toolbar.Text>
           </Toolbar.Root>
@@ -737,7 +737,12 @@ const OrganizationHeader = ({ organization }: OrganizationHeaderProps) => {
   const name = organization.name ?? organization.id;
   return (
     <Toolbar.Root data-testid='orm.organization'>
-      <Toolbar.Text>{describe(organization, [name, organization.status, organization.website])}</Toolbar.Text>
+      <Layout.Block>
+        <Icon.Icon icon={ORGANIZATION_STYLE.icon} hue={ORGANIZATION_STYLE.hue} />
+      </Layout.Block>
+      <Toolbar.Text classNames='px-0'>
+        {describe(organization, [name, organization.status, organization.website])}
+      </Toolbar.Text>
       <LabelTags object={organization} />
       <StarButton object={organization} name={name} />
       {enabled && (
