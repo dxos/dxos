@@ -31,7 +31,7 @@ export default Capability.makeModule(
     const invoker = yield* Capabilities.OperationInvoker;
     const manager = yield* Capability.Service;
 
-    const runner: AppCapabilities.CommentAgentRunner = {
+    const runner: AppCapabilities.CommentsAgentRunner = {
       run: ({ thread, subject, message, onStatus }) =>
         Effect.gen(function* () {
           if (ReadOnly.isActive(manager)) {
@@ -77,7 +77,7 @@ export default Capability.makeModule(
         }),
     };
 
-    return Capability.contribute(AppCapabilities.CommentAgentRunner, runner);
+    return Capability.contribute(AppCapabilities.CommentsAgentRunner, runner);
   }),
 );
 

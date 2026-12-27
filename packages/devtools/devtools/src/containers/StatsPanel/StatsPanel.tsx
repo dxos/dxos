@@ -36,7 +36,7 @@ export const StatsPanel = ({ children, role, onRefresh }: StatsPanelProps) => {
       <Panel.Header>
         <Toolbar.Root>
           <Toolbar.Text>Stats</Toolbar.Text>
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Button.Root
             iconOnly
             variant='ghost'

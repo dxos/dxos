@@ -10,5 +10,5 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import type { ReviewPluginOptions } from '../types/ReviewPluginOptions.ts';
 
 export default Capability.makeModule(({ agentRunner }: ReviewPluginOptions) =>
-  Effect.succeed(Capability.contributeAll(AppCapabilities.CommentAgentRunner, agentRunner ? [agentRunner] : [])),
+  Effect.succeed(Capability.contributeAll(AppCapabilities.CommentsAgentRunner, agentRunner ? [agentRunner] : [])),
 );

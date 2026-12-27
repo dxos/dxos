@@ -57,6 +57,9 @@ const config: Plugin.PluginConfig<OnboardingOptions> = Plugin.config<OnboardingO
       },
       () => import('./src/capabilities/migrate-demo-space.ts', { with: { type: 'module-url' } }),
     ),
+    AppCapability.navigationHandler(
+      () => import('./src/capabilities/navigation-handler.ts', { with: { type: 'module-url' } }),
+    ),
     Capability.lazyModule(
       'OAuthRecoveryRedirect',
       { provides: [] },
@@ -68,9 +71,11 @@ const config: Plugin.PluginConfig<OnboardingOptions> = Plugin.config<OnboardingO
         environments: ['browser', 'tauri'],
         requires: [
           AppCapabilities.AppGraph,
+          Capabilities.AtomRegistry,
           Capabilities.OperationInvoker,
           AppCapabilities.Layout,
           ClientCapabilities.Client,
+          ClientCapabilities.IdentityService,
         ],
         provides: [OnboardingCapabilities.Onboarding, ClientCapabilities.OnIdentityDeleted],
         // The manager reads `client.halo` synchronously at construction, so it needs the forked

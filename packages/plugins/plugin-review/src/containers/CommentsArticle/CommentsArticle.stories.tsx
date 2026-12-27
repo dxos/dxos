@@ -60,7 +60,7 @@ const SEED_PHRASES = ['comment threads', 'Effect schema', 'virtual stack'];
  * Canned echo runner — never makes network calls. Replies by quoting the message that triggered the turn.
  * Used by the WithMentionAgent / WithAutoAgent variants.
  */
-const StubAgentRunner: AppCapabilities.CommentAgentRunner = {
+const StubAgentRunner: AppCapabilities.CommentsAgentRunner = {
   run: ({ message }) =>
     Effect.gen(function* () {
       const identity = yield* Capability.get(AgentIdentity.AgentIdentity);
@@ -232,7 +232,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 /**
- * AI comment agent in `mention` mode:
+ * AI comments agent in `mention` mode:
  * - The thread is opted into the agent.
  * - Type `@Kai …` in the comment input to trigger the stub runner.
  * - Plain (non-mention) messages are ignored.
@@ -247,7 +247,7 @@ export const WithMentionAgent: Story = {
 };
 
 /**
- * AI comment agent in `auto` mode:
+ * AI comments agent in `auto` mode:
  * - The thread is opted into the agent.
  * - Every user message triggers the stub runner.
  * - The runner appends a canned echo reply.

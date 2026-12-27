@@ -551,7 +551,7 @@ export const Tuner = ({
               data-testid='handpan.chords'
             />
           )}
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Toolbar.ToggleGroup
             type='single'
             value={mode}

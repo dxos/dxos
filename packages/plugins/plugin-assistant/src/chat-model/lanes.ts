@@ -37,11 +37,49 @@ const toLines = (message: Message.Message): LaneLine[] => {
   });
 };
 
-/** A lane's title when it has none of its own (a turn on main): the start of its request. */
-const titleOf = (messages: readonly Message.Message[]): string | undefined => {
-  const request = messages.find((message) => message.sender.role === 'user');
-  const value = request ? Message.extractText(request).replace(/\s+/g, ' ').trim() : '';
-  return value.length === 0 ? undefined : value.length > 80 ? `${value.slice(0, 79)}…` : value;
+const clipTitle = (value: string): string | undefined => {
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text.length === 0 ? undefined : text.length > 80 ? `${text.slice(0, 79)}…` : text;
+};
+
+/** Latest non-empty `status` block written in `messages`. */
+const lastStatus = (messages: readonly Message.Message[]): string | undefined => {
+  for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex--) {
+    const { blocks } = messages[messageIndex];
+    for (let blockIndex = blocks.length - 1; blockIndex >= 0; blockIndex--) {
+      const block = blocks[blockIndex];
+      if (block._tag === 'status') {
+        const text = clipTitle(block.statusText);
+        if (text !== undefined) {
+          return text;
+        }
+      }
+    }
+  }
+  return undefined;
+};
+
+/**
+ * A lane's title: its latest `status` block once one has arrived, else `purpose` (how the thread opened) or the start
+ * of its first user request.
+ */
+const titleOf = (messages: readonly Message.Message[], purpose?: string): string | undefined => {
+  const status = lastStatus(messages);
+  if (status !== undefined) {
+    return status;
+  }
+  if (purpose !== undefined) {
+    return purpose;
+  }
+  const request = messages.find(
+    (message) =>
+      message.sender.role === 'user' &&
+      message.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic'),
+  );
+  const text = request?.blocks
+    .flatMap((block) => (block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : []))
+    .join(' ');
+  return text !== undefined ? clipTitle(text) : undefined;
 };
 
 /**
@@ -171,12 +209,14 @@ export const arrangeLanes = ({
     }),
   );
 
+  const titleFor = (lane: Reducer.Lane): string | undefined => titleOf(buckets.get(lane.id) ?? [], lane.purpose);
+
   const toThreadLane = (lane: Reducer.Lane): ThreadLane => {
     const waitingOn = lane.waitingOn !== undefined ? byId.get(lane.waitingOn) : undefined;
     return {
       id: lane.id,
       hue: hueOf(lane),
-      title: lane.purpose ?? titleOf(buckets.get(lane.id) ?? []),
+      title: titleFor(lane),
       // A delegated lane is a thread of this chat, whoever runs it.
       ...(lane.kind === 'fresh'
         ? { owner: 'thread' }
@@ -184,7 +224,7 @@ export const arrangeLanes = ({
           ? { owner: lane.owner.name }
           : {}),
       status: lane.status,
-      ...(waitingOn ? { waitingOn: { hue: hueOf(waitingOn), title: waitingOn.purpose } } : {}),
+      ...(waitingOn ? { waitingOn: { hue: hueOf(waitingOn), title: titleFor(waitingOn) } } : {}),
       started: lane.created,
       // A background lane's header rides on its final answer.
       first: finals.get(lane.id) ?? buckets.get(lane.id)?.[0]?.id,

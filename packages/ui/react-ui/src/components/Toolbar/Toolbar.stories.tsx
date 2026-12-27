@@ -30,9 +30,11 @@ const OPTIONS: Select.Option[] = [
   { value: 'blue', label: 'Blue' },
 ];
 
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+
 /**
  * A toolbar of every control kind; a non-looping toolbar with a drag handle, text and a link; a disabled toolbar; and
- * a toolbar with a Switch and a `gap` separator pushing its last button to the end.
+ * a toolbar with a Switch and a Spacer pushing its last button to the end.
  */
 const DefaultStory = ({ size = 'md' }: SizeArgs) => (
   <>
@@ -42,7 +44,7 @@ const DefaultStory = ({ size = 'md' }: SizeArgs) => (
       </Block>
       <Button icon='ph--plus--regular' label='Add' iconOnly data-testid={`add-${size}`} />
       <Button icon='ph--minus--regular' label='Remove' iconOnly data-testid={`remove-${size}`} />
-      <Toolbar.Separator data-testid={`separator-${size}`} />
+      <Toolbar.Gap data-testid={`gap-${size}`} />
       <Button data-testid={`button-${size}`}>Save</Button>
       <Input placeholder='Search' aria-label='Search' data-testid={`input-${size}`} />
       <Select.Root items={OPTIONS}>
@@ -83,7 +85,7 @@ const DefaultStory = ({ size = 'md' }: SizeArgs) => (
     <Toolbar.Root data-testid={`settings-${size}`}>
       <Button data-testid={`bold-${size}`}>Bold</Button>
       <Switch label='Wrap' data-testid={`wrap-${size}`} />
-      <Toolbar.Separator variant='gap' data-testid={`gap-${size}`} />
+      <Toolbar.Spacer data-testid={`spacer-${size}`} />
       <Button data-testid={`done-${size}`}>Done</Button>
     </Toolbar.Root>
   </>
@@ -141,12 +143,12 @@ export const InputAndButton: Story = {
  * from the machine that implements its keyboard contract (decision 9): arrow keys, Home and End rove across its items,
  * and only one item is in the tab order. The visible space between any two adjacent items is three control insets: the
  * toolbar's gap plus each item's inline margin (an icon-only Button's inset cell, or the same margin on a Button, Input
- * or Select trigger); a Separator sits the same three insets from its neighbours and is skipped by the roving focus.
+ * or Select trigger); a Gap sits twice as far from its neighbours and is skipped by the roving focus.
  * A `Toolbar.ToggleGroup`'s items join the toolbar's roving focus, so the group adds no tab stop. A DragHandle is a
  * ghost icon-only Button outside the roving focus; Text truncates in the free space; a Link is an item. With
  * `loop={false}` arrows stop at the ends; a `disabled` toolbar disables every control and has no tab stop. Items that
  * overflow scroll sideways in a thin horizontal ScrollArea (no native bar) whose viewport is the toolbar. A Switch's
- * input joins the roving focus, and a `gap` separator grows to push the items after it to the end.
+ * input joins the roving focus, and a Spacer grows to push the items after it to the end.
  */
 export const Test: Story = {
   args: { allSizes: true },
@@ -180,8 +182,9 @@ export const Test: Story = {
     await expect(getComputedStyle(scroller).overflowY).toBe('hidden');
     await expect(getComputedStyle(scroller).scrollbarWidth).toBe('none');
 
-    // The separator is a vertical rule as tall as the toolbar and no item: roving focus passes over it.
-    const separator = byTestId(canvasElement, 'separator-md');
+    // The gap is as tall as the toolbar and no item, so roving focus passes over it; with no frame it draws no rule.
+    const separator = byTestId(canvasElement, 'gap-md');
+    await expect(getComputedStyle(separator).backgroundColor).toBe(TRANSPARENT);
     await expect(separator).toHaveAttribute('role', 'separator');
     await expect(separator).toHaveAttribute('aria-orientation', 'vertical');
     await expect(separator.getBoundingClientRect().height).toBeCloseTo(scroller.getBoundingClientRect().height, 0);
@@ -189,11 +192,11 @@ export const Test: Story = {
 
     for (const size of ['md', 'lg'] as const) {
       // The toolbar adds no gap of its own: items are spaced by their own insets.
-      const expected = 2 * GEOMETRY[size].inset;
-      const items = ['add', 'remove', 'separator', 'button', 'input', 'select', 'list', 'grid'].map((part) =>
-        byTestId(canvasElement, `${part}-${size}`).getBoundingClientRect(),
-      );
+      const parts = ['add', 'remove', 'gap', 'button', 'input', 'select', 'list', 'grid'];
+      const items = parts.map((part) => byTestId(canvasElement, `${part}-${size}`).getBoundingClientRect());
       for (let index = 1; index < items.length; index++) {
+        const parted = parts[index] === 'gap' || parts[index - 1] === 'gap';
+        const expected = (parted ? 4 : 2) * GEOMETRY[size].inset;
         await expect(items[index].left - items[index - 1].right, `${size} gap ${index}`).toBeCloseTo(expected, 0);
       }
     }
@@ -268,7 +271,7 @@ export const Test: Story = {
     await expect(disabled.querySelector('a')).toHaveAttribute('aria-disabled', 'true');
     await expect(disabled.querySelectorAll('[tabindex="0"]')).toHaveLength(0);
 
-    // Switch and gap.
+    // Switch and spacer.
     const settings = byTestId(canvasElement, 'settings-md');
     const done = byTestId(canvasElement, 'done-md');
     const doneStyle = getComputedStyle(done);
@@ -277,7 +280,7 @@ export const Test: Story = {
       parseFloat(doneStyle.marginRight) + parseFloat(getComputedStyle(settings).paddingRight),
       0,
     );
-    await expect(byTestId(canvasElement, 'gap-md').getBoundingClientRect().width).toBeGreaterThan(100);
+    await expect(byTestId(canvasElement, 'spacer-md').getBoundingClientRect().width).toBeGreaterThan(100);
     await expect(within(settings).queryByRole('separator')).toBeNull();
     const wrap = within(settings).getByRole('switch', { name: 'Wrap' });
     await userEvent.click(byTestId(canvasElement, 'bold-md'));
@@ -291,13 +294,42 @@ export const Test: Story = {
   },
 };
 
-/** A vertical toolbar stacks its items; its separator is a horizontal rule as wide as the toolbar. */
+/** A framed toolbar draws a border around itself, and its gaps are rules that meet the border on either side. */
+export const Framed: Story = {
+  render: () => (
+    <div className='flex gap-4'>
+      {(['horizontal', 'vertical'] as const).map((orientation) => (
+        <Toolbar.Root key={orientation} framed orientation={orientation} classNames='w-max' data-testid={orientation}>
+          <Button icon='ph--plus--regular' label='Add' iconOnly />
+          <Toolbar.Gap />
+          <Button icon='ph--gear--regular' label='Settings' iconOnly />
+        </Toolbar.Root>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const [orientation, start, end] of [
+      ['horizontal', 'top', 'bottom'],
+      ['vertical', 'left', 'right'],
+    ] as const) {
+      const toolbar = byTestId(canvasElement, orientation);
+      const separator = within(toolbar).getByRole('separator');
+      await expect(getComputedStyle(separator).backgroundColor).not.toBe(TRANSPARENT);
+      const frame = toolbar.getBoundingClientRect();
+      const rule = separator.getBoundingClientRect();
+      await expect(rule[start] - frame[start], `${orientation} start`).toBeCloseTo(1, 0);
+      await expect(frame[end] - rule[end], `${orientation} end`).toBeCloseTo(1, 0);
+    }
+  },
+};
+
+/** A vertical toolbar stacks its items; its gap is horizontal, as wide as the toolbar. */
 export const Vertical: Story = {
   render: () => (
     <Toolbar.Root orientation='vertical'>
       <Button icon='ph--plus--regular' label='Add' iconOnly />
       <Button icon='ph--minus--regular' label='Remove' iconOnly />
-      <Toolbar.Separator />
+      <Toolbar.Gap />
       <Button icon='ph--gear--regular' label='Settings' iconOnly />
     </Toolbar.Root>
   ),
@@ -306,7 +338,7 @@ export const Vertical: Story = {
     const canvas = within(canvasElement);
     const toolbar = canvas.getByRole('toolbar').getBoundingClientRect();
     const separator = canvas.getByRole('separator');
-    await expect(separator).toHaveAttribute('data-orientation', 'horizontal');
+    await expect(separator).not.toHaveAttribute('aria-orientation');
     const rule = separator.getBoundingClientRect();
     await expect(rule.width).toBeCloseTo(toolbar.width, 0);
     await expect(rule.height).toBeCloseTo(1, 0);

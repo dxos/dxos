@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { type ContentBlock } from '@dxos/types';
+import { ContentBlock } from '@dxos/types';
 
 import { openEntries, toEntries } from './ToolWidget.tsx';
 
@@ -31,6 +31,22 @@ describe('toEntries', () => {
     expect(entries.map(({ id, title, active }) => ({ id, title, active }))).toEqual([
       { id: 'a', title: 'Scraper', active: false },
       { id: 'b', title: 'Forecast', active: false },
+    ]);
+  });
+
+  test('a synthetic notice in the run becomes a synthetic row with its first line as title', ({ expect }) => {
+    const notice = ContentBlock.Text.make({
+      text: 'Mode: supervisor. Plan, do not work.\n\nTools available now: step_add, start_work.',
+      disposition: 'synthetic',
+    });
+    const entries = toEntries([notice, call('a'), result('a', 'Add step')]);
+    expect(entries.map(({ kind, title, text }) => ({ kind, title, text }))).toEqual([
+      {
+        kind: 'synthetic',
+        title: 'Mode: supervisor. Plan, do not work.',
+        text: 'Mode: supervisor. Plan, do not work.\n\nTools available now: step_add, start_work.',
+      },
+      { kind: 'call', title: 'Add step', text: undefined },
     ]);
   });
 });

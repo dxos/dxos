@@ -108,7 +108,7 @@ const AgentKnowledgeRoot = ({
           </Tabs.Trigger>
         </Tabs.List>
       ))
-      .separator('gap');
+      .spacer();
     if (view === 'facts' || view === 'predicates') {
       builder.action(
         'raw',

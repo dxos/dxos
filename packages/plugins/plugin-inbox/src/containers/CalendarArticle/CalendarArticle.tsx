@@ -212,7 +212,7 @@ export const CalendarArticle = ({ role, subject, attendableId, filter: filterPro
           () => {},
         );
       return builder
-        .separator('gap')
+        .spacer()
         .subgraph(graphActions(graph, get, id, { filter: isToolbarAction, surface: TOOLBAR_DISPOSITION }))
         .build();
     },

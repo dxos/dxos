@@ -353,7 +353,9 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
     /** `pending` names graphs written but not yet pushed, which hydrating would otherwise absorb without an event. */
     const hydrate = Effect.fnUntraced(function* (pending: ReadonlySet<string> = new Set()) {
       const unpushed = new Set([...pending, ...[...waiting.values()].flatMap((graphs) => [...graphs])]);
-      const facts = (yield* factsMatching({})).filter((fact) => !unpushed.has(Fact.graphOf(fact)));
+      const facts = (yield* factsMatching({})).filter(
+        (fact) => !unpushed.has(Fact.graphOf(fact)) && !Fact.isMention(fact),
+      );
       const at = (yield* readEvaluatedAt) ?? (yield* currentTime);
       const subscriptions = (yield* readSubscriptions).map(({ value }) => toRules(value.subscription)).filter(compiles);
       const evaluator = Evaluator.make();
@@ -377,7 +379,9 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
       return queued;
     });
 
-    const push = Effect.fnUntraced(function* (facts: readonly Fact.Fact[], quiet?: readonly string[]) {
+    const push = Effect.fnUntraced(function* (added: readonly Fact.Fact[], quiet?: readonly string[]) {
+      // A rule about someone waits for something said about them, not for each paragraph that names them.
+      const facts = added.filter((fact) => !Fact.isMention(fact));
       if (facts.length === 0) {
         return 0;
       }

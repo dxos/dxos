@@ -532,21 +532,35 @@ export const EdgeSubductionReplicatorRegistrationSpec = Service.sideEffect(
   },
 );
 
-export const FeedSyncerSpec = Service.provide(FeedSyncerService, {
-  lifecycle: 'application',
-  requires: [Hook.Controller, SqlClient.SqlClient, EchoHostService, EdgeConnectionService],
-  eager: true,
-  make: () =>
-    FeedSyncerLayer({
-      peerId: '',
-      syncNamespaces: [
-        FeedProtocol.WellKnownNamespaces.data,
-        FeedProtocol.WellKnownNamespaces.trace,
-        // A space's memory replicates through its fact feed, which EDGE's memory follows as a replica.
-        FeedProtocol.WellKnownNamespaces.facts,
-      ],
-    }),
-});
+const feedSyncerOptions = {
+  peerId: '',
+  syncNamespaces: [
+    FeedProtocol.WellKnownNamespaces.data,
+    FeedProtocol.WellKnownNamespaces.trace,
+    // A space's memory replicates through its fact feed, which EDGE's memory follows as a replica.
+    FeedProtocol.WellKnownNamespaces.facts,
+  ],
+};
+
+/** Syncs feeds through the relay when a test passes one, else through EDGE. */
+export const FeedSyncerSpec = ({ feedRelay }: ServiceStackServices) =>
+  feedRelay
+    ? Service.provide(FeedSyncerService, {
+        lifecycle: 'application',
+        requires: [Hook.Controller, SqlClient.SqlClient, EchoHostService],
+        eager: true,
+        make: () =>
+          FeedSyncerLayer(
+            Effect.sync(() => feedRelay.connect()),
+            feedSyncerOptions,
+          ),
+      })
+    : Service.provide(FeedSyncerService, {
+        lifecycle: 'application',
+        requires: [Hook.Controller, SqlClient.SqlClient, EchoHostService, EdgeConnectionService],
+        eager: true,
+        make: () => FeedSyncerLayer(EdgeConnectionService, feedSyncerOptions),
+      });
 
 //
 // RPC services. Each handler keeps its own tag, and its registration with the router is a separate
@@ -914,7 +928,7 @@ export const clientServiceSpecs = (options: ServiceStackServices): Service.AnyPr
   ...(options.disableP2pReplication ? [] : [MeshReplicatorSpec, MeshReplicatorRegistrationSpec]),
   ...(subductionEnabled(options) ? [EdgeSubductionReplicatorSpec, EdgeSubductionReplicatorRegistrationSpec] : []),
   ...(options.edgeAvailable ? [IdentityEdgeServicesSpec(options)] : []),
-  FeedSyncerSpec,
+  FeedSyncerSpec(options),
 
   RpcRouterSpec,
   SystemServiceSpec,

@@ -15,7 +15,11 @@ const levels: HeadingLevel[] = [1, 2, 3, 4, 5, 6];
 const marks = new Map(
   levels.map((level) => [
     String(level),
-    Decoration.mark({ attributes: { style: `font-size: ${markdownTheme.heading(level).fontSize}` } }),
+    Decoration.mark({
+      attributes: { style: `font-size: ${markdownTheme.heading(level).fontSize}` },
+      // Opens ahead of the widget that replaces the heading's `#`s with its number, so the number is sized too.
+      inclusiveStart: true,
+    }),
   ]),
 );
 

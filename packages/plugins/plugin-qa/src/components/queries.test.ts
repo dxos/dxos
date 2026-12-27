@@ -48,6 +48,35 @@ describe('queriesOf', () => {
     registry.dispose();
   });
 
+  test('the runs of main are asked for, and not picked from the newest of every branch', async ({ expect }) => {
+    const reports = seedReports();
+    const ids = new Set(reports.map(({ run }) => run.id));
+    // As many newer runs of another branch as one read of every branch holds.
+    const others = Array.from({ length: 30 }, (_, index) => {
+      const id = `other-${index}`;
+      const startedAt = new Date(Date.UTC(2099, 0, 1) + index * 60_000).toISOString();
+      return {
+        ...reports[0],
+        id,
+        run: { ...reports[0].run, id, startedAt },
+        source: { ...reports[0].source, branch: 'feature' },
+      };
+    });
+    const registry = AtomRegistry.make();
+    const { matrix, mainMatrix } = queriesOf(makeMemoryClient([...reports, ...others]));
+    const closes = [matrix, mainMatrix].map((atom) => registry.mount(atom));
+    const runsOf = (atom: typeof matrix) => {
+      const result = registry.get(atom);
+      return AsyncResult.isSuccess(result) ? result.value.runs.map(({ run }) => run.id) : [];
+    };
+    await expect.poll(() => runsOf(matrix).length).toBeGreaterThan(0);
+    await expect.poll(() => runsOf(mainMatrix).length).toBeGreaterThan(0);
+    expect(runsOf(matrix).some((id) => ids.has(id))).toBe(false);
+    expect(runsOf(mainMatrix).every((id) => ids.has(id))).toBe(true);
+    closes.forEach((close) => close());
+    registry.dispose();
+  });
+
   test('the demos are read page after page, up to the last', async ({ expect }) => {
     const [demo] = seedDemos(seedReports());
     const total = DEMOS_PAGE * 2;

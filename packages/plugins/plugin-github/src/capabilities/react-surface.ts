@@ -15,7 +15,7 @@ import * as Position from '@dxos/util/Position';
 
 import { Walkthrough } from '#types';
 
-import { GitHubCard, PullRequestCard } from '../cards/index.ts';
+import { GitHubCard, PullRequestCard, PullRequestCardIcon } from '../cards/index.ts';
 import { IMPORT_PULL_REQUEST_DIALOG, PULL_REQUESTS_NODE_TYPE } from '../constants.ts';
 import {
   ImportPullRequestDialog,
@@ -47,6 +47,13 @@ export default Capability.makeModule(() =>
         position: Position.first,
         filter: AppSurface.object(AppSurface.CardContent, PullRequest.PullRequest),
         component: PullRequestCard,
+        props: ({ role, data: { subject } }) => ({ role, subject }),
+      }),
+      Surface.create({
+        id: 'pullRequestCardIcon',
+        position: Position.first,
+        filter: AppSurface.object(AppSurface.CardIcon, PullRequest.PullRequest),
+        component: PullRequestCardIcon,
         props: ({ role, data: { subject } }) => ({ role, subject }),
       }),
       Surface.create({

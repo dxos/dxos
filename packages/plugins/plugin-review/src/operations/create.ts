@@ -15,7 +15,7 @@ import { AnchoredTo, Thread } from '@dxos/types';
 import { CommentCapabilities, CommentOperation } from '#types';
 
 import { anchorFromRange } from '../anchor-range.ts';
-import { commentAgentConfig } from '../comment-agent-config.ts';
+import { commentsAgentConfig } from '../comments-agent-config.ts';
 import { CommentNotPersistedError } from '../errors.ts';
 
 const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOperation.Create.pipe(
@@ -27,7 +27,7 @@ const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOp
       const subjectId = Obj.getURI(subject);
 
       // A new thread starts opted in (or not) per the user's `commentAgentMode` setting.
-      const agent = yield* commentAgentConfig();
+      const agent = yield* commentsAgentConfig();
 
       const thread = Thread.make({ name, agent });
       const anchor = Relation.make(AnchoredTo.AnchoredTo, {

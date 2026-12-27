@@ -86,7 +86,9 @@ export default Capability.makeModule(
 
         const launchUrls = yield* Effect.promise(() => getCurrent());
         if (launchUrls && launchUrls.length > 0) {
-          log('app launched with deep links', { urls: launchUrls });
+          log('app launched with deep links', {
+            paths: launchUrls.map((urlString) => deepLinkPath(new URL(urlString))),
+          });
           launch = Effect.suspend(() =>
             opened
               ? Effect.void
@@ -176,10 +178,10 @@ const isRedirectPath = (pathname: string): boolean => pathname.startsWith('/redi
 
 /** Handle a deep link URL string. Merges query params into window.location and navigates. */
 const handleDeepLink = Effect.fn(function* (urlString: string, navigate: (url?: URL) => Effect.Effect<void, any>) {
-  log('deep link received', { url: urlString });
-
   const deepLinkUrl = new URL(urlString);
   const fullPath = deepLinkPath(deepLinkUrl);
+  // Without the query, which can carry invitation codes and an email address.
+  log('deep link received', { path: fullPath });
 
   if (isRedirectPath(fullPath)) {
     return;

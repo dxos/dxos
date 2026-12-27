@@ -16,20 +16,20 @@ import * as Struct from 'effect/Struct';
  * - `auto`: every user message in a thread triggers an agent response.
  * - `mention`: agent only responds when the message contains `@{agentName}`.
  */
-export const CommentAgentMode = Schema.Union([
+export const CommentsAgentMode = Schema.Union([
   Schema.Literal('off'),
   Schema.Literal('auto'),
   Schema.Literal('mention'),
 ]);
-export type CommentAgentMode = Schema.Schema.Type<typeof CommentAgentMode>;
+export type CommentsAgentMode = Schema.Schema.Type<typeof CommentsAgentMode>;
 
 /**
  * Plugin settings.
  */
 export const Settings = Schema.Struct({
   commentAgentMode: Schema.optional(
-    CommentAgentMode.annotate({
-      title: 'Comment agent mode',
+    CommentsAgentMode.annotate({
+      title: 'Comments agent mode',
       description:
         "How new comment threads are processed: 'auto' (AI responds to every user message), or 'mention' (AI responds only on @mention, the default).",
     }),

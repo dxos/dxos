@@ -210,9 +210,9 @@ verdict F-7.1: Markdown declares anchored comments; the extension comes from plu
 ```
 
 ```mdl
-verdict F-7.2: The comment agent follows plugin-review's commentAgentMode setting.
+verdict F-7.2: The comments agent follows plugin-review's commentAgentMode setting.
   status: untested
-  evidence: [github:dxos/dxos/packages/plugins/plugin-review/src/types/Settings.ts#CommentAgentMode]
+  evidence: [github:dxos/dxos/packages/plugins/plugin-review/src/types/Settings.ts#CommentsAgentMode]
   note: Lives entirely in plugin-review; no test here.
 ```
 

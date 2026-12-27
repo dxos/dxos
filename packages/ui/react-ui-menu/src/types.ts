@@ -5,7 +5,6 @@
 import type * as Atom from 'effect/reactivity/Atom';
 
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
-import type * as Toolbar from '@dxos/react-ui/Toolbar';
 import type * as Util from '@dxos/react-ui/Util';
 import {
   type DropdownMenuItemGroupProperties,
@@ -17,7 +16,7 @@ export type MenuAction<P extends {} = {}> = AppGraphNode.Action<P & MenuActionPr
 
 export const MenuSeparatorType = '@dxos/react-ui-toolbar/separator' as const;
 
-export type MenuSeparator = AppGraphNode.Node<never, Pick<Toolbar.SeparatorProps, 'variant'>> & {
+export type MenuSeparator = AppGraphNode.Node<never, { variant: 'gap' | 'spacer' }> & {
   type: typeof MenuSeparatorType;
 };
 

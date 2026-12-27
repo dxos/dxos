@@ -50,7 +50,7 @@ export const CanvasViewToolbar = ({ node, onOpen }: NodeViewProps) => {
     return null;
   }
   return (
-    <Toolbar.Root classNames='rounded-sm bg-modal-surface border border-separator' data-testid='frame-toolbar'>
+    <Toolbar.Root framed classNames='p-0' data-testid='frame-toolbar'>
       <Button.Root
         variant='ghost'
         iconOnly

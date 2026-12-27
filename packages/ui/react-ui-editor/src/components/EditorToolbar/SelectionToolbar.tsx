@@ -32,7 +32,7 @@ export const SelectionToolbar = ({ classNames, state, getView, showComment = fal
           .subgraph(
             showComment &&
               ((builder) => {
-                builder.separator('line').action(
+                builder.gap().action(
                   'comment',
                   {
                     label: ['comment.label', { ns: translationKey }],

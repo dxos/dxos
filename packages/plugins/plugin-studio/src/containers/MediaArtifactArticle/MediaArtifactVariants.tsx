@@ -151,7 +151,7 @@ export const MediaArtifactVariants = ({
         },
         () => {},
       );
-      builder.separator('gap');
+      builder.spacer();
       if (selectedVariant && !selectedVariant.jobId) {
         builder.action(
           'cover',

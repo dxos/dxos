@@ -28,9 +28,19 @@ export type DashboardView = {
   kind?: TestKind;
   /** Only the tests that failed or were flaky in a run shown. */
   onlyTroubled: boolean;
+  /** One column for all the runs of a day, when the columns are runs. */
+  groupByDay: boolean;
+  /** Only the runs of the main branch. */
+  onlyMain: boolean;
 };
 
-export const DEFAULT_VIEW: DashboardView = { axis: 'runs', measure: 'status', onlyTroubled: false };
+export const DEFAULT_VIEW: DashboardView = {
+  axis: 'runs',
+  measure: 'status',
+  onlyTroubled: false,
+  groupByDay: true,
+  onlyMain: true,
+};
 
 export type Selection = { testId: string; stage?: string; runId?: string };
 

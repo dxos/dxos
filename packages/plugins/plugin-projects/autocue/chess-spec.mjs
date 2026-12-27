@@ -52,7 +52,7 @@ const AGENT_SPEED = 10;
 
 const MOVE_QUESTION = 'Who checks a move, the board or the engine?';
 const MOVE_ANSWER = 'Move Validation does; the agent just added it.';
-// The comment agent's name, as a thread's `@` menu offers it.
+// The comments agent's name, as a thread's `@` menu offers it.
 const AGENT = 'Kai';
 // Names the feature: the agent's rewrite in step 7 can move the thread's anchor off Make Move's text.
 const MOVE_ASK = 'add a requirement to Make Move that a finished game takes no more moves';

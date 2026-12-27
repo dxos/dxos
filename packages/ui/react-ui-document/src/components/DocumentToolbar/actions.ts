@@ -219,7 +219,7 @@ export const createDocumentToolbarActions = ({
     const disabled = !editable;
 
     const addComment: ActionGroupBuilderFn = (builder) => {
-      builder.separator('line').action(
+      builder.gap().action(
         'comment',
         {
           label: label('comment.label'),
@@ -444,7 +444,7 @@ export const createDocumentToolbarActions = ({
       .subgraph(showTables && addTables)
       .subgraph(showImage && addImage)
       .subgraph(showComment && addComment)
-      .separator('gap')
+      .spacer()
       .subgraph(showHistory && addHistory)
       .subgraph(showSearch && addSearch)
       .menu(TOOLBAR_OVERFLOW_ID, () => {})

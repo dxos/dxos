@@ -320,6 +320,14 @@ feat F-6: The dashboards of the QA service
     code is, and by the flows of the specs. There is no second list beside it.
   req F-6.5: A toggle sets what the columns are: the runs, with one measure in all of them, or the metrics, with the
     latest value of each in a row. The filters, the rows that are open and the node in focus stay when it is switched.
+    The selectors of the measure and of the kind have an icon for each choice.
+  req F-6.30: A menu, opened by a right-click on the table of Tests or Flows, sets which runs its columns are. “Group runs
+    per day” and “Show only main branch” are both on until the viewer turns them off, and are kept as the selectors are.
+  req F-6.31: Grouped per day, a column is a day in the viewer's time zone. A cell shows the worst status its test had
+    that day, the mean score and the median of every other measure; the score beside the names and its trend stay those
+    of the runs. Choosing a cell opens the newest run of the day with the status it shows. The metrics are not grouped.
+  req F-6.32: The runs of main are read apart from those of every branch. A page opened from the overview, which is of
+    every branch, shows every branch until the viewer chooses again.
   req F-6.24: A button on a row with others under it, and on a flow, puts it in focus: the table then shows only what is
     under it. Pills above the table name what is shown, from “All tests” or “All flows” down to that node, and each leads
     back to its level. A flow in focus shows its title, its spec, and why it has no tests or runs.
@@ -1142,6 +1150,39 @@ decision D-41: A package, and a flow of several tests, show no combined metrics.
   for: user:dmaretskyi
   affects: [F-6.29]
   why: Adding one test's renders to another's measures how many tests there are.
+```
+
+```mdl
+decision D-42: A context menu has options for the timeline: group runs per day, and show only the main branch. Both are on by default.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-6.30]
+```
+
+```mdl
+decision D-43: A day shows the worst status of each test, and the score beside the names stays that of the latest run. Fills in [D-42].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.31]
+  why: A day that hid a failure fixed by the evening would hide what broke, and the latest score says that it was fixed.
+  rejected: The last result of the day, which loses failures; a trend over days, which needs more days than are read.
+```
+
+```mdl
+decision D-44: The overview stays of every branch, and what is opened from it shows every branch. Fills in [D-42].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.32]
+  why: Most packages have run only on other branches, so a package chosen there would not be in the table of main.
+```
+
+```mdl
+decision D-45: The selectors have icons.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-6.5]
 ```
 
 ---
