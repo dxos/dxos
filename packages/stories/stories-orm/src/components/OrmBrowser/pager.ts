@@ -10,6 +10,8 @@ const PAGE_SIZE = 50;
 
 export type PagerState<T extends Obj.Unknown> = {
   objects: T[];
+  /** The objects of the first page, one array for as long as more pages arrive. */
+  first: T[];
   /** The page fetched last. */
   page?: QueryPage;
   /** Rows of all pages that were left out, as they do not fit their type. */
@@ -48,7 +50,7 @@ export const makePager = <T extends Obj.Unknown>(
   isResult: (object: Obj.Unknown) => object is T,
 ): Pager<T> => {
   // Loading before the first request, so that a list never says it is empty before it has asked.
-  let state: PagerState<T> = { objects: [], unfit: 0, loading: true };
+  let state: PagerState<T> = { objects: [], first: [], unfit: 0, loading: true };
   let controller = new AbortController();
   const listeners = new Set<() => void>();
   const setState = (next: PagerState<T>) => {
@@ -62,8 +64,10 @@ export const makePager = <T extends Obj.Unknown>(
     runPage({ cursor, limit: PAGE_SIZE }, signal).then(
       (page) => {
         if (!signal.aborted) {
+          const objects = page.objects.filter(isResult);
           setState({
-            objects: [...state.objects, ...page.objects.filter(isResult)],
+            objects: [...state.objects, ...objects],
+            first: cursor === undefined ? objects : state.first,
             page,
             unfit: state.unfit + page.unfit,
             error: describeFailures(page),
@@ -90,7 +94,7 @@ export const makePager = <T extends Obj.Unknown>(
     start: () => {
       controller.abort();
       controller = new AbortController();
-      state = { objects: [], unfit: 0, loading: true };
+      state = { objects: [], first: [], unfit: 0, loading: true };
       fetchPage();
     },
     loadMore: () => {

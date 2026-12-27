@@ -57,6 +57,7 @@ describe('pager', () => {
     expect(requests).toHaveLength(1);
     requests[0].resolve(pageOf('one', 'cursor'));
     await settle();
+    const { first } = pager.getState();
     pager.loadMore();
     pager.loadMore();
     expect(requests).toHaveLength(2);
@@ -65,6 +66,7 @@ describe('pager', () => {
     requests[1].resolve(pageOf('two'));
     await settle();
     expect(names()).toEqual(['one', 'two']);
+    expect(pager.getState().first).toBe(first);
     pager.loadMore();
     expect(requests).toHaveLength(2);
   });

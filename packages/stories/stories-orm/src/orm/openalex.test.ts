@@ -12,7 +12,7 @@ import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { Organization, Person } from '@dxos/types';
 
-import { authorsOf, openIds } from '../testing/index.ts';
+import { authorsOf, openIds, worksOf } from '../testing/index.ts';
 import { makeProjection } from './projection.ts';
 
 const refResolver = new StaticRefResolver()
@@ -35,7 +35,7 @@ const connect = (fetch: HttpAdapter.HttpAdapterOptions['fetch']) =>
 
 /** A projection of a service in the test's process, which pages past the first page only with a key. */
 const open = Effect.gen(function* () {
-  const service = makeOpenAlexService({ institutions: 333, authors: 3_330, works: 0 }, { keyless: true });
+  const service = makeOpenAlexService({ institutions: 333, authors: 3_330, works: 3_330 }, { keyless: true });
   return { service, projection: yield* connect(service.fetch) };
 });
 
@@ -58,6 +58,34 @@ describe('OpenAlex projection', () => {
             .filter(Obj.instanceOf(Person.Person))
             .every(({ organization }) => organization?.uri.toString().includes(objects[0].id)),
         ).toBe(true);
+      }).pipe(Effect.scoped),
+    ));
+
+  test('lists the works of some authors, which the service filters', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const { projection, service } = yield* open;
+        const { objects: rows } = yield* projection.run(organizations.ast, { limit: 1 });
+        const [organization] = rows.filter(Obj.instanceOf(Organization.Organization));
+        const page = yield* projection.run(authorsOf(organization).ast, { limit: 50 });
+        const authors = page.objects.filter(Obj.instanceOf(Person.Person));
+        expect(authors.length).toBeGreaterThan(1);
+
+        for (const some of [authors, authors.slice(0, 1)]) {
+          const asked = service.requests.length;
+          const { objects, sources } = yield* projection.run(worksOf(some).ast, { limit: 50 });
+          expect(service.requests).toHaveLength(asked + 1);
+          expect(sources).toMatchObject([{ state: 'ok', truncated: false }]);
+          const works = objects.filter(Obj.instanceOf(Work));
+          expect(works.length).toBeGreaterThan(0);
+          expect(
+            works.every((work) =>
+              work.authors?.some((ref) => some.some((author) => ref.uri.toString().includes(author.id))),
+            ),
+          ).toBe(true);
+          const citations = works.map((work) => work.citations);
+          expect(citations).toEqual([...citations].sort((left, right) => right - left));
+        }
       }).pipe(Effect.scoped),
     ));
 

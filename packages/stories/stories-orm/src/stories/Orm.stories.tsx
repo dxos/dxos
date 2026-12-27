@@ -10,7 +10,14 @@ import type * as Scope from 'effect/Scope';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Filter, Obj, Order, Query, Ref, Relation, Tag } from '@dxos/echo';
-import { type FixtureSize, Product, Order as SalesOrder, Work, openAlexMount } from '@dxos/echo-orm/testing';
+import {
+  type FixtureSize,
+  type OpenAlexSize,
+  Product,
+  Order as SalesOrder,
+  Work,
+  openAlexMount,
+} from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID, type SpaceId } from '@dxos/keys';
@@ -31,20 +38,13 @@ import {
   type Label,
   type Notes,
   OrmBrowser,
+  type RecordList,
   type RunQuery,
   type SpaceTypeStats,
   StatusRow,
 } from '../components/OrmBrowser/index.ts';
 import { type MountedProjection, type Projection, makeProjection, mountProjection } from '../orm/index.ts';
-import {
-  type OpenAlexFixtureSize,
-  type Sources,
-  authorsOf,
-  countRows,
-  mounts,
-  openAlex,
-  openSources,
-} from '../testing/index.ts';
+import { type Sources, authorsOf, countRows, mounts, openAlex, openSources, worksOf } from '../testing/index.ts';
 
 type LatencyArgs = {
   /** Milliseconds each request to a source takes on top of its own time. */
@@ -174,13 +174,23 @@ const DefaultStory = ({ organizations, contacts, orders, products, latency }: St
 
 type OpenAlexStoryProps = LatencyArgs & {
   /** The rows of a service in the page; the public service answers when absent. */
-  fixture?: OpenAlexFixtureSize;
+  fixture?: OpenAlexSize;
 };
 
 /** Long enough that typing a word costs the public service, which allows few requests, one of them. */
 const LIVE_DEBOUNCE_MS = 500;
 
-/** Browses the institutions and authors of a web API; it is read-only and holds nothing beside its records. */
+const PUBLICATIONS: RecordList = {
+  title: 'Publications',
+  none: 'No publications.',
+  query: { by: 'people', of: worksOf },
+  describe: (object) =>
+    Obj.instanceOf(Work, object)
+      ? { label: object.title, details: [String(object.year), `${formatCount(object.citations)} citations`] }
+      : undefined,
+};
+
+/** Browses the institutions, authors and works of a web API; it is read-only and holds nothing beside its records. */
 const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
   const open = useMemo(
     () =>
@@ -215,7 +225,7 @@ const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
           runQuery={runQuery}
           title={`OpenAlex · ${fixture ? 'fixture' : 'live'}`}
           peopleOf={authorsOf}
-          orders={false}
+          records={PUBLICATIONS}
           engine='API'
           searchDebounceMs={fixture ? undefined : LIVE_DEBOUNCE_MS}
         />
@@ -224,7 +234,7 @@ const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
         <StatusRow data-testid='orm.fixture'>
           <LatencyStatus latency={latency} /> ·{' '}
           {fixture
-            ? `A web API with the query syntax of OpenAlex, answered in this page: ${formatCount(fixture.institutions)} institutions and ${formatCount(fixture.authors)} authors.`
+            ? `A web API with the query syntax of OpenAlex, answered in this page: ${formatCount(fixture.institutions)} institutions, ${formatCount(fixture.authors)} authors and ${formatCount(fixture.works)} works.`
             : 'api.openalex.org, read from this page with no API key: up to 200 rows of each list, and about 1,000 requests a day.'}
         </StatusRow>
       </Panel.Footer>
@@ -232,8 +242,8 @@ const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
   );
 };
 
-const OpenAlexFixtureStory = ({ institutions, authors, latency }: OpenAlexFixtureSize & LatencyArgs) => {
-  const fixture = useMemo(() => ({ institutions, authors }), [institutions, authors]);
+const OpenAlexFixtureStory = ({ institutions, authors, works, latency }: OpenAlexSize & LatencyArgs) => {
+  const fixture = useMemo(() => ({ institutions, authors, works }), [institutions, authors, works]);
   return <OpenAlexStory fixture={fixture} latency={latency} />;
 };
 
@@ -532,7 +542,7 @@ export const Collaboration: Story = {
 };
 
 /**
- * The same browser over the public OpenAlex: its institutions and their authors, called from the page with no API key.
+ * The same browser over the public OpenAlex: its institutions, their authors and the authors' works, called from the page with no API key.
  * Out of the test runs, which must not depend on the network nor spend the service's daily budget.
  */
 export const OpenAlex: StoryObj<LatencyArgs> = {
@@ -543,9 +553,9 @@ export const OpenAlex: StoryObj<LatencyArgs> = {
 };
 
 /** The same adapter over a service in the page, which holds generated rows and uses no network. */
-export const OpenAlexFixture: StoryObj<OpenAlexFixtureSize & LatencyArgs> = {
+export const OpenAlexFixture: StoryObj<OpenAlexSize & LatencyArgs> = {
   name: 'OpenAlex (fixture)',
   render: OpenAlexFixtureStory,
   // Every tenth author has no institution, so a count that ten divides would leave some without people.
-  args: { institutions: 333, authors: 10_000, latency: 250 },
+  args: { institutions: 333, authors: 10_000, works: 10_000, latency: 250 },
 };

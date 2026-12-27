@@ -20,7 +20,7 @@ import React, {
 
 import { Filter, Obj, Order, Query, Type } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
+import { Product, Order as SalesOrder, Work } from '@dxos/echo-orm/testing';
 import { Form, type FormFieldMap, InputEditor } from '@dxos/react-ui-form';
 import { Listbox } from '@dxos/react-ui-list';
 import { Masonry } from '@dxos/react-ui-masonry';
@@ -66,8 +66,8 @@ const FADE_HEIGHT = 'h-8';
 /** The inset of a card from its column's edge, which both search rows take. */
 const SEARCH_INSET = 'px-3';
 
-/** The share of the detail column's height the orders start with. */
-const ORDERS_SHARE = 0.4;
+/** The share of the middle column's height the lower list starts with. */
+const RECORDS_SHARE = 0.4;
 
 type TypeStyle = { icon: string; hue: Icon.IconHue };
 
@@ -77,6 +77,7 @@ const TYPE_STYLES: Record<string, TypeStyle> = {
   [Type.getTypename(Person.Person)]: { icon: 'ph--user--regular', hue: 'emerald' },
   [Type.getTypename(SalesOrder)]: { icon: 'ph--receipt--regular', hue: 'amber' },
   [Type.getTypename(Product)]: { icon: 'ph--package--regular', hue: 'violet' },
+  [Type.getTypename(Work)]: { icon: 'ph--article--regular', hue: 'amber' },
 };
 
 const REPLICATED_STYLE: TypeStyle = { icon: 'ph--cube--regular', hue: 'neutral' };
@@ -85,7 +86,6 @@ const styleOf = (typename: string): TypeStyle => TYPE_STYLES[typename] ?? REPLIC
 
 const ORGANIZATION_STYLE = styleOf(Type.getTypename(Organization.Organization));
 const PERSON_STYLE = styleOf(Type.getTypename(Person.Person));
-const ORDER_STYLE = styleOf(Type.getTypename(SalesOrder));
 
 /** Runs one page of an ECHO query against the mounted databases; the signal tells that its answer is not wanted. */
 export type RunQuery = (
@@ -138,6 +138,19 @@ export type SpaceTypeStats = {
   replicated?: number;
 };
 
+/** The list under the people: what their organization leads to, or what the people themselves do. */
+export type RecordList = {
+  title: string;
+  /** Text of the list once its query has found nothing. */
+  none: string;
+  query:
+    | { by: 'organization'; of: (organization: Organization.Organization) => Query.Query<Obj.Unknown> }
+    /** Asked with the selected person alone, or else with the first page of the people listed. */
+    | { by: 'people'; of: (people: readonly Person.Person[]) => Query.Query<Obj.Unknown> };
+  /** The two texts of a row; undefined for an object that is not one of the list's. */
+  describe: (object: Obj.Unknown) => { label: string; details: string[] } | undefined;
+};
+
 const STATS_INTERVAL_MS = 2_000;
 
 export type OrmBrowserProps = {
@@ -152,8 +165,8 @@ export type OrmBrowserProps = {
   title?: string;
   /** The people of an organization, for a source that does not follow the refs to a row. */
   peopleOf?: (organization: Organization.Organization) => Query.Query<Person.Person>;
-  /** Off when no source holds orders: the people then take their column's whole height. */
-  orders?: boolean;
+  /** The list under the people; the orders of the organization's people when absent. */
+  records?: RecordList;
   /** What answers the queries, for the time it takes in the status rows. */
   engine?: string;
   /** How long typing must pause before a search is sent. */
@@ -205,7 +218,7 @@ type PagedQuery<T extends Obj.Unknown> = PagerState<T> & {
 const noop = () => {};
 
 /** The state of a list whose query names nothing to read. */
-const IDLE: PagerState<never> = { objects: [], unfit: 0, loading: false };
+const IDLE: PagerState<never> = { objects: [], first: [], unfit: 0, loading: false };
 const getIdle = () => IDLE;
 const subscribeIdle = () => noop;
 
@@ -239,7 +252,7 @@ const referencing = (organization: Organization.Organization): Query.Query<Perso
 
 const isOrganization = Obj.instanceOf(Organization.Organization);
 const isPerson = Obj.instanceOf(Person.Person);
-const isOrder = Obj.instanceOf(SalesOrder);
+const isRecord = (object: Obj.Unknown): object is Obj.Unknown => true;
 
 /** A mapped row carries its foreign key in meta; an object the space replicates carries none. */
 const isReplicated = (object: Obj.Unknown) => Obj.getMeta(object).keys.length === 0;
@@ -748,38 +761,72 @@ const OrganizationHeader = ({ organization }: OrganizationHeaderProps) => {
 
 const formatCurrency = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
-type OrderListProps = {
-  orders: PagedQuery<SalesOrder>;
+/** The orders of the selected organization's people, which another database holds. */
+const ORDERS: RecordList = {
+  title: 'Orders',
+  none: 'No orders.',
+  query: {
+    by: 'organization',
+    of: (organization) =>
+      Query.select(Filter.id(organization.id))
+        .referencedBy(Person.Person, 'organization')
+        .referencedBy(SalesOrder, 'contact')
+        .orderBy(Order.property('placedAt', 'desc')),
+  },
+  describe: (object) =>
+    Obj.instanceOf(SalesOrder, object)
+      ? {
+          // The order number is the row's key, which the mapping keeps in meta rather than in a field.
+          label: Obj.getMeta(object).keys[0]?.id ?? object.id,
+          details: [formatCurrency(object.total), object.state],
+        }
+      : undefined,
+};
+
+type RecordListPanelProps = {
+  list: RecordList;
+  /** Whose records these are, where that is not the organization's people as a whole. */
+  scope?: string;
+  records: PagedQuery<Obj.Unknown>;
   engine: string;
-  /** Text of the list when it holds no order. */
+  /** Text of the list when it holds no record. */
   empty: string;
 };
 
-/** The orders of the selected organization's people, which another database holds. */
-const OrderList = ({ orders, engine, empty }: OrderListProps) => {
+const RecordListPanel = ({ list, scope, records, engine, empty }: RecordListPanelProps) => {
   const items = useMemo(
     () =>
-      orders.objects.map((order) => ({
-        value: order.id,
-        // The order number is the row's key, which the mapping keeps in meta rather than in a field.
-        label: Obj.getMeta(order).keys[0]?.id ?? order.id,
-        icon: ORDER_STYLE.icon,
-        description: describe(order, [formatCurrency(order.total), order.state]),
-      })),
-    [orders.objects],
+      records.objects.flatMap((record) => {
+        const row = list.describe(record);
+        const style = styleOf(Obj.getTypename(record) ?? '');
+        return row
+          ? [
+              {
+                value: record.id,
+                label: row.label,
+                icon: style.icon,
+                hue: style.hue,
+                description: describe(record, row.details),
+              },
+            ]
+          : [];
+      }),
+    [list, records.objects],
   );
   return (
     <Panel.Root>
       <Panel.Header>
-        <Layout.Flex classNames='p-2 text-sm text-fg-muted'>Orders</Layout.Flex>
+        <Layout.Flex classNames='p-2 text-sm text-fg-muted' data-testid='orm.records.title'>
+          {[list.title, scope].filter(Boolean).join(' of ')}
+        </Layout.Flex>
       </Panel.Header>
       <Panel.Body>
         <Listbox.Root items={items}>
           <Listbox.Viewport>
-            <Listbox.Content aria-label='Orders' data-testid='orm.orders'>
+            <Listbox.Content aria-label={list.title} data-testid='orm.records'>
               {items.map((item) => (
                 <Listbox.Item key={item.value} id={item.value}>
-                  <Listbox.ItemIcon hue={ORDER_STYLE.hue} />
+                  <Listbox.ItemIcon hue={item.hue} />
                   <Listbox.ItemText />
                   <Listbox.ItemDescription />
                 </Listbox.Item>
@@ -790,7 +837,7 @@ const OrderList = ({ orders, engine, empty }: OrderListProps) => {
         </Listbox.Root>
       </Panel.Body>
       <Panel.Footer>
-        <QueryStatus paged={orders} engine={engine} pager />
+        <QueryStatus paged={records} engine={engine} pager />
       </Panel.Footer>
     </Panel.Root>
   );
@@ -798,7 +845,7 @@ const OrderList = ({ orders, engine, empty }: OrderListProps) => {
 
 /**
  * Master-detail browser over mounted databases: organizations in a list on the left; on the right the people who
- * reference the selected organization as cards, over their orders. Each is one ECHO query, fetched a page at a time.
+ * reference the selected organization as cards, over their records. Each is one ECHO query, fetched a page at a time.
  */
 export const OrmBrowser = ({
   runQuery,
@@ -807,7 +854,7 @@ export const OrmBrowser = ({
   notes,
   title = 'Organizations',
   peopleOf = referencing,
-  orders: showOrders = true,
+  records: recordList = ORDERS,
   engine = 'SQL',
   searchDebounceMs,
 }: OrmBrowserProps) => {
@@ -817,14 +864,14 @@ export const OrmBrowser = ({
   const [selected, setSelected] = useState<Organization.Organization>();
   const selectedId = selected?.id;
 
-  // The splitter sizes a pane in rem, so the 40% the orders start with is measured from the column once.
+  // The splitter sizes a pane in rem, so the 40% the records start with is measured from the column once.
   const detailRef = useRef<HTMLDivElement>(null);
-  const [ordersSize, setOrdersSize] = useState<number>();
+  const [recordsSize, setRecordsSize] = useState<number>();
   useLayoutEffect(() => {
     const element = detailRef.current;
     if (element) {
       const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-      setOrdersSize((element.clientHeight * ORDERS_SHARE) / rem);
+      setRecordsSize((element.clientHeight * RECORDS_SHARE) / rem);
     }
   }, []);
 
@@ -861,18 +908,24 @@ export const OrmBrowser = ({
   }, [peopleOf, selected, personText]);
   const people = usePagedQuery(runQuery, personQuery, isPerson);
 
-  // The people are found in one database and their orders in the other.
-  const orderQuery = useMemo(
-    () =>
-      showOrders && selectedId
-        ? Query.select(Filter.id(selectedId))
-            .referencedBy(Person.Person, 'organization')
-            .referencedBy(SalesOrder, 'contact')
-            .orderBy(Order.property('placedAt', 'desc'))
-        : undefined,
-    [showOrders, selectedId],
-  );
-  const orders = usePagedQuery(runQuery, orderQuery, isOrder);
+  const person = isPerson(detail) ? detail : undefined;
+  // Held to the first page, so that the next page of people does not start the list below again.
+  const subjects = useMemo(() => (person ? [person] : people.first), [person, people.first]);
+  const byOrganization = recordList.query.by === 'organization' ? selected : undefined;
+  const byPeople = recordList.query.by === 'people' && selected && subjects.length > 0 ? subjects : undefined;
+  const recordQuery = useMemo(() => {
+    const { query } = recordList;
+    if (query.by === 'organization') {
+      return byOrganization && query.of(byOrganization);
+    }
+    return byPeople && query.of(byPeople);
+  }, [recordList, byOrganization, byPeople]);
+  const records = usePagedQuery(runQuery, recordQuery, isRecord);
+  const scope = !byPeople
+    ? undefined
+    : person
+      ? (person.fullName ?? person.id)
+      : `the ${people.hasMore || people.objects.length > people.first.length ? 'first ' : ''}${formatCount(byPeople.length)} people listed`;
 
   const options = useMemo(
     () =>
@@ -926,51 +979,13 @@ export const OrmBrowser = ({
     [people.objects, selected, detail],
   );
 
-  const peopleList = (
-    <SearchList.Root key={selectedId} debounceMs={searchDebounceMs} onSearch={setPersonText}>
-      <Panel.Root>
-        <Panel.Header>
-          <Layout.Flex column>
-            {selected ? (
-              <OrganizationHeader organization={selected} />
-            ) : (
-              <Toolbar.Root>
-                <Toolbar.Text classNames='text-fg-muted'>Select an organization</Toolbar.Text>
-              </Toolbar.Root>
-            )}
-            <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
-              <SearchList.Input placeholder='Search people' disabled={!selected} />
-            </Layout.Flex>
-          </Layout.Flex>
-        </Panel.Header>
-        <FadedBody>
-          <Masonry.Root Tile={PersonTile} maxColumnWidth={LIST_MAX_COLUMN}>
-            <Masonry.Content>
-              <Masonry.Viewport
-                items={people.objects}
-                getId={(person) => person.id}
-                // The grid moves focus with the arrow keys and draws the selected tile's ring; a click or Enter selects.
-                itemProps={personProps}
-                // The ring is as wide as the border of a selected organization card.
-                classNames='[--dx-focus-ring-width:1px]'
-              />
-            </Masonry.Content>
-          </Masonry.Root>
-        </FadedBody>
-        <Panel.Footer>
-          <QueryStatus paged={people} engine={engine} pager />
-        </Panel.Footer>
-      </Panel.Root>
-    </SearchList.Root>
-  );
-
   return (
     <AnnotationsContext.Provider value={annotations}>
       <Layout.Grid cols={[3, 5, 4]} grow classNames='divide-x divide-separator'>
         {view === 'stats' && loadStats ? (
           <SpaceMetadata
             loadStats={loadStats}
-            revision={organizations.objects.length + people.objects.length + orders.objects.length}
+            revision={organizations.objects.length + people.objects.length + records.objects.length}
             header={tabs}
           />
         ) : (
@@ -1032,29 +1047,66 @@ export const OrmBrowser = ({
           </SearchList.Root>
         )}
 
-        {showOrders ? (
-          <Splitter.Root
-            orientation='vertical'
-            anchor='end'
-            resizable
-            minSize={8}
-            size={ordersSize}
-            onSizeChange={setOrdersSize}
-            ref={detailRef}
-          >
-            <Splitter.Panel position='start'>{peopleList}</Splitter.Panel>
-            <Splitter.ResizeTrigger aria-label='Resize orders' />
-            <Splitter.Panel position='end'>
-              <OrderList
-                orders={orders}
-                engine={engine}
-                empty={selected ? describeEmpty(orders, 'No orders.') : 'Select an organization.'}
-              />
-            </Splitter.Panel>
-          </Splitter.Root>
-        ) : (
-          peopleList
-        )}
+        <Splitter.Root
+          orientation='vertical'
+          anchor='end'
+          resizable
+          minSize={8}
+          size={recordsSize}
+          onSizeChange={setRecordsSize}
+          ref={detailRef}
+        >
+          <Splitter.Panel position='start'>
+            <SearchList.Root key={selectedId} debounceMs={searchDebounceMs} onSearch={setPersonText}>
+              <Panel.Root>
+                <Panel.Header>
+                  <Layout.Flex column>
+                    {selected ? (
+                      <OrganizationHeader organization={selected} />
+                    ) : (
+                      <Toolbar.Root>
+                        <Toolbar.Text classNames='text-fg-muted'>Select an organization</Toolbar.Text>
+                      </Toolbar.Root>
+                    )}
+                    <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
+                      <SearchList.Input placeholder='Search people' disabled={!selected} />
+                    </Layout.Flex>
+                  </Layout.Flex>
+                </Panel.Header>
+                <FadedBody>
+                  <Masonry.Root Tile={PersonTile} maxColumnWidth={LIST_MAX_COLUMN}>
+                    <Masonry.Content>
+                      <Masonry.Viewport
+                        items={people.objects}
+                        getId={(person) => person.id}
+                        // The grid moves focus with the arrow keys and draws the selected tile's ring; a click or Enter selects.
+                        itemProps={personProps}
+                        // The ring is as wide as the border of a selected organization card.
+                        classNames='[--dx-focus-ring-width:1px]'
+                      />
+                    </Masonry.Content>
+                  </Masonry.Root>
+                </FadedBody>
+                <Panel.Footer>
+                  <QueryStatus paged={people} engine={engine} pager />
+                </Panel.Footer>
+              </Panel.Root>
+            </SearchList.Root>
+          </Splitter.Panel>
+          <Splitter.ResizeTrigger aria-label={`Resize ${recordList.title.toLowerCase()}`} />
+          <Splitter.Panel position='end'>
+            <RecordListPanel
+              list={recordList}
+              scope={scope}
+              records={records}
+              engine={engine}
+              // With no people there is no query, so what the people's list says holds here too.
+              empty={
+                selected ? describeEmpty(recordQuery ? records : people, recordList.none) : 'Select an organization.'
+              }
+            />
+          </Splitter.Panel>
+        </Splitter.Root>
         <DetailForm detail={detail} employer={selected} notes={notes} />
       </Layout.Grid>
     </AnnotationsContext.Provider>
