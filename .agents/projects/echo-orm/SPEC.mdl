@@ -525,12 +525,28 @@ feat F-3: Identity
 
   req F-3.4:
     when: a row becomes an object
-    then: its ECHO meta carries the foreign key { source: <mount>/<table>, id: <key> }, and the same
-          row is the same object for as long as a caller holds it
+    then: its ECHO meta carries the foreign key { source: <mount>, id: <id> }, where <mount> is the
+          mount's name and <id> is the mount's own id for the row; the same row is the same object
+          for as long as a caller holds it
 
   req F-3.5:
     when: code sorts mapped objects by id
     then: the order means nothing; a synthesized id carries no creation time
+
+  req F-3.6:
+    when: a mapped row is addressed
+    then: the address is `echo-fk:<space>:<mount>:<id>`, the row's foreign key [F-3.4] written as a
+          URI in this space; <id> is percent-encoded, and only the mount that issued it reads it
+
+  req F-3.7:
+    when: an adapter issues the <id> of a row
+    then: the id is unique within the mount; the SQL adapter writes `<table>/<key>`, and an adapter
+          whose keys are already unique across the mount writes the key alone
+
+  req F-3.8:
+    when: a mapped object is built from a row
+    then: it has both an ECHO id by its mapping's strategy [F-3.1] to [F-3.3] and the address of
+          [F-3.6]; the id names the object in memory and in a query, and the address is what a ref stores
 ```
 
 ```mdl
@@ -607,8 +623,8 @@ feat F-5: Refs and loading
 
   req F-5.2:
     when: a replicated object refs a mapped row
-    then: the ref carries only the row's id and the row is not copied into the space; Ref.make on a
-          mapped object produces such a ref
+    then: the ref carries only the row's address [F-3.6] and the row is not copied into the space;
+          Ref.make on a mapped object produces such a ref
 
   req F-5.3:
     when: getObjectById is called for a mapped row
@@ -618,6 +634,11 @@ feat F-5: Refs and loading
     when: a bare id must be routed to a mount
     then: `integer` ids decode, and `hash` and `column` ids are looked up in mountIds; an id found by
           neither probes only the tables that use the `column` strategy, in one batched call per table
+
+  req F-5.5:
+    when: a ref that carries an `echo-fk` address is loaded
+    then: the address names the mount, and the mount reads the row by the address's id; no id lookup
+          is made
 ```
 
 ```mdl
@@ -864,11 +885,11 @@ feat F-14: Relations that end on a mapped row
   req F-14.1:
     when: a relation is created whose source or target is a mapped object
     then: the relation is added to the space, and its endpoint is stored as the row's address
-          (space id and object id) alone; nothing is written to the source
+          [F-3.6] alone; nothing is written to the source
 
   req F-14.2:
     when: a mapped object is built from a row
-    then: it carries its own address, so a relation or a Ref.make can name it without a copy [D-27]
+    then: it carries its own address [F-3.6], so a relation or a Ref.make can name it without a copy [D-27]
 
   req F-14.3:
     when: a relation's mapped endpoint is loaded
@@ -2151,4 +2172,74 @@ decision D-85: Removing a mount also deletes the notes attached to its rows.
   date: 2026-12-27
   by: user:richburdon
   affects: [F-16.12, F-14]
+```
+
+```mdl
+decision D-86: A ref to a mapped row uses a new address scheme, `echo-fk:<space>:<mount>:<mount-specific-id>`.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-3.6, F-5.2, F-14.1]
+```
+
+```mdl
+decision D-87: The `echo-fk` address aligns with the foreign key an object carries in its keys.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-3.4, F-3.6]
+```
+
+```mdl
+decision D-88: The table is not part of the address. It is an internal detail of the SQL adapter, and other adapters may have no tables.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-3.6, F-3.7]
+```
+
+```mdl
+decision D-89: A plain ref to a mapped row and the mapped endpoint of a relation both store the `echo-fk` address. Fills in [D-86].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-63
+  affects: [F-5.2, F-14.1, F-14.2]
+  why: An address in the `echo:` scheme with this space's id reads as an object the space holds, which is how the host loses the relation; one form for both keeps a ref and a relation resolving the same way. It also changes the stored form that [D-27] gave a plain ref.
+  rejected: The `echo-fk` address for relations only, which leaves plain refs to mapped rows looking like local objects.
+```
+
+```mdl
+decision D-90: The address's mount segment is the mount's name, the `source` of the foreign key. Fills in [D-87].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.4, F-3.6]
+  why: A foreign key's source is a name everywhere else, and the address is the same pair. The cost is that a mount's name is its identity: a renamed mount is a removed mount and a new one.
+  rejected: The mount's 16-bit tag, which survives a rename but is not what the object's foreign key holds.
+```
+
+```mdl
+decision D-91: The id in the address is unique within the mount, and the adapter that issues it makes it so; the SQL adapter writes `<table>/<key>`. Fills in [D-88].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.4, F-3.7]
+  why: SQL keys repeat across tables, so without the table two rows of one mount share an address. Putting it inside the id keeps the address free of tables, and moves it out of the foreign key's source, which was `<mount>/<table>`.
+```
+
+```mdl
+decision D-92: The id is percent-encoded in the address. Fills in [D-86].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.6]
+  why: A key may hold a colon or a slash: an OpenAlex key is a URL, and a composite key joins several values.
+  rejected: Reading the id as everything after the third colon, which works only while no later segment is added.
+```
+
+```mdl
+decision D-93: A mapped object keeps an ECHO id by its mapping's strategy, beside the address. Fills in [D-86].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.8, F-5.5]
+  why: Obj.id, the row cache and Filter.id take an entity id, and the address is not one.
 ```
