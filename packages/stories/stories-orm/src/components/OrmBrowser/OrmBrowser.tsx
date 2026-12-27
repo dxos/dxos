@@ -42,6 +42,16 @@ import { type PageRequest, type QueryPage } from '../../orm/index.ts';
 
 const PAGE_SIZE = 50;
 
+/**
+ * The organization rows carry half of the masonry's default gap (0.75rem) on each side, on top of the row's own inset,
+ * so both lists space their cards alike.
+ */
+const LIST_ROW = 'px-1 py-1.5';
+const LIST_EDGE = 'py-1.5';
+
+/** Wide enough that a person card fills its column as an organization card fills its row. */
+const LIST_MAX_COLUMN = 48;
+
 /** Short enough that the card at an edge stays readable. */
 const FADE_HEIGHT = 'h-8';
 
@@ -866,6 +876,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                   >
                     <Listbox.Viewport>
                       <Listbox.Content
+                        classNames={LIST_EDGE}
                         aria-label='Organizations'
                         data-testid='orm.organizations'
                         onKeyDownCapture={() => {
@@ -876,7 +887,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                         }}
                       >
                         {organizations.objects.map((organization) => (
-                          <Listbox.Item key={organization.id} id={organization.id} classNames='p-1'>
+                          <Listbox.Item key={organization.id} id={organization.id} classNames={LIST_ROW}>
                             <OrganizationCard organization={organization} selected={organization.id === selectedId} />
                           </Listbox.Item>
                         ))}
@@ -926,7 +937,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                     </Layout.Flex>
                   </Panel.Header>
                   <FadedBody>
-                    <Masonry.Root Tile={PersonTile}>
+                    <Masonry.Root Tile={PersonTile} maxColumnWidth={LIST_MAX_COLUMN}>
                       <Masonry.Content>
                         <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
                       </Masonry.Content>
