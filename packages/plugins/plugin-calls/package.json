@@ -183,6 +183,7 @@
     "react-resize-detector": "catalog:"
   },
   "devDependencies": {
+    "@dxos/operation": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
     "@storybook/react-vite": "catalog:",
