@@ -233,8 +233,16 @@ describe('createRenderer', () => {
 
     expect(markdown(folded)).not.toContain('<synthetic>');
     expect(toolkitTags(folded)).toBe(1);
-    expect(markdown(folded)).toContain('Mode: supervisor. Plan, do not work.');
-    expect(markdown(folded)).toContain('Skills enabled in this turn.');
+    expect(runs(folded)).toMatchObject([
+      [
+        { _tag: 'text', text: 'Mode: supervisor. Plan, do not work.' },
+        { _tag: 'toolCall', name: 'step_add' },
+        { _tag: 'toolResult', name: 'step_add' },
+        { _tag: 'text', text: 'Skills enabled in this turn.' },
+        { _tag: 'toolCall', name: 'eval' },
+        { _tag: 'toolResult', name: 'eval' },
+      ],
+    ]);
 
     // A synthetic prompt with no activity after it still renders its own panel.
     const trailing = render(

@@ -102,7 +102,7 @@ export const createRenderer = (
         if (!rendered) {
           continue;
         }
-        pushTokens(estimateBlockTokens(block));
+        pushTokens([block]);
         if (verbose && !isPrompt(message) && !isHostRow(message)) {
           segments.push(blockInfoTag(block, infoOf(index)));
         }
