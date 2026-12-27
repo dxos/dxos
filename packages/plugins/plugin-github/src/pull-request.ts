@@ -8,6 +8,29 @@ import { PullRequest } from '@dxos/types';
 import { type PullRequestReference } from './github-link.ts';
 import { type GitHubApi } from './services/index.ts';
 
+export const PULL_REQUEST_STATE_ICON: Record<PullRequest.State, string> = {
+  open: 'ph--git-pull-request--regular',
+  draft: 'ph--git-pull-request--regular',
+  merged: 'ph--git-merge--regular',
+  closed: 'ph--x-circle--regular',
+};
+
+export const PULL_REQUEST_STATE_CLASS: Record<PullRequest.State, string> = {
+  open: 'text-green-text',
+  draft: 'text-fg-muted',
+  merged: 'text-purple-text',
+  closed: 'text-red-text',
+};
+
+/** Leading icon and colour class depicting a pull request's state in chips and card headers. */
+export const pullRequestStateIcon = (state: PullRequest.State | undefined): { icon: string; classNames: string } => {
+  const key = state ?? 'open';
+  return {
+    icon: PULL_REQUEST_STATE_ICON[key],
+    classNames: PULL_REQUEST_STATE_CLASS[key],
+  };
+};
+
 /** Where a pull request lives on github.com, for a reference that carried no URL of its own. */
 export const pullRequestUrl = ({ owner, repo, number }: PullRequestReference): string =>
   `https://github.com/${owner}/${repo}/pull/${number}`;
