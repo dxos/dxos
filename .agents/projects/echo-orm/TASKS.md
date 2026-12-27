@@ -166,3 +166,4 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [ ] **Recorded responses of the live service** — one per collection, to fix the record shapes.
 - [ ] **Mount validation against the live service** (F-15.15).
 - [ ] **An `OpenAlex` story in `stories-orm`** — the service allows any origin, so the story can call it from the browser; paging past the first page needs a free API key, held in `.secrets/`.
+- [ ] **A research demo: the assistant reads OpenAlex through the mount** — a story in which the assistant answers a research question ("who publishes on X at institution Y, and what are their most cited works?") by querying the mounted `Organization`, `Person` and `Work` types with the ECHO query tools it already has; no OpenAlex-specific tool. Needs the `OpenAlex` story's mount, and decisions on which assistant tools query a mounted type and how a truncated or limited answer is told to the model.
