@@ -79,26 +79,25 @@ export type RowNode = {
   collapsible: boolean;
 };
 
+/** The tree joins ids into paths with `+`, so a lane's id is encoded; the root's holds a character that encoding escapes. */
+const ROOT_ID = 'gantt:root';
+const nodeId = (laneId: string): string => encodeURIComponent(laneId);
+
 /**
  * The rows as a tree under a root node. Nesting is read from the drawn indent, so a nested group's lanes sit under the
  * row they follow and the tree lists exactly the rows the chart draws, in the same order.
  */
 export const nestRows = (rows: readonly Row[]): RowNode => {
-  // The tree keys rows by id and skips one that repeats an ancestor's, so the root's must be no lane's.
-  let id = 'gantt';
-  while (rows.some(({ lane }) => lane.id === id)) {
-    id += '-root';
-  }
-  const root: RowNode = { id, children: [], collapsible: false };
+  const root: RowNode = { id: ROOT_ID, children: [], collapsible: false };
   const open: { depth: number; node: RowNode }[] = [];
   for (const row of rows) {
     while (open.length > 0 && open[open.length - 1].depth >= row.depth) {
       open.pop();
     }
-    const node: RowNode = { id: row.lane.id, row, children: [], collapsible: false };
+    const node: RowNode = { id: nodeId(row.lane.id), row, children: [], collapsible: false };
     const parent = open[open.length - 1]?.node ?? root;
     parent.children.push(node);
-    parent.collapsible ||= row.lane.parentId === parent.id;
+    parent.collapsible ||= parent.row !== undefined && row.lane.parentId === parent.row.lane.id;
     open.push({ depth: row.depth, node });
   }
   return root;
@@ -108,9 +107,9 @@ export const nestRows = (rows: readonly Row[]): RowNode => {
  * Those of `collapsed` that can still be closed: a lane that has lost its own lanes shows no control to open it again,
  * so it must not keep hiding what follows it.
  */
-export const closedLanes = ({ id, collapsible, children }: RowNode, collapsed: ReadonlySet<string>): Set<string> =>
+export const closedLanes = ({ row, collapsible, children }: RowNode, collapsed: ReadonlySet<string>): Set<string> =>
   new Set([
-    ...(collapsible && collapsed.has(id) ? [id] : []),
+    ...(row && collapsible && collapsed.has(row.lane.id) ? [row.lane.id] : []),
     ...children.flatMap((child) => [...closedLanes(child, collapsed)]),
   ]);
 

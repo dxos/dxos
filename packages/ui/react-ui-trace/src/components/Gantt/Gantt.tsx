@@ -430,14 +430,15 @@ const GanttLegend = Util.composable<HTMLDivElement, GanttLegendProps>(({ childre
       createStaticTreeModel<RowNode>(tree, {
         getChildren: ({ children }) => children,
         getProps: ({ id, row }) => ({ label: row?.lane.label ?? id, testId: 'gantt.legend.row' }),
-        isOpen: ({ id }) => !collapsed.has(id),
-        isCurrent: ({ id }) => id === selected,
+        isOpen: ({ row }) => !row || !collapsed.has(row.lane.id),
+        isCurrent: ({ row }) => row !== undefined && row.lane.id === selected,
       }),
     [tree, collapsed, selected],
   );
   const canSelect = useCallback(() => onLaneSelect !== undefined, [onLaneSelect]);
   const handleOpenChange = useCallback(
-    ({ item, open }: { item: RowNode; open: boolean }) => item.collapsible && setCollapsed(item.id, !open),
+    ({ item, open }: { item: RowNode; open: boolean }) =>
+      item.row && item.collapsible && setCollapsed(item.row.lane.id, !open),
     [setCollapsed],
   );
   const handleSelect = useCallback(

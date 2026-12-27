@@ -157,7 +157,7 @@ describe('collapseRows', () => {
   test('the tree lists the rows in the order and at the depth they are drawn', ({ expect }) => {
     const { rows } = orderRows(groups, lanes);
     const list = ({ children }: RowNode, depth = 0): string[] =>
-      children.flatMap((node) => [`${depth}:${node.id}`, ...list(node, depth + 1)]);
+      children.flatMap((node) => [`${depth}:${node.row?.lane.id}`, ...list(node, depth + 1)]);
     expect(list(nestRows(rows))).toEqual(rows.map((row) => `${row.depth}:${row.lane.id}`));
   });
 
@@ -167,11 +167,15 @@ describe('collapseRows', () => {
     expect(nestRows(orderRows(groups, lanes).rows).children[0].collapsible).toBe(true);
   });
 
-  test("the root's id is no lane's", ({ expect }) => {
-    const { rows } = orderRows([], [lane('gantt'), lane('gantt-root'), lane('root')]);
+  test("a node's id is safe in a tree path, and never the root's", ({ expect }) => {
+    const root = nestRows([]).id;
+    const { rows } = orderRows([], [lane(root), lane('a+b'), lane('b', { parentId: 'a+b' }), lane('a%2Bb')]);
     const tree = nestRows(rows);
-    expect(tree.children.map(({ id }) => id)).toEqual(['gantt', 'gantt-root', 'root']);
-    expect(tree.children.map(({ id }) => id)).not.toContain(tree.id);
+    const ids = [...tree.children, ...tree.children.flatMap(({ children }) => children)].map(({ id }) => id);
+    expect(new Set([root, ...ids]).size).toBe(5);
+    expect(ids.filter((id) => id.includes('+'))).toEqual([]);
+    expect(tree.children[1].children.map(({ row }) => row?.lane.id)).toEqual(['b']);
+    expect([...closedLanes(tree, new Set(['a+b']))]).toEqual(['a+b']);
   });
 
   test('a closed lane that loses its own lanes opens again', ({ expect }) => {

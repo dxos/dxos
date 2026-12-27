@@ -98,6 +98,10 @@ export class ClientDesk {
   readonly #opened: Client[] = [];
   #state?: DeskState;
   #sent = 0;
+  /** An email that reached the Desk mailbox and has yet to be routed, so a retry routes it and does not add it again. */
+  #unrouted?: Message.Message;
+  /** One email at a time: a call made during another sends the next one, or the same one again if that call failed. */
+  readonly #sending = Semaphore.makeUnsafe(1);
   /** When the desk's newest event happened, in the demo's own time. */
   #clock = KNOWLEDGE_DATE;
   #published = false;
@@ -239,20 +243,24 @@ export class ClientDesk {
       if (!email) {
         return undefined;
       }
-      this.#sent++;
       this.#clock = latest(this.#clock, email.created);
-      const { desk, feed } = this.#ready;
-      const message = Message.make({
-        created: email.created,
-        sender: { role: 'user', ...email.from },
-        threadId: Obj.ID.random(),
-        blocks: [{ _tag: 'text', text: email.text }],
-        properties: { subject: email.subject },
-      });
-      yield* append(desk, feed, message);
-      yield* this.#route(message);
+      if (!this.#unrouted) {
+        const { desk, feed } = this.#ready;
+        const message = Message.make({
+          created: email.created,
+          sender: { role: 'user', ...email.from },
+          threadId: Obj.ID.random(),
+          blocks: [{ _tag: 'text', text: email.text }],
+          properties: { subject: email.subject },
+        });
+        yield* append(desk, feed, message);
+        this.#unrouted = message;
+      }
+      yield* this.#route(this.#unrouted);
+      this.#unrouted = undefined;
+      this.#sent++;
       return email;
-    });
+    }).pipe(this.#sending.withPermit);
   }
 
   /** Answers a waiting task. In a client's space its agent goes on from there; in Desk the desk itself does. */

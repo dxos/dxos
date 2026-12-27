@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { type ReactNode, useEffect, useState } from 'react';
-import { expect, waitFor } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { random } from '@dxos/random';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
@@ -957,7 +957,8 @@ export const TestLegendTree: Story = {
     axis: 'time',
     lanes: [
       ...lanes.map((lane) => (lane.id === 'a:triage' || lane.id === 'a:docs' ? { ...lane, parentId: 'a' } : lane)),
-      { id: 'gantt', label: 'A lane named as the tree is', status: 'done' },
+      { id: 'plus+parent', label: 'A lane with a plus in its id', status: 'done' },
+      { id: 'plus+child', parentId: 'plus+parent', label: 'Its sub-lane', status: 'done' },
     ],
   },
   play: async ({ canvasElement }) => {
@@ -969,6 +970,7 @@ export const TestLegendTree: Story = {
       throw new Error('No chart.');
     }
     const count = legendRows().length;
+    await expect(within(canvasElement).getByText('Its sub-lane')).toBeTruthy();
     const height = chart.getBoundingClientRect().height;
     const top = chart.getBoundingClientRect().top + 20;
     legendRows().forEach((row, index) =>
@@ -982,8 +984,9 @@ export const TestLegendTree: Story = {
     await expect(getComputedStyle(second).outlineStyle).toBe('none');
     await expect(getComputedStyle(second, '::before').boxShadow).not.toBe('none');
 
-    const branch = legendRows().find((row) => row.querySelector('[data-part="branch-trigger"]'));
-    if (!branch) {
+    const parent = lanes.find(({ id }) => id === 'a')?.label;
+    const branch = legendRows().find((row) => parent && row.textContent?.includes(parent));
+    if (!branch?.querySelector('[data-part="branch-trigger"]')) {
       throw new Error('No lane with others beneath it.');
     }
     await userEvent.click(branch);

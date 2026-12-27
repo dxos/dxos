@@ -278,6 +278,35 @@ describe('ClientDesk', () => {
     expect(waiting.status).toBe('done');
   });
 
+  test('an email whose sending fails is sent again, once', { timeout: 60_000 }, async ({ expect }) => {
+    const desk = await openDesk();
+    const { db } = desk.deskSpace;
+    const received = async () =>
+      (
+        await EffectEx.runPromise(
+          Feed.query(desk.feed, Filter.type(Message.Message)).run.pipe(Effect.provide(Database.layer(db))),
+        )
+      ).length;
+    const offline = () => {
+      throw new Error('offline');
+    };
+    // Once before the email is in the Desk mailbox, and once after, where its route is recorded.
+    for (const [method, count] of [
+      ['appendToFeed', 0],
+      ['add', 1],
+    ] as const) {
+      vi.spyOn(db, method).mockImplementationOnce(offline);
+      await expect(EffectEx.runPromise(desk.sendNext())).rejects.toThrow('offline');
+      expect(await received()).toBe(count);
+      expect(desk.remaining).toBe(EMAILS.length);
+    }
+    expect(await EffectEx.runPromise(desk.sendNext())).toBe(EMAILS[0]);
+    expect(await received()).toBe(1);
+    expect(desk.remaining).toBe(EMAILS.length - 1);
+    const sent = await Promise.all([1, 2].map(() => EffectEx.runPromise(desk.sendNext())));
+    expect(sent).toEqual([EMAILS[1], EMAILS[2]]);
+  });
+
   test('a message is delivered once when the answer is given again', { timeout: 60_000 }, async ({ expect }) => {
     const desk = await openDesk();
     let waiting: Task.Task | undefined;
