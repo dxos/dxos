@@ -889,6 +889,36 @@ describe('compile', () => {
     }),
   );
 
+  it.effect('pages over a ref stored as text follow the numeric order', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm.unsafe('CREATE TABLE members (member_id INTEGER PRIMARY KEY, org TEXT)');
+      yield* crm.unsafe("INSERT INTO members VALUES (1, '10'), (2, '9'), (3, '11'), (4, NULL), (5, '9')");
+      const mapping: Mount.TypeMapping = {
+        ...crmMount.types[1],
+        table: 'members',
+        id: { kind: 'integer', columns: ['member_id'] },
+        rowVersion: undefined,
+        fields: [
+          {
+            kind: 'ref',
+            field: 'organization',
+            columns: ['org'],
+            target: Type.getTypename(Organization.Organization),
+          },
+        ],
+      };
+      const mount = { ...crmMount, types: [crmMount.types[0], mapping] };
+      const people = Query.select(Filter.type(Person.Person));
+      const walkKeys = (direction: 'asc' | 'desc') =>
+        walk(crm, people.orderBy(EchoOrder.property('organization', direction)), 1, { mount }).pipe(
+          Effect.map((rows) => column(rows, '__key0')),
+        );
+      expect(yield* walkKeys('asc')).toEqual(['4', '2', '5', '1', '3']);
+      expect(yield* walkKeys('desc')).toEqual(['3', '1', '2', '5', '4']);
+    }),
+  );
+
   it.effect('a skip is not taken again after a position', ({ expect }) =>
     Effect.gen(function* () {
       const { crm } = yield* makeSources(size);

@@ -755,26 +755,31 @@ const orderExpression = (
           },
     );
   }
-  if (field.kind === 'ref' && !isIntegerRef(field, context)) {
-    return Result.succeed({ sql: textExpression(mapping, field.columns[0]), params: [] });
+  if (field.kind === 'ref') {
+    const [column] = field.columns;
+    return Result.succeed({
+      // A column that stores the integers as text would sort 10 before 9.
+      sql: isIntegerRef(field, context)
+        ? `CAST(${columnOf(mapping, column)} AS INTEGER)`
+        : textExpression(mapping, column),
+      params: [],
+    });
   }
   return Result.map(fieldExpression(mapping, field), (expression) => {
     if (field.kind === 'column' && field.codec === 'unix-s') {
       return append(expression, '* 1000');
     }
-    return isNumeric(field, context) ? expression : append(expression, BYTE_ORDER);
+    return isNumeric(field) ? expression : append(expression, BYTE_ORDER);
   });
 };
 
 /** Whether a field is known to hold numbers; a column with no codec may hold text. */
-const isNumeric = (field: Exclude<Mount.FieldMapping, EnumMapping>, context: Context): boolean => {
+const isNumeric = (field: Exclude<Mount.FieldMapping, EnumMapping | RefMapping>): boolean => {
   switch (field.kind) {
     case 'column':
       return (
         field.codec === 'number' || field.codec === 'boolean' || field.codec === 'unix-ms' || field.codec === 'unix-s'
       );
-    case 'ref':
-      return isIntegerRef(field, context);
     case 'const':
       return typeof field.value !== 'string';
     case 'concat':
