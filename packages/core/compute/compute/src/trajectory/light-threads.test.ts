@@ -308,4 +308,49 @@ describe('delegated subagents', () => {
     const done = Reducer.run(Reducer.thread, rest, Reducer.run(Reducer.thread, running)).state;
     expect(done.lanes[1].status).to.eq('done');
   });
+
+  /** Lanes that each wait for the one `waits` names, in that order. */
+  const waiting = (waits: Record<string, string>) => {
+    const lanes = new Map(
+      Object.keys(waits).map((name) => [name, event({ _tag: 'threadOpen', mode: 'light', purpose: name })]),
+    );
+    const idOf = (name: string) => {
+      const opener = lanes.get(name);
+      return opener === undefined ? Trajectory.ThreadId.make(name) : threadId(opener);
+    };
+    const events = Object.entries(waits).map(([name, on]) =>
+      event({ _tag: 'threadWait', on: idOf(on) }, assistant, idOf(name)),
+    );
+    const view = (order: readonly Trajectory.Event[]) =>
+      Reducer.run(Reducer.thread, [...lanes.values(), ...order]).state;
+    return { events, view, idOf };
+  };
+
+  test('a circle of waits is found from each lane in it, and from no other', ({ expect }) => {
+    const { events, view, idOf } = waiting({ a: 'b', b: 'c', c: 'a', outside: 'a', free: 'gone' });
+    const cycle = (name: string) => Reducer.waitCycle(view(events), idOf(name)).map(({ purpose }) => purpose);
+    expect(cycle('a')).toEqual(['a', 'b', 'c']);
+    expect(cycle('b')).toEqual(['b', 'c', 'a']);
+    expect(cycle('outside')).toEqual([]);
+    expect(cycle('free')).toEqual([]);
+    // It is no circle any more once one lane goes on.
+    const resumed = view([...events, message('Going on.', assistant, idOf('b'))]);
+    expect(Reducer.waitCycle(resumed, idOf('a'))).toEqual([]);
+  });
+
+  test('every reader names the same lane of a circle to give way, however the events reached it', ({ expect }) => {
+    const { events, view, idOf } = waiting({ a: 'b', b: 'c', c: 'a' });
+    const latest = events.toSorted((left, right) => (left.id < right.id ? -1 : 1)).at(-1);
+    const named = [events, events.toReversed()].flatMap((order) =>
+      ['a', 'b', 'c'].map((name) => Reducer.givesWay(Reducer.waitCycle(view(order), idOf(name)))),
+    );
+    expect(new Set(named)).toEqual(new Set([latest && Trajectory.threadOf(latest)]));
+  });
+
+  test('a lane that takes up a request another one has is its twin', ({ expect }) => {
+    const { head, promptA, light, turnB, turnA } = parallel();
+    const again = event({ _tag: 'promptConsume', message: promptA.id }, assistant, turnB.id);
+    const { state } = Reducer.run(Reducer.thread, [...head, again]);
+    expect(state.lanes.find(({ id }) => id === threadId(light))?.twinOf).toBe(threadId(turnA));
+  });
 });

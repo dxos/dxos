@@ -1208,6 +1208,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                     }
                     return thread;
                   }),
+                waiting: Effect.map(
+                  TrajectoryStore.load(feed, Reducer.thread),
+                  ({ state }) =>
+                    new Set(state.lanes.filter(({ status }) => status === 'waiting').map((lane) => lane.id)),
+                ),
                 started: (pending) =>
                   Effect.map(TrajectoryStore.load(feed, Reducer.thread), ({ state }) =>
                     state.items.some((item) => item.id === pending.id && item.status === 'consumed'),

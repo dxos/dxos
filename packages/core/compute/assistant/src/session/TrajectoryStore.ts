@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as HashMap from 'effect/HashMap';
@@ -16,6 +17,7 @@ import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import * as Transcript from '@dxos/compute/Transcript';
 import { type Database, Feed, Filter, type Obj, Ref } from '@dxos/echo';
+import { log } from '@dxos/log';
 import { Message } from '@dxos/types';
 
 import * as Legacy from './Legacy.ts';
@@ -438,45 +440,137 @@ export const mergeFork = Effect.fnUntraced(function* (
 /** How often a waiting turn looks at the lane it waits for. */
 const WAIT_POLL_MS = 500;
 
+/** How long a lane may have no turn and no queued prompt before it counts as dead: a moment passes between two turns. */
+const IDLE_LANE_MS = 5_000;
+
+const isActive = (lane: Reducer.Lane | undefined): boolean => lane?.status === 'running' || lane?.status === 'waiting';
+
+/** The threads that wait for `lane`, directly or through others, in the order they do. */
+const waitersOf = (view: Reducer.ThreadView, lane: Trajectory.ThreadId): readonly Trajectory.ThreadId[] => {
+  const waiters: Trajectory.ThreadId[] = [];
+  let found: readonly Trajectory.ThreadId[] = [lane];
+  while (found.length > 0) {
+    found = view.lanes
+      .filter(
+        ({ id, status, waitingOn }) => status === 'waiting' && waitingOn !== undefined && found.includes(waitingOn),
+      )
+      .map(({ id }) => id)
+      .filter((id) => id !== lane && !waiters.includes(id));
+    waiters.push(...found);
+  }
+  return waiters;
+};
+
+const WHAT_INSTEAD =
+  'Do not wait for it again. Finish your request with what you have, or hand it over with `thread_send` and `finish`.';
+
+/** Why a wait of a lane others wait for was refused, and what its model can do. */
+const refusedWait = (target: Trajectory.ThreadId, waiters: readonly Trajectory.ThreadId[]) =>
+  `Waiting for thread ${target} would never end: ${waiters.length === 1 ? 'thread' : 'threads'} ${waiters.join(', ')} ` +
+  `already ${waiters.length === 1 ? 'waits' : 'wait'} for this one. ${WHAT_INSTEAD}`;
+
 /**
  * Waits for the lane `on` to end, recording the wait in `turn`'s thread, and returns what the lane did as text; a
  * lane that is still running after `timeout` is reported as such rather than waited for forever.
+ *
+ * Lanes never wait for each other in a circle. A wait that would close one is refused; when two are recorded at the same
+ * moment, by any processes, the one {@link Reducer.givesWay} names ends. A lane nothing works on counts as ended after
+ * `idle`. One turn waits for one lane at a time (see `ThreadToolkit`), or its other waits would not show here.
  */
 export const waitForThread = Effect.fnUntraced(function* (
   feed: Feed.Feed,
-  { turn, on, timeout = 20 * 60_000 }: { turn: Trajectory.ThreadId; on: Trajectory.ThreadId; timeout?: number },
+  {
+    turn,
+    on,
+    timeout = 20 * 60_000,
+    idle = IDLE_LANE_MS,
+  }: { turn: Trajectory.ThreadId; on: Trajectory.ThreadId; timeout?: number; idle?: number },
 ): Effect.fn.Return<string, never, Database.Service> {
   const initial = (yield* load(feed, Reducer.thread)).state;
   const target = initial.laneOf[on] ?? on;
-  if (!initial.lanes.some((lane) => lane.id === target)) {
+  const targetLane = initial.lanes.find((lane) => lane.id === target);
+  if (targetLane === undefined) {
     return `There is no thread ${on}.`;
   }
-  if (initial.laneOf[turn] === target) {
+  const own = initial.laneOf[turn];
+  if (own === target) {
     return 'A thread cannot wait for itself.';
   }
-  yield* append(feed, [
-    Trajectory.make({ payload: { _tag: 'threadWait', on: target }, sender: { role: 'assistant' }, thread: turn }),
-  ]);
-  const ended = (view: Reducer.ThreadView) => {
-    const lane = view.lanes.find((lane) => lane.id === target);
-    return lane !== undefined && lane.status !== 'running' && lane.status !== 'waiting';
-  };
-  const poll: Effect.Effect<Reducer.ThreadView, never, Database.Service> = Effect.flatMap(
-    load(feed, Reducer.thread),
-    ({ state }) => (ended(state) ? Effect.succeed(state) : Effect.flatMap(Effect.sleep(WAIT_POLL_MS), () => poll)),
+  const ownLane = initial.lanes.find((lane) => lane.id === own);
+  if (targetLane.twinOf === own || ownLane?.twinOf === target) {
+    return `Thread ${target} answers the same request as this one. ${WHAT_INSTEAD}`;
+  }
+  const waiters = own === undefined ? [] : waitersOf(initial, own);
+  if (isActive(targetLane) && waiters.includes(target)) {
+    return refusedWait(target, waiters);
+  }
+  const record = Effect.suspend(() =>
+    append(feed, [
+      Trajectory.make({ payload: { _tag: 'threadWait', on: target }, sender: { role: 'assistant' }, thread: turn }),
+    ]),
   );
-  const view = yield* poll.pipe(Effect.timeoutOption(timeout));
-  if (view._tag === 'None') {
+  yield* record;
+
+  type Outcome =
+    | { readonly _tag: 'ended'; readonly dead: boolean; readonly view: Reducer.ThreadView }
+    | { readonly _tag: 'refused'; readonly text: string };
+  let recorded = false;
+  let idleSince: number | undefined;
+  const look: Effect.Effect<Outcome | undefined, never, Database.Service> = Effect.gen(function* () {
+    const { state: view } = yield* load(feed, Reducer.thread);
+    const lane = view.lanes.find((lane) => lane.id === target);
+    if (!isActive(lane)) {
+      return { _tag: 'ended', dead: false, view } as const;
+    }
+
+    if (own !== undefined) {
+      const cycle = Reducer.waitCycle(view, own);
+      if (cycle.length > 0 && Reducer.givesWay(cycle) === own) {
+        return { _tag: 'refused', text: refusedWait(target, waitersOf(view, own)) } as const;
+      }
+      const current = view.lanes.find((lane) => lane.id === own);
+      const waiting = current?.status === 'waiting' && current.waitingOn === target;
+      if (recorded && !waiting && current?.status === 'running') {
+        // Another tool of the turn wrote its result, which ends a wait in the view; the others must still see this one.
+        recorded = false;
+        yield* record;
+      } else {
+        recorded ||= waiting;
+      }
+    }
+
+    const { state: session } = yield* load(feed, Reducer.session);
+    const works =
+      session.turns.some((open) => view.laneOf[open] === target) ||
+      view.items.some(({ thread, status }) => status === 'queued' && thread === target);
+    const now = yield* Clock.currentTimeMillis;
+    idleSince = works ? undefined : (idleSince ?? now);
+    return idleSince !== undefined && now - idleSince >= idle
+      ? ({ _tag: 'ended', dead: true, view } as const)
+      : undefined;
+  });
+  const poll: Effect.Effect<Outcome, never, Database.Service> = Effect.flatMap(look, (outcome) =>
+    outcome !== undefined ? Effect.succeed(outcome) : Effect.flatMap(Effect.sleep(WAIT_POLL_MS), () => poll),
+  );
+  const outcome = yield* poll.pipe(Effect.timeoutOption(timeout));
+  if (Option.isNone(outcome)) {
     return `Thread ${target} is still running.`;
   }
-  const lane = view.value.lanes.find((lane) => lane.id === target);
-  if (lane?.kind === 'fresh') {
-    return subagentAnswer(lane, target, finalAnswer(view.value, target));
+  if (outcome.value._tag === 'refused') {
+    return outcome.value.text;
   }
-  const entries = view.value.items
+  const { view, dead } = outcome.value;
+  const stopped = dead ? `Nothing works on thread ${target} any more, and it did not finish. What it did:\n\n` : '';
+  const lane = view.lanes.find((lane) => lane.id === target);
+  if (lane?.kind === 'fresh') {
+    return dead
+      ? `${stopped}${finalAnswer(view, target) || '(nothing)'}`
+      : subagentAnswer(lane, target, finalAnswer(view, target));
+  }
+  const entries = view.items
     .filter((item) => item.lane === target && item.status !== 'rewound')
     .map((item) => ({ role: item.sender.role, name: item.sender.name, blocks: item.blocks }));
-  return Transcript.render({ id: target, purpose: lane?.purpose, status: 'done', entries });
+  return stopped + Transcript.render({ id: target, purpose: lane?.purpose, status: 'done', entries });
 });
 
 /**
@@ -739,6 +833,38 @@ export const interruptedLane = Effect.fnUntraced(function* (
   const { state } = yield* load(feed, Reducer.prompt);
   const parent = state.threads[turn]?.parent;
   return parent !== undefined && state.threads[parent] && !state.threads[parent].closed ? { thread: parent } : {};
+});
+
+/**
+ * Ends the threads whose work died with their process, and joins what they did to main as a stopped thread's is: left
+ * open they would read as running for good, and a thread that waits for one would wait in vain. A turn on main or in a
+ * fork that died ends too. What one of the `pending` prompts goes on with stays open. Only for a process that runs the
+ * feed's threads, has none running, and keeps other processes out (`ChatLock`).
+ */
+export const endAbandonedThreads = Effect.fnUntraced(function* (
+  feed: Feed.Feed,
+  { pending, policy = DEFAULT_THREAD_POLICY }: { pending: readonly Message.Message[]; policy?: ThreadPolicy },
+): Effect.fn.Return<void, never, Database.Service> {
+  const { state: view } = yield* load(feed, Reducer.thread);
+  const { state: session } = yield* load(feed, Reducer.session);
+  const waiting = new Set(pending.map(({ id }) => id));
+  const resumed = view.items.filter(({ id }) => waiting.has(id));
+  const turns = session.turns.filter((turn) => !resumed.some(({ thread }) => thread === turn));
+  if (turns.length > 0) {
+    log.info('ending turns their process abandoned', { turns });
+    yield* append(feed, turns.map(interrupted));
+  }
+  const abandoned = view.lanes.filter(
+    (lane) =>
+      (lane.kind === 'light' || lane.kind === 'fresh') &&
+      isActive(lane) &&
+      mergePolicyOf(policy, lane.kind) === 'auto' &&
+      !resumed.some((item) => item.lane === lane.id || item.thread === lane.id),
+  );
+  for (const lane of abandoned) {
+    log.info('ending a thread its process abandoned', { thread: lane.id, started: lane.created });
+    yield* mergeThread(feed, lane.id, undefined, { policy });
+  }
 });
 
 /**
