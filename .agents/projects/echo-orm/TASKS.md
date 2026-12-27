@@ -112,6 +112,7 @@ Then:
 - [ ] **Runtime types from a mapping**
 - [ ] **In-process `MountService` for tests; a story showing mapped rows in `useQuery`**
 - [ ] **Traverse a relation from a mapped row by id** — SPEC.mdl F-14.4. The host's query executor selects by id only what the space holds, so `Query.select(Filter.id(rowId)).targetOf(R)` returns nothing; the story finds a row's notes by reading every `HasSubject` relation.
+- [ ] **A relation that ends on a mapped row reaches a second peer** — in the `Collaboration` story a note on a replicated organization appears for both peers, and a note on a mapped row appears only for the peer that made it: the other peer's `Filter.type(HasSubject)` query never returns the relation.
 - [ ] **Traverse a relation from mapped rows selected by a filter** — F-14.5.
 - [ ] **Pin a row that a relation ends on** — F-14.6.
 - [ ] **An `echo-client` test for a relation whose endpoint carries its own address** — covered today only by `stories-orm`'s `mount.test.ts`.

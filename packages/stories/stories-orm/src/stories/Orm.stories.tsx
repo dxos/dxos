@@ -14,8 +14,10 @@ import { type FixtureSize, Product, Order as SalesOrder } from '@dxos/echo-orm/t
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID, type SpaceId } from '@dxos/keys';
-import { type Space, useSpaces } from '@dxos/react-client/echo';
-import { withClientProvider } from '@dxos/react-client/testing';
+import { requirePublicKey } from '@dxos/protocols/buf';
+import { type Space, useSpace, useSpaces } from '@dxos/react-client/echo';
+import { useIdentity } from '@dxos/react-client/halo';
+import { useClientStory, withClientProvider, withMultiClientProvider } from '@dxos/react-client/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
 import * as Layout from '@dxos/react-ui/Layout';
@@ -99,7 +101,7 @@ type StatusProps = {
 
 /** Stands in for the browser until the databases are ready. */
 const Status = ({ error, progress }: StatusProps) => (
-  <Layout.Flex center classNames='h-full text-fg-muted' role={error ? 'alert' : 'status'}>
+  <Layout.Flex center classNames='size-full text-fg-muted' role={error ? 'alert' : 'status'}>
     {error ?? progress}
   </Layout.Flex>
 );
@@ -164,7 +166,9 @@ const LABELS: Omit<Label, 'uri'>[] = [
  * and the tag index that records which row carries which. All three are replicated objects.
  */
 const createAnnotations = async (space: Space): Promise<Annotations> => {
-  const index = space.db.add(TagIndex.make());
+  // A peer that joins uses the index the space already has, so stars are shared.
+  const [existing] = await space.db.query(Filter.type(TagIndex.TagIndex)).run();
+  const index = existing ?? space.db.add(TagIndex.make());
   const starred = await Tag.findOrCreate(space.db, {
     key: { source: Tag.CANONICAL_ORIGIN, id: 'starred' },
     label: 'Starred',
@@ -182,7 +186,9 @@ const createAnnotations = async (space: Space): Promise<Annotations> => {
  * Keeps a subject's notes as a `Text` in the space, joined to it by a `HasSubject` relation. The relation holds a
  * mapped row's id alone, so the row is not copied into the space.
  */
-const createNotes = (space: Space): Notes => ({
+const createNotes = (space: Space, presence?: Notes['presence']): Notes => ({
+  presence,
+  subscribe: (listener) => space.db.query(Filter.type(HasSubject.HasSubject)).subscribe(listener),
   find: async (subject) => {
     const relations = await space.db.query(Filter.type(HasSubject.HasSubject)).run();
     for (const relation of relations) {
@@ -226,11 +232,20 @@ type SpaceSession = Session & {
   notes: Notes;
 };
 
+type SpaceSessionOptions = {
+  /** Off for a peer that joins a space another peer has seeded. */
+  seed: boolean;
+  presence?: Notes['presence'];
+};
+
 const openSpaceSession = (
   space: Space,
   size: FixtureSize,
+  { seed, presence }: SpaceSessionOptions,
 ): Effect.Effect<SpaceSession, Effect.Error<ReturnType<typeof openSession>>, Scope.Scope> =>
   Effect.gen(function* () {
+    // A peer that has just joined holds the space before its database has loaded.
+    yield* Effect.promise(() => space.waitUntilReady());
     const session = yield* openSession(
       size,
       space.db.graph.createRefResolver({ context: { space: space.id } }),
@@ -238,19 +253,43 @@ const openSpaceSession = (
     );
     const mounted = yield* mountProjection(space.db, session.projection);
     const annotations = yield* Effect.promise(() => createAnnotations(space));
-    yield* Effect.promise(() => seedSpace(space));
-    return { ...session, mounted, annotations, notes: createNotes(space) };
+    if (seed) {
+      yield* Effect.promise(() => seedSpace(space));
+    }
+    return { ...session, mounted, annotations, notes: createNotes(space, presence) };
   });
 
 /**
  * Mounts the foreign databases into a real space, so every list is `space.db.query`:
  * mapped rows and replicated objects arrive in one result.
  */
-const SpaceStory = ({ organizations, contacts, orders, products }: StoryArgs) => {
+const SpaceStory = (args: StoryArgs) => {
   const [space] = useSpaces();
+  return <SpaceBrowser {...args} space={space} seed />;
+};
+
+/** One of two peers in the same space: each mounts the databases itself, and the space replicates the rest. */
+const PeerStory = (args: StoryArgs) => {
+  const { index, spaceId } = useClientStory();
+  const space = useSpace(spaceId);
+  return <SpaceBrowser {...args} space={space} seed={index === 0} />;
+};
+
+type SpaceBrowserProps = StoryArgs & { space?: Space; seed: boolean };
+
+const SpaceBrowser = ({ space, seed, organizations, contacts, orders, products }: SpaceBrowserProps) => {
+  const identity = useIdentity();
+  const identityKey = identity && requirePublicKey(identity.identityKey).toHex();
   const open = useMemo(
-    () => (space ? openSpaceSession(space, { organizations, contacts, orders, products }) : undefined),
-    [space, organizations, contacts, orders, products],
+    () =>
+      space && identityKey
+        ? openSpaceSession(
+            space,
+            { organizations, contacts, orders, products },
+            { seed, presence: { messenger: space, identity: { identityKey } } },
+          )
+        : undefined,
+    [space, seed, identityKey, organizations, contacts, orders, products],
   );
   const { value: session, error } = useScoped(open);
 
@@ -335,6 +374,32 @@ export const Mounted: Story = {
   args: { organizations: 10_000, contacts: 100_000, orders: 50_000, products: 1_000 },
   decorators: [
     withClientProvider({
+      types: [
+        Organization.Organization,
+        Person.Person,
+        SalesOrder,
+        Product,
+        Tag.Tag,
+        TagIndex.TagIndex,
+        Text.Text,
+        HasSubject.HasSubject,
+      ],
+      createIdentity: true,
+      createSpace: true,
+    }),
+  ],
+};
+
+/**
+ * Two peers in one space, side by side. Each mounts the databases itself; the notes and their relations replicate,
+ * so a note added by one peer appears for the other, and both can type in it at once.
+ */
+export const Collaboration: Story = {
+  render: PeerStory,
+  args: { organizations: 1_000, contacts: 10_000, orders: 5_000, products: 200 },
+  decorators: [
+    withMultiClientProvider({
+      numClients: 2,
       types: [
         Organization.Organization,
         Person.Person,

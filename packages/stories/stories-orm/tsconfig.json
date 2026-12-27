@@ -37,6 +37,9 @@
       "path": "../../core/echo/echo-client"
     },
     {
+      "path": "../../core/echo/echo-doc"
+    },
+    {
       "path": "../../core/echo/echo-orm"
     },
     {
@@ -55,6 +58,9 @@
       "path": "../../ui/react-ui"
     },
     {
+      "path": "../../ui/react-ui-form"
+    },
+    {
       "path": "../../ui/react-ui-list"
     },
     {
@@ -62,6 +68,9 @@
     },
     {
       "path": "../../ui/react-ui-search"
+    },
+    {
+      "path": "../../ui/ui-editor"
     }
   ]
 }
