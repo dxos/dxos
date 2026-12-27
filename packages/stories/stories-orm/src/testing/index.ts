@@ -3,4 +3,5 @@
 //
 
 export * from './openalex.ts';
+export * from './seed.ts';
 export * from './sources.ts';

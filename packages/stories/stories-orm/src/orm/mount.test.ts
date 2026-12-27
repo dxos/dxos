@@ -16,7 +16,7 @@ import { EID } from '@dxos/keys';
 import { Tagging, TagIndex, Text } from '@dxos/schema';
 import { HasSubject, Organization, Person } from '@dxos/types';
 
-import { type Sources, mounts, openSources } from '../testing/index.ts';
+import { type Sources, mounts, openSources, seedSpace } from '../testing/index.ts';
 import { type MountedProjection, mountProjection } from './mount.ts';
 import { type QueryPage, makeProjection } from './projection.ts';
 
@@ -83,6 +83,24 @@ describe('mount', () => {
     } while (cursor !== undefined && pages.length < 100);
     return pages;
   };
+
+  test('seeding a space again adds only what it lacks', async () => {
+    await mount();
+    const replicated = async () => {
+      const objects = await db.query(Query.select(Filter.everything())).run();
+      return objects.map((object) => Obj.getLabel(object)).sort();
+    };
+    const controller = new AbortController();
+    controller.abort();
+    await seedSpace(db, controller.signal);
+    expect(await replicated()).toEqual([]);
+
+    // What a seed that stopped halfway leaves.
+    db.add(Obj.make(Organization.Organization, { name: 'Aardvark Replicated Co', status: 'active' }));
+    await seedSpace(db);
+    await seedSpace(db);
+    expect(await replicated()).toEqual(['Aardvark Replicated Co', 'Aaron Replicated']);
+  });
 
   test('db.query returns mapped rows beside replicated objects', async () => {
     const local = db.add(Obj.make(Organization.Organization, { name: 'AAA Local Co' }));

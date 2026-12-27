@@ -9,7 +9,7 @@ import * as Fiber from 'effect/Fiber';
 import type * as Scope from 'effect/Scope';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { Filter, Obj, Order, Query, Ref, Relation, Tag } from '@dxos/echo';
+import { Filter, Obj, Query, Ref, Relation, Tag } from '@dxos/echo';
 import {
   type FixtureSize,
   type OpenAlexSize,
@@ -44,7 +44,16 @@ import {
   StatusRow,
 } from '../components/OrmBrowser/index.ts';
 import { type MountedProjection, type Projection, makeProjection, mountProjection } from '../orm/index.ts';
-import { type Sources, authorsOf, countRows, mounts, openAlex, openSources, worksOf } from '../testing/index.ts';
+import {
+  type Sources,
+  authorsOf,
+  countRows,
+  mounts,
+  openAlex,
+  openSources,
+  seedSpace,
+  worksOf,
+} from '../testing/index.ts';
 
 type LatencyArgs = {
   /** Milliseconds each request to a source takes on top of its own time. */
@@ -333,26 +342,6 @@ const createNotes = (space: Space, presence?: Notes['presence']): Notes => ({
   },
 });
 
-/** Adds objects the space replicates, so the lists show them beside mapped rows. */
-const seedSpace = async (space: Space) => {
-  space.db.add(Obj.make(Organization.Organization, { name: 'Aardvark Replicated Co', status: 'active' }));
-  const organizations = await space.db
-    .query(Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc')).limit(2))
-    .run();
-  const mapped = organizations.find((organization) => Obj.getMeta(organization).keys.length > 0);
-  if (mapped) {
-    // The ref carries only the id: `Ref.make` would copy the row into the space.
-    space.db.add(
-      Obj.make(Person.Person, {
-        fullName: 'Aaron Replicated',
-        jobTitle: 'Lives in the space',
-        organization: Ref.fromURI(EID.make({ spaceId: space.id, entityId: mapped.id })),
-      }),
-    );
-  }
-  await space.db.flush({ indexes: true });
-};
-
 type SpaceSession = Session & {
   mounted: MountedProjection;
   annotations: Annotations;
@@ -386,7 +375,7 @@ const openSpaceSession = (
     }
     const annotations = yield* Effect.promise(() => createAnnotations(space));
     if (seed) {
-      yield* Effect.promise(() => seedSpace(space));
+      yield* Effect.promise((signal) => seedSpace(space.db, signal));
     }
     return { ...session, mounted, annotations, notes: createNotes(space, presence) };
   });
