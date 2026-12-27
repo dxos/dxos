@@ -23,6 +23,12 @@ const RESULT_CHARS = 4_000;
 /** Other chats with history in the space, which a read over every feed also covers. */
 const OTHER_CHATS = 3;
 
+/** Objects bound to the long chat's context, as in the reporter's; each is loaded again whenever the context updates. */
+const BOUND_OBJECTS = 17;
+
+/** Long enough that an animation or a poll at rest shows against the noise. */
+const REST_MS = 10 * 1_000;
+
 /** Events per append, so that one write does not hold the worker for the whole seed. */
 const BATCH = 250;
 
@@ -52,22 +58,24 @@ const createSpace = (page: Page, name: string): Promise<SpaceId> =>
     return id;
   }, name);
 
-/** Creates a chat and appends `turns` answered prompts to its feed, as events of the app's own type. */
-const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number): Promise<string> =>
+/** Creates a chat, binds `bound` new objects to it, and appends `turns` answered prompts as the app's own events. */
+const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number, bound = 0): Promise<string> =>
   page.evaluate(
-    async ({ spaceId, name, turns, calls, inputChars, resultChars, batch }) => {
+    async ({ spaceId, name, turns, bound, calls, inputChars, resultChars, batch }) => {
       const invoke = globalThis.composer?.invoke;
       const { client, spaces, Obj, Type } = globalThis.dxos ?? {};
       const space = spaces?.().find((candidate) => candidate.id === spaceId);
       if (!invoke || !Obj || !Type || !space) {
         throw new Error(`space ${spaceId} is not open in the page`);
       }
-      const eventType = client?.graph?.registry
-        .list()
-        .find((type) => Type.getTypename(type) === 'org.dxos.type.trajectory.event');
-      if (!eventType) {
-        throw new Error('the trajectory event type is not registered');
-      }
+      const registered = (typename: string) => {
+        const type = client?.graph?.registry.list().find((type) => Type.getTypename(type) === typename);
+        if (!type) {
+          throw new Error(`${typename} is not registered`);
+        }
+        return type;
+      };
+      const eventType = registered('org.dxos.type.trajectory.event');
 
       type Chat = { id: string; feed: { load: () => Promise<unknown> } };
       const isChat = (value: unknown): value is Chat => typeof value === 'object' && value !== null && 'feed' in value;
@@ -94,7 +102,14 @@ const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number): Pr
         Obj.make(eventType, { sender: { role }, created: new Date((clock += 1_000)).toISOString(), payload });
       const message = (role: string, block: unknown) => event(role, { _tag: 'message', blocks: [block] });
 
-      const events = [];
+      const objects = [];
+      for (let index = 0; index < bound; index++) {
+        const object = Obj.make(registered('org.dxos.type.text'), { content: text(index, 500) });
+        await invoke('org.dxos.operation.space.addObject', { object }, { spaceId });
+        objects.push(space.db.makeRef(`echo:///${object.id}`));
+      }
+
+      const events = objects.length > 0 ? [event('user', { _tag: 'contextBind', skills: [], objects })] : [];
       for (let turn = 1; turn <= turns; turn++) {
         const prompt = message('user', { _tag: 'text', text: `Prompt ${turn}: ${text(turn, 200)}` });
         events.push(prompt, event('assistant', { _tag: 'promptConsume', message: prompt.id }));
@@ -130,6 +145,7 @@ const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number): Pr
       spaceId,
       name,
       turns,
+      bound,
       calls: CALLS,
       inputChars: INPUT_CHARS,
       resultChars: RESULT_CHARS,
@@ -165,7 +181,7 @@ defineScenario({
   flow: 'work-in-long-chat',
   reproduces:
     'While the agent works in a long chat, the database worker spends its time reading whole feeds, and queries time out at 20-30 s (capture 2026-12-27).',
-  scale: `turns=${TURNS},calls=${CALLS},others=${OTHER_CHATS}`,
+  scale: `turns=${TURNS},calls=${CALLS},others=${OTHER_CHATS},bound=${BOUND_OBJECTS}`,
   timeoutMs: 20 * 60 * 1_000,
   fixture: async ({ page, runId, budget }) => {
     const spaceId = await createSpace(page, `PERF: Work in long chat ${runId}`);
@@ -174,7 +190,7 @@ defineScenario({
     for (let index = 1; index <= OTHER_CHATS; index++) {
       await seedChat(page, spaceId, `Other chat ${index}`, 1);
     }
-    longChat = chatPath(spaceId, await seedChat(page, spaceId, 'Long chat', TURNS));
+    longChat = chatPath(spaceId, await seedChat(page, spaceId, 'Long chat', TURNS, BOUND_OBJECTS));
     await openChat(page, longChat, TURNS, budget);
     // The first read of a chat folds all of it; the report is of a chat already open.
     await page.waitForTimeout(10 * 1_000);
@@ -184,6 +200,7 @@ defineScenario({
       throw new Error('the fixture seeded no chat');
     }
     const path = longChat;
+    await stage('rest', () => page.waitForTimeout(REST_MS));
     await stage('work', () => work(page, path, 1, budget));
   },
 });
