@@ -37,6 +37,9 @@ import { type PageRequest, type QueryPage } from '../../orm/index.ts';
 
 const PAGE_SIZE = 50;
 
+/** The inset of a card from its column's edge, which both search rows take. */
+const SEARCH_INSET = 'px-3';
+
 /** The share of the detail column's height the orders start with. */
 const ORDERS_SHARE = 0.4;
 
@@ -696,22 +699,25 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                 <Toolbar.Root>
                   <Toolbar.Text>ECHO ORM</Toolbar.Text>
                 </Toolbar.Root>
-                <SearchList.Input
-                  placeholder='Search organizations'
-                  end={
-                    annotations && (
-                      <Button.Root
-                        variant='ghost'
-                        iconOnly
-                        icon={starredOnly ? 'ph--star--fill' : 'ph--star--regular'}
-                        label={starredOnly ? 'Show all organizations' : 'Show starred organizations'}
-                        aria-pressed={starredOnly}
-                        data-testid='orm.starred-only'
-                        onClick={() => setStarredOnly((value) => !value)}
-                      />
-                    )
-                  }
-                />
+                {/* Inset as the cards are, so the filter star stands over the cards' stars. */}
+                <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
+                  <SearchList.Input
+                    placeholder='Search organizations'
+                    end={
+                      annotations && (
+                        <Button.Root
+                          variant='ghost'
+                          iconOnly
+                          icon={starredOnly ? 'ph--star--fill' : 'ph--star--regular'}
+                          label={starredOnly ? 'Show all organizations' : 'Show starred organizations'}
+                          aria-pressed={starredOnly}
+                          data-testid='orm.starred-only'
+                          onClick={() => setStarredOnly((value) => !value)}
+                        />
+                      )
+                    }
+                  />
+                </Layout.Flex>
               </Layout.Flex>
             </Panel.Header>
             <Panel.Body>
@@ -779,7 +785,9 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                         <Toolbar.Text classNames='text-fg-muted'>Select an organization</Toolbar.Text>
                       </Toolbar.Root>
                     )}
-                    <SearchList.Input placeholder='Search people' disabled={!selected} />
+                    <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
+                      <SearchList.Input placeholder='Search people' disabled={!selected} />
+                    </Layout.Flex>
                   </Layout.Flex>
                 </Panel.Header>
                 <Panel.Body>
