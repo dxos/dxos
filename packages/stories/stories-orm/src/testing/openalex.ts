@@ -16,8 +16,8 @@ import { openIds } from './sources.ts';
 
 const BASE_URL = 'https://api.openalex.org';
 
-/** `fixture` answers in the page and uses no network; `live` is the public service, asked without an API key. */
-export type OpenAlexSource = 'fixture' | 'live';
+/** The rows of a service in the page. */
+export type OpenAlexFixtureSize = Omit<OpenAlexSize, 'works'>;
 
 export type OpenAlexConnection = {
   /** By `Mount.source`. */
@@ -26,15 +26,18 @@ export type OpenAlexConnection = {
   ids: SqlClient.SqlClient;
 };
 
-/** Connects to OpenAlex, or to a service in the page that holds `size` rows and takes the same requests. */
+/**
+ * Connects to the public OpenAlex, asked without an API key; or, given a `fixture`, to a service in the page that holds
+ * so many rows, takes the same requests and uses no network.
+ */
 export const openAlex = (
-  source: OpenAlexSource,
-  size: Omit<OpenAlexSize, 'works'>,
+  fixture?: OpenAlexFixtureSize,
 ): Effect.Effect<OpenAlexConnection, SqlError.SqlError, Scope.Scope> =>
   Effect.gen(function* () {
     // The lambda keeps the browser's `fetch` bound to the window.
-    const fetchRequest =
-      source === 'live' ? (request: Request) => fetch(request) : makeOpenAlexService({ ...size, works: 0 }).fetch;
+    const fetchRequest = fixture
+      ? makeOpenAlexService({ ...fixture, works: 0 }).fetch
+      : (request: Request) => fetch(request);
     const adapter = HttpAdapter.make({ baseUrl: BASE_URL, profile: OpenAlex.profile, fetch: fetchRequest });
     return { adapters: { [openAlexMount.source]: adapter }, ids: yield* openIds };
   });

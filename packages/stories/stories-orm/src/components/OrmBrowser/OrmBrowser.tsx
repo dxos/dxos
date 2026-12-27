@@ -148,6 +148,8 @@ export type OrmBrowserProps = {
   annotations?: Annotations;
   /** Absent when no space is mounted: the detail then has no notes. */
   notes?: Notes;
+  /** Names the source over the first column when there are no `loadStats` to show a tab for. */
+  title?: string;
   /** The people of an organization, for a source that does not follow the refs to a row. */
   peopleOf?: (organization: Organization.Organization) => Query.Query<Person.Person>;
   /** Off when no source holds orders: the people then take their column's whole height. */
@@ -803,6 +805,7 @@ export const OrmBrowser = ({
   loadStats,
   annotations,
   notes,
+  title = 'Organizations',
   peopleOf = referencing,
   orders: showOrders = true,
   engine = 'SQL',
@@ -907,7 +910,7 @@ export const OrmBrowser = ({
     </Toolbar.Root>
   ) : (
     <Toolbar.Root>
-      <Toolbar.Text>Organizations</Toolbar.Text>
+      <Toolbar.Text data-testid='orm.title'>{title}</Toolbar.Text>
     </Toolbar.Root>
   );
   const personProps = useCallback(
