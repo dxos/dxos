@@ -1251,6 +1251,12 @@ decision D-44: Tags are never pushed to the source; rows that carry a tag are fo
 ```
 
 ```mdl
+decision D-45: Approve [D-41], [D-43] and [D-44].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
 question Q-1: How does the UI show a mapped object's write state and stale flag?
   date: 2026-12-27
   by: agent:claude-code
