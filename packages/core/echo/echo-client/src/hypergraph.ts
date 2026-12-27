@@ -26,7 +26,7 @@ import { entry } from '@dxos/util';
 
 import { BlobManager } from './blob/index.ts';
 import { type ItemsUpdatedEvent } from './core-db/index.ts';
-import { type LoadBackend, LoadOpTable, type LoadResult } from './core-db/load-op.ts';
+import { type LoadBackend, type LoadOpState, LoadOpTable, type LoadResult } from './core-db/load-op.ts';
 import { RequestImpl } from './core-db/ref-resolver-request.ts';
 import { getObjectCore, isEchoObject } from './echo-handler/index.ts';
 import { type DatabaseImpl } from './proxy-db/index.ts';
@@ -49,6 +49,16 @@ const REGISTRY_LOAD_TIMEOUT = 5_000;
  * tombstone of a deleted or merged-away entity counts, so nothing is left for a feed scan to find.
  */
 type DatabaseResolution = { readonly entity?: Entity.Unknown; readonly indexed: boolean };
+
+/** A load handed to a space's fallback backend; `backend` is unset once its answers no longer count. */
+type FallbackLoad = {
+  readonly uri: URI.URI;
+  readonly source: RefSource;
+  readonly set: Parameters<LoadBackend['load']>[2];
+  backend?: LoadBackend;
+  state: LoadOpState;
+  cancel?: () => void;
+};
 
 /**
  * Manages cross-space database interactions.
@@ -80,6 +90,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   readonly #loadOpTable = new LoadOpTable((uri) => this.#routeBackend(uri));
   readonly #spaceBackends = new Map<SpaceId, LoadBackend>();
   readonly #fallbackBackends = new Map<SpaceId, LoadBackend>();
+  readonly #fallbackLoads = new Map<SpaceId, Set<FallbackLoad>>();
   readonly #blobManager = new BlobManager();
 
   /** Malformed `echo:` URIs already warned about; a ref is read on every render, so one warning each. */
@@ -399,7 +410,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
           (state, result) => {
             const fallback = state === 'unavailable' ? this.#fallbackBackends.get(spaceId) : undefined;
             if (fallback) {
-              cancelFallback = fallback.load(uri, source, set);
+              cancelFallback = this.#loadFromFallback(spaceId, fallback, uri, source, set);
             } else {
               set(state, result);
             }
@@ -420,17 +431,93 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
    * A space has one: registering another replaces it.
    */
   registerFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
+    const previous = this.#fallbackBackends.get(spaceId);
     this.#fallbackBackends.set(spaceId, backend);
-    this.#loadOpTable.retryUnavailable(backend, (uri) => {
-      const eid = EID.tryParse(uri);
-      return eid !== undefined && EID.getSpaceId(eid) === spaceId;
-    });
+    this.#loadOpTable.retryUnavailable(
+      {
+        probe: (uri) => backend.probe(uri),
+        load: (uri, source, set) => this.#loadFromFallback(spaceId, backend, uri, source, set),
+      },
+      (uri) => {
+        const eid = EID.tryParse(uri);
+        return eid !== undefined && EID.getSpaceId(eid) === spaceId;
+      },
+    );
+    if (previous !== undefined && previous !== backend) {
+      this.#detachFallbackLoads(spaceId, previous, (load) => {
+        const probed = backend.probe(load.uri);
+        if (probed) {
+          load.set('ready', probed);
+        } else {
+          this.#startFallbackLoad(load, backend);
+        }
+      });
+    }
   }
 
-  /** Does nothing when another backend has replaced `backend`. */
+  /**
+   * Settles `unavailable` each load the backend has not answered; one it has answered keeps its result.
+   * Does nothing when another backend has replaced `backend`.
+   */
   unregisterFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
     if (this.#fallbackBackends.get(spaceId) === backend) {
       this.#fallbackBackends.delete(spaceId);
+      this.#detachFallbackLoads(spaceId, backend, (load) => load.set('unavailable', undefined));
+    }
+  }
+
+  /** Loads from a fallback backend, whose answers count only while it stays registered. */
+  #loadFromFallback(
+    spaceId: SpaceId,
+    backend: LoadBackend,
+    uri: URI.URI,
+    source: RefSource,
+    set: FallbackLoad['set'],
+  ): () => void {
+    const loads = entry(this.#fallbackLoads, spaceId).orInsert(new Set()).value;
+    const load: FallbackLoad = { uri, source, set, state: 'requesting' };
+    loads.add(load);
+    this.#startFallbackLoad(load, backend);
+    return () => {
+      loads.delete(load);
+      this.#stopFallbackLoad(load);
+    };
+  }
+
+  #startFallbackLoad(load: FallbackLoad, backend: LoadBackend): void {
+    load.backend = backend;
+    const cancel = backend.load(load.uri, load.source, (state, result) => {
+      if (load.backend === backend) {
+        load.state = state;
+        load.set(state, result);
+      }
+    });
+    // A synchronous answer can release the load before its cancellation is known.
+    if (load.backend === backend) {
+      load.cancel = cancel;
+    } else {
+      cancel();
+    }
+  }
+
+  #stopFallbackLoad(load: FallbackLoad): void {
+    const cancel = load.cancel;
+    load.backend = undefined;
+    load.cancel = undefined;
+    cancel?.();
+  }
+
+  /** Stops the loads `backend` holds, and passes on each it has not answered. */
+  #detachFallbackLoads(spaceId: SpaceId, backend: LoadBackend, onUnanswered: (load: FallbackLoad) => void): void {
+    for (const load of [...(this.#fallbackLoads.get(spaceId) ?? [])]) {
+      // A listener of a load settled earlier in this loop may have released this one.
+      if (load.backend !== backend) {
+        continue;
+      }
+      this.#stopFallbackLoad(load);
+      if (load.state !== 'ready' && load.state !== 'unavailable') {
+        onUnanswered(load);
+      }
     }
   }
 

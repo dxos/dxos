@@ -42,22 +42,24 @@ describe('fallback load backend', () => {
     };
   };
 
-  /** Holds nothing in memory; its load reports only what the test tells it to, until cancelled. */
+  /** Holds nothing in memory; its load reports what the test tells it to, even once cancelled. */
   const makeManualBackend = () => {
     let listener: Parameters<LoadBackend['load']>[2] | undefined;
+    let active = false;
     const backend: LoadBackend = {
       probe: () => undefined,
       load: (_uri, _source, set) => {
         listener = set;
+        active = true;
         return () => {
-          listener = undefined;
+          active = false;
         };
       },
     };
     return {
       backend,
       get active() {
-        return listener !== undefined;
+        return active;
       },
       report: (state: LoadOpState, result?: LoadResult) => listener?.(state, result),
     };
@@ -127,6 +129,67 @@ describe('fallback load backend', () => {
       request.abort();
     },
   );
+
+  describe.for(['retried', 'first'] as const)('a %s load pending in a backend', (kind) => {
+    /** A request whose load the backend has started and not answered. */
+    const startLoad = async (person: Obj.Unknown, { backend }: ReturnType<typeof makeManualBackend>) => {
+      if (kind === 'first') {
+        db.graph.registerFallbackLoadBackend(db.spaceId, backend);
+        return resolve(person.id, 'disk');
+      }
+      const request = resolve(person.id, 'disk');
+      await request.wait();
+      db.graph.registerFallbackLoadBackend(db.spaceId, backend);
+      return request;
+    };
+
+    test('settles unavailable when the backend is unregistered', async ({ expect }) => {
+      const person = Obj.make(TestSchema.Person, { name: 'john' });
+      const manual = makeManualBackend();
+      const request = await startLoad(person, manual);
+      await expect.poll(() => manual.active).toBe(true);
+
+      db.graph.unregisterFallbackLoadBackend(db.spaceId, manual.backend);
+      expect(manual.active).toBe(false);
+      expect(request.state).toBe('unavailable');
+
+      manual.report('ready', { result: person, strongDeps: [] });
+      expect(request.state).toBe('unavailable');
+      expect(await request.wait()).toBeUndefined();
+      request.abort();
+    });
+
+    test.for([true, false])('takes the answer of a replacement (cached: %s)', async (cached, { expect }) => {
+      const person = Obj.make(TestSchema.Person, { name: 'john' });
+      const stale = Obj.make(TestSchema.Person, { name: 'jane' });
+      const manual = makeManualBackend();
+      const request = await startLoad(person, manual);
+      await expect.poll(() => manual.active).toBe(true);
+
+      db.graph.registerFallbackLoadBackend(db.spaceId, makeBackend(person, { cached }));
+      expect(manual.active).toBe(false);
+      manual.report('ready', { result: stale, strongDeps: [] });
+      db.graph.unregisterFallbackLoadBackend(db.spaceId, manual.backend);
+
+      await expect.poll(() => request.getResult()).toBe(person);
+      manual.report('unavailable');
+      expect(request.getResult()).toBe(person);
+      request.abort();
+    });
+
+    test('keeps an answer given before the backend is unregistered', async ({ expect }) => {
+      const person = Obj.make(TestSchema.Person, { name: 'john' });
+      const manual = makeManualBackend();
+      const request = await startLoad(person, manual);
+      await expect.poll(() => manual.active).toBe(true);
+
+      manual.report('ready', { result: person, strongDeps: [] });
+      db.graph.unregisterFallbackLoadBackend(db.spaceId, manual.backend);
+      manual.report('unavailable');
+      expect(request.getResult()).toBe(person);
+      request.abort();
+    });
+  });
 
   test('a load of another space is left alone', async ({ expect }) => {
     const person = Obj.make(TestSchema.Person, { name: 'john' });
