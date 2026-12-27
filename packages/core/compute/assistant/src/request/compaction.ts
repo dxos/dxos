@@ -117,8 +117,10 @@ const keptFrom = (items: readonly PlanItem[], cuts: readonly number[], keep: num
   const newest = cuts.findLast((cut) => cut <= (lastStep === -1 ? items.length : lastStep)) ?? 0;
   let tokens = 0;
   let from = items.length;
-  while (from > 0 && tokens + items[from - 1].tokens <= keep) {
-    tokens += items[--from].tokens;
+  // A message no summary can cover stays anyway, so a long prompt does not take the place of the messages before it.
+  const cost = ({ part, tokens }: PlanItem) => (part === undefined ? 0 : tokens);
+  while (from > 0 && tokens + cost(items[from - 1]) <= keep) {
+    tokens += cost(items[--from]);
   }
   return Math.min(newest, cuts.find((cut) => cut >= from) ?? items.length);
 };

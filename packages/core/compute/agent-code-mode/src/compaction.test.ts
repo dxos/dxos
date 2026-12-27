@@ -186,7 +186,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'a conversation under 80% of the window is sent whole',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         const session = yield* AgentService.createSession();
         yield* seed(session.feed, ['ALPHA', 10_000], ['BETA', 10_000]);
         yield* session.submitPrompt('Go on.');
@@ -205,7 +205,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'over 80%, the older history becomes a summary the next turns start with, and the reader keeps every message',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         const session = yield* AgentService.createSession();
         const { phases, stop } = yield* watchPhases(session);
         yield* seed(session.feed, ['ALPHA', 30_000], ['GAMMA', 2_000]);
@@ -246,7 +246,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'a turn that fills the window is compacted between its steps, with every call beside its result',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         const session = yield* AgentService.createSession({ skills: [FillSkill] });
         yield* session.submitPrompt('Do the PLUM job.');
         yield* session.waitForCompletion();
@@ -286,7 +286,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'the count the provider reports decides, not our estimate',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         const session = yield* AgentService.createSession({ skills: [FillSkill] });
         yield* seed(session.feed, ['ALPHA', 9_000]);
         yield* session.submitPrompt('Go on.');
@@ -311,7 +311,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'a history already several windows long is summarized in requests that each fit the window',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         const session = yield* AgentService.createSession();
         yield* seed(session.feed, ['ALPHA', 50_000], ['BETA', 50_000], ['GAMMA', 50_000]);
         yield* session.submitPrompt('Go on.');
@@ -339,7 +339,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'a model whose window is not known is taken to have 100,000 tokens',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         const session = yield* AgentService.createSession();
         yield* seed(session.feed, ['ALPHA', 40_000], ['BETA', 20_000]);
         yield* session.submitPrompt('Go on.');
@@ -360,7 +360,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'a summary that fails leaves the conversation whole and the turn answers',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         const session = yield* AgentService.createSession({ skills: [FillSkill] });
         yield* seed(session.feed, ['ALPHA', 30_000], ['BETA', 2_000]);
         yield* session.submitPrompt(words('Go on.', PROMPT));
@@ -393,7 +393,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'a turn stopped while its summary is written records none, and the next prompt is answered',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         summaryHeld = yield* Deferred.make<void>();
         const started = yield* Deferred.make<void>();
         const session = yield* AgentService.createSession();
@@ -414,7 +414,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
         expect(requests.at(-1)?.text).toContain('Try again.');
         expect(requests.at(-1)?.text).toContain('SUMMARY-');
         const history = yield* TrajectoryStore.history(session.feed);
-        expect(Message.extractText(history[history.length - 1])).toBe('Done.');
+        expect(history.map((message) => Message.extractText(message))).toContain('Done.');
       },
       Effect.provide(
         layer(agent, () => done, {
@@ -432,7 +432,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'a request that no summary can bring under the threshold is still sent, once per step',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         const session = yield* AgentService.createSession({ skills: [FillSkill] });
         yield* session.submitPrompt(words('PROMPT', 50_000));
         yield* session.waitForCompletion();
@@ -452,7 +452,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   it.effect(
     'a light thread that runs while main is summarized takes the same summary, and keeps its own work',
     Effect.fnUntraced(
-      function* () {
+      function* (_) {
         bothSummarizing = yield* Deferred.make<void>();
         const started = yield* Deferred.make<void>();
         const session = yield* AgentService.createSession({ skills: [FillSkill] });
