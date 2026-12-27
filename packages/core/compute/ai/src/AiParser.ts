@@ -61,6 +61,21 @@ enum ModelTags {
   SURFACE = 'surface',
 }
 
+/** The model tags, each with the tags that structure its content. */
+const MODEL_TAG_GRAMMAR = {
+  [ModelTags.COT]: [],
+  [ModelTags.THINK]: [],
+  [ModelTags.REASONING]: [],
+  [ModelTags.STATUS]: [],
+  [ModelTags.ARTIFACT]: [],
+  [ModelTags.OBJECT]: ['dxn'],
+  [ModelTags.SUGGESTION]: [],
+  [ModelTags.PROPOSAL]: [],
+  [ModelTags.SELECT]: ['option'],
+  [ModelTags.TOOLKIT]: [],
+  [ModelTags.SURFACE]: [],
+} satisfies Record<ModelTags, readonly string[]>;
+
 export interface ParseResponseCallbacks<
   Tools extends Record<string, Tool.Any> = any,
   Mode extends Response.ToolParametersMode = Response.ToolParametersMode,
@@ -130,11 +145,11 @@ export const parseResponse =
   <E, R>(input: Stream.Stream<Response.StreamPart<Tools, Mode>, E, R>): Stream.Stream<ContentBlock.Any, E, R> =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const transformer = new StreamTransform();
+        const transformer = new StreamTransform(MODEL_TAG_GRAMMAR);
         const start = Date.now();
 
         /** Stack of open tags. */
-        const tagStack: StreamBlock[] = [];
+        const tagStack: TagBlock[] = [];
         const stats: Types.Mutable<ContentBlock.Stats> = {
           _tag: 'stats',
         };
@@ -171,13 +186,6 @@ export const parseResponse =
         });
 
         const emitPartialBlock = Effect.fnUntraced(function* (streamBlock: StreamBlock, out: ContentBlock.Any[]) {
-          // An unclosed unknown tag would be serialized as its literal text (the fallback below),
-          // which flashes raw markup at the reader mid-stream; the text still arrives, complete,
-          // when the tag closes or the stream flushes.
-          if (streamBlock.type === 'tag' && !streamBlock.closed && !isModelTag(streamBlock.tag)) {
-            return;
-          }
-
           const parsed = makeContentBlock(streamBlock, { parseReasoningTags });
           if (parsed) {
             parsed.pending = true;
@@ -186,16 +194,65 @@ export const parseResponse =
         });
 
         const emitStreamBlock = Effect.fnUntraced(function* (streamBlock: StreamBlock, out: ContentBlock.Any[]) {
-          const parsed = makeContentBlock(streamBlock, { parseReasoningTags });
-          if (parsed) {
-            yield* emitFullBlock(parsed, out);
-          }
+          // A tag that makes no block is text, such as `<select>` in a sentence about HTML.
+          yield* emitFullBlock(
+            makeContentBlock(streamBlock, { parseReasoningTags }) ?? { _tag: 'text', text: getSource(streamBlock) },
+            out,
+          );
           current = undefined;
         });
 
-        const flushText = Effect.fnUntraced(function* (out: ContentBlock.Any[]) {
+        /** Ends the current block: puts it in the tag that contains it, or emits it. */
+        const closeBlock = Effect.fnUntraced(function* (out: ContentBlock.Any[]) {
+          const parent = tagStack.pop();
+          if (parent && current) {
+            parent.content.push(current);
+            current = parent;
+          } else if (current) {
+            yield* emitStreamBlock(current, out);
+          }
+        });
+
+        const handleChunk = Effect.fnUntraced(function* (chunk: StreamBlock, out: ContentBlock.Any[]) {
+          log('text_chunk', { type: current?.type, chunk });
+          if (current?.type === 'tag') {
+            const last = current.content.at(-1);
+            if (chunk.type === 'text' && last?.type === 'text') {
+              last.content += chunk.content;
+            } else if (chunk.type !== 'tag' || chunk.selfClosing) {
+              current.content.push(chunk);
+            } else if (chunk.closing) {
+              current.closingSource = chunk.source;
+              yield* closeBlock(out);
+            } else {
+              tagStack.push(current);
+              current = chunk;
+            }
+            return;
+          }
+
+          if (current?.type === 'text' && chunk.type === 'text') {
+            current.content += chunk.content;
+            return;
+          }
+
           if (current) {
             yield* emitStreamBlock(current, out);
+          }
+          if (chunk.type === 'tag' && chunk.selfClosing) {
+            yield* emitStreamBlock(chunk, out);
+          } else {
+            current = chunk;
+          }
+        });
+
+        /** Ends the current text, with what the transformer kept back and the tags that are still open. */
+        const flushText = Effect.fnUntraced(function* (out: ContentBlock.Any[]) {
+          for (const chunk of transformer.flush()) {
+            yield* handleChunk(chunk, out);
+          }
+          while (current) {
+            yield* closeBlock(out);
           }
         });
 
@@ -230,84 +287,12 @@ export const parseResponse =
             }
 
             case 'text-delta': {
-              const chunks = transformer.transform(part.delta);
-              for (const chunk of chunks) {
-                log('text_chunk', { type: current?.type, chunk });
-                switch (current?.type) {
-                  //
-                  // XML Fragment.
-                  //
-                  case 'tag': {
-                    if (chunk.type === 'tag') {
-                      if (chunk.selfClosing) {
-                        current.content.push(chunk);
-                      } else if (chunk.closing) {
-                        if (tagStack.length > 0) {
-                          const top = tagStack.pop();
-                          invariant(top && top.type === 'tag');
-                          log('pop', { top });
-                          current.closed = true;
-                          top.content.push(current);
-                          current = top;
-                        } else {
-                          current.closed = true;
-                          yield* emitStreamBlock(current, out);
-                          current = undefined;
-                        }
-                      } else {
-                        tagStack.push(current);
-                        current = chunk;
-                      }
-                    } else {
-                      // Append text.
-                      if (current.content.length === 0) {
-                        current.content.push(chunk);
-                      } else {
-                        const last = current.content.at(-1);
-                        invariant(last);
-                        if (last.type === 'text') {
-                          last.content += chunk.content;
-                        } else {
-                          current.content.push(chunk);
-                        }
-                      }
-                    }
-                    break;
-                  }
-
-                  //
-                  // Text Fragment.
-                  //
-                  case 'text': {
-                    if (chunk.type === 'tag') {
-                      yield* emitStreamBlock(current, out);
-                      if (chunk.selfClosing) {
-                        yield* emitStreamBlock(chunk, out);
-                        current = undefined;
-                      } else {
-                        current = chunk;
-                      }
-                    } else {
-                      // Append text.
-                      current.content += chunk.content;
-                    }
-                    break;
-                  }
-
-                  //
-                  // No current chunk.
-                  //
-                  default: {
-                    if (chunk.type === 'tag' && chunk.selfClosing) {
-                      yield* emitStreamBlock(chunk, out);
-                    } else {
-                      current = chunk;
-                    }
-                  }
-                }
+              for (const chunk of transformer.transform(part.delta)) {
+                yield* handleChunk(chunk, out);
               }
 
-              if (current) {
+              // The outermost block has no partial form while a tag inside of it is open.
+              if (current && tagStack.length === 0) {
                 yield* emitPartialBlock(current, out);
               }
               break;
@@ -495,7 +480,7 @@ export const parseResponse =
       }),
     );
 
-const isModelTag = (tag: string): boolean => (Object.values(ModelTags) as string[]).includes(tag);
+type TagBlock = Extract<StreamBlock, { type: 'tag' }>;
 
 /**
  * @returns Mutable content block made from stream block.
@@ -598,17 +583,18 @@ const makeContentBlock = (
         }
 
         case ModelTags.SELECT: {
-          return {
-            _tag: 'select',
-            options: block.content.flatMap((content) =>
-              content.type === 'tag' && content.content.length === 1 && content.content[0].type === 'text'
-                ? [content.content[0].content]
-                : [],
-            ),
-          } satisfies ContentBlock.Select;
+          const options = block.content.flatMap((content) =>
+            content.type === 'tag' && content.content.length === 1 && content.content[0].type === 'text'
+              ? [content.content[0].content]
+              : [],
+          );
+          return options.length > 0 ? ({ _tag: 'select', options } satisfies ContentBlock.Select) : undefined;
         }
 
         case ModelTags.TOOLKIT: {
+          if (block.content.some((content) => getSource(content).trim().length > 0)) {
+            return undefined;
+          }
           return {
             _tag: 'toolkit',
           } satisfies ContentBlock.Toolkit;
@@ -619,43 +605,18 @@ const makeContentBlock = (
         }
       }
 
-      // Unknown tag — preserve the original literal text so it survives downstream as part
-      // of the assistant's response (e.g. the model writes `<name>Claude</name>` because the
-      // user asked for an XML-wrapped answer; the tag is not in `ModelTags`, so it must be
-      // kept as plain text rather than silently dropped).
-      return {
-        _tag: 'text',
-        text: serializeStreamBlock(block),
-      } satisfies ContentBlock.Text;
+      return undefined;
     }
   }
 };
 
 /**
- * Reconstruct the original literal text of a `StreamBlock`. Used as a fallback when a tag
- * is not in `ModelTags` so the assistant's response text is preserved verbatim. Only emits
- * a closing tag when the source had one — synthesizing a `</tag>` for an unclosed `<tag>`
- * (e.g. mid-stream or when the model never closes it) corrupts the response text.
+ * The text of the source that a block was parsed from.
  */
-const serializeStreamBlock = (block: StreamBlock): string => {
-  switch (block.type) {
-    case 'text':
-    case 'json':
-      return block.content;
-    case 'tag': {
-      const attrs = block.attributes
-        ? Object.entries(block.attributes)
-            .map(([key, value]) => ` ${key}="${value}"`)
-            .join('')
-        : '';
-      if (block.selfClosing) {
-        return `<${block.tag}${attrs}/>`;
-      }
-      const inner = block.content.map(serializeStreamBlock).join('');
-      return block.closed ? `<${block.tag}${attrs}>${inner}</${block.tag}>` : `<${block.tag}${attrs}>${inner}`;
-    }
-  }
-};
+const getSource = (block: StreamBlock): string =>
+  block.type === 'tag'
+    ? `${block.source}${block.content.map(getSource).join('')}${block.closingSource ?? ''}`
+    : block.content;
 
 /**
  * Parse a `<surface>` tag into a {@link ContentBlock.Surface}. The `role` attribute selects

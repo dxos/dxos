@@ -469,6 +469,11 @@ feat F-3: Clients use the protocol, not provider SDKs
     when: a request fails with ErrorBody `quota-exceeded`, or with `authentication` on a BYOK request
     then: the client surfaces it as an `AiError` whose reason is `QuotaExhaustedError` or `AuthenticationError`
           [D-18]
+  req F-3.5:
+    when: a model's text holds a tag that is not one of its own (`<Row>`, `a < b`), or one of its own in Markdown code,
+          whole or split between stream events, nested, or never closed
+    then: `AiParser` returns every character of it as text, as it arrives; it recognizes only the tags that make content
+          blocks (`<status>`, `<select>`) [D-20]
 ```
 
 ```mdl
@@ -678,4 +683,13 @@ decision D-19: Functions and hosted agents on EDGE resolve every model with `Edg
   for: user:dmaretskyi
   affects: [EdgeResolver, F-4.2]
   why: The binding call carries no client identity, which the HTTP route requires, so EDGE answers it through a method only a bound worker can call; a deployed script reaches models through EDGE, so a provider SDK in its runtime is dead weight.
+```
+
+```mdl
+decision D-20: `AiParser` recognizes only the tags that make content blocks, each with the tags that structure its content. Everything else is text, returned verbatim as it arrives: unknown tags, a model tag in Markdown code, and a model tag that makes no block. Text after an unclosed unknown tag is no longer held back until the reply ends.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5]
+  why: The parser read every tag as structure and wrote the unknown ones back as text, so a tag it could not parse or match lost the words around it. Holding back an unclosed tag hid the rest of a reply that only mentions one, such as `<Row>`.
 ```
