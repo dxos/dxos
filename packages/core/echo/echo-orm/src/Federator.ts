@@ -19,6 +19,7 @@ import type * as MountIdStore from './MountIdStore.ts';
 import { filterMappings, matchesType, namedIds } from './routing.ts';
 import * as Row from './Row.ts';
 import * as RowId from './RowId.ts';
+import { type SortKey, compareSortKeys, toSortKey } from './sortKey.ts';
 import * as SourceAdapter from './SourceAdapter.ts';
 
 export type FederatorOptions = {
@@ -148,8 +149,6 @@ type Hop = {
 };
 
 type Plan = { legs: readonly Leg[]; hop?: Hop };
-
-type SortKey = null | number | bigint | Uint8Array;
 
 /** The rows a leg answered with, of which the merge takes the first `taken`. */
 type Page = {
@@ -813,37 +812,6 @@ const compareHeads = (left: Page, right: Page): number => {
     }
   }
   return 0;
-};
-
-/** Text becomes its UTF-8 bytes, which SQLite's `BINARY` collation compares; JS compares UTF-16 units. */
-const toSortKey = (value: Position[number], integer: boolean): SortKey => {
-  if (typeof value !== 'string') {
-    return value;
-  }
-  return integer ? BigInt(value) : new TextEncoder().encode(value);
-};
-
-/** Ascending, in SQLite's order of types: null, numbers, text. */
-const compareSortKeys = (left: SortKey, right: SortKey): number => {
-  if (left === null || right === null) {
-    return Number(left !== null) - Number(right !== null);
-  }
-  if (left instanceof Uint8Array || right instanceof Uint8Array) {
-    return left instanceof Uint8Array && right instanceof Uint8Array
-      ? compareBytes(left, right)
-      : Number(left instanceof Uint8Array) - Number(right instanceof Uint8Array);
-  }
-  return left < right ? -1 : left > right ? 1 : 0;
-};
-
-const compareBytes = (left: Uint8Array, right: Uint8Array): number => {
-  const length = Math.min(left.length, right.length);
-  for (let index = 0; index < length; index++) {
-    if (left[index] !== right[index]) {
-      return left[index] - right[index];
-    }
-  }
-  return left.length - right.length;
 };
 
 const emptyState = ({ name }: Mount.Mount, state: SourceAdapter.SourceState['state']): SourceAdapter.SourceState => ({

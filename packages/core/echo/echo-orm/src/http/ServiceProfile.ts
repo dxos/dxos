@@ -46,6 +46,8 @@ export type HttpRecords = {
 /** How one web service spells requests and responses. */
 export type ServiceProfile = {
   name: string;
+  /** The filter that takes the keys of the records themselves. */
+  keyParam: string;
   maxPageSize: number;
   /** The most values one `in` filter holds. */
   maxKeys: number;

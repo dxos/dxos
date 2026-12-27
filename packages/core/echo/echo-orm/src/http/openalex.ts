@@ -159,6 +159,7 @@ const response: ServiceProfile.ServiceProfile['response'] = (response) =>
 /** OpenAlex (https://docs.openalex.org), whose lists are filtered, sorted and paged by query parameters. */
 export const profile: ServiceProfile.ServiceProfile = {
   name: 'openalex',
+  keyParam: 'openalex',
   maxPageSize: 200,
   maxKeys: 100,
   maxOffset: 10_000,

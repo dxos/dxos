@@ -1,0 +1,476 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+
+import { Filter, Order, Query } from '@dxos/echo';
+import { Organization, Person } from '@dxos/types';
+
+import * as Limits from '../Limits.ts';
+import type * as Mount from '../Mount.ts';
+import * as Row from '../Row.ts';
+import * as RowId from '../RowId.ts';
+import type * as SourceAdapter from '../SourceAdapter.ts';
+import { type OpenAlexSize, Work, makeOpenAlexService, openAlexMount } from '../testing/index.ts';
+import * as HttpAdapter from './HttpAdapter.ts';
+import { profile } from './openalex.ts';
+
+const BASE = 'https://api.openalex.org';
+const size: OpenAlexSize = { institutions: 250, authors: 400, works: 300 };
+
+const [institutions, authors, works] = openAlexMount.types;
+
+/** `openAlexMount` with the fields of institutions that `Organization` has no property for. */
+const countedMount: Mount.Mount = {
+  ...openAlexMount,
+  types: [
+    {
+      ...institutions,
+      fields: [
+        ...institutions.fields,
+        { kind: 'column', field: 'country', column: 'country_code', filter: 'country_code' },
+        { kind: 'column', field: 'worksCount', column: 'works_count', codec: 'number', sort: 'works_count' },
+      ],
+    },
+    authors,
+    works,
+  ],
+};
+
+type Options = Partial<Omit<SourceAdapter.SourceQuery, 'query'>>;
+
+const setup = (rows: Partial<OpenAlexSize> = {}, options: Partial<HttpAdapter.HttpAdapterOptions> = {}) => {
+  const service = makeOpenAlexService({ ...size, ...rows });
+  const adapter = HttpAdapter.make({ baseUrl: BASE, profile, fetch: service.fetch, ...options });
+  const ask = (query: Query.Any, { mount = openAlexMount, ...options }: Options = {}) =>
+    adapter.query({
+      mount,
+      limit: 500,
+      resolveId: (id) => RowId.decodeInteger([mount], id),
+      ...options,
+      query: query.ast,
+    });
+  /** Reads page after page, each after the last position of the one before as a cursor carries it. */
+  const walk = (query: Query.Any, options: Options & { limit: number }) =>
+    Effect.gen(function* () {
+      const pages: SourceAdapter.SourceAnswer[] = [];
+      let after = options.after;
+      for (let page = 0; page < 200; page++) {
+        const answer = yield* ask(query, { ...options, after });
+        const last = answer.positions.at(-1);
+        if (!last) {
+          return pages;
+        }
+        pages.push(answer);
+        after = JSON.parse(JSON.stringify(last));
+      }
+      return yield* Effect.die(new Error('The walk did not end'));
+    });
+  return { service, adapter, ask, walk };
+};
+
+const organizations = Query.select(Filter.type(Organization.Organization));
+const people = Query.select(Filter.type(Person.Person));
+const publications = Query.select(Filter.type(Work));
+
+const keysOf = (...answers: SourceAdapter.SourceAnswer[]): number[] =>
+  answers.flatMap(({ mapping, rows }) => rows.map((row) => Number(Row.keyOf(mapping, row)[0])));
+
+const paramsOf = (request: string): URLSearchParams => new URL(request, BASE).searchParams;
+
+const range = (start: number, end: number): number[] =>
+  Array.from({ length: end - start }, (_, index) => start + index);
+
+const rowKeys = (keys: readonly number[]): RowId.RowKey[] => keys.map((key) => [BigInt(key)]);
+
+/** The institutions of author `index`, as the service makes them. */
+const institutionsOf = (index: number): number[] =>
+  index % 10 === 9 ? [] : [index % size.institutions, (index + 1) % size.institutions];
+
+const encodeIds = (mapping: Mount.TypeMapping, keys: readonly number[]) =>
+  Effect.forEach(rowKeys(keys), (key) => RowId.encode(openAlexMount, mapping, key));
+
+describe('HttpAdapter', () => {
+  it.effect('T-13: a filtered, ordered and limited query is one request for the mapped fields', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      const query = Query.select(
+        Filter.and(Filter.type(Organization.Organization), Filter.props({ country: 'US' })),
+      ).orderBy(Order.property<{ country: string; worksCount: number }>('worksCount', 'desc'));
+      const answer = yield* ask(query, { mount: countedMount, limit: 50 });
+
+      expect(service.requests).toHaveLength(1);
+      const params = paramsOf(service.requests[0]);
+      expect(params.get('select')).toBe('id,display_name,homepage_url,country_code,works_count');
+      expect(params.get('filter')).toBe('country_code:US');
+      expect(params.get('sort')).toBe('works_count:desc');
+
+      expect(answer.objects).toHaveLength(50);
+      expect(answer.objects.every(({ country }) => country === 'US')).toBe(true);
+      const counts = answer.objects.map(({ worksCount }) => Number(worksCount));
+      expect(counts).toEqual([...counts].sort((left, right) => right - left));
+      expect(answer.objects[0].id).toBe(
+        yield* RowId.encode(countedMount, answer.mapping, Row.keyOf(answer.mapping, answer.rows[0])),
+      );
+      expect(answer.state).toMatchObject({
+        mount: 'openalex',
+        state: 'ok',
+        truncated: false,
+        scan: false,
+        sourceOrder: false,
+      });
+    }),
+  );
+
+  it.effect('an order by text says that it is the order of the source', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup();
+      const answer = yield* ask(organizations.orderBy(Order.property('name', 'asc')), { limit: 20 });
+      expect(answer.objects).toHaveLength(20);
+      expect(answer.state.sourceOrder).toBe(true);
+    }),
+  );
+
+  it.effect('a position holds the sort values, the key, the cursor and the index', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      const query = publications.orderBy(Order.property('year', 'desc'), Order.property('citations', 'asc'));
+      const answer = yield* ask(query, { limit: 201 });
+      expect(answer.order).toEqual([
+        { direction: 'desc', integer: false },
+        { direction: 'asc', integer: false },
+        { direction: 'asc', integer: true },
+      ]);
+      const [first, second] = answer.objects;
+      const [firstKey, secondKey] = keysOf(answer);
+      expect(answer.positions.slice(0, 2)).toEqual([
+        [first.year, first.citations, String(firstKey), 'c:', 0],
+        [second.year, second.citations, String(secondKey), 'c:', 1],
+      ]);
+      const cursor = paramsOf(service.requests[1]).get('cursor');
+      expect(answer.positions[200].slice(-2)).toEqual([`c:${cursor}`, 0]);
+    }),
+  );
+
+  it.effect('a walk by position returns every row once, and requests the page it left again', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask, walk } = setup();
+      const whole = yield* ask(organizations);
+      expect(whole.rows).toHaveLength(size.institutions);
+      service.requests.length = 0;
+
+      const pages = yield* walk(organizations, { limit: 30 });
+      expect(keysOf(...pages)).toEqual(keysOf(whole));
+      expect(pages.map(({ rows }) => rows.length)).toEqual([30, 30, 30, 30, 30, 30, 30, 30, 10]);
+      const cursors = service.requests.map((request) => paramsOf(request).get('cursor'));
+      expect(cursors[1]).toBe(cursors[0]);
+      expect(pages.every(({ state }) => !state.truncated)).toBe(true);
+    }),
+  );
+
+  it.effect('a walk may change its page size', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup();
+      const whole = yield* ask(organizations);
+      const first = yield* ask(organizations, { limit: 210 });
+      const second = yield* ask(organizations, { limit: 1, after: first.positions[204] });
+      const third = yield* ask(organizations, { limit: 100, after: second.positions[0] });
+      expect(keysOf(second, third)).toEqual(keysOf(whole).slice(205));
+    }),
+  );
+
+  it.effect('nothing comes after the last row', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup();
+      for (const query of [organizations, organizations.skip(40)]) {
+        const whole = yield* ask(query);
+        const answer = yield* ask(query, { after: whole.positions.at(-1) });
+        expect(answer.objects).toEqual([]);
+        expect(answer.positions).toEqual([]);
+        expect(answer.state).toMatchObject({ state: 'ok', truncated: false });
+      }
+    }),
+  );
+
+  it.effect('skip pages by number', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask, walk } = setup();
+      const whole = yield* ask(organizations);
+      service.requests.length = 0;
+
+      const pages = yield* walk(organizations.skip(40), { limit: 90 });
+      expect(keysOf(...pages)).toEqual(keysOf(whole).slice(40));
+      expect(service.requests.every((request) => paramsOf(request).has('page'))).toBe(true);
+      expect(pages[0].positions[0].slice(-2)).toEqual(['p:1', 40]);
+      expect(pages.at(-1)?.positions.at(-1)?.slice(-2)).toEqual(['p:2', 49]);
+    }),
+  );
+
+  it.effect('page numbers end at the offset the service reaches, and the answer is then truncated', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup({ institutions: 10_050 });
+      const past = yield* ask(organizations.skip(10_001));
+      expect(past.objects).toEqual([]);
+      expect(past.state).toMatchObject({ state: 'ok', truncated: true });
+      expect(service.requests).toEqual([]);
+
+      const edge = yield* ask(organizations.skip(9_950));
+      expect(edge.objects).toHaveLength(50);
+      expect(edge.state.truncated).toBe(true);
+      const after = yield* ask(organizations.skip(9_950), { after: edge.positions.at(-1) });
+      expect(after.objects).toEqual([]);
+      expect(after.state.truncated).toBe(true);
+    }),
+  );
+
+  it.effect('one id is read at its own address', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      const [id] = yield* encodeIds(institutions, [7]);
+      const answer = yield* ask(Query.select(Filter.id(id)));
+      expect(answer.objects.map((object) => object.id)).toEqual([id]);
+      expect(service.requests).toEqual(['/institutions/I7?select=id,display_name,homepage_url']);
+    }),
+  );
+
+  it.effect('an id with no record, and one that is no address, give no row', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      const answer = yield* ask(organizations, { constrain: { keys: rowKeys([9_999]) } });
+      expect(answer.objects).toEqual([]);
+      expect(answer.state).toMatchObject({ state: 'ok', truncated: false });
+      expect(service.requests).toHaveLength(1);
+
+      const mount: Mount.Mount = {
+        ...openAlexMount,
+        types: [{ ...institutions, id: { kind: 'hash', columns: ['id'] } }],
+      };
+      for (const key of ['', '.', '..']) {
+        const none = yield* ask(organizations, { mount, constrain: { keys: [[key]] } });
+        expect(none.objects).toEqual([]);
+        expect(none.state.state).toBe('ok');
+      }
+      expect(service.requests).toHaveLength(1);
+    }),
+  );
+
+  it.effect('many ids are read in batches, in their own order', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask, walk } = setup();
+      const keys = range(0, 250).reverse();
+      const ids = yield* encodeIds(institutions, keys);
+      const query = Query.select(Filter.id(...ids));
+      const answer = yield* ask(query);
+      expect(answer.objects.map(({ id }) => id)).toEqual(ids);
+      const filters = service.requests.map((request) => paramsOf(request).get('filter') ?? '');
+      expect(filters.map((filter) => filter.split('|').length)).toEqual([100, 100, 50]);
+      expect(filters.every((filter) => filter.startsWith('openalex:I'))).toBe(true);
+
+      expect(keysOf(...(yield* walk(query, { limit: 70 })))).toEqual(keys);
+      expect(keysOf(yield* ask(query.skip(20), { limit: 5 }))).toEqual(keys.slice(20, 25));
+    }),
+  );
+
+  it.effect('ids in batches come back in the order of the query, when it has one', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask, walk } = setup();
+      const ids = yield* encodeIds(works, range(0, 250));
+      const query = Query.select(Filter.and(Filter.type(Work), Filter.id(...ids))).orderBy(
+        Order.property('year', 'desc'),
+      );
+      const whole = yield* ask(query);
+      const years = whole.objects.map(({ year }) => Number(year));
+      expect(years).toHaveLength(250);
+      expect(years).toEqual([...years].sort((left, right) => right - left));
+      expect(keysOf(...(yield* walk(query, { limit: 60 })))).toEqual(keysOf(whole));
+      expect(keysOf(yield* ask(query.skip(10), { limit: 5 }))).toEqual(keysOf(whole).slice(10, 15));
+    }),
+  );
+
+  it.effect('ids keep the other filters of the query', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      const all = yield* ask(publications);
+      const { year } = all.objects[0];
+      const [key] = keysOf(all);
+      service.requests.length = 0;
+      const ids = yield* encodeIds(works, [key]);
+      const ofYear = (value: number) =>
+        Query.select(Filter.and(Filter.type(Work), Filter.id(...ids), Filter.props({ year: value })));
+      expect(keysOf(yield* ask(ofYear(Number(year))))).toEqual([key]);
+      expect(keysOf(yield* ask(ofYear(1900)))).toEqual([]);
+      expect(service.requests.every((request) => paramsOf(request).get('filter')?.includes('openalex:W'))).toBe(true);
+    }),
+  );
+
+  it.effect('more ids than the call limit are refused before any request', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      const error = yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys(range(0, 5_100)) } }));
+      expect(error._tag).toBe('UnsupportedQueryError');
+      expect(error.message).toContain('50');
+      expect(service.requests).toEqual([]);
+    }),
+  );
+
+  it.effect('T-16: people of an institution are those whose first institution it is', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      const answer = yield* ask(people, { constrain: { field: 'organization', keys: [[7n]] } });
+      expect(paramsOf(service.requests[0]).get('filter')).toBe('last_known_institutions.id:I7');
+      expect(keysOf(answer).sort((left, right) => left - right)).toEqual([7, 257]);
+      const [organization] = yield* encodeIds(institutions, [7]);
+      for (const object of answer.objects) {
+        expect(JSON.stringify(object.organization)).toContain(organization);
+      }
+    }),
+  );
+
+  it.effect('a skip counts the people it returns, not the rows the service sends', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask, walk } = setup();
+      // Every other key, so that half of the rows the service sends match by their second institution.
+      const constrain = { field: 'organization', keys: rowKeys(range(0, 40).map((index) => index * 2)) };
+      const whole = keysOf(yield* ask(people, { constrain }));
+      expect(whole.length).toBeGreaterThan(20);
+      expect(keysOf(...(yield* walk(people.skip(5), { limit: 7, constrain })))).toEqual(whole.slice(5));
+    }),
+  );
+
+  it.effect('more keys than one filter holds are split, and no row comes twice', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask, walk } = setup();
+      const constrain = { field: 'organization', keys: rowKeys(range(0, 230)) };
+      const expected = range(0, size.authors).filter((index) => (institutionsOf(index)[0] ?? 999) < 230);
+      const sorted = (keys: number[]) => [...keys].sort((left, right) => left - right);
+      expect(sorted(keysOf(yield* ask(people, { constrain })))).toEqual(expected);
+      expect(service.requests).toHaveLength(3);
+      expect(sorted(keysOf(...(yield* walk(people, { limit: 90, constrain }))))).toEqual(expected);
+
+      // A work of three authors matches several batches.
+      const written = { field: 'authors', keys: rowKeys(range(0, 400).reverse()) };
+      expect(sorted(keysOf(yield* ask(publications, { constrain: written })))).toEqual(range(0, size.works));
+      const query = publications.orderBy(Order.property('citations', 'desc'));
+      const pages = yield* walk(query, { limit: 80, constrain: written });
+      expect(sorted(keysOf(...pages))).toEqual(range(0, size.works));
+      const citations = pages.flatMap(({ objects }) => objects.map((object) => Number(object.citations)));
+      expect(citations).toEqual([...citations].sort((left, right) => right - left));
+    }),
+  );
+
+  it.effect('a page stops at the row cap and says it is truncated', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup({ institutions: Limits.MAX_PAGE_ROWS + 10 });
+      const answer = yield* ask(organizations, { limit: Limits.MAX_PAGE_ROWS + 1 });
+      expect(answer.objects).toHaveLength(Limits.MAX_PAGE_ROWS);
+      expect(answer.positions).toHaveLength(Limits.MAX_PAGE_ROWS);
+      expect(answer.state.truncated).toBe(true);
+    }),
+  );
+
+  it.effect('a query that can match nothing, or asks for nothing, sends no request', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      expect((yield* ask(organizations, { limit: 0 })).objects).toEqual([]);
+      const none = yield* ask(organizations, { constrain: { keys: [] } });
+      expect(none.objects).toEqual([]);
+      expect(none.state.truncated).toBe(false);
+      const cut = yield* ask(Query.select(Filter.type(Organization.Organization, { website: 'x' })));
+      expect(cut.objects).toEqual([]);
+      expect(cut.state.truncated).toBe(true);
+      expect(service.requests).toEqual([]);
+    }),
+  );
+
+  it.effect('a refusal for rate or budget is a limited state, and is not retried', ({ expect }) =>
+    Effect.gen(function* () {
+      for (const status of [429, 403]) {
+        const { service, ask } = setup();
+        service.refuse(status);
+        const answer = yield* ask(organizations);
+        expect(answer.objects).toEqual([]);
+        expect(answer.state.state).toBe('limited');
+        expect(service.requests).toHaveLength(1);
+      }
+    }),
+  );
+
+  it.effect('a refusal later on keeps the rows read, when no row is missing before them', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      service.refuse(429, 1);
+      const answer = yield* ask(organizations);
+      expect(answer.objects).toHaveLength(200);
+      expect(answer.state).toMatchObject({ state: 'limited', truncated: true });
+
+      service.refuse(429, 1);
+      const query = publications.orderBy(Order.property('year', 'desc'));
+      const sorted = yield* ask(query, { constrain: { keys: rowKeys(range(0, 200)) } });
+      expect(sorted.objects).toEqual([]);
+      expect(sorted.state.state).toBe('limited');
+    }),
+  );
+
+  it.effect('a server error or a failed connection is a SourceError of the mount', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      service.refuse(500);
+      const error = yield* Effect.flip(ask(organizations));
+      expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+      expect(error.message).toContain('500');
+
+      const offline = setup({}, { fetch: () => Promise.reject(new Error('offline')) });
+      expect(yield* Effect.flip(offline.ask(organizations))).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+    }),
+  );
+
+  it.effect('a record with no readable id is a SourceError', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup(
+        {},
+        { fetch: () => Promise.resolve(Response.json({ meta: { count: 1 }, results: [{ id: null }] })) },
+      );
+      expect(yield* Effect.flip(ask(organizations))).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+    }),
+  );
+
+  it.effect('a position that does not fit the query is refused', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      for (const after of [['1'], ['1', 'c:*'], ['1', 'x:*', 0], ['1', 'c:*', -1], ['1', 'c9:*', 0], ['1', 'k:', 0]]) {
+        const error = yield* Effect.flip(ask(organizations, { after }));
+        expect(error._tag, JSON.stringify(after)).toBe('UnsupportedQueryError');
+      }
+      expect(service.requests).toEqual([]);
+    }),
+  );
+
+  it.effect('a filter value the service cannot take is refused', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup();
+      const error = yield* Effect.flip(ask(Query.select(Filter.type(Organization.Organization, { name: 'A, B' }))));
+      expect(error._tag).toBe('UnsupportedQueryError');
+    }),
+  );
+
+  it.effect('the key goes with every request', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup({}, { key: 'test-key' });
+      yield* ask(organizations, { limit: 1 });
+      yield* ask(organizations, { constrain: { keys: rowKeys([1]) } });
+      expect(service.requests.map((request) => paramsOf(request).get('api_key'))).toEqual(['test-key', 'test-key']);
+    }),
+  );
+
+  it.effect('there is no catalog to read, and nothing to write', ({ expect }) =>
+    Effect.gen(function* () {
+      const { adapter } = setup();
+      expect(yield* adapter.introspect()).toEqual({ tables: [] });
+      const error = yield* Effect.flip(adapter.mutate(openAlexMount, []));
+      expect(error._tag).toBe('NotSupportedError');
+      expect(adapter.limits().maxParams).toBe(profile.maxKeys);
+    }),
+  );
+});
