@@ -7407,13 +7407,6 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../../common/keys
-      '@dxos/util':
-        specifier: workspace:*
-        version: link:../../../common/util
-      effect:
-        specifier: 4.1.5
-        version: 4.1.5
-    devDependencies:
       '@dxos/random':
         specifier: workspace:*
         version: link:../../../common/random
@@ -7423,6 +7416,13 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../../sdk/types
+      '@dxos/util':
+        specifier: workspace:*
+        version: link:../../../common/util
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+    devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)

@@ -2,4 +2,5 @@
 // Copyright 2026 DXOS.org
 //
 
-export {};
+export * from './fixture.ts';
+export * from './mounts.ts';
