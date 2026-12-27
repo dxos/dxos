@@ -46,6 +46,7 @@ export type QueryAnswer = {
    * A source that fails on a page reached by a cursor makes that page return no rows, the state of every
    * source, and the same cursor, so that the caller retries it: the walk never goes past a failed source.
    * A source that fails on the first page is left out of the walk, and is named in `sources` of every page.
+   * A `limited` source that returned some rows before the refusal has not failed: the next page goes on after them.
    */
   next?: string;
   /** One state per mount that maps a type of the query, or that could not be searched for an id it names. */
@@ -170,11 +171,21 @@ type Outcome = {
   failure?: MissingState;
 };
 
-type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrain?: Constraint };
+type AskOptions = {
+  place?: Place;
+  limit: number;
+  resolveId: ResolveId;
+  constrain?: Constraint;
+  /** The caller goes on after the last row, so the rows before a refusal are of use. */
+  resumes?: boolean;
+};
 
 /** A federator over `mounts`, each read through the adapter of its source. */
 export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => {
-  const ask = (leg: Leg, { place = START, limit, resolveId, constrain }: AskOptions): Effect.Effect<Outcome> => {
+  const ask = (
+    leg: Leg,
+    { place = START, limit, resolveId, constrain, resumes }: AskOptions,
+  ): Effect.Effect<Outcome> => {
     const { mount, query } = leg;
     // No key means no row, and saves the source a statement.
     if (place === DONE || constrain?.keys.length === 0) {
@@ -189,7 +200,8 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
       Effect.flatMap(
         (answer): Effect.Effect<Outcome, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> => {
           const { state } = answer.state;
-          if (state !== 'ok') {
+          const cutShort = resumes && state === 'limited' && answer.objects.length > 0;
+          if (state !== 'ok' && !cutShort) {
             // Rows of a cut-off answer cannot be told from a whole one, so none are kept.
             return Effect.succeed({ leg, state: emptyState(mount, state), failure: state });
           }
@@ -383,6 +395,7 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
         limit,
         resolveId,
         constrain: anchor?.constrain(leg),
+        resumes: true,
       }));
       yield* checkSupported(outcomes, cursor);
 
@@ -470,8 +483,9 @@ const checkSupported = (
     : Effect.void;
 };
 
+/** Whether a position starts with values for `order`; what follows them is for its own source to check. */
 const fitsOrder = (position: Position, order: SourceAdapter.SourceAnswer['order']): boolean =>
-  position.length === order.length &&
+  position.length >= order.length &&
   order.every(({ integer }, slot) => {
     const value = position[slot];
     return !integer || value === null || typeof value === 'bigint' || /^-?\d+$/.test(String(value));
@@ -769,7 +783,7 @@ const toPage = (
     answer,
     positions,
     sortKeys: positions.map((position) => terms.map(({ integer }, slot) => toSortKey(position[slot], integer))),
-    open: positions.length > 0 && (positions.length >= limit || answer.state.truncated),
+    open: positions.length > 0 && (positions.length >= limit || answer.state.truncated || answer.state.state !== 'ok'),
     taken: 0,
   });
 };

@@ -1,0 +1,385 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+
+import { Filter, Order, Query } from '@dxos/echo';
+import { EntityId } from '@dxos/keys';
+import { Organization, Person } from '@dxos/types';
+
+import * as Federator from '../Federator.ts';
+import { HttpAdapter, OpenAlex } from '../index.ts';
+import type * as Mount from '../Mount.ts';
+import * as MountIdStore from '../MountIdStore.ts';
+import * as RowId from '../RowId.ts';
+import * as SqliteAdapter from '../sqlite/SqliteAdapter.ts';
+import {
+  type FixtureSize,
+  type OpenAlexSize,
+  Order as SalesOrder,
+  Work,
+  crmMount,
+  makeOpenAlexService,
+  makeSources,
+  openAlexMount,
+  salesMount,
+} from '../testing/index.ts';
+
+const BASE = 'https://api.openalex.org';
+
+const size: FixtureSize & OpenAlexSize = {
+  organizations: 40,
+  contacts: 60,
+  orders: 30,
+  products: 5,
+  institutions: 170,
+  authors: 150,
+  works: 60,
+};
+
+const [institutions, authors, works] = openAlexMount.types;
+const [crmOrganizations] = crmMount.types;
+
+/** The two mounts of `Organization`, with a number that both map; `phase` holds one that is no enum code. */
+const countedMounts: readonly Mount.Mount[] = [
+  {
+    ...crmMount,
+    types: [
+      {
+        ...crmOrganizations,
+        fields: [
+          { kind: 'column', field: 'name', column: 'title' },
+          { kind: 'column', field: 'worksCount', column: 'phase' },
+        ],
+      },
+    ],
+  },
+  {
+    ...openAlexMount,
+    types: [
+      {
+        ...institutions,
+        fields: [
+          ...institutions.fields,
+          { kind: 'column', field: 'worksCount', column: 'works_count', codec: 'number', sort: 'works_count' },
+        ],
+      },
+    ],
+  },
+];
+
+/** The authors apart from the works, so that a ref from one to the other crosses sources. */
+const splitMounts: readonly Mount.Mount[] = [
+  { ...openAlexMount, types: [works] },
+  { ...openAlexMount, name: 'people', source: 'people', tag: 4, types: [authors] },
+];
+
+const organizations = Query.select(Filter.type(Organization.Organization));
+const people = Query.select(Filter.type(Person.Person));
+const publications = Query.select(Filter.type(Work));
+const orders = Query.select(Filter.type(SalesOrder));
+
+const byWorksCount = (direction: 'asc' | 'desc') =>
+  organizations.orderBy(Order.property<Organization.Organization & { worksCount: number }>('worksCount', direction));
+
+/** A federator over the SQL sources and one web API, which every mount of `openalex` and `people` reads. */
+const makeFixture = (mounts: readonly Mount.Mount[], rows: Partial<OpenAlexSize> = {}) =>
+  Effect.gen(function* () {
+    const { crm, sales } = yield* makeSources(size);
+    yield* crm.unsafe('UPDATE organizations SET phase = org_id * 25');
+    const service = makeOpenAlexService({ ...size, ...rows });
+    const web = HttpAdapter.make({ baseUrl: BASE, profile: OpenAlex.profile, fetch: service.fetch });
+    const ids = yield* MountIdStore.make(sales);
+    const adapters = { crm: SqliteAdapter.make(crm), sales: SqliteAdapter.make(sales), openalex: web, people: web };
+    return { federator: Federator.make({ mounts, adapters, ids }), service };
+  });
+
+/** Reads page after page by cursor; the page count is bounded so that a cursor that does not advance fails. */
+const walk = (federator: Federator.Federator, query: Query.Any, limit: number) =>
+  Effect.gen(function* () {
+    const pages: Federator.QueryAnswer[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 100; page++) {
+      const answer: Federator.QueryAnswer = yield* federator.query({ query: query.ast, cursor, limit });
+      pages.push(answer);
+      cursor = answer.next;
+      if (cursor === undefined) {
+        return pages;
+      }
+    }
+    return yield* Effect.die(new Error('The walk did not end'));
+  });
+
+const rowsOf = (pages: readonly Federator.QueryAnswer[]) => pages.flatMap(({ rows }) => rows);
+const idsOf = (pages: readonly Federator.QueryAnswer[]) => rowsOf(pages).map(({ id }) => id);
+const mountsOf = (pages: readonly Federator.QueryAnswer[]) =>
+  pages.flatMap(({ versions }) => versions.map(({ mount }) => mount));
+
+const paramsOf = (request: string): URLSearchParams => new URL(request, BASE).searchParams;
+
+/** The ids of the rows that the refs in `value` name. */
+const targetsOf = (value: unknown): string[] =>
+  [...JSON.stringify(value ?? null).matchAll(/"\/":"[^"]*\/([^"/]+)"/g)].map(([, id]) => id);
+
+describe('Federator over a web API', () => {
+  it.effect('T-14: pages of a web API do not overlap', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture([openAlexMount]);
+      const whole = yield* federator.query({ query: organizations.ast, limit: 1_000 });
+      expect(whole.rows).toHaveLength(size.institutions);
+      service.requests.length = 0;
+
+      const pages: Federator.QueryAnswer[] = [];
+      for (let page = 0; page < 3; page++) {
+        pages.push(yield* federator.query({ query: organizations.ast, limit: 50, cursor: pages.at(-1)?.next }));
+      }
+      expect(pages.map(({ rows }) => rows.length)).toEqual([50, 50, 50]);
+      expect(idsOf(pages)).toEqual(idsOf([whole]).slice(0, 150));
+      expect(new Set(idsOf(pages)).size).toBe(150);
+      // Each page asks once, for the page of the service that it left.
+      expect(service.requests.map((request) => paramsOf(request).get('cursor'))).toEqual(['*', '*', '*']);
+    }),
+  );
+
+  it.effect('a walk over both sources merges by number, each going on where it was left', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture(countedMounts);
+      for (const direction of ['asc', 'desc'] as const) {
+        const query = byWorksCount(direction);
+        const [whole, ...others] = yield* walk(federator, query, 1_000);
+        expect(others).toEqual([]);
+        expect(whole.rows).toHaveLength(size.organizations + size.institutions);
+        const counts = whole.rows.map(({ worksCount }) => Number(worksCount));
+        const sorted = [...counts].sort((left, right) => left - right);
+        expect(counts).toEqual(direction === 'asc' ? sorted : sorted.reverse());
+
+        for (const limit of [7, 30]) {
+          const pages = yield* walk(federator, query, limit);
+          expect(idsOf(pages)).toEqual(idsOf([whole]));
+          // A page with rows of both leaves each source in the middle of what it returned.
+          expect(new Set(mountsOf([pages[1]]))).toEqual(new Set(['crm', 'openalex']));
+          expect(pages.flatMap(({ sources }) => sources).every(({ state }) => state === 'ok')).toBe(true);
+        }
+      }
+    }),
+  );
+
+  it.effect('the limit of a query counts the rows of both sources over all pages', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture(countedMounts);
+      const query = byWorksCount('asc').limit(45);
+      const pages = yield* walk(federator, query, 20);
+      expect(pages.map(({ rows }) => rows.length)).toEqual([20, 20, 5]);
+      const whole = yield* federator.query({ query: query.ast });
+      expect(idsOf(pages)).toEqual(idsOf([whole]));
+    }),
+  );
+
+  it.effect('rows ordered by text are each returned once, in the order the source gives', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture([crmMount, openAlexMount]);
+      const query = organizations.orderBy(Order.property('name', 'asc'));
+      const [whole] = yield* walk(federator, query, 1_000);
+      expect(whole.sources).toMatchObject([
+        { mount: 'crm', state: 'ok', sourceOrder: false },
+        { mount: 'openalex', state: 'ok', sourceOrder: true },
+      ]);
+
+      const pages = yield* walk(federator, query, 13);
+      expect(pages[0].sources).toMatchObject([
+        { mount: 'crm', sourceOrder: false },
+        { mount: 'openalex', sourceOrder: true },
+      ]);
+      expect(new Set(idsOf(pages)).size).toBe(size.organizations + size.institutions);
+      expect([...idsOf(pages)].sort()).toEqual([...idsOf([whole])].sort());
+    }),
+  );
+
+  it.effect('a service that refuses the first page is limited on every page, beside the rows of SQL', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture([crmMount, openAlexMount]);
+      service.refuse(429);
+      const first = yield* federator.query({ query: organizations.ast, limit: 15 });
+      expect(service.requests).toHaveLength(1);
+      // The walk leaves the source out, even once it answers again.
+      service.refuse(undefined);
+      const second = yield* federator.query({ query: organizations.ast, limit: 100, cursor: first.next });
+      expect(second.next).toBeUndefined();
+      expect(service.requests).toHaveLength(1);
+      expect(new Set(idsOf([first, second])).size).toBe(size.organizations);
+      expect(new Set(mountsOf([first, second]))).toEqual(new Set(['crm']));
+      for (const { sources } of [first, second]) {
+        expect(sources).toMatchObject([
+          { mount: 'crm', state: 'ok' },
+          { mount: 'openalex', state: 'limited' },
+        ]);
+      }
+    }),
+  );
+
+  it.effect('a service that refuses a later page leaves it empty, with the same cursor', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture(countedMounts);
+      const query = byWorksCount('asc');
+      const whole = yield* federator.query({ query: query.ast, limit: 1_000 });
+      const first = yield* federator.query({ query: query.ast, limit: 25 });
+
+      service.refuse(429);
+      const stalled = yield* federator.query({ query: query.ast, limit: 25, cursor: first.next });
+      expect(stalled).toMatchObject({ rows: [], versions: [], next: first.next });
+      expect(stalled.sources).toMatchObject([
+        { mount: 'crm', state: 'ok' },
+        { mount: 'openalex', state: 'limited' },
+      ]);
+
+      service.refuse(undefined);
+      const rest = yield* federator.query({ query: query.ast, limit: 1_000, cursor: stalled.next });
+      expect(idsOf([first, rest])).toEqual(idsOf([whole]));
+    }),
+  );
+
+  it.effect('the rows before a refusal are kept, and the walk goes on after them', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture(countedMounts, { institutions: 450 });
+      const query = byWorksCount('asc');
+      const whole = yield* federator.query({ query: query.ast, limit: 1_000 });
+      expect(whole.rows).toHaveLength(size.organizations + 450);
+
+      let cursor: string | undefined;
+      const pages: Federator.QueryAnswer[] = [];
+      for (let page = 0; page < 2; page++) {
+        // One new list of 200 records is served, after the one that a later page asks for again.
+        service.refuse(429, page + 1);
+        const cut = yield* federator.query({ query: query.ast, limit: 1_000, cursor });
+        expect(mountsOf([cut]).filter((mount) => mount === 'openalex').length).toBeGreaterThan(0);
+        expect(cut.sources).toMatchObject([
+          { mount: 'crm', state: 'ok' },
+          { mount: 'openalex', state: 'limited', truncated: true },
+        ]);
+        expect(cut.next).toBeDefined();
+        pages.push(cut);
+        cursor = cut.next;
+      }
+      service.refuse(undefined);
+      const rest = yield* federator.query({ query: query.ast, limit: 1_000, cursor });
+      expect(rest.next).toBeUndefined();
+      expect(idsOf([...pages, rest])).toEqual(idsOf([whole]));
+    }),
+  );
+
+  it.effect('people of SQL organizations are the same beside a web API', ({ expect }) =>
+    Effect.gen(function* () {
+      const alone = yield* makeFixture([crmMount]);
+      const both = yield* makeFixture([crmMount, openAlexMount]);
+      const { rows } = yield* alone.federator.query({ query: organizations.ast, limit: 5 });
+      const query = Query.select(Filter.id(...rows.map(({ id }) => EntityId.make(id)))).referencedBy(
+        Person.Person,
+        'organization',
+      );
+      const expected = yield* alone.federator.query({ query: query.ast });
+      expect(expected.rows.length).toBeGreaterThan(0);
+      const answer = yield* both.federator.query({ query: query.ast });
+      expect(answer.rows).toEqual(expected.rows);
+      expect(both.service.requests).toEqual([]);
+    }),
+  );
+
+  it.effect('a ref from SQL rows to web API rows is followed by key, and back', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture([salesMount, openAlexMount]);
+      const placed = yield* federator.query({ query: orders.ast });
+      expect(placed.rows).toHaveLength(size.orders);
+      expect(service.requests).toEqual([]);
+      const contacts = new Set(placed.rows.flatMap(({ contact }) => targetsOf(contact)));
+      expect(contacts.size).toBeGreaterThan(7);
+
+      const pages = yield* walk(federator, orders.reference('contact'), 7);
+      expect([...idsOf(pages)].sort()).toEqual([...contacts].sort());
+      expect(new Set(mountsOf(pages))).toEqual(new Set(['openalex']));
+      expect(service.requests.every((request) => paramsOf(request).get('filter')?.startsWith('openalex:A'))).toBe(true);
+
+      const [contact] = contacts;
+      const back = Query.select(Filter.id(EntityId.make(contact))).referencedBy(SalesOrder, 'contact');
+      const answer = yield* federator.query({ query: back.ast });
+      const expected = placed.rows.filter((row) => targetsOf(row.contact).includes(contact));
+      expect([...idsOf([answer])].sort()).toEqual(expected.map(({ id }) => id).sort());
+      expect(new Set(mountsOf([answer]))).toEqual(new Set(['sales']));
+    }),
+  );
+
+  it.effect('the authors of works in another source are read in batches of keys', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture(splitMounts, { works: 120 });
+      const written = yield* federator.query({ query: publications.ast });
+      const expected = new Set(written.rows.flatMap((row) => targetsOf(row.authors)));
+      expect(expected.size).toBeGreaterThan(100);
+
+      service.requests.length = 0;
+      const answer = yield* federator.query({ query: publications.reference('authors').ast });
+      expect(answer.rows).toHaveLength(expected.size);
+      expect(new Set(idsOf([answer]))).toEqual(expected);
+      const batches = service.requests
+        .filter((request) => request.startsWith('/authors'))
+        .map((request) => paramsOf(request).get('filter') ?? '');
+      expect(batches.map((filter) => filter.split('|').length)).toEqual([100, expected.size - 100]);
+
+      const pages = yield* walk(federator, publications.reference('authors'), 40);
+      expect(idsOf(pages)).toEqual(idsOf([answer]));
+    }),
+  );
+
+  it.effect('a list that stops at the call limit goes on at the page it did not read', ({ expect }) =>
+    Effect.gen(function* () {
+      const service = makeOpenAlexService(size);
+      // One author a page, each with institution 7, which only the first and the last show.
+      const fetch = async (request: Request): Promise<Response> => {
+        const cursor = paramsOf(request.url).get('cursor');
+        const page = cursor === '*' ? 0 : Number(cursor);
+        const shown = page === 0 || page === 79 ? 7 : 8;
+        const author = {
+          id: `https://openalex.org/A${page}`,
+          display_name: `Author ${page}`,
+          last_known_institutions: [shown, 7].map((key) => ({ id: `https://openalex.org/I${key}` })),
+        };
+        const next = page < 79 ? String(page + 1) : null;
+        return Response.json({ meta: { count: 80, next_cursor: next }, results: [author] });
+      };
+      const { sales } = yield* makeSources(size);
+      const federator = Federator.make({
+        mounts: [
+          { ...openAlexMount, types: [institutions] },
+          { ...openAlexMount, name: 'people', source: 'people', tag: 4, types: [authors] },
+        ],
+        adapters: {
+          openalex: HttpAdapter.make({ baseUrl: BASE, profile: OpenAlex.profile, fetch: service.fetch }),
+          people: HttpAdapter.make({ baseUrl: BASE, profile: OpenAlex.profile, fetch }),
+        },
+        ids: yield* MountIdStore.make(sales),
+      });
+      const id = yield* RowId.encode(openAlexMount, institutions, [7n]);
+      const query = Query.select(Filter.id(EntityId.make(id))).referencedBy(Person.Person, 'organization');
+      const pages = yield* walk(federator, query, 500);
+      expect(pages.map(({ rows }) => rows.map(({ fullName }) => fullName))).toEqual([['Author 0'], ['Author 79']]);
+      expect(pages[0].sources).toMatchObject([
+        { mount: 'openalex' },
+        { mount: 'people', state: 'ok', truncated: true },
+      ]);
+    }),
+  );
+
+  it.effect('an anchor that is refused part way gives no rows, as some would be missing', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture(splitMounts, { works: 250 });
+      service.refuse(429, 1);
+      const answer = yield* federator.query({ query: publications.reference('authors').ast });
+      expect(answer.rows).toEqual([]);
+      expect(answer.next).toBeUndefined();
+      expect(answer.sources).toMatchObject([
+        { mount: 'openalex', state: 'limited' },
+        { mount: 'people', state: 'ok' },
+      ]);
+    }),
+  );
+});
