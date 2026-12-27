@@ -80,6 +80,7 @@ type Mount
     tag: number                 # 16 bits, unique within the space; part of an `integer` id
     refetchSeconds?: number     # interval for re-running live queries; default 60
     types: TypeMapping[]
+    annotations: Ref<TagIndex>  # where stars and labels on this mount's rows are recorded [F-13.1]
 ```
 
 ```mdl
@@ -173,6 +174,26 @@ type MutationResult
 ```
 
 ```mdl
+type Page
+  desc: One page of a paged query, in the query's order. Mapped rows and replicated objects share it.
+  fields:
+    objects: Object[]
+    next?: PageCursor           # absent on the last page
+    total?: number              # rows that match; absent when a source cannot count them cheaply
+    sources: SourceState[]
+```
+
+```mdl
+type PageCursor
+  desc: |
+    Where a page ended: the sort key and id of its last object, for each source and for the space's
+    replicated objects. Opaque to the caller, and valid only for the query that produced it.
+  fields:
+    queryHash: string
+    positions: Record<string, unknown[]>  # by mount name, plus one entry for replicated objects
+```
+
+```mdl
 type MountsState
   desc: The value of MountService.mounts.
   fields:
@@ -243,6 +264,8 @@ service Mounts
   ops:
     Mounts.create(mount: string, type, fields) → Object  # creates a row; returns once the source assigned the key [F-6.3]
     Mounts.writeState(object) → WriteState | undefined  # undefined for a replicated object [F-6.6]
+    Mounts.page(query: Query, options: { after?: PageCursor, limit: number }) → Page  # one page of a query [F-4.7]
+    Mounts.tagIndex(object) → TagIndex | undefined  # the index that holds a mapped row's tags; undefined for a replicated object [F-13.1]
     Mounts.introspect(adapter: SourceAdapter) → Mount  # drafts a mapping from a catalog [F-2.6]
     Mounts.codegen(mount: Mount) → string  # Effect Schema source for a plugin to commit [F-2.6]
 ```
@@ -450,9 +473,19 @@ feat F-4: Queries
           one keyset cursor per source
 
   req F-4.7:
-    when: a caller wants more results
-    then: it raises the limit; the mount source keeps a cursor per query shape and fetches only the rows
-          past it; skip is honoured up to 10,000 rows and reports truncated beyond that
+    when: a caller wants a query a page at a time
+    then: Mounts.page returns one page and a cursor for the next; the cursor holds the last sort key of
+          each source and of the replicated objects, so a page costs each source one keyset read however
+          deep it is, and no object appears on two pages
+
+  req F-4.10:
+    when: a query uses skip instead of a cursor
+    then: each mount applies it as an offset, up to 10,000 rows, and reports truncated beyond that; the
+          offset does not count replicated objects, so a caller that needs exact pages uses Mounts.page
+
+  req F-4.11:
+    when: a caller raises the limit of a live query
+    then: the mount source keeps a cursor per query shape and fetches only the rows past it
 
   req F-4.8:
     when: a mount query has no limit
@@ -676,6 +709,44 @@ feat F-12: Read-only records in ECHO
     then: the write fails with a typed error before it is stored
 ```
 
+```mdl
+feat F-13: Stars and labels on mapped rows
+
+  desc: |
+    A mapped row belongs to another system's database, so it is immutable to annotation, as a feed
+    message is. It is tagged the way plugin-inbox tags a feed message: with the `Tag`, `TagIndex` and
+    `Tagging` of ECHO, where a tag index in the space records which object ids carry which tag.
+
+  req F-13.1:
+    when: a mount is set
+    then: EDGE creates a TagIndex in the space as a child of the Mount record and names it in
+          Mount.annotations; members of the space may write the index, though not the Mount record
+
+  req F-13.2:
+    when: a tag is set on, or removed from, a mapped row
+    then: Tagging records it in the mount's TagIndex under the row's object id; nothing is written to the
+          source, the row is not copied into the space, and the change replicates to every member
+
+  req F-13.3:
+    when: a mapped row and a replicated object are both starred
+    then: both carry the same Tag object, the canonical starred tag of the space; a label is a Tag too,
+          so one label applies to mapped rows and replicated objects alike
+
+  req F-13.4:
+    when: a caller asks for the mapped rows that carry a tag
+    then: the ids come from the TagIndex and the rows from one query by id; the source is not asked
+          which rows are tagged
+
+  req F-13.5:
+    when: a tagged row no longer exists in the source
+    then: a query by id reports it missing and the client removes its memberships from the TagIndex
+
+  req F-13.6:
+    when: the client is offline
+    then: tags can still be set and removed, because the TagIndex is replicated; only the row itself is
+          read-only [F-6.8]
+```
+
 ## Scenarios
 
 ```mdl
@@ -778,6 +849,29 @@ scenario T-10: A pinned row survives eviction
   then:
     - the row resolves from the cache, marked stale
   tags: [F-8.3]
+```
+
+```mdl
+scenario T-11: Pages do not overlap
+  given: a mount of 10,000 organizations and one replicated organization that sorts first
+  when: Mounts.page is called three times with limit 50, each with the cursor of the page before
+  then:
+    - each page holds exactly 50 objects
+    - the replicated organization is on the first page only
+    - the three pages together equal the first 150 objects of the unpaged query
+  tags: [F-4.7]
+```
+
+```mdl
+scenario T-12: A star on a mapped row lives in the space
+  given: a mount, and a mapped organization that a query returned
+  when: the starred tag is set on it with Tagging and the mount's TagIndex
+  then:
+    - the TagIndex lists the row's id under the starred tag
+    - the row is not an object of the space's database
+    - no statement was sent to the source
+    - a second client of the space sees the star
+  tags: [F-13.2, F-13.3]
 ```
 
 ## Changelog
@@ -1110,6 +1204,53 @@ decision D-39: Approve [D-24], [D-25], [D-26], [D-27], [D-29], [D-33], [D-34], [
 ```
 
 ```mdl
+decision D-40: The design supports paged queries.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-4.7]
+  supersedes: D-17
+```
+
+```mdl
+decision D-41: A page is fetched with Mounts.page, which returns the objects and an opaque keyset cursor that covers every source and the replicated objects. Fills in [D-40].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Mounts, Page, PageCursor, F-4.7, F-4.10, F-4.11]
+  why: In the spike, skip and limit over a merged result gave a first page of 51 objects for a limit of 50, because the offset reached the mount but not the replicated objects. A cursor with one position for each side has no such gap, and a keyset read costs the same at any depth.
+  rejected:
+    - Offset paging through skip alone: a deep page reads and discards every row before it, and it miscounts when replicated objects share the result.
+    - Paging on the query result object itself: that changes the ECHO query API for every caller, and only mounts need it today.
+```
+
+```mdl
+decision D-42: Mapped rows support stars and labels, through the same abstraction plugin-inbox uses to put annotations on immutable records.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-13]
+```
+
+```mdl
+decision D-43: Each mount has one TagIndex in the space, created by EDGE with the Mount record and writable by members. Fills in [D-42].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Mount, F-13.1, F-13.6]
+  why: An index that the first client to tag creates would be created twice by two clients at once, and each would hold half the stars. The Mount record itself is read-only to members [D-37], so the index is a separate object.
+  rejected:
+    - One TagIndex for the whole space: a mount that is removed would leave its memberships behind with nothing to find them by.
+```
+
+```mdl
+decision D-44: Tags are never pushed to the source; rows that carry a tag are found from the TagIndex and fetched by id. Fills in [D-42].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-13.2, F-13.4, F-13.5]
+  why: The foreign schema is not ours to add a column to [D-1], and a star is a fact about the space, not about the other system's data.
+```
+
+```mdl
 question Q-1: How does the UI show a mapped object's write state and stale flag?
   date: 2026-12-27
   by: agent:claude-code
@@ -1149,4 +1290,16 @@ question Q-3: May a table with no row version be written by comparing the old va
   options:
     - Yes: add a `fields` strategy, so most foreign tables are writable.
     - No: a table with no version stays read-only.
+```
+
+```mdl
+question Q-4: Is a row that carries a tag pinned in the row cache, as a row that a replicated object refs is?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.3, F-13]
+  context: A starred row is one the user chose to keep track of, so it is a likely thing to open offline. Pinning it spends the pinned-row cap of [D-24].
+  options:
+    - Pin: tagged rows are pinned and count against the same cap.
+    - Do not pin: tagged rows are evicted like any other row.
 ```

@@ -230,3 +230,18 @@ client space in the story.
   refs survive a reload.
 - **Not covered.** Row objects are still plain `Obj.make` objects, not database-bound cores: no
   `Obj.getDatabase`, no writes, no change notice. Two mounts in one space, and the cache, are untested.
+
+## Third spike: annotations, paging and a keyboard list
+
+The `Mounted` story now stars and labels mapped rows, pages both lists, and shows organizations in a
+`Listbox` that the arrow keys move through and people as masonry cards. Fixture names come from
+`@dxos/random`, which gained `helpers.unique` and `person.lastName`: its company names have 98 distinct
+values, so 10,000 unique ones are composed from two last names and a suffix.
+
+- **Tags need no new code.** `Tagging.set(row, tagUri, { index })` works on a mapped row unchanged, because
+  the index path only reads the object's id. A test confirms the row is still not an object of the space.
+- **Offset paging miscounts over a merged result.** `skip` and `limit` reach the mount, but the replicated
+  organization is added on top: the first page held 51 objects for a limit of 50. The spike pages by page
+  number to stay correct; the spec's `Mounts.page` cursor (F-4.7) is the real answer.
+- **Not built:** the keyset cursor, a filter for starred rows (F-13.4), and cleanup of tags on rows that
+  have gone (F-13.5).

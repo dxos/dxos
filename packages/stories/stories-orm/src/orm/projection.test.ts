@@ -67,9 +67,9 @@ describe('projection', () => {
         expect(active.sql).toContain('"stage" = ?');
 
         const search = yield* projection.run(
-          Query.select(Filter.type(Organization.Organization)).select(Filter.text('Harbor')).limit(5),
+          Query.select(Filter.type(Organization.Organization)).select(Filter.text('Labs')).limit(5),
         );
-        expect(search.objects.every((organization) => organization.name?.includes('Harbor'))).toBe(true);
+        expect(search.objects.every((organization) => organization.name?.includes('Labs'))).toBe(true);
         expect(search.plan.some((step) => step.startsWith('SCAN'))).toBe(true);
       }),
     ));

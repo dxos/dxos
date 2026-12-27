@@ -2,12 +2,22 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useEffect, useMemo, useState } from 'react';
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
+import { Listbox } from '@dxos/react-ui-list';
+import { Masonry } from '@dxos/react-ui-masonry';
 import { SearchList } from '@dxos/react-ui-search';
+import * as Button from '@dxos/react-ui/Button';
+import * as Card from '@dxos/react-ui/Card';
+import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
+import * as Menu from '@dxos/react-ui/Menu';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as Tag from '@dxos/react-ui/Tag';
+import { Tagging, TagIndex } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
 
 import { type QueryRun } from '../../orm/index.ts';
@@ -17,51 +27,147 @@ const PAGE_SIZE = 50;
 /** Runs an ECHO query against the mounted database. */
 export type RunQuery = <T>(query: Query.Query<T>) => Promise<QueryRun<T>>;
 
-export type OrmBrowserProps = {
-  runQuery: RunQuery;
+/** A label a user can put on a mapped row. */
+export type Label = {
+  /** The URI of the label's `Tag` object. */
+  uri: string;
+  label: string;
+  hue: Tag.TagHue;
 };
 
-/** Runs `query` whenever it changes and keeps the latest answer; a slower earlier answer is dropped. */
-const useProjectionQuery = <T,>(runQuery: RunQuery, query: Query.Query<T> | undefined) => {
-  const [run, setRun] = useState<QueryRun<T>>();
-  const [error, setError] = useState<string>();
+/**
+ * Where stars and labels on mapped rows live. A row belongs to another system's database and cannot
+ * carry them, so they are memberships in a tag index the space replicates, keyed by the row's object id.
+ */
+export type Annotations = {
+  index: TagIndex.TagIndex;
+  /** The URI of the canonical starred tag. */
+  starred: string;
+  labels: readonly Label[];
+};
+
+export type OrmBrowserProps = {
+  runQuery: RunQuery;
+  /** Absent when no space is mounted: rows then show no stars or labels. */
+  annotations?: Annotations;
+};
+
+const AnnotationsContext = createContext<Annotations | undefined>(undefined);
+
+const NO_TAGS = Atom.make<string[]>(() => []);
+
+/** The labels on one object, and a toggle for each tag; reads the tag index, never the object. */
+const useAnnotations = (object: Obj.Unknown) => {
+  const annotations = useContext(AnnotationsContext);
+  const atom = useMemo(
+    () => (annotations ? TagIndex.atom(annotations.index)(object.id) : NO_TAGS),
+    [annotations, object.id],
+  );
+  const uris = useAtomValue(atom);
+  const toggle = useCallback(
+    (uri: string) => {
+      if (!annotations) {
+        return;
+      }
+      if (uris.includes(uri)) {
+        Tagging.unset(object, uri, { index: annotations.index });
+      } else {
+        Tagging.set(object, uri, { index: annotations.index });
+      }
+    },
+    [annotations, object, uris],
+  );
+  return {
+    enabled: !!annotations,
+    starred: !!annotations && uris.includes(annotations.starred),
+    labels: annotations?.labels.filter((label) => uris.includes(label.uri)) ?? [],
+    available: annotations?.labels ?? [],
+    uris,
+    toggle,
+    toggleStar: () => annotations && toggle(annotations.starred),
+  };
+};
+
+type PagedQuery<T> = {
+  objects: T[];
+  /** The statement of the page fetched last. */
+  run?: QueryRun<T>;
+  error?: string;
+  hasMore: boolean;
+  loadMore: () => void;
+};
+
+/**
+ * Runs `query` a page at a time: the first page whenever the query changes, the next on `loadMore`.
+ * An answer to a query that has since changed is dropped.
+ */
+const usePagedQuery = <T,>(runQuery: RunQuery, query: Query.Query<T> | undefined): PagedQuery<T> => {
+  const [state, setState] = useState<{ objects: T[]; run?: QueryRun<T>; error?: string }>({ objects: [] });
+  const generation = useRef(0);
+  const loading = useRef(false);
+  const pages = useRef(0);
+
+  const fetchPage = useCallback(
+    (page: number) => {
+      if (!query) {
+        return;
+      }
+      const current = generation.current;
+      loading.current = true;
+      // The offset counts pages, not objects shown: a page may also hold replicated objects.
+      runQuery(query.skip(page * PAGE_SIZE).limit(PAGE_SIZE)).then(
+        (run) => {
+          if (current === generation.current) {
+            loading.current = false;
+            pages.current = page + 1;
+            setState((previous) => ({
+              objects: page === 0 ? run.objects : [...previous.objects, ...run.objects],
+              run,
+            }));
+          }
+        },
+        (cause) => {
+          if (current === generation.current) {
+            loading.current = false;
+            setState((previous) => ({ ...previous, error: String(cause) }));
+          }
+        },
+      );
+    },
+    [runQuery, query],
+  );
+
   useEffect(() => {
-    if (!query) {
-      setRun(undefined);
-      return;
+    generation.current++;
+    setState({ objects: [] });
+    fetchPage(0);
+  }, [fetchPage]);
+
+  // A merged page can run over the page size by the replicated objects in it, so a short page ends the list.
+  const hasMore = !!state.run && state.run.objects.length >= PAGE_SIZE;
+  const loadMore = useCallback(() => {
+    if (!loading.current && hasMore) {
+      fetchPage(pages.current);
     }
-    let current = true;
-    runQuery(query).then(
-      (result) => {
-        if (current) {
-          setRun(result);
-          setError(undefined);
-        }
-      },
-      (cause) => current && setError(String(cause)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [runQuery, query]);
-  return { run, error };
+  }, [fetchPage, hasMore]);
+
+  return { ...state, hasMore, loadMore };
 };
 
 /** A mapped row carries its foreign key in meta; an object the space replicates carries none. */
 const isReplicated = (object: Obj.Unknown) => Obj.getMeta(object).keys.length === 0;
 
-const suffixOf = (object: Obj.Unknown, parts: (string | undefined)[]) =>
+const describe = (object: Obj.Unknown, parts: (string | undefined)[]) =>
   [...parts, isReplicated(object) ? 'replicated' : undefined].filter(Boolean).join(' · ');
 
 const formatCount = (value: number) => value.toLocaleString('en-US');
 
 type QueryStatusProps = {
-  run?: QueryRun<unknown>;
-  error?: string;
+  paged: PagedQuery<unknown>;
 };
 
-/** Shows what the query cost: rows returned of rows matched, SQL time, the statement and SQLite's plan for it. */
-const QueryStatus = ({ run, error }: QueryStatusProps) => {
+/** Shows what the query cost: rows loaded of rows matched, SQL time, the statement and SQLite's plan for it. */
+const QueryStatus = ({ paged: { objects, run, error, hasMore, loadMore } }: QueryStatusProps) => {
   if (error) {
     return (
       <Layout.Flex classNames='p-2 text-sm text-fg-muted' role='alert'>
@@ -74,10 +180,13 @@ const QueryStatus = ({ run, error }: QueryStatusProps) => {
   }
   return (
     <Layout.Flex column gap='xs' classNames='p-2 text-xs text-fg-muted' role='status'>
-      <span data-testid='orm.status'>
-        {formatCount(run.objects.length)} objects · {formatCount(run.total)} rows match · SQL {run.sqlMs.toFixed(1)} ms
-        · map {run.mapMs.toFixed(1)} ms · {formatCount(run.resident)} objects in memory
-      </span>
+      <Layout.Flex gap='sm' align='center' justify='between'>
+        <span data-testid='orm.status'>
+          {formatCount(objects.length)} of {formatCount(run.total)} rows · SQL {run.sqlMs.toFixed(1)} ms · map{' '}
+          {run.mapMs.toFixed(1)} ms · {formatCount(run.resident)} objects in memory
+        </span>
+        <Button.Root label='Next page' disabled={!hasMore} onClick={loadMore} data-testid='orm.next' />
+      </Layout.Flex>
       <code className='truncate'>{run.sql}</code>
       <code className='truncate' data-testid='orm.plan'>
         {run.plan.join('; ')}
@@ -86,101 +195,265 @@ const QueryStatus = ({ run, error }: QueryStatusProps) => {
   );
 };
 
+type StarButtonProps = {
+  object: Obj.Unknown;
+  name: string;
+};
+
+const StarButton = ({ object, name }: StarButtonProps) => {
+  const { enabled, starred, toggleStar } = useAnnotations(object);
+  if (!enabled) {
+    return null;
+  }
+  return (
+    <Button.Root
+      variant='ghost'
+      iconOnly
+      icon={starred ? 'ph--star--fill' : 'ph--star--regular'}
+      label={starred ? `Remove star from ${name}` : `Star ${name}`}
+      data-testid='orm.star'
+      onClick={(event) => {
+        event.stopPropagation();
+        toggleStar();
+      }}
+    />
+  );
+};
+
+type LabelMenuItemsProps = {
+  object: Obj.Unknown;
+};
+
+/** One menu item per label; choosing it puts the label on the object or takes it off. */
+const LabelMenuItems = ({ object }: LabelMenuItemsProps) => {
+  const { available, uris, toggle } = useAnnotations(object);
+  return (
+    <>
+      {available.map((label) => (
+        <Menu.Item
+          key={label.uri}
+          item={{
+            value: label.uri,
+            label: label.label,
+            icon: uris.includes(label.uri) ? 'ph--check-square--regular' : 'ph--square--regular',
+          }}
+          onClick={() => toggle(label.uri)}
+        />
+      ))}
+    </>
+  );
+};
+
+type LabelTagsProps = {
+  object: Obj.Unknown;
+};
+
+const LabelTags = ({ object }: LabelTagsProps) => {
+  const { labels } = useAnnotations(object);
+  return (
+    <>
+      {labels.map((label) => (
+        <Tag.Tag key={label.uri} hue={label.hue} data-testid='orm.label'>
+          {label.label}
+        </Tag.Tag>
+      ))}
+    </>
+  );
+};
+
+/** A person as a card: the title row carries the star and the label menu. */
+const PersonTile = ({ data: person }: { data: Person.Person }) => {
+  const { enabled, starred, labels, toggleStar } = useAnnotations(person);
+  const name = person.fullName ?? person.id;
+  const role = describe(person, [person.jobTitle, person.department]);
+  const email = person.emails?.[0]?.value;
+  return (
+    <Card.Root grid size='sm' data-testid='orm.person'>
+      <Card.Header>
+        <Layout.Block>
+          <Icon.Icon icon={starred ? 'ph--star--fill' : 'ph--user--regular'} />
+        </Layout.Block>
+        <Card.Title>{name}</Card.Title>
+        {enabled && (
+          <Card.Menu label={`Actions for ${name}`}>
+            <Menu.Item
+              item={{ value: 'star', label: starred ? 'Remove star' : 'Star', icon: 'ph--star--regular' }}
+              onClick={toggleStar}
+            />
+            <LabelMenuItems object={person} />
+          </Card.Menu>
+        )}
+      </Card.Header>
+      {role && (
+        <Card.Row icon='ph--briefcase--regular'>
+          <Card.Text variant='muted'>{role}</Card.Text>
+        </Card.Row>
+      )}
+      {email && (
+        <Card.Row icon='ph--envelope-simple--regular'>
+          <Card.Text variant='muted'>{email}</Card.Text>
+        </Card.Row>
+      )}
+      {labels.length > 0 && (
+        <Card.Row icon='ph--tag--regular'>
+          <Layout.Flex gap='xs' wrap>
+            <LabelTags object={person} />
+          </Layout.Flex>
+        </Card.Row>
+      )}
+    </Card.Root>
+  );
+};
+
+type OrganizationHeaderProps = {
+  organization: Organization.Organization;
+};
+
+/** The selected organization over its people: its fields, labels, star and the menu that sets labels. */
+const OrganizationHeader = ({ organization }: OrganizationHeaderProps) => {
+  const { enabled } = useAnnotations(organization);
+  const name = organization.name ?? organization.id;
+  return (
+    <Layout.Flex gap='sm' align='center' classNames='px-2 pb-2 text-sm' data-testid='orm.organization'>
+      <span className='truncate'>{describe(organization, [name, organization.status, organization.website])}</span>
+      <LabelTags object={organization} />
+      <Layout.Flex grow={false} classNames='ms-auto'>
+        <StarButton object={organization} name={name} />
+        {enabled && (
+          <Menu.Root>
+            <Menu.Trigger asChild>
+              <Button.Root variant='ghost' iconOnly icon='ph--tag--regular' label={`Labels for ${name}`} />
+            </Menu.Trigger>
+            <Menu.Content>
+              <LabelMenuItems object={organization} />
+            </Menu.Content>
+          </Menu.Root>
+        )}
+      </Layout.Flex>
+    </Layout.Flex>
+  );
+};
+
 /**
- * Master-detail browser over a mounted database: organizations on the left, the people who
- * reference the selected organization on the right. Every list is one ECHO query compiled to SQL.
+ * Master-detail browser over a mounted database: organizations in a list on the left, the people who
+ * reference the selected organization as cards on the right. Each is one ECHO query, fetched a page at a time.
  */
-export const OrmBrowser = ({ runQuery }: OrmBrowserProps) => {
+export const OrmBrowser = ({ runQuery, annotations }: OrmBrowserProps) => {
   const [organizationText, setOrganizationText] = useState('');
   const [personText, setPersonText] = useState('');
-  const [selected, setSelected] = useState<Organization.Organization>();
+  const [selectedId, setSelectedId] = useState<string>();
+  const keyboard = useRef(false);
 
   const organizationQuery = useMemo(() => {
     const base = Query.select(Filter.type(Organization.Organization));
     const filtered = organizationText ? base.select(Filter.text(organizationText)) : base;
-    return filtered.orderBy(Order.property('name', 'asc')).limit(PAGE_SIZE);
+    return filtered.orderBy(Order.property('name', 'asc'));
   }, [organizationText]);
-  const organizations = useProjectionQuery(runQuery, organizationQuery);
+  const organizations = usePagedQuery(runQuery, organizationQuery);
+  const selected = organizations.objects.find((organization) => organization.id === selectedId);
 
   const personQuery = useMemo(() => {
-    if (!selected) {
+    if (!selectedId) {
       return undefined;
     }
-    const base = Query.select(Filter.id(selected.id)).referencedBy(Person.Person, 'organization');
+    const base = Query.select(Filter.id(selectedId)).referencedBy(Person.Person, 'organization');
     const filtered = personText ? base.select(Filter.text(personText)) : base;
-    return filtered.orderBy(Order.property('fullName', 'asc')).limit(PAGE_SIZE);
-  }, [selected, personText]);
-  const people = useProjectionQuery(runQuery, personQuery);
+    return filtered.orderBy(Order.property('fullName', 'asc'));
+  }, [selectedId, personText]);
+  const people = usePagedQuery(runQuery, personQuery);
+
+  const options = useMemo(
+    () =>
+      organizations.objects.map((organization) => ({
+        value: organization.id,
+        label: organization.name ?? organization.id,
+        icon: 'ph--building-office--regular',
+        description: describe(organization, [organization.status, organization.website]),
+      })),
+    [organizations.objects],
+  );
+
+  const select = (id: string) => {
+    if (id !== selectedId) {
+      setSelectedId(id);
+      setPersonText('');
+    }
+    // Reaching the last loaded row fetches the next page, so the arrow keys walk the whole table.
+    if (id === organizations.objects.at(-1)?.id) {
+      organizations.loadMore();
+    }
+  };
 
   return (
-    <Layout.Grid cols={[1, 2]} grow classNames='divide-x divide-separator'>
-      <SearchList.Root onSearch={setOrganizationText}>
-        <Panel.Root>
-          <Panel.Header>
-            <SearchList.Input placeholder='Search organizations' autoFocus />
-          </Panel.Header>
-          <Panel.Body asChild>
-            <SearchList.Content>
-              <SearchList.Viewport classNames='h-full'>
-                {organizations.run?.objects.map((organization) => (
-                  <SearchList.Item
-                    key={organization.id}
-                    value={organization.id}
-                    label={organization.name ?? organization.id}
-                    icon='ph--building-office--regular'
-                    suffix={suffixOf(organization, [organization.status])}
-                    checked={organization.id === selected?.id}
-                    onSelect={() => {
-                      setSelected(organization);
-                      setPersonText('');
+    <AnnotationsContext.Provider value={annotations}>
+      <Layout.Grid cols={[1, 2]} grow classNames='divide-x divide-separator'>
+        <SearchList.Root onSearch={setOrganizationText}>
+          <Panel.Root>
+            <Panel.Header>
+              <SearchList.Input placeholder='Search organizations' />
+            </Panel.Header>
+            <Panel.Body>
+              <Listbox.Root
+                items={options}
+                value={selectedId ?? ''}
+                onValueChange={select}
+                // A keyboard move selects, while a pointer only highlights the rows it passes.
+                onHighlightChange={(id) => keyboard.current && id && select(id)}
+              >
+                <Listbox.Viewport>
+                  <Listbox.Content
+                    aria-label='Organizations'
+                    data-testid='orm.organizations'
+                    onKeyDownCapture={() => {
+                      keyboard.current = true;
                     }}
-                  />
-                ))}
-                {organizations.run?.objects.length === 0 && <SearchList.Empty />}
-              </SearchList.Viewport>
-            </SearchList.Content>
-          </Panel.Body>
-          <Panel.Footer>
-            <QueryStatus run={organizations.run} error={organizations.error} />
-          </Panel.Footer>
-        </Panel.Root>
-      </SearchList.Root>
-
-      <SearchList.Root key={selected?.id} onSearch={setPersonText}>
-        <Panel.Root>
-          <Panel.Header>
-            <SearchList.Input
-              placeholder={selected ? `Search people at ${selected.name}` : 'Select an organization'}
-              disabled={!selected}
-            />
-          </Panel.Header>
-          <Panel.Body asChild>
-            <SearchList.Content>
-              <SearchList.Viewport classNames='h-full'>
-                {selected && (
-                  <SearchList.Group
-                    heading={[selected.name, selected.status, selected.website].filter(Boolean).join(' · ')}
+                    onPointerMove={() => {
+                      keyboard.current = false;
+                    }}
                   >
-                    {people.run?.objects.map((person) => (
-                      <SearchList.Item
-                        key={person.id}
-                        value={person.id}
-                        label={person.fullName ?? person.id}
-                        icon='ph--user--regular'
-                        suffix={suffixOf(person, [person.jobTitle, person.department, person.emails?.[0]?.value])}
-                      />
+                    {organizations.objects.map((organization) => (
+                      <Listbox.Item key={organization.id} id={organization.id}>
+                        <Listbox.ItemIcon />
+                        <Listbox.ItemText />
+                        <Listbox.ItemDescription />
+                        <StarButton object={organization} name={organization.name ?? organization.id} />
+                      </Listbox.Item>
                     ))}
-                  </SearchList.Group>
-                )}
-                {selected && people.run?.objects.length === 0 && <SearchList.Empty />}
-              </SearchList.Viewport>
-            </SearchList.Content>
-          </Panel.Body>
-          <Panel.Footer>
-            <QueryStatus run={people.run} error={people.error} />
-          </Panel.Footer>
-        </Panel.Root>
-      </SearchList.Root>
-    </Layout.Grid>
+                    <Listbox.Empty>No organizations match.</Listbox.Empty>
+                  </Listbox.Content>
+                </Listbox.Viewport>
+              </Listbox.Root>
+            </Panel.Body>
+            <Panel.Footer>
+              <QueryStatus paged={organizations} />
+            </Panel.Footer>
+          </Panel.Root>
+        </SearchList.Root>
+
+        <SearchList.Root key={selectedId} onSearch={setPersonText}>
+          <Panel.Root>
+            <Panel.Header>
+              <Layout.Flex column>
+                <SearchList.Input
+                  placeholder={selected ? `Search people at ${selected.name}` : 'Select an organization'}
+                  disabled={!selected}
+                />
+                {selected && <OrganizationHeader organization={selected} />}
+              </Layout.Flex>
+            </Panel.Header>
+            <Panel.Body>
+              <Masonry.Root Tile={PersonTile}>
+                <Masonry.Content>
+                  <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
+                </Masonry.Content>
+              </Masonry.Root>
+            </Panel.Body>
+            <Panel.Footer>
+              <QueryStatus paged={people} />
+            </Panel.Footer>
+          </Panel.Root>
+        </SearchList.Root>
+      </Layout.Grid>
+    </AnnotationsContext.Provider>
   );
 };

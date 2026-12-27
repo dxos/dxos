@@ -7,10 +7,11 @@ import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { Filter, Obj, Order, Query, Ref } from '@dxos/echo';
+import { Filter, Obj, Order, Query, Ref, Tag } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { EID } from '@dxos/keys';
+import { Tagging, TagIndex } from '@dxos/schema';
 import { layerMemory } from '@dxos/sql-sqlite/Platform';
 import { Organization, Person } from '@dxos/types';
 
@@ -27,7 +28,9 @@ describe('mount', () => {
 
   beforeEach(async () => {
     builder = await new EchoTestBuilder().open();
-    ({ db } = await builder.createDatabase({ types: [Organization.Organization, Person.Person] }));
+    ({ db } = await builder.createDatabase({
+      types: [Organization.Organization, Person.Person, Tag.Tag, TagIndex.TagIndex],
+    }));
     runtime = ManagedRuntime.make(layerMemory.pipe(Layer.orDie));
     projection = await runtime.runPromise(
       Effect.gen(function* () {
@@ -101,5 +104,47 @@ describe('mount', () => {
 
     // The row was not copied into the space.
     expect(db.getObjectById(organization.id)).toBeUndefined();
+  });
+
+  test('a star on a mapped row is recorded in the space, not on the row', async () => {
+    mountProjection(db, projection);
+    const index = db.add(TagIndex.make());
+    const starred = await Tag.findOrCreate(db, {
+      key: { source: Tag.CANONICAL_ORIGIN, id: 'starred' },
+      label: 'Starred',
+    });
+    const uri = Obj.getURI(starred).toString();
+    const query = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc')).limit(3);
+    const [first, second] = await db.query(query).run();
+
+    Tagging.set(second, uri, { index });
+    await db.flush();
+    expect(Tagging.get(second, { index })).toEqual([uri]);
+    expect(Tagging.get(first, { index })).toEqual([]);
+    expect(TagIndex.bind(index).objects(uri)).toEqual([second.id]);
+
+    // The row is still not an object of the space, and the same query finds the star again by id.
+    expect(db.getObjectById(second.id)).toBeUndefined();
+    const again = await db.query(query).run();
+    expect(
+      again
+        .filter((organization) => Tagging.get(organization, { index }).includes(uri))
+        .map((organization) => organization.id),
+    ).toEqual([second.id]);
+
+    Tagging.unset(second, uri, { index });
+    expect(Tagging.get(second, { index })).toEqual([]);
+  });
+
+  test('pages of a mounted query do not overlap and keep their order', async () => {
+    mountProjection(db, projection);
+    const base = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
+    const all = await db.query(base.limit(30)).run();
+    const pages = [
+      await db.query(base.skip(0).limit(10)).run(),
+      await db.query(base.skip(10).limit(10)).run(),
+      await db.query(base.skip(20).limit(10)).run(),
+    ];
+    expect(pages.flat().map((organization) => organization.id)).toEqual(all.map((organization) => organization.id));
   });
 });

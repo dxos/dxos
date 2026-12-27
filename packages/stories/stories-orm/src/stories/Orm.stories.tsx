@@ -8,17 +8,18 @@ import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-import { Filter, Obj, Order, Query, Ref } from '@dxos/echo';
+import { Filter, Obj, Order, Query, Ref, Tag } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 import { type Space, useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
 import { translations } from '@dxos/react-ui-search/translations';
 import * as Layout from '@dxos/react-ui/Layout';
-import { withLayout, withTheme } from '@dxos/react-ui/testing';
+import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
+import { TagIndex } from '@dxos/schema';
 import * as SqliteClient from '@dxos/sql-sqlite/SqliteClient';
 import { Organization, Person } from '@dxos/types';
 
-import { OrmBrowser } from '../components/OrmBrowser/index.ts';
+import { type Annotations, type Label, OrmBrowser } from '../components/OrmBrowser/index.ts';
 import {
   type FixtureStats,
   type Projection,
@@ -107,6 +108,31 @@ const DefaultStory = ({ companies, employees }: StoryArgs) => {
   );
 };
 
+const LABELS: Omit<Label, 'uri'>[] = [
+  { label: 'Customer', hue: 'emerald' },
+  { label: 'Partner', hue: 'sky' },
+  { label: 'Lead', hue: 'violet' },
+];
+
+/**
+ * Creates what stars and labels on mapped rows need: the canonical starred tag, some user labels,
+ * and the tag index that records which row carries which. All three are replicated objects.
+ */
+const createAnnotations = async (space: Space): Promise<Annotations> => {
+  const index = space.db.add(TagIndex.make());
+  const starred = await Tag.findOrCreate(space.db, {
+    key: { source: Tag.CANONICAL_ORIGIN, id: 'starred' },
+    label: 'Starred',
+    hue: 'amber',
+  });
+  const labels: Label[] = [];
+  for (const { label, hue } of LABELS) {
+    const tag = await Tag.findOrCreate(space.db, { label, hue });
+    labels.push({ uri: Obj.getURI(tag).toString(), label, hue });
+  }
+  return { index, starred: Obj.getURI(starred).toString(), labels };
+};
+
 /** Adds objects the space replicates, so the lists show them beside mapped rows. */
 const seedSpace = async (space: Space) => {
   space.db.add(Obj.make(Organization.Organization, { name: 'Aardvark Replicated Co', status: 'active' }));
@@ -134,6 +160,7 @@ const seedSpace = async (space: Space) => {
 const SpaceStory = ({ companies, employees }: StoryArgs) => {
   const [space] = useSpaces();
   const [session, setSession] = useState<Session>();
+  const [annotations, setAnnotations] = useState<Annotations>();
   const [error, setError] = useState<string>();
   const runs = useRef<QueryRun<Obj.Unknown>[]>([]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -158,8 +185,10 @@ const SpaceStory = ({ companies, employees }: StoryArgs) => {
           return;
         }
         unmount = mountProjection(space.db, result.projection, { onRun: (run) => runs.current.push(run) });
+        const annotations = await createAnnotations(space);
         await seedSpace(space);
         if (!disposed) {
+          setAnnotations(annotations);
           setSession({ ...result, runtime });
         }
       })
@@ -218,9 +247,10 @@ const SpaceStory = ({ companies, employees }: StoryArgs) => {
     <Layout.Flex column grow>
       <Layout.Flex classNames='p-2 text-xs text-fg-muted border-b border-separator' data-testid='orm.fixture'>
         SQLite fixture mounted into a space: {session.stats.companies.toLocaleString('en-US')} companies,{' '}
-        {session.stats.employees.toLocaleString('en-US')} employees. Every list is space.db.query.
+        {session.stats.employees.toLocaleString('en-US')} employees. Every list is space.db.query; stars and labels are
+        kept in a tag index in the space.
       </Layout.Flex>
-      <OrmBrowser runQuery={runQuery} />
+      <OrmBrowser runQuery={runQuery} annotations={annotations} />
     </Layout.Flex>
   );
 };
@@ -228,7 +258,7 @@ const SpaceStory = ({ companies, employees }: StoryArgs) => {
 const meta = {
   title: 'stories/stories-orm/Orm',
   render: DefaultStory,
-  decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
+  decorators: [withTheme(), withLayout({ layout: 'fullscreen' }), withRegistry],
   parameters: {
     layout: 'fullscreen',
     translations,
@@ -253,7 +283,7 @@ export const Mounted: Story = {
   args: { companies: 10_000, employees: 100_000 },
   decorators: [
     withClientProvider({
-      types: [Organization.Organization, Person.Person],
+      types: [Organization.Organization, Person.Person, Tag.Tag, TagIndex.TagIndex],
       createIdentity: true,
       createSpace: true,
     }),

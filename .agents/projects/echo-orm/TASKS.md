@@ -21,6 +21,9 @@ Agree the design before any code.
 - [ ] **Choose a public dataset for the fixture** — SPEC.mdl Q-2, awaiting the user.
 - [ ] **Decide how the UI shows write state and the stale flag** — SPEC.mdl Q-1.
 - [ ] **Decide whether a versionless table may be written by comparing old values** — SPEC.mdl Q-3.
+- [ ] **Decide whether a tagged row is pinned in the row cache** — SPEC.mdl Q-4.
+- [ ] **User approves the fill-ins for paging and annotations** — SPEC.mdl D-41, D-43, D-44.
+- [x] **Third spike: stars and labels, paging, keyboard list, masonry, `@dxos/random` names** — findings in DESIGN.md.
 - [x] **User approves the decisions made after approval** — SPEC.mdl D-39.
 - [x] **Address dmaretskyi's review of the protocol** — two verbs, compute `Service` contract, adapter-owned SQL, read-only Mount record; SPEC.mdl D-30 to D-38.
 

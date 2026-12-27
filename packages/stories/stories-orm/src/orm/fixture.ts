@@ -6,6 +6,8 @@ import * as Effect from 'effect/Effect';
 import * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
+import { random } from '@dxos/random';
+
 const SCHEMA = [
   `CREATE TABLE companies (
     company_id INTEGER PRIMARY KEY,
@@ -29,33 +31,6 @@ const SCHEMA = [
   'CREATE INDEX employees_company ON employees(company_id, last_name)',
 ];
 
-const PREFIXES = [
-  'Blue',
-  'North',
-  'Iron',
-  'Bright',
-  'Quiet',
-  'Red',
-  'Silver',
-  'Stone',
-  'Amber',
-  'Wild',
-  'Clear',
-  'Deep',
-];
-const NOUNS = [
-  'River',
-  'Harbor',
-  'Field',
-  'Forge',
-  'Orchard',
-  'Summit',
-  'Lantern',
-  'Meadow',
-  'Anchor',
-  'Canyon',
-  'Grove',
-];
 const SUFFIXES = [
   'Labs',
   'Systems',
@@ -68,49 +43,6 @@ const SUFFIXES = [
   'Foods',
   'Energy',
 ];
-const FIRST = [
-  'Ada',
-  'Alan',
-  'Grace',
-  'Linus',
-  'Barbara',
-  'Edsger',
-  'Radia',
-  'Ken',
-  'Margaret',
-  'Dennis',
-  'Frances',
-  'Tim',
-];
-const LAST = [
-  'Lovelace',
-  'Turing',
-  'Hopper',
-  'Torvalds',
-  'Liskov',
-  'Dijkstra',
-  'Perlman',
-  'Thompson',
-  'Hamilton',
-  'Ritchie',
-];
-const TITLES = ['Engineer', 'Designer', 'Analyst', 'Director', 'Manager', 'Researcher', 'Accountant', 'Counsel'];
-const DEPTS = ['Engineering', 'Design', 'Finance', 'Sales', 'Operations', 'Legal', 'Research'];
-
-/** Small deterministic generator, so every run builds the same database. */
-const makeRandom = (seed: number) => {
-  let state = seed >>> 0;
-  const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    int: (max: number) => Math.floor(next() * max),
-    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)],
-  };
-};
 
 export type FixtureOptions = {
   companies: number;
@@ -145,25 +77,42 @@ export const createFixture = (
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const start = performance.now();
-    const random = makeRandom(options.seed ?? 1);
+    // The generator's seed is global, so the same seed builds the same database.
+    random.seed(options.seed ?? 1);
     for (const statement of SCHEMA) {
       yield* sql.unsafe(statement);
     }
 
+    const companyName = random.helpers.unique(
+      () => `${random.person.lastName()} & ${random.person.lastName()} ${random.helpers.arrayElement(SUFFIXES)}`,
+    );
     const companies: unknown[][] = [];
     for (let id = 1; id <= options.companies; id++) {
-      const name = `${random.pick(PREFIXES)} ${random.pick(NOUNS)} ${random.pick(SUFFIXES)} ${id}`;
-      const slug = name.toLowerCase().replaceAll(' ', '-');
-      companies.push([id, name, `${name} is a fixture company.`, random.int(5), `https://${slug}.example.com`]);
+      const name = companyName();
+      const slug = name
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      companies.push([
+        id,
+        name,
+        `${name} is a fixture company.`,
+        random.number.int({ min: 0, max: 4 }),
+        `https://${slug}.example.com`,
+      ]);
     }
 
     const employees: unknown[][] = [];
     for (let id = 1; id <= options.employees; id++) {
-      const first = random.pick(FIRST);
-      const last = random.pick(LAST);
-      const company = 1 + random.int(options.companies);
-      const email = `${first}.${last}.${id}@example.com`.toLowerCase();
-      employees.push([id, first, last, random.pick(TITLES), random.pick(DEPTS), email, company]);
+      const first = random.person.firstName();
+      const last = random.person.lastName();
+      const company = random.number.int({ min: 1, max: options.companies });
+      const email = `${first}.${last}.${id}@example.com`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[^a-z0-9.@]+/g, '');
+      employees.push([id, first, last, random.person.jobTitle(), random.commerce.department(), email, company]);
     }
 
     yield* sql.withTransaction(
