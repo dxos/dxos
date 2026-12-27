@@ -9,13 +9,14 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import * as Limits from '../Limits.ts';
-import type * as Mount from '../Mount.ts';
+import * as Mount from '../Mount.ts';
 import { toObjects, toSourceError } from '../page.ts';
 import * as Row from '../Row.ts';
 import { unsupported } from '../selection.ts';
 import { type SortValue, compareSortKeys, toSortKey } from '../sortKey.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
 import { type Compiled, compile, spellKey } from './compile.ts';
+import { blame, makeProbe, without } from './probe.ts';
 import { toRow } from './record.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
 
@@ -35,6 +36,73 @@ export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter =
   mutate: () => Effect.fail(new SourceAdapter.NotSupportedError({ message: 'A web API source is read-only' })),
   limits: () => ({ maxParams: options.profile.maxKeys, maxStatementBytes: 8_000, maxRowBytes: 1_000_000 }),
 });
+
+/**
+ * Asks the service whether it takes every collection, field, filter, search and sort that `mount` names.
+ * A clean mount costs one request for each type, and each refused name one more; the values sent are made up, so a
+ * refusal of a value is a warning.
+ */
+export const check = (
+  options: HttpAdapterOptions,
+  mount: Mount.Mount,
+): Effect.Effect<Mount.Issue[], SourceAdapter.SourceError> =>
+  Effect.gen(function* () {
+    const issues = Mount.validateReadOnly(mount);
+    if (issues.length > 0) {
+      return issues;
+    }
+    for (const [index, mapping] of mount.types.entries()) {
+      const report: Report = (severity, message) => issues.push({ severity, path: `types.${index}`, message });
+      const isLimited = yield* checkType(options, mount, mapping, report).pipe(
+        Effect.as(false),
+        Effect.catchTags({
+          UnsupportedQueryError: ({ message }) => Effect.sync(() => report('error', message)).pipe(Effect.as(false)),
+          LimitedError: () => Effect.succeed(true),
+        }),
+      );
+      if (isLimited) {
+        report('error', 'The service refused for rate or budget, so this type and those after it are not checked');
+        break;
+      }
+    }
+    return issues;
+  });
+
+type Report = (severity: Mount.Issue['severity'], message: string) => void;
+
+const checkType = (
+  options: HttpAdapterOptions,
+  mount: Mount.Mount,
+  mapping: Mount.TypeMapping,
+  report: Report,
+): Effect.Effect<void, ReadError> =>
+  Effect.gen(function* () {
+    const client = makeClient(options, mount.name);
+    let probe = makeProbe(mount, mapping);
+    let previous: string | undefined;
+    while (true) {
+      const refusal = yield* client.probe({
+        collection: mapping.table,
+        ...probe,
+        page: { kind: 'first' },
+        pageSize: 1,
+      });
+      // The same words again are about something else than the name they were taken to be about.
+      if (refusal === undefined || refusal === previous) {
+        return;
+      }
+      const blamed = blame(probe, refusal);
+      report(
+        blamed?.isValue ? 'warning' : 'error',
+        `Service does not take ${blamed?.name ?? mapping.table}: ${refusal}`,
+      );
+      if (!blamed) {
+        return;
+      }
+      previous = refusal;
+      probe = without(probe, blamed.name);
+    }
+  });
 
 /** The service refused for rate or budget. */
 class LimitedError extends Data.TaggedError('LimitedError')<{}> {}
@@ -81,7 +149,7 @@ const query = (
     const { mapping, order, skip, limit } = compiled;
     const context: Context = { request, compiled, profile, client: makeClient(options, mount.name) };
     const position = request.after && (yield* Effect.fromResult(parsePosition(order, request.after)));
-    const read = yield* Effect.fromResult(makeRead(context));
+    const { read, ordersHere } = yield* Effect.fromResult(makeRead(context));
 
     const start = performance.now();
     const found: Found[] = [];
@@ -114,14 +182,16 @@ const query = (
         state,
         truncated: compiled.truncated || cut || kept.length < records.length,
         scan: false,
-        sourceOrder: order.some(({ text }) => text),
+        sourceOrder: !ordersHere && order.some(({ text }) => text),
         sqlMs,
       },
     };
   });
 
 /** Chooses how to read: by key, from one list in the order of the service, or everything at once to order it here. */
-const makeRead = (context: Context): Result.Result<Read, SourceAdapter.UnsupportedQueryError> =>
+const makeRead = (
+  context: Context,
+): Result.Result<{ read: Read; ordersHere: boolean }, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     const { compiled, profile } = context;
     const { keys, plan } = compiled;
@@ -135,12 +205,13 @@ const makeRead = (context: Context): Result.Result<Read, SourceAdapter.Unsupport
       // Each of these addresses another resource than a record.
       const usable = keys.filter((key) => key !== '' && key !== '.' && key !== '..');
       yield* checkRequests(Math.ceil(usable.length / keyBatchSize(profile)));
-      return ordered ? sorted(context, readKeys(context, usable)) : readKeys(context, usable);
+      const readUsable = readKeys(context, usable);
+      return { read: ordered ? sorted(context, readUsable) : readUsable, ordersHere: ordered };
     }
 
     const [filter] = split;
     if (!filter) {
-      return readList(context, [{ filters: plan.filters }], plan.order);
+      return { read: readList(context, [{ filters: plan.filters }], plan.order), ordersHere: false };
     }
     const batches = chunk(filter.values, profile.maxKeys).map((values): Batch => ({
       filters: plan.filters.map((other) => (other === filter ? { ...filter, values } : other)),
@@ -148,7 +219,7 @@ const makeRead = (context: Context): Result.Result<Read, SourceAdapter.Unsupport
     }));
     yield* checkRequests(batches.length);
     const readAll = readList(context, batches, []);
-    return ordered ? sorted(context, readAll) : readAll;
+    return { read: ordered ? sorted(context, readAll) : readAll, ordersHere: ordered };
   });
 
 /** Reads lists one after another, each page by page. */
@@ -495,10 +566,12 @@ type Client = {
   list(plan: ServiceProfile.HttpPlan): Effect.Effect<ServiceProfile.HttpRecords, ReadError>;
   /** Holds no record when the service has none with this id. */
   one(collection: string, id: string, select: readonly string[]): Effect.Effect<ServiceProfile.HttpRecords, ReadError>;
+  /** What the service says when it does not take `plan`. */
+  probe(plan: ServiceProfile.HttpPlan): Effect.Effect<string | undefined, ReadError>;
 };
 
 /**
- * Sends the requests of one query, which are counted.
+ * Sends the requests of one query, or of the check of one type, which are counted.
  * Its errors carry no `cause`: that of a request can hold its URL, and so the API key, and errors are logged.
  */
 const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount: string): Client => {
@@ -526,14 +599,26 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       Effect.flatMap((answer) => (answer === 'limited' ? Effect.fail(new LimitedError()) : Effect.succeed(answer))),
     );
 
+  const sendPlan = (plan: ServiceProfile.HttpPlan) =>
+    Effect.gen(function* () {
+      const built = yield* build(plan.collection, () => profile.request(baseUrl, plan, key));
+      return yield* send(plan.collection, yield* Effect.fromResult(built));
+    });
+
   return {
     isSpent: () => sent >= Limits.MAX_REQUESTS,
-    list: (plan) =>
+    list: (plan) => sendPlan(plan).pipe(Effect.flatMap((response) => read(plan.collection, response))),
+    probe: (plan) =>
       Effect.gen(function* () {
-        const { collection } = plan;
-        const built = yield* build(collection, () => profile.request(baseUrl, plan, key));
-        const request = yield* Effect.fromResult(built);
-        return yield* read(collection, yield* send(collection, request));
+        const response = yield* sendPlan(plan);
+        if (response.status !== 400 && response.status !== 404) {
+          yield* read(plan.collection, response);
+          return undefined;
+        }
+        return yield* profile.response(response).pipe(
+          Effect.as(undefined),
+          Effect.catchTag('SourceError', ({ message }) => Effect.succeed(redact(message, key))),
+        );
       }),
     one: (collection, id, select) =>
       Effect.gen(function* () {

@@ -166,6 +166,21 @@ describe('HttpAdapter', () => {
     }),
   );
 
+  it.effect('an order by text of rows sorted here is not that of the source', ({ expect }) =>
+    Effect.gen(function* () {
+      const { ask } = setup();
+      const query = organizations.orderBy(Order.property('name', 'asc'));
+      const byKey = yield* ask(query, { constrain: { keys: rowKeys(range(0, 20)) } });
+      expect(byKey.objects).toHaveLength(20);
+      expect(byKey.state.sourceOrder).toBe(false);
+
+      const split = people.orderBy(Order.property('fullName', 'asc'));
+      const ofSplit = yield* ask(split, { constrain: { field: 'organization', keys: rowKeys(range(0, 120)) } });
+      expect(ofSplit.objects.length).toBeGreaterThan(100);
+      expect(ofSplit.state.sourceOrder).toBe(false);
+    }),
+  );
+
   it.effect('text with a space is matched whole', ({ expect }) =>
     Effect.gen(function* () {
       const { ask } = setup();
@@ -655,6 +670,148 @@ describe('HttpAdapter', () => {
       expect(keysOf(...(yield* walk(organizations, { limit: 500 })))).toEqual(range(0, 5));
     }),
   );
+
+  describe('check', () => {
+    const check = (mount: Mount.Mount, options: Partial<HttpAdapter.HttpAdapterOptions> = {}) => {
+      const service = makeOpenAlexService({ institutions: 10, authors: 10, works: 10 });
+      return {
+        service,
+        issues: HttpAdapter.check({ baseUrl: BASE, profile, fetch: service.fetch, ...options }, mount),
+      };
+    };
+
+    /** `openAlexMount` with these fields added to its institutions. */
+    const withFields = (...fields: Mount.FieldMapping[]): Mount.Mount => ({
+      ...openAlexMount,
+      types: [{ ...institutions, fields: [...institutions.fields, ...fields] }, authors, works],
+    });
+
+    it.effect('a mount the service takes has no issue, for one request a collection', ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, issues } = check(openAlexMount);
+        expect(yield* issues).toEqual([]);
+        expect(service.requests).toHaveLength(3);
+        const params = service.requests.map(paramsOf);
+        expect(params.every((entry) => entry.get('per-page') === '1')).toBe(true);
+        expect(params[2].get('select')).toBe('id,title,publication_year,cited_by_count,authorships');
+        const names = params[2]
+          .get('filter')
+          ?.split(',')
+          .map((filter) => filter.split(':')[0]);
+        expect(names).toEqual(['publication_year', 'cited_by_count', 'author.id', 'title.search']);
+        expect(params[2].get('sort')).toBe('display_name:asc,publication_year:asc,cited_by_count:asc');
+      }),
+    );
+
+    it.effect('each name the service refuses is an error of its type, for one more request', ({ expect }) =>
+      Effect.gen(function* () {
+        const sort = check(withFields({ kind: 'column', field: 'a', column: 'works_count', sort: 'nosuch' }));
+        const issues = yield* sort.issues;
+        expect(issues).toMatchObject([{ severity: 'error', path: 'types.0' }]);
+        expect(issues[0].message).toContain('nosuch');
+        expect(issues[0].message).toContain('is not a valid sort');
+        expect(sort.service.requests).toHaveLength(4);
+
+        const many = check(
+          withFields(
+            { kind: 'column', field: 'a', column: 'badColumn' },
+            { kind: 'column', field: 'b', column: 'works_count', codec: 'number', filter: 'badFilter' },
+            { kind: 'column', field: 'c', column: 'works_count', search: 'bad.search', sort: 'badSort' },
+          ),
+        );
+        const found = yield* many.issues;
+        expect(found.map(({ severity, path }) => [severity, path])).toEqual(Array(4).fill(['error', 'types.0']));
+        for (const name of ['badColumn', 'badFilter', 'bad.search', 'badSort']) {
+          expect(
+            found.filter(({ message }) => message.includes(`: ${name} is not a valid`)),
+            name,
+          ).toHaveLength(1);
+        }
+        expect(many.service.requests).toHaveLength(7);
+      }),
+    );
+
+    it.effect('a refusal of the value the check made up is a warning, as the name may be right', ({ expect }) =>
+      Effect.gen(function* () {
+        const issues = yield* check(
+          withFields({ kind: 'column', field: 'country', column: 'country_code', filter: 'country_code' }),
+        ).issues;
+        expect(issues).toMatchObject([{ severity: 'warning', path: 'types.0' }]);
+        expect(issues[0].message).toContain('is not a valid value for country_code');
+      }),
+    );
+
+    it.effect('a refusal that names nothing of the mapping is one error, and is not asked again', ({ expect }) =>
+      Effect.gen(function* () {
+        for (const message of ['Something is wrong', undefined]) {
+          let sent = 0;
+          const fetch = async () => {
+            sent++;
+            return Response.json({ error: 'Invalid query', message }, { status: 400 });
+          };
+          const issues = yield* check({ ...openAlexMount, types: [institutions] }, { fetch }).issues;
+          expect(issues).toMatchObject([{ severity: 'error', path: 'types.0' }]);
+          expect(sent).toBe(1);
+        }
+        // The name is dropped, and the service says the same again.
+        const stubborn = async () => Response.json({ message: 'display_name and id are odd' }, { status: 400 });
+        const issues = yield* check({ ...openAlexMount, types: [institutions] }, { fetch: stubborn }).issues;
+        expect(issues).toHaveLength(1);
+      }),
+    );
+
+    it.effect('a collection the service does not have is an error', ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, issues } = check({ ...openAlexMount, types: [{ ...institutions, table: 'nosuch' }, works] });
+        const found = yield* issues;
+        expect(found).toMatchObject([{ severity: 'error', path: 'types.0' }]);
+        expect(found[0].message).toContain('nosuch');
+        expect(service.requests).toHaveLength(2);
+      }),
+    );
+
+    it.effect('a writable type is refused before any request', ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, issues } = check({ ...openAlexMount, types: [{ ...institutions, writable: true }, works] });
+        expect(yield* issues).toMatchObject([{ severity: 'error', path: 'types.0.writable' }]);
+        expect(service.requests).toEqual([]);
+      }),
+    );
+
+    it.effect('a refusal for budget is an issue, and ends the check', ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, issues } = check(openAlexMount);
+        service.refuse(429, 1);
+        const found = yield* issues;
+        expect(found).toMatchObject([{ severity: 'error', path: 'types.1' }]);
+        expect(found[0].message).toContain('budget');
+        expect(service.requests).toHaveLength(2);
+      }),
+    );
+
+    it.effect('a service that does not answer fails the check', ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, issues } = check(openAlexMount);
+        service.refuse(500);
+        expect(yield* Effect.flip(issues)).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+      }),
+    );
+
+    it.effect('neither an issue nor an error holds the key', ({ expect }) =>
+      Effect.gen(function* () {
+        const key = 'secret/key +1';
+        const quoting = async (request: Request) =>
+          Response.json({ message: `display_name is bad in ${request.url} for ${key}` }, { status: 400 });
+        const issues = yield* check(openAlexMount, { key, fetch: quoting }).issues;
+        expect(issues).toHaveLength(3);
+        expect(printed(issues)).not.toContain('secret');
+
+        const failing = (request: Request) => Promise.reject(new Error(`request to ${request.url} failed`));
+        const error = yield* Effect.flip(check(openAlexMount, { key, fetch: failing }).issues);
+        expect(printed(error)).not.toContain('secret');
+      }),
+    );
+  });
 
   it.effect('there is no catalog to read, and nothing to write', ({ expect }) =>
     Effect.gen(function* () {

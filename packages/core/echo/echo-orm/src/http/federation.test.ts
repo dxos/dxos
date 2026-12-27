@@ -193,7 +193,7 @@ describe('Federator over a web API', () => {
         { mount: 'openalex', sourceOrder: true },
       ]);
       expect(new Set(idsOf(pages)).size).toBe(size.organizations + size.institutions);
-      expect([...idsOf(pages)].sort()).toEqual([...idsOf([whole])].sort());
+      expect(idsOf(pages)).toEqual(idsOf([whole]));
     }),
   );
 
@@ -312,6 +312,19 @@ describe('Federator over a web API', () => {
       const expected = placed.rows.filter((row) => targetsOf(row.contact).includes(contact));
       expect([...idsOf([answer])].sort()).toEqual(expected.map(({ id }) => id).sort());
       expect(new Set(mountsOf([answer]))).toEqual(new Set(['sales']));
+    }),
+  );
+
+  it.effect('a hop ordered by text is not in the order of the source, as its rows are sorted here', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture([salesMount, openAlexMount]);
+      const query = orders.reference('contact').orderBy(Order.property('fullName', 'asc'));
+      const answer = yield* federator.query({ query: query.ast });
+      const names = answer.rows.map(({ fullName }) => String(fullName));
+      expect(names.length).toBeGreaterThan(7);
+      expect(names).toEqual([...names].sort());
+      expect(answer.sources.map(({ mount, sourceOrder }) => [mount, sourceOrder])).toContainEqual(['openalex', false]);
+      expect(answer.sources.every(({ sourceOrder }) => !sourceOrder)).toBe(true);
     }),
   );
 
