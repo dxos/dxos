@@ -32,8 +32,9 @@ export const encode = (mount: Mount.Mount, mapping: Mount.TypeMapping, key: RowK
   switch (mapping.id.kind) {
     case 'integer': {
       const [value] = key;
-      if (typeof value !== 'bigint') {
-        return Effect.die(new Error(`Integer id of ${mapping.table} is not a bigint: ${String(value)}`));
+      // Truncating to 64 bits would give the id of another row.
+      if (typeof value !== 'bigint' || BigInt.asIntN(64, value) !== value) {
+        return Effect.die(new Error(`Integer id of ${mapping.table} is not a signed 64-bit integer: ${String(value)}`));
       }
       // The top 16 bits stay zero, which no ULID timestamped after 1970 has.
       return Effect.succeed(

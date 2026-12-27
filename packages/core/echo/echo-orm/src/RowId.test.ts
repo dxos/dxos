@@ -40,6 +40,16 @@ describe('RowId', () => {
     },
   );
 
+  test.each([2n ** 63n, -(2n ** 63n) - 1n])('integer key %s outside int64 dies', async (key) => {
+    await expect(run(RowId.encode(crm, contacts, [key]))).rejects.toThrow(
+      `contacts is not a signed 64-bit integer: ${key}`,
+    );
+  });
+
+  test('an integer key that is not a bigint dies', async ({ expect }) => {
+    await expect(run(RowId.encode(crm, contacts, ['42']))).rejects.toThrow(/contacts.*42/);
+  });
+
   test('an integer id is stable', async ({ expect }) => {
     expect(await run(RowId.encode(crm, contacts, [42n]))).toBe('0000003KPWQ3R000000000001A');
   });
