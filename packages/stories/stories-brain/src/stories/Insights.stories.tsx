@@ -168,14 +168,11 @@ const start = async (toggle: HTMLElement, companion: ReturnType<typeof within>) 
   await waitFor(() => expect(companion.getByTestId('brain.facts.toggle')).toHaveTextContent('Stop'), RUN);
 };
 
-/**
- * Before it is started only contacts are found; then the document is read, and so is each paragraph typed after. A
- * paragraph's facts leave with it.
- */
+/** Before it is started only contacts are found; then the document is read. */
 export const TestDocument: Story = {
   ...Document,
   play: async ({ canvasElement }) => {
-    const { toggle, companion, editor } = await open(canvasElement);
+    const { toggle, companion } = await open(canvasElement);
     const names = () => within(companion.getByTestId('brain.insights.names'));
     await waitFor(() => expect(names().getByText('Priya')).toBeVisible(), RUN);
     await expect(names().queryByText('Halden Labs')).toBeNull();
@@ -193,6 +190,19 @@ export const TestDocument: Story = {
     // A fact selects its words in the text, whose bold is not in the quote.
     await userEvent.click(companion.getByText('40 TB of storage'));
     await waitFor(() => expect(canvasElement.querySelector('.cm-selectionBackground')).not.toBeNull(), RUN);
+  },
+};
+
+/**
+ * Each paragraph typed after the start is read too, and its facts leave with it. Apart from `TestDocument`, as the
+ * writer's pause alone takes a third of the time that a test has.
+ */
+export const TestDocumentEdit: Story = {
+  ...Document,
+  play: async ({ canvasElement }) => {
+    const { toggle, companion, editor } = await open(canvasElement);
+    await start(toggle, companion);
+    await companion.findByText('annual billing', undefined, RUN);
 
     editor.focus();
     const lastLine = [...editor.querySelectorAll('.cm-line')].filter(({ textContent }) => textContent).at(-1);
