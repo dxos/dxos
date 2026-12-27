@@ -2,6 +2,9 @@
 // Copyright 2025 DXOS.org
 //
 
+import type * as Atom from 'effect/reactivity/Atom';
+import type * as Registry from 'effect/reactivity/AtomRegistry';
+
 import { type Client } from '@dxos/client';
 import { type Credential } from '@dxos/client/halo';
 import { type Context } from '@dxos/context';
@@ -102,6 +105,26 @@ export const whenPageVisible = (ctx: Context): Promise<void> =>
     const onChange = () => isPageVisible() && done();
     document.addEventListener('visibilitychange', onChange);
     const removeDispose = ctx.onDispose(done);
+  });
+
+/** Resolves once `predicate` holds for the atom's value. */
+export const whenAtom = <T>(
+  registry: Registry.AtomRegistry,
+  atom: Atom.Atom<T>,
+  predicate: (value: T) => boolean,
+): Promise<void> =>
+  new Promise((resolve) => {
+    const unsubscribe = registry.subscribe(
+      atom,
+      (value) => {
+        if (predicate(value)) {
+          resolve();
+          // Deferred, since the first call comes before `unsubscribe` is assigned.
+          queueMicrotask(() => unsubscribe());
+        }
+      },
+      { immediate: true },
+    );
   });
 
 /**

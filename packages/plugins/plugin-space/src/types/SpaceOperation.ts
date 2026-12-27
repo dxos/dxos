@@ -648,12 +648,6 @@ export const GetShareLink = Operation.make({
     space: SpaceSchema,
     target: Schema.optional(Schema.String),
     copyToClipboard: Schema.optional(Schema.Boolean),
-    multiUse: Schema.optional(Schema.Boolean).annotate({
-      description: 'Whether more than one person can join with the link; true when absent.',
-    }),
-    role: Schema.optional(Schema.Enum(SpaceMember_Role)).annotate({
-      description: 'The role the link admits with; an administrator when absent.',
-    }),
   }),
   output: Schema.String,
 });

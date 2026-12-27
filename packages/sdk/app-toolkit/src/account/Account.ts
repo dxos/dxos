@@ -312,12 +312,18 @@ export const readAccountInvitation = (url: URL): { code: string; email: string }
   return code && email ? { code, email } : undefined;
 };
 
+export type InvitationLink = {
+  link: string;
+  /** Stops the link from admitting anyone. */
+  cancel: () => Promise<void>;
+};
+
 /**
  * Make `createLink`'s link work for the person at `email` whether or not they have an account yet: someone without one
  * can also create it from the link, which spends one of the caller's account invitations.
  *
- * `createLink` runs before the invitation is issued, since an issued one cannot be taken back if the link fails. The
- * quota is checked before either, so that running out leaves no unused link behind.
+ * `createLink` runs before the invitation is issued, since an issued one cannot be taken back if the link fails, while
+ * the link can be cancelled. The quota is checked before either, so that running out makes no link.
  */
 export const createInvitationLink = Effect.fn(function* <E>({
   hub,
@@ -326,7 +332,7 @@ export const createInvitationLink = Effect.fn(function* <E>({
 }: {
   hub: HubHttpClient;
   email: string;
-  createLink: Effect.Effect<string, E>;
+  createLink: Effect.Effect<InvitationLink, E>;
 }) {
   const probe = yield* probeEmail({ hub, email });
   if (probe === 'unavailable') {
@@ -334,7 +340,8 @@ export const createInvitationLink = Effect.fn(function* <E>({
   }
 
   if (probe === 'exists') {
-    return { link: yield* createLink };
+    const { link } = yield* createLink;
+    return { link };
   }
 
   const { invitationsRemaining } = yield* Effect.tryPromise({
@@ -351,7 +358,7 @@ export const createInvitationLink = Effect.fn(function* <E>({
     return yield* Effect.fail(new InvitationIssueError({ context: { type } }));
   }
 
-  const link = yield* createLink;
+  const { link, cancel } = yield* createLink;
   const { code } = yield* Effect.tryPromise({
     try: () => hub.issueAccountInvitation(DxContext.default()),
     catch: InvitationIssueError.wrap(),
@@ -361,6 +368,13 @@ export const createInvitationLink = Effect.fn(function* <E>({
       duration: '20 seconds',
       orElse: () => Effect.fail(new InvitationIssueError({ message: 'Hub did not answer.' })),
     }),
+    // Nobody gets to see the link, which would still let whoever holds it into the space.
+    Effect.onError(() =>
+      Effect.tryPromise(cancel).pipe(
+        Effect.timeout('10 seconds'),
+        Effect.catch((error) => Effect.sync(() => log.warn('could not cancel unused invitation link', { error }))),
+      ),
+    ),
   );
   return { link: withAccountInvitation(link, { code, email }), code };
 });

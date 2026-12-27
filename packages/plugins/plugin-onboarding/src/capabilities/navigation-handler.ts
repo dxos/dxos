@@ -8,7 +8,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Account from '@dxos/app-toolkit/Account';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 
-import { OnboardingCapabilities } from './capabilities.ts';
+import { DEFAULT_INVITATION_PROP, OnboardingCapabilities, type OnboardingOptions } from './capabilities.ts';
 
 /**
  * NavigationHandler for links that carry both a space and an account invitation, which plugin-space leaves alone.
@@ -16,14 +16,14 @@ import { OnboardingCapabilities } from './capabilities.ts';
  * deep link is.
  */
 export default Capability.makeModule(
-  Effect.fnUntraced(function* () {
+  Effect.fnUntraced(function* ({ invitationProp = DEFAULT_INVITATION_PROP }: OnboardingOptions) {
     const capabilities = yield* Capability.Service;
 
     const open = Effect.gen(function* () {
       const manager = yield* Capability.waitFor(OnboardingCapabilities.Onboarding);
       // Read again, since the manager can have taken the link while this waited for it.
       const url = new URL(window.location.href);
-      const spaceCode = url.searchParams.get('spaceInvitationCode');
+      const spaceCode = url.searchParams.get(invitationProp);
       const account = Account.readAccountInvitation(url);
       if (spaceCode && account) {
         yield* Effect.promise(() =>

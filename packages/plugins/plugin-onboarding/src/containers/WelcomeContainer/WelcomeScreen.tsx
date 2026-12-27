@@ -277,7 +277,7 @@ export const WelcomeScreen = ({ hubUrl, invitation }: WelcomeScreenContainerProp
         onRecoverWithOAuth={!identity && !passkeyOnly ? handleRecoverWithOAuth : undefined}
         onValidateInvitationCode={canSignUp ? handleValidateInvitationCode : undefined}
         onCreateAccount={canSignUp ? handleCreateAccount : undefined}
-        onSkipAccount={identity && accountPending ? () => manager.skipSignUp() : undefined}
+        onSkipAccount={identity && accountPending ? () => manager.skipSignUp(invitation?.code) : undefined}
         onCreateAccountWithOAuth={
           // It finishes in another tab, and until then both would go on asking for the account.
           !identity && !passkeyOnly && !invitation ? handleCreateAccountWithOAuth : undefined

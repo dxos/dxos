@@ -71,6 +71,7 @@ const config: Plugin.PluginConfig<OnboardingOptions> = Plugin.config<OnboardingO
         environments: ['browser', 'tauri'],
         requires: [
           AppCapabilities.AppGraph,
+          Capabilities.AtomRegistry,
           Capabilities.OperationInvoker,
           AppCapabilities.Layout,
           ClientCapabilities.Client,

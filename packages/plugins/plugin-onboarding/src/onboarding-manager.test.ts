@@ -22,6 +22,7 @@ import {
   PendingSpaceInvitation,
   type PendingSpaceInvitationStorage,
 } from './pending-space-invitation.ts';
+import { createMemoryStorage, makeFullStorage, stubHeldLocks } from './testing.ts';
 
 /** The HALO adapter's wrapper shape: the cause travels under `context.error` rather than `cause`. */
 class WrappedIdentityError extends Error {
@@ -275,7 +276,7 @@ describe('OnboardingManager', () => {
 
       const signingUp = manager.signUp({ ...ACCOUNT, email: 'mine@example.com' });
       await expect.poll(() => hub.redeemed).toEqual(['mine@example.com']);
-      await manager.skipSignUp();
+      await manager.skipSignUp(ACCOUNT.code);
       expect(client.halo.identity.get()).not.toBeNull();
       expect(closes(calls)).toBe(0);
       expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
@@ -340,9 +341,33 @@ describe('OnboardingManager', () => {
       });
       expect(await manager.signUp(ACCOUNT)).toBe('signup');
 
-      await manager.skipSignUp();
+      await manager.skipSignUp(ACCOUNT.code);
       expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
       expect(getCalls(ClientOperation.CreateAgent)).toHaveLength(1);
+    });
+
+    test('going without an account for one link leaves another to be asked about', async ({ expect }) => {
+      const storage = createMemoryStorage();
+      const { manager, calls, getCalls } = await createManager({
+        ...LINK,
+        storage,
+        identity: true,
+        accountStatus: 'missing',
+      });
+      await manager.initialize();
+      // Another tab can hold one that this welcome screen does not show.
+      new PendingSpaceInvitation(storage).stash(OTHER.spaceCode, { code: OTHER.accountCode, email: OTHER.email });
+
+      await manager.skipSignUp(ACCOUNT.code);
+      expect(getCalls(LayoutOperation.UpdateDialog).at(-1)).toMatchObject({
+        input: { props: { invitation: { code: OTHER.accountCode } } },
+      });
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
+
+      await manager.skipSignUp(OTHER.accountCode);
+      await expect
+        .poll(() => joins(calls))
+        .toEqual([{ invitationCode: 'space-code' }, { invitationCode: OTHER.spaceCode }]);
     });
 
     test.for([
@@ -416,6 +441,20 @@ describe('OnboardingManager', () => {
       ]);
     });
 
+    test('stays in the URL until it is used if it cannot be stored', async ({ expect }) => {
+      const href =
+        'https://composer.space/?spaceInvitationCode=space-code&accountInvitationCode=XK4F9P2A&email=guest%40example.com';
+      const page = stubLocation(href);
+      stubHub();
+      const { manager, getCalls } = await createManager({ ...LINK, storage: makeFullStorage() });
+      await manager.initialize();
+      expect(page.href).toBe(href);
+
+      await manager.signUp(ACCOUNT);
+      await expect.poll(() => getCalls(SpaceOperation.Join)).toHaveLength(1);
+      expect(page.href).toBe('https://composer.space/');
+    });
+
     test('another tab stays shut until the account exists, and leaves the rest to this one', async ({ expect }) => {
       const notifyTabs = stubStorageEvents();
       const redeeming = new Trigger();
@@ -441,7 +480,7 @@ describe('OnboardingManager', () => {
 
     test('a link opened while the app runs is asked about, and used once there is an account', async ({ expect }) => {
       let accountStatus: Account.AccountStatus = 'missing';
-      const { manager, getCalls } = await createManager({
+      const { manager, calls, getCalls } = await createManager({
         ...LINK,
         identity: true,
         accountStatus: () => accountStatus,
@@ -455,8 +494,28 @@ describe('OnboardingManager', () => {
 
       accountStatus = 'present';
       await manager.openInvitation(OTHER);
-      expect(getCalls(SpaceOperation.Join)).toMatchObject([{ input: { invitationCode: OTHER.spaceCode } }]);
+      await expect
+        .poll(() => joins(calls))
+        .toEqual([{ invitationCode: 'space-code' }, { invitationCode: OTHER.spaceCode }]);
       expect(getCalls(ClientOperation.CreateAgent)).toHaveLength(1);
+    });
+
+    test('a link opened during a sign-up opens once the one signed up with is done', async ({ expect }) => {
+      const redeeming = new Trigger();
+      const joined = new Trigger();
+      stubHub({ redeem: () => redeeming.wait() });
+      const { manager, calls } = await createManager({ ...LINK, whenDialogClosed: () => joined.wait() });
+      await manager.initialize();
+      const signingUp = manager.signUp(ACCOUNT);
+      await manager.openInvitation(OTHER);
+      redeeming.wake();
+      await signingUp;
+      await expect.poll(() => joins(calls)).toEqual([{ invitationCode: 'space-code' }]);
+
+      joined.wake();
+      await expect
+        .poll(() => joins(calls))
+        .toEqual([{ invitationCode: 'space-code' }, { invitationCode: OTHER.spaceCode }]);
     });
 
     test('a link opened during a sign-up is asked about once that sign-up fails', async ({ expect }) => {
@@ -593,6 +652,10 @@ const dialogSubjects = (calls: readonly { key: string; input: unknown }[]) =>
     .filter((call) => call.key === String(LayoutOperation.UpdateDialog.meta.key))
     .map((call) => (call.input as { subject?: string }).subject);
 
+/** The input of each join dialog the manager opened, in order. */
+const joins = (calls: readonly { key: string; input: unknown }[]) =>
+  calls.filter((call) => call.key === String(SpaceOperation.Join.meta.key)).map(({ input }) => input);
+
 /** A hidden page; `show` brings it to the front. */
 const stubHiddenPage = () => {
   const page = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
@@ -637,41 +700,12 @@ const stubStorageEvents = () => {
   return () => target.dispatchEvent(Object.assign(new Event('storage'), { key: PENDING_SPACE_INVITATION_KEY }));
 };
 
-/** Web Locks that hold each request until `grant` runs the oldest. */
-const stubHeldLocks = () => {
-  const requests: (() => void)[] = [];
-  vi.stubGlobal('navigator', {
-    locks: {
-      request: (_name: string, callback: () => unknown) =>
-        new Promise((resolve) => requests.push(() => resolve(callback()))),
-    },
-  });
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
-  return {
-    get waiting() {
-      return requests.length;
-    },
-    grant: () => requests.shift()?.(),
-  };
-};
-
 /** How many times the manager closed the dialog. */
 const closes = (calls: readonly { key: string; input: unknown }[]) =>
   calls.filter(
     (call) =>
       call.key === String(LayoutOperation.UpdateDialog.meta.key) && (call.input as { state?: boolean }).state === false,
   ).length;
-
-const createMemoryStorage = (): PendingSpaceInvitationStorage => {
-  const items = new Map<string, string>();
-  return {
-    getItem: (key) => items.get(key) ?? null,
-    setItem: (key, value) => void items.set(key, value),
-    removeItem: (key) => void items.delete(key),
-  };
-};
 
 const createManager = async (options: {
   /** Shares another manager's client, as a second tab does. */
@@ -688,6 +722,7 @@ const createManager = async (options: {
   storage?: PendingSpaceInvitationStorage;
   pendingSpaceInvitation?: PendingSpaceInvitation;
   accountStatus?: Account.AccountStatus | (() => Account.AccountStatus);
+  whenDialogClosed?: () => Promise<void>;
 }) => {
   const client = options.client ?? (await createClient());
   if (options.identity) {
@@ -717,6 +752,7 @@ const createManager = async (options: {
     token: options.token,
     email: options.email,
     accountInvitationCode: options.accountInvitationCode,
+    whenDialogClosed: options.whenDialogClosed,
     getAccountStatus: async () =>
       typeof options.accountStatus === 'function' ? options.accountStatus() : (options.accountStatus ?? 'unknown'),
   });

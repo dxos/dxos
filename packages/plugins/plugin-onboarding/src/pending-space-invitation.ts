@@ -4,7 +4,14 @@
 
 import { log } from '@dxos/log';
 
+/** Holds an invitation that waits for an identity only, the newest one opened. */
 export const PENDING_SPACE_INVITATION_KEY = 'dxos:onboarding:pending-space-invitation';
+
+/**
+ * Starts the key of an invitation that came with an account to create, each of which has its own. An older version of
+ * the app open in another tab reads only the key above, and would use one before its account exists.
+ */
+const WITH_ACCOUNT_KEY_PREFIX = `${PENDING_SPACE_INVITATION_KEY}/`;
 
 /** Past this the link is stale: the user abandoned the sign-in, and the invitation has likely expired. */
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -19,7 +26,7 @@ type Entry = {
   account?: AccountInvitation;
 };
 
-export type PendingSpaceInvitationStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export type PendingSpaceInvitationStorage = Pick<Storage, 'getItem' | 'key' | 'length' | 'removeItem' | 'setItem'>;
 
 /** Reading `localStorage` throws where site data is blocked. */
 const defaultStorage = (): PendingSpaceInvitationStorage | undefined => {
@@ -31,70 +38,118 @@ const defaultStorage = (): PendingSpaceInvitationStorage | undefined => {
 };
 
 /**
- * A space invitation opened behind the welcome gate, held until there is an identity to redeem it with.
+ * Space invitations opened behind the welcome gate, held until there is an identity to redeem them with.
  * Kept in `localStorage` because a magic-link or OAuth sign-in finishes in a new tab.
  */
 export class PendingSpaceInvitation {
-  /** What storage did not accept, held for as long as the page is open. */
-  private _unsaved?: Entry;
+  /** What storage did not accept, by key; held for as long as the page is open. */
+  private readonly _unsaved = new Map<string, Entry>();
 
   constructor(private readonly _storage: PendingSpaceInvitationStorage | undefined = defaultStorage()) {}
 
-  stash(code: string, account?: AccountInvitation): void {
-    this._write({ code, storedAt: Date.now(), account });
+  /** Resolves whether the invitation outlives the page. */
+  stash(code: string, account?: AccountInvitation): boolean {
+    const key = account ? WITH_ACCOUNT_KEY_PREFIX + code : PENDING_SPACE_INVITATION_KEY;
+    const held = account && this._read(key);
+    // Opened again once it no longer waits for the account, it need not start to.
+    if (!held || held.account) {
+      this._write(key, { code, storedAt: Date.now(), account });
+    }
+    return !this._unsaved.has(key);
   }
 
-  /** The account the held invitation waits for. */
+  /** The account an invitation waits for; the newest, if several do. */
   get account(): AccountInvitation | undefined {
-    return this._read()?.account;
+    return this._held().findLast(([, { account }]) => account)?.[1].account;
   }
 
-  /** Stops the held invitation waiting for an account: there is one now, or its holder chose to go without. */
-  settleAccount(): void {
-    const entry = this._read();
-    if (entry?.account) {
-      this._write({ code: entry.code, storedAt: entry.storedAt });
+  /**
+   * Stops invitations waiting for an account: all of them, since there is one now, or the one that came with
+   * `accountCode`, whose holder chose to go without.
+   */
+  async settleAccount(accountCode?: string): Promise<void> {
+    const settle = () => {
+      for (const [key, { account, ...entry }] of this._held()) {
+        if (account && (accountCode === undefined || account.code === accountCode)) {
+          this._write(key, entry);
+        }
+      }
+    };
+    try {
+      await this._locked(settle);
+    } catch (error) {
+      log.warn('could not lock held space invitations', { error });
+      // Left waiting, they would shut the user out.
+      settle();
     }
   }
 
   /** Calls `onChange` when another tab changes what is held. */
   subscribe(onChange: () => void): () => void {
-    const listener = ({ key }: StorageEvent) => key === PENDING_SPACE_INVITATION_KEY && onChange();
+    const listener = ({ key }: StorageEvent) => key?.startsWith(PENDING_SPACE_INVITATION_KEY) && onChange();
     // Absent outside a browser.
     globalThis.addEventListener?.('storage', listener);
     return () => globalThis.removeEventListener?.('storage', listener);
   }
 
   /**
-   * Removes and returns the held invitation, unless it waits for an account. Every open tab shares one client and so sees the new identity at once;
-   * the lock lets exactly one of them claim it.
+   * Removes and returns the oldest held invitation that waits for no account. Every open tab shares one client and so
+   * sees the new identity at once; the lock lets exactly one of them claim it.
    */
   async take(eligible: () => boolean = () => true): Promise<string | undefined> {
-    const locks = globalThis.navigator?.locks;
-    // Checked once the lock is granted, since the holder's state can change while it waits.
-    const claim = () => (eligible() ? this._claim() : undefined);
     try {
-      return locks ? await locks.request(PENDING_SPACE_INVITATION_KEY, claim) : claim();
+      // Checked once the lock is granted, since the holder's state can change while it waits.
+      return await this._locked(() => (eligible() ? this._claim() : undefined));
     } catch (error) {
       log.warn('could not claim held space invitation', { error });
       return undefined;
     }
   }
 
-  private _claim(): string | undefined {
-    const entry = this._read();
-    if (entry?.account) {
-      return undefined;
-    }
-    this._unsaved = undefined;
-    this._storage?.removeItem(PENDING_SPACE_INVITATION_KEY);
-    return entry?.code;
+  private async _locked<T>(callback: () => T): Promise<T> {
+    const locks = globalThis.navigator?.locks;
+    return locks ? await locks.request(PENDING_SPACE_INVITATION_KEY, callback) : callback();
   }
 
-  private _read(): Entry | undefined {
+  private _claim(): string | undefined {
+    const [key, entry] = this._held().find(([, { account }]) => !account) ?? [];
+    if (!key || !entry) {
+      return undefined;
+    }
+    this._unsaved.delete(key);
+    // Another tab can have stored a different one there since.
+    if (this._read(key)?.code === entry.code) {
+      this._storage?.removeItem(key);
+    }
+    return entry.code;
+  }
+
+  /** What is held, by key, oldest first. */
+  private _held(): [string, Entry][] {
+    const keys = new Set([...this._unsaved.keys(), PENDING_SPACE_INVITATION_KEY]);
+    for (let index = 0; index < (this._storage?.length ?? 0); index++) {
+      const key = this._storage?.key(index);
+      if (key?.startsWith(WITH_ACCOUNT_KEY_PREFIX)) {
+        keys.add(key);
+      }
+    }
+    return [...keys]
+      .flatMap((key): [string, Entry][] => {
+        const entry = this._read(key);
+        if (entry) {
+          return [[key, entry]];
+        }
+        // Expired, or not one of these.
+        this._unsaved.delete(key);
+        this._storage?.removeItem(key);
+        return [];
+      })
+      .sort(([, left], [, right]) => left.storedAt - right.storedAt);
+  }
+
+  private _read(key: string): Entry | undefined {
     try {
-      const entry: Partial<Entry> | null =
-        this._unsaved ?? JSON.parse(this._storage?.getItem(PENDING_SPACE_INVITATION_KEY) ?? 'null');
+      const entry: Partial<Entry> | null = this._unsaved.get(key) ?? JSON.parse(this._storage?.getItem(key) ?? 'null');
       if (!entry) {
         return undefined;
       }
@@ -109,12 +164,12 @@ export class PendingSpaceInvitation {
     }
   }
 
-  private _write(entry: Entry): void {
-    this._unsaved = entry;
+  private _write(key: string, entry: Entry): void {
+    this._unsaved.set(key, entry);
     try {
       if (this._storage) {
-        this._storage.setItem(PENDING_SPACE_INVITATION_KEY, JSON.stringify(entry));
-        this._unsaved = undefined;
+        this._storage.setItem(key, JSON.stringify(entry));
+        this._unsaved.delete(key);
       }
     } catch (error) {
       log.warn('could not store space invitation', { error });

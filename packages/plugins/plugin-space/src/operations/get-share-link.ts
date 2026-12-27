@@ -20,19 +20,18 @@ const handler: Operation.WithHandler<typeof SpaceOperation.GetShareLink> = Space
         space: input.space,
         type: Invitation_Type.DELEGATED,
         authMethod: Invitation_AuthMethod.KNOWN_PUBLIC_KEY,
-        multiUse: input.multiUse ?? true,
+        multiUse: true,
         target: input.target,
-        role: input.role,
       });
 
       const invitationCode = yield* Effect.tryPromise(
         () =>
-          new Promise<string>((resolve, reject) => {
+          new Promise<string>((resolve) => {
             invitation.subscribe((inv) => {
               if (inv.state === Invitation_State.CONNECTING) {
                 resolve(InvitationEncoder.encode(inv));
               }
-            }, reject);
+            });
           }),
       );
       const { createInvitationUrl } = yield* Capability.get(SpaceOperationConfig);

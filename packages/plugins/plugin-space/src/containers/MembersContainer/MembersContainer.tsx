@@ -203,20 +203,29 @@ export const MembersContainer = ({ space, createInvitationUrl, heading = true }:
     (): AppSurface.EmailInvitationData => ({
       space,
       createLink: async () => {
-        const { data, error } = await invokePromise(SpaceOperation.GetShareLink, {
+        const { data: invitation, error } = await invokePromise(SpaceOperation.Share, {
           space,
-          target: target && Obj.getURI(target),
+          type: Invitation_Type.DELEGATED,
+          authMethod: Invitation_AuthMethod.KNOWN_PUBLIC_KEY,
           multiUse: false,
+          target: target && Obj.getURI(target),
           role: SpaceMember_Role.EDITOR,
         });
         if (error) {
           throw error;
         }
-        invariant(data, 'missing share link');
-        return data;
+        invariant(invitation, 'missing invitation');
+        const code = await new Promise<string>((resolve, reject) => {
+          invitation.subscribe((current) => {
+            if (current.state === Invitation_State.CONNECTING) {
+              resolve(InvitationEncoder.encode(current));
+            }
+          }, reject);
+        });
+        return { link: createInvitationUrl(code), cancel: () => invitation.cancel() };
       },
     }),
-    [space, target, invokePromise],
+    [space, target, invokePromise, createInvitationUrl],
   );
 
   const [selectedInvitation, setSelectedInvitation] = useState<CancellableInvitationObservable | null>(null);

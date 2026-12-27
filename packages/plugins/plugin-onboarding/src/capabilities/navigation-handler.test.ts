@@ -15,15 +15,17 @@ import { DXN } from '@dxos/keys';
 import * as Harness from '@dxos/plugin-testing/Harness';
 
 import { OnboardingManager } from '../onboarding-manager.ts';
-import { OnboardingCapabilities } from './capabilities.ts';
+import { OnboardingCapabilities, type OnboardingOptions } from './capabilities.ts';
 import navigationHandler from './navigation-handler.ts';
 
 describe('NavigationHandler', () => {
   test('passes on a link with an account to create, unless the manager has already taken it', async ({ expect }) => {
-    await using harness = await Harness.createComposerTestApp({ plugins: [HandlerPlugin()] });
+    await using harness = await Harness.createComposerTestApp({
+      plugins: [HandlerPlugin({ generateDemoSpace: false, invitationProp: 'invite' })],
+    });
     const handle = harness.get(AppCapabilities.NavigationHandler);
     const link = new URL(
-      'https://composer.space/?spaceInvitationCode=space-code&accountInvitationCode=XK4F9P2A&email=guest%40example.com',
+      'https://composer.space/?invite=space-code&accountInvitationCode=XK4F9P2A&email=guest%40example.com',
     );
     const location = new URL(link);
     vi.stubGlobal('window', { location });
@@ -50,13 +52,11 @@ describe('NavigationHandler', () => {
   });
 });
 
-const HandlerPlugin = Plugin.define(
+const HandlerPlugin = Plugin.define<OnboardingOptions>(
   Plugin.makeMeta({ key: DXN.make('org.dxos.plugin.onboarding.test.navigationHandler'), name: 'Test' }),
 ).pipe(
-  Plugin.addModule<void>(
-    Capability.inlineModule('navigation-handler', { provides: [AppCapabilities.NavigationHandler] }, () =>
-      navigationHandler(),
-    ),
+  Plugin.addModule(
+    Capability.inlineModule('navigation-handler', { provides: [AppCapabilities.NavigationHandler] }, navigationHandler),
   ),
   Plugin.make,
 );

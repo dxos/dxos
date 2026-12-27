@@ -49,7 +49,10 @@ const DefaultStory = () => {
         <Form.Content>
           <EmailInvitationContainer
             space={space}
-            createLink={async () => 'https://composer.space/?spaceInvitationCode=space'}
+            createLink={async () => ({
+              link: 'https://composer.space/?spaceInvitationCode=space',
+              cancel: async () => {},
+            })}
           />
         </Form.Content>
       </Form.Viewport>

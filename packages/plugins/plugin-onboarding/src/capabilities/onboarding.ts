@@ -8,22 +8,25 @@ import * as Option from 'effect/Option';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as ToolkitAccount from '@dxos/app-toolkit/Account';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import * as Account from '@dxos/plugin-client/Account';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 
 import { OnboardingManager } from '../onboarding-manager.ts';
-import { whenDeviceKnown } from '../util.ts';
-import { OnboardingCapabilities } from './capabilities.ts';
+import { whenAtom, whenDeviceKnown } from '../util.ts';
+import { DEFAULT_INVITATION_PROP, OnboardingCapabilities, type OnboardingOptions } from './capabilities.ts';
 
 const DEVICE_TIMEOUT = 5_000;
 
 export default Capability.makeModule(
-  Effect.fnUntraced(function* () {
+  Effect.fnUntraced(function* ({ invitationProp = DEFAULT_INVITATION_PROP }: OnboardingOptions) {
     const { invokePromise } = yield* Capabilities.OperationInvoker;
     const client = yield* ClientCapabilities.Client;
     const identityService = yield* ClientCapabilities.IdentityService;
+    const layoutAtom = yield* AppCapabilities.Layout;
+    const registry = yield* Capabilities.AtomRegistry;
     const searchProps = new URLSearchParams(window.location.search);
     const hubUrl = Account.getHubUrl(client.config);
 
@@ -35,7 +38,7 @@ export default Capability.makeModule(
       token,
       recoverIdentity: searchProps.get('recoverIdentity') === 'true',
       deviceInvitationCode: searchProps.get('deviceInvitationCode') ?? undefined,
-      spaceInvitationCode: searchProps.get('spaceInvitationCode') ?? undefined,
+      spaceInvitationCode: searchProps.get(invitationProp) ?? undefined,
       accountInvitationCode: searchProps.get('accountInvitationCode') ?? undefined,
       email: searchProps.get('email') ?? undefined,
       getAccountStatus: async () => {
@@ -48,6 +51,7 @@ export default Capability.makeModule(
         hub.setIdentity(edgeIdentity);
         return EffectEx.runPromise(ToolkitAccount.getStatus({ hub }));
       },
+      whenDialogClosed: () => whenAtom(registry, layoutAtom, ({ dialogOpen }) => !dialogOpen),
     });
 
     // Don't block the `Startup` activation event on `initialize()`. The manager

@@ -90,7 +90,7 @@ describe('createInvitationLink', () => {
   const LINK = 'https://composer.space/?spaceInvitationCode=space';
   const EMAIL = 'guest+1@example.com';
 
-  /** Records the order of the calls that cost something: making the link and issuing an invitation. */
+  /** Records the order of the calls that cost something, and whether the link was taken back. */
   const setup = ({ exists = false, invitationsRemaining = 1 } = {}) => {
     const calls: string[] = [];
     const hub = Account.createHubClient('https://hub.test/');
@@ -102,7 +102,7 @@ describe('createInvitationLink', () => {
     };
     const createLink = Effect.sync(() => {
       calls.push('link');
-      return LINK;
+      return { link: LINK, cancel: async () => void calls.push('cancel') };
     });
     const create = () => EffectEx.runAndForwardErrors(Account.createInvitationLink({ hub, email: EMAIL, createLink }));
     return { hub, calls, create };
@@ -135,19 +135,20 @@ describe('createInvitationLink', () => {
     expect(spent.calls).toEqual([]);
   });
 
-  test.for(['getAccount', 'issueAccountInvitation'] as const)(
-    'fails when Hub never answers %s',
-    async (call, { expect }) => {
-      useFakeTimers();
-      const { hub, create } = setup();
-      hub[call] = () => new Promise<never>(() => {});
-      const failed = vi.fn();
-      void create().catch(failed);
+  test.for([
+    { call: 'getAccount', calls: [] },
+    { call: 'issueAccountInvitation', calls: ['link', 'cancel'] },
+  ] as const)('fails when Hub never answers $call, and leaves no link behind', async ({ call, calls }, { expect }) => {
+    useFakeTimers();
+    const { hub, create, ...made } = setup();
+    hub[call] = () => new Promise<never>(() => {});
+    const failed = vi.fn();
+    void create().catch(failed);
 
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(failed).toHaveBeenCalledWith(expect.any(Account.InvitationIssueError));
-    },
-  );
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(failed).toHaveBeenCalledWith(expect.any(Account.InvitationIssueError));
+    expect(made.calls).toEqual(calls);
+  });
 });
 
 describe('getStatus', () => {
@@ -185,7 +186,8 @@ describe('signUpWithEmail', () => {
     const ensureIdentity = Effect.succeed(
       buf.create(IdentitySchema, { did: 'did:halo:me', identityKey: fromPublicKey(PublicKey.random()) }),
     );
-    const settled = vi.fn();
+    const succeeded = vi.fn();
+    const failed = vi.fn();
     void EffectEx.runAndForwardErrors(
       Account.signUpWithEmail({
         hub,
@@ -194,10 +196,11 @@ describe('signUpWithEmail', () => {
         ensureIdentity,
         redemptionTimeout: options.redemptionTimeout,
       }),
-    ).then(settled, settled);
+    ).then(succeeded, failed);
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(settled.mock.calls).toEqual(options.ended ? [[expect.any(Account.AccountRedemptionError)]] : []);
+    expect(succeeded).not.toHaveBeenCalled();
+    expect(failed.mock.calls).toEqual(options.ended ? [[expect.any(Account.AccountRedemptionError)]] : []);
   });
 });
 

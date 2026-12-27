@@ -514,6 +514,12 @@ feat F-2: Membership and Sharing
     when: someone without an account opens a link that carries both invitations
     then: they confirm or change the address, the account is created, and only then do they join the space. If creating
           the account fails after their identity exists, they can continue without one, which also joins the space
+  req F-2.7:
+    when: someone opens several links that each wait for an account
+    then: each is held until there is an account or they go without one for that link, and their join dialogs open one after another
+  req F-2.8:
+    when: the account invitation for an email address cannot be issued
+    then: the space invitation made for its link is cancelled
 ```
 
 ```mdl
@@ -2372,6 +2378,26 @@ decision D-158: The guest confirms the address before anything is redeemed, and 
   supersedes: D-156
   affects: [F-2.5, F-2.6]
   why: An identity whose account cannot be created would otherwise leave its owner stuck on the welcome screen.
+```
+
+```mdl
+decision D-159: Builds on [D-155] and [D-158]. Links that wait for an account are held side by side. Creating the account answers all of them; continuing without one answers only the link it was offered for. Their join dialogs open in turn.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.6, F-2.7]
+  why: With room for one link, a second one opened during a sign-up replaced the first, whose space was never joined.
+  rejected: Holding only the newest link. For the confirmation [D-158] asks for, redeeming on open with the address the sender typed, which could tie the account to someone else's mailbox.
+```
+
+```mdl
+decision D-160: Builds on [D-155]. The space invitation is made before the account invitation, and cancelled when the account invitation cannot be issued.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.5, F-2.8]
+  why: An issued account invitation cannot be taken back, while a space invitation nobody received would still admit an editor.
+  rejected: Issuing the account invitation first.
 ```
 
 ## Appendix: Extension Definitions
