@@ -36,6 +36,10 @@ uses org.dxos.echo: The `Database` interface, the query AST and the object model
 ```
 
 ```mdl
+uses org.dxos.compute.service-http: How EDGE serves a `Service` contract, which is what MountService is.
+```
+
+```mdl
 uses org.dxos.echo-sqlite: The precedent for raising UnsupportedOperationError on calls a backend cannot serve.
 ```
 
@@ -66,8 +70,10 @@ type Source
 ```mdl
 type Mount
   desc: |
-    The mapping of one Source into one space. Authoritative on EDGE. A read-only copy is an ECHO
-    object in the space, so clients resolve types and work offline.
+    The mapping of one Source into one space. The copy EDGE holds is authoritative, because the mapping
+    decides which tables and columns the members of the space can read and write. A copy the members
+    could edit would let any writer reach any table of the source. EDGE writes a read-only copy into
+    the space as an ECHO object, so clients resolve types and work offline [F-1.5].
   fields:
     name: string
     source: SourceId
@@ -84,7 +90,7 @@ type TypeMapping
     version: string             # ECHO type version
     table: string
     id: IdStrategy
-    rowVersion?: string         # version column; absent means the type is read-only
+    rowVersion?: RowVersionStrategy  # how a row's version is read; absent means the type is read-only
     writable: boolean
     fields: FieldMapping[]
     extras?: string             # ECHO field that receives unmapped columns as a record
@@ -119,6 +125,16 @@ type IdStrategy
 ```
 
 ```mdl
+type RowVersionStrategy
+  desc: |
+    Where a row's version comes from. `column` is a column of the foreign schema that every writer
+    bumps. `system` is a version the database engine keeps for each row, where the dialect has one.
+  fields:
+    kind: column | system
+    column?: string             # column
+```
+
+```mdl
 type Codec
   literals: string | number | boolean | json | unix-ms | unix-s | iso-date | bytes
 ```
@@ -130,6 +146,38 @@ type RowVersion
     kind: row
     mount: string
     version: string
+```
+
+```mdl
+type Mutation
+  desc: |
+    One change to one mapped row. It names ECHO fields, never columns. `create` carries the mount and
+    typename and no id; `update` and `delete` carry the id and the version that was read.
+  fields:
+    kind: create | update | delete
+    id?: ObjectId               # update, delete
+    version?: RowVersion        # update, delete
+    mount?: string              # create
+    typename?: string           # create
+    set?: Record<JsonPath, unknown>  # create, update
+```
+
+```mdl
+type MutationResult
+  desc: The outcome of one Mutation, in the order sent.
+  fields:
+    state: ok | conflict | read-only | constraint | gone
+    row?: EchoJson              # ok: the row as written; conflict: the row as it is now
+    version?: RowVersion
+    message?: string
+```
+
+```mdl
+type MountsState
+  desc: The value of MountService.mounts.
+  fields:
+    mounts: Mount[]             # every mount of the space, as EDGE holds them; no Source and no credentials
+    hash: string                # changes whenever a mount is set or removed
 ```
 
 ```mdl
@@ -158,39 +206,42 @@ type WriteState
 ```mdl
 service MountService
   desc: |
-    The one RPC service between client and federator, carried on the transports EDGE already serves.
-    The services worker calls it, as it calls the query service. Every op takes the space id and is
-    authorized by space membership [F-1].
+    The one service between client and federator. It is a `Service` contract of `@dxos/compute`: each
+    member has a schema, so EDGE serves it over RPC and HTTP with no transport code of its own, and a
+    provider in the client's process is called directly [F-11.1]. One instance serves one space, and
+    every call is authorized by membership of that space [F-1]. Reads are one verb and writes are one
+    verb; a lookup by id is a query that filters by id.
   ops:
-    MountService.query(spaceId, query: QueryAST, cursor?, limit) → { rows: EchoJson[], versions: RowVersion[], next?: Cursor, sources: SourceState[], hash }  # [F-4]
-    MountService.get(spaceId, ids: ObjectId[]) → { rows: EchoJson[], versions: RowVersion[], missing: ObjectId[] }  # [F-5]
-    MountService.create(spaceId, mount, typename, fields) → { row: EchoJson, version: RowVersion }  # [F-6.3]
-    MountService.patch(spaceId, id, version: RowVersion, set: Record<JsonPath, unknown>) → PatchResult  # [F-6.1]
-    MountService.remove(spaceId, id, version: RowVersion) → { ok: boolean, reason?: string }  # [F-6.4]
-    MountService.watch(spaceId) → Stream<{ mount, typename, ids: ObjectId[] }>  # [F-7.1]
-    MountService.describe(spaceId) → { mounts: Mount[], hash }  # the authoritative mappings [F-1.5]
-    MountService.setMount(spaceId, mount: Mount) → { hash }  # admin only [F-1.2]
-    MountService.removeMount(spaceId, name) → void  # admin only [F-1.2]
+    MountService.query(query: QueryAST, cursor?, limit) → { rows: EchoJson[], versions: RowVersion[], next?: Cursor, sources: SourceState[] }  # method [F-4, F-5]
+    MountService.mutate(mutations: Mutation[]) → MutationResult[]  # method; atomic within one source [F-6]
+    MountService.mounts → MountsState  # reactive property; readable by every member [F-1.5, F-1.7]
+    MountService.changed → { mount, typename, ids: ObjectId[] }  # event; one per write through EDGE [F-7.1]
+    MountService.setMount(mount: Mount) → MountsState  # method; admin only [F-1.2]
+    MountService.removeMount(name) → MountsState  # method; admin only [F-1.2]
 ```
 
 ```mdl
 service SourceAdapter
   desc: |
-    One SQL backend as the federator sees it. An adapter wraps an Effect SQL client. D1 and Durable
-    Object SQLite come first; node and in-memory SQLite serve tests; Postgres and MySQL fit the same
-    interface and are not in the first build.
+    One SQL backend as the federator sees it, with the same two verbs as MountService for a single
+    source. The adapter owns the translation to its engine's SQL: the federator hands it a query or a
+    mutation in ECHO terms with the mapping, and never SQL text. Adapters for one dialect share a
+    compiler. D1 and Durable Object SQLite come first; node and in-memory SQLite serve tests; Postgres
+    and MySQL fit the same interface and are not in the first build.
   ops:
     SourceAdapter.introspect() → Catalog
-    SourceAdapter.execute(statement: CompiledStatement) → Row[]
-    SourceAdapter.batch(statements: CompiledStatement[]) → Row[][]  # atomic within one source
+    SourceAdapter.query(mount: Mount, query: QueryAST, cursor?, limit) → { rows: Row[], next?: Cursor, state: SourceState }  # [F-10.1]
+    SourceAdapter.mutate(mount: Mount, mutations: Mutation[]) → MutationResult[]  # atomic [F-10.1]
     SourceAdapter.limits() → { maxParams, maxStatementBytes, maxRowBytes }
 ```
 
 ```mdl
 service Mounts
-  desc: The client API beyond the `Database` interface. Scope comes from the database passed in.
+  desc: |
+    The client API beyond the `Database` interface. `create` and `writeState` are Effects that require
+    the ECHO `Database` service, so the space comes from the context and not from an argument.
   ops:
-    Mounts.create(db, mount: string, type, fields) → Object  # creates a row; returns once the source assigned the key [F-6.3]
+    Mounts.create(mount: string, type, fields) → Object  # creates a row; returns once the source assigned the key [F-6.3]
     Mounts.writeState(object) → WriteState | undefined  # undefined for a replicated object [F-6.6]
     Mounts.introspect(adapter: SourceAdapter) → Mount  # drafts a mapping from a catalog [F-2.6]
     Mounts.codegen(mount: Mount) → string  # Effect Schema source for a plugin to commit [F-2.6]
@@ -280,9 +331,9 @@ feat F-1: Mounting and access
 
   req F-1.3:
     when: any MountService op is called
-    then: EDGE checks space membership with the credential it already verifies; readers may call query,
-          get, watch and describe, and writers may also call create, patch and remove where the
-          mapping marks the type and field writable
+    then: EDGE checks space membership with the credential it already verifies; readers may call query
+          and read mounts and changed, and writers may also call mutate where the mapping marks the type
+          and field writable
 
   req F-1.4:
     when: a client talks to a mount
@@ -290,15 +341,20 @@ feat F-1: Mounting and access
           on EDGE
 
   req F-1.5:
-    when: a mount is set
-    then: the admin's client writes a read-only copy of the Mount into the space; every MountService
-          response carries the hash of the authoritative mappings, and a client that sees a different
-          hash calls describe and uses that
+    when: a mount is set or removed
+    then: EDGE writes a read-only copy of each Mount into the space as an ECHO object; only the EDGE
+          peer may change that object, and a change to it by any other peer is rejected [F-12]
 
   req F-1.6:
     when: a space mounts several sources
     then: each source is one database of up to about 10 GB, and a type may be mapped by more than one
           of them
+
+  req F-1.7:
+    when: a client reads MountService.mounts
+    then: it gets every Mount of the space as EDGE holds them, with no Source and no credentials, and
+          a hash; the property emits again whenever a mount is set or removed, and a client whose copy
+          in the space has a different hash uses the property's value
 ```
 
 ```mdl
@@ -414,7 +470,7 @@ feat F-5: Refs and loading
   req F-5.1:
     when: a ref to a mapped row is loaded and the row is not in memory
     then: the space's own database and feeds are asked first; once they settle unavailable the mount's
-          fallback load backend fetches the row, batching ids that arrive in the same tick into one get
+          fallback load backend fetches the row, batching ids that arrive in the same tick into one query by id
 
   req F-5.2:
     when: a replicated object refs a mapped row
@@ -436,12 +492,12 @@ feat F-6: Writes
 
   req F-6.1:
     when: Obj.update changes a mapped object
-    then: the changed fields are coalesced into one patch carrying the version that was read, and EDGE
-          runs one UPDATE guarded by key and version
+    then: the changed fields are coalesced into one `update` Mutation carrying the version that was
+          read, and the source's adapter applies it guarded by key and version
 
   req F-6.2:
-    when: the guarded UPDATE changes zero rows
-    then: EDGE returns the current row; the client applies it, discards the local change, and raises
+    when: the guarded update finds the row at another version
+    then: the result is `conflict` with the current row; the client applies it, discards the local change, and raises
           WriteConflictError on the object's write state
 
   req F-6.3:
@@ -451,10 +507,10 @@ feat F-6: Writes
 
   req F-6.4:
     when: db.remove is called on a mapped object
-    then: one remove is sent with the version
+    then: one `delete` Mutation is sent with the version
 
   req F-6.5:
-    when: a type's mapping has no version column
+    when: a type's mapping has no RowVersionStrategy
     then: the type is read-only and a write is rejected with a typed error
 
   req F-6.6:
@@ -472,7 +528,7 @@ feat F-6: Writes
 
   req F-6.9:
     when: db.flush is called
-    then: it waits for pending patches
+    then: it waits for pending mutations
 ```
 
 ```mdl
@@ -480,7 +536,7 @@ feat F-7: Change notice
 
   req F-7.1:
     when: a write passes through EDGE
-    then: EDGE emits { mount, typename, ids } on watch; clients refetch those ids if loaded and re-run
+    then: EDGE emits { mount, typename, ids } on MountService.changed; clients refetch those ids if loaded and re-run
           live queries that name the typename
 
   req F-7.2:
@@ -562,9 +618,10 @@ feat F-9: Limits
 feat F-10: Backends
 
   req F-10.1:
-    when: the federator compiles a query
-    then: it uses its own compiler from the query AST and the mapping to SQL; no ORM library runs in the
-          request path
+    when: a query or a mutation reaches a source
+    then: that source's SourceAdapter translates it to its engine's SQL from the query AST or the
+          Mutation and the mapping; the federator holds no SQL, and no ORM library runs in the request
+          path
 
   req F-10.2:
     when: a backend is added
@@ -574,6 +631,14 @@ feat F-10: Backends
     when: an integer version column is not available
     then: a timestamp column may be used, and the mapping validator warns when its resolution is coarser
           than a millisecond
+
+  req F-10.4:
+    when: the dialect keeps a version for each row itself
+    then: the mapping may use the `system` strategy and the foreign schema needs no version column
+
+  req F-10.5:
+    when: a version is needed for a table that has neither
+    then: the federator does not create a version table in the source; the type stays read-only
 ```
 
 ```mdl
@@ -593,6 +658,22 @@ feat F-11: Testing without EDGE
   req F-11.3:
     when: transport behaviour is tested
     then: a fault-injecting transport adds latency, drops a source and forces conflicts
+```
+
+```mdl
+feat F-12: Read-only records in ECHO
+
+  desc: |
+    What this design needs from ECHO itself. A full answer is per-peer edit permissions; until those
+    exist, a stub that tells the EDGE peer from every other peer is enough.
+
+  req F-12.1:
+    when: an object is marked read-only for peers other than EDGE
+    then: a change to it that did not come from the EDGE peer is rejected on every peer that receives it
+
+  req F-12.2:
+    when: a client tries to change such an object locally
+    then: the write fails with a typed error before it is stored
 ```
 
 ## Scenarios
@@ -684,8 +765,8 @@ scenario T-9: Adapter contract
   given: any SourceAdapter
   when: the contract suite runs against it
   then:
-    - introspect, execute and batch behave as on node SQLite
-    - batch is atomic
+    - introspect, query and mutate behave as on node SQLite
+    - mutate is atomic
     - its limits are reported and respected
   tags: [F-10.2]
 ```
@@ -937,6 +1018,92 @@ decision D-29: Whether mount queries on the space Durable Object's single thread
 ```
 
 ```mdl
+decision D-30: Mounts.create takes the database from an Effect `Database` requirement, not as its first argument.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [Mounts]
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067155158
+```
+
+```mdl
+decision D-31: The source database must support row versions: in its schema, in the database's own metadata, or in a table we create.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-6.5, RowVersionStrategy]
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067153461
+```
+
+```mdl
+decision D-32: ECHO supports read-only records, or per-peer edit permissions, with at least a stub that tells EDGE peers from other peers until Keyhive.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-12]
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067163578
+```
+
+```mdl
+decision D-33: MountService is a `Service` contract of `@dxos/compute`: methods `query`, `mutate`, `setMount` and `removeMount`, a reactive property `mounts`, and an event `changed`.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, F-11.1]
+  why: A contract carries a schema for each member, so RPC and HTTP on EDGE come with it, and a provider in the client's process is called directly, which is the in-process test host this spec needs.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067137690
+```
+
+```mdl
+decision D-34: MountService has one read verb and one write verb. A lookup by id is a query; create, update and delete are Mutation messages sent to `mutate`.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, Mutation, MutationResult, F-6]
+  why: The query AST already selects by id, and one message type for writes lets several changes to one source apply atomically.
+  rejected:
+    - Separate get, create, patch and remove ops: four shapes for what two cover.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067144294
+```
+
+```mdl
+decision D-35: Each SourceAdapter translates queries and mutations to its own engine's SQL, and the federator holds no SQL.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceAdapter, F-10.1]
+  why: Dialects differ in more than quoting, and an adapter that takes ECHO terms can also front a backend that is not SQL. This places the compiler of [D-8] inside the adapter; adapters of one dialect share it, and no ORM library is used.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067144294
+```
+
+```mdl
+decision D-36: `describe` and the hash on every response are replaced by the reactive property `mounts`, whose value is every Mount of the space and a hash.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, MountsState, F-1.7]
+  why: A property states what a client receives and when it changes, which the op did not.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067139021
+```
+
+```mdl
+decision D-37: EDGE, not the admin's client, writes the copy of each Mount into the space, as a read-only record. Fills in [D-32].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5, Mount]
+  supersedes: D-19
+  why: The mapping decides what members can read and write in the source, so only the party that enforces access may change it.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067146642
+```
+
+```mdl
+decision D-38: A row version comes from a column or from the engine's own per-row version. The federator creates no version table in a source. Fills in [D-31].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [RowVersionStrategy, F-10.4, F-10.5]
+  why: A table we create is bumped only by writes that pass through EDGE, so a write by the system that owns the database would go unseen and the check would pass on stale data. Creating it also changes a schema that [D-1] says is not ours.
+```
+
+```mdl
 question Q-1: How does the UI show a mapped object's write state and stale flag?
   date: 2026-12-27
   by: agent:claude-code
@@ -961,4 +1128,19 @@ question Q-2: Which public dataset does the test fixture map?
     - GitHub sample: a few hundred organizations and repositories with no person data, committed.
     - npm: top packages and their maintainers.
     - Synthetic: keep the generated data only.
+```
+
+```mdl
+question Q-3: May a table with no row version be written by comparing the old values of the changed fields?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.5, RowVersionStrategy]
+  context: |
+    The update would succeed only if each changed column still holds the value the client read. It
+    needs no version column and no table of ours, and it detects a concurrent change to the same
+    fields, but not to other fields of the row.
+  options:
+    - Yes: add a `fields` strategy, so most foreign tables are writable.
+    - No: a table with no version stays read-only.
 ```

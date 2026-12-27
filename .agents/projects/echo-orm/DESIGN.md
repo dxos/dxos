@@ -28,7 +28,7 @@ client (browser, node)                         EDGE (or in-process in tests)
 │ space.db (DatabaseImpl)      │               │ Federator                           │
 │  ├ Automerge working set     │               │  ├ mount registry (per space)       │
 │  └ mount working set (rows)  │   MountService│  ├ planner: route, split, merge     │
-│ MountQuerySource ────────────┼──── RPC ──────┼─►├ SQL compiler (AST + mapping)     │
+│ MountQuerySource ────────────┼──── RPC ──────┼─►├ no SQL: adapters compile         │
 │ MountLoadBackend             │               │  └ SourceAdapter × N                │
 │ RowObjectCore (write-back)   │◄── notices ───┤       ├ D1 binding                  │
 │ row cache (local SQLite)     │   (WebSocket) │       ├ DO SQLite                   │
@@ -82,7 +82,7 @@ The federator has no Cloudflare dependency, so the full stack runs in one proces
    with a text key and a `contact_id` that crosses sources, one table with no version column). A
    generator fills them to a chosen row count.
 2. **Federator tests.** `layerMemory` adapters over the fixture. They cover routing, push-down,
-   cross-source hops, merge order, cursors, limits, every `patch` outcome and mapping validation.
+   cross-source hops, merge order, cursors, limits, every `mutate` outcome and mapping validation.
 3. **Differential tests.** Load the same data as replicated ECHO objects in an `EchoTestBuilder` peer
    and as a mount. Run each query in a corpus against both and require equal result sets. This is the
    pattern of `compile/differential.test.ts` and the `echo-sqlite` parity suites.
@@ -172,7 +172,7 @@ Develop across the two repos with `pnpm link-packages` from the edge checkout.
    differential tests. No client change.
 2. **Client read path.** Query source, load backend, runtime types, in-process `MountService`. Mapped
    rows show in `useQuery` in a story.
-3. **Writes.** `RowObjectCore`, `patch`, `create`, `remove`, write state, notices.
+3. **Writes.** `RowObjectCore`, `mutate`, write state, notices.
 4. **Cache and offline.** Row and result cache, stale flag, partial fan-out results.
 5. **Typed objects.** Static type validation, binding to existing types, `introspect`, `codegen`.
 6. **EDGE.** Host in `dxos/edge`, D1 and DO adapters, admin calls, workerd contract tests.
