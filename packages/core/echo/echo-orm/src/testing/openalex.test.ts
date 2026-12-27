@@ -162,6 +162,16 @@ describe('in-process OpenAlex service', () => {
     expect(await matching(name.split(' ')[0])).toEqual([]);
   });
 
+  test('text is matched in any case where the service is made to', async ({ expect }) => {
+    const service = makeOpenAlexService(size, { caseless: ['country_code'] });
+    const countOf = async (filter: string) => (await list(service, `institutions?filter=${filter}`)).meta.count;
+    expect(await countOf('country_code:"US"')).toBeGreaterThan(0);
+    expect(await countOf('country_code:"us"')).toBe(await countOf('country_code:"US"'));
+    expect((await send(service, 'institutions?filter=country_code:"nosuch"')).status).toBe(400);
+    const [{ display_name: name }] = (await list(service, 'institutions?per-page=1')).results;
+    expect(await countOf(`display_name:"${String(name).toUpperCase()}"`)).toBe(0);
+  });
+
   test('without a key, only the first page of a cursor is served', async ({ expect }) => {
     const service = makeOpenAlexService(size, { keyless: true });
     const { meta } = await list(service, 'institutions?per-page=10&cursor=*');

@@ -17,6 +17,8 @@ export type OpenAlexSize = { institutions: number; authors: number; works: numbe
 export type OpenAlexServiceOptions = {
   /** Refuses the second page of a cursor to a request without a key, as the live service does. */
   keyless?: boolean;
+  /** The text filters that ignore case, as the live service does for some, such as `country_code`. */
+  caseless?: readonly string[];
 };
 
 /** An OpenAlex in the test's process, as strict as the live one about what it is asked. */
@@ -210,7 +212,11 @@ const readInteger = (params: URLSearchParams, name: string, fallback: number): n
   return Number(text);
 };
 
-const makeCollection = <Row extends Item>(rows: readonly Row[], definition: Definition<Row>): Collection => {
+const makeCollection = <Row extends Item>(
+  rows: readonly Row[],
+  caseless: readonly string[],
+  definition: Definition<Row>,
+): Collection => {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const { texts, codes = {}, numbers, searches } = definition;
   const columns: readonly string[] = definition.columns;
@@ -244,12 +250,14 @@ const makeCollection = <Row extends Item>(rows: readonly Row[], definition: Defi
     if (Object.hasOwn(texts, name)) {
       // Text has no ranges, so a value with a leading `>` or `<` matches nothing.
       const operands = values.map((value) => parseText(name, value, values.length > 1));
-      const unknown = operands.find((value) => Object.hasOwn(codes, name) && !codes[name].includes(value));
+      const toKey = (value: string) => (caseless.includes(name) ? shorten(value).toLowerCase() : shorten(value));
+      const known = Object.hasOwn(codes, name) ? new Set(codes[name].map(toKey)) : undefined;
+      const unknown = operands.find((value) => known && !known.has(toKey(value)));
       if (unknown !== undefined) {
         throw new RefusedError(400, `${unknown} is not a valid value for ${name}.`);
       }
-      const keys = new Set(operands.map(shorten));
-      return (row) => texts[name](row).some((value) => keys.has(shorten(value)));
+      const keys = new Set(operands.map(toKey));
+      return (row) => texts[name](row).some((value) => keys.has(toKey(value)));
     }
     if (!Object.hasOwn(numbers, name)) {
       throw refuseField(name, fields);
@@ -366,7 +374,7 @@ const times = <T>(count: number, make: (index: number) => T): T[] =>
   Array.from({ length: count }, (_, index) => make(index));
 
 // The generator's seed is global, so rows are drawn at once, where nothing else can draw in between.
-const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
+const makeCollections = (size: OpenAlexSize, caseless: readonly string[]): Record<string, Collection> => {
   random.seed(1);
   const institutions = times(size.institutions, (index) => {
     const name = random.company.name();
@@ -409,7 +417,7 @@ const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
   });
 
   return {
-    institutions: makeCollection(institutions, {
+    institutions: makeCollection(institutions, caseless, {
       columns: ['id', 'display_name', 'country_code', 'homepage_url', 'works_count', 'cited_by_count'],
       texts: {
         openalex: ({ id }) => [id],
@@ -423,7 +431,7 @@ const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
       },
       searches: { 'display_name.search': ({ display_name }) => display_name },
     }),
-    authors: makeCollection(authors, {
+    authors: makeCollection(authors, caseless, {
       columns: ['id', 'display_name', 'orcid', 'works_count', 'cited_by_count', 'last_known_institutions'],
       texts: {
         'openalex': ({ id }) => [id],
@@ -436,7 +444,7 @@ const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
       },
       searches: { 'display_name.search': ({ display_name }) => display_name },
     }),
-    works: makeCollection(works, {
+    works: makeCollection(works, caseless, {
       columns: ['id', 'title', 'display_name', 'publication_year', 'cited_by_count', 'authorships'],
       texts: {
         'openalex': ({ id }) => [id],
@@ -458,9 +466,9 @@ const makeCollections = (size: OpenAlexSize): Record<string, Collection> => {
 /** A service over generated rows, which are the same for the same size. */
 export const makeOpenAlexService = (
   size: OpenAlexSize,
-  { keyless = false }: OpenAlexServiceOptions = {},
+  { keyless = false, caseless = [] }: OpenAlexServiceOptions = {},
 ): OpenAlexService => {
-  const collections = makeCollections(size);
+  const collections = makeCollections(size, caseless);
   const requests: string[] = [];
   let refusal: { status: number; after: number } | undefined;
 

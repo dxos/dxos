@@ -15,7 +15,7 @@ import type * as Mount from '../Mount.ts';
 import * as Row from '../Row.ts';
 import * as RowId from '../RowId.ts';
 import type * as SourceAdapter from '../SourceAdapter.ts';
-import { type OpenAlexSize, Work, makeOpenAlexService, openAlexMount } from '../testing/index.ts';
+import { type OpenAlexService, type OpenAlexSize, Work, makeOpenAlexService, openAlexMount } from '../testing/index.ts';
 import twoUnknownFilters from '../testing/openalex-records/errors/two-unknown-filters.json';
 import unknownSelect from '../testing/openalex-records/errors/unknown-select.json';
 import * as HttpAdapter from './HttpAdapter.ts';
@@ -315,6 +315,109 @@ describe('HttpAdapter', () => {
       expect((yield* byCount(Filter.neq(worksCount), 'number')).objects).toHaveLength(size.institutions - count);
     }),
   );
+
+  describe('a service that ignores the case of a filter', () => {
+    const caseless = ['country_code', 'display_name'];
+    const byCountry = (country: unknown) =>
+      Query.select(Filter.and(Filter.type(Organization.Organization), Filter.props({ country })));
+
+    /** Shows the country of every institution but each third in lower case. */
+    const mixCase = (service: OpenAlexService) => async (request: Request) => {
+      const response = await service.fetch(request);
+      if (!response.ok) {
+        return response;
+      }
+      const body: { results: { id: string; country_code: string }[] } = await response.json();
+      const results = body.results.map((record) => ({
+        ...record,
+        country_code:
+          Number(record.id.split('/I')[1]) % 3 === 0 ? record.country_code : record.country_code.toLowerCase(),
+      }));
+      return Response.json({ ...body, results });
+    };
+
+    it.effect('gives no row that shows the value in another case', ({ expect }) =>
+      Effect.gen(function* () {
+        const service = makeOpenAlexService(size, { caseless });
+        const { ask } = setup({}, { fetch: service.fetch });
+        const upper = yield* ask(byCountry('US'), { mount: countedMount });
+        expect(upper.objects.length).toBeGreaterThan(50);
+        expect(upper.objects.every(({ country }) => country === 'US')).toBe(true);
+        expect(upper.state.truncated).toBe(false);
+
+        for (const country of ['us', Filter.in('us', 'gb')]) {
+          const lower = yield* ask(byCountry(country), { mount: countedMount });
+          expect(lower.objects).toEqual([]);
+          expect(lower.state).toMatchObject({ state: 'ok', truncated: false });
+        }
+
+        // The service leaves out the rows that show `US`, which are not equal to `us`.
+        const others = yield* ask(byCountry(Filter.neq('us')), { mount: countedMount });
+        expect(others.objects.length).toBeGreaterThan(0);
+        expect(others.state.truncated).toBe(true);
+      }),
+    );
+
+    it.effect('loses and repeats no row over the pages of a walk', ({ expect }) =>
+      Effect.gen(function* () {
+        const service = makeOpenAlexService({ ...size, institutions: 900 }, { caseless });
+        const { ask, walk } = setup({}, { fetch: mixCase(service) });
+        const everything = yield* ask(organizations, { mount: countedMount, limit: 900 });
+        const expected = keysOf(everything).filter((_, index) => everything.objects[index].country === 'us');
+        expect(expected.length).toBeGreaterThan(150);
+
+        for (const limit of [7, 60]) {
+          const pages = yield* walk(byCountry('us'), { mount: countedMount, limit });
+          expect(keysOf(...pages)).toEqual(expected);
+          expect(pages.slice(0, -1).every(({ rows }) => rows.length === limit)).toBe(true);
+          expect(pages.every(({ state }) => !state.truncated)).toBe(true);
+          const skipped = yield* walk(byCountry('us').skip(20), { mount: countedMount, limit });
+          expect(keysOf(...skipped)).toEqual(expected.slice(20));
+        }
+        const ordered = byCountry('us').orderBy(
+          Order.property<{ country: unknown; worksCount: number }>('worksCount', 'desc'),
+        );
+        const pages = yield* walk(ordered, { mount: countedMount, limit: 40 });
+        expect(new Set(keysOf(...pages))).toEqual(new Set(expected));
+        expect(keysOf(...pages)).toHaveLength(expected.length);
+      }),
+    );
+
+    it.effect('checks the rows it reads by key', ({ expect }) =>
+      Effect.gen(function* () {
+        const service = makeOpenAlexService(size, { caseless });
+        const { ask } = setup({}, { fetch: service.fetch });
+        const constrain = { keys: rowKeys(range(0, 40)) };
+        const upper = yield* ask(byCountry('US'), { mount: countedMount, constrain });
+        expect(upper.objects.length).toBeGreaterThan(0);
+        expect((yield* ask(byCountry('us'), { mount: countedMount, constrain })).objects).toEqual([]);
+      }),
+    );
+
+    it.effect('gives a row once when two lists of a split filter match it', ({ expect }) =>
+      Effect.gen(function* () {
+        const service = makeOpenAlexService(size, { caseless });
+        const { ask, walk } = setup({}, { fetch: service.fetch });
+        const all = yield* ask(organizations);
+        const name = String(all.objects.find(({ name }) => /^[A-Z][a-z]+$/.test(String(name).split(' ')[0]))?.name);
+        const expected = keysOf(all).filter((_, index) => all.objects[index].name === name);
+        const names = [name.toUpperCase(), ...range(0, 120).map((index) => `None ${index}`), name];
+        const query = Query.select(Filter.type(Organization.Organization, { name: Filter.in(...names) }));
+        expect(keysOf(yield* ask(query))).toEqual(expected);
+        expect(keysOf(...(yield* walk(query, { limit: 1 })))).toEqual(expected);
+      }),
+    );
+
+    it.effect('stops at the call limit when it drops every row', ({ expect }) =>
+      Effect.gen(function* () {
+        const service = makeOpenAlexService({ ...size, institutions: 32_000 }, { caseless });
+        const { ask } = setup({}, { fetch: service.fetch });
+        const error = yield* Effect.flip(ask(byCountry('us'), { mount: countedMount, limit: 5 }));
+        expect(error._tag).toBe('UnsupportedQueryError');
+        expect(service.requests).toHaveLength(Limits.MAX_REQUESTS);
+      }),
+    );
+  });
 
   it.effect('a filter that contains an author finds the works of that author', ({ expect }) =>
     Effect.gen(function* () {

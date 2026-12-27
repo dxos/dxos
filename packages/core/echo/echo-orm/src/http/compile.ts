@@ -50,7 +50,12 @@ export type Compiled = {
   keys?: readonly string[];
   /** A single ref whose reverse lookup must drop rows whose first key, as {@link spellKey} spells it, is not in `keys`. */
   firstKeyOf?: { path: string; keys: ReadonlySet<string> };
+  /** What a row must also pass, as the service may match more than ECHO does. */
+  checks: readonly Check[];
 };
+
+/** An `eq`, `neq` or `in` of the plan on text, in which a service may ignore case and ECHO never does. */
+export type Check = { field: ValueMapping; filter: ServiceProfile.HttpFilter };
 
 /** A field that shows a value of the row, and not another row. */
 export type ValueField = Exclude<Mount.FieldMapping, RefMapping>;
@@ -61,6 +66,7 @@ type Predicate = {
   /** The keys a row must be among; empty when no row can match. */
   readonly keys?: ReadonlySet<string>;
   readonly firstKeyOf?: Compiled['firstKeyOf'];
+  readonly checks: readonly Check[];
   /** The parts leave out some rows that match. */
   readonly truncated: boolean;
   /** The service cannot take the filter, so no row may be returned for it. */
@@ -88,11 +94,11 @@ const ORDERED_CODECS: ReadonlySet<Mount.Codec> = new Set(['number', 'unix-ms', '
 /** The codecs whose stored values are all integers; the `number` codec also reads decimals. */
 const INTEGER_CODECS: ReadonlySet<Mount.Codec> = new Set(['unix-ms', 'unix-s']);
 
-const ALL: Predicate = { filters: [], truncated: false };
-const NONE: Predicate = { filters: [], keys: new Set(), truncated: false };
+const ALL: Predicate = { filters: [], checks: [], truncated: false };
+const NONE: Predicate = { filters: [], checks: [], keys: new Set(), truncated: false };
 
 /** Stands for a filter that cannot be sent; unlike `NONE`, its negation is not known to match every row. */
-const UNSENT: Predicate = { filters: [], truncated: true, unsent: true };
+const UNSENT: Predicate = { filters: [], checks: [], truncated: true, unsent: true };
 
 /** Translates an ECHO query over one mapped type into one list request of a web API. */
 export const compile = (
@@ -106,7 +112,7 @@ export const compile = (
     const where = and([selection.where, constraint]);
     // Rows that fail a predicate must not pass for an answer, so it is cut instead.
     const cut = where.unsent || where.anyElement || skip > profile.maxOffset;
-    const { filters, keys, firstKeyOf, truncated } = cut ? { ...NONE, truncated: true } : where;
+    const { filters, checks, keys, firstKeyOf, truncated } = cut ? { ...NONE, truncated: true } : where;
     const limit = Math.max(0, Math.trunc(Math.min(request.limit, selection.limit ?? request.limit)));
 
     return {
@@ -131,6 +137,7 @@ export const compile = (
       limit,
       skip,
       truncated,
+      checks,
       ...(keys && { keys: [...keys] }),
       ...(firstKeyOf && { firstKeyOf }),
     };
@@ -365,16 +372,17 @@ const compileValues = (
     return UNSENT;
   }
   const isInteger = codec !== undefined && INTEGER_CODECS.has(codec);
+  const filter: ServiceProfile.HttpFilter = {
+    param: field.filter,
+    op: op === 'eq' && stored.size > 1 ? 'in' : op,
+    values: [...stored],
+    ...(isInteger && { integer: true, ...toExclusive(op, [...stored][0]) }),
+  };
+  const showsText = field.kind === 'enum' || codec === undefined || codec === 'string' || codec === 'iso-date';
   return {
     ...ALL,
-    filters: [
-      {
-        param: field.filter,
-        op: op === 'eq' && stored.size > 1 ? 'in' : op,
-        values: [...stored],
-        ...(isInteger && { integer: true, ...toExclusive(op, [...stored][0]) }),
-      },
-    ],
+    filters: [filter],
+    checks: isMembership && showsText ? [{ field, filter }] : [],
     anyElement: picksElement(field.column),
   };
 };
@@ -503,6 +511,7 @@ const and = (predicates: readonly Predicate[]): Predicate =>
     }
     return {
       filters: [...left.filters, ...right.filters],
+      checks: [...left.checks, ...right.checks],
       ...(keys && { keys }),
       ...(firstKeyOf && { firstKeyOf }),
       truncated: left.truncated || right.truncated,
@@ -528,13 +537,22 @@ const or = (predicates: readonly Predicate[]): Predicate => {
     .map(membershipOf)
     .filter((filter) => filter !== undefined);
   const params = new Set(memberships.map(({ param }) => param));
-  if (memberships.length < alternatives.length || params.size !== 1) {
+  // A row is checked in one field, so two that share a parameter cannot be told apart.
+  const fields = new Set(alternatives.map(({ checks: [check] }) => check?.field));
+  if (memberships.length < alternatives.length || params.size !== 1 || fields.size !== 1) {
     return UNSENT;
   }
   const [param] = params;
+  const [field] = fields;
+  const filter: ServiceProfile.HttpFilter = {
+    param,
+    op: 'in',
+    values: [...new Set(memberships.flatMap(({ values }) => values))],
+  };
   return {
     ...ALL,
-    filters: [{ param, op: 'in', values: [...new Set(memberships.flatMap(({ values }) => values))] }],
+    filters: [filter],
+    checks: field ? [{ field, filter }] : [],
     anyElement: alternatives.some(({ anyElement }) => anyElement),
     ...(path !== undefined && {
       firstKeyOf: { path, keys: new Set(alternatives.flatMap(({ firstKeyOf }) => [...(firstKeyOf?.keys ?? [])])) },
@@ -550,15 +568,25 @@ const not = (predicate: Predicate): Predicate => {
     return NONE;
   }
   const membership = membershipOf(predicate);
-  return membership
-    ? {
-        filters: membership.values.map((value) => ({ param: membership.param, op: 'neq', values: [value] })),
-        // The service also leaves out a row that has an excluded value in another element.
-        truncated: Boolean(
-          predicate.anyElement || (predicate.firstKeyOf !== undefined && picksElement(predicate.firstKeyOf.path)),
-        ),
-      }
-    : UNSENT;
+  if (!membership) {
+    return UNSENT;
+  }
+  const filters = membership.values.map((value): ServiceProfile.HttpFilter => ({
+    param: membership.param,
+    op: 'neq',
+    values: [value],
+  }));
+  return {
+    filters,
+    checks: predicate.checks.flatMap(({ field }) => filters.map((filter) => ({ field, filter }))),
+    truncated: Boolean(
+      // The service also leaves out a row that has an excluded value in another element.
+      predicate.anyElement ||
+      (predicate.firstKeyOf !== undefined && picksElement(predicate.firstKeyOf.path)) ||
+      // It may leave out one that differs from the value in case alone; the codes of an enum have no case.
+      predicate.checks.some(({ field }) => field.kind === 'column'),
+    ),
+  };
 };
 
 const intersect = (left: ReadonlySet<string>, right: ReadonlySet<string>): ReadonlySet<string> =>

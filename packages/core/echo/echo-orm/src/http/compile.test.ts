@@ -156,6 +156,8 @@ const predicateOf = (type: Filter.Any, ...filters: Filter.Any[]) => {
 };
 
 const sent = (...filters: unknown[]) => ({ filters, truncated: false, keys: undefined, firstKeyOf: undefined });
+/** Rows whose text differs from the excluded value in case alone are lost where the service ignores case. */
+const sentInPart = (...filters: unknown[]) => ({ ...sent(...filters), truncated: true });
 const nothing = { ...sent(), keys: [] };
 const cut = { ...nothing, truncated: true };
 
@@ -537,12 +539,48 @@ describe('compile', () => {
 
   it('a not of an eq or an in excludes each value', ({ expect }) => {
     expect(predicateOf(organizationType, Filter.not(byName('A')))).toEqual(
-      sent({ param: 'display_name', op: 'neq', values: ['A'] }),
+      sentInPart({ param: 'display_name', op: 'neq', values: ['A'] }),
     );
     expect(predicateOf(organizationType, byName(Filter.not(Filter.in('A', 'B'))))).toEqual(
-      sent({ param: 'display_name', op: 'neq', values: ['A'] }, { param: 'display_name', op: 'neq', values: ['B'] }),
+      sentInPart(
+        { param: 'display_name', op: 'neq', values: ['A'] },
+        { param: 'display_name', op: 'neq', values: ['B'] },
+      ),
     );
     expect(predicateOf(organizationType, Filter.nothing())).toEqual(nothing);
+  });
+
+  it('text and enums that were matched for equality are to be checked in the row', ({ expect }) => {
+    const [name, , description, status] = organizations.fields;
+    const updated = works.fields.find(({ field }) => field === 'updated');
+    const checksOf = (type: Filter.Any, ...filters: Filter.Any[]) => {
+      const { plan, checks } = compiled(Query.select(Filter.and(type, ...filters)));
+      return checks.map(({ field, filter }) => [field, plan.filters.indexOf(filter)]);
+    };
+    expect(checksOf(organizationType, byName('A'), Filter.props({ status: 'active', description: 'B' }))).toEqual([
+      [name, 0],
+      [status, 1],
+      [description, 2],
+    ]);
+    expect(checksOf(organizationType, Filter.or(byName('A'), byName('B')))).toEqual([[name, 0]]);
+    expect(checksOf(organizationType, Filter.not(byName(Filter.in('A', 'B'))))).toEqual([
+      [name, 0],
+      [name, 1],
+    ]);
+    expect(checksOf(workType, Filter.props({ updated: '2020-01-01' }))).toEqual([[updated, 0]]);
+    for (const filter of [byYear(2020), Filter.props({ open: true }), Filter.props({ updated: Filter.gt('2020') })]) {
+      expect(checksOf(workType, filter), Filter.pretty(filter)).toEqual([]);
+    }
+    expect(checksOf(organizationType, byName(Filter.text('lab')))).toEqual([]);
+  });
+
+  it('an or of two fields under one parameter cuts the answer, as a row is checked in one field', ({ expect }) => {
+    const label: Mount.FieldMapping = { kind: 'column', field: 'label', column: 'label', filter: 'display_name' };
+    const { keys, truncated } = compiled(
+      Query.select(Filter.and(organizationType, Filter.or(byName('A'), Filter.props({ label: 'B' })))),
+      { mount: { ...mount, types: [{ ...organizations, fields: [...organizations.fields, label] }] } },
+    );
+    expect({ keys, truncated }).toEqual({ keys: [], truncated: true });
   });
 
   it('an order uses the sort name of the field and ends with the id', ({ expect }) => {

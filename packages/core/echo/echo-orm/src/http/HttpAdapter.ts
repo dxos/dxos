@@ -15,7 +15,7 @@ import * as Row from '../Row.ts';
 import { unsupported } from '../selection.ts';
 import { type SortValue, compareSortKeys, toSortKey } from '../sortKey.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
-import { type Compiled, type ValueField, compile, spellKey } from './compile.ts';
+import { type Check, type Compiled, type ValueField, compile, spellKey } from './compile.ts';
 import { makeProbe, refusedValue, unknownNames, without } from './probe.ts';
 import { toRow } from './record.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
@@ -130,7 +130,12 @@ type Window = { position?: Position; skip: number; wanted: number; whole?: boole
 /** The filters of one list; `split` holds the part of a longer filter that this list asks for. */
 type Batch = {
   filters: readonly ServiceProfile.HttpFilter[];
-  split?: { param: string; values: ReadonlySet<ServiceProfile.Scalar> };
+  split?: {
+    param: string;
+    values: ReadonlySet<ServiceProfile.Scalar>;
+    /** The text field that shows which list a row belongs to, as the service may match it in several. */
+    textField?: ValueField;
+  };
 };
 
 /** What the readers of one query share. */
@@ -223,9 +228,11 @@ const makeRead = (
       }
       return { read: readList(context, [{ filters: plan.filters }], plan.order), ordersHere: false };
     }
+    // A code of an enum has no case, so one list alone matches it.
+    const textField = compiled.checks.find((check) => check.filter === filter && check.field.kind === 'column')?.field;
     const batches = chunk(filter.values, profile.maxKeys).map((values): Batch => ({
       filters: plan.filters.map((other) => (other === filter ? { ...filter, values } : other)),
-      split: { param: filter.param, values: new Set(values) },
+      split: { param: filter.param, values: new Set(values), textField },
     }));
     yield* checkRequests(batches.length);
     const readAll = readList(context, batches, []);
@@ -244,7 +251,7 @@ const readList =
       const { plan, mapping } = compiled;
       const judge = makeJudge(request, compiled, batches);
       // A skip by page number would count the rows that are dropped here.
-      const drops = compiled.firstKeyOf !== undefined || batches.length > 1;
+      const drops = compiled.firstKeyOf !== undefined || compiled.checks.length > 0 || batches.length > 1;
       let skip = drops ? window.skip : 0;
       let cut = false;
       let place: Place | undefined = window.position
@@ -479,10 +486,10 @@ const nextPlace = (
 /** `hidden` is a row the service matched by a key its record does not show. */
 type Verdict = 'keep' | 'drop' | 'hidden';
 
-/** Tells the rows to keep: those whose ref shows a key asked for, each in the first batch that asks for it. */
+/** Tells the rows to keep: those that show the text or the key asked for, each in the first batch that asks for it. */
 const makeJudge = (
   { mount, mounts = [] }: SourceAdapter.SourceQuery,
-  { mapping, firstKeyOf }: Compiled,
+  { mapping, firstKeyOf, checks }: Compiled,
   batches: readonly Batch[],
 ): ((row: Row.SqlRow, batch: number) => Verdict) => {
   const refs = mapping.fields.filter((field) => field.kind === 'ref');
@@ -496,7 +503,14 @@ const makeJudge = (
     if (firstKeyOf && !keysOf(singles, row).some((key) => firstKeyOf.keys.has(key))) {
       return 'drop';
     }
-    const param = batches[batch]?.split?.param;
+    if (!checks.every((check) => passes(check, row))) {
+      return 'drop';
+    }
+    const { param, textField, values } = batches[batch]?.split ?? {};
+    if (textField) {
+      const shown = Row.readValue(textField, row);
+      return typeof shown === 'string' && values?.has(shown) ? 'keep' : 'drop';
+    }
     const fields = refs.filter(({ filter }) => param !== undefined && filter === param);
     // A field that is no ref shows one value, which only one batch holds.
     if (fields.length === 0) {
@@ -507,6 +521,13 @@ const makeJudge = (
     // Which batches match a hidden key is unknown, so the row could come twice.
     return first === -1 ? 'hidden' : first === batch ? 'keep' : 'drop';
   };
+};
+
+/** Whether what the row shows passes the filter as ECHO compares it. */
+const passes = ({ field, filter: { op, values } }: Check, row: Row.SqlRow): boolean => {
+  const shown = Row.readValue(field, row);
+  const isListed = values.some((value) => (field.kind === 'enum' ? field.values[Number(value)] : value) === shown);
+  return isListed !== (op === 'neq');
 };
 
 /** The values a row sorts by, then its key. */
