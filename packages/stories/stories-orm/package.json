@@ -24,7 +24,6 @@
     "@dxos/echo-protocol": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/keys": "workspace:*",
-    "@dxos/protocols": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
@@ -39,6 +38,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@dxos/protocols": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/sql-sqlite": "workspace:*",
     "@storybook/react-vite": "catalog:",
