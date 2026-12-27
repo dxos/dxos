@@ -1,0 +1,458 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+
+import { DXN, Filter, Order, Query, Ref, Type } from '@dxos/echo';
+import { EID, EntityId } from '@dxos/keys';
+import { Organization, Person } from '@dxos/types';
+
+import type * as Mount from '../Mount.ts';
+import * as RowId from '../RowId.ts';
+import * as SourceAdapter from '../SourceAdapter.ts';
+import { compile } from './compile.ts';
+import { profile } from './openalex.ts';
+
+class Work extends Type.makeObject<Work>(DXN.make('com.example.type.work', '0.1.0'))(
+  Schema.Struct({
+    title: Schema.String,
+    year: Schema.Number,
+    published: Schema.String,
+    raw: Schema.Any,
+    authors: Schema.Array(Ref.Ref(Person.Person)),
+  }),
+) {}
+
+const mappedType = (type: Type.AnyEntity) => ({
+  typename: Type.getTypename(type),
+  version: Type.getVersion(type),
+  writable: false,
+});
+
+const idOf = (letter: string): Mount.IdStrategy => ({
+  kind: 'integer',
+  columns: ['id'],
+  strip: `https://openalex.org/${letter}`,
+});
+
+const organizations: Mount.TypeMapping = {
+  ...mappedType(Organization.Organization),
+  table: 'institutions',
+  id: idOf('I'),
+  fields: [
+    {
+      kind: 'column',
+      field: 'name',
+      column: 'display_name',
+      filter: 'display_name',
+      search: 'display_name.search',
+      sort: 'display_name',
+    },
+    { kind: 'column', field: 'website', column: 'homepage_url' },
+    { kind: 'column', field: 'description', column: 'about', filter: 'about', search: 'about.search' },
+    {
+      kind: 'enum',
+      field: 'status',
+      column: 'type',
+      values: ['prospect', 'qualified', 'active', 'commit', 'reject'],
+      filter: 'type',
+    },
+    { kind: 'const', field: 'image', value: 'https://example.com/logo.png' },
+  ],
+};
+
+const people: Mount.TypeMapping = {
+  ...mappedType(Person.Person),
+  table: 'authors',
+  id: idOf('A'),
+  fields: [
+    {
+      kind: 'concat',
+      field: 'fullName',
+      columns: ['given', 'family'],
+      separator: ' ',
+      filter: 'display_name',
+      sort: 'display_name',
+    },
+    {
+      kind: 'ref',
+      field: 'organization',
+      columns: ['last_known_institutions.0.id'],
+      target: Type.getTypename(Organization.Organization),
+      filter: 'last_known_institutions.id',
+    },
+  ],
+};
+
+const works: Mount.TypeMapping = {
+  ...mappedType(Work),
+  table: 'works',
+  id: idOf('W'),
+  fields: [
+    { kind: 'column', field: 'title', column: 'title' },
+    {
+      kind: 'column',
+      field: 'year',
+      column: 'publication_year',
+      codec: 'number',
+      filter: 'publication_year',
+      sort: 'publication_year',
+    },
+    { kind: 'column', field: 'published', column: 'published', codec: 'unix-s', filter: 'published' },
+    { kind: 'column', field: 'raw', column: 'raw', codec: 'json', filter: 'raw' },
+    {
+      kind: 'ref',
+      field: 'authors',
+      columns: ['authorships.*.author.id'],
+      target: Type.getTypename(Person.Person),
+      many: true,
+      filter: 'author.id',
+    },
+  ],
+};
+
+const mount: Mount.Mount = { name: 'openalex', source: 'openalex', tag: 3, types: [organizations, people, works] };
+
+type Options = Partial<Omit<SourceAdapter.SourceQuery, 'query'>>;
+
+const compileQuery = (query: Query.Any, options: Options = {}) =>
+  compile(
+    { mount, limit: 50, resolveId: (id) => RowId.decodeInteger([mount], id), ...options, query: query.ast },
+    profile,
+  );
+
+const compiled = (query: Query.Any, options?: Options) => Result.getOrThrow(compileQuery(query, options));
+
+const isUnsupported = (query: Query.Any, options?: Options): boolean => {
+  const result = compileQuery(query, options);
+  return Result.isFailure(result) && result.failure instanceof SourceAdapter.UnsupportedQueryError;
+};
+
+const organizationType = Filter.type(Organization.Organization);
+const personType = Filter.type(Person.Person);
+const workType = Filter.type(Work);
+
+/** The part of a compiled query that its predicates decide. */
+const predicateOf = (type: Filter.Any, ...filters: Filter.Any[]) => {
+  const { plan, truncated, keys, firstKeyOf } = compiled(Query.select(Filter.and(type, ...filters)));
+  return { filters: plan.filters, truncated, keys, firstKeyOf };
+};
+
+const sent = (...filters: unknown[]) => ({ filters, truncated: false, keys: undefined, firstKeyOf: undefined });
+const dropped = { ...sent(), truncated: true };
+const nothing = { ...sent(), keys: [] };
+
+const byName = (name: Filter.Any | string) => Filter.props({ name });
+const byYear = (year: Filter.Any | number | string) => Filter.props({ year });
+
+const refTo = (mapping: Mount.TypeMapping, key: bigint) =>
+  Effect.map(RowId.encode(mount, mapping, [key]), (entityId) => Ref.fromURI(EID.make({ entityId })));
+
+describe('compile', () => {
+  it('a type gives its collection, fields, first page and page size', ({ expect }) => {
+    const { mapping, plan, order, limit, skip, truncated, keys, firstKeyOf } = compiled(Query.select(organizationType));
+    expect(mapping).toBe(organizations);
+    expect(plan).toEqual({
+      collection: 'institutions',
+      select: ['id', 'display_name', 'homepage_url', 'about', 'type'],
+      filters: [],
+      order: [],
+      page: { kind: 'first' },
+      pageSize: 50,
+    });
+    expect(order).toEqual([{ path: 'id', direction: 'asc', integer: true, text: false }]);
+    expect({ limit, skip, truncated, keys, firstKeyOf }).toEqual({
+      limit: 50,
+      skip: 0,
+      truncated: false,
+      keys: undefined,
+      firstKeyOf: undefined,
+    });
+  });
+
+  it('comparisons, in and range are sent under the filter name of the field', ({ expect }) => {
+    for (const op of ['gt', 'gte', 'lt', 'lte', 'eq', 'neq'] as const) {
+      expect(predicateOf(workType, byYear(Filter[op](2020)))).toEqual(
+        sent({ param: 'publication_year', op, values: [2020] }),
+      );
+    }
+    expect(predicateOf(organizationType, byName(Filter.in('A', 'B', 'A')))).toEqual(
+      sent({ param: 'display_name', op: 'in', values: ['A', 'B'] }),
+    );
+    expect(predicateOf(workType, byYear(Filter.between(2019, 2021)))).toEqual(
+      sent(
+        { param: 'publication_year', op: 'gte', values: [2019] },
+        { param: 'publication_year', op: 'lte', values: [2021] },
+      ),
+    );
+  });
+
+  it('each of several properties is a filter', ({ expect }) => {
+    const expected = sent(
+      { param: 'display_name', op: 'eq', values: ['A'] },
+      { param: 'type', op: 'eq', values: ['active'] },
+    );
+    expect(predicateOf(Filter.type(Organization.Organization, { name: 'A', status: 'active' }))).toEqual(expected);
+    expect(predicateOf(organizationType, byName('A'), Filter.props({ status: 'active' }))).toEqual(expected);
+    // A filter around a selection acts as if it were part of it.
+    const { plan } = compiled(
+      Query.select(Filter.type(Organization.Organization, { name: 'A' })).select({ status: 'active' }),
+    );
+    expect(plan.filters).toEqual(expected.filters);
+  });
+
+  it('a value is sent as the service stores it, and one the field cannot hold matches nothing', ({ expect }) => {
+    expect(predicateOf(workType, Filter.props({ published: Filter.gt('1970-01-01T00:01:00.000Z') }))).toEqual(
+      sent({ param: 'published', op: 'gt', values: [60] }),
+    );
+    expect(predicateOf(workType, Filter.props({ published: 'never' }))).toEqual(nothing);
+    expect(predicateOf(workType, byYear('2020'))).toEqual(nothing);
+    expect(predicateOf(workType, byYear(Filter.neq('2020')))).toEqual(sent());
+    expect(predicateOf(organizationType, byName(Filter.eq(null)))).toEqual(nothing);
+    expect(predicateOf(organizationType, byName(Filter.neq(null)))).toEqual(sent());
+    expect(predicateOf(organizationType, byName(Filter.in()))).toEqual(nothing);
+  });
+
+  it('a text search uses the first field that names a search parameter', ({ expect }) => {
+    expect(predicateOf(organizationType, Filter.text('michigan'))).toEqual(
+      sent({ param: 'display_name.search', op: 'search', values: ['michigan'] }),
+    );
+    expect(predicateOf(organizationType, Filter.props({ description: Filter.text('lab') }))).toEqual(
+      sent({ param: 'about.search', op: 'search', values: ['lab'] }),
+    );
+    expect(predicateOf(organizationType, Filter.text(' '))).toEqual(nothing);
+    expect(predicateOf(personType, Filter.text('ada'))).toEqual(dropped);
+    expect(predicateOf(organizationType, Filter.text('lab', { type: 'vector' }))).toEqual(dropped);
+  });
+
+  it('a predicate the service cannot take is dropped and the answer truncated', ({ expect }) => {
+    const cases: [Filter.Any, Filter.Any][] = [
+      [organizationType, Filter.props({ website: 'https://dxos.org' })],
+      [organizationType, Filter.props({ unmapped: 1 })],
+      [organizationType, Filter.props({ image: 'https://example.com/logo.png' })],
+      [organizationType, byName(Filter.eq(undefined))],
+      [organizationType, byName(Filter.contains('A'))],
+      [organizationType, Filter.or(byName('A'), Filter.props({ status: 'active' }))],
+      [organizationType, Filter.or(byName('A'), Filter.props({ website: 'https://dxos.org' }))],
+      [organizationType, Filter.not(Filter.and(byName('A'), Filter.props({ status: 'active' })))],
+      [organizationType, Filter.not(Filter.text('A'))],
+      [organizationType, Filter.not(Filter.props({ website: 'https://dxos.org' }))],
+      [organizationType, Filter.tag('starred')],
+      [personType, Filter.props({ fullName: 'Ada Lovelace' })],
+      [workType, Filter.props({ raw: 'text' })],
+      [workType, Filter.not(byYear(Filter.gt(2020)))],
+    ];
+    for (const [type, filter] of cases) {
+      expect(predicateOf(type, filter), Filter.pretty(filter)).toEqual(dropped);
+    }
+  });
+
+  it('a dropped predicate leaves those beside it', ({ expect }) => {
+    expect(predicateOf(organizationType, byName('A'), Filter.props({ website: 'https://dxos.org' }))).toEqual({
+      ...sent({ param: 'display_name', op: 'eq', values: ['A'] }),
+      truncated: true,
+    });
+  });
+
+  it('an or over one parameter is an in', ({ expect }) => {
+    const expected = sent({ param: 'display_name', op: 'in', values: ['A', 'B', 'C'] });
+    expect(predicateOf(organizationType, Filter.or(byName('A'), byName(Filter.in('B', 'C'))))).toEqual(expected);
+    expect(predicateOf(organizationType, byName(Filter.or(Filter.eq('A'), Filter.in('B', 'C'))))).toEqual(expected);
+  });
+
+  it('a not of an eq or an in excludes each value', ({ expect }) => {
+    expect(predicateOf(organizationType, Filter.not(byName('A')))).toEqual(
+      sent({ param: 'display_name', op: 'neq', values: ['A'] }),
+    );
+    expect(predicateOf(organizationType, byName(Filter.not(Filter.in('A', 'B'))))).toEqual(
+      sent({ param: 'display_name', op: 'neq', values: ['A'] }, { param: 'display_name', op: 'neq', values: ['B'] }),
+    );
+    expect(predicateOf(organizationType, Filter.nothing())).toEqual(nothing);
+  });
+
+  it('an order uses the sort name of the field and ends with the id', ({ expect }) => {
+    const id = { path: 'id', direction: 'asc', integer: true, text: false };
+    const named = compiled(Query.select(organizationType).orderBy(Order.property('name', 'desc')));
+    expect(named.order).toEqual([{ path: 'display_name', direction: 'desc', integer: false, text: true }, id]);
+    expect(named.plan.order).toEqual([{ param: 'display_name', direction: 'desc' }]);
+
+    const dated = compiled(Query.select(workType).orderBy(Order.property('year', 'asc')));
+    expect(dated.order).toEqual([{ path: 'publication_year', direction: 'asc', integer: false, text: false }, id]);
+
+    const joined = compiled(Query.select(personType).orderBy(Order.property('fullName', 'asc')));
+    expect(joined.order[0]).toEqual({ path: 'given', direction: 'asc', integer: false, text: true });
+  });
+
+  it('an order the service has no parameter for is refused', ({ expect }) => {
+    for (const property of ['website', 'image', 'unmapped']) {
+      const query = Query.select(Filter.type(Type.getURI(Organization.Organization)));
+      expect(isUnsupported(query.orderBy(Order.property(property, 'asc'))), property).toBe(true);
+    }
+    expect(isUnsupported(Query.select(organizationType).orderBy(Order.natural()))).toBe(true);
+  });
+
+  it.effect('ids are keys as the service spells them', ({ expect }) =>
+    Effect.gen(function* () {
+      const first = yield* RowId.encode(mount, organizations, [27837315n]);
+      const second = yield* RowId.encode(mount, organizations, [5n]);
+      const person = yield* RowId.encode(mount, people, [5n]);
+      const byId = compiled(Query.select(Filter.id(first, second)));
+      expect(byId.mapping).toBe(organizations);
+      expect(byId.keys).toEqual(['I27837315', 'I5']);
+      expect(byId.plan.filters).toEqual([]);
+
+      expect(predicateOf(organizationType, Filter.id(person, EntityId.random()))).toEqual(nothing);
+      expect(predicateOf(organizationType, Filter.id(first, second), Filter.id(second)).keys).toEqual(['I5']);
+      expect(predicateOf(organizationType, Filter.not(Filter.id(first)))).toEqual(dropped);
+
+      const constrained = compiled(Query.select(Filter.id(first, second)), { constrain: { keys: [[5n], [6n]] } });
+      expect(constrained.keys).toEqual(['I5']);
+    }),
+  );
+
+  it('a key with no prefix to strip is its own spelling', ({ expect }) => {
+    const mapping: Mount.TypeMapping = { ...organizations, id: { kind: 'hash', columns: ['ror'] } };
+    const { keys, order } = compiled(Query.select(organizationType), {
+      mount: { ...mount, types: [mapping] },
+      constrain: { keys: [['a/b']] },
+    });
+    expect(keys).toEqual(['a/b']);
+    expect(order).toEqual([{ path: 'ror', direction: 'asc', integer: false, text: false }]);
+  });
+
+  it.effect('a ref filter takes the key of the target', ({ expect }) =>
+    Effect.gen(function* () {
+      const organization = yield* refTo(organizations, 7n);
+      const other = yield* refTo(organizations, 8n);
+      const author = yield* refTo(people, 7n);
+      const param = 'last_known_institutions.id';
+      const path = 'last_known_institutions.0.id';
+
+      // `Filter.in` leaves its refs to be encoded with the query.
+      const encoded = [organization, other].map((ref) => ref.noInline().encode());
+
+      // The service matches any institution of an author, and the field shows the first.
+      expect(predicateOf(personType, Filter.props({ organization }))).toEqual({
+        ...sent({ param, op: 'eq', values: ['I7'] }),
+        firstKeyOf: { path, keys: new Set(['I7']) },
+      });
+      expect(predicateOf(personType, Filter.props({ organization: Filter.in(...encoded) }))).toEqual({
+        ...sent({ param, op: 'in', values: ['I7', 'I8'] }),
+        firstKeyOf: { path, keys: new Set(['I7', 'I8']) },
+      });
+      expect(
+        predicateOf(personType, Filter.or(Filter.props({ organization }), Filter.props({ organization: other }))),
+      ).toEqual({
+        ...sent({ param, op: 'in', values: ['I7', 'I8'] }),
+        firstKeyOf: { path, keys: new Set(['I7', 'I8']) },
+      });
+      // An author whose second institution is excluded is lost.
+      expect(predicateOf(personType, Filter.not(Filter.props({ organization })))).toEqual({
+        ...sent({ param, op: 'neq', values: ['I7'] }),
+        truncated: true,
+      });
+
+      expect(predicateOf(workType, Filter.props({ authors: author }))).toEqual(
+        sent({ param: 'author.id', op: 'eq', values: ['A7'] }),
+      );
+      // A row of another type is never the target.
+      expect(predicateOf(personType, Filter.props({ organization: author }))).toEqual(nothing);
+    }),
+  );
+
+  it('a constraint on a ref is an in filter', ({ expect }) => {
+    const single = compiled(Query.select(personType), { constrain: { field: 'organization', keys: [[7n], [8n]] } });
+    expect(single.plan.filters).toEqual([{ param: 'last_known_institutions.id', op: 'in', values: ['I7', 'I8'] }]);
+    expect(single.firstKeyOf).toEqual({ path: 'last_known_institutions.0.id', keys: new Set(['I7', 'I8']) });
+    expect(single.keys).toBeUndefined();
+
+    const many = compiled(Query.select(workType), { constrain: { field: 'authors', keys: [[7n]] } });
+    expect(many.plan.filters).toEqual([{ param: 'author.id', op: 'in', values: ['A7'] }]);
+    expect(many.firstKeyOf).toBeUndefined();
+
+    expect(compiled(Query.select(workType), { constrain: { field: 'authors', keys: [] } }).keys).toEqual([]);
+    expect(isUnsupported(Query.select(workType), { constrain: { field: 'title', keys: [['a']] } })).toBe(true);
+  });
+
+  it.effect('a constraint and a filter on one ref both hold for the first key', ({ expect }) =>
+    Effect.gen(function* () {
+      const organization = yield* refTo(organizations, 7n);
+      const query = Query.select(Filter.and(personType, Filter.props({ organization })));
+      const both = compiled(query, { constrain: { field: 'organization', keys: [[7n], [8n]] } });
+      expect(both.plan.filters.map(({ values }) => values)).toEqual([['I7'], ['I7', 'I8']]);
+      expect(both.firstKeyOf?.keys).toEqual(new Set(['I7']));
+      expect(both.truncated).toBe(false);
+
+      // The service would answer with the authors that have both institutions.
+      expect(compiled(query, { constrain: { field: 'organization', keys: [[8n]] } }).keys).toEqual([]);
+    }),
+  );
+
+  it('a ref key is spelled by the mount that maps its target', ({ expect }) => {
+    const target: Mount.Mount = { ...mount, name: 'other', tag: 4, types: [{ ...organizations, id: idOf('X') }] };
+    const constrain = { field: 'organization', keys: [[7n]] };
+    const only = { ...mount, types: [people] };
+    const { plan } = compiled(Query.select(personType), { mount: only, mounts: [only, target], constrain });
+    expect(plan.filters).toEqual([{ param: 'last_known_institutions.id', op: 'in', values: ['X7'] }]);
+    // No mount maps the target, so no row shows the ref.
+    expect(compiled(Query.select(personType), { mount: only, constrain }).keys).toEqual([]);
+  });
+
+  it('a constraint the service cannot take returns no rows', ({ expect }) => {
+    const mapping: Mount.TypeMapping = {
+      ...people,
+      fields: [
+        {
+          kind: 'ref',
+          field: 'organization',
+          columns: ['last_known_institutions.0.id'],
+          target: organizations.typename,
+        },
+      ],
+    };
+    const { keys, truncated } = compiled(Query.select(personType), {
+      mount: { ...mount, types: [organizations, mapping] },
+      constrain: { field: 'organization', keys: [[7n]] },
+    });
+    expect({ keys, truncated }).toEqual({ keys: [], truncated: true });
+  });
+
+  it('limit and skip', ({ expect }) => {
+    const query = Query.select(organizationType);
+    const pick = (value: Query.Any, limit = 500) => {
+      const { plan, limit: rows, skip, truncated } = compiled(value, { limit });
+      return { pageSize: plan.pageSize, limit: rows, skip, truncated };
+    };
+    expect(pick(query)).toEqual({ pageSize: 200, limit: 500, skip: 0, truncated: false });
+    expect(pick(query.limit(20))).toEqual({ pageSize: 20, limit: 20, skip: 0, truncated: false });
+    expect(pick(query.limit(20), 10)).toEqual({ pageSize: 10, limit: 10, skip: 0, truncated: false });
+    expect(pick(query.skip(5).limit(20))).toEqual({ pageSize: 20, limit: 20, skip: 5, truncated: false });
+    expect(pick(query.limit(20).skip(5))).toEqual({ pageSize: 15, limit: 15, skip: 5, truncated: false });
+    expect(pick(query.limit(5).skip(20)).limit).toBe(0);
+    expect(pick(query.skip(10_000)).truncated).toBe(false);
+    expect(pick(query.skip(20_000)).truncated).toBe(true);
+  });
+
+  it('query clauses that are not one list request are refused', ({ expect }) => {
+    const cases: Query.Any[] = [
+      Query.select(personType).reference('organization'),
+      Query.select(organizationType).referencedBy(Person.Person, 'organization'),
+      Query.all(Query.select(organizationType), Query.select(organizationType)),
+      Query.select(organizationType).limit(5).select({ name: 'A' }),
+      Query.select(organizationType).limit(5).orderBy(Order.property('name', 'asc')),
+      Query.select(Filter.everything()),
+      Query.select(Filter.or(organizationType, personType)),
+    ];
+    for (const query of cases) {
+      expect(isUnsupported(query), Query.pretty(query)).toBe(true);
+    }
+  });
+
+  it('deleted objects are never rows', ({ expect }) => {
+    expect(compiled(Query.select(organizationType).options({ deleted: 'only' })).keys).toEqual([]);
+  });
+});
