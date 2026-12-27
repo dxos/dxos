@@ -1459,3 +1459,10 @@ decision D-50: Mapped rows sort by the UTF-8 bytes of text, with null first asce
   affects: [F-4.12, F-4.6]
   why: The merge compares values from several sources, so all must sort by one rule. The codes of an enum can differ between tables, while its literals belong to the ECHO type.
 ```
+
+```mdl
+decision D-51: A large external dataset behind a web API is not copied into a SQL database. A virtual adapter maps ECHO queries onto OpenAPI calls to the service that holds it.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [Source, SourceAdapter]
+```
