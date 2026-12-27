@@ -301,6 +301,33 @@ export const threadAnswer = (
 ): Effect.Effect<string | undefined, never, Database.Service> =>
   Effect.map(load(feed, Reducer.thread), ({ state }) => finalAnswer(state, thread) || undefined);
 
+/**
+ * The last thing the assistant said in the turn or thread that answered `prompt`, up to the next prompt there: one a
+ * person typed, or one of `others`. What the harness adds along the way (a background tool's result) is part of the
+ * answer's turn, and so is a prompt the running turn took up. Undefined when the assistant said nothing.
+ */
+export const answerTo = (
+  feed: Feed.Feed,
+  prompt: Trajectory.EventId,
+  { others = new Set() }: { others?: ReadonlySet<Trajectory.EventId> } = {},
+): Effect.Effect<string | undefined, never, Database.Service> =>
+  Effect.map(load(feed, Reducer.thread), ({ state }) => {
+    const start = state.items.findIndex(({ id, status }) => id === prompt && status === 'consumed');
+    if (start === -1) {
+      return undefined;
+    }
+    const { lane, thread } = state.items[start];
+    const turn = state.items.slice(start + 1).filter((item) => item.lane === lane);
+    const next = turn.findIndex(
+      (item) =>
+        (item.thread === undefined || item.thread !== thread) &&
+        (others.has(item.id) ||
+          (item.sender.role === 'user' &&
+            item.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic'))),
+    );
+    return lastAnswer(next === -1 ? turn : turn.slice(0, next)) || undefined;
+  });
+
 /** Ends a thread without joining it to main. */
 export const closeThread = (
   feed: Feed.Feed,
@@ -366,8 +393,11 @@ export const delegatedThread = Effect.fnUntraced(function* (
 
 /** The text of a lane's last assistant message: what a subagent answers. */
 const finalAnswer = (view: Reducer.ThreadView, lane: Trajectory.ThreadId): string =>
-  view.items
-    .filter((item) => item.lane === lane && item.sender.role === 'assistant' && item.status !== 'rewound')
+  lastAnswer(view.items.filter((item) => item.lane === lane));
+
+const lastAnswer = (items: Reducer.ThreadView['items']): string =>
+  items
+    .filter((item) => item.sender.role === 'assistant' && item.status !== 'rewound')
     .map((item) => Message.extractText(Message.make({ sender: 'assistant', blocks: [...item.blocks] })).trim())
     .filter((value) => value.length > 0)
     .at(-1) ?? '';

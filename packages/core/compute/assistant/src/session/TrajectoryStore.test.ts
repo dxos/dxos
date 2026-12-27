@@ -139,4 +139,41 @@ describe('TrajectoryStore', () => {
       ]);
     }).pipe(Effect.provide(TestLayer)),
   );
+
+  it.effect('an answer ends at the next turn, not at a prompt its own turn took up', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(TrajectoryStore.makeFeed());
+      const typed = (text: string) =>
+        Trajectory.make({ payload: { _tag: 'message', blocks: [{ _tag: 'text', text }] }, sender: { role: 'user' } });
+      const consume = (event: Trajectory.Event, thread?: Trajectory.ThreadId) =>
+        Trajectory.make({
+          payload: { _tag: 'promptConsume', message: event.id },
+          sender: { role: 'assistant' },
+          thread,
+        });
+      const says = (text: string, thread?: Trajectory.ThreadId) =>
+        Trajectory.make({
+          payload: { _tag: 'message', blocks: [{ _tag: 'text', text }] },
+          sender: { role: 'assistant' },
+          thread,
+        });
+
+      const [first, steered, second, refused, queued] = ['first', 'steered', 'second', 'refused', 'queued'].map(typed);
+      yield* TrajectoryStore.append(feed, [first]);
+      const one = yield* TrajectoryStore.beginTurn(feed);
+      yield* TrajectoryStore.append(feed, [consume(first, one), says('Looking.', one)]);
+      yield* TrajectoryStore.append(feed, [steered, consume(steered, one), says('Both done.', one)]);
+      yield* TrajectoryStore.append(feed, [second]);
+      const two = yield* TrajectoryStore.beginTurn(feed);
+      yield* TrajectoryStore.append(feed, [consume(second, two), says('Second done.', two)]);
+      // A reply written without a turn.
+      yield* TrajectoryStore.append(feed, [refused, consume(refused), says('Nobody of that name.'), queued]);
+
+      const answers = yield* Effect.forEach([first, steered, second, refused, queued], ({ id }) =>
+        TrajectoryStore.answerTo(feed, id),
+      );
+      expect(answers).toEqual(['Both done.', 'Both done.', 'Second done.', 'Nobody of that name.', undefined]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
 });
