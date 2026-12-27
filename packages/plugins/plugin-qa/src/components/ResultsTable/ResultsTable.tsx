@@ -22,12 +22,14 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 
 import {
   type DashboardProps,
+  type Day,
   FIXED_MEASURES,
   type FlowState,
   type ResultNode,
   type Selection,
   findSelection,
   flattenTree,
+  runOfDay,
 } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
@@ -45,6 +47,7 @@ import { ancestorsOf, countTests, defaultExpanded, expandableIds } from './expan
 import { GridFooter } from './GridFooter.tsx';
 import { GridHeader } from './GridHeader.tsx';
 import { GridRow, canFocus } from './GridRow.tsx';
+import { TimelineMenu } from './TimelineMenu.tsx';
 import { cellAt } from './useHoveredCell.ts';
 import { useRowWindow } from './useRowWindow.ts';
 
@@ -55,7 +58,24 @@ const treeWidthOf = (width: number): number => Math.round(Math.min(560, Math.max
 const selectionOf = ({ row }: ResultNode): Selection | undefined =>
   row && { testId: row.testId, ...(row.stage === undefined ? {} : { stage: row.stage }) };
 
-export type ResultsTableProps = Pick<DashboardProps, 'matrix' | 'view' | 'selection' | 'onSelectionChange'> & {
+const cellsById = (tree: readonly ResultNode[]): ReadonlyMap<string, ResultNode['cells']> => {
+  const cells = new Map<string, ResultNode['cells']>();
+  const visit = (node: ResultNode) => {
+    cells.set(node.id, node.cells);
+    node.children.forEach(visit);
+  };
+  tree.forEach(visit);
+  return cells;
+};
+
+export type ResultsTableProps = Pick<
+  DashboardProps,
+  'matrix' | 'view' | 'onViewChange' | 'selection' | 'onSelectionChange'
+> & {
+  /** Given when a column of the matrix is a day, in the order of its runs. */
+  days?: readonly Day[];
+  /** The rows with a cell for every run, when a column is a day. */
+  runTree?: readonly ResultNode[];
   /** The rows: what is under the node in focus, or everything. */
   tree: readonly ResultNode[];
   /** Holds the rows that the reader opened (true) or closed (false); the others are as they are by default. */
@@ -71,8 +91,11 @@ export type ResultsTableProps = Pick<DashboardProps, 'matrix' | 'view' | 'select
 /** Tests against runs, or against their latest metrics. */
 export const ResultsTable = ({
   matrix,
+  days,
   view,
+  onViewChange,
   tree,
+  runTree,
   toggled,
   focusId,
   onFocus,
@@ -88,7 +111,12 @@ export const ResultsTable = ({
   const [activeId, setActiveId] = useState<string>();
 
   const { runs, metrics } = matrix;
-  const runIndex = useMemo(() => currentRunIndex(matrix, runId), [matrix, runId]);
+  // The run of a day's column is its newest, and any of the day's can be the one to mark.
+  const columnRunId = useMemo(() => {
+    const index = days?.findIndex((day) => day.runs.some(({ run }) => run.id === runId)) ?? -1;
+    return index < 0 ? runId : runs[index].run.id;
+  }, [days, runs, runId]);
+  const runIndex = useMemo(() => currentRunIndex(matrix, columnRunId), [matrix, columnRunId]);
   const selectedRunIndex = runId === undefined ? undefined : runIndex;
   const selectedId = selection && findSelection(tree, selection)?.id;
 
@@ -105,6 +133,7 @@ export const ResultsTable = ({
   const rows = useMemo(() => flattenTree(tree, expanded), [tree, expanded]);
   const { first, last, width } = useRowWindow({ viewportRef, count: rows.length, rowHeight: ROW_HEIGHT });
   const treeWidth = treeWidthOf(width);
+  const runCells = useMemo(() => runTree && cellsById(runTree), [runTree]);
   const isRuns = view.axis === 'runs';
   const { axis, measure } = view;
   const columns = useMemo(() => makeColumns(runs, tree, { axis, measure }), [runs, tree, axis, measure]);
@@ -179,7 +208,10 @@ export const ResultsTable = ({
       return;
     }
     const clicked = column === undefined ? undefined : columns.at(column);
-    const nextRunId = (clicked && runs[cellIndexOf(node, clicked)]?.run.id) ?? runId;
+    const index = clicked ? cellIndexOf(node, clicked) : -1;
+    const day = days?.[index];
+    const summary = day ? node.row && runOfDay(day, node.row) : runs[index];
+    const nextRunId = summary?.run.id ?? runId;
     onSelectionChange({ ...selected, ...(nextRunId === undefined ? {} : { runId: nextRunId }) });
   };
 
@@ -270,73 +302,79 @@ export const ResultsTable = ({
 
   return (
     <Panel.Root>
-      <Panel.Body asChild>
-        <ScrollArea.Root orientation='all' trackStart={treeWidth + CURRENT_WIDTH}>
-          <ScrollArea.Viewport asChild ref={viewportRef}>
-            <div
-              role='treegrid'
-              aria-label={t('table.label')}
-              aria-rowcount={rows.length + 1}
-              aria-activedescendant={activeIndex >= first && activeIndex <= last ? rowId(activeIndex) : undefined}
-              tabIndex={0}
-              className='group/grid outline-hidden'
-              onClick={handleClick}
-              onKeyDown={handleKeyDown}
-            >
+      <Panel.Body>
+        <TimelineMenu view={view} onViewChange={onViewChange}>
+          <ScrollArea.Root orientation='all' trackStart={treeWidth + CURRENT_WIDTH}>
+            <ScrollArea.Viewport asChild ref={viewportRef}>
               <div
-                role='presentation'
-                className='min-w-full'
-                style={{ width: treeWidth + CURRENT_WIDTH + columnsWidth }}
+                role='treegrid'
+                aria-label={t('table.label')}
+                aria-rowcount={rows.length + 1}
+                aria-activedescendant={activeIndex >= first && activeIndex <= last ? rowId(activeIndex) : undefined}
+                tabIndex={0}
+                className='group/grid outline-hidden'
+                onClick={handleClick}
+                onKeyDown={handleKeyDown}
               >
-                <GridHeader
-                  runs={runs}
-                  columns={columns}
-                  selectedRunIndex={selectedRunIndex}
-                  treeWidth={treeWidth}
-                  current={current}
-                  onExpandAll={() => setAll(true)}
-                  onCollapseAll={() => setAll(false)}
-                />
-                <div role='rowgroup' style={{ height: rows.length * ROW_HEIGHT, paddingTop: first * ROW_HEIGHT }}>
-                  {rows.slice(first, last + 1).map(({ node, depth }, offset) => (
-                    <GridRow
-                      key={node.id}
-                      id={rowId(first + offset)}
-                      index={first + offset}
-                      node={node}
-                      flowState={node.flow && flowStates?.get(node.flow.id)}
-                      depth={depth}
-                      open={expanded.has(node.id)}
-                      active={first + offset === activeIndex}
-                      selected={node.id === selectedId}
-                      selectedRunIndex={selectedRunIndex}
-                      runIndex={runIndex}
-                      treeWidth={treeWidth}
-                      columns={columns}
-                      current={current}
-                      metrics={metrics}
-                    />
-                  ))}
+                <div
+                  role='presentation'
+                  className='min-w-full'
+                  style={{ width: treeWidth + CURRENT_WIDTH + columnsWidth }}
+                >
+                  <GridHeader
+                    runs={runs}
+                    days={days}
+                    columns={columns}
+                    selectedRunIndex={selectedRunIndex}
+                    treeWidth={treeWidth}
+                    current={current}
+                    onExpandAll={() => setAll(true)}
+                    onCollapseAll={() => setAll(false)}
+                  />
+                  <div role='rowgroup' style={{ height: rows.length * ROW_HEIGHT, paddingTop: first * ROW_HEIGHT }}>
+                    {rows.slice(first, last + 1).map(({ node, depth }, offset) => (
+                      <GridRow
+                        key={node.id}
+                        id={rowId(first + offset)}
+                        index={first + offset}
+                        node={node}
+                        runCells={runCells?.get(node.id) ?? node.cells}
+                        flowState={node.flow && flowStates?.get(node.flow.id)}
+                        depth={depth}
+                        open={expanded.has(node.id)}
+                        active={first + offset === activeIndex}
+                        selected={node.id === selectedId}
+                        selectedRunIndex={selectedRunIndex}
+                        runIndex={runIndex}
+                        treeWidth={treeWidth}
+                        columns={columns}
+                        current={current}
+                        metrics={metrics}
+                      />
+                    ))}
+                  </div>
+                  {rows.length === 0 && (
+                    <Status.Empty icon='ph--funnel--regular' classNames='sticky start-0' style={{ width }}>
+                      {t('table.empty.message')}
+                    </Status.Empty>
+                  )}
                 </div>
-                {rows.length === 0 && (
-                  <Status.Empty icon='ph--funnel--regular' classNames='sticky start-0' style={{ width }}>
-                    {t('table.empty.message')}
-                  </Status.Empty>
-                )}
               </div>
-            </div>
-          </ScrollArea.Viewport>
-        </ScrollArea.Root>
+            </ScrollArea.Viewport>
+          </ScrollArea.Root>
+        </TimelineMenu>
       </Panel.Body>
       <Panel.Footer>
         <GridFooter
           matrix={matrix}
+          days={days}
+          view={view}
           tests={tests}
           statuses={isRuns && view.measure === 'status'}
           noMetrics={!isRuns && columns.every(({ measure }) => FIXED_MEASURES.some((fixed) => fixed === measure))}
         />
       </Panel.Footer>
-      <CellTooltip viewportRef={viewportRef} matrix={matrix} rows={rows} columns={columns} />
+      <CellTooltip viewportRef={viewportRef} matrix={matrix} days={days} rows={rows} columns={columns} />
     </Panel.Root>
   );
 };

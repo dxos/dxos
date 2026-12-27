@@ -12,7 +12,7 @@ import { type FlowState, type ResultNode } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 
-const KIND_ICON: Record<TestKind, string> = {
+export const KIND_ICON: Record<TestKind, string> = {
   unit: 'ph--function--regular',
   browser: 'ph--browser--regular',
   storybook: 'ph--book-open--regular',

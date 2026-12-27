@@ -11,24 +11,32 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
 import { mx } from '@dxos/ui-theme';
 
-import { FIXED_MEASURES, type Measure, formatValue, infoOf } from '#model';
+import { type Day, FIXED_MEASURES, type Measure, formatValue, infoOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { RunCommit } from '../Commits/index.ts';
 import { CURRENT_WIDTH, type GridColumn, HEADER_HEIGHT, nameParts } from './columns.ts';
-import { runDate, runDateTime, runDay, runMonth, shortCommit } from './format.ts';
+import { runDate, runDateTime, runDay, runFullDate, runMonth, runWeekday, shortCommit } from './format.ts';
 
-const RunDetails = ({ summary }: { summary: RunSummary }) => {
+const RunDetails = ({ summary, day }: { summary: RunSummary; day?: Day }) => {
   const { t } = useTranslation(QaNamespace.key);
   return (
     <Layout.Flex column gap='xs' classNames='p-1 tabular-nums'>
-      <span>
-        {summary.run.name} · {runDateTime(summary)}
-      </span>
-      <span className='font-mono'>
-        {shortCommit(summary, 10)} {summary.source.branch}
-      </span>
-      <RunCommit source={summary.source} />
+      {day ? (
+        <span>
+          {runFullDate(summary)} · {t('table.runs.label', { count: day.runs.length })}
+        </span>
+      ) : (
+        <>
+          <span>
+            {summary.run.name} · {runDateTime(summary)}
+          </span>
+          <span className='font-mono'>
+            {shortCommit(summary, 10)} {summary.source.branch}
+          </span>
+          <RunCommit source={summary.source} />
+        </>
+      )}
       <Layout.Grid cols={['auto', 1]} gap='xs' grow={false}>
         {TestStatus.literals.map((status) => (
           <React.Fragment key={status}>
@@ -47,6 +55,8 @@ const RunDetails = ({ summary }: { summary: RunSummary }) => {
 
 export type GridHeaderProps = {
   runs: Matrix['runs'];
+  /** Given when a column is a day. */
+  days?: readonly Day[];
   columns: readonly GridColumn[];
   selectedRunIndex?: number;
   treeWidth: number;
@@ -58,6 +68,7 @@ export type GridHeaderProps = {
 
 export const GridHeader = ({
   runs,
+  days,
   columns,
   selectedRunIndex,
   treeWidth,
@@ -111,13 +122,14 @@ export const GridHeader = ({
       </Layout.Flex>
       {columns.map((column) => {
         const summary = column.runIndex === undefined ? undefined : runs[column.runIndex];
+        const day = column.runIndex === undefined ? undefined : days?.[column.runIndex];
         if (summary) {
           const narrow = column.measure === 'status';
           const before = runs.slice(0, column.runIndex).at(-1);
           // A narrow column has room for the day alone, so the month is named where it starts.
           const month = before && runMonth(before) === runMonth(summary) ? undefined : runMonth(summary);
           return (
-            <Tooltip.Trigger key={column.id} asChild content={<RunDetails summary={summary} />}>
+            <Tooltip.Trigger key={column.id} asChild content={<RunDetails summary={summary} day={day} />}>
               <div
                 role='columnheader'
                 aria-current={column.runIndex === selectedRunIndex ? 'true' : undefined}
@@ -130,7 +142,11 @@ export const GridHeader = ({
               >
                 {narrow && <span>{month}</span>}
                 <span>{narrow ? runDay(summary) : runDate(summary)}</span>
-                <span className='font-mono text-[10px] text-fg-muted'>{shortCommit(summary, narrow ? 4 : 7)}</span>
+                {day ? (
+                  <span className='text-[10px] text-fg-muted'>{runWeekday(summary)}</span>
+                ) : (
+                  <span className='font-mono text-[10px] text-fg-muted'>{shortCommit(summary, narrow ? 4 : 7)}</span>
+                )}
               </div>
             </Tooltip.Trigger>
           );

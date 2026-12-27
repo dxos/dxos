@@ -41,6 +41,18 @@ const makeLargeMatrix = (copies: number): Matrix => ({
   ),
 });
 
+/** The seeded runs, four to a day as on a busy branch. */
+const makeBusyMatrix = (): Matrix => ({
+  ...seeded,
+  runs: seeded.runs.map((summary, index) => ({
+    ...summary,
+    run: {
+      ...summary.run,
+      startedAt: new Date(2026, 11, 1 + Math.floor(index / 4), 8 + (index % 4) * 3).toISOString(),
+    },
+  })),
+});
+
 const testIdOf = (title: string): string => {
   const row = seeded.rows.find(({ path, stage }) => stage === undefined && path.at(-1) === title);
   if (!row) {
@@ -147,6 +159,43 @@ export const Metrics: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('radio', { name: 'Metrics' }));
     await expect(await canvas.findByRole('columnheader', { name: 'heapBytes' })).toBeInTheDocument();
+  },
+};
+
+/** The timeline's menu: the runs of a day share a column until the reader asks for each. */
+export const Timeline: Story = {
+  args: { matrix: makeBusyMatrix },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    const grid = await canvas.findByRole('treegrid');
+    const columns = () => within(grid).getAllByRole('columnheader').length;
+    const byDay = columns();
+    const choose = async (name: string) => {
+      await userEvent.pointer({ keys: '[MouseRight]', target: grid });
+      await userEvent.click(await page.findByRole('menuitemcheckbox', { name }));
+    };
+    await choose('Group runs per day');
+    await waitFor(() => expect(columns()).toBeGreaterThan(byDay * 2));
+    await expect(canvas.getByText(/only main/)).toBeInTheDocument();
+    await choose('Show only main branch');
+    await waitFor(() => expect(canvas.queryByText(/only main/)).toBeNull());
+    await choose('Group runs per day');
+    await waitFor(() => expect(columns()).toBe(byDay));
+  },
+};
+
+/** A run in the middle of a day marks the day's column. */
+export const SelectedInDay: Story = {
+  args: {
+    matrix: makeBusyMatrix,
+    selection: { testId: PROJECTS, runId: seeded.runs[21].run.id },
+  },
+  play: async ({ canvasElement }) => {
+    const headers = await within(canvasElement).findAllByRole('columnheader');
+    const marked = headers.filter((header) => header.getAttribute('aria-current') === 'true');
+    await expect(marked).toHaveLength(1);
+    await expect(marked[0]).toHaveTextContent('6');
   },
 };
 
