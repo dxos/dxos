@@ -183,6 +183,109 @@ describe('HttpAdapter', () => {
     }),
   );
 
+  it.effect('rows sorted here follow the value that the row shows', ({ expect }) =>
+    Effect.gen(function* () {
+      const records = [
+        { id: 'https://openalex.org/I1', given: 'Ada', family: 'Zulu', size: '10', at: 90, flag: 1 },
+        { id: 'https://openalex.org/I2', given: 'Ada', family: 'Alpha', size: '2', at: 60, flag: 0 },
+        { id: 'https://openalex.org/I3', given: null, family: null, size: 'many', at: null, flag: null },
+      ];
+      const fields: Mount.FieldMapping[] = [
+        { kind: 'concat', field: 'name', columns: ['given', 'family'], separator: ' ', sort: 'given' },
+        { kind: 'column', field: 'size', column: 'size', codec: 'number', sort: 'size' },
+        { kind: 'column', field: 'at', column: 'at', codec: 'unix-s', sort: 'at' },
+        { kind: 'column', field: 'flag', column: 'flag', codec: 'boolean', sort: 'flag' },
+        { kind: 'column', field: 'label', column: 'size', codec: 'string', sort: 'size' },
+      ];
+      const mount: Mount.Mount = { ...openAlexMount, types: [{ ...institutions, fields }] };
+      const { ask, walk } = setup({}, { fetch: fixedRecords(records) });
+      const constrain = { keys: rowKeys([1, 2, 3]) };
+      const byField = (property: string) =>
+        organizations.orderBy(Order.property<Organization.Organization & Record<string, unknown>>(property, 'asc'));
+
+      // A time is in milliseconds, as SQL sources have it, so that the two merge.
+      const expected: Record<string, unknown[][]> = {
+        name: [
+          [3, null],
+          [2, 'Ada Alpha'],
+          [1, 'Ada Zulu'],
+        ],
+        size: [
+          [3, null],
+          [2, 2],
+          [1, 10],
+        ],
+        at: [
+          [3, null],
+          [2, 60_000],
+          [1, 90_000],
+        ],
+        flag: [
+          [3, null],
+          [2, 0],
+          [1, 1],
+        ],
+        label: [
+          [1, '10'],
+          [2, '2'],
+          [3, 'many'],
+        ],
+      };
+      for (const [property, rows] of Object.entries(expected)) {
+        const answer = yield* ask(byField(property), { mount, constrain });
+        const keys = keysOf(answer);
+        expect(
+          answer.positions.map(([value], index) => [keys[index], value]),
+          property,
+        ).toEqual(rows);
+        const pages = yield* walk(byField(property), { mount, constrain, limit: 1 });
+        expect(keysOf(...pages), property).toEqual(keys);
+      }
+    }),
+  );
+
+  it.effect('an order by joined columns is refused where the service would order the rows', ({ expect }) =>
+    Effect.gen(function* () {
+      const name = (...columns: string[]): Mount.Mount => ({
+        ...openAlexMount,
+        types: [
+          {
+            ...institutions,
+            fields: [{ kind: 'concat', field: 'name', columns, separator: ' ', sort: 'display_name' }],
+          },
+        ],
+      });
+      const { service, ask } = setup();
+      const query = organizations.orderBy(Order.property('name', 'asc'));
+      const error = yield* Effect.flip(ask(query, { mount: name('display_name', 'country_code') }));
+      expect(error._tag).toBe('UnsupportedQueryError');
+      expect(service.requests).toEqual([]);
+      expect((yield* ask(query, { mount: name('display_name'), limit: 5 })).objects).toHaveLength(5);
+    }),
+  );
+
+  it.effect('a time finds its row only as the row writes it', ({ expect }) =>
+    Effect.gen(function* () {
+      const field: Mount.FieldMapping = {
+        kind: 'column',
+        field: 'at',
+        column: 'at',
+        codec: 'unix-s',
+        filter: 'at',
+      };
+      const mount: Mount.Mount = { ...openAlexMount, types: [{ ...institutions, fields: [field] }] };
+      const { ask } = setup({}, { fetch: fixedRecords([{ id: 'https://openalex.org/I1', at: 60 }]) });
+      const at = (time: string) =>
+        ask(Query.select(Filter.and(Filter.type(Organization.Organization), Filter.props({ at: time }))), { mount });
+      expect((yield* at('1970-01-01T00:01:00.000Z')).objects).toMatchObject([{ at: '1970-01-01T00:01:00.000Z' }]);
+      for (const time of ['1970-01-01T00:01:00Z', '1970-01-01T00:01:00.500Z', 'never']) {
+        const answer = yield* at(time);
+        expect(answer.objects, time).toEqual([]);
+        expect(answer.state.truncated).toBe(false);
+      }
+    }),
+  );
+
   it.effect('text with a space is matched whole', ({ expect }) =>
     Effect.gen(function* () {
       const { ask } = setup();

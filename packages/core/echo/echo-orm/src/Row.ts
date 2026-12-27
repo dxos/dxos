@@ -128,7 +128,8 @@ const readRef = (
     return refs.length > 0 ? refs : undefined;
   });
 
-const readValue = (field: Exclude<Mount.FieldMapping, { kind: 'ref' }>, row: SqlRow): unknown => {
+/** The value `row` shows in a field that is no ref; undefined when it shows none, and throws for one it cannot read. */
+export const readValue = (field: Exclude<Mount.FieldMapping, { kind: 'ref' }>, row: SqlRow): unknown => {
   switch (field.kind) {
     case 'column': {
       const value = row[field.column];

@@ -217,6 +217,10 @@ const makeRead = (
 
     const [filter] = split;
     if (!filter) {
+      // The service sorts by a parameter of its own, which need not agree with the joined text the rows show.
+      if (compiled.order.some(({ field }) => field?.kind === 'concat' && field.columns.length > 1)) {
+        return yield* unsupported('Query order names a field of several columns, which the service cannot sort by');
+      }
       return { read: readList(context, [{ filters: plan.filters }], plan.order), ordersHere: false };
     }
     const batches = chunk(filter.values, profile.maxKeys).map((values): Batch => ({
@@ -507,18 +511,21 @@ const makeJudge = (
 
 /** The values a row sorts by, then its key. */
 const sortValuesOf = ({ mapping, order }: Compiled, row: Row.SqlRow): SortValue[] => [
-  ...order.slice(0, order.length - mapping.id.columns.length).map(({ path }) => toSortValue(path, row[path])),
+  ...order.flatMap(({ field }) => (field ? [toSortValue(field, row)] : [])),
   ...Row.keyOf(mapping, row).map(String),
 ];
 
-const toSortValue = (path: string, value: unknown): SortValue => {
-  if (value === null || value === undefined) {
+/** The value the row shows, in the form in which SQL sources sort it, as the two are merged. */
+const toSortValue = (field: Mount.FieldMapping, row: Row.SqlRow): SortValue => {
+  const value = field.kind === 'ref' ? row[field.columns[0]] : Row.readValue(field, row);
+  // JSON writes a number that is not finite as null, in the row and in a cursor.
+  if (value === null || value === undefined || (typeof value === 'number' && !Number.isFinite(value))) {
     return null;
   }
-  // SQL sources sort a boolean as a number too.
-  const scalar = typeof value === 'boolean' ? Number(value) : value;
+  const isTime = field.kind === 'column' && (field.codec === 'unix-ms' || field.codec === 'unix-s');
+  const scalar = isTime ? Date.parse(String(value)) : typeof value === 'boolean' ? Number(value) : value;
   if (!isSortValue(scalar)) {
-    throw new Error(`Invalid sort value in ${path}`);
+    throw new Error(`Invalid sort value in ${field.field}`);
   }
   return scalar;
 };

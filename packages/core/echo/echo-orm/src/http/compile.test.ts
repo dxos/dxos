@@ -177,7 +177,7 @@ describe('compile', () => {
       page: { kind: 'first' },
       pageSize: 50,
     });
-    expect(order).toEqual([{ path: 'id', direction: 'asc', integer: true, text: false }]);
+    expect(order).toEqual([{ direction: 'asc', integer: true, text: false }]);
     expect({ limit, skip, truncated, keys, firstKeyOf }).toEqual({
       limit: 50,
       skip: 0,
@@ -235,6 +235,46 @@ describe('compile', () => {
       Query.select(Filter.type(Organization.Organization, { name: 'A' })).select({ status: 'active' }),
     );
     expect(plan.filters).toEqual(expected.filters);
+  });
+
+  it('a time is compared for equality only as the row writes it', ({ expect }) => {
+    const [seconds] = works.fields.filter(({ field }) => field === 'published');
+    const millis: Mount.FieldMapping = {
+      kind: 'column',
+      field: 'published',
+      column: 'published',
+      codec: 'unix-ms',
+      filter: 'published',
+    };
+    const canonical = '1970-01-01T00:01:00.000Z';
+    for (const [field, stored] of [
+      [seconds, 60],
+      [millis, 60_000],
+    ] as const) {
+      const options = { mount: { ...mount, types: [{ ...works, fields: [field] }] } };
+      const predicate = (published: string | Filter.Filter<string | undefined>) => {
+        const { keys, truncated, plan } = compiled(
+          Query.select(Filter.and(workType, Filter.props({ published }))),
+          options,
+        );
+        return { keys, truncated, filters: plan.filters };
+      };
+      const none = { keys: [], truncated: false, filters: [] };
+      const all = { keys: undefined, truncated: false, filters: [] };
+      const shared = { keys: undefined, truncated: false };
+      const param = { param: 'published', integer: true };
+      expect(predicate(canonical)).toEqual({ ...shared, filters: [{ ...param, op: 'eq', values: [stored] }] });
+      expect(predicate(Filter.neq(canonical))).toMatchObject({ filters: [{ op: 'neq', values: [stored] }] });
+      for (const other of ['1970-01-01T00:01:00Z', '1970-01-01T01:01:00.000+01:00', '1970-01-01', 'never']) {
+        expect(predicate(other), other).toEqual(none);
+        expect(predicate(Filter.neq(other)), other).toEqual(all);
+        expect(predicate(Filter.in(other, canonical)), other).toMatchObject({ filters: [{ values: [stored] }] });
+      }
+      // An order needs no exact spelling.
+      expect(predicate(Filter.gt('1970-01-01T00:01:00Z'))).toMatchObject({ filters: [{ op: 'gt', values: [stored] }] });
+    }
+    // No stored second has a fraction.
+    expect(predicateOf(workType, Filter.props({ published: '1970-01-01T00:01:00.500Z' }))).toEqual(nothing);
   });
 
   it('a value is sent as the service stores it, and one the field cannot hold matches nothing', ({ expect }) => {
@@ -478,16 +518,19 @@ describe('compile', () => {
   });
 
   it('an order uses the sort name of the field and ends with the id', ({ expect }) => {
-    const id = { path: 'id', direction: 'asc', integer: true, text: false };
+    const id = { direction: 'asc', integer: true, text: false };
+    const [name] = organizations.fields;
+    const [fullName] = people.fields;
+    const year = works.fields[1];
     const named = compiled(Query.select(organizationType).orderBy(Order.property('name', 'desc')));
-    expect(named.order).toEqual([{ path: 'display_name', direction: 'desc', integer: false, text: true }, id]);
+    expect(named.order).toEqual([{ field: name, direction: 'desc', integer: false, text: true }, id]);
     expect(named.plan.order).toEqual([{ param: 'display_name', direction: 'desc' }]);
 
     const dated = compiled(Query.select(workType).orderBy(Order.property('year', 'asc')));
-    expect(dated.order).toEqual([{ path: 'publication_year', direction: 'asc', integer: false, text: false }, id]);
+    expect(dated.order).toEqual([{ field: year, direction: 'asc', integer: false, text: false }, id]);
 
     const joined = compiled(Query.select(personType).orderBy(Order.property('fullName', 'asc')));
-    expect(joined.order[0]).toEqual({ path: 'given', direction: 'asc', integer: false, text: true });
+    expect(joined.order[0]).toEqual({ field: fullName, direction: 'asc', integer: false, text: true });
   });
 
   it('an order the service has no parameter for is refused', ({ expect }) => {
@@ -533,7 +576,7 @@ describe('compile', () => {
       constrain: { keys: [['a/b']] },
     });
     expect(keys).toEqual(['a/b']);
-    expect(order).toEqual([{ path: 'ror', direction: 'asc', integer: false, text: false }]);
+    expect(order).toEqual([{ direction: 'asc', integer: false, text: false }]);
   });
 
   it('a key that holds a slash keeps all of it', ({ expect }) => {

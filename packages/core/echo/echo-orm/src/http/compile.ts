@@ -33,8 +33,8 @@ export type Compiled = {
   mapping: Mount.TypeMapping;
   /** `page` is `first`; the adapter sets it. */
   plan: ServiceProfile.HttpPlan;
-  /** Sort paths, then the id columns; `text` marks a sort on a string field. */
-  order: readonly { path: string; direction: 'asc' | 'desc'; integer: boolean; text: boolean }[];
+  /** The fields to sort by, then the id columns, which have no `field`; `text` marks a sort on a string field. */
+  order: readonly { field?: Mount.FieldMapping; direction: 'asc' | 'desc'; integer: boolean; text: boolean }[];
   /** The most rows to return, which may be 0. */
   limit: number;
   skip: number;
@@ -116,10 +116,9 @@ export const compile = (
         pageSize: Math.min(limit, profile.maxPageSize),
       },
       order: [
-        ...order.map(({ path, direction, integer, text }) => ({ path, direction, integer, text })),
+        ...order.map(({ field, direction, integer, text }) => ({ field, direction, integer, text })),
         // The service breaks ties itself, so the id has no sort key in the plan.
-        ...mapping.id.columns.map((path) => ({
-          path,
+        ...mapping.id.columns.map(() => ({
           direction: 'asc' as const,
           integer: mapping.id.kind === 'integer',
           text: false,
@@ -217,7 +216,7 @@ const compileOrder = (
   }
   return Result.succeed({
     param: field.sort,
-    path: field.kind === 'column' ? field.column : field.columns[0],
+    field,
     direction,
     integer: false,
     text:
@@ -336,7 +335,7 @@ const compileValues = (
   if (field.kind === 'enum' ? !isMembership : field.codec === 'json' || field.codec === 'bytes') {
     return UNSENT;
   }
-  const stored = new Set(values.flatMap((value) => toServiceValues(field, value)));
+  const stored = new Set(values.flatMap((value) => toServiceValues(field, value, isMembership)));
   if (stored.size === 0) {
     return NONE;
   }
@@ -556,8 +555,8 @@ const toRefKey = (field: RefMapping, value: unknown, context: Context): string |
   return key?.length === 1 && target ? spellKey(target.mapping, key[0]) : undefined;
 };
 
-/** The values the service stores for an ECHO value; none when the field never shows that value. */
-const toServiceValues = (field: ValueMapping, value: unknown): ServiceProfile.Scalar[] => {
+/** The values the service stores for an ECHO value; with `isExact`, none when the field never shows that value. */
+const toServiceValues = (field: ValueMapping, value: unknown, isExact: boolean): ServiceProfile.Scalar[] => {
   if (field.kind === 'enum') {
     return field.values.flatMap((literal, code) => (literal === value ? [code] : []));
   }
@@ -566,7 +565,12 @@ const toServiceValues = (field: ValueMapping, value: unknown): ServiceProfile.Sc
     case 'unix-ms':
     case 'unix-s': {
       const time = typeof value === 'string' ? Date.parse(value) : Number.NaN;
-      return Number.isNaN(time) ? [] : [field.codec === 'unix-s' ? time / 1000 : time];
+      if (Number.isNaN(time)) {
+        return [];
+      }
+      const stored = field.codec === 'unix-s' ? time / 1000 : time;
+      // ECHO compares the text, and a row shows only one spelling of a time.
+      return isExact && (new Date(time).toISOString() !== value || !Number.isInteger(stored)) ? [] : [stored];
     }
     case 'number':
       return typeof value === 'number' ? [value] : [];
