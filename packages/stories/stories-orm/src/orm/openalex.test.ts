@@ -1,0 +1,99 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Effect from 'effect/Effect';
+import { describe, expect, test } from 'vitest';
+
+import { Filter, Obj, Order, Query } from '@dxos/echo';
+import { HttpAdapter, OpenAlex } from '@dxos/echo-orm';
+import { Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
+import { StaticRefResolver } from '@dxos/echo/internal';
+import * as EffectEx from '@dxos/effect/EffectEx';
+import { Organization, Person } from '@dxos/types';
+
+import { authorsOf, openIds } from '../testing/index.ts';
+import { makeProjection } from './projection.ts';
+
+const refResolver = new StaticRefResolver()
+  .addSchema(Organization.Organization)
+  .addSchema(Person.Person)
+  .addSchema(Work);
+
+const organizations = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
+
+const connect = (fetch: HttpAdapter.HttpAdapterOptions['fetch']) =>
+  Effect.gen(function* () {
+    const adapter = HttpAdapter.make({ baseUrl: 'https://api.openalex.org', profile: OpenAlex.profile, fetch });
+    return yield* makeProjection({
+      mounts: [openAlexMount],
+      adapters: { [openAlexMount.source]: adapter },
+      ids: yield* openIds,
+      refResolver,
+    });
+  });
+
+/** A projection of a service in the test's process, which pages past the first page only with a key. */
+const open = Effect.gen(function* () {
+  const service = makeOpenAlexService({ institutions: 333, authors: 3_330, works: 0 }, { keyless: true });
+  return { service, projection: yield* connect(service.fetch) };
+});
+
+describe('OpenAlex projection', () => {
+  test('lists institutions, and the authors of one by name', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const { projection } = yield* open;
+        const { objects: rows, errors } = yield* projection.run(organizations.ast, { limit: 10 });
+        const objects = rows.filter(Obj.instanceOf(Organization.Organization));
+        expect(objects).toHaveLength(10);
+        expect(errors).toEqual({});
+
+        const people = authorsOf(objects[0]).orderBy(Order.property('fullName', 'asc'));
+        const page = yield* projection.run(people.ast, { limit: 50 });
+        expect(page.objects.length).toBeGreaterThan(0);
+        expect(page.sources).toMatchObject([{ mount: 'openalex', state: 'ok', truncated: false }]);
+        expect(
+          page.objects
+            .filter(Obj.instanceOf(Person.Person))
+            .every(({ organization }) => organization?.uri.toString().includes(objects[0].id)),
+        ).toBe(true);
+      }).pipe(Effect.scoped),
+    ));
+
+  test('leaves out a record that does not fit its type, and counts it', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const projection = yield* connect(async () =>
+          Response.json({
+            meta: { count: 2 },
+            results: [
+              { id: 'https://openalex.org/I1', display_name: 'One', homepage_url: 'https://one.example.org/#' },
+              { id: 'https://openalex.org/I2', display_name: 'Two', homepage_url: 'https://two.example.org' },
+            ],
+          }),
+        );
+        const { objects, unfit } = yield* projection.run(organizations.ast, { limit: 10 });
+        expect(objects.filter(Obj.instanceOf(Organization.Organization)).map(({ name }) => name)).toEqual(['Two']);
+        expect(unfit).toBe(1);
+      }).pipe(Effect.scoped),
+    ));
+
+  test('says why the service did not answer', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const { projection, service } = yield* open;
+        // The most rows one request returns; without a key there is no second.
+        const first = yield* projection.run(organizations.ast, { limit: 200 });
+        expect(first.objects).toHaveLength(200);
+        const second = yield* projection.run(organizations.ast, { limit: 200, cursor: first.next });
+        expect(second.next).toBe(first.next);
+        expect(second.sources).toMatchObject([{ state: 'failed' }]);
+        expect(second.errors.openalex).toContain('a valid API key is needed to page past the first page');
+
+        service.refuse(429);
+        const refused = yield* projection.run(organizations.ast, { limit: 10 });
+        expect(refused.sources).toMatchObject([{ state: 'limited' }]);
+      }).pipe(Effect.scoped),
+    ));
+});

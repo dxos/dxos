@@ -2,13 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Context from 'effect/Context';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import type * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
 import { Filter, Obj, Query, type Ref } from '@dxos/echo';
-import { Federator, Mount, MountIdStore, type SourceAdapter, SqliteAdapter } from '@dxos/echo-orm';
+import { Federator, Mount, MountIdStore, type SourceAdapter } from '@dxos/echo-orm';
 import { type QueryAST } from '@dxos/echo-protocol';
 import { EID, type EntityId, type SpaceId } from '@dxos/keys';
 
@@ -30,6 +31,10 @@ export type QueryPage = {
   next?: string;
   /** Whether each source answered, and how long its SQL took. */
   sources: SourceAdapter.SourceState[];
+  /** What went wrong at each source that failed, by mount. */
+  errors: Readonly<Record<string, string>>;
+  /** Rows left out because their values do not fit the ECHO type, which a foreign source need not respect. */
+  unfit: number;
   /** Time to turn rows into objects. */
   mapMs: number;
   /** Live objects the projection held when the page was made; shows that memory does not follow table size. */
@@ -53,8 +58,8 @@ export type Projection = {
 
 export type ProjectionOptions = {
   mounts: readonly Mount.Mount[];
-  /** The foreign databases, by `Mount.source`. */
-  sources: Readonly<Record<string, SqlClient.SqlClient>>;
+  /** The foreign databases and services, by `Mount.source`. */
+  adapters: Readonly<Record<string, SourceAdapter.SourceAdapter>>;
   /** A database of our own: the id store creates a table in it. */
   ids: SqlClient.SqlClient;
   /** Finds the types of the rows, and the targets of their refs. */
@@ -65,13 +70,33 @@ export type ProjectionOptions = {
   latency?: number;
 };
 
+/** Collects the errors of the query being run: the federator reports only that a source failed. */
+const SourceErrors = Context.Reference<Map<string, string> | undefined>('@dxos/stories-orm/SourceErrors', {
+  defaultValue: () => undefined,
+});
+
+const withErrors = (adapter: SourceAdapter.SourceAdapter): SourceAdapter.SourceAdapter => ({
+  introspect: () => adapter.introspect(),
+  query: (request) =>
+    adapter.query(request).pipe(
+      Effect.tapError(({ message }) =>
+        Effect.gen(function* () {
+          const errors = yield* SourceErrors;
+          errors?.set(request.mount.name, message);
+        }),
+      ),
+    ),
+  mutate: (mount, mutations) => adapter.mutate(mount, mutations),
+  limits: () => adapter.limits(),
+});
+
 /**
- * Projects the rows of foreign databases as ECHO objects.
- * Rows stay in their database: only those a query returned become objects, and those are held weakly.
+ * Projects the rows of foreign databases and services as ECHO objects.
+ * Rows stay in their source: only those a query returned become objects, and those are held weakly.
  */
 export const makeProjection = ({
   mounts,
-  sources,
+  adapters: given,
   ids,
   refResolver,
   spaceId,
@@ -79,13 +104,20 @@ export const makeProjection = ({
 }: ProjectionOptions): Effect.Effect<Projection, InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError> =>
   Effect.gen(function* () {
     const adapters = Object.fromEntries(
-      Object.entries(sources).map(([source, sql]) => [source, withLatency(SqliteAdapter.make(sql), latency)] as const),
+      Object.entries(given).map(([source, adapter]) => [source, withErrors(withLatency(adapter, latency))] as const),
     );
     // The federator trusts its mounts.
     const typenames = mounts.flatMap(({ types }) => types.map(({ typename }) => typename));
     for (const mount of mounts) {
       const adapter = adapters[mount.source];
-      const issues = adapter ? Mount.validate(mount, yield* adapter.introspect(), { typenames }) : [];
+      const catalog = adapter && (yield* adapter.introspect());
+      // A web API lists no tables, and takes no writes.
+      const isWeb = catalog?.tables.length === 0;
+      const issues = !catalog
+        ? []
+        : isWeb
+          ? Mount.validateReadOnly(mount)
+          : Mount.validate(mount, catalog, { typenames });
       const errors = issues.filter(({ severity }) => severity === 'error');
       if (errors.length > 0) {
         return yield* new InvalidMountError({
@@ -95,12 +127,12 @@ export const makeProjection = ({
     }
     const federator = Federator.make({ mounts, adapters, ids: yield* MountIdStore.make(ids) });
 
-    const objects = new Map<string, WeakRef<Obj.Unknown>>();
-    const cached = (id: string) => objects.get(id)?.deref();
+    const live = new Map<string, WeakRef<Obj.Unknown>>();
+    const cached = (id: string) => live.get(id)?.deref();
     const registry = new FinalizationRegistry<string>((id) => {
       // The row may have become a new object since the old one was collected.
       if (!cached(id)) {
-        objects.delete(id);
+        live.delete(id);
       }
     });
 
@@ -109,29 +141,40 @@ export const makeProjection = ({
       if (existing) {
         return existing;
       }
-      const created = yield* Effect.promise(() =>
+      const created = yield* Effect.tryPromise(() =>
         Obj.fromJSON(row, { refResolver, uri: spaceId && EID.make({ spaceId, entityId: row.id }) }),
+      ).pipe(
+        Effect.tapError(({ cause }) => Effect.logWarning(`Row does not fit its type: ${row.id}`, cause)),
+        Effect.orElseSucceed(() => undefined),
       );
+      if (!created) {
+        return undefined;
+      }
       // Another query may have made the same row's object in the meantime.
       const other = cached(row.id);
       if (other) {
         return other;
       }
-      objects.set(row.id, new WeakRef(created));
+      live.set(row.id, new WeakRef(created));
       registry.register(created, row.id);
       return created;
     });
 
     const run: Projection['run'] = Effect.fnUntraced(function* (query, request = {}) {
-      const { rows, next, sources: states } = yield* federator.query({ query, ...request });
+      const errors = new Map<string, string>();
+      const { rows, next, sources } = yield* federator
+        .query({ query, ...request })
+        .pipe(Effect.provideService(SourceErrors, errors));
       const start = performance.now();
-      const page = yield* Effect.forEach(rows, materialize);
+      const objects = (yield* Effect.forEach(rows, materialize)).filter((object) => object !== undefined);
       return {
-        objects: page,
+        objects,
         next,
-        sources: states,
+        sources,
+        errors: Object.fromEntries(errors),
+        unfit: rows.length - objects.length,
         mapMs: performance.now() - start,
-        resident: objects.size,
+        resident: live.size,
       };
     });
 
@@ -143,7 +186,7 @@ export const makeProjection = ({
         run(Query.select(Filter.id(id)).ast, { limit: 1 }).pipe(Effect.map(({ objects: [object] }) => object)),
       cachedCounts: () => {
         const counts = new Map<string, number>();
-        for (const reference of objects.values()) {
+        for (const reference of live.values()) {
           const object = reference.deref();
           const typename = object && Obj.getTypename(object);
           if (typename) {

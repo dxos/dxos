@@ -148,6 +148,14 @@ export type OrmBrowserProps = {
   annotations?: Annotations;
   /** Absent when no space is mounted: the detail then has no notes. */
   notes?: Notes;
+  /** The people of an organization, for a source that does not follow the refs to a row. */
+  peopleOf?: (organization: Organization.Organization) => Query.Query<Person.Person>;
+  /** Off when no source holds orders: the people then take their column's whole height. */
+  orders?: boolean;
+  /** What answers the queries, for the time it takes in the status rows. */
+  engine?: string;
+  /** How long typing must pause before a search is sent. */
+  searchDebounceMs?: number;
 };
 
 const AnnotationsContext = createContext<Annotations | undefined>(undefined);
@@ -195,7 +203,7 @@ type PagedQuery<T extends Obj.Unknown> = PagerState<T> & {
 const noop = () => {};
 
 /** The state of a list whose query names nothing to read. */
-const IDLE: PagerState<never> = { objects: [], loading: false };
+const IDLE: PagerState<never> = { objects: [], unfit: 0, loading: false };
 const getIdle = () => IDLE;
 const subscribeIdle = () => noop;
 
@@ -224,6 +232,9 @@ const usePagedQuery = <T extends Obj.Unknown>(
 const describeEmpty = ({ loading, error }: Pick<PagerState<Obj.Unknown>, 'loading' | 'error'>, none: string) =>
   loading ? 'Loading…' : error ? 'Not loaded.' : none;
 
+const referencing = (organization: Organization.Organization): Query.Query<Person.Person> =>
+  Query.select(Filter.id(organization.id)).referencedBy(Person.Person, 'organization');
+
 const isOrganization = Obj.instanceOf(Organization.Organization);
 const isPerson = Obj.instanceOf(Person.Person);
 const isOrder = Obj.instanceOf(SalesOrder);
@@ -238,6 +249,7 @@ const formatCount = (value: number) => value.toLocaleString('en-US');
 
 type QueryStatusProps = {
   paged: PagedQuery<Obj.Unknown>;
+  engine: string;
   /** Shows a button for the next page; a list that pages as it scrolls needs none. */
   pager?: boolean;
 };
@@ -251,32 +263,39 @@ export const StatusRow = ({ children, ...props }: PropsWithChildren<{ 'role'?: s
   </Toolbar.Root>
 );
 
-/** Shows what the query cost: rows loaded, SQL and mapping time, and what each source reported. */
-const QueryStatus = ({ paged: { objects, page, error, loading, hasMore, loadMore }, pager }: QueryStatusProps) => (
+/** Shows what the query cost: rows loaded, query and mapping time, and what each source reported. */
+const QueryStatus = ({
+  paged: { objects, page, unfit, error, loading, hasMore, loadMore },
+  engine,
+  pager,
+}: QueryStatusProps) => (
   <Toolbar.Root>
     <Toolbar.Text classNames='text-xs text-fg-muted' role={error ? 'alert' : 'status'}>
-      {error ??
-        (page ? (
-          <>
-            <span data-testid='orm.status'>
-              {formatCount(objects.length)}
-              {hasMore && '+'} rows · SQL {page.sources.reduce((total, { sqlMs }) => total + sqlMs, 0).toFixed(1)} ms ·
-              map {page.mapMs.toFixed(1)} ms · {formatCount(page.resident)} in memory
-            </span>
-            {' · '}
-            <span data-testid='orm.sources'>
-              {page.sources
-                .map(
-                  ({ mount, state, sqlMs, truncated }) =>
-                    `${mount}: ${state}, ${sqlMs.toFixed(1)} ms${truncated ? ', truncated' : ''}`,
-                )
-                .join('; ')}
-            </span>
-            {loading && ' · loading…'}
-          </>
-        ) : (
-          loading && 'Loading…'
-        ))}
+      {error ? (
+        // The row cuts a long message short.
+        <span title={error}>{error}</span>
+      ) : page ? (
+        <>
+          <span data-testid='orm.status'>
+            {formatCount(objects.length)}
+            {hasMore && '+'} rows{unfit > 0 && ` (${formatCount(unfit)} left out)`} · {engine}{' '}
+            {page.sources.reduce((total, { sqlMs }) => total + sqlMs, 0).toFixed(1)} ms · map {page.mapMs.toFixed(1)} ms
+            · {formatCount(page.resident)} in memory
+          </span>
+          {' · '}
+          <span data-testid='orm.sources'>
+            {page.sources
+              .map(
+                ({ mount, state, sqlMs, truncated }) =>
+                  `${mount}: ${state}, ${sqlMs.toFixed(1)} ms${truncated ? ', truncated' : ''}`,
+              )
+              .join('; ')}
+          </span>
+          {loading && ' · loading…'}
+        </>
+      ) : (
+        loading && 'Loading…'
+      )}
     </Toolbar.Text>
     {pager && (
       <Button.Root
@@ -729,12 +748,13 @@ const formatCurrency = (cents: number) => (cents / 100).toLocaleString('en-US', 
 
 type OrderListProps = {
   orders: PagedQuery<SalesOrder>;
+  engine: string;
   /** Text of the list when it holds no order. */
   empty: string;
 };
 
 /** The orders of the selected organization's people, which another database holds. */
-const OrderList = ({ orders, empty }: OrderListProps) => {
+const OrderList = ({ orders, engine, empty }: OrderListProps) => {
   const items = useMemo(
     () =>
       orders.objects.map((order) => ({
@@ -768,7 +788,7 @@ const OrderList = ({ orders, empty }: OrderListProps) => {
         </Listbox.Root>
       </Panel.Body>
       <Panel.Footer>
-        <QueryStatus paged={orders} pager />
+        <QueryStatus paged={orders} engine={engine} pager />
       </Panel.Footer>
     </Panel.Root>
   );
@@ -778,7 +798,16 @@ const OrderList = ({ orders, empty }: OrderListProps) => {
  * Master-detail browser over mounted databases: organizations in a list on the left; on the right the people who
  * reference the selected organization as cards, over their orders. Each is one ECHO query, fetched a page at a time.
  */
-export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrowserProps) => {
+export const OrmBrowser = ({
+  runQuery,
+  loadStats,
+  annotations,
+  notes,
+  peopleOf = referencing,
+  orders: showOrders = true,
+  engine = 'SQL',
+  searchDebounceMs,
+}: OrmBrowserProps) => {
   const [organizationText, setOrganizationText] = useState('');
   const [personText, setPersonText] = useState('');
   // The object is held, not its id: a search can drop it from the list while its detail stays open.
@@ -820,25 +849,25 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
   const organizations = usePagedQuery(runQuery, organizationQuery, isOrganization);
 
   const personQuery = useMemo(() => {
-    if (!selectedId) {
+    if (!selected) {
       return undefined;
     }
-    const base = Query.select(Filter.id(selectedId)).referencedBy(Person.Person, 'organization');
+    const base = peopleOf(selected);
     const filtered = personText ? base.select(Filter.text(personText)) : base;
     return filtered.orderBy(Order.property('fullName', 'asc'));
-  }, [selectedId, personText]);
+  }, [peopleOf, selected, personText]);
   const people = usePagedQuery(runQuery, personQuery, isPerson);
 
   // The people are found in one database and their orders in the other.
   const orderQuery = useMemo(
     () =>
-      selectedId
+      showOrders && selectedId
         ? Query.select(Filter.id(selectedId))
             .referencedBy(Person.Person, 'organization')
             .referencedBy(SalesOrder, 'contact')
             .orderBy(Order.property('placedAt', 'desc'))
         : undefined,
-    [selectedId],
+    [showOrders, selectedId],
   );
   const orders = usePagedQuery(runQuery, orderQuery, isOrder);
 
@@ -863,7 +892,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
     }
   };
 
-  const tabs = (
+  const tabs = loadStats ? (
     <Toolbar.Root>
       <Toolbar.ToggleGroup
         type='single'
@@ -873,8 +902,12 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
         onValueChange={(value) => value && setView(value)}
       >
         <ToggleGroup.Item value='search' label='Search' data-testid='orm.tab.search' />
-        {loadStats && <ToggleGroup.Item value='stats' label='Stats' data-testid='orm.tab.stats' />}
+        <ToggleGroup.Item value='stats' label='Stats' data-testid='orm.tab.stats' />
       </Toolbar.ToggleGroup>
+    </Toolbar.Root>
+  ) : (
+    <Toolbar.Root>
+      <Toolbar.Text>Organizations</Toolbar.Text>
     </Toolbar.Root>
   );
   const personProps = useCallback(
@@ -890,6 +923,44 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
     [people.objects, selected, detail],
   );
 
+  const peopleList = (
+    <SearchList.Root key={selectedId} debounceMs={searchDebounceMs} onSearch={setPersonText}>
+      <Panel.Root>
+        <Panel.Header>
+          <Layout.Flex column>
+            {selected ? (
+              <OrganizationHeader organization={selected} />
+            ) : (
+              <Toolbar.Root>
+                <Toolbar.Text classNames='text-fg-muted'>Select an organization</Toolbar.Text>
+              </Toolbar.Root>
+            )}
+            <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
+              <SearchList.Input placeholder='Search people' disabled={!selected} />
+            </Layout.Flex>
+          </Layout.Flex>
+        </Panel.Header>
+        <FadedBody>
+          <Masonry.Root Tile={PersonTile} maxColumnWidth={LIST_MAX_COLUMN}>
+            <Masonry.Content>
+              <Masonry.Viewport
+                items={people.objects}
+                getId={(person) => person.id}
+                // The grid moves focus with the arrow keys and draws the selected tile's ring; a click or Enter selects.
+                itemProps={personProps}
+                // The ring is as wide as the border of a selected organization card.
+                classNames='[--dx-focus-ring-width:1px]'
+              />
+            </Masonry.Content>
+          </Masonry.Root>
+        </FadedBody>
+        <Panel.Footer>
+          <QueryStatus paged={people} engine={engine} pager />
+        </Panel.Footer>
+      </Panel.Root>
+    </SearchList.Root>
+  );
+
   return (
     <AnnotationsContext.Provider value={annotations}>
       <Layout.Grid cols={[3, 5, 4]} grow classNames='divide-x divide-separator'>
@@ -900,7 +971,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
             header={tabs}
           />
         ) : (
-          <SearchList.Root defaultValue={organizationText} onSearch={setOrganizationText}>
+          <SearchList.Root defaultValue={organizationText} debounceMs={searchDebounceMs} onSearch={setOrganizationText}>
             <Panel.Root>
               <Panel.Header>
                 <Layout.Flex column>
@@ -952,66 +1023,35 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations, notes }: OrmBrows
                 </Listbox.Root>
               </FadedBody>
               <Panel.Footer>
-                <QueryStatus paged={organizations} />
+                <QueryStatus paged={organizations} engine={engine} />
               </Panel.Footer>
             </Panel.Root>
           </SearchList.Root>
         )}
 
-        <Splitter.Root
-          orientation='vertical'
-          anchor='end'
-          resizable
-          minSize={8}
-          size={ordersSize}
-          onSizeChange={setOrdersSize}
-          ref={detailRef}
-        >
-          <Splitter.Panel position='start'>
-            <SearchList.Root key={selectedId} onSearch={setPersonText}>
-              <Panel.Root>
-                <Panel.Header>
-                  <Layout.Flex column>
-                    {selected ? (
-                      <OrganizationHeader organization={selected} />
-                    ) : (
-                      <Toolbar.Root>
-                        <Toolbar.Text classNames='text-fg-muted'>Select an organization</Toolbar.Text>
-                      </Toolbar.Root>
-                    )}
-                    <Layout.Flex column grow={false} classNames={SEARCH_INSET}>
-                      <SearchList.Input placeholder='Search people' disabled={!selected} />
-                    </Layout.Flex>
-                  </Layout.Flex>
-                </Panel.Header>
-                <FadedBody>
-                  <Masonry.Root Tile={PersonTile} maxColumnWidth={LIST_MAX_COLUMN}>
-                    <Masonry.Content>
-                      <Masonry.Viewport
-                        items={people.objects}
-                        getId={(person) => person.id}
-                        // The grid moves focus with the arrow keys and draws the selected tile's ring; a click or Enter selects.
-                        itemProps={personProps}
-                        // The ring is as wide as the border of a selected organization card.
-                        classNames='[--dx-focus-ring-width:1px]'
-                      />
-                    </Masonry.Content>
-                  </Masonry.Root>
-                </FadedBody>
-                <Panel.Footer>
-                  <QueryStatus paged={people} pager />
-                </Panel.Footer>
-              </Panel.Root>
-            </SearchList.Root>
-          </Splitter.Panel>
-          <Splitter.ResizeTrigger aria-label='Resize orders' />
-          <Splitter.Panel position='end'>
-            <OrderList
-              orders={orders}
-              empty={selected ? describeEmpty(orders, 'No orders.') : 'Select an organization.'}
-            />
-          </Splitter.Panel>
-        </Splitter.Root>
+        {showOrders ? (
+          <Splitter.Root
+            orientation='vertical'
+            anchor='end'
+            resizable
+            minSize={8}
+            size={ordersSize}
+            onSizeChange={setOrdersSize}
+            ref={detailRef}
+          >
+            <Splitter.Panel position='start'>{peopleList}</Splitter.Panel>
+            <Splitter.ResizeTrigger aria-label='Resize orders' />
+            <Splitter.Panel position='end'>
+              <OrderList
+                orders={orders}
+                engine={engine}
+                empty={selected ? describeEmpty(orders, 'No orders.') : 'Select an organization.'}
+              />
+            </Splitter.Panel>
+          </Splitter.Root>
+        ) : (
+          peopleList
+        )}
         <DetailForm detail={detail} employer={selected} notes={notes} />
       </Layout.Grid>
     </AnnotationsContext.Provider>

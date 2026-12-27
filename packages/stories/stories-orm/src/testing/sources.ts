@@ -9,6 +9,7 @@ import type * as Scope from 'effect/Scope';
 import * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
+import { type SourceAdapter, SqliteAdapter } from '@dxos/echo-orm';
 import { type FixtureSize, crmMount, makeSources, salesMount } from '@dxos/echo-orm/testing';
 import { layerMemory } from '@dxos/sql-sqlite/Platform';
 
@@ -17,22 +18,29 @@ export const mounts = [crmMount, salesMount];
 export type Sources = {
   /** The foreign databases, by `Mount.source`. */
   sources: { crm: SqlClient.SqlClient; sales: SqlClient.SqlClient };
+  /** The same databases as the federator reads them. */
+  adapters: Record<string, SourceAdapter.SourceAdapter>;
   /** Our own database, for the id store. */
   ids: SqlClient.SqlClient;
   elapsedMs: number;
 };
+
+/** An empty database of our own, closed with the scope. */
+export const openIds: Effect.Effect<SqlClient.SqlClient, SqlError.SqlError, Scope.Scope> =
+  // `fresh` keeps this from being the memoized client of a foreign database.
+  Layer.build(Layer.fresh(layerMemory)).pipe(
+    Effect.map((context) => Context.get(context, SqlClient.SqlClient)),
+    Effect.catchTag('ConfigError', Effect.die),
+  );
 
 /** Two filled foreign databases and an empty one of our own, closed with the scope. */
 export const openSources = (size: FixtureSize): Effect.Effect<Sources, SqlError.SqlError, Scope.Scope> =>
   Effect.gen(function* () {
     const start = performance.now();
     const sources = yield* makeSources(size);
-    // `fresh` keeps this from being the memoized client of a foreign database.
-    const ids = yield* Layer.build(Layer.fresh(layerMemory)).pipe(
-      Effect.map((context) => Context.get(context, SqlClient.SqlClient)),
-      Effect.catchTag('ConfigError', Effect.die),
-    );
-    return { sources, ids, elapsedMs: performance.now() - start };
+    const adapters = { crm: SqliteAdapter.make(sources.crm), sales: SqliteAdapter.make(sources.sales) };
+    const ids = yield* openIds;
+    return { sources, adapters, ids, elapsedMs: performance.now() - start };
   });
 
 export type TableCount = { typename: string; table: string; rows: number };

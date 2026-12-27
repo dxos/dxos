@@ -12,6 +12,8 @@ export type PagerState<T extends Obj.Unknown> = {
   objects: T[];
   /** The page fetched last. */
   page?: QueryPage;
+  /** Rows of all pages that were left out, as they do not fit their type. */
+  unfit: number;
   error?: string;
   /** The cursor of the next page; absent at the end, or once a source stopped answering. */
   next?: string;
@@ -30,11 +32,13 @@ export type Pager<T extends Obj.Unknown> = {
   close: () => void;
 };
 
-/** Names the sources that did not answer, whose rows are missing from the list. */
-const describeFailures = ({ sources }: QueryPage): string | undefined => {
+/** Names the sources that did not answer, whose rows are missing from the list, and why where they said so. */
+const describeFailures = ({ sources, errors }: QueryPage): string | undefined => {
   const failed = sources.filter(({ state }) => state !== 'ok');
   return failed.length > 0
-    ? `Source did not answer: ${failed.map(({ mount, state }) => `${mount} (${state})`).join(', ')}`
+    ? `Source did not answer: ${failed
+        .map(({ mount, state }) => `${mount} (${state})${errors[mount] ? `: ${errors[mount]}` : ''}`)
+        .join(', ')}`
     : undefined;
 };
 
@@ -44,7 +48,7 @@ export const makePager = <T extends Obj.Unknown>(
   isResult: (object: Obj.Unknown) => object is T,
 ): Pager<T> => {
   // Loading before the first request, so that a list never says it is empty before it has asked.
-  let state: PagerState<T> = { objects: [], loading: true };
+  let state: PagerState<T> = { objects: [], unfit: 0, loading: true };
   let controller = new AbortController();
   const listeners = new Set<() => void>();
   const setState = (next: PagerState<T>) => {
@@ -61,6 +65,7 @@ export const makePager = <T extends Obj.Unknown>(
           setState({
             objects: [...state.objects, ...page.objects.filter(isResult)],
             page,
+            unfit: state.unfit + page.unfit,
             error: describeFailures(page),
             // The same cursor again means a source failed, and asking at once would repeat that without end.
             next: page.next === cursor ? undefined : page.next,
@@ -70,7 +75,7 @@ export const makePager = <T extends Obj.Unknown>(
       },
       (cause) => {
         if (!signal.aborted) {
-          setState({ objects: state.objects, page: state.page, error: String(cause), loading: false });
+          setState({ ...state, error: String(cause), next: undefined, loading: false });
         }
       },
     );
@@ -85,7 +90,7 @@ export const makePager = <T extends Obj.Unknown>(
     start: () => {
       controller.abort();
       controller = new AbortController();
-      state = { objects: [], loading: true };
+      state = { objects: [], unfit: 0, loading: true };
       fetchPage();
     },
     loadMore: () => {

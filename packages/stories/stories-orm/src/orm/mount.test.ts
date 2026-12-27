@@ -63,7 +63,7 @@ describe('mount', () => {
         const refResolver = db.graph.createRefResolver({ context: { space: db.spaceId } });
         const projection = yield* makeProjection({
           mounts,
-          sources: opened.sources,
+          adapters: opened.adapters,
           ids: opened.ids,
           refResolver,
           spaceId: db.spaceId,

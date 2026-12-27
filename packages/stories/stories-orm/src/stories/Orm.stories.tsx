@@ -10,7 +10,7 @@ import type * as Scope from 'effect/Scope';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Filter, Obj, Order, Query, Ref, Relation, Tag } from '@dxos/echo';
-import { type FixtureSize, Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
+import { type FixtureSize, Product, Order as SalesOrder, Work, openAlexMount } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID, type SpaceId } from '@dxos/keys';
@@ -36,7 +36,15 @@ import {
   StatusRow,
 } from '../components/OrmBrowser/index.ts';
 import { type MountedProjection, type Projection, makeProjection, mountProjection } from '../orm/index.ts';
-import { type Sources, countRows, mounts, openSources } from '../testing/index.ts';
+import {
+  type OpenAlexSource,
+  type Sources,
+  authorsOf,
+  countRows,
+  mounts,
+  openAlex,
+  openSources,
+} from '../testing/index.ts';
 
 type LatencyArgs = {
   /** Milliseconds each request to a source takes on top of its own time. */
@@ -55,7 +63,7 @@ const openSession = (size: FixtureSize, latency: number, refResolver: Ref.Resolv
     const opened = yield* openSources(size);
     const projection = yield* makeProjection({
       mounts,
-      sources: opened.sources,
+      adapters: opened.adapters,
       ids: opened.ids,
       refResolver,
       spaceId,
@@ -100,6 +108,7 @@ const useScoped = <A, E>(open: Effect.Effect<A, E, Scope.Scope> | undefined): { 
   return state;
 };
 
+/** Leads its row, which cuts a long text short at the end. */
 const LatencyStatus = ({ latency }: LatencyArgs) => <span data-testid='orm.latency'>latency {latency} ms</span>;
 
 type StatusProps = {
@@ -154,9 +163,78 @@ const DefaultStory = ({ organizations, contacts, orders, products, latency }: St
       </Panel.Body>
       <Panel.Footer classNames='border-t border-separator'>
         <StatusRow data-testid='orm.fixture'>
-          Two SQLite databases, built in {Math.round(session.elapsedMs)} ms: crm with {formatCount(organizations)}{' '}
-          organizations and {formatCount(contacts)} people, sales with {formatCount(orders)} orders and{' '}
-          {formatCount(products)} products · <LatencyStatus latency={latency} />
+          <LatencyStatus latency={latency} /> · Two SQLite databases, built in {Math.round(session.elapsedMs)} ms: crm
+          with {formatCount(organizations)} organizations and {formatCount(contacts)} people, sales with{' '}
+          {formatCount(orders)} orders and {formatCount(products)} products.
+        </StatusRow>
+      </Panel.Footer>
+    </Panel.Root>
+  );
+};
+
+type OpenAlexArgs = LatencyArgs & {
+  /** The service in the page, over generated rows, or the public one. */
+  source: OpenAlexSource;
+  /** The rows of the service in the page. */
+  institutions: number;
+  authors: number;
+};
+
+/** Long enough that typing a word costs the public service, which allows few requests, one of them. */
+const LIVE_DEBOUNCE_MS = 500;
+
+/** Browses the institutions and authors of a web API; it is read-only and holds nothing beside its records. */
+const OpenAlexStory = ({ source, latency: simulated, institutions, authors }: OpenAlexArgs) => {
+  const isLive = source === 'live';
+  // The public service has a latency of its own.
+  const latency = isLive ? 0 : simulated;
+  const open = useMemo(
+    () =>
+      Effect.gen(function* () {
+        const { adapters, ids } = yield* openAlex(source, { institutions, authors });
+        const refResolver = new StaticRefResolver()
+          .addSchema(Organization.Organization)
+          .addSchema(Person.Person)
+          .addSchema(Work);
+        return yield* makeProjection({ mounts: [openAlexMount], adapters, ids, refResolver, latency });
+      }),
+    [source, latency, institutions, authors],
+  );
+  const { value: projection, error } = useScoped(open);
+
+  const runQuery = useCallback<RunQuery>(
+    (query, request, signal) =>
+      projection
+        ? EffectEx.runPromise(projection.run(query.ast, request), { signal })
+        : Promise.reject(new Error('Service is not ready.')),
+    [projection],
+  );
+
+  if (!projection) {
+    return <Status error={error} progress='Opening OpenAlex…' />;
+  }
+
+  return (
+    <Panel.Root>
+      <Panel.Body>
+        <OrmBrowser
+          runQuery={runQuery}
+          peopleOf={authorsOf}
+          orders={false}
+          engine='API'
+          searchDebounceMs={isLive ? LIVE_DEBOUNCE_MS : undefined}
+        />
+      </Panel.Body>
+      <Panel.Footer classNames='border-t border-separator'>
+        <StatusRow data-testid='orm.fixture'>
+          {isLive ? (
+            'api.openalex.org, read from this page with no API key: up to 200 rows of each list, and about 1,000 requests a day.'
+          ) : (
+            <>
+              <LatencyStatus latency={latency} /> · A web API with the query syntax of OpenAlex, answered in this page:{' '}
+              {formatCount(institutions)} institutions and {formatCount(authors)} authors.
+            </>
+          )}
         </StatusRow>
       </Panel.Footer>
     </Panel.Root>
@@ -374,10 +452,10 @@ const SpaceBrowser = ({ space, seed, organizations, contacts, orders, products, 
       </Panel.Body>
       <Panel.Footer classNames='border-t border-separator'>
         <StatusRow data-testid='orm.fixture'>
-          Two SQLite databases mounted into a space: crm with {formatCount(organizations)} organizations and{' '}
-          {formatCount(contacts)} people, sales with {formatCount(orders)} orders and {formatCount(products)} products.
-          Every list is space.db.query; stars and labels are kept in a tag index in the space, and notes in a document
-          joined by a relation · <LatencyStatus latency={latency} />
+          <LatencyStatus latency={latency} /> · Two SQLite databases mounted into a space: crm with{' '}
+          {formatCount(organizations)} organizations and {formatCount(contacts)} people, sales with{' '}
+          {formatCount(orders)} orders and {formatCount(products)} products. Every list is space.db.query; stars and
+          labels are kept in a tag index in the space, and notes in a document joined by a relation.
         </StatusRow>
       </Panel.Footer>
     </Panel.Root>
@@ -455,4 +533,17 @@ export const Collaboration: Story = {
       createSpace: true,
     }),
   ],
+};
+
+/**
+ * The same browser over a web API: institutions and their authors, through the OpenAlex profile. The `live` source
+ * calls the public service, which without a key serves up to 200 rows of a list.
+ */
+export const OpenAlex: StoryObj<OpenAlexArgs> = {
+  render: OpenAlexStory,
+  // Every tenth author has no institution, so a count that ten divides would leave some without people.
+  args: { source: 'fixture', institutions: 333, authors: 10_000, latency: 250 },
+  argTypes: {
+    source: { control: { type: 'inline-radio' }, options: ['fixture', 'live'] },
+  },
 };

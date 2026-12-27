@@ -22,9 +22,14 @@ const refResolver = new StaticRefResolver()
   .addSchema(Product);
 
 const open = Effect.gen(function* () {
-  const { sources, ids } = yield* openSources({ organizations: 200, contacts: 2_000, orders: 1_000, products: 10 });
-  const projection = yield* makeProjection({ mounts, sources, ids, refResolver });
-  return { sources, ids, projection };
+  const { sources, adapters, ids } = yield* openSources({
+    organizations: 200,
+    contacts: 2_000,
+    orders: 1_000,
+    products: 10,
+  });
+  const projection = yield* makeProjection({ mounts, adapters, ids, refResolver });
+  return { sources, adapters, ids, projection };
 });
 
 const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) => EffectEx.runPromise(Effect.scoped(effect));
@@ -94,12 +99,12 @@ describe('projection', () => {
   test('refuses a mount that does not fit its database', () =>
     run(
       Effect.gen(function* () {
-        const { sources, ids } = yield* open;
+        const { adapters, ids } = yield* open;
         const [organizations] = crmMount.types;
         const error = yield* Effect.flip(
           makeProjection({
             mounts: [{ ...crmMount, types: [{ ...organizations, table: 'companies' }] }],
-            sources,
+            adapters,
             ids,
             refResolver,
           }),

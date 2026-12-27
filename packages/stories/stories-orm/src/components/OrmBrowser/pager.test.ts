@@ -14,6 +14,8 @@ const pageOf = (name: string, next?: string): QueryPage => ({
   objects: [Obj.make(Organization.Organization, { name })],
   next,
   sources: [],
+  errors: {},
+  unfit: 0,
   mapMs: 0,
   resident: 1,
 });
@@ -97,10 +99,11 @@ describe('pager', () => {
       ...pageOf('one', 'cursor'),
       objects: [],
       sources: [{ mount: 'crm', state: 'limited', truncated: false, scan: false, sourceOrder: false, sqlMs: 0 }],
+      errors: { crm: 'budget is spent' },
     });
     await settle();
     expect(names()).toEqual(['one']);
     expect(pager.getState()).toMatchObject({ next: undefined, loading: false });
-    expect(pager.getState().error).toContain('crm (limited)');
+    expect(pager.getState().error).toContain('crm (limited): budget is spent');
   });
 });
