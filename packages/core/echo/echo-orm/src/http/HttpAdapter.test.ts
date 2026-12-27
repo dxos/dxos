@@ -737,36 +737,43 @@ describe('HttpAdapter', () => {
   it.effect('a request with a key follows no redirect', ({ expect }) =>
     Effect.gen(function* () {
       const target = 'http://elsewhere.example.org/institutions?api_key=test-key';
-      const service = makeOpenAlexService({ institutions: 3, authors: 3, works: 3 });
-      const reached: string[] = [];
-      // Follows a redirect as `fetch` does, unless the request forbids it.
-      const fetch = async (request: Request): Promise<Response> => {
-        reached.push(new URL(request.url).host);
-        if (request.redirect === 'error') {
-          throw new TypeError(`redirect from ${request.url} to ${target}`);
-        }
-        return service.fetch(request);
-      };
+      const moved = () => new Response(null, { status: 302, headers: { location: target } });
+      // What a browser makes of a redirect that it is told not to follow.
+      const opaque = () =>
+        Object.defineProperties(new Response(null), {
+          type: { value: 'opaqueredirect' },
+          status: { value: 0 },
+          ok: { value: false },
+        });
       const mount: Mount.Mount = { ...openAlexMount, types: [institutions] };
-      const { ask } = setup({}, { fetch, key: 'test-key' });
-      for (const error of [
-        yield* Effect.flip(ask(organizations)),
-        yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1]) } })),
-        yield* Effect.flip(HttpAdapter.check({ baseUrl: BASE, profile, fetch, key: 'test-key' }, mount)),
-      ]) {
-        expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
-        expect(printed(error)).not.toMatch(/test-key|https?:|example\.org|api\.openalex/);
+      for (const answer of [moved, opaque]) {
+        const sent: Request[] = [];
+        const fetch = async (request: Request): Promise<Response> => {
+          sent.push(request);
+          return answer();
+        };
+        const { ask } = setup({}, { fetch, key: 'test-key' });
+        for (const error of [
+          yield* Effect.flip(ask(organizations)),
+          yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1]) } })),
+          yield* Effect.flip(HttpAdapter.check({ baseUrl: BASE, profile, fetch, key: 'test-key' }, mount)),
+        ]) {
+          expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+          expect(error.message).toContain('the service redirected');
+          expect(printed(error)).not.toMatch(/test-key|https?:|example\.org|api\.openalex/);
+        }
+        expect(sent.map(({ redirect }) => redirect)).toEqual(['manual', 'manual', 'manual']);
       }
-      expect(reached).toEqual(Array(3).fill('api.openalex.org'));
-
-      // One that comes back unfollowed is no answer either.
-      const answered = async () => new Response(null, { status: 302, headers: { location: target } });
-      const error = yield* Effect.flip(setup({}, { fetch: answered, key: 'test-key' }).ask(organizations));
-      expect(error).toMatchObject({ _tag: 'SourceError' });
-      expect(printed(error)).not.toMatch(/test-key|example\.org/);
 
       // Without a key there is nothing to keep from the next host.
+      const followed: string[] = [];
+      const service = makeOpenAlexService({ institutions: 3, authors: 3, works: 3 });
+      const fetch = async (request: Request): Promise<Response> => {
+        followed.push(request.redirect);
+        return service.fetch(request);
+      };
       expect((yield* setup({}, { fetch }).ask(organizations)).objects).toHaveLength(3);
+      expect(followed).toEqual(['follow']);
     }),
   );
 

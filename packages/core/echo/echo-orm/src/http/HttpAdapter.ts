@@ -604,11 +604,17 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
         return yield* Effect.fail(toError(collection, 'an API key is sent over https alone'));
       }
       yield* Effect.fromResult(checkRequests(++sent));
-      return yield* Effect.tryPromise({
-        // A redirect could take the key to another host, or off https.
-        try: (signal) => fetch(new Request(request, { signal, ...(key !== undefined && { redirect: 'error' }) })),
+      const response = yield* Effect.tryPromise({
+        // A redirect could take the key to another host, or off https; Cloudflare Workers refuse `error` here.
+        try: (signal) => fetch(new Request(request, { signal, ...(key !== undefined && { redirect: 'manual' }) })),
         catch: (cause) => toError(collection, withoutUrls(cause instanceof Error ? cause.message : String(cause))),
       });
+      if (key !== undefined && isRedirect(response)) {
+        return yield* Effect.fail(
+          toError(collection, 'the service redirected, which a request with a key does not follow'),
+        );
+      }
+      return response;
     });
   const read = (collection: string, response: Response): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
     profile.response(response).pipe(
@@ -652,6 +658,10 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '
 /** Whether nobody on the way can read a request to this address. */
 const isPrivate = ({ protocol, hostname }: URL): boolean =>
   protocol === 'https:' || (protocol === 'http:' && LOOPBACK_HOSTS.has(hostname));
+
+/** Whether a response is a redirect that was not followed, of which a browser hides the status. */
+const isRedirect = ({ type, status }: Response): boolean =>
+  type === 'opaqueredirect' || (status >= 300 && status < 400);
 
 /** `text` without `key`, however it is encoded, and without the query of any URL. */
 const redact = (text: string, key: string | undefined, keyName: string): string => {
