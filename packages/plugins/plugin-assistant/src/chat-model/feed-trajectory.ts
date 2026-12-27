@@ -18,11 +18,14 @@ import { EMPTY_VIEW, type TrajectoryView, loadViewBase, makeCachedTrajectoryView
 /** What {@link TrajectoryView} folds: the agent's events and the records older chats hold. */
 const trajectoryItems = Filter.or(...TrajectoryStore.types.map((type) => Filter.type(type)));
 
-/** Stores the checkpoints a view starts from. */
-export type CheckpointStore = Layer.Layer<SqlService.SqlService, ServiceBroker.ServiceNotAvailableError>;
-
-/** The feed of a chat folded into what the chat renders, live; empty while the feed is not stored. */
-export const makeFeedTrajectory = (feed: Feed.Feed, store?: CheckpointStore): Atom.Atom<TrajectoryView> => {
+/**
+ * The feed of a chat folded into what the chat renders, live; empty while the feed is not stored. `store` holds the
+ * checkpoints the view starts from; without it, or when it does not resolve, only this process's own are used.
+ */
+export const makeFeedTrajectory = (
+  feed: Feed.Feed,
+  store?: Layer.Layer<SqlService.SqlService, ServiceBroker.ServiceNotAvailableError>,
+): Atom.Atom<TrajectoryView> => {
   const db = Obj.getDatabase(feed);
   const feedUri = Feed.getFeedUri(feed);
   if (!db || !feedUri) {
