@@ -18,12 +18,20 @@ export const PATH = '/api/dev-shell/exec';
 /** Route that reads, writes and lists files under the host's root, as {@link FilesRequest}. */
 export const FILES_PATH = '/api/dev-shell/files';
 
-/** One file call; paths resolve against the host's root, and one outside it is refused. */
-export type FilesRequest =
-  | { op: 'read'; path: string }
-  /** `content` is base64, so binary files survive JSON. */
-  | { op: 'write'; path: string; content: string }
-  | { op: 'list'; path: string };
+/** One file call; paths resolve against the root, and one outside it is refused. */
+export type FilesRequest = Rooted &
+  (
+    | { op: 'read'; path: string }
+    /** `content` is base64, so binary files survive JSON. */
+    | { op: 'write'; path: string; content: string }
+    | { op: 'list'; path: string }
+  );
+
+/** What every request to the host may name. */
+export type Rooted = {
+  /** Absolute directory the request is held to, as chosen by the person; the host's own root when unset. */
+  root?: string;
+};
 
 export const FileEntry = Schema.Struct({
   name: Schema.String,
@@ -54,10 +62,10 @@ export const APPLY_EDITS_SCRIPT = 'apply-edits.mjs';
 export const ROOT_ENV = 'DX_DEV_SHELL_ROOT';
 
 /** One turn of the harness: a script, and where to run it. */
-export type Request = {
+export type Request = Rooted & {
   /** Passed to `bash -c`; `$?`, pipes and redirections all behave as in a terminal. */
   script: string;
-  /** Directory to run in, relative to the host's root (or absolute inside it). Defaults to the root. */
+  /** Directory to run in, relative to the root (or absolute inside it). Defaults to the root. */
   cwd?: string;
   /** Written to the script's stdin and closed. Carries payloads a command line cannot quote safely. */
   stdin?: string;
@@ -208,14 +216,17 @@ export const parseApplyEditsResult = ({
   }
 };
 
-/** Reads a file under the host's root. */
-export const readFile = async (path: string, options?: ExecOptions): Promise<Uint8Array> => {
+/** {@link ExecOptions} of a file call. */
+export type FilesOptions = ExecOptions & Rooted;
+
+/** Reads a file under the root. */
+export const readFile = async (path: string, options?: FilesOptions): Promise<Uint8Array> => {
   const { content } = await callFiles({ op: 'read', path }, Schema.Struct({ content: Schema.String }), options);
   return Uint8Array.from(atob(content), (char) => char.charCodeAt(0));
 };
 
-/** Writes a file under the host's root, creating its directories. */
-export const writeFile = async (path: string, content: Uint8Array, options?: ExecOptions): Promise<void> => {
+/** Writes a file under the root, creating its directories. */
+export const writeFile = async (path: string, content: Uint8Array, options?: FilesOptions): Promise<void> => {
   let binary = '';
   for (const byte of content) {
     binary += String.fromCharCode(byte);
@@ -223,8 +234,8 @@ export const writeFile = async (path: string, content: Uint8Array, options?: Exe
   await callFiles({ op: 'write', path, content: btoa(binary) }, Schema.Struct({}), options);
 };
 
-/** Lists a directory under the host's root. */
-export const listFiles = async (path: string, options?: ExecOptions): Promise<readonly FileEntry[]> => {
+/** Lists a directory under the root. */
+export const listFiles = async (path: string, options?: FilesOptions): Promise<readonly FileEntry[]> => {
   const { entries } = await callFiles(
     { op: 'list', path },
     Schema.Struct({ entries: Schema.Array(FileEntry) }),
@@ -237,14 +248,14 @@ export const listFiles = async (path: string, options?: ExecOptions): Promise<re
 const callFiles = async <A>(
   request: FilesRequest,
   schema: Schema.Codec<A>,
-  { signal, path = FILES_PATH }: ExecOptions = {},
+  { signal, path = FILES_PATH, root }: FilesOptions = {},
 ): Promise<A> => {
   let response: Response;
   try {
     response = await fetch(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(request),
+      body: JSON.stringify({ ...request, root }),
       signal,
     });
   } catch (error) {

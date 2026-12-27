@@ -136,7 +136,9 @@ export const provider: MachineService.ProviderFactory = Effect.map(make, (machin
   get: (ref) =>
     ref.id === machine.info.id
       ? Effect.succeed(machine)
-      : Effect.fail(new MachineService.MachineError({ message: `No host machine '${ref.id}'.` })),
+      : MachineService.isAbsolutePath(ref.id)
+        ? Effect.succeed(MachineService.inDirectory(machine, ref.id))
+        : Effect.fail(new MachineService.MachineError({ message: `No host machine '${ref.id}'.` })),
 }));
 
 /** {@link MachineService.MachineService} with the host alone: for tests and runtimes with no sandboxes. */

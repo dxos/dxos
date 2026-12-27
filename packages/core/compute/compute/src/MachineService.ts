@@ -11,6 +11,7 @@ import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 
 import { BaseError } from '@dxos/errors';
+import { SpaceId } from '@dxos/keys';
 
 /**
  * A machine request that could not be carried out: the machine or its backend failed, not the command.
@@ -39,26 +40,43 @@ export const Repository = Schema.Struct({
 });
 export type Repository = Schema.Schema.Type<typeof Repository>;
 
-/** Addresses a machine: the provider that runs it and its id there, scoped to a space where the provider is. */
-export type MachineRef = {
-  readonly provider: string;
-  readonly id: string;
-  readonly spaceId?: string;
-  /** Where the provider runs it, for a provider that runs machines in more than one place; its preference when unset. */
-  readonly location?: Location;
-};
-
-export const MachineInfo = Schema.Struct({
+/**
+ * Addresses a machine: the provider that runs it and its id there, scoped to a space where the provider is. An absolute
+ * path as the id of a `host` names the host at that directory ({@link inDirectory}).
+ */
+export const MachineRef = Schema.Struct({
+  /** Id of the provider that runs it, e.g. {@link HOST_PROVIDER}. */
   provider: Schema.String,
+  /** Its id at the provider. */
   id: Schema.String,
+  /** The space it belongs to, for a provider that keys machines by space. */
+  spaceId: Schema.optional(SpaceId),
+  /** Where the provider runs it, for a provider that runs machines in more than one place; its preference when unset. */
+  location: Schema.optional(Location),
+});
+export type MachineRef = Schema.Schema.Type<typeof MachineRef>;
+
+/** What a provider says of a machine without running anything on it. */
+export const MachineInfo = Schema.Struct({
+  /** Id of the provider that runs it. */
+  provider: Schema.String,
+  /** Its id at the provider; for a host in a folder, that folder's path. */
+  id: Schema.String,
+  /** Where it runs. */
   location: Location,
   /** Confined away from the host: a sandbox, rather than the process's own machine. */
   isolated: Schema.Boolean,
-  spaceId: Schema.optional(Schema.String),
+  /** The space it belongs to; absent for a host. */
+  spaceId: Schema.optional(SpaceId),
+  /** Name given at creation. */
   name: Schema.optional(Schema.String),
+  /** Image a sandbox was created from. */
   baseImage: Schema.optional(Schema.String),
+  /** Repositories attached to it. */
   repositories: Schema.optional(Schema.Array(Repository)),
+  /** ISO 8601 time it was created. */
   createdAt: Schema.optional(Schema.String),
+  /** ISO 8601 time it is reclaimed. */
   expiresAt: Schema.optional(Schema.String),
 });
 export type MachineInfo = Schema.Schema.Type<typeof MachineInfo>;
@@ -201,13 +219,14 @@ export interface Machine {
 
 export type ListOptions = {
   /** Only machines of this space, and machines that belong to no space. */
-  readonly spaceId?: string;
+  readonly spaceId?: SpaceId;
 };
 
 export type CreateOptions = {
   /** The provider to create the machine with; the first provider that can create machines when unset. */
   readonly provider?: string;
-  readonly spaceId: string;
+  /** The space the machine belongs to. */
+  readonly spaceId: SpaceId;
   /** The id the machine is created under; a provider keyed by an object passes that object's id. */
   readonly id: string;
   /** Where to run it; the provider's preference when unset. */
@@ -318,6 +337,34 @@ export const spawn = (options: SpawnOptions): Effect.Effect<Process, MachineErro
 /** Runs a bash script on the host. */
 export const exec = (request: ExecRequest): Effect.Effect<ExecResult, MachineError, MachineService> =>
   Effect.flatMap(host, (machine) => machine.exec(request));
+
+/** Whether `path` is absolute, on a POSIX or a Windows machine. */
+export const isAbsolutePath = (path: string): boolean => /^(?:[a-zA-Z]:)?[\\/]/.test(path);
+
+/** Without the separators it ends in; a backslash is one only on Windows, and part of a name elsewhere. */
+const trimEnd = (directory: string): string => directory.replace(directory.startsWith('/') ? /\/+$/ : /[\\/]+$/, '');
+
+/**
+ * `machine` working in `directory`: commands start there and relative paths resolve against it. It confines nothing, as
+ * absolute paths still reach the rest of the machine.
+ */
+export const inDirectory = (machine: Machine, directory: string): Machine => {
+  const resolve = (path: string | undefined): string =>
+    path === undefined || path === '' || path === '.'
+      ? directory
+      : isAbsolutePath(path)
+        ? path
+        : `${trimEnd(directory)}/${path}`;
+  return {
+    ...machine,
+    info: { ...machine.info, id: directory },
+    exec: (request) => machine.exec({ ...request, cwd: resolve(request.cwd) }),
+    spawn: (options) => machine.spawn({ ...options, cwd: resolve(options.cwd) }),
+    readFile: (path) => machine.readFile(resolve(path)),
+    writeFile: (path, content) => machine.writeFile(resolve(path), content),
+    listFiles: (path) => machine.listFiles(resolve(path)),
+  };
+};
 
 /** Quotes `value` as one bash word. */
 export const quote = (value: string): string =>

@@ -15,6 +15,7 @@ import * as Stream from 'effect/Stream';
 
 import * as MachineService from '@dxos/compute/MachineService';
 import { BaseError } from '@dxos/errors';
+import { SpaceId } from '@dxos/keys';
 
 import { EXEC_STREAM_CONTENT_TYPE, type ExecStreamEvent, foldExecStream, parseExecStream } from './exec-stream.ts';
 
@@ -24,7 +25,7 @@ export type AttachedRepository = MachineService.Repository;
 
 export const SandboxRecord = Schema.Struct({
   id: Schema.String,
-  spaceId: Schema.String,
+  spaceId: SpaceId,
   name: Schema.optional(Schema.String),
   baseImage: Schema.String,
   repositories: Schema.optional(Schema.Array(AttachedRepository)),
@@ -409,10 +410,10 @@ export class SandboxClient {
  * With `checkStatus`, a non-2xx response fails as an `HttpClientError` carrying its status rather
  * than as a body that does not decode — what lets a caller tell "not found" from "broken".
  */
-export const send = <T>(
+export const send = <T, Encoded>(
   request: HttpClientRequest.HttpClientRequest,
   body: unknown,
-  schema: Schema.Codec<T>,
+  schema: Schema.Codec<T, Encoded>,
   timeout: Duration.Duration,
   authHeader: AuthHeaderProvider,
   options: { checkStatus?: boolean } = {},

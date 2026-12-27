@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { SpaceId } from '@dxos/keys';
 
 import * as HttpBackend from '../services/HttpBackend.ts';
 import { canRunLocalSandboxes } from '../testing/probe.ts';
@@ -18,7 +19,7 @@ import { type SandboxServer, serve } from './server.ts';
 const unavailable = !(await canRunLocalSandboxes());
 
 const TOKEN = 'test-token-0123456789';
-const SPACE_ID = 'space-a';
+const SPACE_ID = SpaceId.random();
 
 describe.skipIf(unavailable)('local sandbox server', { timeout: 60_000 }, () => {
   let root: string;

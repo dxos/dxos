@@ -14,7 +14,7 @@ import { DevShellError, Shell } from '#shell';
 
 import { materializeScripts } from './apply-edits-program.ts';
 import * as ExecRunner from './exec-runner.ts';
-import { resolveWithin } from './path-scope.ts';
+import { resolveRoot, resolveWithin } from './path-scope.ts';
 
 // Raw promises throughout: this module is the node platform boundary (a connect middleware over
 // `child_process` and stream callbacks), and an Effect runtime inside a dev-server request handler
@@ -34,7 +34,7 @@ export type AnyRequest = IncomingMessage | Http2ServerRequest;
 export type AnyResponse = ServerResponse | Http2ServerResponse;
 
 export type MakeOptions = {
-  /** Root every script starts in; a request may name a subdirectory but never escape it. */
+  /** Root of every request that names none; a request may name a subdirectory of its root but never escape it. */
   root: string;
   timeout?: number;
   maxTimeout?: number;
@@ -123,9 +123,11 @@ export const make = ({
       return fail(res, 400, 'script must be a non-empty string');
     }
 
+    let requestRoot: string;
     let cwd: string;
     try {
-      cwd = resolveWithin(realRoot, request.cwd);
+      requestRoot = resolveRoot(realRoot, request.root);
+      cwd = resolveWithin(requestRoot, request.cwd);
     } catch (error) {
       return fail(res, 400, String(error));
     }
@@ -143,7 +145,7 @@ export const make = ({
         shell,
         maxOutputChars,
         timeout: clampTimeout(request.timeout, defaultTimeout, maxTimeout),
-        env: { [Shell.SCRIPTS_ENV]: scriptsDir, [Shell.ROOT_ENV]: realRoot },
+        env: { [Shell.SCRIPTS_ENV]: scriptsDir, [Shell.ROOT_ENV]: requestRoot },
       });
     } catch (error) {
       // Rejected when the runner cannot start or dies; left unhandled it would end the dev server.
@@ -161,7 +163,7 @@ export const make = ({
  * One file call under the root. A path that resolves outside it, through `..` or a symlink, is refused, as a `cwd`
  * is; a file being written may not exist yet, so its parent directory is what is checked.
  */
-const serveFiles = async (root: string, req: AnyRequest, res: AnyResponse): Promise<void> => {
+const serveFiles = async (hostRoot: string, req: AnyRequest, res: AnyResponse): Promise<void> => {
   let request: Shell.FilesRequest;
   try {
     request = JSON.parse(await readBody(req));
@@ -172,6 +174,13 @@ const serveFiles = async (root: string, req: AnyRequest, res: AnyResponse): Prom
     return fail(res, 400, 'path must be a non-empty string');
   }
   log.info('files', { op: request.op, path: request.path });
+
+  let root: string;
+  try {
+    root = resolveRoot(hostRoot, request.root);
+  } catch (error) {
+    return fail(res, 400, messageOf(error));
+  }
 
   const answer = (body: unknown) => {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });

@@ -13,6 +13,7 @@ import { constants, homedir, platform } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 
 import * as MachineService from '@dxos/compute/MachineService';
+import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 import { type ExecRequest, type ExecResult, type FileEntry, SandboxRecord } from '../services/SandboxClient.ts';
@@ -129,7 +130,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   create(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     options: SandboxBackend.CreateOptions = {},
   ): Effect.Effect<SandboxRecord, MachineService.MachineError> {
@@ -137,7 +138,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   /** Every sandbox under the root, of `spaceId` when set; a directory with no readable record is skipped. */
-  list(spaceId?: string): Effect.Effect<readonly SandboxRecord[], MachineService.MachineError> {
+  list(spaceId?: SpaceId): Effect.Effect<readonly SandboxRecord[], MachineService.MachineError> {
     return attempt('list sandboxes', async () => {
       let names: string[];
       try {
@@ -166,7 +167,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   exec(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     request: ExecRequest,
   ): Effect.Effect<ExecResult, MachineService.MachineError> {
@@ -190,7 +191,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   readFileBytes(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     path: string,
   ): Effect.Effect<{ bytes: Uint8Array; type: string }, MachineService.MachineError> {
@@ -212,7 +213,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   writeFile(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     path: string,
     content: Uint8Array,
@@ -230,7 +231,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   listFiles(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     path: string,
   ): Effect.Effect<readonly FileEntry[], MachineService.MachineError> {
@@ -252,7 +253,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   /** Stops the sandbox's proxies and deletes its directory. */
-  destroy(spaceId: string, sandboxId: string): Effect.Effect<void, MachineService.MachineError> {
+  destroy(spaceId: SpaceId, sandboxId: string): Effect.Effect<void, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       yield* this.#readRecord(spaceId, sandboxId);
       yield* this.#close(sandboxId);
@@ -281,7 +282,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   #readRecord(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
   ): Effect.Effect<SandboxRecord | undefined, MachineService.MachineError> {
     return attempt('read sandbox record', async () => {
@@ -304,7 +305,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   #ensureRecord(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     options: SandboxBackend.CreateOptions = {},
   ): Effect.Effect<SandboxRecord, MachineService.MachineError> {
@@ -334,7 +335,7 @@ export class LocalSandboxBackend implements SandboxBackend.Backend {
   }
 
   /** The sandbox's live state, creating the sandbox on first use as sandbox-service does. */
-  #open(spaceId: string, sandboxId: string): Effect.Effect<SandboxEntry, MachineService.MachineError> {
+  #open(spaceId: SpaceId, sandboxId: string): Effect.Effect<SandboxEntry, MachineService.MachineError> {
     return Effect.gen({ self: this }, function* () {
       yield* this.#ensureRecord(spaceId, sandboxId);
       const existing = this.#entries.get(sandboxId);

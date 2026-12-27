@@ -9,6 +9,7 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { SpaceId } from '@dxos/keys';
 
 import * as HttpBackend from '../services/HttpBackend.ts';
 import { canRunLocalSandboxes } from '../testing/probe.ts';
@@ -31,7 +32,7 @@ describe.skipIf(unavailable)('local sandbox sidecar', { timeout: 60_000 }, () =>
 
     const { port } = JSON.parse(await readLine(output));
     const backend = HttpBackend.make(`http://127.0.0.1:${port}`, TOKEN);
-    const result = await EffectEx.runPromise(backend.exec('space', 'sbx', { command: 'echo "$WORKSPACE"' }));
+    const result = await EffectEx.runPromise(backend.exec(SpaceId.random(), 'sbx', { command: 'echo "$WORKSPACE"' }));
     expect(result.stdout).toBe(`${join(root, 'sbx', 'workspace')}\n`);
 
     input.end();
