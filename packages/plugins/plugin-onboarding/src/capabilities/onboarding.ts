@@ -41,8 +41,8 @@ export default Capability.makeModule(
       spaceInvitationCode: searchProps.get(invitationProp) ?? undefined,
       accountInvitationCode: searchProps.get('accountInvitationCode') ?? undefined,
       email: searchProps.get('email') ?? undefined,
-      getAccountStatus: async () => {
-        await whenDeviceKnown(client, { timeout: DEVICE_TIMEOUT });
+      getAccountStatus: async (ctx) => {
+        await whenDeviceKnown(ctx, client, { timeout: DEVICE_TIMEOUT });
         const edgeIdentity = Option.getOrUndefined(identityService.getEdgeIdentity());
         if (!hubUrl || !edgeIdentity) {
           return 'unknown';

@@ -47,10 +47,17 @@ describe('whenDeviceKnown', () => {
       await client.destroy();
       await builder.destroy();
     });
-    await whenDeviceKnown(client, { timeout: 10 });
+    const ctx = new Context();
+    await whenDeviceKnown(ctx, client, { timeout: 10 });
     expect(client.halo.device).toBeUndefined();
 
-    const device = whenDeviceKnown(client, { timeout: 5_000 }).then(() => client.halo.device);
+    const disposed = new Context();
+    const waiting = whenDeviceKnown(disposed, client, { timeout: 60_000 });
+    await disposed.dispose();
+    await waiting;
+    expect(client.halo.device).toBeUndefined();
+
+    const device = whenDeviceKnown(ctx, client, { timeout: 5_000 }).then(() => client.halo.device);
     await client.halo.createIdentity();
     expect(await device).toBeDefined();
   });

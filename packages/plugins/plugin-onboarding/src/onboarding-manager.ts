@@ -54,7 +54,7 @@ export type OnboardingManagerProps = {
   /** Holds a space invitation across the welcome gate; defaults to `localStorage`. */
   pendingSpaceInvitation?: PendingSpaceInvitation;
   /** Whether the local identity has an account. */
-  getAccountStatus?: () => Promise<ToolkitAccount.AccountStatus>;
+  getAccountStatus?: (ctx: Context) => Promise<ToolkitAccount.AccountStatus>;
   /** Resolves once no dialog is open, or when `ctx` is disposed. */
   whenDialogClosed?: (ctx: Context) => Promise<void>;
 };
@@ -79,7 +79,7 @@ export class OnboardingManager {
   private readonly _accountInvitationCode?: string;
   private readonly _email?: string;
   private readonly _pendingSpaceInvitation: PendingSpaceInvitation;
-  private readonly _getAccountStatus: () => Promise<ToolkitAccount.AccountStatus>;
+  private readonly _getAccountStatus: (ctx: Context) => Promise<ToolkitAccount.AccountStatus>;
   private readonly _whenDialogClosed: (ctx: Context) => Promise<void>;
   /** Held while join dialogs open one after another, since a second one would replace the first. */
   private readonly _joining = new Mutex();
@@ -328,7 +328,7 @@ export class OnboardingManager {
     const identity = this._client.halo.identity.get();
     this._identity = identity;
     // An earlier attempt can have created the account without its response arriving.
-    const status = failure && identity ? await this._getAccountStatus() : undefined;
+    const status = failure && identity ? await this._getAccountStatus(this._ctx) : undefined;
     if (failure && status !== 'present') {
       this._gateHeld = false;
       const held = this._pendingSpaceInvitation.account;
@@ -602,7 +602,7 @@ export class OnboardingManager {
     const overtaken = () => this._destroyed || this._gateHeld || !this._identity || admission !== this._admission;
     // Another link can be opened while this waits.
     while (!overtaken() && this._pendingSpaceInvitation.account) {
-      const status = await this._getAccountStatus();
+      const status = await this._getAccountStatus(this._ctx);
       if (status === 'present') {
         await this._pendingSpaceInvitation.settleAccount({ eligible: () => !overtaken() });
       } else if (!overtaken() && this._pendingSpaceInvitation.account) {

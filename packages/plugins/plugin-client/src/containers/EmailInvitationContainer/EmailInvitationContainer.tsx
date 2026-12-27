@@ -45,18 +45,24 @@ export const EmailInvitationContainer = ({ space, createLink }: EmailInvitationC
     if (!hub) {
       return;
     }
-    try {
-      const account = await hub.getAccount(new Context());
-      // Read before an invitation was issued, the account still counts it as unspent.
-      if (!issuedRef.current) {
-        setCache((prev) => ({ ...prev, account, fetchedAt: Date.now() }));
-      }
-    } catch (err) {
-      // Offline, the cached account still says how many invitations were left.
-      if (Account.isAccountMissing(err)) {
-        setCache((prev) => ({ ...prev, account: undefined, fetchedAt: Date.now() }));
-      }
-    }
+    await EffectEx.runPromise(
+      Effect.tryPromise(() => hub.getAccount(new Context())).pipe(
+        Effect.match({
+          onSuccess: (account) => {
+            // Read before an invitation was issued, the account still counts it as unspent.
+            if (!issuedRef.current) {
+              setCache((prev) => ({ ...prev, account, fetchedAt: Date.now() }));
+            }
+          },
+          onFailure: (error) => {
+            // Offline, the cached account still says how many invitations were left.
+            if (Account.isAccountMissing(error)) {
+              setCache((prev) => ({ ...prev, account: undefined, fetchedAt: Date.now() }));
+            }
+          },
+        }),
+      ),
+    );
   }, [hub, setCache]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -68,31 +74,34 @@ export const EmailInvitationContainer = ({ space, createLink }: EmailInvitationC
 
     setPending(true);
     setError(undefined);
-    try {
-      const { link, code } = await EffectEx.runAndForwardErrors(
-        Account.createInvitationLink({ hub, email: address, createLink: Effect.tryPromise(() => createLink()) }),
-      );
-      if (code) {
-        issuedRef.current = true;
-        setCache((prev) => AccountCache.recordIssuedInvitation(prev, code));
-      }
-      setCreated({ link, email: address, newAccount: code !== undefined });
-    } catch (err) {
-      const exhausted = Account.accountErrorType(err) === 'no_invitations_remaining';
-      if (!exhausted) {
-        log.catch(err);
-      }
-      const message = exhausted
-        ? t('email-invitation-exhausted.message', { email: address })
-        : t('email-invitation-failed.message');
-      setError(
-        err instanceof Account.InvitationCleanupError
-          ? `${message} ${t('email-invitation-leftover.message')}`
-          : message,
-      );
-    } finally {
-      setPending(false);
-    }
+    await EffectEx.runPromise(
+      Account.createInvitationLink({ hub, email: address, createLink: Effect.tryPromise(() => createLink()) }).pipe(
+        Effect.match({
+          onSuccess: ({ link, code }) => {
+            if (code) {
+              issuedRef.current = true;
+              setCache((prev) => AccountCache.recordIssuedInvitation(prev, code));
+            }
+            setCreated({ link, email: address, newAccount: code !== undefined });
+          },
+          onFailure: (error) => {
+            const exhausted = Account.accountErrorType(error) === 'no_invitations_remaining';
+            if (!exhausted) {
+              log.catch(error);
+            }
+            const message = exhausted
+              ? t('email-invitation-exhausted.message', { email: address })
+              : t('email-invitation-failed.message');
+            setError(
+              error instanceof Account.InvitationCleanupError
+                ? `${message} ${t('email-invitation-leftover.message')}`
+                : message,
+            );
+          },
+        }),
+        Effect.ensuring(Effect.sync(() => setPending(false))),
+      ),
+    );
   };
 
   // Only an account can issue the invitation, and a deployment without Hub has no accounts.

@@ -129,18 +129,19 @@ export const whenAtom = <T>(
   });
 
 /**
- * Resolves once the local device is known, or after `timeout`. The device arrives separately from the identity, and
- * nothing can be signed for Hub without it.
+ * Resolves once the local device is known, after `timeout`, or when `ctx` is disposed. The device arrives separately
+ * from the identity, and nothing can be signed for Hub without it.
  */
-export const whenDeviceKnown = (client: Client, { timeout }: { timeout: number }): Promise<void> =>
+export const whenDeviceKnown = (ctx: Context, client: Client, { timeout }: { timeout: number }): Promise<void> =>
   new Promise((resolve) => {
-    if (client.halo.device) {
+    if (ctx.disposed || client.halo.device) {
       resolve();
       return;
     }
     const done = () => {
       clearTimeout(timer);
       subscription.unsubscribe();
+      removeDispose();
       resolve();
     };
     const timer = setTimeout(done, timeout);
@@ -150,4 +151,5 @@ export const whenDeviceKnown = (client: Client, { timeout }: { timeout: number }
         queueMicrotask(done);
       }
     });
+    const removeDispose = ctx.onDispose(done);
   });
