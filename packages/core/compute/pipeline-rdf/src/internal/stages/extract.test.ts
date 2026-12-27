@@ -96,6 +96,11 @@ describe('parseExtractPayload', () => {
     expect(facts[0].subject).toBe('Carol');
   });
 
+  test('keeps the facts of a reply whose names are malformed', ({ expect }) => {
+    const fact = { subject: 'Bob', predicate: 'owes', object: 'report', factuality: 'PR+', polarity: '+' };
+    expect(parseExtractPayload(JSON.stringify({ facts: [fact], names: null })).facts).toHaveLength(1);
+  });
+
   test('returns no facts for output with no JSON object', ({ expect }) => {
     expect(parseExtractPayload('I could not find anything to extract.').facts).toHaveLength(0);
   });

@@ -52,12 +52,12 @@ export const createMenuItemGroup = <P extends MenuItemGroupProperties>(id: strin
     data: AppGraphNode.actionGroupSymbol,
   }) satisfies MenuItemGroup;
 
-export const createGapSeparator = (id: string = 'gap', source: string = 'root') => ({
+export const createSpacer = (id: string = 'spacer', source: string = 'root') => ({
   nodes: [
     {
       id,
       type: '@dxos/react-ui-toolbar/separator',
-      properties: { variant: 'gap' },
+      properties: { variant: 'spacer' },
       data: undefined as never,
     } satisfies MenuSeparator,
   ],
@@ -70,12 +70,12 @@ export const createGapSeparator = (id: string = 'gap', source: string = 'root') 
   ],
 });
 
-export const createLineSeparator = (id: string = 'line', source: string = 'root') => ({
+export const createGap = (id: string = 'gap', source: string = 'root') => ({
   nodes: [
     {
       id,
       type: '@dxos/react-ui-toolbar/separator',
-      properties: { variant: 'line' },
+      properties: { variant: 'gap' },
       data: undefined as never,
     } satisfies MenuSeparator,
   ],

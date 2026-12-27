@@ -104,7 +104,7 @@ export const TaskArticle = ({ role, subject: task, attendableId, nodeId = attend
         <Toolbar.Root classNames='dx-document'>
           {/* Actions only: what the task IS — its status, estimate and priority — reads with the
               text below, while the toolbar carries what can be done to it. */}
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           {!readonly && <TaskActions task={task} />}
         </Toolbar.Root>
       </Panel.Header>

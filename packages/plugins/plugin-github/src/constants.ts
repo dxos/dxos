@@ -26,5 +26,17 @@ export const GITHUB_API_BASE = 'https://api.github.com';
  */
 export const GITHUB_MCP_ENDPOINT = { url: 'https://api.githubcopilot.com/mcp/', protocol: 'http' } as const;
 
+/** The pull requests page's node type, and the subject its article surface matches. */
+export const PULL_REQUESTS_NODE_TYPE = `${GitHubNamespace.key}.pullRequests`;
+
+/** The page's node id, which must equal its URL key: a singleton's path ends in its key. */
+export const PULL_REQUESTS_SEGMENT = 'pull-requests';
+
+/**
+ * Query parameter naming, by its github.com URL, a pull request to open. `@dxos/github-redirect-crx` writes it, so
+ * renaming it breaks every installed extension.
+ */
+export const PULL_REQUEST_URL_PARAM = 'githubPullRequest';
+
 /** The dialog behind the "Import pull request" command. */
 export const IMPORT_PULL_REQUEST_DIALOG = DXN.make(`${GitHubNamespace.key}.importPullRequestDialog`);

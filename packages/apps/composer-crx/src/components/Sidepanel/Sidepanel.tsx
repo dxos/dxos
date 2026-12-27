@@ -113,7 +113,7 @@ const SidepanelContent = () => {
             onClick={handleClip}
           />
           {pageActions}
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root
             variant='ghost'
             icon='ph--gear--regular'

@@ -123,7 +123,7 @@ export const ChartCompanion = ({
           },
           () => selection && handleUpdate({ range: selection }),
         )
-        .separator('gap')
+        .spacer()
         .menu('more', (menu) =>
           menu.action(
             'delete',

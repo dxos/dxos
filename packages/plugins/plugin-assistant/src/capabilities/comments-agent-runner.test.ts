@@ -24,7 +24,7 @@ await Harness.preload({ plugins: [ClientPlugin.make({ types }), AssistantPlugin.
 
 EntityId.dangerouslyDisableRandomness();
 
-describe('CommentAgentRunner', () => {
+describe('CommentsAgentRunner', () => {
   test("returns the turn's final reply", { timeout: 120_000 }, async ({ expect }) => {
     const requests: string[] = [];
     await using harness = await Harness.createComposerTestApp({
@@ -52,7 +52,7 @@ describe('CommentAgentRunner', () => {
     });
     await defaultSpace.db.appendToFeed(await thread.feed.load(), [message]);
 
-    const runner = harness.get(AppCapabilities.CommentAgentRunner);
+    const runner = harness.get(AppCapabilities.CommentsAgentRunner);
     const steps: string[] = [];
     const reply = await harness.runPromise(
       runner.run({ thread, subject, message, onStatus: (status) => steps.push(status) }),

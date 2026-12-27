@@ -35,6 +35,10 @@ export class Document extends Type.makeObject<Document>(DXN.make('org.dxos.type.
     history: History.History.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
     /** Set when the document is made and never changed: comments and history are anchored to the stored text. */
     format: DocumentFormat.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
+    /** Underline misspellings; absent follows the `proofing` setting. Edited in `DocumentProperties`. */
+    spellcheck: Schema.Boolean.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
+    /** Underline grammar mistakes; absent follows the `grammar` setting. Edited in `DocumentProperties`. */
+    grammarCheck: Schema.Boolean.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
   }).pipe(
     Annotation.LabelAnnotation.set(['name', 'fallbackName']),
     Annotation.DescriptionAnnotation.set('description'),
@@ -75,4 +79,25 @@ export const make = ({
 export const getFormat = (document: Document): DocumentFormat | 'unknown' => {
   const format: unknown = document.format;
   return format === undefined || format === 'markdown' ? 'markdown' : format === 'richtext' ? format : 'unknown';
+};
+
+/** The checks that apply to a document. */
+export type Checks = {
+  spelling: boolean;
+  /** Mentions of people and organizations that can be linked. */
+  links: boolean;
+  grammar: boolean;
+};
+
+/** The checks for a document: its own choice of spelling and grammar where it has one, else the user's settings. */
+export const getChecks = (
+  document: Pick<Document, 'spellcheck' | 'grammarCheck'> | undefined,
+  settings: Pick<Settings, 'proofing' | 'grammar'> | undefined,
+): Checks => {
+  const proofing = settings?.proofing ?? true;
+  return {
+    spelling: document?.spellcheck ?? proofing,
+    links: proofing,
+    grammar: document?.grammarCheck ?? (proofing && (settings?.grammar ?? 'off') !== 'off'),
+  };
 };

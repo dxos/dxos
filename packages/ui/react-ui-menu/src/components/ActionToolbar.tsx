@@ -359,7 +359,7 @@ export const MenuToolbarItem = ({
   collapsed = false,
 }: ItemProps<{ item: MenuItem; collapsed?: boolean }>) => {
   if (isSeparator(item)) {
-    return <Toolbar.Separator variant={item.properties.variant === 'line' ? 'line' : 'gap'} />;
+    return item.properties.variant === 'spacer' ? <Toolbar.Spacer /> : <Toolbar.Gap />;
   }
 
   if (isMenuGroup(item)) {
@@ -409,7 +409,7 @@ const byOrder = (items: readonly MenuItem[]): MenuItem[] =>
     .map(({ item }) => item);
 
 /**
- * Drops separators left leading, trailing or doubled once items are placed elsewhere: of a run between two items, a gap
+ * Drops separators left leading, trailing or doubled once items are placed elsewhere: of a run between two items, a spacer
  * stays if there is one, as it lays the row out, else the last.
  */
 const trimSeparators = (items: readonly MenuItem[]): MenuItem[] =>
@@ -423,11 +423,13 @@ const trimSeparators = (items: readonly MenuItem[]): MenuItem[] =>
       return false;
     }
     const run = items.slice(before + 1, after);
-    const gap = run.findLastIndex((separator) => isSeparator(separator) && separator.properties.variant === 'gap');
-    return index === before + 1 + (gap >= 0 ? gap : run.length - 1);
+    const spacer = run.findLastIndex(
+      (separator) => isSeparator(separator) && separator.properties.variant === 'spacer',
+    );
+    return index === before + 1 + (spacer >= 0 ? spacer : run.length - 1);
   });
 
-/** A named group laid out inline, its own and contributed items in order; ruled off from what precedes it. */
+/** A named group laid out inline, its own and contributed items in order; parted from what precedes it. */
 const InlineGroup = ({ menu, group, separated }: ItemProps<{ group: MenuItemGroup; separated: boolean }>) => {
   const items = useMenuItems(menu, group);
   const ordered = useMemo(() => byOrder(items ?? []), [items]);
@@ -436,7 +438,7 @@ const InlineGroup = ({ menu, group, separated }: ItemProps<{ group: MenuItemGrou
   }
   return (
     <>
-      {separated && <Toolbar.Separator variant='line' />}
+      {separated && <Toolbar.Gap />}
       {ordered.map((item) => (
         <MenuToolbarItem key={item.id} menu={menu} item={item} />
       ))}
@@ -774,7 +776,9 @@ export const ActionToolbar = Util.composable<HTMLDivElement, ActionToolbarProps>
       return (
         <Toolbar.Root
           key={row}
-          {...(first ? Util.composableProps(props, { classNames: attendableId }) : { classNames: props.classNames })}
+          {...(first
+            ? Util.composableProps(props, { classNames: attendableId })
+            : { classNames: props.classNames, framed: props.framed })}
           data-row={rowCount > 1 ? row : undefined}
           inactive={!alwaysActive && !hasAttention}
           ref={(element: HTMLDivElement | null) => {
@@ -784,13 +788,13 @@ export const ActionToolbar = Util.composable<HTMLDivElement, ActionToolbarProps>
         >
           {zones.map(({ name, items }, index) => (
             <Fragment key={name}>
-              {/* A gap pushes the end zone to the far right. */}
-              {index > 0 && items.length > 0 && <Toolbar.Separator variant='gap' />}
+              {/* A spacer pushes the end zone to the far right. */}
+              {index > 0 && items.length > 0 && <Toolbar.Spacer />}
               {items.map((item, index) =>
                 isPlainGroup(item) && folded.has(item.id) ? (
                   <FoldedGroup key={item.id} menu={menu} group={item} />
                 ) : isPlainGroup(item) ? (
-                  // A folding group holds the toolbar's own controls, so it is spaced like them rather than ruled off.
+                  // A folding group holds the toolbar's own controls, so it is spaced like them rather than parted.
                   <InlineGroup
                     key={item.id}
                     menu={menu}

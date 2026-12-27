@@ -20,7 +20,7 @@ import { type AnchorSnapshot, restoreAnchor, snapshotAnchor } from '../anchor-pr
 const handler: Operation.WithHandler<typeof CommentOperation.RespondToThread> = CommentOperation.RespondToThread.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ thread: threadRef, subject: subjectRef, messageId }) {
-      const [runner] = yield* Capability.getAll(AppCapabilities.CommentAgentRunner);
+      const [runner] = yield* Capability.getAll(AppCapabilities.CommentsAgentRunner);
       if (!runner) {
         return;
       }

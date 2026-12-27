@@ -277,6 +277,9 @@
       "path": "packages/core/compute/functions-testing/tsconfig.json"
     },
     {
+      "path": "packages/apps/github-redirect-crx/tsconfig.json"
+    },
+    {
       "path": "packages/common/graph/tsconfig.json"
     },
     {

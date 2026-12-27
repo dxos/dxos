@@ -59,7 +59,7 @@ export const FormattingToolbar = ({ formatting, onChange, disabled, testId }: Fo
           />
         ))}
       </Toolbar.ToggleGroup>
-      <Toolbar.Separator />
+      <Toolbar.Gap />
       <Toolbar.ToggleGroup
         type='multiple'
         disabled={disabled}

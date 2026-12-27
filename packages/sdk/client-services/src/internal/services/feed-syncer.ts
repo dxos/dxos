@@ -12,7 +12,7 @@ import * as SqlClient from 'effect/sql/SqlClient';
 import { AsyncTask, type ReadOnlyEvent, scheduleTask } from '@dxos/async';
 import { Context, Resource } from '@dxos/context';
 import { EchoHostService } from '@dxos/echo-host';
-import { type EdgeConnection, EdgeConnectionService, MessageSchema } from '@dxos/edge-client';
+import { type EdgeConnection, MessageSchema } from '@dxos/edge-client';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as Hook from '@dxos/effect/Hook';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
@@ -48,10 +48,22 @@ const DEFAULT_FAILURE_BACKOFF_MS = 250;
 const MAX_FAILURE_BACKOFF_MS = 30_000;
 const MAX_BLOCKING_SYNC_ITERATIONS = 100;
 
+/** The part of an EDGE connection that feed sync talks through. */
+export type FeedSyncConnection = Pick<
+  EdgeConnection,
+  'identityDid' | 'peerKey' | 'status' | 'send' | 'onMessage' | 'onReconnected'
+>;
+
+/** Carries feed sync between clients in place of EDGE; tests share one between them. */
+export interface FeedRelay {
+  /** Called once by each client. */
+  connect(): FeedSyncConnection;
+}
+
 export type FeedSyncerOptions = {
   runtime: RuntimeProvider.RuntimeProvider<SqlClient.SqlClient>;
   feedStore: FeedStore;
-  edgeClient: EdgeConnection;
+  edgeClient: FeedSyncConnection;
   peerId: string;
   getSpaceIds: () => SpaceId[];
 
@@ -138,7 +150,7 @@ export class FeedSyncer extends Resource {
 
   readonly #runtime: RuntimeProvider.RuntimeProvider<SqlClient.SqlClient>;
   readonly #feedStore: FeedStore;
-  readonly #edgeClient: EdgeConnection;
+  readonly #edgeClient: FeedSyncConnection;
   readonly #syncClient: SyncClient;
   readonly #getSpaceIds: () => SpaceId[];
   readonly #spaceAdded: ReadOnlyEvent<SpaceId>;
@@ -876,21 +888,18 @@ export type FeedSyncerLayerOptions = Pick<
  * Effect Layer constructing a {@link FeedSyncer} from ambient SQL, echo host, and edge services.
  *
  * The feed store is sourced from the {@link EchoHostService} (breaking the EchoHost <-> FeedSyncer
- * cycle). Only included when an edge connection is configured, so it resolves the edge tag directly.
+ * cycle). `connection` is EDGE's by default, and a relay's where clients sync without EDGE.
  */
-export const FeedSyncerLayer = (
+export const FeedSyncerLayer = <R>(
+  connection: Effect.Effect<FeedSyncConnection, never, R>,
   options: FeedSyncerLayerOptions,
-): Layer.Layer<
-  FeedSyncerService,
-  never,
-  Hook.Controller | SqlClient.SqlClient | EchoHostService | EdgeConnectionService
-> =>
+): Layer.Layer<FeedSyncerService, never, Hook.Controller | SqlClient.SqlClient | EchoHostService | R> =>
   Layer.effect(
     FeedSyncerService,
     Effect.gen(function* () {
       const runtime = yield* RuntimeProvider.currentRuntime<SqlClient.SqlClient>();
       const echoHost = yield* EchoHostService;
-      const edgeClient = yield* EdgeConnectionService;
+      const edgeClient = yield* connection;
       const feedSyncer = new FeedSyncer({
         runtime,
         feedStore: echoHost.feedStore,
