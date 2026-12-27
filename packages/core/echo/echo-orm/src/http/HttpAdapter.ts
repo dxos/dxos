@@ -594,6 +594,9 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       mount,
       message: `Request to ${profile.name} for ${collection} failed: ${redact(text, key, profile.keyName)}`,
     });
+  // The key goes first, as a URL that is cut at a space in the key would leave the rest of it.
+  const toFetchError = (collection: string, text: string) =>
+    toError(collection, withoutUrls(redact(text, key, profile.keyName)));
   // The text of the throw is left out, as it can quote a `baseUrl` that holds a password.
   const build = <T>(collection: string, make: () => T) =>
     Effect.try({ try: make, catch: () => toError(collection, 'the request cannot be built') });
@@ -607,7 +610,7 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       const response = yield* Effect.tryPromise({
         // A redirect could take the key to another host, or off https; Cloudflare Workers refuse `error` here.
         try: (signal) => fetch(new Request(request, { signal, ...(key !== undefined && { redirect: 'manual' }) })),
-        catch: (cause) => toError(collection, withoutUrls(cause instanceof Error ? cause.message : String(cause))),
+        catch: (cause) => toFetchError(collection, cause instanceof Error ? cause.message : String(cause)),
       });
       if (key !== undefined && isRedirect(response)) {
         return yield* Effect.fail(

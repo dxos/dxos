@@ -734,6 +734,47 @@ describe('HttpAdapter', () => {
     }),
   );
 
+  it.effect('a thrown error that repeats the key in any spelling shows none of it', ({ expect }) =>
+    Effect.gen(function* () {
+      const key = 'a b/c+d%e';
+      const spellings = [
+        key,
+        encodeURIComponent(key),
+        encodeURI(key),
+        new URLSearchParams({ key }).toString().slice('key='.length),
+        key.replaceAll(' ', '+'),
+        encodeURIComponent(key).replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase()),
+      ];
+      const texts = spellings.flatMap((spelling) => [
+        spelling,
+        `"${spelling}"`,
+        `api_key=${spelling}&z=1`,
+        `https://api.example.org/x?api_key=${spelling}&z=1`,
+        `"https://api.example.org/x?api_key=${spelling}"`,
+        `https://api.example.org/${spelling}/x`,
+      ]);
+      const mount: Mount.Mount = { ...openAlexMount, types: [institutions] };
+      const shown: string[] = [];
+      for (const text of texts) {
+        const fetch = () => Promise.reject(new Error(`bad ${text} x`));
+        const { ask } = setup({}, { key, fetch });
+        for (const error of [
+          yield* Effect.flip(ask(organizations)),
+          yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1]) } })),
+          yield* Effect.flip(HttpAdapter.check({ baseUrl: BASE, profile, fetch, key }, mount)),
+        ]) {
+          expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
+          expect(error.message).toContain('bad ');
+          const all = printed(error);
+          if (/a(?: |\+|%20)b|b(?:\/|%2f)c|c(?:\+|%2b)d|d%(?:25)?e|example\.org/i.test(all)) {
+            shown.push(`${text} -> ${error.message}`);
+          }
+        }
+      }
+      expect(shown).toEqual([]);
+    }),
+  );
+
   it.effect('a request with a key follows no redirect', ({ expect }) =>
     Effect.gen(function* () {
       const target = 'http://elsewhere.example.org/institutions?api_key=test-key';
