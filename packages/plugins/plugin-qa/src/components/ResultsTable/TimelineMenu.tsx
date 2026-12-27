@@ -4,6 +4,7 @@
 
 import React, { type ReactNode } from 'react';
 
+import * as Layout from '@dxos/react-ui/Layout';
 import * as Menu from '@dxos/react-ui/Menu';
 import { useTranslation } from '@dxos/react-ui/Theme';
 
@@ -19,8 +20,10 @@ export const TimelineMenu = ({ view, onViewChange, children }: TimelineMenuProps
   return (
     <Menu.Root>
       <Menu.ContextTrigger asChild>
-        {/* A track of no minimum, or the table grows to all of its rows and does not scroll. */}
-        <div className='grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]'>{children}</div>
+        {/* A track that may shrink, or the table grows to all of its rows and does not scroll. */}
+        <Layout.Grid cols={['fill']} rows={['fill']} classNames='h-full'>
+          {children}
+        </Layout.Grid>
       </Menu.ContextTrigger>
       <Menu.Content>
         <Menu.CheckboxItem
