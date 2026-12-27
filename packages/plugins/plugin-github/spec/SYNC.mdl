@@ -381,6 +381,14 @@ feat F-2: Delta polling
 
   req F-2.4: An open pull request whose `checks` is `pending` joins the batch on every poll, a poll whose delta answers 304 included, until it settles, because check results do not change `updated_at`. Every open pull request joins the batch on the hourly repository read, since a re-run changes settled checks without changing `updated_at` either.
 
+  req F-2.9: The batch also returns each pull request's reviews and approval comments, so approvals cost no request of their own; older comments are paged only when a pull request has more than the batch returns.
+
+  req F-2.10: A sync writes every field GitHub answered, an emptied description included, to every stored object of that pull request, whatever the letter case of its owner and repository. An answer whose `updated_at` is older than the stored one changes nothing.
+
+  req F-2.11:
+    when: GitHub answers the GraphQL request with an error other than an unknown repository or pull request
+    then: the poll fails with that error and Cursor.max does not advance, so the next poll reads the same delta
+
   req F-2.5: Cursor.max advances once every page of the delta is applied, so an interrupted run re-reads from the last complete watermark. It becomes the largest `updated_at` returned, minus 5 seconds, so an item updated in the same second as the watermark is read again; snapshots make that re-read a no-op.
 
   req F-2.6: The repository itself is read with fetchRepoConditional, and its milestones with it whether or not the repository answers 304, at most once an hour per binding, so neither is part of the one-request quiet poll; the repository is also read, conditionally, on any poll where the Repo description has a local edit, so the push is merged against GitHub's current value; the organization and its members are read at most once a day per binding, and a failed organization read other than 404 is retried on the next poll.
@@ -397,7 +405,11 @@ feat F-3: Scheduling
 
   req F-3.1: The GitHub connector entry sets `trigger` to a timer with a default schedule of every 3 minutes and `remote: true`, so polls run on EDGE with no client open. The interval belongs to that trigger: changing it means editing the trigger, and nothing on the binding mirrors it.
 
-  req F-3.2: RefreshPullRequests and its five-minute trigger (backed by a five-minute browser poll while a space is open) skip every pull request in a bound repository, which its binding's poll covers; they remain only for pull requests imported from repositories no binding targets.
+  req F-3.2: RefreshPullRequests and its five-minute trigger (backed by a five-minute browser poll while a space is open) read every open pull request, and up to 50 closed ones in turn since a closed one can be reopened, that no working binding covers. A binding covers its repository's pull requests when it syncs items, its last run did not fail, and it ran in the last 15 minutes.
+
+  req F-3.4: RefreshPullRequests reads with one GraphQL batch per repository when the space has a usable GitHub connection, and one REST request per pull request, at most 20 a run, when it has none.
+
+  req F-3.5: Of the Composer tabs open in one browser, one polls a space in each interval; a tab that comes back into view polls at once when the interval has passed. A space the app may not write is not polled.
 
   req F-3.3: useSyncPullRequest stays as a refresh-on-open for pull requests in spaces with no binding.
 ```
@@ -758,4 +770,47 @@ decision D-31: RefreshPullRequests polls unbound in-flight pull requests every 5
   for: user:dmaretskyi
   affects: [F-3.2]
   why: Hourly remote-only polling left imported pull requests stale during active coding and never ran in local sessions where remote triggers are skipped; a bounded 20-PR batch every 5 minutes stays well inside GitHub's rate limit.
+```
+
+```mdl
+decision D-32: Fix the ways a stored pull request stops matching GitHub.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-2.10, F-2.11, F-3.2, F-3.4, F-3.5]
+```
+
+```mdl
+decision D-33: A binding covers its pull requests only while its polls succeed and are recent; otherwise RefreshPullRequests reads them. Revises [D-31]. Fills in [D-32].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2]
+  why: A binding that only syncs files, or whose trigger failed or stopped, hid its repository's pull requests from the refresh, and nothing else read them.
+```
+
+```mdl
+decision D-34: Closed pull requests are refreshed too, 50 in turn; merged ones are not. Fills in [D-32].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2]
+  why: A closed pull request can be reopened and a merged one cannot; reading closed ones in turn keeps the cost bounded in a space with many.
+```
+
+```mdl
+decision D-35: RefreshPullRequests reads one GraphQL batch per repository instead of one REST request per pull request. Revises [D-31]. Fills in [D-32].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.4, F-2.9]
+  why: The hourly limit of 5,000 requests is shared by everything that uses the user's token, and the batch also brings the checks and approvals that REST needs further requests for.
+```
+
+```mdl
+decision D-36: A GraphQL answer with an error fails the poll. Fills in [D-32].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.11]
+  why: GitHub reports a spent GraphQL limit with status 200, so the poll took it for an empty answer, advanced its watermark and never read those pull requests again.
 ```

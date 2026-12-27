@@ -25,7 +25,16 @@ import { GITHUB_SOURCE } from '../constants.ts';
 import { GitHubRepoInaccessibleError, GitHubRepoUnresolvedError, formatGitHubSyncFailure } from '../errors.ts';
 import { type FileSyncResult, isFileBinding, syncFileBinding } from '../file-sync/sync-files.ts';
 import { GitHubNamespace } from '../namespace.ts';
+import {
+  type PullRequestFields,
+  applyPullRequestFields,
+  detailFields,
+  mergePullRequestFields,
+  samePullRequest,
+} from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
+import { findPullRequests } from './pull-request.ts';
+import { needsConversation } from './refresh.ts';
 import { ensureRepo, toRepoDescriptor } from './repo.ts';
 
 const { mergeField, snapshotField } = ConnectorSync;
@@ -167,53 +176,30 @@ const sinceFromOptions = (options: GitHubOperation.SyncOptions | undefined, now:
 /** GitHub reports `due_on` as an ISO datetime; `Milestone.targetDate` is date-only. */
 const dueOnToTargetDate = (dueOn: string | null | undefined): string | undefined => dueOn?.slice(0, 10) ?? undefined;
 
-/** GitHub's check rollup; `undefined` when the commit has no checks, so it never counts as pending. */
-const toCheckState = (detail: GitHubApi.PullRequestDetail): PullRequest.CheckState | undefined => {
-  switch (detail.statusCheckRollup?.state) {
-    case 'SUCCESS':
-      return 'success';
-    case 'FAILURE':
-    case 'ERROR':
-      return 'failure';
-    case 'PENDING':
-    case 'EXPECTED':
-      return 'pending';
-    default:
-      return undefined;
-  }
-};
+/** The fields a delta item answers for. It does not tell a draft from an open one, so a stored draft stays one. */
+const itemFields = (item: GitHubApi.DeltaItem, stored: PullRequest.State | undefined): PullRequestFields => ({
+  title: item.title,
+  url: item.html_url ?? undefined,
+  state: item.pull_request?.merged_at
+    ? 'merged'
+    : item.state === 'closed'
+      ? 'closed'
+      : stored === 'draft'
+        ? 'draft'
+        : 'open',
+  author: item.user?.login,
+  ...(item.body !== undefined ? { description: item.body || undefined } : {}),
+  createdAt: item.created_at ?? undefined,
+  updatedAt: item.updated_at ?? undefined,
+});
 
-const toReviewDecision = (detail: GitHubApi.PullRequestDetail): PullRequest.ReviewDecision | undefined => {
-  switch (detail.reviewDecision) {
-    case 'APPROVED':
-      return 'approved';
-    case 'CHANGES_REQUESTED':
-      return 'changes_requested';
-    case 'REVIEW_REQUIRED':
-      return 'review_required';
-    default:
-      return undefined;
-  }
-};
-
-/** A pull request's state from the delta item, refined by the GraphQL detail when there is one. */
-const toPullRequestState = (
+/** What the delta item and the GraphQL detail say together; the detail wins where both answer. */
+const toPullRequestFields = (
   item: GitHubApi.DeltaItem | undefined,
   detail: GitHubApi.PullRequestDetail | undefined,
-  previous: PullRequest.State | undefined,
-): PullRequest.State => {
-  if (detail?.merged || item?.pull_request?.merged_at) {
-    return 'merged';
-  }
-  const closed = item ? item.state === 'closed' : previous === 'closed';
-  if (closed) {
-    return 'closed';
-  }
-  if (detail) {
-    return detail.isDraft ? 'draft' : 'open';
-  }
-  return previous === 'draft' ? 'draft' : 'open';
-};
+  stored: PullRequest.State | undefined,
+): PullRequestFields =>
+  mergePullRequestFields(item ? itemFields(item, stored) : {}, detail ? detailFields(detail) : {});
 
 /**
  * Move a task into `container`. Idempotent — sync runs repeatedly and must never append a second
@@ -482,45 +468,12 @@ export const upsertTask = Effect.fn('upsertTask')(function* (
   return { task: persisted, created: true };
 });
 
-/** Scalar fields a poll writes; the coordinates name the pull request and never drift. */
-const PULL_REQUEST_FIELDS = [
-  'title',
-  'url',
-  'state',
-  'author',
-  'description',
-  'createdAt',
-  'updatedAt',
-  'baseBranch',
-  'headBranch',
-  'headSha',
-  'additions',
-  'deletions',
-  'checks',
-  'reviewDecision',
-] as const;
-
-type PullRequestFields = Partial<Pick<PullRequest.PullRequest, (typeof PULL_REQUEST_FIELDS)[number]>>;
-
-/** Scalar fields that differ from the stored pull request; an absent value is unknown, never a clear. */
-const changedFields = (pullRequest: PullRequest.PullRequest, next: PullRequestFields): PullRequestFields => {
-  const changes: PullRequestFields = {};
-  const copy = <Field extends (typeof PULL_REQUEST_FIELDS)[number]>(field: Field) => {
-    const value = next[field];
-    if (value !== undefined && value !== pullRequest[field]) {
-      changes[field] = value;
-    }
-  };
-  PULL_REQUEST_FIELDS.forEach(copy);
-  return changes;
-};
-
 const sameRefs = (left: readonly Ref.Ref<Task.Task>[] | undefined, right: readonly Ref.Ref<Task.Task>[]): boolean =>
   (left ?? []).length === right.length && right.every((ref, index) => left?.[index]?.uri === ref.uri);
 
 /**
- * Write a pull request's delta item and GraphQL detail onto its `PullRequest`, found by its GitHub
- * id, else by coordinates (an import or a refresh made it before it was synced), else created.
+ * Write a pull request's delta item and GraphQL detail onto every `PullRequest` the space holds for it
+ * (an import may have made another beside the synced one), or create one.
  * A `Task` the earlier sync made for it is replaced (spec F-1.5). Only changed fields are written.
  */
 const upsertPullRequest = Effect.fn('upsertPullRequest')(function* (
@@ -528,7 +481,7 @@ const upsertPullRequest = Effect.fn('upsertPullRequest')(function* (
   number: number,
   item: GitHubApi.DeltaItem | undefined,
   detail: GitHubApi.PullRequestDetail | undefined,
-  existing: PullRequest.PullRequest | undefined,
+  existing: readonly PullRequest.PullRequest[],
 ) {
   const closes: Ref.Ref<Task.Task>[] = [];
   for (const reference of detail?.closingIssuesReferences?.nodes ?? []) {
@@ -540,54 +493,28 @@ const upsertPullRequest = Effect.fn('upsertPullRequest')(function* (
     }
   }
 
-  const fields: PullRequestFields = {
-    title: item?.title,
-    url: item?.html_url ?? undefined,
-    state: toPullRequestState(item, detail, existing?.state),
-    author: item?.user?.login,
-    description: item?.body ?? undefined,
-    createdAt: item?.created_at ?? undefined,
-    updatedAt: item?.updated_at ?? undefined,
-    baseBranch: detail?.baseRefName,
-    headBranch: detail?.headRefName,
-    headSha: detail?.headRefOid,
-    additions: detail?.additions,
-    deletions: detail?.deletions,
-    checks: detail ? toCheckState(detail) : undefined,
-    reviewDecision: detail ? toReviewDecision(detail) : undefined,
-  };
-
-  if (existing) {
-    const changes = changedFields(existing, fields);
-    // A detail with no checks or no review decision clears the stale one, since a new commit has none yet.
-    const clearChecks = detail !== undefined && fields.checks === undefined && existing.checks !== undefined;
-    const clearReview =
-      detail !== undefined && fields.reviewDecision === undefined && existing.reviewDecision !== undefined;
-    const writeRepository = existing.repository?.target?.id !== repo.id;
-    const writeCloses = detail !== undefined && !sameRefs(existing.closes, closes);
+  for (const pullRequest of existing) {
+    applyPullRequestFields(pullRequest, toPullRequestFields(item, detail, pullRequest.state));
+    const writeRepository = pullRequest.repository?.target?.id !== repo.id;
+    const writeCloses = detail !== undefined && !sameRefs(pullRequest.closes, closes);
     const writeKey =
-      item !== undefined && !Obj.getKeys(existing, GITHUB_SOURCE).some((key) => key.id === String(item.id));
-    if (Object.keys(changes).length > 0 || clearChecks || clearReview || writeRepository || writeCloses || writeKey) {
-      Obj.update(existing, (existing) => {
-        Object.assign(existing, changes);
-        if (clearChecks) {
-          existing.checks = undefined;
-        }
-        if (clearReview) {
-          existing.reviewDecision = undefined;
-        }
+      item !== undefined && !Obj.getKeys(pullRequest, GITHUB_SOURCE).some((key) => key.id === String(item.id));
+    if (writeRepository || writeCloses || writeKey) {
+      Obj.update(pullRequest, (pullRequest) => {
         if (writeRepository) {
-          existing.repository = Ref.make(repo);
+          pullRequest.repository = Ref.make(repo);
         }
         if (writeCloses) {
-          existing.closes = closes;
+          pullRequest.closes = closes;
         }
         if (writeKey && item) {
-          Obj.getMeta(existing).keys.push(fkFor(item.id));
+          Obj.getMeta(pullRequest).keys.push(fkFor(item.id));
         }
       });
     }
-    return existing;
+  }
+  if (existing.length > 0) {
+    return existing[0];
   }
 
   if (!item) {
@@ -601,6 +528,7 @@ const upsertPullRequest = Effect.fn('upsertPullRequest')(function* (
     yield* Database.remove(legacy);
   }
 
+  const fields = toPullRequestFields(item, detail, undefined);
   return yield* Database.add(
     PullRequest.make({
       ...fields,
@@ -621,27 +549,25 @@ const upsertPullRequest = Effect.fn('upsertPullRequest')(function* (
  * a re-run moves settled checks without moving `updated_at`, so those are re-read on the hourly schedule.
  */
 const queryOpenPullRequests = (repo: Repo.Repo, { settled }: { settled: boolean }) =>
-  Database.query(Filter.type(PullRequest.PullRequest, { owner: repo.owner, repo: repo.name })).run.pipe(
+  Database.query(Filter.type(PullRequest.PullRequest)).run.pipe(
     Effect.map((pullRequests) =>
       pullRequests.filter(
         (pullRequest) =>
+          samePullRequest(pullRequest, { owner: repo.owner, repo: repo.name, number: pullRequest.number }) &&
           (pullRequest.state === 'open' || pullRequest.state === 'draft') &&
           (settled || pullRequest.checks === 'pending'),
       ),
     ),
   );
 
-const findPullRequest = (repo: Repo.Repo, number: number, id: number | undefined) =>
+/** The space's objects for a pull request, by its coordinates and, for a renamed repository, its GitHub id. */
+const findStored = (repo: Repo.Repo, number: number, id: number) =>
   Effect.gen(function* () {
-    const byKey =
-      id === undefined ? undefined : yield* findByForeignId<PullRequest.PullRequest>(PullRequest.PullRequest, id);
-    if (byKey) {
-      return byKey;
-    }
-    const [byCoordinates] = yield* Database.query(
-      Filter.type(PullRequest.PullRequest, { owner: repo.owner, repo: repo.name, number }),
-    ).run;
-    return byCoordinates;
+    const byKey = yield* findByForeignId<PullRequest.PullRequest>(PullRequest.PullRequest, id);
+    const byCoordinates = yield* findPullRequests({ owner: repo.owner, repo: repo.name, number });
+    return byKey && !byCoordinates.some((candidate) => candidate.id === byKey.id)
+      ? [byKey, ...byCoordinates]
+      : byCoordinates;
   });
 
 //
@@ -1075,25 +1001,36 @@ export const syncRepoBinding = Effect.fn('syncRepoBinding')(function* (binding: 
           }
 
           // Pull requests: one GraphQL request per batch, after the issues, so `closes` resolves them.
-          const numbers = [
-            ...pullItems.map((item) => item.number),
-            ...pending.map((pullRequest) => pullRequest.number),
-          ];
+          const targets: { number: number; item?: GitHubApi.DeltaItem; stored: PullRequest.PullRequest[] }[] = [];
+          for (const item of pullItems) {
+            targets.push({ number: item.number, item, stored: yield* findStored(repo, item.number, item.id) });
+          }
+          for (const number of new Set(pending.map((pullRequest) => pullRequest.number))) {
+            targets.push({ number, stored: pending.filter((pullRequest) => pullRequest.number === number) });
+          }
+          // The delta already says which conversations moved, so they are read in the same request.
+          const conversations = new Set(
+            targets
+              .filter(({ item, stored }) => {
+                const open = item ? item.state !== 'closed' : true;
+                return stored.length === 0
+                  ? open
+                  : needsConversation(stored, item?.updated_at ?? stored[0].updatedAt, open);
+              })
+              .map(({ number }) => number),
+          );
           const details = new Map<number, GitHubApi.PullRequestDetail>();
-          for (let offset = 0; offset < numbers.length; offset += GitHubApi.PULL_REQUEST_BATCH_SIZE) {
-            const batch = numbers.slice(offset, offset + GitHubApi.PULL_REQUEST_BATCH_SIZE);
-            for (const detail of yield* GitHubApi.fetchPullRequestDetails(repo.owner, repo.name, batch)) {
+          for (let offset = 0; offset < targets.length; offset += GitHubApi.PULL_REQUEST_BATCH_SIZE) {
+            const batch = targets.slice(offset, offset + GitHubApi.PULL_REQUEST_BATCH_SIZE).map(({ number }) => number);
+            for (const detail of yield* GitHubApi.fetchPullRequestDetails(repo.owner, repo.name, batch, {
+              comments: conversations,
+            })) {
               details.set(detail.number, detail);
             }
             requests++;
           }
-          for (const item of pullItems) {
-            const existing = yield* findPullRequest(repo, item.number, item.id);
-            yield* upsertPullRequest(repo, item.number, item, details.get(item.number), existing);
-            reporter.advance();
-          }
-          for (const pullRequest of pending) {
-            yield* upsertPullRequest(repo, pullRequest.number, undefined, details.get(pullRequest.number), pullRequest);
+          for (const { number, item, stored } of targets) {
+            yield* upsertPullRequest(repo, number, item, details.get(number), stored);
             reporter.advance();
           }
 

@@ -1,0 +1,40 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, test } from 'vitest';
+
+import { SpaceId } from '@dxos/keys';
+
+import { REFRESH_INTERVAL_MS } from '../operations/refresh.ts';
+import { type ClaimStorage, claimPoll, releasePoll } from './poll-claim.ts';
+
+const makeStorage = (): ClaimStorage => {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => void values.set(key, value),
+    removeItem: (key) => void values.delete(key),
+  };
+};
+
+describe('claimPoll', () => {
+  const space = SpaceId.random();
+  const now = Date.parse('2026-10-02T10:00:00Z');
+
+  test('one tab refreshes a space per interval', ({ expect }) => {
+    const storage = makeStorage();
+    expect(claimPoll(storage, space, now)).toBe(true);
+    expect(claimPoll(storage, space, now + 60_000)).toBe(false);
+    expect(claimPoll(storage, SpaceId.random(), now + 60_000)).toBe(true);
+    expect(claimPoll(storage, space, now + REFRESH_INTERVAL_MS)).toBe(true);
+  });
+
+  test('a failed refresh, or a clock set back, does not hold the space', ({ expect }) => {
+    const storage = makeStorage();
+    claimPoll(storage, space, now);
+    releasePoll(storage, space);
+    expect(claimPoll(storage, space, now + 1)).toBe(true);
+    expect(claimPoll(storage, space, now - 60_000)).toBe(true);
+  });
+});

@@ -7,12 +7,9 @@ import * as Effect from 'effect/Effect';
 import React from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
-import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
-import * as Operation from '@dxos/compute/Operation';
-import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { Ref } from '@dxos/echo';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
@@ -21,45 +18,23 @@ import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { PullRequest, Task } from '@dxos/types';
 
 import { translations } from '#translations';
-import { GitHubOperation } from '#types';
 
 import { PullRequestsArticle } from '../containers/PullRequestsArticle/PullRequestsArticle.tsx';
+import { APPROVAL_FIXTURES, FIXTURE_HEAD } from '../testing/index.ts';
 
 const DAY = 24 * 60 * 60_000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 
-/** Number → the live standing the fixture answers with; absent numbers report no CI. */
-const STATUS: Record<number, { ci: GitHubOperation.CiState; review: GitHubOperation.ReviewState }> = {
-  13410: { ci: 'failure', review: 'none' },
-  13402: { ci: 'success', review: 'approved' },
-  13398: { ci: 'pending', review: 'none' },
-  412: { ci: 'success', review: 'changes_requested' },
-};
-
-/** Answers each row's status read from fixtures, so the story needs no connection or network. */
-const handlers = OperationHandlerSet.make(
-  Operation.withHandler(GitHubOperation.GetPullRequestStatus, ({ pullRequest }) =>
-    Effect.gen(function* () {
-      const target = yield* Effect.promise(() => pullRequest.load());
-      const { ci, review } = STATUS[target.number] ?? { ci: 'none' as const, review: 'none' as const };
-      const total = ci === 'none' ? 0 : 12;
-      return {
-        state: target.state,
-        title: target.title,
-        ci,
-        checks: {
-          total,
-          passed: ci === 'success' ? total : ci === 'failure' ? total - 2 : total - 3,
-          failed: ci === 'failure' ? 2 : 0,
-          pending: ci === 'pending' ? 3 : 0,
-        },
-        runs: [],
-        review,
-        approvals: review === 'approved' ? 2 : 0,
-      };
-    }),
-  ),
-);
+/** What the poll stores of a pull request read with the space's connection. */
+const read = (
+  checks: PullRequest.CheckState | undefined,
+  approval: keyof typeof APPROVAL_FIXTURES = 'none',
+): Partial<Parameters<typeof PullRequest.make>[0]> => ({
+  headSha: FIXTURE_HEAD,
+  checks,
+  verdicts: [...APPROVAL_FIXTURES[approval]],
+  verdictsAsOf: daysAgo(0),
+});
 
 const seed = (space: Space) => {
   const make = (props: Partial<Parameters<typeof PullRequest.make>[0]> & { number: number; title: string }) =>
@@ -67,18 +42,21 @@ const seed = (space: Space) => {
 
   const failing = make({
     number: 13410,
+    ...read('failure', 'approved'),
     title: 'echo: memoize the index rebuild across reconnects',
     author: 'wittjosiah',
     updatedAt: daysAgo(0.1),
   });
   make({
     number: 13402,
+    ...read('success', 'approved'),
     title: 'plugin-github: pull request triage list',
     author: 'dmaretskyi',
     updatedAt: daysAgo(1),
   });
   make({
     number: 13398,
+    ...read('pending', 'outdated'),
     title: 'react-ui-menu: generic sort and group menus',
     author: 'burdon',
     updatedAt: daysAgo(2),
@@ -86,6 +64,7 @@ const seed = (space: Space) => {
   make({ number: 13377, title: 'docs: walkthrough fixtures', author: 'burdon', state: 'draft', updatedAt: daysAgo(6) });
   make({
     number: 13301,
+    ...read('success', 'approved'),
     title: 'tasks: milestone grouping',
     author: 'richburdon',
     state: 'merged',
@@ -101,6 +80,7 @@ const seed = (space: Space) => {
   make({
     repo: 'edge',
     number: 412,
+    ...read('success', 'changesRequested'),
     title: 'router: forward trace context to db-service',
     author: 'dmaretskyi',
     updatedAt: daysAgo(3),
@@ -128,10 +108,7 @@ const meta = {
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
     withPluginManager({
-      capabilities: [
-        Capability.contribute(AppCapabilities.Translations, translations),
-        Capability.contribute(Capabilities.OperationHandler, handlers),
-      ],
+      capabilities: [Capability.contribute(AppCapabilities.Translations, translations)],
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
@@ -165,6 +142,14 @@ export const Default: Story = {
       () => expect(within(rows[0]).getByTestId('pull-requests.row.checks').textContent).toContain('CI failing'),
       { timeout: 10_000 },
     );
+    // Approved, and still first: failing checks are not hidden by it.
+    await expect(within(rows[0]).getByTestId('pull-request.approval').dataset.approval).toBe('approved');
+    await expect(
+      canvas
+        .getAllByTestId('pull-request.approval')
+        .map((tag) => tag.dataset.approval)
+        .sort(),
+    ).toEqual(['approved', 'approved', 'approved', 'changes_requested', 'outdated']);
     await expect(within(rows[0]).getByTestId('pull-requests.row.tasks').textContent).toContain('Fix index rebuild');
   },
 };

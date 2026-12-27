@@ -7,16 +7,16 @@ import * as Layer from 'effect/Layer';
 
 import type * as Credential from '@dxos/compute/Credential';
 import { Database, Filter, Obj, type Ref } from '@dxos/echo';
-import { type EntityNotFoundError } from '@dxos/echo/Error';
 import { type AccessToken, Connection } from '@dxos/link';
 import { log } from '@dxos/log';
-import { type PullRequest } from '@dxos/types';
+import { PullRequest } from '@dxos/types';
 
 import { type GitHubOperation } from '#types';
 
 import { GITHUB_CONNECTOR_IDS } from '../constants.ts';
 import { GitHubPullRequestUnstoredError, GitHubRepoInaccessibleError } from '../errors.ts';
 import { type PullRequestReference } from '../github-link.ts';
+import { samePullRequest } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
 
 /**
@@ -25,7 +25,7 @@ import { GitHubApi } from '../services/index.ts';
  */
 export const githubConnection = (): Effect.Effect<
   { connection: Connection.Connection; accessToken: AccessToken.AccessToken } | undefined,
-  EntityNotFoundError,
+  never,
   Database.Service
 > =>
   Effect.gen(function* () {
@@ -34,8 +34,11 @@ export const githubConnection = (): Effect.Effect<
       if (!connection.connectorId || !GITHUB_CONNECTOR_IDS.includes(connection.connectorId)) {
         continue;
       }
-      const accessToken = yield* Database.load(Connection.getAccessToken(connection));
-      if (accessToken.token) {
+      // A connection left behind by a deleted token must not cost the space its other connections.
+      const accessToken = yield* Database.load(Connection.getAccessToken(connection)).pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
+      if (accessToken?.token) {
         return { connection, accessToken };
       }
     }
@@ -50,11 +53,7 @@ export const githubConnection = (): Effect.Effect<
  */
 export type GitHubAccess = { token: string; connected: boolean };
 
-export const githubAccess = (): Effect.Effect<
-  GitHubAccess,
-  EntityNotFoundError,
-  Database.Service | Credential.CredentialsService
-> =>
+export const githubAccess = (): Effect.Effect<GitHubAccess, never, Database.Service | Credential.CredentialsService> =>
   Effect.flatMap(githubConnection(), (selected) =>
     selected
       ? GitHubApi.resolveToken(selected.accessToken).pipe(
@@ -82,7 +81,7 @@ export const githubAccess = (): Effect.Effect<
  * Whatever produced it, the rule is the same: a status that a credential could have caused says
  * nothing about what an anonymous reader can see, and only the anonymous request settles it.
  */
-const MAY_REFLECT_TOKEN_SCOPE = new Set([401, 403, 404]);
+export const MAY_REFLECT_TOKEN_SCOPE = new Set([401, 403, 404]);
 
 /**
  * The pull request as the space's GitHub connection, falling back to an anonymous read whenever the
@@ -238,31 +237,17 @@ export const summarizeCheckRuns = (
   return { ci, checks };
 };
 
-/** Review states that set a reviewer's standing verdict; a comment leaves the previous one in place. */
-const VERDICT_STATES = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
-
-/**
- * Folds a pull request's reviews into where they stand, from each reviewer's latest verdict — the
- * way GitHub reads them: a later approval clears that reviewer's request for changes, and a dismissal
- * withdraws whichever verdict it replaced.
- */
+/** Where a pull request's reviews stand, from the verdicts {@link PullRequest.getApproval} weighs. */
 export const summarizeReviews = (
-  reviews: readonly GitHubApi.GitHubSubmittedReview[],
-): { review: GitHubOperation.ReviewState; approvals: number } => {
-  const verdicts = new Map<string, string>();
-  for (const review of reviews) {
-    const login = review.user?.login;
-    if (login && VERDICT_STATES.has(review.state)) {
-      verdicts.set(login, review.state);
-    }
-  }
+  verdicts: readonly PullRequest.Verdict[],
+  headSha: string | undefined,
+): { review: GitHubOperation.ReviewState; approvals: number } => ({
+  review: PullRequest.getApproval({ verdicts, headSha })?.state ?? 'none',
+  approvals: verdicts.filter(({ state }) => state === 'approved').length,
+});
 
-  const states = [...verdicts.values()];
-  const approvals = states.filter((state) => state === 'APPROVED').length;
-  const review: GitHubOperation.ReviewState = states.includes('CHANGES_REQUESTED')
-    ? 'changes_requested'
-    : approvals > 0
-      ? 'approved'
-      : 'none';
-  return { review, approvals };
-};
+/** The space's objects for one pull request: an import, a sync and a link may each have made one. */
+export const findPullRequests = (reference: PullRequestReference) =>
+  Database.query(Filter.type(PullRequest.PullRequest, { number: reference.number })).run.pipe(
+    Effect.map((pullRequests) => pullRequests.filter((pullRequest) => samePullRequest(pullRequest, reference))),
+  );

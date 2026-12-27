@@ -4,6 +4,7 @@
 
 import React from 'react';
 
+import { PullRequestApproval } from '@dxos/react-ui-task';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import { type PullRequest } from '@dxos/types';
@@ -19,12 +20,6 @@ const stateHue: Record<PullRequest.State, string> = {
   draft: 'neutral',
 };
 
-const reviewHue: Record<GitHubOperation.ReviewState, string> = {
-  approved: 'green',
-  changes_requested: 'red',
-  none: 'neutral',
-};
-
 const ciHue: Record<GitHubOperation.CiState, string> = {
   success: 'green',
   failure: 'red',
@@ -33,16 +28,31 @@ const ciHue: Record<GitHubOperation.CiState, string> = {
 };
 
 export type PullRequestStatusProps = {
-  reference: string;
+  /** `owner/repo`. */
+  repository: string;
+  number: number;
+  /** The pull request's page, which its number links to. */
+  url: string;
   title?: string;
   state?: PullRequest.State;
-  /** Absent until the live status has arrived; the review and CI tags read as unknown until then. */
-  review?: { state: GitHubOperation.ReviewState; approvals: number };
+  approval?: PullRequest.Approval;
+  /** Whether reviews and approval comments have been read; without that, no approval reads as unknown. */
+  reviewed?: boolean;
+  /** Absent until the live status has arrived; the CI tag reads as unknown until then. */
   ci?: { state: GitHubOperation.CiState; checks: GitHubOperation.CheckCounts };
 };
 
 /** One line answering where the pull request stands: open or merged, approved or not, CI green or red. */
-export const PullRequestStatus = ({ reference, title, state, review, ci }: PullRequestStatusProps) => {
+export const PullRequestStatus = ({
+  repository,
+  number,
+  url,
+  title,
+  state,
+  approval,
+  reviewed,
+  ci,
+}: PullRequestStatusProps) => {
   const { t } = Hooks.useTranslation(GitHubNamespace.key);
   return (
     <Layout.Flex
@@ -53,24 +63,34 @@ export const PullRequestStatus = ({ reference, title, state, review, ci }: PullR
       data-testid='pull-request.status'
     >
       <span className='dx-tag dx-tag-inline shrink-0' data-hue='neutral'>
-        {reference}
+        {repository}
       </span>
-      {title && <span className='truncate grow'>{title}</span>}
+      <Layout.Flex align='baseline' gap='sm' grow classNames='min-w-0'>
+        {title && <span className='truncate'>{title}</span>}
+        <a
+          className='dx-link-accent shrink-0'
+          href={url}
+          target='_blank'
+          rel='noopener noreferrer'
+          aria-label={t('open-number-on-github.label', { number })}
+          data-testid='pull-request.status.number'
+        >
+          #{number}
+        </a>
+      </Layout.Flex>
       <Layout.Flex align='center' gap='sm' classNames='shrink-0 ml-auto'>
         {state && (
           <span className='dx-tag dx-tag-inline' data-hue={stateHue[state]} data-testid='pull-request.status.state'>
             {t(`pull-request-state.${state}.label`)}
           </span>
         )}
-        <span
-          className='dx-tag dx-tag-inline'
-          data-hue={review ? reviewHue[review.state] : 'neutral'}
-          data-testid='pull-request.status.review'
-        >
-          {review
-            ? t(`review-status.${review.state}.label`, { count: review.approvals })
-            : t('review-status.unknown.label')}
-        </span>
+        {approval ? (
+          <PullRequestApproval approval={approval} />
+        ) : (
+          <span className='dx-tag dx-tag-inline' data-hue='neutral' data-testid='pull-request.status.review'>
+            {t(reviewed ? 'review-status.none.label' : 'review-status.unknown.label')}
+          </span>
+        )}
         <span
           className='dx-tag dx-tag-inline'
           data-hue={ci ? ciHue[ci.state] : 'neutral'}

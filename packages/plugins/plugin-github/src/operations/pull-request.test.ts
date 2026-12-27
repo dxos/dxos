@@ -99,43 +99,28 @@ describe('toCheckRun', () => {
 });
 
 describe('summarizeReviews', () => {
-  const review = (id: number, login: string, state: string) => ({ id, state, user: { login } });
-
-  test('no reviews is none', () => {
-    expect(summarizeReviews([])).toEqual({ review: 'none', approvals: 0 });
+  const verdict = (login: string, state: PullRequest.Verdict['state'], commit = 'head'): PullRequest.Verdict => ({
+    login,
+    state,
+    at: '2026-10-02T10:00:00Z',
+    commit,
   });
 
-  test('a comment alone is no verdict', () => {
-    expect(summarizeReviews([review(1, 'alice', 'COMMENTED')])).toEqual({ review: 'none', approvals: 0 });
-  });
-
-  test('approvals are counted per reviewer', () => {
-    expect(
-      summarizeReviews([review(1, 'alice', 'APPROVED'), review(2, 'alice', 'APPROVED'), review(3, 'bob', 'APPROVED')]),
-    ).toEqual({ review: 'approved', approvals: 2 });
+  test('no verdict is none', () => {
+    expect(summarizeReviews([], 'head')).toEqual({ review: 'none', approvals: 0 });
   });
 
   test('an outstanding request for changes outweighs approvals', () => {
-    expect(summarizeReviews([review(1, 'alice', 'APPROVED'), review(2, 'bob', 'CHANGES_REQUESTED')])).toEqual({
+    expect(summarizeReviews([verdict('alice', 'approved'), verdict('bob', 'changes_requested')], 'head')).toEqual({
       review: 'changes_requested',
       approvals: 1,
     });
   });
 
-  test("a reviewer's later approval clears their request, and a later comment does not undo it", () => {
-    expect(
-      summarizeReviews([
-        review(1, 'bob', 'CHANGES_REQUESTED'),
-        review(2, 'bob', 'APPROVED'),
-        review(3, 'bob', 'COMMENTED'),
-      ]),
-    ).toEqual({ review: 'approved', approvals: 1 });
-  });
-
-  test('a dismissed review withdraws the verdict', () => {
-    expect(summarizeReviews([review(1, 'bob', 'APPROVED'), review(2, 'bob', 'DISMISSED')])).toEqual({
-      review: 'none',
-      approvals: 0,
+  test('an approval of an older head is not reported as one of this head', () => {
+    expect(summarizeReviews([verdict('alice', 'approved', 'older')], 'head')).toEqual({
+      review: 'outdated',
+      approvals: 1,
     });
   });
 });

@@ -30,24 +30,46 @@ import { translations } from '#translations';
 import { GitHubOperation } from '#types';
 
 import { PullRequestArticle } from '../containers/PullRequestArticle/PullRequestArticle.tsx';
-import { PULL_REQUEST_13348_BODY, PULL_REQUEST_13348_RUNS } from '../testing/index.ts';
+import { summarizeReviews } from '../operations/pull-request.ts';
+import { APPROVAL_FIXTURES, FIXTURE_HEAD, PULL_REQUEST_13348_BODY, PULL_REQUEST_13348_RUNS } from '../testing/index.ts';
 import PULL_REQUEST_13363_PATCH from '../testing/pull-request-13363.patch?raw';
 import * as PullRequestTarget from '../types/PullRequestTarget.ts';
 
+type Scenario = {
+  state: PullRequest.State;
+  ci: 'success' | 'failure';
+  approval: keyof typeof APPROVAL_FIXTURES;
+};
+
+const DEFAULT_SCENARIO: Scenario = { state: 'open', ci: 'success', approval: 'none' };
+
+/** Pull request number → where the fixture says it stands, since the handlers are shared by every story. */
+const SCENARIOS = new Map<number, Scenario>([
+  [1, { state: 'open', ci: 'success', approval: 'approved' }],
+  [2, { state: 'open', ci: 'success', approval: 'outdated' }],
+  [3, { state: 'open', ci: 'success', approval: 'changesRequested' }],
+  [4, { state: 'open', ci: 'failure', approval: 'approved' }],
+  [5, { state: 'merged', ci: 'success', approval: 'approved' }],
+]);
+
 /** Answers the article's GitHub reads from fixtures, so the story needs no connection or network. */
 const handlers = OperationHandlerSet.make(
-  Operation.withHandler(GitHubOperation.GetPullRequestStatus, () =>
-    Effect.succeed({
-      state: 'open' as const,
+  Operation.withHandler(GitHubOperation.GetPullRequestStatus, ({ pullRequest }) => {
+    const { ci, approval, state } = SCENARIOS.get(pullRequest.target?.number ?? 0) ?? DEFAULT_SCENARIO;
+    const total = PULL_REQUEST_13348_RUNS.length;
+    const verdicts = APPROVAL_FIXTURES[approval];
+    return Effect.succeed({
+      state,
       title: 'plugin-preview: open a card for a link no resolver can preview',
       body: PULL_REQUEST_13348_BODY,
-      ci: 'success' as const,
-      checks: { total: PULL_REQUEST_13348_RUNS.length, passed: PULL_REQUEST_13348_RUNS.length, failed: 0, pending: 0 },
+      commit: FIXTURE_HEAD,
+      ci,
+      checks: { total, passed: ci === 'failure' ? total - 1 : total, failed: ci === 'failure' ? 1 : 0, pending: 0 },
       runs: PULL_REQUEST_13348_RUNS,
-      review: 'approved' as const,
-      approvals: 1,
-    }),
-  ),
+      ...summarizeReviews(verdicts, FIXTURE_HEAD),
+      verdicts,
+    });
+  }),
   Operation.withHandler(GitHubOperation.SyncPullRequest, () => Effect.succeed({ updated: [] })),
   Operation.withHandler(GitHubOperation.GetPullRequestDiff, () => Effect.succeed({ diff: PULL_REQUEST_13363_PATCH })),
   Operation.withHandler(LayoutOperation.AddToast, () => Effect.void),
@@ -83,20 +105,26 @@ const StoryCredentialsPlugin = Plugin.define(
 );
 
 // Built inside the render function so each mount gets its own object.
-const DefaultStory = ({ target }: { target?: PullRequestTarget.PullRequestTarget }) => {
+type StoryArgs = {
+  target?: PullRequestTarget.PullRequestTarget;
+  /** Picks the fixture's scenario. */
+  number?: number;
+};
+
+const DefaultStory = ({ target, number = 13348 }: StoryArgs) => {
   const pullRequest = useMemo(
     () =>
       PullRequest.make({
         owner: 'dxos',
         repo: 'dxos',
-        number: 13348,
+        number,
         title: 'plugin-preview: open a card for a link no resolver can preview',
-        url: 'https://github.com/dxos/dxos/pull/13348',
+        url: `https://github.com/dxos/dxos/pull/${number}`,
         state: 'open',
         baseBranch: 'main',
         headBranch: 'dm/wonderful-thompson-njcels',
       }),
-    [],
+    [number],
   );
   const { set } = useViewStateActions(PullRequestTarget.aspect, pullRequest.id);
   useEffect(() => {
@@ -178,5 +206,59 @@ export const LinkedLine: Story = {
     await userEvent.click(canvas.getByTestId('pull-request.toolbar.previous-file'));
     await waitFor(() => expect(files.querySelector('.cm-diff-line')).not.toBeNull(), { timeout: 10_000 });
     await expect(files.querySelector('.cm-scroller')?.scrollTop).toBe(0);
+  },
+};
+
+/** The header names the pull request by its number, beside the title and linked to its page on GitHub. */
+export const Number: Story = {
+  play: async ({ canvasElement }) => {
+    const number = await within(canvasElement).findByTestId('pull-request.status.number', {}, { timeout: 10_000 });
+    await expect(number.textContent).toBe('#13348');
+    await expect(number.getAttribute('href')).toBe('https://github.com/dxos/dxos/pull/13348');
+  },
+};
+
+/** Waits for the approval tag, then checks what it says and whether the button to approve is offered. */
+const expectApproval = async (canvasElement: HTMLElement, state: string, { canApprove }: { canApprove: boolean }) => {
+  const canvas = within(canvasElement);
+  const tag = await canvas.findByTestId('pull-request.approval', {}, { timeout: 10_000 });
+  await expect(tag.dataset.approval).toBe(state);
+  await expect(tag.getAttribute('aria-label')).toContain(state === 'changes_requested' ? 'wittjosiah' : 'dmaretskyi');
+  await waitFor(() => expect(canvas.queryByTestId('pull-request.toolbar.approve') !== null).toBe(canApprove));
+};
+
+/** Once the head commit is approved nothing is left to approve, so the button is gone. */
+export const Approved: Story = {
+  args: { number: 1 },
+  play: ({ canvasElement }) => expectApproval(canvasElement, 'approved', { canApprove: false }),
+};
+
+/** Commits came after the approval: it still shows, says so, and the button is back. */
+export const ApprovedOutdated: Story = {
+  args: { number: 2 },
+  play: ({ canvasElement }) => expectApproval(canvasElement, 'outdated', { canApprove: true }),
+};
+
+/** One person's request for changes outweighs another's approval. */
+export const ChangesRequested: Story = {
+  args: { number: 3 },
+  play: ({ canvasElement }) => expectApproval(canvasElement, 'changes_requested', { canApprove: true }),
+};
+
+/** An approval does not hide failing checks. */
+export const ApprovedFailingChecks: Story = {
+  args: { number: 4 },
+  play: async ({ canvasElement }) => {
+    await expectApproval(canvasElement, 'approved', { canApprove: false });
+    await expect(within(canvasElement).getByTestId('pull-request.status.ci').textContent).toContain('CI failing');
+  },
+};
+
+/** Nor does it hide that the pull request is merged. */
+export const ApprovedMerged: Story = {
+  args: { number: 5 },
+  play: async ({ canvasElement }) => {
+    await expectApproval(canvasElement, 'approved', { canApprove: false });
+    await expect(within(canvasElement).getByTestId('pull-request.status.state').textContent).toBe('Merged');
   },
 };

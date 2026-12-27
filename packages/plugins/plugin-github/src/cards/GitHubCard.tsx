@@ -6,11 +6,12 @@ import React from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { useObject } from '@dxos/echo-react';
+import { PullRequestApproval } from '@dxos/react-ui-task';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
-import { type Issue, type PullRequest, type Repo } from '@dxos/types';
+import { type Issue, PullRequest, type Repo } from '@dxos/types';
 
 import { GitHubNamespace } from '../namespace.ts';
 
@@ -32,6 +33,8 @@ type Fields = {
   defaultBranch?: string;
   description?: string;
   url?: string;
+  headSha?: string;
+  verdicts?: readonly PullRequest.Verdict[];
 };
 
 const stateHue: Record<PullRequest.State, Tag.TagHue> = {
@@ -48,8 +51,9 @@ const stateHue: Record<PullRequest.State, Tag.TagHue> = {
 export const GitHubCard = ({ subject }: AppSurface.ObjectCardProps<Subject>) => {
   const { t } = Hooks.useTranslation(GitHubNamespace.key);
   const [object] = useObject(subject);
-  const { owner, name, repo, number, state, author, additions, deletions, defaultBranch, description, url }: Fields =
-    object;
+  const fields: Fields = object;
+  const { owner, name, repo, number, state, author, additions, deletions, defaultBranch, description, url } = fields;
+  const approval = PullRequest.getApproval(fields);
 
   return (
     <Card.Body>
@@ -65,6 +69,11 @@ export const GitHubCard = ({ subject }: AppSurface.ObjectCardProps<Subject>) => 
       >
         <Card.Text variant='muted'>{[`${owner}/${name ?? repo}`, number].filter(Boolean).join('#')}</Card.Text>
       </Card.Row>
+      {approval && (
+        <Card.Row icon='ph--seal-check--regular'>
+          <PullRequestApproval approval={approval} />
+        </Card.Row>
+      )}
       {author && (
         <Card.Row icon='ph--user--regular'>
           <Card.Text variant='muted'>{author}</Card.Text>

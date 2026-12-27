@@ -4,6 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useMemo } from 'react';
+import { expect, waitFor } from 'storybook/test';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
@@ -21,6 +22,7 @@ import {
   useEditorPreview,
   useTextEditor,
 } from '@dxos/react-ui-editor';
+import { describePullRequest } from '@dxos/react-ui-task';
 import * as Card from '@dxos/react-ui/Card';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -37,8 +39,8 @@ import { trim } from '@dxos/util';
 
 import * as GitHubPlugin from '#meta';
 
-import { githubLinks } from '../extensions/index.ts';
-import { FixtureLinkSourcePlugin } from '../testing/index.ts';
+import { PULL_REQUEST_ICON, type PullRequestLinkWatcher, githubLinks } from '../extensions/index.ts';
+import { APPROVAL_FIXTURES, FIXTURE_HEAD, FixtureLinkSourcePlugin } from '../testing/index.ts';
 
 /** The popover's card is whatever `CardContent` surface the resolved object's type has — this plugin's, for a PR or issue. */
 const PreviewCard = () => {
@@ -70,6 +72,27 @@ const PreviewCard = () => {
       </Popover.Body>
     </Popover.Content>
   );
+};
+
+/** Pull request number → what the space stores of it; any other one is not stored, and claims no state. */
+const STORED = new Map<number, Parameters<typeof describePullRequest>[0]>([
+  [1, { state: 'open' }],
+  [2, { state: 'open', headSha: FIXTURE_HEAD, verdicts: APPROVAL_FIXTURES.approved }],
+  [3, { state: 'open', headSha: FIXTURE_HEAD, verdicts: APPROVAL_FIXTURES.outdated }],
+  [4, { state: 'open', headSha: FIXTURE_HEAD, verdicts: APPROVAL_FIXTURES.changesRequested }],
+  [5, { state: 'merged', headSha: FIXTURE_HEAD, verdicts: APPROVAL_FIXTURES.approved }],
+  [6, { state: 'draft' }],
+  [7, { state: 'closed' }],
+]);
+
+const watchPullRequest: PullRequestLinkWatcher = ({ number }, onChange) => {
+  const stored = STORED.get(number);
+  onChange(
+    stored
+      ? describePullRequest(stored)
+      : { icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames },
+  );
+  return () => {};
 };
 
 type StoryArgs = {
@@ -105,7 +128,7 @@ const DefaultStory = ({ text }: StoryArgs) => {
       createBasicExtensions({ lineWrapping: true }),
       createMarkdownExtensions(),
       decorateMarkdown(),
-      githubLinks(),
+      githubLinks({ watchPullRequest }),
     ],
     [themeMode],
   );
@@ -150,5 +173,31 @@ export const Default: Story = {
       Issues too: [#1](https://github.com/dxos/dxos/issues/1), and [the repository](https://github.com/dxos/dxos)
       itself. A page below the repository is not an object: [the readme](https://github.com/dxos/dxos/blob/main/README.md).
     `,
+  },
+};
+
+/** The pill's icon is the state; an approval adds a second one after the number, with who and when on hover. */
+export const PullRequestStates: Story = {
+  args: {
+    text: [
+      '# Pull request pills',
+      ...[
+        'Open',
+        'Approved',
+        'Approved, new commits since',
+        'Changes requested',
+        'Merged after approval',
+        'Draft',
+        'Closed',
+      ].map((label, index) => `- ${label}: https://github.com/dxos/dxos/pull/${index + 1}`),
+      '- Not read yet: https://github.com/dxos/dxos/pull/99',
+    ].join('\n\n'),
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('dx-anchor')).toHaveLength(8), { timeout: 10_000 });
+    const pills = [...canvasElement.querySelectorAll('dx-anchor')];
+    await expect(pills.map((pill) => pill.querySelectorAll('dx-icon').length)).toEqual([1, 2, 2, 2, 2, 1, 1, 1]);
+    await expect(pills[4].querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--git-merge--regular');
+    await expect(pills[1].querySelector('dx-icon[title]')?.getAttribute('aria-label')).toMatch(/^Approved: dmaretskyi/);
   },
 };

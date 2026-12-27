@@ -24,6 +24,20 @@ export type CheckState = Schema.Schema.Type<typeof CheckState>;
 export const ReviewDecision = Schema.Literals(['approved', 'changes_requested', 'review_required']);
 export type ReviewDecision = Schema.Schema.Type<typeof ReviewDecision>;
 
+/** One person's standing answer to the pull request: their newest approval or request for changes. */
+export const Verdict = Schema.Struct({
+  /** Login of the person. */
+  login: Schema.String,
+  state: Schema.Literals(['approved', 'changes_requested']),
+  /** When they gave it. */
+  at: Format.DateTime,
+  /** Head commit it was given on; absent when it is known to predate the head commit seen since. */
+  commit: Schema.optional(Schema.String),
+  /** The review or comment on the host. */
+  url: Schema.optional(Schema.String),
+});
+export interface Verdict extends Schema.Schema.Type<typeof Verdict> {}
+
 /**
  * A proposed change to a repository. Host-agnostic like `Repo` and `Issue`, and named by
  * `owner`/`repo`/`number` for the same reason: a preview built from a URL alone is complete.
@@ -87,6 +101,12 @@ export class PullRequest extends Type.makeObject<PullRequest>(DXN.make('org.dxos
 
     reviewDecision: Schema.optional(ReviewDecision.annotate({ title: 'Review' })),
 
+    /** Each person's newest approval or request for changes, reviews and approval comments alike; absent until read. */
+    verdicts: Schema.optional(Schema.Array(Verdict).annotate({ title: 'Verdicts' })),
+
+    /** `updatedAt` of the pull request when {@link verdicts} was read; a later `updatedAt` means they may have changed. */
+    verdictsAsOf: Schema.optional(Format.DateTime.annotate({ title: 'Verdicts as of' })),
+
     /** Issues the host closes when it merges. */
     closes: Schema.optional(
       Schema.Array(Schema.suspend((): Ref.RefSchema<Task.Task> => Ref.Ref(Task.Task))).annotate({ title: 'Closes' }),
@@ -107,3 +127,55 @@ export const instanceOf = (value: unknown): value is PullRequest => Obj.instance
 
 /** `owner/repo#123` — the same reference form as an issue, since the numbers share one sequence. */
 export const reference = Issue.reference;
+
+/** Where a pull request stands with the people who answered it. */
+export type Approval = {
+  /**
+   * `outdated` is approved, but with commits nobody who approved has seen: a reader who lands on an
+   * approval must not take it for `approved`. One standing request for changes outweighs every approval.
+   */
+  state: 'approved' | 'outdated' | 'changes_requested';
+  /** The verdicts that make it so, newest first. */
+  verdicts: readonly Verdict[];
+};
+
+/** The pull request's {@link Approval}, or undefined when nobody has approved it or asked for changes. */
+export const getApproval = ({
+  verdicts = [],
+  headSha,
+}: Pick<PullRequest, 'verdicts' | 'headSha'>): Approval | undefined => {
+  const standing = (state: Verdict['state']) =>
+    verdicts
+      .filter((verdict) => verdict.state === state)
+      .sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
+  const changes = standing('changes_requested');
+  if (changes.length > 0) {
+    return { state: 'changes_requested', verdicts: changes };
+  }
+  const approvals = standing('approved');
+  if (approvals.length === 0) {
+    return undefined;
+  }
+  const current = approvals.some(({ commit }) => commit !== undefined && commit === headSha);
+  return { state: current ? 'approved' : 'outdated', verdicts: approvals };
+};
+
+const APPROVAL_LABEL: Record<Approval['state'], string> = {
+  approved: 'Approved',
+  outdated: 'Approved, new commits since',
+  changes_requested: 'Changes requested',
+};
+
+/** The approval in a few words, for a tag beside its icon. */
+export const approvalLabel = ({ state }: Approval): string => APPROVAL_LABEL[state];
+
+/** Who answered and when, as one sentence: what an approval's icon says on hover and to a screen reader. */
+export const describeApproval = (approval: Approval): string => {
+  const people = approval.verdicts.map(({ login, at }) => {
+    const date = new Date(at);
+    return Number.isNaN(date.getTime())
+      ? login
+      : `${login}, ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+  });
+  return `${approvalLabel(approval)}: ${people.join('; ')}`;
+};

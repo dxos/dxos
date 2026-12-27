@@ -45,6 +45,7 @@ import {
 } from '../../hooks/index.ts';
 import { GitHubNamespace } from '../../namespace.ts';
 import { githubConnection } from '../../operations/pull-request.ts';
+import { pullRequestUrl } from '../../pull-request.ts';
 import { newestWalkthrough } from '../../walkthrough/index.ts';
 import { pullRequestFailureKey } from './failure.ts';
 
@@ -61,13 +62,18 @@ type Status = {
   ci: GitHubOperation.CiState;
   checks: GitHubOperation.CheckCounts;
   runs: readonly GitHubOperation.CheckRun[];
-  review: GitHubOperation.ReviewState;
-  approvals: number;
+  verdicts: readonly PullRequest.Verdict[];
+  commit?: string;
+  updatedAt?: string;
 };
 
 type Tab = 'overview' | 'walkthrough' | 'files';
 
 const TABS: readonly Tab[] = ['overview', 'walkthrough', 'files'];
+
+/** Whether `left` is at least as new as `right`; an unknown time is taken as the newer, live answer's. */
+const isNewer = (left: string | undefined, right: string | undefined): boolean =>
+  !left || !right || Date.parse(left) >= Date.parse(right);
 
 export type PullRequestArticleProps = AppSurface.ObjectArticleProps<PullRequest.PullRequest>;
 
@@ -97,9 +103,12 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
   const progressRegistry = Hooks.useOptionalCapability(AppCapabilities.ProgressRegistry);
 
   const [status, setStatus] = useState<Status>();
-  // The live state where it has arrived, the stored one until then — an absent status is unknown,
-  // not "open", and GitHub accepts an approval on a merged pull request rather than rejecting it.
-  const state = status?.state ?? subject.state;
+  // The stored pull request moves on after the live read (a poll, an approval made here), so whichever is
+  // newer counts, and the article agrees with the lists and pills that show the stored one.
+  const live = status && isNewer(status.updatedAt, subject.updatedAt) ? status : undefined;
+  const state = live?.state ?? subject.state;
+  const { verdicts, commit = subject.headSha } = live ?? { verdicts: subject.verdicts };
+  const approval = PullRequest.getApproval({ verdicts, headSha: commit });
   const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -172,6 +181,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
     }
   }, [file, files.reviewed, setReviewed, step]);
 
+  const sync = useSyncPullRequest(pullRequest);
   const refreshStatus = useCallback(async () => {
     const { data, error } = await invokePromise(
       GitHubOperation.GetPullRequestStatus,
@@ -189,17 +199,19 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
         ci: data.ci,
         checks: data.checks,
         runs: data.runs,
-        review: data.review,
-        approvals: data.approvals,
+        verdicts: data.verdicts,
+        commit: data.commit,
+        updatedAt: data.updatedAt,
       });
+      if (isNewer(data.updatedAt, pullRequest.updatedAt)) {
+        sync();
+      }
     }
-  }, [invokePromise, pullRequestRef, spaceId]);
+  }, [invokePromise, pullRequest, pullRequestRef, spaceId, sync]);
 
   useEffect(() => {
     void refreshStatus();
   }, [refreshStatus]);
-
-  useSyncPullRequest(pullRequest);
 
   const toast = useCallback(
     (id: string, title: string, success: boolean, description?: string) =>
@@ -255,7 +267,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
     setBusy(true);
     const { data, error } = await invokePromise(
       GitHubOperation.SubmitPullRequestApproval,
-      { pullRequest: pullRequestRef },
+      { pullRequest: pullRequestRef, commit },
       { spaceId },
     );
     setBusy(false);
@@ -270,7 +282,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
       true,
     );
     void refreshStatus();
-  }, [invokePromise, pullRequestRef, spaceId, toast, failureToast, refreshStatus]);
+  }, [invokePromise, pullRequestRef, commit, spaceId, toast, failureToast, refreshStatus]);
 
   /** `force` is what makes the toolbar's entry a REgeneration: the same head would otherwise no-op. */
   const handleGenerate = useCallback(async () => {
@@ -411,8 +423,9 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
         .gap();
     }
 
-    return builder
-      .action(
+    // Nothing is left to approve once the head commit is approved; a newer commit brings the button back.
+    if (approval?.state !== 'approved') {
+      builder.action(
         'approve',
         {
           label: ['approve-pull-request.label', { ns: GitHubNamespace.key }],
@@ -424,7 +437,10 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
           testId: 'pull-request.toolbar.approve',
         },
         () => void handleApprove(),
-      )
+      );
+    }
+
+    return builder
       .action(
         'comment',
         {
@@ -486,6 +502,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
     walkthrough,
     subject.url,
     state,
+    approval?.state,
     handleApprove,
     handleGenerate,
     handleCopyLink,
@@ -530,10 +547,13 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
         <Panel.Body asChild>
           <Layout.Flex column>
             <PullRequestStatus
-              reference={reference}
+              repository={`${subject.owner}/${subject.repo}`}
+              number={subject.number}
+              url={subject.url ?? pullRequestUrl(subject)}
               title={subject.title}
               state={state}
-              review={status && { state: status.review, approvals: status.approvals }}
+              approval={approval}
+              reviewed={verdicts !== undefined}
               ci={status && { state: status.ci, checks: status.checks }}
             />
             {composing && !lineTarget && <CommentBand {...composerProps} />}

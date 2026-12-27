@@ -265,8 +265,9 @@ op SubmitPullRequestApproval
   input:
     pullRequest: Ref<PullRequest>
     body?: string                 # review summary, kept above the marker in the comment
+    commit?: string               # head commit the approver saw; the approval counts for that commit
   output: { reviewId?: number, commentId?: number, url?: string, commented: boolean }
-  effects: [echo:read, http]
+  effects: [echo:read, echo:write, http]
   errors:
     Unauthorized: token missing or revoked
 ```
@@ -422,6 +423,10 @@ feat F-8: Link Previews
 
   req F-8.3: The object comes from a contributed GitHubCapabilities.LinkSource when a host provides one; otherwise it is fetched from the GitHub API with the space's connection token, or anonymously when the space has none.
 
+  req F-8.5: The icon of a pull request's chip is its state (open, draft, merged or closed), in documents, chats and outlines, and follows the stored pull request while the chip is on screen. A pull request the space does not store is read from GitHub with the space's connection, all chips of a page in one request; until its state is known the icon claims none.
+
+  req F-8.6: Previewing a link never changes a space the app may not write: a read-only host, or a space where the user is a reader.
+
   req F-8.4: GitHubCard is the CardContent surface for Repo, Issue and PullRequest, so the popover shows reference, state, author, diff size (or default branch) and a link out.
 ```
 
@@ -453,7 +458,7 @@ feat F-9: Pull Request Review
 
   req F-9.8: The Overview lists every check run on the head commit, failures first, with its outcome, duration and a link to the provider's logs.
 
-  req F-9.9: The Overview shows the pull request's reference, state, CI outcome and branches as a read-only form in a details card.
+  req F-9.9: The Overview shows the pull request's repository, number, state, CI outcome and branches as a read-only form in a details card.
 
   req F-9.10: A Files tab shows one changed file at a time as the walkthrough's own diff chunk, beside a tree of every changed file with its change counts; the toolbar steps to the previous or next file.
 
@@ -482,6 +487,35 @@ feat F-9: Pull Request Review
   req F-9.15:
     when: the pull request a link names cannot be imported
     then: a toast says why and offers to open the link on GitHub
+```
+
+```mdl
+feat F-10: Pull Request Approval
+  uses: [SubmitPullRequestApproval]
+
+  req F-10.1: A pull request is approved by a GitHub review, or by a conversation comment that has the approval marker SubmitPullRequestApproval writes on a line of its own. A marker inside a quotation or a code block does not approve.
+
+  req F-10.2: Reviews and comments count only from people GitHub reports as OWNER, MEMBER or COLLABORATOR of the repository.
+
+  req F-10.3: Each person's newest approval or request for changes stands, reviews and comments together. A review that was dismissed does not count, and a review that only comments changes nothing.
+
+  req F-10.4: One standing request for changes shows the pull request as "Changes requested", whoever else approved it.
+
+  req F-10.5:
+    when: no standing approval is of the head commit
+    then: the pull request shows "Approved, new commits since" with its own icon, not "Approved"
+
+  req F-10.6: A review approves the commit it was submitted for. A comment approves the commit named in its marker; one that names none approves the head commit only when that was pushed before the comment. When the push time is unknown the approval is not taken to cover the head.
+
+  req F-10.7: The approval shows beside the state and the CI outcome, and replaces neither, wherever a pull request shows: the pull request page, its card, the list of pull requests, a task's pull request tag, and the chips of [F-8]. Hovering it says who approved and when, and the same text is its accessible label. Chips and tags show only the icon; the page, the card and the list also show the label.
+
+  req F-10.8:
+    when: the head commit is approved
+    then: the pull request page has no Approve button, until a newer commit makes the approval outdated
+
+  req F-10.9: An approval made in Composer shows at once, without waiting for the next sync, and counts for the commit the approver was looking at.
+
+  req F-10.10: The pull request page shows the number beside the title, as a link to the pull request on GitHub.
 ```
 
 ## Acceptance
@@ -926,6 +960,55 @@ decision D-11: The extension hands Composer the link in a query parameter, and C
   why: Fills in [D-10]. A redirect works in any Composer without pairing the extension to a tab, and "Open on GitHub" has to be able to leave.
   rejected:
     - Sending the page's snapshot as the Composer extension does [F-9.5]: it needs GitHub's page to load first.
+```
+
+```mdl
+decision D-12: Pull requests show when they are approved, including by comment, and the Approve button goes away once they are.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-10.1, F-10.7, F-10.8]
+  why: High priority; an approval made as a comment showed nowhere in Composer.
+```
+
+```mdl
+decision D-13: Which verdicts count: people with write access, the newest one per person, a request for changes over approvals, and an approval only for the commit it was given for. Fills in [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.1, F-10.2, F-10.3, F-10.4, F-10.5, F-10.6]
+  why: Agents land pull requests on this signal, and anyone can comment on a public one, so in doubt it must not say "approved".
+  rejected:
+    - Hide an approval once new commits arrive: the reader loses that someone had approved, and what is left to look at.
+    - "GitHub's `reviewDecision`: it is empty where no branch rule asks for a review, and knows nothing of comments."
+```
+
+```mdl
+decision D-14: The approval marker names the commit approved. Fills in [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.6, SubmitPullRequestApproval]
+  why: A comment has no commit of its own, and a comment's time alone cannot tell a push made while the approver was reading.
+```
+
+```mdl
+decision D-15: Chips and tags add a second icon after the number; the state keeps its own. Fills in [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.7, F-8.5]
+  why: A chip has room for one more icon and no label, and the state has to stay readable.
+  rejected:
+    - Recolour the state icon: green already means open, so approved and open would look alike.
+    - Replace the state icon with a check: it hides whether the pull request is merged.
+    - A text label in the chip: it widens every link in running text.
+```
+
+```mdl
+decision D-16: The pull request page shows the pull request's number.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-10.10]
 ```
 
 ## Appendix: Extension Definitions

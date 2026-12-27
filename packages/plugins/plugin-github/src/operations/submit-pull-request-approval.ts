@@ -7,34 +7,57 @@ import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Option from 'effect/Option';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database } from '@dxos/echo';
+import { Database, Obj } from '@dxos/echo';
+import { type PullRequest } from '@dxos/types';
 
 import { GitHubOperation } from '#types';
 
-import { approvalCommentBody, isApprovalRefused } from '../approval.ts';
+import {
+  approvalCommentBody,
+  commentVerdict,
+  fromIssueComment,
+  fromSubmittedReview,
+  isApprovalRefused,
+  latestVerdicts,
+  reviewVerdict,
+} from '../approval.ts';
 import { GitHubApi } from '../services/index.ts';
 import { githubWriteCredentials, resolvePullRequest } from './pull-request.ts';
 
 const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApproval> =
   GitHubOperation.SubmitPullRequestApproval.pipe(
     Operation.withHandler(
-      Effect.fn(function* ({ pullRequest: ref, body }) {
+      Effect.fn(function* ({ pullRequest: ref, body, commit: seen }) {
         const { pullRequest, db } = yield* resolvePullRequest(ref);
         const credentials = yield* githubWriteCredentials().pipe(Effect.provide(Database.layer(db)));
         const { owner, repo, number } = pullRequest;
-        const review = yield* GitHubApi.approvePullRequest(owner, repo, number, body).pipe(
+        const commit = seen ?? pullRequest.headSha;
+        /** Shows the approval at once wherever the pull request is shown, rather than at the next poll. */
+        const record = (verdict: PullRequest.Verdict | undefined) => {
+          if (verdict) {
+            Obj.update(pullRequest, (pullRequest) => {
+              pullRequest.verdicts = latestVerdicts([...(pullRequest.verdicts ?? []), verdict]);
+            });
+          }
+        };
+        const review = yield* GitHubApi.approvePullRequest(owner, repo, number, { body, commit }).pipe(
           Effect.provide(credentials),
           Effect.asSome,
           // Only a refusal to review becomes a comment; every other failure stays a failure.
           Effect.catchIf(isApprovalRefused, () => Effect.succeedNone),
         );
         if (Option.isSome(review)) {
+          record(reviewVerdict(fromSubmittedReview(review.value)));
           return { reviewId: review.value.id, commented: false };
         }
 
-        const comment = yield* GitHubApi.createIssueComment(owner, repo, number, approvalCommentBody(body)).pipe(
-          Effect.provide(credentials),
-        );
+        const comment = yield* GitHubApi.createIssueComment(
+          owner,
+          repo,
+          number,
+          approvalCommentBody(body, commit),
+        ).pipe(Effect.provide(credentials));
+        record(commentVerdict(fromIssueComment(comment)));
         return { commentId: comment.id, url: comment.html_url ?? undefined, commented: true };
       }, Effect.provide(FetchHttpClient.layer)),
     ),

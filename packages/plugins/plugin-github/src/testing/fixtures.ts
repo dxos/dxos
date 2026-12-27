@@ -83,6 +83,24 @@ export const createPullRequest = (
   });
 };
 
+/** Head commit of the {@link APPROVAL_FIXTURES}. */
+export const FIXTURE_HEAD = 'a'.repeat(40);
+
+const verdict = (login: string, state: PullRequest.Verdict['state'], commit = FIXTURE_HEAD): PullRequest.Verdict => ({
+  login,
+  state,
+  at: '2026-12-27T20:03:35Z',
+  commit,
+});
+
+/** The verdicts behind each way a pull request can stand with the people who answered it. */
+export const APPROVAL_FIXTURES = {
+  none: [],
+  approved: [verdict('dmaretskyi', 'approved')],
+  outdated: [verdict('dmaretskyi', 'approved', 'b'.repeat(40))],
+  changesRequested: [verdict('dmaretskyi', 'approved'), verdict('wittjosiah', 'changes_requested')],
+} satisfies Record<string, readonly PullRequest.Verdict[]>;
+
 /** A repository the fixture source cannot reach, standing in for a private one the space holds no token for. */
 export const UNREACHABLE_REPO = 'private';
 

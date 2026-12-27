@@ -10,18 +10,12 @@ import { type GitHubOperation } from '#types';
 
 import type * as PullRequestsView from '../../types/PullRequestsView.ts';
 
-/** The live part of a pull request's standing, read from GitHub rather than stored. */
-export type PullRequestChecks = {
-  ci: GitHubOperation.CiState;
-  checks: GitHubOperation.CheckCounts;
-  review: GitHubOperation.ReviewState;
-  approvals: number;
-};
-
-/** One row of the list: the stored pull request, its live checks once they arrive, and the tasks that list it. */
+/** One row of the list: the stored pull request, its CI and approval, and the tasks that list it. */
 export type PullRequestRow = {
   pullRequest: PullRequest.PullRequest;
-  checks?: PullRequestChecks;
+  /** Absent for a finished pull request, whose checks ask nothing of the reader, and for one never read. */
+  ci?: GitHubOperation.CiState;
+  approval?: PullRequest.Approval;
   tasks: readonly Task.Task[];
 };
 
@@ -33,6 +27,20 @@ export type PullRequestRowGroup = {
   icon: string;
   hue?: string;
   rows: readonly PullRequestRow[];
+};
+
+/** The row for a stored pull request, which the poll keeps current, so the list asks GitHub nothing itself. */
+export const toRow = (pullRequest: PullRequest.PullRequest, tasks: readonly Task.Task[]): PullRequestRow => {
+  const live = pullRequest.state === 'open' || pullRequest.state === 'draft';
+  // A read with the space's connection covers checks too, so none stored after one means the commit has none.
+  const ci =
+    pullRequest.checks === 'neutral' || (!pullRequest.checks && pullRequest.verdictsAsOf) ? 'none' : pullRequest.checks;
+  return {
+    pullRequest,
+    ...(live && ci ? { ci } : {}),
+    approval: PullRequest.getApproval(pullRequest),
+    tasks,
+  };
 };
 
 /** What a free-text term searches: what a reader sees in the row. */
@@ -54,19 +62,19 @@ const STATE_WEIGHT: Record<PullRequest.State, number> = { open: 1_000, draft: 60
  * finished one; within those, red CI or requested changes (something to fix) outrank one ready to
  * merge, which outranks one still waiting; and a pull request some task tracks is nudged up.
  */
-export const relevance = ({ pullRequest, checks, tasks }: PullRequestRow): number => {
+export const relevance = ({ pullRequest, ci, approval, tasks }: PullRequestRow): number => {
   let score = STATE_WEIGHT[pullRequest.state];
   if (pullRequest.state === 'open' || pullRequest.state === 'draft') {
-    if (checks?.ci === 'failure') {
+    if (ci === 'failure') {
       score += 300;
     }
-    if (checks?.review === 'changes_requested') {
+    if (approval?.state === 'changes_requested') {
       score += 250;
     }
-    if (checks?.review === 'approved' && checks.ci !== 'failure' && checks.ci !== 'pending') {
+    if (approval?.state === 'approved' && ci !== 'failure' && ci !== 'pending') {
       score += 200;
     }
-    if (checks?.ci === 'pending') {
+    if (ci === 'pending') {
       score += 50;
     }
   }
@@ -201,8 +209,8 @@ export const groupRows = (
     case 'checks':
       return [
         ...partition(
-          rows.filter((row) => row.checks),
-          ({ checks }): GitHubOperation.CiState => checks?.ci ?? 'none',
+          rows.filter((row) => row.ci),
+          ({ ci }): GitHubOperation.CiState => ci ?? 'none',
           (ci, rows) => ({
             id: `checks-${ci}`,
             label: `ci-status.${ci}.label`,
@@ -213,9 +221,9 @@ export const groupRows = (
           }),
           rankOf(CI_ORDER),
         ),
-        // Rows whose checks have not arrived (or are not fetched, e.g. a merged pull request) last.
+        // Rows whose checks are not known (or no longer matter, e.g. a merged pull request) last.
         ...partition(
-          rows.filter((row) => !row.checks),
+          rows.filter((row) => !row.ci),
           () => 'unknown' as const,
           (_, rows) => ({
             id: 'checks-unknown',

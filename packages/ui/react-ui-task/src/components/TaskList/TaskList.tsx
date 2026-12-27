@@ -37,7 +37,9 @@ import { translationKey } from '#translations';
 import { useAssigneeDisplay } from '../../hooks/index.ts';
 import { UNASSIGNED_ICON } from '../../util/assignee.ts';
 import { type TaskMember, assigneeMenuActions } from '../../util/property-menus.ts';
+import { pullRequestStateIcon } from '../../util/pull-request-icons.ts';
 import { STATUS_ORDER } from '../../util/status-icons.ts';
+import { PullRequestApproval } from '../PullRequestApproval/index.ts';
 import { type TaskPlacement } from './hierarchy.ts';
 import { type TaskStep, type TaskTime } from './steps.ts';
 import { TaskDescription, type TaskDescriptionProps } from './TaskDescription.tsx';
@@ -878,31 +880,26 @@ const PullRequestTag = ({
   pullRequest: PullRequest.PullRequest;
   anchor: ReturnType<typeof usePreviewAnchor>;
 }) => {
-  const [state] = useObject(pullRequest, 'state');
-  const [number] = useObject(pullRequest, 'number');
+  const [{ state, number, verdicts, headSha }] = useObject(pullRequest);
+  const { icon, classNames } = pullRequestStateIcon(state);
   return (
-    <Button.Root
-      {...anchor}
-      hue='neutral'
-      size='sm'
-      classNames='bg-input-surface text-fg font-normal ring-inset ring ring-neutral-border hover:bg-hover-surface hover:ring-info-border'
-      icon='ph--git-pull-request--regular'
-      iconClassNames={pullRequestStateStyle[state]}
-      label={`#${number}`}
-      tabIndex={-1}
-    />
+    <Layout.Flex align='center' gap='xs'>
+      <Button.Root
+        {...anchor}
+        hue='neutral'
+        size='sm'
+        classNames='bg-input-surface text-fg font-normal ring-inset ring ring-neutral-border hover:bg-hover-surface hover:ring-info-border'
+        icon={icon}
+        iconClassNames={classNames}
+        label={`#${number}`}
+        tabIndex={-1}
+      />
+      <PullRequestApproval approval={PullRequest.getApproval({ verdicts, headSha })} iconOnly />
+    </Layout.Flex>
   );
 };
 
 PullRequestTag.displayName = 'TaskList.PullRequestTag';
-
-/** GitHub's own state colours, so the icon reads as open, merged or closed at a glance. */
-const pullRequestStateStyle: Record<PullRequest.State, string> = {
-  open: 'text-green-500',
-  merged: 'text-violet-500',
-  closed: 'text-red-500',
-  draft: 'text-fg-muted',
-};
 
 type TaskListAssigneeProps = {
   assignee?: Actor.Actor;

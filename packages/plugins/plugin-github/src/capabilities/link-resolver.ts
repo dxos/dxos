@@ -10,7 +10,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Credential from '@dxos/compute/Credential';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import { Database, Filter, Obj } from '@dxos/echo';
+import { Database, Filter } from '@dxos/echo';
 import { Connection } from '@dxos/link';
 import { log } from '@dxos/log';
 import * as PreviewCapabilities from '@dxos/plugin-preview/PreviewCapabilities';
@@ -20,8 +20,10 @@ import { GitHubCapabilities } from '#types';
 
 import { GITHUB_CONNECTOR_IDS } from '../constants.ts';
 import { type GitHubLink, githubLinkIcon, parseGitHubLink } from '../extensions/index.ts';
-import { pullRequestChanges, toPullRequestProps } from '../pull-request.ts';
+import { findPullRequests } from '../operations/pull-request.ts';
+import { applyPullRequestFields, pullFields, toPullRequestProps } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
+import { canWriteSpace, writeContext } from './writable.ts';
 
 /**
  * Resolves a GitHub repository, pull-request or issue URL to an in-memory `Repo`, `PullRequest` or
@@ -47,7 +49,9 @@ export default Capability.makeModule(
               return undefined;
             }
             const [serviceBroker] = capabilities.getAll(Capabilities.ServiceBroker);
-            const [source = fetchFromGitHub(serviceBroker)] = capabilities.getAll(GitHubCapabilities.LinkSource);
+            const [
+              source = fetchFromGitHub(serviceBroker, (db) => canWriteSpace(writeContext(capabilities), db.spaceId)),
+            ] = capabilities.getAll(GitHubCapabilities.LinkSource);
             const object = yield* source(link, context);
             return (
               object && { label: Repo.instanceOf(object) ? Repo.fullName(object) : Issue.reference(object), object }
@@ -63,12 +67,15 @@ export default Capability.makeModule(
  * several, and only some may reach a private repository — then anonymous, which reaches a public one.
  */
 const fetchFromGitHub =
-  (serviceBroker: ServiceBroker.ServiceBroker | undefined): GitHubCapabilities.GitHubLinkSource =>
+  (
+    serviceBroker: ServiceBroker.ServiceBroker | undefined,
+    canWrite: (db: Database.Database) => boolean,
+  ): GitHubCapabilities.GitHubLinkSource =>
   (link, { db }) =>
     Effect.gen(function* () {
       const tokens = db ? yield* connectionTokens(db, serviceBroker) : [];
       for (const token of [...tokens, '']) {
-        const object = yield* fetchLink(link, db).pipe(
+        const object = yield* fetchLink(link, db && canWrite(db) ? db : undefined).pipe(
           Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token })),
           Effect.tapError((error) =>
             Effect.sync(() => log.warn('github link preview failed', { url: link.url, error })),
@@ -106,7 +113,12 @@ export const connectionTokens = (
       if (!connection.connectorId || !GITHUB_CONNECTOR_IDS.includes(connection.connectorId)) {
         continue;
       }
-      const accessToken = yield* Database.load(Connection.getAccessToken(connection));
+      const accessToken = yield* Database.load(Connection.getAccessToken(connection)).pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
+      if (!accessToken) {
+        continue;
+      }
       const token = yield* GitHubApi.resolveToken(accessToken).pipe(
         Effect.provide(credentials),
         Effect.catchTag('GitHubConnectionUnavailableError', (error) =>
@@ -131,7 +143,8 @@ const NO_CREDENTIALS = Layer.succeed(Credential.CredentialsService, {
   },
 });
 
-const fetchLink = (link: GitHubLink, db: PreviewCapabilities.PreviewLinkContext['db']) =>
+/** The object a link names; `db` is given only where its stored pull requests may be brought up to date. */
+const fetchLink = (link: GitHubLink, db: Database.Database | undefined) =>
   Effect.gen(function* () {
     const { owner, repo, number } = link;
     if (link.kind === 'repo' || number === undefined) {
@@ -152,29 +165,21 @@ const fetchLink = (link: GitHubLink, db: PreviewCapabilities.PreviewLinkContext[
  * Builds the preview `PullRequest` without storing a new object (`F-8.2`), while updating any `PullRequest`
  * the space already holds for the same coordinates so stale stored state heals on preview.
  */
-const resolvePullRequestPreview = (
+export const resolvePullRequestPreview = (
   link: GitHubLink,
   pull: GitHubApi.GitHubPull,
-  db: PreviewCapabilities.PreviewLinkContext['db'],
+  db: Database.Database | undefined,
 ) =>
   Effect.gen(function* () {
-    if (db && link.number !== undefined) {
-      const stored = yield* Database.query(
-        Filter.type(PullRequest.PullRequest, { owner: link.owner, repo: link.repo, number: link.number }),
-      ).run.pipe(
+    const preview = toPullRequest(link, pull);
+    if (db) {
+      const stored = yield* findPullRequests(preview).pipe(
         Effect.provide(Database.layer(db)),
         Effect.catch(() => Effect.succeed([])),
       );
-      for (const existing of stored) {
-        const changes = pullRequestChanges(existing, pull);
-        if (Object.keys(changes).length > 0) {
-          Obj.update(existing, (existing) => {
-            Object.assign(existing, changes);
-          });
-        }
-      }
+      stored.forEach((pullRequest) => applyPullRequestFields(pullRequest, pullFields(pull)));
     }
-    return toPullRequest(link, pull);
+    return preview;
   });
 
 const toRepo = ({ owner, url }: GitHubLink, repo: GitHubApi.GitHubRepo): Repo.Repo =>

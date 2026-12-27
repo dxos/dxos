@@ -13,7 +13,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
-import { createIssue, createPullRequest, createRepo } from '../testing/index.ts';
+import { APPROVAL_FIXTURES, FIXTURE_HEAD, createIssue, createPullRequest, createRepo } from '../testing/index.ts';
 import { GitHubCard } from './GitHubCard.tsx';
 
 const subjects = {
@@ -161,5 +161,42 @@ export const TestPopover: Story = {
     const top = (header?.getBoundingClientRect().top ?? 0) - (cardRect?.top ?? 0);
     const bottom = (cardRect?.bottom ?? 0) - (rows.at(-1)?.getBoundingClientRect().bottom ?? 0);
     await expect(Math.abs(bottom - top)).toBeLessThanOrEqual(2);
+  },
+};
+
+/** Each way a pull request can stand with the people who answered it, beside its state. */
+const ApprovalsStory = () => {
+  const subjects = useMemo(
+    () =>
+      (['none', 'approved', 'outdated', 'changesRequested'] as const).map((approval) => {
+        const pullRequest = createPullRequest();
+        Obj.update(pullRequest, (pullRequest) => {
+          pullRequest.state = approval === 'approved' ? 'merged' : 'open';
+          pullRequest.headSha = FIXTURE_HEAD;
+          pullRequest.verdicts = [...APPROVAL_FIXTURES[approval]];
+        });
+        return pullRequest;
+      }),
+    [],
+  );
+  return (
+    <Layout.Flex gap='md' align='start'>
+      {subjects.map((subject) => (
+        <ObjectCard.Root key={subject.id} classNames='dx-card-popover dx-card-min-width'>
+          <ObjectCard.Header subject={subject}>{Obj.getLabel(subject)}</ObjectCard.Header>
+          <GitHubCard role='card--content' subject={subject} />
+        </ObjectCard.Root>
+      ))}
+    </Layout.Flex>
+  );
+};
+
+export const Approvals: Story = {
+  args: { kind: 'pr' },
+  render: () => <ApprovalsStory />,
+  play: async ({ canvasElement }) => {
+    const tags = await within(canvasElement).findAllByTestId('pull-request.approval');
+    await expect(tags.map((tag) => tag.dataset.approval)).toEqual(['approved', 'outdated', 'changes_requested']);
+    await expect(within(canvasElement).getByText('merged')).toBeVisible();
   },
 };
