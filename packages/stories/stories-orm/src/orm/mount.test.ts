@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query, Ref, Relation, Tag } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
-import { EchoTestBuilder } from '@dxos/echo-client/testing';
+import { EchoTestBuilder, type EchoTestPeer } from '@dxos/echo-client/testing';
 import { Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
@@ -27,12 +27,13 @@ const idsOf = (pages: readonly QueryPage[]) => pages.flatMap(({ objects }) => ob
 describe('mount', () => {
   let builder: EchoTestBuilder;
   let db: EchoDatabase;
+  let peer: EchoTestPeer;
   let scope: Scope.Closeable;
   let opened: Sources;
 
   beforeEach(async () => {
     builder = await new EchoTestBuilder().open();
-    ({ db } = await builder.createDatabase({
+    ({ db, peer } = await builder.createDatabase({
       types: [
         Organization.Organization,
         Person.Person,
@@ -198,6 +199,28 @@ describe('mount', () => {
     // No source holds relations, so a traversal over them is not sent to one.
     const traversal = Query.select(Filter.id(organization.id)).targetOf(HasSubject.HasSubject).source();
     await expect(db.query(traversal).run()).resolves.toBeDefined();
+  });
+
+  // Fails until the host knows which ids a mount serves: its query drops a relation whose endpoint the space's
+  // index does not hold, so the relation is returned only while the client that made it still has it in memory.
+  test.fails('a relation that ends on a mapped row is found again after the space is loaded afresh', async () => {
+    const first = Scope.makeUnsafe();
+    const [page] = await walk(await mount(first), organizationsByName, 5);
+    const [organization] = page.objects;
+    const note = db.add(Obj.make(Text.Text, { content: 'A note' }));
+    db.add(Relation.make(HasSubject.HasSubject, { [Relation.Source]: note, [Relation.Target]: organization }));
+    await db.flush({ indexes: true });
+    await EffectEx.runPromise(Scope.close(first, Exit.void));
+
+    // What a second peer holds: the relation and the note from the space, and none of the mapped rows.
+    await peer.reload();
+    db = await peer.openLastDatabase();
+    await mount();
+
+    const [found] = await db.query(Filter.type(HasSubject.HasSubject)).run();
+    expect(found).toBeDefined();
+    expect(Relation.getSource(found).id).toBe(note.id);
+    expect(Relation.getTarget(found).id).toBe(organization.id);
   });
 
   test('pages follow the cursor, with the replicated objects on the first', async () => {

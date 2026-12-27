@@ -112,7 +112,7 @@ Then:
 - [ ] **Runtime types from a mapping**
 - [ ] **In-process `MountService` for tests; a story showing mapped rows in `useQuery`**
 - [ ] **Traverse a relation from a mapped row by id** — SPEC.mdl F-14.4. The host's query executor selects by id only what the space holds, so `Query.select(Filter.id(rowId)).targetOf(R)` returns nothing; the story finds a row's notes by reading every `HasSubject` relation.
-- [ ] **A relation that ends on a mapped row reaches a second peer** — in the `Collaboration` story a note on a replicated organization appears for both peers, and a note on a mapped row appears only for the peer that made it: the other peer's `Filter.type(HasSubject)` query never returns the relation.
+- [ ] **A relation that ends on a mapped row survives a fresh load of the space** — the host's query drops it. `EntityMetaIndex` stores the endpoint's `targetId` as a local id because its address names this space, and the strong-dependency filter in `echo-host`'s `sql/compile.ts` then omits a relation whose endpoint the space's index does not hold. So the relation is returned only while the client that made it has it in memory: a second peer never sees it, and the first loses it on reload. The host must learn which ids a mount serves. `mount.test.ts` holds the case as `test.fails`; the `Collaboration` story shows it.
 - [ ] **Traverse a relation from mapped rows selected by a filter** — F-14.5.
 - [ ] **Pin a row that a relation ends on** — F-14.6.
 - [ ] **An `echo-client` test for a relation whose endpoint carries its own address** — covered today only by `stories-orm`'s `mount.test.ts`.
