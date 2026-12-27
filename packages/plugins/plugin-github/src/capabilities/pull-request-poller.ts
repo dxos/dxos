@@ -52,13 +52,14 @@ export default Capability.makeModule(
         if (unpolled.length === 0 || !claimPoll(localStorage, space.id, Date.now())) {
           return;
         }
-        const { error } = yield* Effect.promise(() =>
-          invoker.invokePromise(GitHubOperation.RefreshPullRequests, {}, { spaceId: space.id }),
+        yield* invoker.invoke(GitHubOperation.RefreshPullRequests, {}, { spaceId: space.id }).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              releasePoll(localStorage, space.id);
+              log.info('periodic pull request refresh skipped', { spaceId: space.id, error });
+            }),
+          ),
         );
-        if (error) {
-          releasePoll(localStorage, space.id);
-          log.info('periodic pull request refresh skipped', { spaceId: space.id, error });
-        }
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.sync(() => log.warn('pull request poll failed', { spaceId: space.id, cause })),

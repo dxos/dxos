@@ -6,15 +6,23 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useMemo } from 'react';
 import { expect, within } from 'storybook/test';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as Capability from '@dxos/app-framework/Capability';
+import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
 import { Obj } from '@dxos/echo';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
+import { PullRequest as PullRequestType } from '@dxos/types';
+
+import { translations } from '#translations';
 
 import { APPROVAL_FIXTURES, FIXTURE_HEAD, createIssue, createPullRequest, createRepo } from '../testing/index.ts';
 import { GitHubCard } from './GitHubCard.tsx';
+import { PullRequestCardIcon } from './PullRequestCard.tsx';
 
 const subjects = {
   repo: createRepo,
@@ -49,7 +57,7 @@ const meta = {
     kind: { control: 'select', options: Object.keys(subjects) },
   },
   decorators: [withTheme(), withLayout({ layout: 'centered' }), withPluginManager()],
-  parameters: { layout: 'centered' },
+  parameters: { layout: 'centered', translations },
 } satisfies Meta<typeof DefaultStory>;
 
 export default meta;
@@ -180,7 +188,7 @@ const ApprovalsStory = () => {
     [],
   );
   return (
-    <Layout.Flex gap='md' align='start'>
+    <Layout.Flex gap='md' align='start' wrap classNames='max-w-[50rem]'>
       {subjects.map((subject) => (
         <ObjectCard.Root key={subject.id} classNames='dx-card-popover dx-card-min-width'>
           <ObjectCard.Header subject={subject}>{Obj.getLabel(subject)}</ObjectCard.Header>
@@ -193,6 +201,21 @@ const ApprovalsStory = () => {
 
 export const Approvals: Story = {
   args: { kind: 'pr' },
+  decorators: [
+    withPluginManager({
+      capabilities: [
+        Capability.contribute(
+          Capabilities.ReactSurface,
+          Surface.create({
+            id: 'pullRequestCardIcon',
+            filter: AppSurface.object(AppSurface.CardIcon, PullRequestType.PullRequest),
+            component: PullRequestCardIcon,
+            props: ({ role, data: { subject } }) => ({ role, subject }),
+          }),
+        ),
+      ],
+    }),
+  ],
   render: () => <ApprovalsStory />,
   play: async ({ canvasElement }) => {
     const tags = await within(canvasElement).findAllByTestId('pull-request.approval');

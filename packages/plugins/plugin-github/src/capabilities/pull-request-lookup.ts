@@ -40,6 +40,9 @@ type Entry = {
   found?: LookedUpPullRequest;
 };
 
+/** How long a hidden page waits before it checks again whether it is seen. */
+const HIDDEN_RETRY_MS = 5_000;
+
 const keyOf = ({ owner, repo, number }: PullRequestReference) => `${owner}/${repo}#${number}`.toLowerCase();
 
 /**
@@ -54,7 +57,8 @@ export const createPullRequestLookup = ({
   intervalMs = REFRESH_INTERVAL_MS,
 }: PullRequestLookupOptions): PullRequestLookup => {
   const entries = new Map<string, Entry>();
-  let running: Fiber.Fiber<void> | undefined;
+  let next: { at: number; fiber: Fiber.Fiber<void> } | undefined;
+  let reading = false;
 
   const isStale = ({ readAt }: Entry) => readAt === undefined || Date.now() - readAt >= intervalMs;
 
@@ -86,17 +90,42 @@ export const createPullRequestLookup = ({
     }
   });
 
-  const isWatched = () => [...entries.values()].some(({ listeners }) => listeners.size > 0);
-  const start = () => {
-    running ??= Effect.runFork(
-      Effect.gen(function* () {
-        while (isWatched()) {
-          yield* Effect.sleep(Duration.millis(collectMs));
-          yield* readStale;
-        }
-      }).pipe(Effect.ensuring(Effect.sync(() => (running = undefined)))),
-    );
+  /** When the next read is due: once an answer of a mounted link expires, or later while the page is hidden. */
+  const nextDelay = (): number | undefined => {
+    const watched = [...entries.values()].filter(({ listeners }) => listeners.size > 0);
+    if (watched.length === 0) {
+      return undefined;
+    }
+    const expiry = Math.min(...watched.map(({ readAt = 0 }) => readAt + intervalMs - Date.now()));
+    return Math.max(expiry, paused() ? HIDDEN_RETRY_MS : collectMs);
   };
+
+  const schedule = (delay: number) => {
+    const at = Date.now() + delay;
+    if (reading || (next && next.at <= at)) {
+      return;
+    }
+    if (next) {
+      Effect.runFork(Fiber.interrupt(next.fiber));
+    }
+    next = { at, fiber: Effect.runFork(Effect.sleep(Duration.millis(delay)).pipe(Effect.andThen(run))) };
+  };
+
+  const run = Effect.suspend(() => {
+    next = undefined;
+    reading = true;
+    return readStale;
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        reading = false;
+        const delay = nextDelay();
+        if (delay !== undefined) {
+          schedule(delay);
+        }
+      }),
+    ),
+  );
 
   return (reference, onChange) => {
     const key = keyOf(reference);
@@ -106,7 +135,9 @@ export const createPullRequestLookup = ({
     if (entry.found) {
       onChange(entry.found);
     }
-    start();
+    if (isStale(entry)) {
+      schedule(collectMs);
+    }
     return () => {
       entry.listeners.delete(onChange);
     };

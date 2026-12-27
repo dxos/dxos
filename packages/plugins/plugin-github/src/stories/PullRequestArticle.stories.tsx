@@ -210,7 +210,7 @@ export const LinkedLine: Story = {
 };
 
 /** The header names the pull request by its number, beside the title and linked to its page on GitHub. */
-export const Number: Story = {
+export const LinkedNumber: Story = {
   play: async ({ canvasElement }) => {
     const number = await within(canvasElement).findByTestId('pull-request.status.number', {}, { timeout: 10_000 });
     await expect(number.textContent).toBe('#13348');

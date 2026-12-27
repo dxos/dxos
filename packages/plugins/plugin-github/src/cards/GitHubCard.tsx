@@ -70,7 +70,7 @@ export const GitHubCard = ({ subject }: AppSurface.ObjectCardProps<Subject>) => 
         <Card.Text variant='muted'>{[`${owner}/${name ?? repo}`, number].filter(Boolean).join('#')}</Card.Text>
       </Card.Row>
       {approval && (
-        <Card.Row icon='ph--seal-check--regular'>
+        <Card.Row>
           <PullRequestApproval approval={approval} />
         </Card.Row>
       )}

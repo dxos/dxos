@@ -43,10 +43,12 @@ describe('createPullRequestLookup', () => {
     merge();
     await vi.waitFor(() => expect(seen).toContain('merged'));
     stop();
-    // The loop ends on its next turn; a link mounted later starts it again.
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    const count = reads.length;
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(reads).toHaveLength(count);
+
+    const later = reads.length;
+    const stopOther = lookup(reference(2), () => {});
+    // The read in flight when the link went may still name it; the ones after it do not.
+    await vi.waitFor(() => expect(reads.slice(later + 1).length).toBeGreaterThan(1));
+    expect(reads.slice(later + 1).flat()).not.toContain(1);
+    stopOther();
   });
 });

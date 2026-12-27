@@ -85,7 +85,7 @@ export const PullRequestStatus = ({
           </span>
         )}
         {approval ? (
-          <PullRequestApproval approval={approval} />
+          <PullRequestApproval approval={approval} inline />
         ) : (
           <span className='dx-tag dx-tag-inline' data-hue='neutral' data-testid='pull-request.status.review'>
             {t(reviewed ? 'review-status.none.label' : 'review-status.unknown.label')}

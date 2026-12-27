@@ -246,7 +246,7 @@ const PullRequestListRow = ({
             {PullRequest.reference(pullRequest)}
           </span>
           <span className='truncate grow'>{pullRequest.title}</span>
-          <PullRequestApproval approval={approval} />
+          <PullRequestApproval approval={approval} inline />
           <ChecksTag pullRequest={pullRequest} ci={ci} />
           <span
             className='dx-tag dx-tag-inline shrink-0'
