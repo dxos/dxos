@@ -121,8 +121,8 @@ feat F-1: Start a light thread for a prompt sent while the agent works
     then: the prompt runs as a turn on main, as it does today
 
   req F-1.4:
-    when: as many light threads are running as the limit allows (default 3)
-    then: the prompt stays queued, in order, and starts when a thread ends
+    when: as many light threads are running as the limit allows (default 3), not counting those that wait for another
+    then: the prompt stays queued, in order, and starts when a thread ends or begins to wait
 ```
 
 ```mdl
@@ -214,6 +214,8 @@ feat F-4: Show threads in the chat
     when: a thread's title is shown in the chat
     then: it is the agent's latest non-empty status message; until the first one arrives it is the start of the
       request; a finished thread keeps its last title
+    then: its header says so, with the other lane's colour and its title, cut to a short width so the lane's own title
+      keeps the space; the icon, the colours and the time never shrink, in a narrow column too
 ```
 
 ```mdl
@@ -323,6 +325,62 @@ feat F-8: Delegate to subagents in background threads
     when: a subagent thread opens
     then: its lane is in the background from the start (a card), and it does not send the delegating lane to the
       background
+```
+
+```mdl
+feat F-11: Threads never deadlock
+
+  req F-11.1:
+    when: a turn calls `thread_wait` on a thread that waits for the caller's, directly or through others
+    then: the wait is refused at once; the result names the threads that already wait for this one and says to finish
+      the request or hand it over
+
+  req F-11.2:
+    when: waits recorded at the same moment, by any tabs or processes, close a circle
+    then: the thread whose `threadWait` has the greatest event id gives way with the same result, and the others go on;
+      the rule reads the events alone, so every reader names the same thread
+
+  req F-11.3:
+    when: a turn waits for a thread that has ended, or that no turn runs in and no prompt is queued for
+    then: the wait ends within seconds and returns what the thread did, not at the timeout
+
+  req F-11.4:
+    when: threads or subagents that wait hold every slot
+    then: a thread, a subagent or a prompt that is queued still starts, as a waiting thread counts against no limit and a
+      prompt that finds no slot does not hold up a subagent behind it
+
+  req F-11.5:
+    when: a turn calls `thread_wait` several times side by side
+    then: the waits run one after another, so the log shows each thread's one current wait
+
+  req F-11.6:
+    when: two threads took up the same request
+    then: neither may wait for the other
+```
+
+```mdl
+feat F-12: One process runs a chat's threads
+
+  req F-12.1:
+    when: a chat has a process in several tabs of a browser
+    then: one of them at a time takes up prompts and runs threads, so each prompt is answered once
+
+  req F-12.2:
+    when: the tab that runs a chat closes
+    then: another tab goes on with what it left, with no new prompt; a turn that was cut off runs again in its thread
+
+  req F-12.3:
+    when: a person stops a chat in any tab
+    then: its turns end in every tab, and no tab goes on with them
+
+  req F-12.4:
+    when: a chat is stopped, opened, or revived when the app starts, and no process runs it
+    then: every turn still open that no queued prompt goes on with ends, on main, in a fork or in a thread; a light
+      thread joins what it did to main and a subagent its answer, while a fork, which waits for a person, stays open
+
+  req F-12.5:
+    when: another tab runs the chat
+    then: none of its turns or threads is ended by F-12.4
 ```
 
 ## Scenarios
@@ -1225,4 +1283,56 @@ decision D-68: Threads are no longer told apart by a coloured left gutter; the l
   for: user:dmaretskyi
   affects: [F-4.2, QA-1]
   why: The left-side colour bar added visual clutter without helping group a lane's rows once the lane header and thread card carry the dot.
+```
+
+```mdl
+decision D-69: Threads never deadlock: no set of threads may wait for each other, directly or through others.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-11]
+  why: Two threads of one chat waited for each other until the 20-minute timeout, and held two of its three slots.
+```
+
+```mdl
+decision D-70: A wait that would close a circle is refused, and of waits recorded at once the latest gives way. A turn waits for one thread at a time, a thread nothing works on for five seconds counts as ended, and a waiting thread takes no slot. Fills in [D-69].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4, F-11]
+  why: The check before a wait misses one recorded at the same moment, so it runs again after the write, by a rule every reader applies alike.
+  rejected:
+    - A shorter timeout, which ends waits that are fine and still holds a deadlock for as long.
+    - Every thread of a circle giving way, since the others can still get the result they wait for.
+```
+
+```mdl
+decision D-71: A tab holds a lock on a chat while it runs the chat's queue, and the tabs tell each other when work begins and when a person stops it. Where there are no tabs, nothing is locked.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.1, F-12.2, F-12.3]
+  why: Every tab revives the processes saved in the browser, so two tabs each answered every prompt. The browser frees the lock of a tab that dies.
+  rejected:
+    - A lease in the feed, which another tab may read too late.
+    - Reviving the process in one tab only, as the others could then not take a prompt.
+```
+
+```mdl
+decision D-72: Turns and threads left open are ended when the chat is stopped, opened or revived, by a process that holds its lock.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.4, F-12.5]
+  why: A turn or thread no process runs read as running for good, and a thread could wait for it.
+  rejected:
+    - Hiding old threads in the chat, which would leave them running for the model and the scheduler.
+```
+
+```mdl
+decision D-73: The title of the thread waited for is cut to a fixed width, and a narrow row drops the words "Waiting for", which the hourglass says.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.4]
+  why: A long title took the room of the thread's own.
 ```
