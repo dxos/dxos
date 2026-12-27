@@ -21,6 +21,7 @@ import {
   findMapping,
   keysOfIds,
   mergeFilter,
+  movesInArray,
   notRef,
   onlyMapping,
   refKeyOf,
@@ -77,7 +78,7 @@ type OrderTerm = {
 const TRUE: Fragment = { sql: '1', params: [] };
 const FALSE: Fragment = { sql: '0', params: [] };
 
-/** Overrides a column's own collation, since sources are merged by the UTF-8 bytes of their positions. */
+/** Overrides a column's own collation: ECHO tells `a` from `A`, and sources are merged by the bytes of their positions. */
 const BYTE_ORDER = 'COLLATE BINARY';
 
 const OPERATORS = { eq: '=', gt: '>', gte: '>=', lt: '<', lte: '<=' } as const;
@@ -88,7 +89,7 @@ export const compile = (
 ): Result.Result<Compiled, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     const selection = yield* compileSelection(request.query, request);
-    return yield* render(yield* addConstraint(selection, request.constrain), request);
+    return yield* render(yield* addConstraint(selection, request.constrain, request), request);
   });
 
 /** The keyset position of a row: its order values, then its key values, as the statement returned them. */
@@ -321,7 +322,7 @@ const semiJoin = (expression: string, { mapping, where, order, skip, limit }: Se
   const filter = combine(where, 'AND');
   const from = `SELECT ${columnOf(mapping, column)} FROM ${quote(mapping.table)} WHERE ${filter.sql}`;
   if (limit === undefined && skip === 0) {
-    return { sql: `${expression} IN (${from})`, params: filter.params };
+    return { sql: `${expression} ${BYTE_ORDER} IN (${from})`, params: filter.params };
   }
 
   const orderBy = [
@@ -331,7 +332,7 @@ const semiJoin = (expression: string, { mapping, where, order, skip, limit }: Se
   // SQLite takes an offset only with a limit, and reads a negative one as none.
   const window = `LIMIT ${limit === undefined ? -1 : Math.max(0, Math.trunc(limit))} OFFSET ${skip}`;
   return {
-    sql: `${expression} IN (${from} ORDER BY ${orderBy.join(', ')} ${window})`,
+    sql: `${expression} ${BYTE_ORDER} IN (${from} ORDER BY ${orderBy.join(', ')} ${window})`,
     params: [...filter.params, ...order.flatMap((term) => term.expression.params)],
   };
 };
@@ -339,6 +340,7 @@ const semiJoin = (expression: string, { mapping, where, order, skip, limit }: Se
 const addConstraint = (
   selection: Selection,
   constrain: SourceAdapter.SourceQuery['constrain'],
+  context: Context,
 ): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> => {
   if (!constrain) {
     return Result.succeed(selection);
@@ -355,9 +357,11 @@ const addConstraint = (
       if (field.kind !== 'ref') {
         return yield* notRef(property);
       }
-      const fragment = inValues(
-        columnOf(mapping, field.columns[0]),
+      const fragment = compileRefKeys(
+        mapping,
+        field,
         keys.map(([value]) => value),
+        context,
       );
       return { ...selection, where: [...selection.where, fragment] };
     }),
@@ -390,7 +394,7 @@ const addOrder = (
         if (order.kind !== 'property') {
           return yield* unsupported(`Query order is not supported: ${order.kind}`);
         }
-        const field = yield* findField(selection.mapping, order.property);
+        const field = yield* findValue(selection.mapping, order.property);
         terms.push({
           expression: yield* orderExpression(selection.mapping, field, context),
           direction: order.direction,
@@ -430,7 +434,7 @@ const compileFilter = (filter: QueryAST.Filter, mapping: Mount.TypeMapping, cont
 
         const fragments: Fragment[] = [];
         for (const [property, propertyFilter] of Object.entries(filter.props)) {
-          const field = yield* findField(mapping, property);
+          const field = yield* findValue(mapping, property);
           fragments.push(yield* compileProperty(propertyFilter, mapping, field, context));
         }
         if (filter.id && filter.id.length > 0) {
@@ -473,11 +477,13 @@ const compileProperty = (
           return filter.operator === 'neq' ? TRUE : FALSE;
         }
         if (filter.value === undefined) {
+          // Text that is no number is null under its codec, but the field is not absent.
+          const stored = field.kind === 'column' ? { sql: columnOf(mapping, field.column), params: [] } : expression;
           switch (filter.operator) {
             case 'eq':
-              return append(expression, 'IS NULL');
+              return append(stored, 'IS NULL');
             case 'neq':
-              return append(expression, 'IS NOT NULL');
+              return append(stored, 'IS NOT NULL');
             default:
               return FALSE;
           }
@@ -488,6 +494,10 @@ const compileProperty = (
             ? negate(compileEnum(expression, field, (literal) => literal === value))
             : compileEnum(expression, field, (literal) => compareLiteral(operator, literal, value));
         }
+        if (field.kind === 'ref' && (filter.operator === 'eq' || filter.operator === 'neq')) {
+          const matched = compileRefKeys(mapping, field, refKeysOf(field, [filter.value], context), context);
+          return filter.operator === 'neq' ? negate(matched) : matched;
+        }
         const value = toColumnValue(field, filter.value, context);
         if (value === undefined) {
           return filter.operator === 'neq' ? TRUE : FALSE;
@@ -497,11 +507,14 @@ const compileProperty = (
           expression,
           field,
           filter.value,
-          append(expression, `${OPERATORS[operator === 'neq' ? 'eq' : operator]} ?`, [value]),
+          append(byBytes(expression, value), `${OPERATORS[operator === 'neq' ? 'eq' : operator]} ?`, [value]),
         );
         return operator === 'neq' ? negate(compared) : compared;
       }
       case 'in': {
+        if (field.kind === 'ref') {
+          return compileRefKeys(mapping, field, refKeysOf(field, filter.values, context), context);
+        }
         const expression = yield* fieldExpression(mapping, field);
         if (field.kind === 'enum') {
           return compileEnum(expression, field, (literal) => filter.values.includes(literal));
@@ -517,7 +530,7 @@ const compileProperty = (
                 expression,
                 field,
                 sameType[0],
-                append(expression, `IN (${values.map(() => '?').join(', ')})`, values),
+                append(byBytes(expression, values[0]), `IN (${values.map(() => '?').join(', ')})`, values),
               );
         });
         return combine(fragments, 'OR');
@@ -535,7 +548,12 @@ const compileProperty = (
         const to = toColumnValue(field, filter.to, context);
         return from === undefined || to === undefined || typeof filter.from !== typeof filter.to
           ? FALSE
-          : compileTyped(expression, field, filter.from, append(expression, 'BETWEEN ? AND ?', [from, to]));
+          : compileTyped(
+              expression,
+              field,
+              filter.from,
+              append(byBytes(expression, from), 'BETWEEN ? AND ?', [from, to]),
+            );
       }
       case 'and':
       case 'or': {
@@ -590,9 +608,10 @@ const compileTyped = (
 const compileKeys = (keys: readonly RowId.RowKey[], mapping: Mount.TypeMapping): Fragment => {
   const [column, ...others] = mapping.id.columns;
   if (others.length === 0) {
-    return inValues(
+    return matchKeys(
       columnOf(mapping, column),
       keys.map(([value]) => value),
+      mapping.id.kind === 'integer',
     );
   }
   if (keys.length === 0) {
@@ -608,14 +627,44 @@ const compileKeys = (keys: readonly RowId.RowKey[], mapping: Mount.TypeMapping):
   };
 };
 
+/** The keys that encoded refs name, without those of rows the field cannot show. */
+const refKeysOf = (field: RefMapping, values: readonly unknown[], context: Context): RowId.RowKey =>
+  values.flatMap((value) => refKeyOf(field, value, context)?.[0] ?? []);
+
+const compileRefKeys = (
+  mapping: Mount.TypeMapping,
+  field: RefMapping,
+  keys: RowId.RowKey,
+  context: Context,
+): Fragment => matchKeys(columnOf(mapping, field.columns[0]), keys, isIntegerRef(field, context));
+
+/** Matches the rows whose `column` shows one of `keys`, which are the texts of its values unless they are integers. */
+const matchKeys = (column: string, keys: RowId.RowKey, integer: boolean): Fragment => {
+  if (keys.length === 0) {
+    return FALSE;
+  }
+  // A column with no affinity keeps a number apart from its text; the bare column lets SQLite use an index.
+  const stored = inValues(column, keys.flatMap(storedForms));
+  return integer
+    ? stored
+    : combine([stored, inValues(`CAST(${column} AS TEXT) ${BYTE_ORDER}`, keys.map(String))], 'AND');
+};
+
+/** The values a column may store for a key. */
+const storedForms = (key: string | bigint): (string | number | bigint)[] => {
+  const text = String(key);
+  const value = /^-?\d+$/.test(text) ? BigInt(text) : Number(text);
+  return typeof value === 'bigint' || Number.isFinite(value) ? [text, value] : [text];
+};
+
 /** One parameter, since a term or a parameter per value would hit SQLite's limits. */
-const inValues = (expression: string, values: RowId.RowKey): Fragment =>
-  values.length === 0
-    ? FALSE
-    : { sql: `${expression} IN (SELECT value FROM json_each(?))`, params: [toJsonArray(values)] };
+const inValues = (expression: string, values: readonly (string | number | bigint)[]): Fragment => ({
+  sql: `${expression} IN (SELECT value FROM json_each(?))`,
+  params: [toJsonArray(values)],
+});
 
 /** A bigint is written as a JSON integer, which SQLite reads exactly to 64 bits. */
-const toJsonArray = (values: RowId.RowKey): string =>
+const toJsonArray = (values: readonly (string | number | bigint)[]): string =>
   `[${values.map((value) => (typeof value === 'bigint' ? String(value) : JSON.stringify(value))).join(',')}]`;
 
 type EnumMapping = Extract<Mount.FieldMapping, { kind: 'enum' }>;
@@ -670,7 +719,8 @@ const compileTextSearch = (text: string, mapping: Mount.TypeMapping): Fragment =
           return FALSE;
         }
         const column = columnOf(mapping, field.column);
-        const like: Fragment = { sql: `${column} LIKE ? ESCAPE '\\'`, params: [pattern] };
+        const shown = field.codec === 'string' ? decodedColumn(column, field.codec) : column;
+        const like: Fragment = { sql: `${shown} LIKE ? ESCAPE '\\'`, params: [pattern] };
         // LIKE reads a number as text, but only the `string` codec shows it as text.
         const isText: Fragment = { sql: `typeof(${column}) = 'text'`, params: [] };
         return field.codec === 'string' ? like : combine([isText, like], 'AND');
@@ -688,6 +738,15 @@ const findField = (
   return field ? Result.succeed(field) : Result.fail(new UnreadableFieldError({ field: property }));
 };
 
+/** Like {@link findField}, but also fails when the object can show another column's value at the path. */
+const findValue = (
+  mapping: Mount.TypeMapping,
+  property: string,
+): Result.Result<Mount.FieldMapping, UnreadableFieldError> =>
+  movesInArray(mapping, property)
+    ? Result.fail(new UnreadableFieldError({ field: property }))
+    : findField(mapping, property);
+
 /** The SQL expression that yields a field's value; fails for a field whose stored form SQL cannot compare. */
 const fieldExpression = (
   mapping: Mount.TypeMapping,
@@ -697,7 +756,7 @@ const fieldExpression = (
     case 'column':
       return field.codec === 'json' || field.codec === 'bytes'
         ? Result.fail(new UnreadableFieldError({ field: field.field }))
-        : Result.succeed({ sql: columnOf(mapping, field.column), params: [] });
+        : Result.succeed({ sql: decodedColumn(columnOf(mapping, field.column), field.codec), params: [] });
     case 'enum':
       return Result.succeed({ sql: columnOf(mapping, field.column), params: [] });
     case 'ref':
@@ -712,6 +771,33 @@ const fieldExpression = (
     }
   }
 };
+
+/** A column's value as `Row` decodes it, with a boolean as 0 or 1 and a time in milliseconds. */
+const decodedColumn = (column: string, codec: Exclude<Mount.Codec, 'json' | 'bytes'> | undefined): string => {
+  switch (codec) {
+    case 'string': {
+      const integer = `CAST(${column} AS INTEGER)`;
+      // SQLite writes 1.0 where JS writes 1.
+      return `CAST(CASE WHEN typeof(${column}) = 'real' AND ${column} = ${integer} THEN ${integer} ELSE ${column} END AS TEXT)`;
+    }
+    case 'number':
+      return numberOf(column);
+    case 'boolean':
+      return `CASE WHEN ${column} IS NOT NULL THEN ${numberOf(column)} IS NOT 0 END`;
+    case 'unix-ms':
+      return `CAST(${numberOf(column)} AS INTEGER)`;
+    case 'unix-s':
+      return `CAST(${numberOf(column)} * 1000 AS INTEGER)`;
+    case 'iso-date':
+    case undefined:
+      return column;
+  }
+};
+
+/** What JS's `Number` makes of a column; null for text that is no decimal number, as SQL has no NaN. */
+const numberOf = (column: string): string =>
+  // Comparing with a numeric cast converts text only when all of it is a number, where the cast alone reads a prefix.
+  `CASE WHEN typeof(${column}) <> 'text' OR CAST(${column} AS NUMERIC) = ${column} THEN CAST(${column} AS REAL) WHEN trim(${column}, char(9, 10, 11, 12, 13, 32)) = '' THEN 0.0 END`;
 
 /** Like {@link fieldExpression}, but yields values that compare with those of another mapping of the type. */
 const orderExpression = (
@@ -741,12 +827,9 @@ const orderExpression = (
       params: [],
     });
   }
-  return Result.map(fieldExpression(mapping, field), (expression) => {
-    if (field.kind === 'column' && field.codec === 'unix-s') {
-      return append(expression, '* 1000');
-    }
-    return isNumeric(field) ? expression : append(expression, BYTE_ORDER);
-  });
+  return Result.map(fieldExpression(mapping, field), (expression) =>
+    isNumeric(field) ? expression : append(expression, BYTE_ORDER),
+  );
 };
 
 /** Whether a field is known to hold numbers; a column with no codec may hold text. */
@@ -785,7 +868,7 @@ const concatExpression = (
 
 type Scalar = string | number | bigint;
 
-/** The value the column stores for an ECHO value; undefined when no stored value can equal it. */
+/** What {@link fieldExpression} yields for an ECHO value; undefined when it never yields it. */
 const toColumnValue = (
   field: Exclude<Mount.FieldMapping, EnumMapping>,
   value: unknown,
@@ -797,11 +880,8 @@ const toColumnValue = (
     case 'column':
       switch (field.codec) {
         case 'unix-ms':
+        case 'unix-s':
           return toTime(value);
-        case 'unix-s': {
-          const time = toTime(value);
-          return time === undefined ? undefined : time / 1000;
-        }
         default:
           return toScalar(value);
       }
@@ -828,6 +908,10 @@ const toScalar = (value: unknown): Scalar | undefined => {
       return undefined;
   }
 };
+
+/** `expression` ready to compare with `value`, without the collation of its column. */
+const byBytes = (expression: Fragment, value: Scalar): Fragment =>
+  typeof value === 'string' ? append(expression, BYTE_ORDER) : expression;
 
 const append = (expression: Fragment, sql: string, params: readonly unknown[] = []): Fragment => ({
   sql: `${expression.sql} ${sql}`,

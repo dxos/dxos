@@ -33,6 +33,30 @@ const SETUP = [
   "UPDATE contacts SET dept = 'ZÜRICH' WHERE contact_id = 3",
 ];
 
+/** The products in a column that ignores case and one that stores numbers as text. */
+const SALES_SETUP = [
+  'CREATE TABLE goods (product_id TEXT PRIMARY KEY, label TEXT COLLATE NOCASE, price)',
+  'INSERT INTO goods SELECT product_id, label, CAST(price_cents AS TEXT) FROM products',
+  "UPDATE goods SET label = 'apple' WHERE rowid = 1",
+  "UPDATE goods SET label = 'Apple', price = '9' WHERE rowid = 2",
+];
+
+const salesWithGoods: Mount.Mount = {
+  ...salesMount,
+  types: salesMount.types.map((type) =>
+    type.table === 'products'
+      ? {
+          ...type,
+          table: 'goods',
+          fields: [
+            { kind: 'column', field: 'label', column: 'label' },
+            { kind: 'column', field: 'price', column: 'price', codec: 'number' },
+          ],
+        }
+      : type,
+  ),
+};
+
 /** The crm mount with a constant text, which every person shows. */
 const crmWithConst: Mount.Mount = {
   ...crmMount,
@@ -69,9 +93,12 @@ class Sides extends Context.Service<Sides, SidesShape>()('@dxos/echo-orm/test/Si
       for (const statement of SETUP) {
         yield* crm.unsafe(statement);
       }
+      for (const statement of SALES_SETUP) {
+        yield* sales.unsafe(statement);
+      }
       const { crm: local } = yield* makeSources({ organizations: 1, contacts: 1, orders: 1, products: 1 });
       const federator = Federator.make({
-        mounts: [crmWithConst, salesMount],
+        mounts: [crmWithConst, salesWithGoods],
         adapters: { crm: SqliteAdapter.make(crm), sales: SqliteAdapter.make(sales) },
         ids: yield* MountIdStore.make(local),
       });
@@ -149,6 +176,17 @@ const unorderedCases: Case[] = [
   ['a number above', () => Query.select(Filter.type(SalesOrder, { total: Filter.gt(500_000) }))],
   ['a number at most', () => Query.select(Filter.type(SalesOrder, { total: Filter.lte(500_000) }))],
   ['a number in a range', () => Query.select(Filter.type(SalesOrder, { total: Filter.between(100_000, 500_000) }))],
+  ['a number stored as text', () => Query.select(Filter.type(Product, { price: 9 }))],
+  ['a number stored as text, above', () => Query.select(Filter.type(Product, { price: Filter.gt(10_000) }))],
+  ['a string over a column that ignores case', () => Query.select(Filter.type(Product, { label: 'apple' }))],
+  [
+    'strings in a list over a column that ignores case',
+    () => Query.select(Filter.type(Product, { label: Filter.in('Apple', 'pear') })),
+  ],
+  [
+    'strings in a range over a column that ignores case',
+    () => Query.select(Filter.type(Product, { label: Filter.between('a', 'b') })),
+  ],
   ['a time after', () => Query.select(Filter.type(SalesOrder, { placedAt: Filter.gt('2025-06-01T00:00:00.000Z') }))],
   ['an enum that equals', () => Query.select(Filter.type(Organization.Organization, { status: 'active' }))],
   [
@@ -245,6 +283,8 @@ const orderedCases: Case[] = [
   ['name of several columns', () => people.orderBy(Order.property('fullName', 'asc'))],
   ['total ascending', () => orders.orderBy(Order.property('total', 'asc'))],
   ['total descending', () => orders.orderBy(Order.property('total', 'desc'))],
+  ['a number stored as text ascending', () => products.orderBy(Order.property('price', 'asc'))],
+  ['a number stored as text descending', () => products.orderBy(Order.property('price', 'desc')).limit(7)],
   ['time', () => orders.orderBy(Order.property('placedAt', 'asc'))],
   // The codes of the literals have another order than the literals.
   ['enum, then total', () => orders.orderBy(Order.property('state', 'asc'), Order.property('total', 'desc'))],

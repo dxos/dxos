@@ -83,6 +83,12 @@ client of a mounted source, whose schema must stay as it is.
   other mounts as `typenames` when a ref crosses to one.
 - A column that holds booleans needs the `boolean` codec. Without it the field shows 0 or 1, and a filter on `true` or
   `false` matches nothing.
+- A table is mapped by one type of a mount. `extras` is refused, as nothing reads it yet.
+- A filter or an order on a list element, such as `emails.0.value`, works only when the mount maps no later element of
+  that list. A null leaves no gap in a list, so another column could show there; the answer is cut instead.
+- The `number` codec reads decimal text only. Text such as `0x10` or `Infinity` matches no number.
+- The `string` codec compares a decimal of more than 15 digits, or one written with an exponent, as SQLite spells it,
+  which differs from the text the row shows.
 - An integer above 2^53 in the column of a plain field fails its whole source for that page.
 
 ### Size of an answer
@@ -130,8 +136,7 @@ A crossing reads at most 1,000 anchor rows and reports `truncated` past that. It
 ### Ids
 
 - An `integer` id needs an integer key column.
-- A `hash` or `column` id needs a text key column. A filter by id does not find the integers of a column that has no
-  declared type.
+- A `hash` or `column` id uses the key as text, so 1 and `1` are the same key.
 - Each page writes the `hash` and `column` ids of the rows it reads, and those their refs name, to the id store. That
   includes rows read and not returned. A read of such ids therefore needs an id store that can be written.
 
@@ -153,6 +158,8 @@ These do not use an index:
 - a sort by a ref to a type with an `integer` id
 - a sort by a column declared with a collation other than `BINARY`
 - a sort by an enum or a `concat` field
+- a filter or a sort by a column with the `string`, `number`, `boolean`, `unix-ms` or `unix-s` codec, which is converted
+  first; leave the codec out where the column already stores the value to show
 - text search
 
 ## Tests

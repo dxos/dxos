@@ -75,6 +75,24 @@ export const onlyMapping = (
   return Result.succeed(mapping);
 };
 
+/** Whether another column than its own can show at a field's path, as `Row` closes the gap a null leaves in an array. */
+export const movesInArray = (mapping: Mount.TypeMapping, property: string): boolean => {
+  const segments = property.split('.');
+  return segments.some((segment, depth) => {
+    if (!isIndex(segment)) {
+      return false;
+    }
+    const array = segments.slice(0, depth).join('.');
+    // With index 0 alone there is nothing to move.
+    return mapping.fields.some(({ field }) => {
+      const other = field.split('.');
+      return isIndex(other[depth]) && Number(other[depth]) > 0 && other.slice(0, depth).join('.') === array;
+    });
+  });
+};
+
+const isIndex = (segment: string | undefined): boolean => segment !== undefined && /^\d+$/.test(segment);
+
 export const refTarget = (field: RefMapping, context: Context) =>
   Mount.findRefTarget([context.mount, ...(context.mounts ?? [])], field.target);
 

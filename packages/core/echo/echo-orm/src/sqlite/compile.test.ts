@@ -455,6 +455,163 @@ describe('compile', () => {
     }),
   );
 
+  it.effect('a codec filters and sorts by the value the row shows', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm.unsafe('CREATE TABLE stored (id INTEGER PRIMARY KEY, value)');
+      yield* crm.unsafe(`INSERT INTO stored (value) VALUES
+        (2), ('2'), ('10'), (10), (' 7 '), ('1e3'), ('0.0'), (''), (0), (1.5), (3.0), (-4), (NULL), ('5')`);
+      const operators: ['eq' | 'gt' | 'gte' | 'lt' | 'lte', (left: Value, right: Value) => boolean][] = [
+        ['eq', (left, right) => left === right],
+        ['gt', (left, right) => left > right],
+        ['gte', (left, right) => left >= right],
+        ['lt', (left, right) => left < right],
+        ['lte', (left, right) => left <= right],
+      ];
+      const cases: [Mount.Codec, readonly Value[]][] = [
+        ['string', ['2', '10', '3', ' 7 ', '']],
+        ['number', [2, 10, 3, 7, 0, 1000, 1.5]],
+        ['boolean', [true, false]],
+        ['unix-ms', ['1970-01-01T00:00:00.002Z', '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:01.000Z']],
+        ['unix-s', ['1970-01-01T00:00:01.500Z', '1970-01-01T00:00:10.000Z']],
+      ];
+      for (const [codec, operands] of cases) {
+        const mount = valueMount('stored', { kind: 'column', field: 'value', column: 'value', codec });
+        const query = Query.select(Filter.type(Product));
+        const { rows, mapping } = yield* runQuery(crm, query, { mount });
+        const shown = yield* Effect.forEach(rows, (row) =>
+          Row.toEchoJson(mount, mapping, row, { mounts: [mount] }).pipe(
+            Effect.map(({ value }) => ({ key: row.__key0, value: isValue(value) ? value : undefined })),
+          ),
+        );
+        for (const operand of operands) {
+          for (const [operator, holds] of operators) {
+            const value = Filter[operator](operand);
+            const found = yield* runQuery(crm, Query.select(Filter.type(Type.getURI(Product), { value })), { mount });
+            expect(column(found.rows, '__key0'), `${codec} ${operator} ${operand}`).toEqual(
+              shown.filter((row) => row.value !== undefined && holds(row.value, operand)).map(({ key }) => key),
+            );
+          }
+        }
+
+        const expected = [...shown].sort((left, right) => {
+          const [first, second] = [left.value, right.value];
+          const order =
+            first === second ? 0 : first === undefined ? -1 : second === undefined ? 1 : first < second ? -1 : 1;
+          return order || Number(left.key) - Number(right.key);
+        });
+        const ordered = {
+          type: 'order',
+          query: query.ast,
+          order: [{ kind: 'property', property: 'value', direction: 'asc' }],
+        } as const;
+        for (const limit of [1, 5]) {
+          const sorted = yield* walk(crm, Query.fromAst(ordered), limit, { mount });
+          expect(column(sorted, '__key0'), codec).toEqual(expected.map(({ key }) => key));
+        }
+      }
+    }),
+  );
+
+  it.effect('text that is no number equals no number and is not absent', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm.unsafe('CREATE TABLE stored (id INTEGER PRIMARY KEY, value TEXT)');
+      yield* crm.unsafe("INSERT INTO stored (value) VALUES ('12 apples'), ('zero'), (NULL)");
+      const keys = (codec: Mount.Codec, value: unknown) =>
+        runQuery(crm, Query.select(Filter.type(Type.getURI(Product), { value })), {
+          mount: valueMount('stored', { kind: 'column', field: 'value', column: 'value', codec }),
+        }).pipe(Effect.map(({ rows }) => column(rows, '__key0')));
+      expect(yield* keys('number', 12)).toEqual([]);
+      expect(yield* keys('number', 0)).toEqual([]);
+      expect(yield* keys('number', Filter.eq(undefined))).toEqual(['3']);
+      // `Row` shows true for everything but zero.
+      expect(yield* keys('boolean', true)).toEqual(['1', '2']);
+      expect(yield* keys('boolean', false)).toEqual([]);
+    }),
+  );
+
+  it.effect('a comparison ignores the collation of the column', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm.unsafe('CREATE TABLE stored (id INTEGER PRIMARY KEY, value TEXT COLLATE NOCASE)');
+      yield* crm.unsafe("INSERT INTO stored (value) VALUES ('a'), ('A'), ('b')");
+      const keys = (value: unknown, codec?: Mount.Codec) =>
+        runQuery(crm, Query.select(Filter.type(Type.getURI(Product), { value })), {
+          mount: valueMount('stored', { kind: 'column', field: 'value', column: 'value', codec }),
+        }).pipe(Effect.map(({ rows }) => column(rows, '__key0')));
+      for (const codec of [undefined, 'string'] as const) {
+        expect(yield* keys('a', codec)).toEqual(['1']);
+        expect(yield* keys(Filter.neq('a'), codec)).toEqual(['2', '3']);
+        expect(yield* keys(Filter.in('A', 'b'), codec)).toEqual(['2', '3']);
+        expect(yield* keys(Filter.between('a', 'b'), codec)).toEqual(['1', '3']);
+        expect(yield* keys(Filter.lt('a'), codec)).toEqual(['2']);
+      }
+    }),
+  );
+
+  it.effect('a comparison with a plain text column uses its index', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      const { statement } = yield* compileQuery(Query.select(Filter.type(Organization.Organization, { name: 'x' })));
+      const plan = yield* crm.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${statement.sql}`, statement.params);
+      expect(plan.map((step) => step.detail).join('; ')).toContain('USING INDEX organizations_title');
+    }),
+  );
+
+  it.effect('a key matches in whichever form the column stores it', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm, sales } = yield* makeSources(size);
+      yield* crm.unsafe('CREATE TABLE untyped (code, value)');
+      yield* crm.unsafe("INSERT INTO untyped VALUES (1, 1), ('2', '2'), (10, 1), ('x', 'X'), ('X', 'x')");
+      const target = Type.getTypename(Product);
+      const mapping: Mount.TypeMapping = {
+        ...valueMount('untyped', { kind: 'ref', field: 'value', columns: ['value'], target }).types[0],
+        id: { kind: 'hash', columns: ['code'] },
+      };
+      const mount = { ...crmMount, types: [mapping] };
+      const products = Query.select(Filter.type(Product));
+      const constrained = (constrain: SourceAdapter.SourceQuery['constrain']) =>
+        runQuery(crm, products, { mount, constrain }).pipe(Effect.map(({ rows }) => column(rows, '__key0')));
+      expect(yield* constrained({ keys: [['1'], ['2'], ['x']] })).toEqual(['1', '2', 'x']);
+      expect(yield* constrained({ field: 'value', keys: [['1'], ['2']] })).toEqual(['1', '10', '2']);
+      expect(yield* constrained({ field: 'value', keys: [['x']] })).toEqual(['X']);
+
+      const { statement } = yield* compileQuery(products, {
+        mount: salesMount,
+        constrain: { keys: [[EntityId.deterministic('product', 1)]] },
+      });
+      const plan = yield* sales.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${statement.sql}`, statement.params);
+      expect(plan.map((step) => step.detail).join('; ')).toContain('SEARCH products USING INDEX');
+    }),
+  );
+
+  it.effect('a list element that can move cuts the answer', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`UPDATE contacts SET mail = NULL, job = 'second' WHERE contact_id = 1`;
+      const run = (fields: readonly Mount.FieldMapping[], query: Query.Any) =>
+        runQuery(crm, query, { mount: withFields(crmMount, 'contacts', fields) });
+      const first: Mount.FieldMapping = { kind: 'column', field: 'emails.0.value', column: 'mail' };
+      const second: Mount.FieldMapping = { kind: 'column', field: 'emails.1.value', column: 'job' };
+      const query = Query.select(Filter.type(Type.getURI(Person.Person), { 'emails.0.value': 'second' }));
+      const ordered = {
+        type: 'order',
+        query: Query.select(Filter.type(Person.Person)).ast,
+        order: [{ kind: 'property', property: 'emails.0.value', direction: 'asc' }],
+      } as const;
+      const orderBy = (fields: readonly Mount.FieldMapping[]) =>
+        Effect.fromResult(
+          compile({ mount: withFields(crmMount, 'contacts', fields), limit: 10, resolveId, query: ordered }),
+        );
+      expect(yield* run([first, second], query)).toMatchObject({ rows: [], truncated: true });
+      expect((yield* orderBy([first, second])).truncated).toBe(true);
+      // A lone first element has nothing to take its place.
+      expect((yield* run([first], query)).truncated).toBe(false);
+      expect((yield* orderBy([first])).truncated).toBe(false);
+    }),
+  );
+
   it.effect('a filter by id keeps the ids of this mapping', ({ expect }) =>
     Effect.gen(function* () {
       const { crm } = yield* makeSources(size);
@@ -1306,6 +1463,25 @@ describe('compile', () => {
       expect(Result.isFailure(result) && result.failure).toMatchObject({ _tag: 'UnsupportedQueryError', message });
     }
   });
+});
+
+type Value = string | number | boolean;
+
+const isValue = (value: unknown): value is Value => ['string', 'number', 'boolean'].includes(typeof value);
+
+/** A mount of one table, keyed by its integer `id`, with one field. */
+const valueMount = (table: string, field: Mount.FieldMapping): Mount.Mount => ({
+  ...crmMount,
+  types: [
+    {
+      typename: Type.getTypename(Product),
+      version: Type.getVersion(Product),
+      table,
+      id: { kind: 'integer', columns: ['id'] },
+      writable: false,
+      fields: [field],
+    },
+  ],
 });
 
 /** `mount` with the fields of `table` replaced. */
