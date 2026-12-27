@@ -9,6 +9,7 @@ import type * as Result from 'effect/Result';
 
 import type * as SourceAdapter from '../SourceAdapter.ts';
 
+/** A value a filter compares against. */
 export type Scalar = string | number | boolean;
 
 /** One predicate, under the parameter name the service knows the field by. */
@@ -18,6 +19,7 @@ export type HttpFilter = {
   values: readonly Scalar[];
 };
 
+/** One sort key, under the service's parameter name; earlier keys take precedence. */
 export type HttpOrder = { param: string; direction: 'asc' | 'desc' };
 
 /** Where a page starts: the first page, a cursor of the service, or a page number. */
@@ -33,6 +35,7 @@ export type HttpPlan = {
   pageSize: number;
 };
 
+/** One page of an answer, with its records as the service wrote them. */
 export type HttpRecords = {
   records: readonly Record<string, unknown>[];
   /** Absent on the last page. */
@@ -50,7 +53,7 @@ export type ServiceProfile = {
   maxOffset: number;
   /** Fails for a filter the service cannot spell. */
   request(baseUrl: string, plan: HttpPlan, key?: string): Result.Result<Request, SourceAdapter.UnsupportedQueryError>;
-  /** The record at `id`'s own address. */
+  /** The record at `id`'s own address; the caller must not pass `''`, `'.'` or `'..'`, which address something else. */
   requestOne(baseUrl: string, collection: string, id: string, select: readonly string[], key?: string): Request;
   /** `limited` when the service refused for rate or budget. */
   response(response: Response): Effect.Effect<HttpRecords | 'limited', SourceAdapter.SourceError>;

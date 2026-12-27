@@ -12,6 +12,12 @@ import type * as ServiceProfile from './ServiceProfile.ts';
 /** Characters OpenAlex's filter syntax gives a meaning to and offers no escape for. */
 const RESERVED = /[,|!:]/;
 
+/** A leading `<` or `>` turns a value into a comparison. */
+const COMPARISON = /^[<>]/;
+
+/** What the body of a 403 names when the refusal passes with time, unlike one for a key or a plan. */
+const LIMIT = /budget|credit|quota|rate limit/i;
+
 const ListBody = Schema.Struct({
   meta: Schema.Struct({
     count: Schema.optional(Schema.Number),
@@ -41,6 +47,10 @@ const spellFilter = ({
   }
   if (values.some((value) => RESERVED.test(String(value)))) {
     return unsupported(`Filter on ${param} holds a value with one of , | ! :`);
+  }
+
+  if (values.some((value) => typeof value === 'string' && COMPARISON.test(value))) {
+    return unsupported(`Filter on ${param} holds a value that starts with < or >`);
   }
 
   const [value] = values;
@@ -115,18 +125,22 @@ const requestOne: ServiceProfile.ServiceProfile['requestOne'] = (baseUrl, collec
 const response: ServiceProfile.ServiceProfile['response'] = (response) =>
   Effect.gen(function* () {
     const { status } = response;
-    // OpenAlex answers 429 past its rate and 403 past its budget.
-    if (status === 429 || status === 403) {
+    if (status === 429) {
       return 'limited';
     }
 
     const toError = (message: string, cause?: unknown) =>
       new SourceAdapter.SourceError({ mount: '', message: `OpenAlex answered ${status}${message}`, cause });
+    const text = Effect.tryPromise(() => response.text());
+    if (status === 403) {
+      const reason = yield* text.pipe(Effect.mapError((cause) => toError(' with an unreadable body', cause)));
+      return LIMIT.test(reason) ? 'limited' : yield* Effect.fail(toError(''));
+    }
     if (!response.ok) {
       return yield* Effect.fail(toError(''));
     }
 
-    const body = yield* Effect.tryPromise(() => response.text()).pipe(
+    const body = yield* text.pipe(
       Effect.flatMap(decodeBody),
       Effect.mapError((cause) => toError(' with an unreadable body', cause)),
     );

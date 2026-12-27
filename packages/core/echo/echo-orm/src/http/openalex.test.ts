@@ -85,6 +85,15 @@ describe('openalex profile', () => {
     }
   });
 
+  it('fails for a string value that starts with a comparison', ({ expect }) => {
+    for (const op of ['eq', 'neq', 'in', 'gt', 'gte', 'lt', 'lte', 'search'] as const) {
+      for (const value of ['>x', '<x']) {
+        expect(Result.isFailure(filtered('display_name', op, value))).toBe(true);
+      }
+    }
+    expectUrl(spelled('display_name', 'eq', 'a>b'), listUrl('display_name:a>b'));
+  });
+
   it('fails for a filter with the wrong number of values', ({ expect }) => {
     expect(Result.isFailure(filtered('openalex', 'in'))).toBe(true);
     expect(Result.isFailure(filtered('country_code', 'eq', 'US', 'CA'))).toBe(true);
@@ -134,7 +143,17 @@ describe('openalex profile', () => {
   it.effect('answers limited for a refusal', ({ expect }) =>
     Effect.gen(function* () {
       expect(yield* answer({}, 429)).toBe('limited');
-      expect(yield* answer('budget spent', 403)).toBe('limited');
+      for (const reason of ['Daily Budget spent', 'out of credits', 'quota exceeded', 'Rate limit reached']) {
+        expect(yield* answer({ message: reason }, 403)).toBe('limited');
+      }
+    }),
+  );
+
+  it.effect('fails for a refusal that names no budget', ({ expect }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(answer({ error: 'Plan upgrade required', message: 'Not on this plan' }, 403));
+      expect(error._tag).toBe('SourceError');
+      expect(error.message).toContain('403');
     }),
   );
 
