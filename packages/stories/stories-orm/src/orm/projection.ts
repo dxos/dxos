@@ -2,221 +2,145 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
-import * as SqlClient from 'effect/sql/SqlClient';
+import type * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
-import { Obj, type Query, Ref } from '@dxos/echo';
+import { Filter, Obj, Query, type Ref } from '@dxos/echo';
+import { Federator, Mount, MountIdStore, type SourceAdapter, SqliteAdapter } from '@dxos/echo-orm';
 import { type QueryAST } from '@dxos/echo-protocol';
-import { EID, EntityId } from '@dxos/keys';
+import { type EntityId } from '@dxos/keys';
 
-import { type CompiledQuery, UnsupportedQueryError, compileQuery } from './compiler.ts';
-import { type Mount, type TypeMapping } from './mapping.ts';
+/** A mount does not fit the database it maps. */
+export class InvalidMountError extends Data.TaggedError('InvalidMountError')<{ message: string }> {}
 
-type Row = Record<string, unknown>;
+export type PageRequest = {
+  /** The `next` of the page before. */
+  cursor?: string;
+  limit?: number;
+};
 
-/** The outcome of one query, with what the spike needs to show where the time went. */
-export type QueryRun<T> = {
-  objects: T[];
-  /** Rows the query matches before its limit. */
-  total: number;
-  sql: string;
-  params: unknown[];
-  /** SQLite's plan for the statement; a line starting `SCAN` is a full table scan. */
-  plan: string[];
-  sqlMs: number;
+/** One page of a query, with what the browser needs to show where the time went. */
+export type QueryPage = {
+  objects: Obj.Unknown[];
+  /** The cursor of the next page; absent on the last. */
+  next?: string;
+  /** Whether each source answered, and how long its SQL took. */
+  sources: SourceAdapter.SourceState[];
+  /** Time to turn rows into objects. */
   mapMs: number;
-  /** Live objects the projection held when the query finished; shows that memory does not follow table size. */
+  /** Live objects the projection held when the page was made; shows that memory does not follow table size. */
   resident: number;
 };
 
-/** What the mount holds for one mapped type. */
-export type TypeStats = {
-  typename: string;
-  table: string;
-  /** Rows in the foreign table. */
-  rows: number;
-  /** Rows that are live objects now; the rest exist only in the database. */
-  cached: number;
-};
+export type QueryError = Federator.QueryRefusedError | Federator.IdStoreError;
 
 export type Projection = {
-  readonly mount: Mount;
-  /** Runs an ECHO query against the foreign database and returns live ECHO objects. */
-  run<T>(query: Query.Query<T>): Effect.Effect<QueryRun<T>, SqlError.SqlError | UnsupportedQueryError>;
-  /** As {@link run}, from the wire form of the query. */
-  runAst(query: QueryAST.Query): Effect.Effect<QueryRun<Obj.Unknown>, SqlError.SqlError | UnsupportedQueryError>;
-  /** Whether the mount can answer the query: it names a mapped type, or an id the mount has issued. */
+  /** Runs one page of a query over the foreign databases. */
+  run(query: QueryAST.Query, request?: PageRequest): Effect.Effect<QueryPage, QueryError>;
+  /** Whether the query names a mapped type or an id. */
   serves(query: QueryAST.Query): boolean;
   /** The live object for an id, if a query or load has already produced it. */
   cached(id: string): Obj.Unknown | undefined;
-  /** Fetches the row behind an id the mount has issued. */
-  load(id: string): Effect.Effect<Obj.Unknown | undefined, SqlError.SqlError>;
-  /** Row and live-object counts for each mapped type. */
-  stats(): Effect.Effect<TypeStats[], SqlError.SqlError>;
+  /** Fetches the row behind an id. */
+  load(id: EntityId): Effect.Effect<Obj.Unknown | undefined, QueryError>;
+  /** Live objects by typename; the other rows exist only in their database. */
+  cachedCounts(): ReadonlyMap<string, number>;
 };
 
-const setPath = (target: Record<string, any>, path: string, value: unknown) => {
-  const segments = path.split('.');
-  let node: any = target;
-  segments.forEach((segment, index) => {
-    if (index === segments.length - 1) {
-      node[segment] = value;
-      return;
-    }
-    node[segment] ??= /^\d+$/.test(segments[index + 1]) ? [] : {};
-    node = node[segment];
-  });
+export type ProjectionOptions = {
+  mounts: readonly Mount.Mount[];
+  /** The foreign databases, by `Mount.source`. */
+  sources: Readonly<Record<string, SqlClient.SqlClient>>;
+  /** A database of our own: the id store creates a table in it. */
+  ids: SqlClient.SqlClient;
+  /** Finds the types of the rows, and the targets of their refs. */
+  refResolver: Ref.Resolver;
 };
 
 /**
- * Projects a mount's tables as ECHO objects.
- * Rows stay in the database: only rows a query returned become objects, and those are held weakly.
+ * Projects the rows of foreign databases as ECHO objects.
+ * Rows stay in their database: only those a query returned become objects, and those are held weakly.
  */
-export const makeProjection = (mount: Mount): Effect.Effect<Projection, never, SqlClient.SqlClient> =>
+export const makeProjection = ({
+  mounts,
+  sources,
+  ids,
+  refResolver,
+}: ProjectionOptions): Effect.Effect<Projection, InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError> =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
+    const adapters = Object.fromEntries(
+      Object.entries(sources).map(([source, sql]) => [source, SqliteAdapter.make(sql)] as const),
+    );
+    // The federator trusts its mounts.
+    const typenames = mounts.flatMap(({ types }) => types.map(({ typename }) => typename));
+    for (const mount of mounts) {
+      const adapter = adapters[mount.source];
+      const issues = adapter ? Mount.validate(mount, yield* adapter.introspect(), { typenames }) : [];
+      const errors = issues.filter(({ severity }) => severity === 'error');
+      if (errors.length > 0) {
+        return yield* new InvalidMountError({
+          message: `${mount.name}: ${errors.map(({ path, message }) => `${path}: ${message}`).join('; ')}`,
+        });
+      }
+    }
+    const federator = Federator.make({ mounts, adapters, ids: yield* MountIdStore.make(ids) });
 
-    // Ids are hashes of the key, so the way back is recorded as rows are seen.
-    const keys = new Map<string, { mapping: TypeMapping; key: unknown }>();
     const objects = new Map<string, WeakRef<Obj.Unknown>>();
-    const registry = new FinalizationRegistry<string>((id) => objects.delete(id));
+    const cached = (id: string) => objects.get(id)?.deref();
+    const registry = new FinalizationRegistry<string>((id) => {
+      // The row may have become a new object since the old one was collected.
+      if (!cached(id)) {
+        objects.delete(id);
+      }
+    });
 
-    const idOf = (mapping: TypeMapping, key: unknown): EntityId => {
-      const id = EntityId.deterministic(mount.name, mapping.table, String(key));
-      keys.set(id, { mapping, key });
-      return id;
-    };
-
-    const materialize = (mapping: TypeMapping, row: Row): Obj.Unknown => {
-      const key = row[mapping.key];
-      const id = idOf(mapping, key);
-      const existing = objects.get(id)?.deref();
+    const materialize = Effect.fnUntraced(function* (row: Federator.QueryAnswer['rows'][number]) {
+      const existing = cached(row.id);
       if (existing) {
         return existing;
       }
-
-      const props: Record<string, any> = {};
-      for (const field of mapping.fields) {
-        switch (field.kind) {
-          case 'column': {
-            const value = row[field.column];
-            if (value != null) {
-              setPath(props, field.field, value);
-            }
-            break;
-          }
-          case 'concat':
-            setPath(props, field.field, field.columns.map((column) => row[column] ?? '').join(field.separator));
-            break;
-          case 'enum': {
-            const value = field.values[Number(row[field.column])];
-            if (value !== undefined) {
-              setPath(props, field.field, value);
-            }
-            break;
-          }
-          case 'ref': {
-            const target = mount.types.find((type) => type.typename === field.target);
-            const foreignKey = row[field.column];
-            if (target && foreignKey != null) {
-              setPath(props, field.field, Ref.fromURI(EID.make({ entityId: idOf(target, foreignKey) })));
-            }
-            break;
-          }
-        }
+      const created = yield* Effect.promise(() => Obj.fromJSON(row, { refResolver }));
+      // Another query may have made the same row's object in the meantime.
+      const other = cached(row.id);
+      if (other) {
+        return other;
       }
+      objects.set(row.id, new WeakRef(created));
+      registry.register(created, row.id);
+      return created;
+    });
 
-      const object = Obj.make(mapping.type, {
-        id,
-        ...props,
-        [Obj.Meta]: { keys: [{ source: `${mount.name}/${mapping.table}`, id: String(key) }] },
-      });
-      objects.set(id, new WeakRef(object));
-      registry.register(object, id);
-      return object;
-    };
-
-    const execute = (compiled: CompiledQuery) =>
-      Effect.gen(function* () {
-        const start = performance.now();
-        const rows = yield* sql.unsafe<Row>(compiled.sql, compiled.params);
-        const [count] = yield* sql.unsafe<{ total: number }>(compiled.countSql, compiled.countParams);
-        const sqlMs = performance.now() - start;
-        const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${compiled.sql}`, compiled.params);
-        return { rows, total: Number(count?.total ?? 0), sqlMs, plan: plan.map((step) => step.detail) };
-      });
-
-    const compile = (ast: QueryAST.Query) => compileQuery(ast, mount, { resolve: (id) => keys.get(id) });
-
-    const runAst = (ast: QueryAST.Query) =>
-      Effect.gen(function* () {
-        const compiled = yield* Effect.try({
-          try: () => compile(ast),
-          catch: (error) =>
-            error instanceof UnsupportedQueryError ? error : new UnsupportedQueryError({ message: String(error) }),
-        });
-        const { rows, total, sqlMs, plan } = yield* execute(compiled);
-        const start = performance.now();
-        const results = rows.map((row) => materialize(compiled.mapping, row));
-        return {
-          objects: results,
-          total,
-          sql: compiled.sql,
-          params: compiled.params,
-          plan,
-          sqlMs,
-          mapMs: performance.now() - start,
-          resident: objects.size,
-        };
-      });
+    const run: Projection['run'] = Effect.fnUntraced(function* (query, request = {}) {
+      const { rows, next, sources: states } = yield* federator.query({ query, ...request });
+      const start = performance.now();
+      const page = yield* Effect.forEach(rows, materialize);
+      return {
+        objects: page,
+        next,
+        sources: states,
+        mapMs: performance.now() - start,
+        resident: objects.size,
+      };
+    });
 
     return {
-      mount,
-      run: <T>(query: Query.Query<T>) =>
-        runAst(query.ast).pipe(Effect.map((result) => ({ ...result, objects: result.objects as T[] }))),
-      runAst,
-      serves: (ast) => {
-        try {
-          compile(ast);
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      cached: (id) => objects.get(id)?.deref(),
+      run,
+      serves: federator.serves,
+      cached,
       load: (id) =>
-        Effect.gen(function* () {
-          const known = keys.get(id);
-          if (!known) {
-            return undefined;
+        run(Query.select(Filter.id(id)).ast, { limit: 1 }).pipe(Effect.map(({ objects: [object] }) => object)),
+      cachedCounts: () => {
+        const counts = new Map<string, number>();
+        for (const reference of objects.values()) {
+          const object = reference.deref();
+          const typename = object && Obj.getTypename(object);
+          if (typename) {
+            counts.set(typename, (counts.get(typename) ?? 0) + 1);
           }
-          const [row] = yield* sql.unsafe<Row>(
-            `SELECT * FROM "${known.mapping.table}" WHERE "${known.mapping.key}" = ?`,
-            [known.key],
-          );
-          return row ? materialize(known.mapping, row) : undefined;
-        }),
-      stats: () =>
-        Effect.gen(function* () {
-          const cached = new Map<TypeMapping, number>();
-          for (const [id, reference] of objects) {
-            const mapping = keys.get(id)?.mapping;
-            if (mapping && reference.deref()) {
-              cached.set(mapping, (cached.get(mapping) ?? 0) + 1);
-            }
-          }
-          const stats: TypeStats[] = [];
-          for (const mapping of mount.types) {
-            const [count] = yield* sql.unsafe<{ total: number }>(`SELECT count(*) AS total FROM "${mapping.table}"`);
-            stats.push({
-              typename: mapping.typename,
-              table: mapping.table,
-              rows: Number(count?.total ?? 0),
-              cached: cached.get(mapping) ?? 0,
-            });
-          }
-          return stats;
-        }),
+        }
+        return counts;
+      },
     };
   });

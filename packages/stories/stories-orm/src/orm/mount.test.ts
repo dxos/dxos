@@ -3,47 +3,69 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
-import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Exit from 'effect/Exit';
+import * as Scope from 'effect/Scope';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query, Ref, Tag } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
+import { Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
 import { Tagging, TagIndex } from '@dxos/schema';
-import { layerMemory } from '@dxos/sql-sqlite/Platform';
 import { Organization, Person } from '@dxos/types';
 
-import { createFixture } from './fixture.ts';
-import { crmMount } from './mapping.ts';
-import { mountProjection } from './mount.ts';
-import { type Projection, makeProjection } from './projection.ts';
+import { type Sources, mounts, openSources } from '../testing/index.ts';
+import { type MountedProjection, mountProjection } from './mount.ts';
+import { type QueryPage, makeProjection } from './projection.ts';
+
+const organizationsByName = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
+
+const idsOf = (pages: readonly QueryPage[]) => pages.flatMap(({ objects }) => objects.map(({ id }) => id));
 
 describe('mount', () => {
   let builder: EchoTestBuilder;
   let db: EchoDatabase;
-  let runtime: ManagedRuntime.ManagedRuntime<any, never>;
-  let projection: Projection;
+  let scope: Scope.Closeable;
+  let opened: Sources;
 
   beforeEach(async () => {
     builder = await new EchoTestBuilder().open();
     ({ db } = await builder.createDatabase({
-      types: [Organization.Organization, Person.Person, Tag.Tag, TagIndex.TagIndex],
+      types: [Organization.Organization, Person.Person, SalesOrder, Product, Tag.Tag, TagIndex.TagIndex],
     }));
-    runtime = ManagedRuntime.make(layerMemory.pipe(Layer.orDie));
-    projection = await runtime.runPromise(
-      Effect.gen(function* () {
-        yield* createFixture({ companies: 200, employees: 2_000 });
-        return yield* makeProjection(crmMount);
-      }),
+    scope = Scope.makeUnsafe();
+    opened = await EffectEx.runPromise(
+      openSources({ organizations: 200, contacts: 2_000, orders: 1_000, products: 10 }).pipe(Scope.provide(scope)),
     );
   });
 
   afterEach(async () => {
+    await EffectEx.runPromise(Scope.close(scope, Exit.void));
     await builder.close();
-    await runtime.dispose();
   });
+
+  /** Mounts the databases for as long as `within` is open. */
+  const mount = (within: Scope.Scope = scope): Promise<MountedProjection> =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const refResolver = db.graph.createRefResolver({ context: { space: db.spaceId } });
+        const projection = yield* makeProjection({ mounts, sources: opened.sources, ids: opened.ids, refResolver });
+        return yield* mountProjection(db, projection);
+      }).pipe(Scope.provide(within)),
+    );
+
+  const walk = async (mounted: MountedProjection, query: Query.Query<Obj.Unknown>, limit: number) => {
+    const pages: QueryPage[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await EffectEx.runPromise(mounted.runPage(query, { cursor, limit }));
+      pages.push(page);
+      cursor = page.next;
+    } while (cursor !== undefined && pages.length < 100);
+    return pages;
+  };
 
   test('db.query returns mapped rows beside replicated objects', async () => {
     const local = db.add(Obj.make(Organization.Organization, { name: 'AAA Local Co' }));
@@ -52,7 +74,7 @@ describe('mount', () => {
     const before = await db.query(Filter.type(Organization.Organization)).run();
     expect(before.map((organization) => organization.id)).toEqual([local.id]);
 
-    mountProjection(db, projection);
+    await mount();
     const organizations = await db
       .query(Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc')).limit(10))
       .run();
@@ -61,11 +83,11 @@ describe('mount', () => {
     expect(
       organizations.slice(1).every((organization) => Obj.instanceOf(Organization.Organization, organization)),
     ).toBe(true);
-    expect(Obj.getMeta(organizations[1]).keys[0].source).toBe('crm/companies');
+    expect(Obj.getMeta(organizations[1]).keys[0].source).toBe('crm/organizations');
   });
 
   test('a live query receives mapped rows', async () => {
-    mountProjection(db, projection);
+    await mount();
     const result = db.query(Query.select(Filter.type(Organization.Organization, { status: 'active' })).limit(5));
     let unsubscribe = () => {};
     const received = new Promise<Organization.Organization[]>((resolve) => {
@@ -86,7 +108,7 @@ describe('mount', () => {
   });
 
   test('a ref from a replicated object to a mapped row resolves', async () => {
-    mountProjection(db, projection);
+    await mount();
     const [organization] = await db.query(Query.select(Filter.type(Organization.Organization)).limit(1)).run();
 
     // `Ref.make` would copy the row into the space when the person is added; the ref carries only the id.
@@ -106,8 +128,9 @@ describe('mount', () => {
     expect(db.getObjectById(organization.id)).toBeUndefined();
   });
 
-  test('a star on a mapped row is recorded in the space, not on the row', async () => {
-    mountProjection(db, projection);
+  test('a star on a mapped row is recorded in the space, and outlives the mount', async () => {
+    const firstMount = Scope.makeUnsafe();
+    await mount(firstMount);
     const index = db.add(TagIndex.make());
     const starred = await Tag.findOrCreate(db, {
       key: { source: Tag.CANONICAL_ORIGIN, id: 'starred' },
@@ -123,8 +146,10 @@ describe('mount', () => {
     expect(Tagging.get(first, { index })).toEqual([]);
     expect(TagIndex.bind(index).objects(uri)).toEqual([second.id]);
 
-    // The row is still not an object of the space, and the same query finds the star again by id.
+    // The row is still not an object of the space, and a new mount, which holds no objects yet, gives it the same id.
     expect(db.getObjectById(second.id)).toBeUndefined();
+    await EffectEx.runPromise(Scope.close(firstMount, Exit.void));
+    await mount();
     const again = await db.query(query).run();
     expect(
       again
@@ -136,15 +161,71 @@ describe('mount', () => {
     expect(Tagging.get(second, { index })).toEqual([]);
   });
 
-  test('pages of a mounted query do not overlap and keep their order', async () => {
-    mountProjection(db, projection);
-    const base = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
-    const all = await db.query(base.limit(30)).run();
-    const pages = [
-      await db.query(base.skip(0).limit(10)).run(),
-      await db.query(base.skip(10).limit(10)).run(),
-      await db.query(base.skip(20).limit(10)).run(),
-    ];
-    expect(pages.flat().map((organization) => organization.id)).toEqual(all.map((organization) => organization.id));
+  test('pages follow the cursor, with the replicated objects on the first', async () => {
+    const local = db.add(Obj.make(Organization.Organization, { name: 'Zzz Local Co' }));
+    await db.flush({ indexes: true });
+    const mounted = await mount();
+
+    const pages = await walk(mounted, organizationsByName, 60);
+    expect(pages.map(({ objects }) => objects.length)).toEqual([61, 60, 60, 20]);
+    expect(pages[0].objects[0].id).toBe(local.id);
+    expect(new Set(idsOf(pages)).size).toBe(201);
+    const names = pages
+      .flatMap(({ objects }) => objects.slice(objects[0].id === local.id ? 1 : 0))
+      .filter(Obj.instanceOf(Organization.Organization))
+      .map(({ name }) => name ?? '');
+    expect(names).toEqual([...names].sort());
+  });
+
+  test('two reads of one page at a time do not mix', async () => {
+    const mounted = await mount();
+    const [organizations, people, again] = await Promise.all(
+      [organizationsByName, Query.select(Filter.type(Person.Person)), organizationsByName].map((query) =>
+        EffectEx.runPromise(mounted.runPage(query, { limit: 5 })),
+      ),
+    );
+    expect(organizations.objects.every(Obj.instanceOf(Organization.Organization))).toBe(true);
+    expect(people.objects.every(Obj.instanceOf(Person.Person))).toBe(true);
+    expect(idsOf([again])).toEqual(idsOf([organizations]));
+  });
+
+  test('a page whose source fails is empty and keeps its cursor', async () => {
+    const mounted = await mount();
+    const first = await EffectEx.runPromise(mounted.runPage(organizationsByName, { limit: 10 }));
+    await EffectEx.runPromise(opened.sources.crm.unsafe('ALTER TABLE organizations RENAME TO gone'));
+    const second = await EffectEx.runPromise(mounted.runPage(organizationsByName, { cursor: first.next, limit: 10 }));
+    expect(first.next).toBeDefined();
+    expect(second.next).toBe(first.next);
+    expect(second.objects).toEqual([]);
+    expect(second.sources).toMatchObject([{ mount: 'crm', state: 'failed' }]);
+  });
+
+  test('the people of an organization and their orders come from two databases', async () => {
+    const mounted = await mount();
+    const [organization] = await db.query(organizationsByName.limit(1)).run();
+    const people = Query.select(Filter.id(organization.id)).referencedBy(Person.Person, 'organization');
+    const orders = people.referencedBy(SalesOrder, 'contact').orderBy(Order.property('placedAt', 'desc'));
+
+    const found = (await walk(mounted, people.orderBy(Order.property('fullName', 'asc')), 4))
+      .flatMap(({ objects }) => objects)
+      .filter(Obj.instanceOf(Person.Person));
+    expect(found.length).toBeGreaterThan(0);
+    expect((await found[0].organization?.load())?.id).toBe(organization.id);
+
+    const pages = await walk(mounted, orders, 2);
+    const received = pages.flatMap(({ objects }) => objects).filter(Obj.instanceOf(SalesOrder));
+    expect(received.length).toBeGreaterThan(0);
+    expect(pages[0].sources.map(({ mount }) => mount)).toEqual(['crm', 'sales']);
+    const ids = new Set(found.map(({ id }) => id));
+    for (const order of received) {
+      const contact = await order.contact?.load();
+      expect(ids.has(contact?.id ?? '')).toBe(true);
+    }
+
+    const [{ total }] = await EffectEx.runPromise(
+      opened.sources.crm<{ total: number }>`SELECT COUNT(*) AS total FROM contacts
+        WHERE org_id = (SELECT org_id FROM organizations ORDER BY title LIMIT 1)`,
+    );
+    expect(found).toHaveLength(total);
   });
 });

@@ -3,82 +3,108 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
+import type * as Scope from 'effect/Scope';
 import { describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
+import { Product, Order as SalesOrder, crmMount } from '@dxos/echo-orm/testing';
+import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { layerMemory } from '@dxos/sql-sqlite/Platform';
 import { Organization, Person } from '@dxos/types';
 
-import { createFixture } from './fixture.ts';
-import { crmMount } from './mapping.ts';
+import { countRows, mounts, openSources } from '../testing/index.ts';
 import { makeProjection } from './projection.ts';
 
-const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
-  EffectEx.runPromise(effect.pipe(Effect.provide(layerMemory.pipe(Layer.orDie))) as Effect.Effect<A, E>);
+const refResolver = new StaticRefResolver()
+  .addSchema(Organization.Organization)
+  .addSchema(Person.Person)
+  .addSchema(SalesOrder)
+  .addSchema(Product);
+
+const open = Effect.gen(function* () {
+  const { sources, ids } = yield* openSources({ organizations: 200, contacts: 2_000, orders: 1_000, products: 10 });
+  const projection = yield* makeProjection({ mounts, sources, ids, refResolver });
+  return { sources, ids, projection };
+});
+
+const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) => EffectEx.runPromise(Effect.scoped(effect));
 
 describe('projection', () => {
   test('maps foreign rows onto existing ECHO types', () =>
     run(
       Effect.gen(function* () {
-        yield* createFixture({ companies: 200, employees: 2_000 });
-        const projection = yield* makeProjection(crmMount);
+        const { projection, sources } = yield* open;
+        const byName = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
 
-        const organizations = yield* projection.run(
-          Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc')).limit(10),
-        );
-        expect(organizations.total).toBe(200);
-
-        const stats = yield* projection.stats();
-        expect(stats.map(({ typename, rows }) => ({ typename, rows }))).toEqual([
-          { typename: 'org.dxos.type.organization', rows: 200 },
-          { typename: 'org.dxos.type.person', rows: 2_000 },
-        ]);
-        expect(stats[0].cached).toBe(organizations.objects.length);
-        expect(stats[1].cached).toBe(0);
-        expect(organizations.objects).toHaveLength(10);
-        const [organization] = organizations.objects;
-        expect(Obj.instanceOf(Organization.Organization, organization)).toBe(true);
+        const { objects } = yield* projection.run(byName.ast, { limit: 10 });
+        const organizations = objects.filter(Obj.instanceOf(Organization.Organization));
+        expect(organizations).toHaveLength(10);
+        const [organization] = organizations;
         expect(organization.name).toBeTypeOf('string');
         expect(['prospect', 'qualified', 'active', 'commit', 'reject']).toContain(organization.status);
+        expect(Obj.getMeta(organization).keys[0].source).toBe('crm/organizations');
 
-        // Traversal from the organization to the people that reference it is one SQL statement.
         const people = yield* projection.run(
-          Query.select(Filter.id(organization.id)).referencedBy(Person.Person, 'organization'),
+          Query.select(Filter.id(organization.id)).referencedBy(Person.Person, 'organization').ast,
         );
-        expect(people.total).toBeGreaterThan(0);
-        const [person] = people.objects;
-        expect(Obj.instanceOf(Person.Person, person)).toBe(true);
-        expect(person.fullName).toMatch(/^\w+ \w+$/);
+        const [person] = people.objects.filter(Obj.instanceOf(Person.Person));
+        expect(person.fullName).toMatch(/^\S+ \S+/);
         expect(person.emails?.[0].value).toContain('@example.com');
         expect(person.organization?.uri.toString()).toContain(organization.id);
 
         // The same row is the same object.
-        const again = yield* projection.run(Query.select(Filter.type(Organization.Organization)).limit(1));
-        expect(again.objects.length).toBe(1);
-        expect(again.resident).toBeLessThan(2_200);
+        const again = yield* projection.run(byName.ast, { limit: 10 });
+        expect(again.objects[0]).toBe(organization);
+        expect(yield* projection.load(organization.id)).toBe(organization);
+
+        const cached = projection.cachedCounts();
+        expect(cached.get('org.dxos.type.organization')).toBe(10);
+        expect(cached.get('org.dxos.type.person')).toBe(people.objects.length);
+        expect((yield* countRows({ sources })).map(({ table, rows }) => [table, rows])).toEqual([
+          ['organizations', 200],
+          ['contacts', 2_000],
+          ['orders', 1_000],
+          ['products', 10],
+        ]);
       }),
     ));
 
-  test('pushes property and text filters down to SQL', () =>
+  test('filters by property and by text', () =>
     run(
       Effect.gen(function* () {
-        yield* createFixture({ companies: 200, employees: 2_000 });
-        const projection = yield* makeProjection(crmMount);
-
+        const { projection } = yield* open;
         const active = yield* projection.run(
-          Query.select(Filter.type(Organization.Organization, { status: 'active' })),
+          Query.select(Filter.type(Organization.Organization, { status: 'active' })).ast,
         );
-        expect(active.total).toBeGreaterThan(0);
-        expect(active.objects.every((organization) => organization.status === 'active')).toBe(true);
-        expect(active.sql).toContain('"stage" = ?');
+        expect(active.objects.length).toBeGreaterThan(0);
+        expect(
+          active.objects
+            .filter(Obj.instanceOf(Organization.Organization))
+            .every((organization) => organization.status === 'active'),
+        ).toBe(true);
 
+        const [sample] = active.objects.filter(Obj.instanceOf(Organization.Organization));
         const search = yield* projection.run(
-          Query.select(Filter.type(Organization.Organization)).select(Filter.text('Labs')).limit(5),
+          Query.select(Filter.type(Organization.Organization)).select(Filter.text(sample.name ?? '')).ast,
         );
-        expect(search.objects.every((organization) => organization.name?.includes('Labs'))).toBe(true);
-        expect(search.plan.some((step) => step.startsWith('SCAN'))).toBe(true);
+        expect(search.objects).toContain(sample);
+      }),
+    ));
+
+  test('refuses a mount that does not fit its database', () =>
+    run(
+      Effect.gen(function* () {
+        const { sources, ids } = yield* open;
+        const [organizations] = crmMount.types;
+        const error = yield* Effect.flip(
+          makeProjection({
+            mounts: [{ ...crmMount, types: [{ ...organizations, table: 'companies' }] }],
+            sources,
+            ids,
+            refResolver,
+          }),
+        );
+        expect(error._tag).toBe('InvalidMountError');
       }),
     ));
 });

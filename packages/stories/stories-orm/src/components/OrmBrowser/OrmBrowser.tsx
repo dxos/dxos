@@ -7,6 +7,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
+import { Order as SalesOrder } from '@dxos/echo-orm/testing';
 import { Listbox } from '@dxos/react-ui-list';
 import { Masonry } from '@dxos/react-ui-masonry';
 import { SearchList } from '@dxos/react-ui-search';
@@ -20,12 +21,12 @@ import * as Tag from '@dxos/react-ui/Tag';
 import { Tagging, TagIndex } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
 
-import { type QueryRun } from '../../orm/index.ts';
+import { type PageRequest, type QueryPage } from '../../orm/index.ts';
 
 const PAGE_SIZE = 50;
 
-/** Runs an ECHO query against the mounted database. */
-export type RunQuery = <T>(query: Query.Query<T>) => Promise<QueryRun<T>>;
+/** Runs one page of an ECHO query against the mounted databases. */
+export type RunQuery = (query: Query.Query<Obj.Unknown>, request: PageRequest) => Promise<QueryPage>;
 
 /** A label a user can put on a mapped row. */
 export type Label = {
@@ -105,69 +106,90 @@ const useAnnotations = (object: Obj.Unknown) => {
 
 type PagedQuery<T> = {
   objects: T[];
-  /** The statement of the page fetched last. */
-  run?: QueryRun<T>;
+  /** The page fetched last. */
+  page?: QueryPage;
   error?: string;
   hasMore: boolean;
   loadMore: () => void;
+};
+
+type PagedState<T> = Pick<PagedQuery<T>, 'objects' | 'page' | 'error'> & {
+  /** The cursor of the next page; absent at the end, or once a source stopped answering. */
+  next?: string;
+};
+
+/** Names the sources that did not answer, whose rows are missing from the list. */
+const describeFailures = ({ sources }: QueryPage): string | undefined => {
+  const failed = sources.filter(({ state }) => state !== 'ok');
+  return failed.length > 0
+    ? `Source did not answer: ${failed.map(({ mount, state }) => `${mount} (${state})`).join(', ')}`
+    : undefined;
 };
 
 /**
  * Runs `query` a page at a time: the first page whenever the query changes, the next on `loadMore`.
  * An answer to a query that has since changed is dropped.
  */
-const usePagedQuery = <T,>(runQuery: RunQuery, query: Query.Query<T> | undefined): PagedQuery<T> => {
-  const [state, setState] = useState<{ objects: T[]; run?: QueryRun<T>; error?: string }>({ objects: [] });
+const usePagedQuery = <T extends Obj.Unknown>(
+  runQuery: RunQuery,
+  query: Query.Query<T> | undefined,
+  isResult: (object: Obj.Unknown) => object is T,
+): PagedQuery<T> => {
+  const [{ next, ...state }, setState] = useState<PagedState<T>>({ objects: [] });
   const generation = useRef(0);
   const loading = useRef(false);
-  const pages = useRef(0);
 
   const fetchPage = useCallback(
-    (page: number) => {
+    (cursor?: string) => {
       if (!query) {
         return;
       }
       const current = generation.current;
       loading.current = true;
-      // The offset counts pages, not objects shown: a page may also hold replicated objects.
-      runQuery(query.skip(page * PAGE_SIZE).limit(PAGE_SIZE)).then(
-        (run) => {
+      runQuery(query, { cursor, limit: PAGE_SIZE }).then(
+        (page) => {
           if (current === generation.current) {
             loading.current = false;
-            pages.current = page + 1;
             setState((previous) => ({
-              objects: page === 0 ? run.objects : [...previous.objects, ...run.objects],
-              run,
+              objects: [...(cursor ? previous.objects : []), ...page.objects.filter(isResult)],
+              page,
+              error: describeFailures(page),
+              // The same cursor again means a source failed, and asking at once would repeat that without end.
+              next: page.next === cursor ? undefined : page.next,
             }));
           }
         },
         (cause) => {
           if (current === generation.current) {
             loading.current = false;
-            setState((previous) => ({ ...previous, error: String(cause) }));
+            setState(({ objects, page }) => ({ objects, page, error: String(cause) }));
           }
         },
       );
     },
-    [runQuery, query],
+    [runQuery, query, isResult],
   );
 
   useEffect(() => {
     generation.current++;
+    loading.current = false;
     setState({ objects: [] });
-    fetchPage(0);
+    fetchPage();
   }, [fetchPage]);
 
-  // A merged page can run over the page size by the replicated objects in it, so a short page ends the list.
-  const hasMore = !!state.run && state.run.objects.length >= PAGE_SIZE;
+  // Changes with each page, so a loading row still in view asks again even when a page added no rows.
   const loadMore = useCallback(() => {
-    if (!loading.current && hasMore) {
-      fetchPage(pages.current);
+    if (!loading.current && next !== undefined) {
+      fetchPage(next);
     }
-  }, [fetchPage, hasMore]);
+  }, [fetchPage, next]);
 
-  return { ...state, hasMore, loadMore };
+  return { ...state, hasMore: next !== undefined, loadMore };
 };
+
+const isOrganization = Obj.instanceOf(Organization.Organization);
+const isPerson = Obj.instanceOf(Person.Person);
+const isOrder = Obj.instanceOf(SalesOrder);
 
 /** A mapped row carries its foreign key in meta; an object the space replicates carries none. */
 const isReplicated = (object: Obj.Unknown) => Obj.getMeta(object).keys.length === 0;
@@ -183,8 +205,8 @@ type QueryStatusProps = {
   pager?: boolean;
 };
 
-/** Shows what the query cost: rows loaded of rows matched, SQL time, the statement and SQLite's plan for it. */
-const QueryStatus = ({ paged: { objects, run, error, hasMore, loadMore }, pager }: QueryStatusProps) => {
+/** Shows what the query cost: rows loaded, SQL and mapping time, and what each source reported. */
+const QueryStatus = ({ paged: { objects, page, error, hasMore, loadMore }, pager }: QueryStatusProps) => {
   if (error) {
     return (
       <Layout.Flex classNames='p-2 text-sm text-fg-muted' role='alert'>
@@ -192,21 +214,26 @@ const QueryStatus = ({ paged: { objects, run, error, hasMore, loadMore }, pager 
       </Layout.Flex>
     );
   }
-  if (!run) {
+  if (!page) {
     return null;
   }
   return (
     <Layout.Flex column gap='xs' classNames='p-2 text-xs text-fg-muted' role='status'>
       <Layout.Flex gap='sm' align='center' justify='between'>
         <span data-testid='orm.status'>
-          {formatCount(objects.length)} of {formatCount(run.total)} rows · SQL {run.sqlMs.toFixed(1)} ms · map{' '}
-          {run.mapMs.toFixed(1)} ms · {formatCount(run.resident)} objects in memory
+          {formatCount(objects.length)}
+          {hasMore && '+'} rows · SQL {page.sources.reduce((total, { sqlMs }) => total + sqlMs, 0).toFixed(1)} ms · map{' '}
+          {page.mapMs.toFixed(1)} ms · {formatCount(page.resident)} objects in memory
         </span>
         {pager && <Button.Root label='Next page' disabled={!hasMore} onClick={loadMore} data-testid='orm.next' />}
       </Layout.Flex>
-      <code className='truncate'>{run.sql}</code>
-      <code className='truncate' data-testid='orm.plan'>
-        {run.plan.join('; ')}
+      <code className='truncate' data-testid='orm.sources'>
+        {page.sources
+          .map(
+            ({ mount, state, sqlMs, truncated }) =>
+              `${mount}: ${state}, ${sqlMs.toFixed(1)} ms${truncated ? ', truncated' : ''}`,
+          )
+          .join('; ')}
       </code>
     </Layout.Flex>
   );
@@ -444,9 +471,58 @@ const OrganizationHeader = ({ organization }: OrganizationHeaderProps) => {
   );
 };
 
+const formatCurrency = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+
+type OrderListProps = {
+  orders: PagedQuery<SalesOrder>;
+  /** Text of the list when it holds no order. */
+  empty: string;
+};
+
+/** The orders of the selected organization's people, which another database holds. */
+const OrderList = ({ orders, empty }: OrderListProps) => {
+  const items = useMemo(
+    () =>
+      orders.objects.map((order) => ({
+        value: order.id,
+        // The order number is the row's key, which the mapping keeps in meta rather than in a field.
+        label: Obj.getMeta(order).keys[0]?.id ?? order.id,
+        icon: 'ph--receipt--regular',
+        description: describe(order, [formatCurrency(order.total), order.state]),
+      })),
+    [orders.objects],
+  );
+  return (
+    <Panel.Root>
+      <Panel.Header>
+        <Layout.Flex classNames='p-2 text-sm text-fg-muted'>Orders</Layout.Flex>
+      </Panel.Header>
+      <Panel.Body>
+        <Listbox.Root items={items}>
+          <Listbox.Viewport>
+            <Listbox.Content aria-label='Orders' data-testid='orm.orders'>
+              {items.map((item) => (
+                <Listbox.Item key={item.value} id={item.value}>
+                  <Listbox.ItemIcon />
+                  <Listbox.ItemText />
+                  <Listbox.ItemDescription />
+                </Listbox.Item>
+              ))}
+            </Listbox.Content>
+          </Listbox.Viewport>
+          <Listbox.Empty>{empty}</Listbox.Empty>
+        </Listbox.Root>
+      </Panel.Body>
+      <Panel.Footer>
+        <QueryStatus paged={orders} pager />
+      </Panel.Footer>
+    </Panel.Root>
+  );
+};
+
 /**
- * Master-detail browser over a mounted database: organizations in a list on the left, the people who
- * reference the selected organization as cards on the right. Each is one ECHO query, fetched a page at a time.
+ * Master-detail browser over mounted databases: organizations in a list on the left; on the right the people who
+ * reference the selected organization as cards, over their orders. Each is one ECHO query, fetched a page at a time.
  */
 export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps) => {
   const [organizationText, setOrganizationText] = useState('');
@@ -459,7 +535,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
     const filtered = organizationText ? base.select(Filter.text(organizationText)) : base;
     return filtered.orderBy(Order.property('name', 'asc'));
   }, [organizationText]);
-  const organizations = usePagedQuery(runQuery, organizationQuery);
+  const organizations = usePagedQuery(runQuery, organizationQuery, isOrganization);
   const selected = organizations.objects.find((organization) => organization.id === selectedId);
 
   const personQuery = useMemo(() => {
@@ -470,7 +546,20 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
     const filtered = personText ? base.select(Filter.text(personText)) : base;
     return filtered.orderBy(Order.property('fullName', 'asc'));
   }, [selectedId, personText]);
-  const people = usePagedQuery(runQuery, personQuery);
+  const people = usePagedQuery(runQuery, personQuery, isPerson);
+
+  // The people are found in one database and their orders in the other.
+  const orderQuery = useMemo(
+    () =>
+      selectedId
+        ? Query.select(Filter.id(selectedId))
+            .referencedBy(Person.Person, 'organization')
+            .referencedBy(SalesOrder, 'contact')
+            .orderBy(Order.property('placedAt', 'desc'))
+        : undefined,
+    [selectedId],
+  );
+  const orders = usePagedQuery(runQuery, orderQuery, isOrder);
 
   const options = useMemo(
     () =>
@@ -545,31 +634,37 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
           </Panel.Root>
         </SearchList.Root>
 
-        <SearchList.Root key={selectedId} onSearch={setPersonText}>
-          <Panel.Root>
-            <Panel.Header>
-              <Layout.Flex column>
-                <SearchList.Input
-                  placeholder={selected ? `Search people at ${selected.name}` : 'Select an organization'}
-                  disabled={!selected}
-                />
-                {selected && <OrganizationHeader organization={selected} />}
-              </Layout.Flex>
-            </Panel.Header>
-            <Panel.Body>
-              <Masonry.Root Tile={PersonTile}>
-                <Masonry.Content>
-                  <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
-                </Masonry.Content>
-              </Masonry.Root>
-            </Panel.Body>
-            <Panel.Footer>
-              <QueryStatus paged={people} pager />
-            </Panel.Footer>
-          </Panel.Root>
-        </SearchList.Root>
+        <Layout.Grid rows={[2, 1]} grow classNames='divide-y divide-separator'>
+          <SearchList.Root key={selectedId} onSearch={setPersonText}>
+            <Panel.Root>
+              <Panel.Header>
+                <Layout.Flex column>
+                  <SearchList.Input
+                    placeholder={selected ? `Search people at ${selected.name}` : 'Select an organization'}
+                    disabled={!selected}
+                  />
+                  {selected && <OrganizationHeader organization={selected} />}
+                </Layout.Flex>
+              </Panel.Header>
+              <Panel.Body>
+                <Masonry.Root Tile={PersonTile}>
+                  <Masonry.Content>
+                    <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
+                  </Masonry.Content>
+                </Masonry.Root>
+              </Panel.Body>
+              <Panel.Footer>
+                <QueryStatus paged={people} pager />
+              </Panel.Footer>
+            </Panel.Root>
+          </SearchList.Root>
+          <OrderList orders={orders} empty={selected ? 'No orders.' : 'Select an organization.'} />
+        </Layout.Grid>
         {loadStats && (
-          <SpaceMetadata loadStats={loadStats} revision={organizations.objects.length + people.objects.length} />
+          <SpaceMetadata
+            loadStats={loadStats}
+            revision={organizations.objects.length + people.objects.length + orders.objects.length}
+          />
         )}
       </Layout.Grid>
     </AnnotationsContext.Provider>

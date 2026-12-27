@@ -3,12 +3,16 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
-import * as ManagedRuntime from 'effect/ManagedRuntime';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import * as Fiber from 'effect/Fiber';
+import type * as Scope from 'effect/Scope';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Filter, Obj, Order, Query, Ref, Tag } from '@dxos/echo';
+import { type FixtureSize, Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
+import { StaticRefResolver } from '@dxos/echo/internal';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
 import { type Space, useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
@@ -16,99 +20,119 @@ import { translations } from '@dxos/react-ui-search/translations';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { TagIndex } from '@dxos/schema';
-import * as SqliteClient from '@dxos/sql-sqlite/SqliteClient';
 import { Organization, Person } from '@dxos/types';
 
-import { type Annotations, type Label, OrmBrowser, type SpaceTypeStats } from '../components/OrmBrowser/index.ts';
 import {
-  type FixtureStats,
-  type Projection,
-  type QueryRun,
-  createFixture,
-  crmMount,
-  makeProjection,
-  mountProjection,
-} from '../orm/index.ts';
+  type Annotations,
+  type Label,
+  OrmBrowser,
+  type RunQuery,
+  type SpaceTypeStats,
+} from '../components/OrmBrowser/index.ts';
+import { type MountedProjection, type Projection, makeProjection, mountProjection } from '../orm/index.ts';
+import { type Sources, countRows, mounts, openSources } from '../testing/index.ts';
 
-type StoryArgs = {
-  companies: number;
-  employees: number;
+type StoryArgs = Required<Omit<FixtureSize, 'seed'>>;
+
+type Session = Sources & { projection: Projection };
+
+const formatCount = (value: number) => value.toLocaleString('en-US');
+
+/** Generates the foreign databases in the page and maps their rows onto ECHO types. */
+const openSession = (size: FixtureSize, refResolver: Ref.Resolver) =>
+  Effect.gen(function* () {
+    const opened = yield* openSources(size);
+    const projection = yield* makeProjection({ mounts, sources: opened.sources, ids: opened.ids, refResolver });
+    return { ...opened, projection };
+  });
+
+/** Rows in the foreign tables, counted by the story itself, with the live objects the projection holds. */
+const readMappedStats = async (session: Session): Promise<SpaceTypeStats[]> => {
+  const cached = session.projection.cachedCounts();
+  const counts = await EffectEx.runPromise(countRows(session));
+  return counts.map((count) => ({ ...count, cached: cached.get(count.typename) ?? 0 }));
 };
 
-type Session = {
-  projection: Projection;
-  stats: FixtureStats;
-  runtime: ManagedRuntime.ManagedRuntime<any, never>;
-};
-
-/**
- * Builds a foreign SQLite database in the page, mounts it, and browses it as ECHO objects.
- * No ECHO database, client or EDGE is involved: the objects come straight from SQL rows.
- */
-const DefaultStory = ({ companies, employees }: StoryArgs) => {
-  const [session, setSession] = useState<Session>();
-  const [error, setError] = useState<string>();
-
+/** Holds what `open` makes until the story unmounts or `open` changes, and then closes its scope. */
+const useScoped = <A, E>(open: Effect.Effect<A, E, Scope.Scope> | undefined): { value?: A; error?: string } => {
+  const [state, setState] = useState<{ value?: A; error?: string }>({});
   useEffect(() => {
-    let disposed = false;
-    const runtime = ManagedRuntime.make(SqliteClient.layerMemory({}).pipe(Layer.orDie));
-    runtime
-      .runPromise(
-        Effect.gen(function* () {
-          const stats = yield* createFixture({ companies, employees });
-          const projection = yield* makeProjection(crmMount);
-          return { stats, projection };
-        }),
-      )
-      .then(
-        (result) => !disposed && setSession({ ...result, runtime }),
-        (cause) => !disposed && setError(String(cause)),
-      );
+    if (!open) {
+      return;
+    }
+    const fiber = Effect.runFork(
+      open.pipe(
+        Effect.tap((value) => Effect.sync(() => setState({ value }))),
+        Effect.andThen(Effect.never),
+        Effect.scoped,
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              setState({ error: String(Cause.squash(cause)) });
+            }
+          }),
+        ),
+      ),
+    );
     return () => {
-      disposed = true;
-      setSession(undefined);
-      void runtime.dispose();
+      setState({});
+      Effect.runFork(Fiber.interrupt(fiber));
     };
-  }, [companies, employees]);
+  }, [open]);
+  return state;
+};
 
-  const runQuery = useCallback(
-    <T,>(query: Query.Query<T>) => {
-      if (!session) {
-        return Promise.reject(new Error('Database is not ready.'));
-      }
-      return session.runtime.runPromise(session.projection.run(query));
-    },
+type StatusProps = {
+  error?: string;
+  progress: string;
+};
+
+/** Stands in for the browser until the databases are ready. */
+const Status = ({ error, progress }: StatusProps) => (
+  <Layout.Flex center classNames='h-full text-fg-muted' role={error ? 'alert' : 'status'}>
+    {error ?? progress}
+  </Layout.Flex>
+);
+
+/** Browses two foreign databases as ECHO objects, with no ECHO database, client or EDGE. */
+const DefaultStory = ({ organizations, contacts, orders, products }: StoryArgs) => {
+  const open = useMemo(() => {
+    const types = new StaticRefResolver()
+      .addSchema(Organization.Organization)
+      .addSchema(Person.Person)
+      .addSchema(SalesOrder)
+      .addSchema(Product);
+    return openSession({ organizations, contacts, orders, products }, types);
+  }, [organizations, contacts, orders, products]);
+  const { value: session, error } = useScoped(open);
+
+  const runQuery = useCallback<RunQuery>(
+    (query, request) =>
+      session
+        ? EffectEx.runPromise(session.projection.run(query.ast, request))
+        : Promise.reject(new Error('Databases are not ready.')),
+    [session],
+  );
+  const loadStats = useCallback(
+    (): Promise<SpaceTypeStats[]> => (session ? readMappedStats(session) : Promise.resolve([])),
     [session],
   );
 
-  const loadStats = useCallback((): Promise<SpaceTypeStats[]> => {
-    if (!session) {
-      return Promise.resolve([]);
-    }
-    return session.runtime.runPromise(session.projection.stats());
-  }, [session]);
-
-  if (error) {
-    return (
-      <Layout.Flex center classNames='h-full text-fg-muted' role='alert'>
-        {error}
-      </Layout.Flex>
-    );
-  }
   if (!session) {
     return (
-      <Layout.Flex center classNames='h-full text-fg-muted' role='status'>
-        Generating {companies.toLocaleString('en-US')} companies and {employees.toLocaleString('en-US')} employees…
-      </Layout.Flex>
+      <Status
+        error={error}
+        progress={`Generating ${formatCount(organizations)} organizations, ${formatCount(contacts)} people and ${formatCount(orders)} orders…`}
+      />
     );
   }
 
   return (
     <Layout.Flex column grow>
       <Layout.Flex classNames='p-2 text-xs text-fg-muted border-b border-separator' data-testid='orm.fixture'>
-        SQLite fixture: {session.stats.companies.toLocaleString('en-US')} companies,{' '}
-        {session.stats.employees.toLocaleString('en-US')} employees, built in {Math.round(session.stats.elapsedMs)} ms.
-        Mapped onto Organization and Person.
+        Two SQLite databases, built in {Math.round(session.elapsedMs)} ms: crm with {formatCount(organizations)}{' '}
+        organizations and {formatCount(contacts)} people, sales with {formatCount(orders)} orders and{' '}
+        {formatCount(products)} products.
       </Layout.Flex>
       <OrmBrowser runQuery={runQuery} loadStats={loadStats} />
     </Layout.Flex>
@@ -160,86 +184,48 @@ const seedSpace = async (space: Space) => {
   await space.db.flush({ indexes: true });
 };
 
+type SpaceSession = Session & {
+  mounted: MountedProjection;
+  annotations: Annotations;
+};
+
+const openSpaceSession = (
+  space: Space,
+  size: FixtureSize,
+): Effect.Effect<SpaceSession, Effect.Error<ReturnType<typeof openSession>>, Scope.Scope> =>
+  Effect.gen(function* () {
+    const session = yield* openSession(size, space.db.graph.createRefResolver({ context: { space: space.id } }));
+    const mounted = yield* mountProjection(space.db, session.projection);
+    const annotations = yield* Effect.promise(() => createAnnotations(space));
+    yield* Effect.promise(() => seedSpace(space));
+    return { ...session, mounted, annotations };
+  });
+
 /**
- * Mounts the foreign database into a real space, so every list is `space.db.query`:
+ * Mounts the foreign databases into a real space, so every list is `space.db.query`:
  * mapped rows and replicated objects arrive in one result.
  */
-const SpaceStory = ({ companies, employees }: StoryArgs) => {
+const SpaceStory = ({ organizations, contacts, orders, products }: StoryArgs) => {
   const [space] = useSpaces();
-  const [session, setSession] = useState<Session>();
-  const [annotations, setAnnotations] = useState<Annotations>();
-  const [error, setError] = useState<string>();
-  const runs = useRef<QueryRun<Obj.Unknown>[]>([]);
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const open = useMemo(
+    () => (space ? openSpaceSession(space, { organizations, contacts, orders, products }) : undefined),
+    [space, organizations, contacts, orders, products],
+  );
+  const { value: session, error } = useScoped(open);
 
-  useEffect(() => {
-    if (!space) {
-      return;
-    }
-    let disposed = false;
-    let unmount = () => {};
-    const runtime = ManagedRuntime.make(SqliteClient.layerMemory({}).pipe(Layer.orDie));
-    runtime
-      .runPromise(
-        Effect.gen(function* () {
-          const stats = yield* createFixture({ companies, employees });
-          const projection = yield* makeProjection(crmMount);
-          return { stats, projection };
-        }),
-      )
-      .then(async (result) => {
-        if (disposed) {
-          return;
-        }
-        unmount = mountProjection(space.db, result.projection, { onRun: (run) => runs.current.push(run) });
-        const annotations = await createAnnotations(space);
-        await seedSpace(space);
-        if (!disposed) {
-          setAnnotations(annotations);
-          setSession({ ...result, runtime });
-        }
-      })
-      .catch((cause) => !disposed && setError(String(cause)));
-    return () => {
-      disposed = true;
-      unmount();
-      setSession(undefined);
-      void runtime.dispose();
-    };
-  }, [space, companies, employees]);
-
-  const runQuery = useCallback(
-    <T,>(query: Query.Query<T>): Promise<QueryRun<T>> => {
-      if (!session || !space) {
-        return Promise.reject(new Error('Space is not ready.'));
-      }
-      // One at a time, so the statement the mount reports belongs to this query.
-      const next = queue.current.then(async () => {
-        runs.current = [];
-        const objects = await space.db.query(query).run();
-        const run = runs.current.at(-1);
-        return {
-          objects: objects as T[],
-          total: run?.total ?? 0,
-          sql: run?.sql ?? 'No SQL: the mount did not serve this query.',
-          params: run?.params ?? [],
-          plan: run?.plan ?? [],
-          sqlMs: run?.sqlMs ?? 0,
-          mapMs: run?.mapMs ?? 0,
-          resident: run?.resident ?? 0,
-        };
-      });
-      queue.current = next.catch(() => undefined);
-      return next;
-    },
-    [session, space],
+  const runQuery = useCallback<RunQuery>(
+    (query, request) =>
+      session
+        ? EffectEx.runPromise(session.mounted.runPage(query, request))
+        : Promise.reject(new Error('Space is not ready.')),
+    [session],
   );
 
   const loadStats = useCallback(async (): Promise<SpaceTypeStats[]> => {
     if (!session || !space) {
       return [];
     }
-    const mapped = await session.runtime.runPromise(session.projection.stats());
+    const mapped = await readMappedStats(session);
     // A query that names no type does not reach the mount, so this counts replicated objects only.
     const replicated = new Map<string, number>();
     for (const object of await space.db.query(Query.select(Filter.everything())).run()) {
@@ -254,29 +240,23 @@ const SpaceStory = ({ companies, employees }: StoryArgs) => {
     }));
   }, [session, space]);
 
-  if (error) {
-    return (
-      <Layout.Flex center classNames='h-full text-fg-muted' role='alert'>
-        {error}
-      </Layout.Flex>
-    );
-  }
   if (!session) {
     return (
-      <Layout.Flex center classNames='h-full text-fg-muted' role='status'>
-        Creating a space and mounting {companies.toLocaleString('en-US')} companies…
-      </Layout.Flex>
+      <Status
+        error={error}
+        progress={`Creating a space and mounting ${formatCount(organizations)} organizations, ${formatCount(contacts)} people and ${formatCount(orders)} orders…`}
+      />
     );
   }
 
   return (
     <Layout.Flex column grow>
       <Layout.Flex classNames='p-2 text-xs text-fg-muted border-b border-separator' data-testid='orm.fixture'>
-        SQLite fixture mounted into a space: {session.stats.companies.toLocaleString('en-US')} companies,{' '}
-        {session.stats.employees.toLocaleString('en-US')} employees. Every list is space.db.query; stars and labels are
-        kept in a tag index in the space.
+        Two SQLite databases mounted into a space: crm with {formatCount(organizations)} organizations and{' '}
+        {formatCount(contacts)} people, sales with {formatCount(orders)} orders and {formatCount(products)} products.
+        Every list is space.db.query; stars and labels are kept in a tag index in the space.
       </Layout.Flex>
-      <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={annotations} />
+      <OrmBrowser runQuery={runQuery} loadStats={loadStats} annotations={session.annotations} />
     </Layout.Flex>
   );
 };
@@ -296,20 +276,20 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-  args: { companies: 10_000, employees: 100_000 },
+  args: { organizations: 10_000, contacts: 100_000, orders: 50_000, products: 1_000 },
 };
 
 export const Large: Story = {
-  args: { companies: 50_000, employees: 500_000 },
+  args: { organizations: 50_000, contacts: 500_000, orders: 250_000, products: 5_000 },
 };
 
 /** The same browser over `space.db`: mapped rows beside objects the space replicates. */
 export const Mounted: Story = {
   render: SpaceStory,
-  args: { companies: 10_000, employees: 100_000 },
+  args: { organizations: 10_000, contacts: 100_000, orders: 50_000, products: 1_000 },
   decorators: [
     withClientProvider({
-      types: [Organization.Organization, Person.Person, Tag.Tag, TagIndex.TagIndex],
+      types: [Organization.Organization, Person.Person, SalesOrder, Product, Tag.Tag, TagIndex.TagIndex],
       createIdentity: true,
       createSpace: true,
     }),

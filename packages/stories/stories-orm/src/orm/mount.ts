@@ -2,21 +2,38 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
+
 import { Event } from '@dxos/async';
 import { type Context } from '@dxos/context';
-import { type Obj } from '@dxos/echo';
+import { type Obj, type Query } from '@dxos/echo';
 import { type EchoDatabase, type LoadBackend, type RemoteQuerySource, type SourceEntry } from '@dxos/echo-client';
 import { type QueryAST } from '@dxos/echo-protocol';
-import { type AnyProperties } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
 
-import { type Projection, type QueryRun } from './projection.ts';
+import { type PageRequest, type Projection, type QueryPage } from './projection.ts';
 
-export type MountOptions = {
-  /** Called with each answer, for showing what the mount ran. */
-  onRun?: (run: QueryRun<Obj.Unknown>) => void;
+/** A mounted projection. */
+export type MountedProjection = {
+  /**
+   * Reads one page of a query with no limit through `db.query`, which itself has no cursor.
+   * Replicated objects all come with the first page, before the mapped rows.
+   */
+  runPage(query: Query.Query<Obj.Unknown>, request: PageRequest): Effect.Effect<QueryPage, PageError>;
 };
+
+/** `db.query` failed while it read a page. */
+export class PageError extends Data.TaggedError('PageError')<{ message: string; cause?: unknown }> {}
+
+/** The page `runPage` waits for: what the source is to ask, and then its answer. */
+type PendingPage = { key: string; request: PageRequest; answer?: QueryPage };
+
+/** Identifies a query across the scope `db.query` wraps it in. */
+const keyOf = (query: QueryAST.Query): string => (query.type === 'from' ? keyOf(query.query) : JSON.stringify(query));
 
 const toEntries = (objects: Obj.Unknown[]): SourceEntry[] =>
   objects.map((object) => ({ id: object.id, result: object, resolution: { source: 'remote', time: 0 } }));
@@ -31,12 +48,13 @@ class MountQuerySource implements RemoteQuerySource {
   #entries: SourceEntry[] = [];
   #answers = 0;
   #failed = false;
+  #truncated = false;
   /** Discards the answer to a query the engine has since replaced. */
   #generation = 0;
 
   constructor(
     private readonly _projection: Projection,
-    private readonly _options: MountOptions,
+    private readonly _pendingPage: () => PendingPage | undefined,
   ) {}
 
   isServing(): boolean {
@@ -52,7 +70,7 @@ class MountQuerySource implements RemoteQuerySource {
   }
 
   isTruncated(): boolean {
-    return false;
+    return this.#truncated;
   }
 
   isPending(): boolean {
@@ -76,9 +94,13 @@ class MountQuerySource implements RemoteQuerySource {
     if (!this._projection.serves(query)) {
       return [];
     }
-    const result = await EffectEx.runPromise(this._projection.runAst(query));
-    this._options.onRun?.(result);
-    return toEntries(result.objects);
+    const pending = this._pendingPage();
+    if (pending?.key !== keyOf(query)) {
+      const { objects } = await EffectEx.runPromise(this._projection.run(query));
+      return toEntries(objects);
+    }
+    pending.answer = await EffectEx.runPromise(this._projection.run(query, pending.request));
+    return toEntries(pending.answer.objects);
   }
 
   update(query: QueryAST.Query): void {
@@ -87,14 +109,15 @@ class MountQuerySource implements RemoteQuerySource {
       return;
     }
     const generation = this.#generation;
-    void EffectEx.runPromise(this._projection.runAst(query)).then(
-      (result) => {
+    void EffectEx.runPromise(this._projection.run(query)).then(
+      ({ objects, sources }) => {
         if (generation !== this.#generation) {
           return;
         }
-        this.#entries = toEntries(result.objects);
+        this.#entries = toEntries(objects);
         this.#answers++;
-        this._options.onRun?.(result);
+        this.#failed = sources.some(({ state }) => state !== 'ok');
+        this.#truncated = sources.some(({ truncated }) => truncated);
         this.changed.emit();
       },
       () => {
@@ -113,6 +136,7 @@ class MountQuerySource implements RemoteQuerySource {
     this.#entries = [];
     this.#answers = 0;
     this.#failed = false;
+    this.#truncated = false;
   }
 }
 
@@ -126,7 +150,7 @@ const makeLoadBackend = (projection: Projection): LoadBackend => {
     probe: (uri) => {
       const id = idOf(uri);
       const object = id ? projection.cached(id) : undefined;
-      return object ? { result: object as AnyProperties, strongDeps: [] } : undefined;
+      return object ? { result: object, strongDeps: [] } : undefined;
     },
     load: (uri, _source, set) => {
       const id = idOf(uri);
@@ -141,7 +165,7 @@ const makeLoadBackend = (projection: Projection): LoadBackend => {
             return;
           }
           if (object) {
-            set('ready', { result: object as AnyProperties, strongDeps: [] });
+            set('ready', { result: object, strongDeps: [] });
           } else {
             set('unavailable', undefined);
           }
@@ -156,16 +180,51 @@ const makeLoadBackend = (projection: Projection): LoadBackend => {
 };
 
 /**
- * Mounts a projection into a space's database, so `db.query` returns mapped rows beside replicated objects
- * and a ref to a mapped row resolves. Returns the function that unmounts it.
+ * Mounts a projection into a space's database for as long as the scope is open, so `db.query` returns mapped
+ * rows beside replicated objects and a ref to a mapped row resolves.
  */
-export const mountProjection = (db: EchoDatabase, projection: Projection, options: MountOptions = {}): (() => void) => {
-  const graph = db.graph;
-  const provider = { create: () => new MountQuerySource(projection, options) };
-  graph.registerQuerySourceProvider(provider);
-  graph.registerFallbackLoadBackend(db.spaceId, makeLoadBackend(projection));
-  return () => {
-    graph.unregisterQuerySourceProvider(provider);
-    graph.unregisterFallbackLoadBackend(db.spaceId);
-  };
-};
+export const mountProjection = (
+  db: EchoDatabase,
+  projection: Projection,
+): Effect.Effect<MountedProjection, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    let pending: PendingPage | undefined;
+    // One page at a time, so the pending page belongs to the query being run.
+    const turn = yield* Semaphore.make(1);
+
+    const provider = { create: () => new MountQuerySource(projection, () => pending) };
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        db.graph.registerQuerySourceProvider(provider);
+        db.graph.registerFallbackLoadBackend(db.spaceId, makeLoadBackend(projection));
+      }),
+      () =>
+        Effect.sync(() => {
+          db.graph.unregisterQuerySourceProvider(provider);
+          db.graph.unregisterFallbackLoadBackend(db.spaceId);
+        }),
+    );
+
+    const readPage = Effect.fnUntraced(function* (query: Query.Query<Obj.Unknown>, request: PageRequest) {
+      const page: PendingPage = { key: keyOf(query.ast), request };
+      pending = page;
+      const objects = yield* Effect.tryPromise({
+        try: () => db.query(query).run(),
+        catch: (cause) => new PageError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
+      });
+      const { answer } = page;
+      if (!answer) {
+        return yield* new PageError({ message: 'The mount did not serve the query' });
+      }
+      const mapped = new Set(answer.objects.map(({ id }) => id));
+      return { ...answer, objects: request.cursor ? objects.filter(({ id }) => mapped.has(id)) : objects };
+    });
+
+    return {
+      runPage: (query, request) =>
+        readPage(query, request).pipe(
+          Effect.ensuring(Effect.sync(() => (pending = undefined))),
+          Semaphore.withPermit(turn),
+        ),
+    };
+  });
