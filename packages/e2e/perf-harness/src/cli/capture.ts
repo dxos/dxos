@@ -6,7 +6,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { type Attached, type TargetInfo, attachAll, closeBrowserSocket, detachAll, targetName } from '../cdp.ts';
+import {
+  type Attached,
+  type Cdp,
+  type TargetInfo,
+  attachAll,
+  closeBrowserSocket,
+  detachAll,
+  targetName,
+} from '../cdp.ts';
 import { type ProfileSession, startProfiling } from '../collectors/profiler.ts';
 import { ARMS_FILE, type ArmsRecord, CAPTURE_STAGE, summarize } from './summarize.ts';
 import { TARGETS } from './targets.ts';
@@ -31,28 +39,43 @@ type AttachedToTarget = {
   targetInfo: { targetId: string; type: string; url: string; title: string };
 };
 
+/** A worker's script, which a browser may leave out of the target it announces. */
+const workerUrl = async (cdp: Cdp): Promise<string> => {
+  const answer = await cdp.trySend<{ result: { value?: string } }>('Runtime.evaluate', {
+    expression: 'globalThis.location.href',
+    returnByValue: true,
+  });
+  return answer?.result.value ?? '';
+};
+
 /**
- * Profiles each worker `owner` starts from now on, from its first instruction: auto-attach holds a new worker until
- * its profiler runs, since the workers a reload replaces start (and do the database work) before a later
- * attach could reach them.
+ * Profiles each worker of `owner` that `known` does not hold: those that run already, and those it starts from now on.
+ * With `fromStart`, auto-attach holds a new worker until its profiler runs, since the workers a reload replaces start
+ * (and do the database work) before a later attach could reach them.
  */
-const profileSpawnedWorkers = async (owner: Attached, profiler: ProfileSession, spawned: Attached[]) => {
+const profileWorkersOf = async (
+  owner: Attached,
+  profiler: ProfileSession,
+  spawned: Attached[],
+  { fromStart, known }: { fromStart: boolean; known: ReadonlySet<string> },
+) => {
   owner.cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }: AttachedToTarget) => {
     const cdp = owner.cdp.session(sessionId);
-    const info: TargetInfo = {
-      id: targetInfo.targetId,
-      type: targetInfo.type,
-      url: targetInfo.url,
-      title: targetInfo.title,
-    };
     void (async () => {
       try {
-        if (targetInfo.type === 'worker') {
+        if (targetInfo.type === 'worker' && !known.has(targetInfo.targetId)) {
+          const info: TargetInfo = {
+            id: targetInfo.targetId,
+            type: targetInfo.type,
+            // A held worker answers no evaluation until it runs.
+            url: targetInfo.url || (fromStart ? '' : await workerUrl(cdp)),
+            title: targetInfo.title,
+          };
           const child: Attached = { info, name: targetName(info), kind: 'worker', cdp, hasPerformanceDomain: false };
           await profiler.add(child);
           spawned.push(child);
           // A worker's own workers start paused too.
-          await profileSpawnedWorkers(child, profiler, spawned);
+          await profileWorkersOf(child, profiler, spawned, { fromStart, known });
         }
       } finally {
         // Held targets the capture does not profile (iframes) must still run, or the page hangs.
@@ -60,7 +83,11 @@ const profileSpawnedWorkers = async (owner: Attached, profiler: ProfileSession, 
       }
     })();
   });
-  await owner.cdp.trySend('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  await owner.cdp.trySend('Target.setAutoAttach', {
+    autoAttach: true,
+    waitForDebuggerOnStart: fromStart,
+    flatten: true,
+  });
 };
 
 /**
@@ -110,18 +137,23 @@ export const capture = async ({
     await profiler.beginStage(CAPTURE_STAGE, profiled);
     process.stderr.write(`profiling ${profiled.map(({ name: realm }) => realm).join(', ')} for ${seconds}s\n`);
     const spawned: Attached[] = [];
-    if (reload) {
-      for (const page of profiled) {
-        await profileSpawnedWorkers(page, profiler, spawned);
+    // Chrome's in-browser switch lists dedicated workers without a URL, so `url` cannot match them; a matched page's are
+    // reached through the page, which also leaves other tabs' workers alone.
+    const known = new Set(targets.map(({ info }) => info.id));
+    for (const page of profiled.filter(({ kind }) => kind === 'page')) {
+      await profileWorkersOf(page, profiler, spawned, { fromStart: reload === true, known });
+      if (reload) {
         await page.cdp.send('Page.reload', {});
       }
+    }
+    if (reload) {
       process.stderr.write('reloaded the page\n');
     }
     await sleep(seconds * 1000);
     const { files } = await profiler.endStage();
     if (spawned.length > 0) {
       process.stderr.write(
-        `also profiled ${spawned.map(({ name: realm }) => realm).join(', ')}, started by the load\n`,
+        `also profiled ${spawned.map(({ name: realm }) => realm).join(', ')}, ${reload ? 'started by the load' : 'workers of the page'}\n`,
       );
     }
     process.stderr.write(`wrote ${files.length} profiles under ${path.relative(root, artifacts)}\n`);
