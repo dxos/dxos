@@ -1321,3 +1321,53 @@ question Q-5: How does a developer add a Source to EDGE?
     - EDGE binding: an operator adds a D1 or Durable Object binding to the EDGE deployment and a Source that names it. Only databases in our Cloudflare account can be mounted.
     - Plugin: a plugin contributes the adapter as a capability and EDGE loads it. EDGE would run third-party code.
 ```
+
+```mdl
+question Q-6: How does EDGE prove to a Source that a request comes from EDGE?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source, SourceAdapter]
+  context: A Source holds a secret, but the spec does not say what form it takes. A Source that is its own worker ([Q-5]) is reachable on the network, so knowing its address must not be enough to query it.
+  options:
+    - Signed request: EDGE signs each request and a timestamp with the secret, so a captured request cannot be sent again.
+    - Bearer token: EDGE sends the secret in a header. A captured request can be sent again until the secret changes.
+    - Mutual TLS: EDGE and the Source each present a certificate. No secret travels in a request.
+```
+
+```mdl
+question Q-7: How is a Source's secret changed and withdrawn?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source]
+  context: A secret that leaks must stop working, and a change must not cut off queries that are in flight.
+  options:
+    - Two secrets: a Source accepts a current and a next secret, so an admin changes one side at a time with no gap.
+    - One secret: an admin replaces the secret on both sides, and queries fail in between.
+```
+
+```mdl
+question Q-8: Where does EDGE keep a Source's secret?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source, F-1.2]
+  context: Mount definitions live in the space's Durable Object ([D-22]). A secret kept beside them is readable by anything that reads that storage.
+  options:
+    - Encrypted apart: the secret is encrypted at rest in a store of its own, and the Source record holds only a reference to it.
+    - With the Source: the secret is a field of the Source record in the space's Durable Object.
+```
+
+```mdl
+question Q-9: May a Source name any address?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source]
+  context: EDGE calls the address an admin gives. An address inside our own network would let an admin of one space make EDGE call a service that the admin cannot reach.
+  options:
+    - Public only: EDGE refuses an address that resolves to a private or internal host.
+    - Allow list: an operator lists the hosts a Source may name.
+    - Any: EDGE calls whatever address the admin gives.
+```
