@@ -71,7 +71,7 @@ export type SpacePluginOptions = {
   invitationPath?: string;
 
   /**
-   * Query parameter name for the invitation code.
+   * Query parameter name for the invitation code; plugin-onboarding has to be given the same one.
    */
   invitationProp?: string;
 

@@ -126,6 +126,9 @@ export const Share = Operation.make({
     authMethod: Schema.Enum(Invitation_AuthMethod),
     multiUse: Schema.Boolean,
     target: Schema.optional(Schema.String),
+    role: Schema.optional(Schema.Enum(SpaceMember_Role)).annotate({
+      description: 'The role the invitation admits with; an administrator when absent.',
+    }),
   }),
   output: Schema.instanceOf(CancellableInvitationObservable),
 });

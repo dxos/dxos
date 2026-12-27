@@ -64,6 +64,13 @@ describe('redactInvitationCodes', () => {
     expect(result?.$set_once).toEqual({ $initial_current_url: 'https://drawing.sh/?a=1' });
   });
 
+  test('removes the account invitation and the address it was made for', () => {
+    const result = redactInvitationCodes(
+      capture({ $current_url: 'https://composer.space/?a=1&accountInvitationCode=A&email=guest%40example.com' }),
+    );
+    expect(result?.properties).toEqual({ $current_url: 'https://composer.space/?a=1' });
+  });
+
   test('removes every occurrence of a repeated parameter', () => {
     const result = redactInvitationCodes(
       capture({
