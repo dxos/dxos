@@ -152,7 +152,50 @@
             }
           ]
         }
-      ]
+      ],
+      "best_oa_location": {
+        "id": "doi:10.1016/s0021-9258(19)52451-6",
+        "doi": "https://doi.org/10.1016/s0021-9258(19)52451-6",
+        "is_oa": true,
+        "landing_page_url": "https://doi.org/10.1016/s0021-9258(19)52451-6",
+        "pdf_url": "https://www.jbc.org/article/S0021-9258(19)52451-6/pdf",
+        "source": {
+          "id": "https://openalex.org/S140251998",
+          "display_name": "Journal of Biological Chemistry",
+          "issn_l": "0021-9258",
+          "issn": ["0021-9258", "1067-8816", "1083-351X"],
+          "is_oa": false,
+          "is_in_doaj": true,
+          "is_core": true,
+          "is_suspected_hijacked": false,
+          "listed_in": [
+            "anvur-scientific",
+            "cwts-core",
+            "doaj",
+            "dongbi-b",
+            "doyens",
+            "jufo-2",
+            "ki-jl-2",
+            "medline",
+            "norway-2",
+            "poland-100",
+            "vabb-shw",
+            "xinrui-top"
+          ],
+          "host_organization": "https://openalex.org/P4310320990",
+          "host_organization_name": "Elsevier BV",
+          "host_organization_lineage": ["https://openalex.org/P4310320990"],
+          "host_organization_lineage_names": ["Elsevier BV"],
+          "type": "journal"
+        },
+        "license": "cc-by",
+        "license_id": "https://openalex.org/licenses/cc-by",
+        "version": "publishedVersion",
+        "is_accepted": true,
+        "is_published": true,
+        "raw_source_name": "Journal of Biological Chemistry",
+        "raw_type": "journal-article"
+      }
     },
     {
       "id": "https://openalex.org/W1979290264",
@@ -228,7 +271,37 @@
             }
           ]
         }
-      ]
+      ],
+      "best_oa_location": {
+        "id": "pmh:oai:https://uwe-repository.worktribe.com/:1043060",
+        "doi": null,
+        "is_oa": true,
+        "landing_page_url": "https://uwe-repository.worktribe.com/output/1043060",
+        "pdf_url": null,
+        "source": {
+          "id": "https://openalex.org/S4306401464",
+          "display_name": "UWE Research Repository (UWE Bristol)",
+          "issn_l": null,
+          "issn": null,
+          "is_oa": false,
+          "is_in_doaj": false,
+          "is_core": false,
+          "is_suspected_hijacked": false,
+          "listed_in": [],
+          "host_organization": "https://openalex.org/I178535277",
+          "host_organization_name": "University of the West of England",
+          "host_organization_lineage": ["https://openalex.org/I178535277"],
+          "host_organization_lineage_names": [],
+          "type": "repository"
+        },
+        "license": "other-oa",
+        "license_id": "https://openalex.org/licenses/other-oa",
+        "version": "acceptedVersion",
+        "is_accepted": true,
+        "is_published": false,
+        "raw_source_name": null,
+        "raw_type": "Journal Article"
+      }
     }
   ],
   "group_by": []

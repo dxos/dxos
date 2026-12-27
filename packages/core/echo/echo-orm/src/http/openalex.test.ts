@@ -292,6 +292,11 @@ describe('openalex profile', () => {
         [1951, 331584],
         [2006, 322860],
       ]);
+      // The second is free to read, but as a page and not as a PDF.
+      expect(objects.works.map(({ pdf }) => pdf)).toEqual([
+        'https://www.jbc.org/article/S0021-9258(19)52451-6/pdf',
+        undefined,
+      ]);
       expect(objects.works.every(({ title }) => typeof title === 'string' && title.length > 0)).toBe(true);
 
       // A ref is the ECHO id of the row that the record names.

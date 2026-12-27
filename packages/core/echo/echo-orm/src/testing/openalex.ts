@@ -36,6 +36,8 @@ export class Work extends Type.makeObject<Work>(DXN.make('com.example.type.work'
     title: Schema.String,
     year: Schema.Number,
     citations: Schema.Number,
+    /** Where to read it for free; a plain string, as many real addresses do not fit `Format.URL`. */
+    pdf: Schema.String.pipe(Schema.optional),
     authors: Schema.Array(Ref.Ref(Person.Person)).pipe(Schema.optional),
   }),
 ) {}
@@ -111,6 +113,8 @@ export const openAlexMount: Mount.Mount = {
           filter: 'cited_by_count',
           sort: 'cited_by_count',
         },
+        // `open_access.oa_url` may be a page about the work rather than its PDF.
+        { kind: 'column', field: 'pdf', column: 'best_oa_location.pdf_url' },
         {
           kind: 'ref',
           field: 'authors',
@@ -373,6 +377,30 @@ const readCursor = (cursor: string, filter: string, sort: string): number => {
 const times = <T>(count: number, make: (index: number) => T): T[] =>
   Array.from({ length: count }, (_, index) => make(index));
 
+/** A PDF of one page that shows `title`, as a `data:` address, so that opening it takes no network. */
+const makePdf = (title: string): string => {
+  const text = title.replace(/[^\x20-\x7e]/g, '?').replace(/[\\()]/g, '\\$&');
+  const content = `BT /F1 24 Tf 72 720 Td (${text}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let file = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = file.length;
+    file += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  const start = file.length;
+  const entries = offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  file += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${entries}`;
+  file += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
+  return `data:application/pdf;base64,${btoa(file)}`;
+};
+
 // The generator's seed is global, so rows are drawn at once, where nothing else can draw in between.
 const makeCollections = (size: OpenAlexSize, caseless: readonly string[]): Record<string, Collection> => {
   random.seed(1);
@@ -413,6 +441,10 @@ const makeCollections = (size: OpenAlexSize, caseless: readonly string[]): Recor
         Math.min(1 + (index % 3), authors.length),
         (position) => authors[(index + position) % authors.length],
       ).map(({ id, display_name }) => ({ author: { id, display_name } })),
+      // A getter, as few of many works are ever sent. Some have no free copy, and some a page but no PDF.
+      get best_oa_location() {
+        return index % 4 === 3 ? null : { pdf_url: index % 4 === 2 ? null : makePdf(title) };
+      },
     };
   });
 
@@ -445,7 +477,7 @@ const makeCollections = (size: OpenAlexSize, caseless: readonly string[]): Recor
       searches: { 'display_name.search': ({ display_name }) => display_name },
     }),
     works: makeCollection(works, caseless, {
-      columns: ['id', 'title', 'display_name', 'publication_year', 'cited_by_count', 'authorships'],
+      columns: ['id', 'title', 'display_name', 'publication_year', 'cited_by_count', 'authorships', 'best_oa_location'],
       texts: {
         'openalex': ({ id }) => [id],
         'display_name': ({ display_name }) => [display_name],
