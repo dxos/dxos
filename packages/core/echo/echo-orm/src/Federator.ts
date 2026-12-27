@@ -48,6 +48,11 @@ export type QueryAnswer = {
    * A source that fails on the first page is left out of the walk, and is named in `sources` of every page.
    */
   next?: string;
+  /**
+   * The rows that match over all pages, before the query's own `skip` and `limit`.
+   * Absent unless every leg of the query counted its own for this page, so also once one of several has no rows left.
+   */
+  total?: number;
   /** One state per mount that maps a type of the query, or that could not be searched for an id it names. */
   sources: SourceAdapter.SourceState[];
 };
@@ -435,6 +440,13 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
             }).pipe(Effect.orDie)
           : undefined;
 
+      const totals = outcomes.flatMap(({ page }) => page?.answer.total ?? []);
+      // A lookup that is cut leaves out keys, and so rows that the sources did not count.
+      const isCounted =
+        totals.length > 0 &&
+        totals.length === outcomes.length &&
+        lookupStates.every(({ state, truncated }) => state === 'ok' && !truncated);
+
       const unlimited = requestLimit === undefined && total === undefined;
       const capped = full || requested > limit;
       return {
@@ -443,6 +455,7 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
           Row.versionOf(leg.mount, answer.mapping, answer.rows[index]),
         ),
         ...(next !== undefined && { next }),
+        ...(isCounted && { total: totals.reduce((sum, matched) => sum + matched, 0) }),
         sources: statesByMount([
           ...lookupStates,
           ...outcomes.map(({ state, page }) => ({

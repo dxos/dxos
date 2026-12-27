@@ -47,7 +47,8 @@ const listOrganizations = (crmSql: SqlClient.SqlClient, idsSql: SqlClient.SqlCli
 ```
 
 `next` is absent on the last page. `sources` holds one state per mount, which says whether the mount answered and
-whether its answer is `truncated`.
+whether its answer is `truncated`. `total` is the number of rows that match,
+and is there only when every source counts them, which SQLite does not do.
 
 `MountIdStore.make` creates its own table, so it takes a client of your own database (`idsSql`). Never give it the
 client of a mounted source, whose schema must stay as it is.

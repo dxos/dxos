@@ -14,6 +14,7 @@ import { HttpAdapter, OpenAlex } from '../index.ts';
 import type * as Mount from '../Mount.ts';
 import * as MountIdStore from '../MountIdStore.ts';
 import * as RowId from '../RowId.ts';
+import type * as SourceAdapter from '../SourceAdapter.ts';
 import * as SqliteAdapter from '../sqlite/SqliteAdapter.ts';
 import {
   type FixtureSize,
@@ -140,6 +141,56 @@ describe('Federator over a web API', () => {
       expect(new Set(idsOf(pages)).size).toBe(150);
       // Each page asks once, for the page of the service that it left.
       expect(service.requests.map((request) => paramsOf(request).get('cursor'))).toEqual(['*', '*', '*']);
+    }),
+  );
+
+  it.effect('F-15.10: a page carries the total that the source reports', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture([openAlexMount]);
+      const pages = yield* walk(federator, organizations, 60);
+      expect(pages.map(({ total }) => total)).toEqual([size.institutions, size.institutions, size.institutions]);
+    }),
+  );
+
+  it.effect('the total of several sources is their sum, when each reports one', ({ expect }) =>
+    Effect.gen(function* () {
+      const other: Mount.Mount = { ...openAlexMount, name: 'people', source: 'people', tag: 4, types: [institutions] };
+      const both = yield* makeFixture([openAlexMount, other]);
+      expect((yield* both.federator.query({ query: organizations.ast, limit: 20 })).total).toBe(size.institutions * 2);
+
+      const mixed = yield* makeFixture([crmMount, openAlexMount]);
+      expect(yield* mixed.federator.query({ query: organizations.ast, limit: 20 })).not.toHaveProperty('total');
+
+      both.service.refuse(429, 1);
+      expect(yield* both.federator.query({ query: organizations.ast, limit: 20 })).not.toHaveProperty('total');
+    }),
+  );
+
+  it.effect('a hop from an anchor that is cut has no total', ({ expect }) =>
+    Effect.gen(function* () {
+      const query = publications.reference('authors');
+      const totalOf = (state: Partial<SourceAdapter.SourceState>) =>
+        Effect.gen(function* () {
+          const { sales } = yield* makeSources(size);
+          const service = makeOpenAlexService(size);
+          const web = HttpAdapter.make({ baseUrl: BASE, profile: OpenAlex.profile, fetch: service.fetch });
+          const [anchor, target] = splitMounts;
+          const alter = (change: (answer: SourceAdapter.SourceAnswer) => SourceAdapter.SourceAnswer) => ({
+            ...web,
+            query: (request: SourceAdapter.SourceQuery) => Effect.map(web.query(request), change),
+          });
+          const federator = Federator.make({
+            mounts: splitMounts,
+            adapters: {
+              [anchor.source]: alter((answer) => ({ ...answer, state: { ...answer.state, ...state } })),
+              [target.source]: alter((answer) => ({ ...answer, total: 9 })),
+            },
+            ids: yield* MountIdStore.make(sales),
+          });
+          return (yield* federator.query({ query: query.ast })).total;
+        });
+      expect(yield* totalOf({})).toBe(9);
+      expect(yield* totalOf({ truncated: true })).toBeUndefined();
     }),
   );
 

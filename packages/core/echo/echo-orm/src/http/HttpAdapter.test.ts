@@ -157,7 +157,51 @@ describe('HttpAdapter', () => {
         scan: false,
         sourceOrder: false,
       });
+      // The adapter checks each row for the text of the filter, so the count of the service may include others.
+      expect(answer).not.toHaveProperty('total');
+
+      const recent = Query.select(Filter.and(Filter.type(Work), Filter.props({ year: Filter.gt(2010) })))
+        .orderBy(Order.property<Work>('citations', 'desc'))
+        .limit(50);
+      const all = yield* ask(publications);
+      const counted = yield* ask(recent);
+      expect(counted.objects).toHaveLength(50);
+      expect(counted.total).toBe(all.objects.filter(({ year }) => Number(year) > 2010).length);
+      expect(counted.total).toBeGreaterThan(50);
     }),
+  );
+
+  it.effect(
+    'the total counts the rows that match, and is absent where the count of the service may not',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const { ask, walk, service } = setup();
+        const total = size.institutions;
+        for (const query of [organizations, organizations.skip(40), organizations.limit(10)]) {
+          const pages = yield* walk(query, { limit: 10 });
+          expect(pages.every((page) => page.total === total)).toBe(true);
+        }
+
+        const byName = Query.select(Filter.type(Organization.Organization, { name: Filter.neq('A') }));
+        const absent = {
+          text: yield* ask(byName),
+          search: yield* ask(Query.select(Filter.and(Filter.type(Organization.Organization), Filter.text('a'))), {
+            mount: countedMount,
+          }),
+          keys: yield* ask(organizations, { constrain: { keys: rowKeys(range(0, 20)) } }),
+          firstKey: yield* ask(people, { constrain: { field: 'organization', keys: rowKeys([7]) } }),
+          split: yield* ask(publications, { constrain: { field: 'authors', keys: rowKeys(range(0, 150)) } }),
+          window: yield* ask(organizations, { limit: 0 }),
+        };
+        for (const [label, answer] of Object.entries(absent)) {
+          expect(answer, label).not.toHaveProperty('total');
+        }
+        service.refuse(429);
+        expect(yield* ask(organizations)).not.toHaveProperty('total');
+
+        const big = setup({ institutions: Limits.MAX_PAGE_ROWS + 10 });
+        expect(yield* big.ask(organizations, { limit: Limits.MAX_PAGE_ROWS + 1 })).not.toHaveProperty('total');
+      }),
   );
 
   it.effect('an order by text says that it is the order of the source', ({ expect }) =>

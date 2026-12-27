@@ -52,6 +52,8 @@ export type SourceAnswer = {
     /** The value is the decimal text of an integer, and sorts as that integer. */
     integer: boolean;
   }[];
+  /** The rows that match, before the query's own `skip` and `limit`; absent when the source does not count them exactly. */
+  total?: number;
   state: SourceState;
 };
 

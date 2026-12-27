@@ -146,8 +146,15 @@ type Context = {
   client: Client;
 };
 
-/** Appends to `found`; returns whether matching rows may be missing. */
-type Read = (window: Window, found: Found[]) => Effect.Effect<boolean, ReadError>;
+type ReadResult = {
+  /** Matching rows may be missing. */
+  cut: boolean;
+  /** The rows that match, where the service counts the same ones. */
+  total?: number;
+};
+
+/** Appends to `found`. */
+type Read = (window: Window, found: Found[]) => Effect.Effect<ReadResult, ReadError>;
 
 const query = (
   options: HttpAdapterOptions,
@@ -166,10 +173,12 @@ const query = (
     const found: Found[] = [];
     // One row past the cap tells an answer that is cut from one that just fits.
     const window = { position, skip: position ? 0 : skip, wanted: Math.min(limit, Limits.MAX_PAGE_ROWS + 1) };
-    const { state, cut, records } = yield* read(window, found).pipe(
-      Effect.map((cut) => ({ state: 'ok' as const, cut, records: found })),
+    const { state, cut, total, records } = yield* read(window, found).pipe(
+      Effect.map((result) => ({ total: undefined, ...result, state: 'ok' as const, records: found })),
       // A source that is refused gives no rows, so that a retry of the page passes over none.
-      Effect.catchTag('LimitedError', () => Effect.succeed({ state: 'limited' as const, cut: false, records: [] })),
+      Effect.catchTag('LimitedError', () =>
+        Effect.succeed({ state: 'limited' as const, cut: false, total: undefined, records: [] }),
+      ),
     );
     const sqlMs = performance.now() - start;
 
@@ -182,16 +191,18 @@ const query = (
     const positions = yield* readable(request, () =>
       kept.map(({ row, token, index }) => [...sortValuesOf(compiled, row), token, index]),
     );
+    const truncated = compiled.truncated || cut || kept.length < records.length;
     return {
       mapping,
       rows: kept.map(({ row }) => row),
       objects,
       positions,
       order: order.map(({ direction, integer }) => ({ direction, integer })),
+      ...(total !== undefined && !truncated && { total }),
       state: {
         mount: mount.name,
         state,
-        truncated: compiled.truncated || cut || kept.length < records.length,
+        truncated,
         scan: false,
         sourceOrder: !ordersHere && order.some(({ text }) => text),
         sqlMs,
@@ -254,6 +265,7 @@ const readList =
       const drops = compiled.firstKeyOf !== undefined || compiled.checks.length > 0 || batches.length > 1;
       let skip = drops ? window.skip : 0;
       let cut = false;
+      let total: number | undefined;
       let place: Place | undefined = window.position
         ? yield* Effect.fromResult(resume(window.position, batches.length))
         : startAt(drops ? 0 : window.skip, profile);
@@ -266,17 +278,19 @@ const readList =
             ? profile.maxPageSize
             : Math.min(drop + window.wanted - found.length, profile.maxPageSize);
         if (page.kind === 'number' && page.page * pageSize > profile.maxOffset) {
-          return true;
+          return { cut: true };
         }
         const last = found.at(-1);
         if (client.isSpent() && last && !window.whole) {
           // Going on from the last row would scan the same records again, and might never reach the next match.
           found[found.length - 1] = { ...last, token: tokenOf(batch, page), index: drop - 1 };
-          return true;
+          return { cut: true };
         }
 
         const { filters } = batches[batch];
         const answer: ServiceProfile.HttpRecords = yield* client.list({ ...plan, filters, order, page, pageSize });
+        // The service also counts the rows that are dropped here.
+        total = drops ? undefined : answer.total;
         const token = tokenOf(batch, page);
         for (const [index, record] of answer.records.entries()) {
           if (index < drop) {
@@ -297,7 +311,7 @@ const readList =
         }
         place = nextPlace(place, answer, pageSize, batches.length);
       }
-      return cut;
+      return { cut, total };
     });
 
 /** Reads records by key, in the order of `keys`. */
@@ -347,7 +361,7 @@ const readKeys =
           }
         }
       }
-      return false;
+      return { cut: false };
     });
 
 /** Reads every row with `readAll` and orders them here, as the service orders one request at a time. */
@@ -359,7 +373,7 @@ const sorted =
         return yield* Effect.fromResult(misplaced());
       }
       if (wanted === 0) {
-        return false;
+        return { cut: false };
       }
 
       const { order } = compiled;
@@ -374,7 +388,7 @@ const sorted =
 
       // Not `found`, as a part of the rows is no first part of their order.
       const all: Found[] = [];
-      const cut = yield* readAll({ skip: 0, wanted: Number.POSITIVE_INFINITY, whole: true }, all);
+      const { cut } = yield* readAll({ skip: 0, wanted: Number.POSITIVE_INFINITY, whole: true }, all);
       const entries = yield* readable(request, () =>
         all.map(({ row }) => ({ row, keys: toKeys(sortValuesOf(compiled, row)) })),
       );
@@ -386,7 +400,7 @@ const sorted =
           .slice(skip, skip + wanted)
           .map(({ row }, index) => ({ row, token: SORTED_TOKEN, index })),
       );
-      return cut;
+      return { cut };
     });
 
 /** The page a list goes on from, whose first `drop` records are left out. */
