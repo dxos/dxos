@@ -572,10 +572,10 @@ const makePlan = (
           });
     }
 
-    // Each source would apply the window to its own anchors alone.
+    // Each source would apply the limit to its own anchors alone; a skip does count per source.
     const shared =
       links.length > 0 &&
-      (totalLimit(traversal.anchor) !== undefined || totalSkip(traversal.anchor) > 0) &&
+      totalLimit(traversal.anchor) !== undefined &&
       anchors.some(({ mount }) => mount.name !== anchors[0].mount.name);
     if (!crosses && !shared) {
       // With no link at all, the source says what is wrong with the traversal.

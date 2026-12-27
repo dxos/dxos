@@ -1041,6 +1041,38 @@ describe('Federator', () => {
     }),
   );
 
+  it.effect('an anchor over two mounts with a skip and no limit is joined by each source, past 1,000 rows', () =>
+    Effect.gen(function* () {
+      const { federator, requests, sales } = yield* makeFixture({
+        setup: [
+          `WITH RECURSIVE ids(id) AS (SELECT 1001 UNION ALL SELECT id + 1 FROM ids WHERE id < 1100)
+            INSERT INTO organizations (org_id, title) SELECT id, 'late ' || id FROM ids`,
+          `WITH RECURSIVE ids(id) AS (SELECT 101 UNION ALL SELECT id + 1 FROM ids WHERE id < 1000)
+            INSERT INTO organizations (org_id, title) SELECT id, 'early ' || id FROM ids`,
+          'UPDATE contacts SET org_id = CASE WHEN contact_id <= 5 THEN 3 ELSE 1000 + contact_id END',
+        ],
+      });
+      yield* sales.unsafe('UPDATE orders SET contact_id = 1 + total_cents % 10');
+      const members = organizations.skip(5).referencedBy(Person.Person, 'organization');
+      const answer = yield* federator.query({ query: members.ast, limit: 500 });
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['crm', 'crm2']);
+      expect(answer.sources.some(({ truncated }) => truncated)).toBe(false);
+      // The first five contacts of each mount belong to an organization the skip leaves out.
+      const everyone = yield* federator.query({ query: people.ast, limit: 500 });
+      const expected = idsOf([everyone]).filter((_, index) => index % size.contacts >= 5);
+      expect(expected).toHaveLength(110);
+      expect(idsOf([answer])).toEqual(expected);
+
+      requests.length = 0;
+      const placed = yield* federator.query({ query: members.referencedBy(SalesOrder, 'contact').ast, limit: 500 });
+      expect(requests.map(({ mount }) => mount.name)).toEqual(['crm', 'sales']);
+      const all = yield* federator.query({ query: orders.ast, limit: 500 });
+      const wanted = all.rows.filter(({ contact }) => expected.some((id) => refersTo(contact, id)));
+      expect(wanted.length).toBeGreaterThan(0);
+      expect(idsOf([placed])).toEqual(wanted.map(({ id }) => id));
+    }),
+  );
+
   it.effect('a traversal after a windowed anchor is refused by what it crosses', () =>
     Effect.gen(function* () {
       const { federator } = yield* makeFixture();
