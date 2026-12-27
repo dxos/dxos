@@ -307,6 +307,8 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           op.pipe(Effect.orDie, Effect.flatMap(follow));
 
         yield* follow(harness.wake());
+        // The chat may run in another tab, whose unfinished work this process then goes on with.
+        yield* call(harness.takeOver).pipe(Effect.forever, Effect.forkScoped);
 
         return {
           // Runs on a fresh spawn only, never on a resume, which is what a hibernated process gets.

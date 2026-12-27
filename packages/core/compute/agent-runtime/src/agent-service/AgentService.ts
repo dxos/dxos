@@ -15,6 +15,7 @@ import * as Stream from 'effect/Stream';
 import { SessionConfig } from '@dxos/ai';
 import {
   AiContext,
+  ChatLock,
   type DelegationStrategy,
   type MakeTurnProducer,
   type ThreadingOptions,
@@ -263,6 +264,8 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
     Agent.Service,
     Effect.gen(function* () {
       const processManager = yield* Process.ManagerService;
+      const serviceScope = yield* Effect.scope;
+      const tabs = yield* ChatLock.announcements;
       // Spaces an edge session has been opened on this run. One remote runtime spans them all and
       // cannot enumerate them, so this is what `hydrate` has to walk.
       const remoteSpaces = new Set<SpaceId>();
@@ -350,7 +353,67 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
         return definition;
       };
 
+      const hydrateAgent = (agent: Process.Any, executable: SessionProcessDefinition) =>
+        agent
+          .hydrate(executable)
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.sync(() => log.warn('agent hydrate skipped', { pid: agent.pid, cause: Cause.pretty(cause) })),
+            ),
+          );
+
+      /**
+       * Revives the process of a chat another tab began to run, once that tab has stopped: the tab may have closed with
+       * the work unfinished. A process that is live here goes on with it by itself (`Harness.takeOver`).
+       */
+      const takeOver = Effect.fnUntraced(function* (chatId: ChatLock.ChatId) {
+        yield* ChatLock.whenFree(chatId);
+        const live = (yield* processManager.processTree).some(
+          (process) => process.environment.conversation === chatId && !Process.isTerminal(process.state),
+        );
+        if (live) {
+          return;
+        }
+        const left = yield* processManager.handles({ key: SESSION_PROCESS_KEY });
+        for (const agent of left.filter(({ environment }) => environment.conversation === chatId)) {
+          yield* hydrateAgent(agent, makeExecutable());
+        }
+      });
+      /** Stops the copy of a process here that a person stopped in another tab. */
+      const stopTwin = Effect.fnUntraced(function* (chatId: ChatLock.ChatId, pid: string | undefined) {
+        for (const [id, { handle }] of sessionCache) {
+          if (handle.pid === pid) {
+            sessionCache.delete(id);
+          }
+        }
+        for (const agent of yield* processManager.handles({ key: SESSION_PROCESS_KEY })) {
+          if (agent.environment.conversation === chatId && agent.pid === pid) {
+            yield* agent.terminate();
+          }
+        }
+      });
+      let following = false;
+      const followOtherTabs = Effect.gen(function* () {
+        const waiting = new Set<ChatLock.ChatId>();
+        while (true) {
+          const { event, chat: chatId, pid } = yield* tabs.next;
+          if (event === 'stop') {
+            yield* stopTwin(chatId, pid).pipe(Effect.forkIn(serviceScope));
+          } else if (!waiting.has(chatId)) {
+            waiting.add(chatId);
+            yield* takeOver(chatId).pipe(
+              Effect.ensuring(Effect.sync(() => waiting.delete(chatId))),
+              Effect.forkIn(serviceScope),
+            );
+          }
+        }
+      });
+
       const hydrateAgents = Effect.fnUntraced(function* () {
+        if (!following) {
+          following = true;
+          yield* followOtherTabs.pipe(Effect.forkIn(serviceScope));
+        }
         // Handles cached before shutdown are suspended and no longer registered with the manager.
         sessionCache.clear();
 
@@ -376,13 +439,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
         ];
         log('agent hydrate', { count: agents.length });
         for (const { agent, executable } of agents) {
-          yield* agent
-            .hydrate(executable)
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.sync(() => log.warn('agent hydrate skipped', { pid: agent.pid, cause: Cause.pretty(cause) })),
-              ),
-            );
+          yield* hydrateAgent(agent, executable);
         }
       });
 
@@ -553,7 +610,19 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
               Effect.flatMap((next) => next.submitPrompt(prompt, submitOptions)),
               Effect.provide(databaseContext),
             );
-          const session = makeSession(handle, chat, feed, releaseSession, isFinished, resubmit);
+          // A running turn ends its threads itself; those of a process that was idle, or gone, end here.
+          const afterStop = Effect.gen(function* () {
+            yield* tabs.announce({ event: 'stop', chat: ChatLock.idOf(feed), pid: handle.pid });
+            const policy = { ...TrajectoryStore.DEFAULT_THREAD_POLICY, ...opts?.threading?.()?.policy };
+            // Threads on EDGE are left to its next process, as what the last one wrote may not have reached this device.
+            if (location !== 'edge') {
+              yield* ChatLock.ifFree(
+                ChatLock.idOf(feed),
+                TrajectoryStore.endAbandonedThreads(feed, { pending: [], policy }),
+              );
+            }
+          }).pipe(lockFor(chat.id).withPermits(1), Effect.provide(databaseContext));
+          const session = makeSession(handle, chat, feed, releaseSession, afterStop, isFinished, resubmit);
           sessionCache.set(chat.id, {
             model,
             harness,
@@ -943,6 +1012,7 @@ const makeSession = (
   chat: Agent.Session,
   feed: Feed.Feed,
   releaseSession: () => void,
+  afterStop: Effect.Effect<void>,
   isFinished: Effect.Effect<boolean>,
   resubmit: (prompt: Agent.Event['content'], options?: PromptOptions) => Effect.Effect<void>,
 ): SessionHandle => ({
@@ -987,6 +1057,6 @@ const makeSession = (
   // The stopped turn's queue entry is NOT discarded here: `terminate` blocks while a tool holds the
   // turn open, so anything it did afterwards would land after the reader's next prompt. The next
   // process to spawn on this feed discards what it inherits instead (see `onSpawn` in agent-process).
-  terminate: () => process.terminate().pipe(Effect.tap(() => Effect.sync(releaseSession))),
+  terminate: () => process.terminate().pipe(Effect.andThen(afterStop), Effect.andThen(Effect.sync(releaseSession))),
   subscribeEphemeral: (options) => process.subscribeEphemeral(options),
 });
