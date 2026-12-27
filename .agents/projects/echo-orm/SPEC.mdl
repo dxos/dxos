@@ -1521,3 +1521,11 @@ decision D-58: Two secrets. A Source accepts a current and a next secret, so an 
   answers: Q-7
   affects: [Source]
 ```
+
+```mdl
+decision D-59: Encrypted apart. A Source's secret is encrypted at rest in a store of its own, and the Source record holds only a reference to it.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-8
+  affects: [Source, F-1.2]
+```
