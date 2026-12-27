@@ -6,6 +6,16 @@
 # status: active | paused | blocked | ended
 
 projects:
+  - name: echo-orm
+    status: active
+    user: burdon
+    host: burdon-mbp-2123
+    created: 2026-12-27
+    summary: 'Mount external SQL databases (D1, DO SQLite) into a space: tables map onto ECHO types, rows are fetched on demand through EDGE, cached with a bound and written back with a version check, so a space is no longer limited to what replicates.'
+    tasks: .agents/projects/echo-orm/TASKS.md
+    design: .agents/projects/echo-orm/DESIGN.md
+    prs: []
+    resume: 'DESIGN.md drafted and awaiting approval by burdon. Next: on approval, write the phase 1 plan (read-only federator in a new private package @dxos/echo-orm).'
   - name: script-cursor-pipelines
     status: active
     user: dmaretskyi

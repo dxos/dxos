@@ -1,0 +1,65 @@
+# ECHO ORM — Tasks
+
+_Resume: get the user's approval of DESIGN.md, then write the phase 1 implementation plan. Uncommitted: none. Last: design drafted._
+
+Design and decisions: [DESIGN.md](./DESIGN.md).
+
+## Phase 0: design
+
+Agree the design before any code.
+
+### Tasks
+
+- [x] **Clarify goals with the user** — nine decisions recorded in DESIGN.md.
+- [x] **Write DESIGN.md** — architecture, data model, protocol, performance limits, test strategy.
+- [ ] **User approves DESIGN.md**
+- [ ] **Check the Cloudflare limits marked (p) against current documentation**
+- [ ] **Resolve open question 1** — whether `@effect/sql-d1` exists at the pinned Effect version.
+
+## Phase 1: read-only federator
+
+A new private package `@dxos/echo-orm` that answers ECHO queries from foreign SQLite databases, with no
+client change.
+
+### Tasks
+
+- [ ] **Create the package** — `private: true`, a `slice` from `.config/slices.yml`.
+- [ ] **Define `Mount`, `TypeMapping`, `FieldMapping`, `IdStrategy` schemas and mapping validation**
+- [ ] **Build the fixture** — `crm` and `sales` SQLite databases and a row generator.
+- [ ] **Write the SQL compiler** — AST plus mapping to one statement per mount; sqlite dialect.
+- [ ] **Write the federator** — route, push down, cross-source hop, merge, keyset cursors, limits.
+- [ ] **Implement the three id strategies**
+- [ ] **Federator tests and differential tests against replicated ECHO objects**
+
+## Phase 2: client read path
+
+- [ ] **`MountQuerySource`** — read `docs/SYNC_QUERIES.md` §3.2 first.
+- [ ] **`MountLoadBackend` and the routing change in `hypergraph.ts`**
+- [ ] **Runtime types from a mapping**
+- [ ] **In-process `MountService` for tests; a story showing mapped rows in `useQuery`**
+
+## Phase 3: writes
+
+- [ ] **`RowObjectCore`** — field patch with a version, modelled on `feed-object-core.ts`.
+- [ ] **`patch`, `create`, `remove`, write state, typed errors**
+- [ ] **Change notices over `watch`**
+
+## Phase 4: cache and offline
+
+- [ ] **Row and result cache tables (migration)**
+- [ ] **Stale flag, partial fan-out results, offline answers**
+
+## Phase 5: typed objects
+
+- [ ] **Static type validation and binding to existing types**
+- [ ] **`introspect` and `codegen` tools**
+
+## Phase 6: EDGE
+
+- [ ] **Host the federator in `dxos/edge`; D1 and DO adapters; admin calls; auth**
+- [ ] **Adapter contract tests under workerd**
+
+## Phase 7: performance
+
+- [ ] **`pnpm perf` scenario over a 1 M row fixture**
+- [ ] **Scan detection and limit reporting**
