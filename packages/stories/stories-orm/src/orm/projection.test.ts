@@ -7,6 +7,7 @@ import * as Layer from 'effect/Layer';
 import { describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { layerMemory } from '@dxos/sql-sqlite/Platform';
 import { Organization, Person } from '@dxos/types';
 
@@ -15,7 +16,7 @@ import { crmMount } from './mapping.ts';
 import { makeProjection } from './projection.ts';
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
-  Effect.runPromise(effect.pipe(Effect.provide(layerMemory.pipe(Layer.orDie))) as Effect.Effect<A, E>);
+  EffectEx.runPromise(effect.pipe(Effect.provide(layerMemory.pipe(Layer.orDie))) as Effect.Effect<A, E>);
 
 describe('projection', () => {
   test('maps foreign rows onto existing ECHO types', () =>
