@@ -30,6 +30,7 @@ import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Menu from '@dxos/react-ui/Menu';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as ScrollContainer from '@dxos/react-ui/ScrollContainer';
 import * as Splitter from '@dxos/react-ui/Splitter';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
@@ -40,6 +41,9 @@ import { Organization, Person } from '@dxos/types';
 import { type PageRequest, type QueryPage } from '../../orm/index.ts';
 
 const PAGE_SIZE = 50;
+
+/** Short enough that the card at an edge stays readable. */
+const FADE_HEIGHT = 'h-8';
 
 /** The inset of a card from its column's edge, which both search rows take. */
 const SEARCH_INSET = 'px-3';
@@ -292,6 +296,32 @@ const QueryStatus = ({ paged: { objects, page, error, hasMore, loadMore }, pager
     )}
   </Toolbar.Root>
 );
+
+/** A panel body whose list fades out at an edge it has scrolled past, so a cut card reads as more to come. */
+const FadedBody = ({ children }: PropsWithChildren) => {
+  const [edges, setEdges] = useState({ top: false, bottom: true });
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const body = bodyRef.current;
+    const handleScroll = ({ target }: Event) => {
+      if (target instanceof HTMLElement) {
+        const top = target.scrollTop > 0;
+        const bottom = target.scrollTop + target.clientHeight < target.scrollHeight - 1;
+        setEdges((previous) => (previous.top === top && previous.bottom === bottom ? previous : { top, bottom }));
+      }
+    };
+    // Scroll events do not bubble, and the scroller is inside the list, so they are read on the way down.
+    body?.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    return () => body?.removeEventListener('scroll', handleScroll, { capture: true });
+  }, []);
+  return (
+    <Panel.Body classNames='relative' ref={bodyRef}>
+      {children}
+      <ScrollContainer.Fade edge='top' visible={edges.top} classNames={FADE_HEIGHT} />
+      <ScrollContainer.Fade edge='bottom' visible={edges.bottom} classNames={FADE_HEIGHT} />
+    </Panel.Body>
+  );
+};
 
 type LoadingRowProps = {
   /** Rows loaded so far; the next page is asked for again each time it grows. */
@@ -823,7 +853,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                     </Layout.Flex>
                   </Layout.Flex>
                 </Panel.Header>
-                <Panel.Body>
+                <FadedBody>
                   <Listbox.Root
                     items={options}
                     // Rows are mounted only near the view; `measured` because the loading row is shorter than the rest.
@@ -861,7 +891,7 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                     </Listbox.Viewport>
                     <Listbox.Empty>No organizations match.</Listbox.Empty>
                   </Listbox.Root>
-                </Panel.Body>
+                </FadedBody>
                 <Panel.Footer>
                   <QueryStatus paged={organizations} />
                 </Panel.Footer>
@@ -895,13 +925,13 @@ export const OrmBrowser = ({ runQuery, loadStats, annotations }: OrmBrowserProps
                       </Layout.Flex>
                     </Layout.Flex>
                   </Panel.Header>
-                  <Panel.Body>
+                  <FadedBody>
                     <Masonry.Root Tile={PersonTile}>
                       <Masonry.Content>
                         <Masonry.Viewport items={people.objects} getId={(person) => person.id} />
                       </Masonry.Content>
                     </Masonry.Root>
-                  </Panel.Body>
+                  </FadedBody>
                   <Panel.Footer>
                     <QueryStatus paged={people} pager />
                   </Panel.Footer>
