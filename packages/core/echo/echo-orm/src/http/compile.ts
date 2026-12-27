@@ -24,11 +24,13 @@ export type Compiled = {
   /** The most rows to return, which may be 0. */
   limit: number;
   skip: number;
-  /** A predicate was not sent or may lose rows, or `skip` passes the profile's `maxOffset`. */
+  /** Matching rows may be missing: the answer is cut, or the service leaves out some rows that match. */
   truncated: boolean;
   /**
    * Rows are read by key: the keys, as {@link spellKey} spells them.
-   * No row matches when it is empty; a row must also pass `plan.filters` when there are any.
+   * An empty array means that no request is sent and no row returned: with `truncated` the answer is cut, as a
+   * predicate cannot be sent or `skip` passes the profile's `maxOffset`; without it no row can match.
+   * A row must also pass `plan.filters` when there are any.
    */
   keys?: readonly string[];
   /** A single ref whose reverse lookup must drop rows whose first key, as {@link spellKey} spells it, is not in `keys`. */
@@ -41,8 +43,10 @@ type Predicate = {
   /** The keys a row must be among; empty when no row can match. */
   readonly keys?: ReadonlySet<string>;
   readonly firstKeyOf?: Compiled['firstKeyOf'];
-  /** The parts do not say exactly what the filter does. */
+  /** The parts leave out some rows that match. */
   readonly truncated: boolean;
+  /** The service cannot take the filter, so no row may be returned for it. */
+  readonly unsent?: boolean;
 };
 
 /** A query over one collection, before it becomes a plan. */
@@ -65,8 +69,8 @@ type ValueMapping = Extract<Mount.FieldMapping, { kind: 'column' | 'enum' }>;
 const ALL: Predicate = { filters: [], truncated: false };
 const NONE: Predicate = { filters: [], keys: new Set(), truncated: false };
 
-/** Stands for a filter that cannot be sent, so rows that fail it are returned too. */
-const UNSENT: Predicate = { filters: [], truncated: true };
+/** Stands for a filter that cannot be sent; unlike `NONE`, its negation is not known to match every row. */
+const UNSENT: Predicate = { filters: [], truncated: true, unsent: true };
 
 /** Translates an ECHO query over one mapped type into one list request of a web API. */
 export const compile = (
@@ -77,7 +81,10 @@ export const compile = (
     const selection = yield* compileSelection(request.query, request);
     const { mapping, order, skip } = selection;
     const constraint = yield* compileConstraint(request.constrain, mapping, request);
-    const { filters, keys, firstKeyOf, truncated } = and([selection.where, constraint]);
+    const where = and([selection.where, constraint]);
+    // Rows that fail a predicate must not pass for an answer, so it is cut instead.
+    const cut = where.unsent || skip > profile.maxOffset;
+    const { filters, keys, firstKeyOf, truncated } = cut ? { ...NONE, truncated: true } : where;
     const limit = Math.max(0, Math.trunc(Math.min(request.limit, selection.limit ?? request.limit)));
 
     return {
@@ -102,7 +109,7 @@ export const compile = (
       ],
       limit,
       skip,
-      truncated: truncated || skip > profile.maxOffset,
+      truncated,
       ...(keys && { keys: [...keys] }),
       ...(firstKeyOf && { firstKeyOf }),
     };
@@ -241,8 +248,7 @@ const compileConstraint = (
     return unsupported(`Query property is not a mapped ref: ${property}`);
   }
   if (field?.filter === undefined) {
-    // Without the constraint, every row of the collection would pass for one of the hop.
-    return Result.succeed({ ...NONE, truncated: true });
+    return Result.succeed(UNSENT);
   }
   const target = refTarget(field, context);
   // `Row` shows no ref to a row that no mount maps, or that several columns key.
@@ -366,7 +372,7 @@ const compileKeys = (keys: readonly RowId.RowKey[], mapping: Mount.TypeMapping):
   mapping.id.columns.length === 1
     ? { ...ALL, keys: new Set(keys.map(([key]) => spellKey(mapping, key))) }
     : // A service addresses a record by one value.
-      { ...NONE, truncated: keys.length > 0 };
+      UNSENT;
 
 const compileTextSearch = (
   { text, searchKind }: QueryAST.FilterTextSearch,
@@ -401,10 +407,14 @@ const and = (predicates: readonly Predicate[]): Predicate =>
     if (isNone(left) || isNone(right)) {
       return isNone(left) ? left : right;
     }
-    const keys = left.keys && right.keys ? intersect(left.keys, right.keys) : (left.keys ?? right.keys);
+    // Only one ref's first key can be checked.
     const samePath = left.firstKeyOf?.path === right.firstKeyOf?.path;
+    if (left.unsent || right.unsent || (left.firstKeyOf && right.firstKeyOf && !samePath)) {
+      return UNSENT;
+    }
+    const keys = left.keys && right.keys ? intersect(left.keys, right.keys) : (left.keys ?? right.keys);
     const firstKeyOf =
-      left.firstKeyOf && right.firstKeyOf && samePath
+      left.firstKeyOf && right.firstKeyOf
         ? { ...left.firstKeyOf, keys: intersect(left.firstKeyOf.keys, right.firstKeyOf.keys) }
         : (left.firstKeyOf ?? right.firstKeyOf);
     if (keys?.size === 0 || firstKeyOf?.keys.size === 0) {
@@ -414,8 +424,7 @@ const and = (predicates: readonly Predicate[]): Predicate =>
       filters: [...left.filters, ...right.filters],
       ...(keys && { keys }),
       ...(firstKeyOf && { firstKeyOf }),
-      // Only one ref's first key can be checked, so rows that fail the other are returned too.
-      truncated: left.truncated || right.truncated || Boolean(left.firstKeyOf && right.firstKeyOf && !samePath),
+      truncated: left.truncated || right.truncated,
     };
   }, ALL);
 

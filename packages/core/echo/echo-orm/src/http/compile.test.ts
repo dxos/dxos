@@ -143,8 +143,8 @@ const predicateOf = (type: Filter.Any, ...filters: Filter.Any[]) => {
 };
 
 const sent = (...filters: unknown[]) => ({ filters, truncated: false, keys: undefined, firstKeyOf: undefined });
-const dropped = { ...sent(), truncated: true };
 const nothing = { ...sent(), keys: [] };
+const cut = { ...nothing, truncated: true };
 
 const byName = (name: Filter.Any | string) => Filter.props({ name });
 const byYear = (year: Filter.Any | number | string) => Filter.props({ year });
@@ -225,11 +225,11 @@ describe('compile', () => {
       sent({ param: 'about.search', op: 'search', values: ['lab'] }),
     );
     expect(predicateOf(organizationType, Filter.text(' '))).toEqual(nothing);
-    expect(predicateOf(personType, Filter.text('ada'))).toEqual(dropped);
-    expect(predicateOf(organizationType, Filter.text('lab', { type: 'vector' }))).toEqual(dropped);
+    expect(predicateOf(personType, Filter.text('ada'))).toEqual(cut);
+    expect(predicateOf(organizationType, Filter.text('lab', { type: 'vector' }))).toEqual(cut);
   });
 
-  it('a predicate the service cannot take is dropped and the answer truncated', ({ expect }) => {
+  it('a predicate the service cannot take cuts the answer', ({ expect }) => {
     const cases: [Filter.Any, Filter.Any][] = [
       [organizationType, Filter.props({ website: 'https://dxos.org' })],
       [organizationType, Filter.props({ unmapped: 1 })],
@@ -247,15 +247,13 @@ describe('compile', () => {
       [workType, Filter.not(byYear(Filter.gt(2020)))],
     ];
     for (const [type, filter] of cases) {
-      expect(predicateOf(type, filter), Filter.pretty(filter)).toEqual(dropped);
+      expect(predicateOf(type, filter), Filter.pretty(filter)).toEqual(cut);
     }
   });
 
-  it('a dropped predicate leaves those beside it', ({ expect }) => {
-    expect(predicateOf(organizationType, byName('A'), Filter.props({ website: 'https://dxos.org' }))).toEqual({
-      ...sent({ param: 'display_name', op: 'eq', values: ['A'] }),
-      truncated: true,
-    });
+  it('one predicate that cannot be sent cuts the answer of those beside it', ({ expect }) => {
+    expect(predicateOf(organizationType, byName('A'), Filter.props({ website: 'https://dxos.org' }))).toEqual(cut);
+    expect(predicateOf(organizationType, Filter.props({ website: 'https://dxos.org' }), byName('A'))).toEqual(cut);
   });
 
   it('an or over one parameter is an in', ({ expect }) => {
@@ -307,7 +305,7 @@ describe('compile', () => {
 
       expect(predicateOf(organizationType, Filter.id(person, EntityId.random()))).toEqual(nothing);
       expect(predicateOf(organizationType, Filter.id(first, second), Filter.id(second)).keys).toEqual(['I5']);
-      expect(predicateOf(organizationType, Filter.not(Filter.id(first)))).toEqual(dropped);
+      expect(predicateOf(organizationType, Filter.not(Filter.id(first)))).toEqual(cut);
 
       const constrained = compiled(Query.select(Filter.id(first, second)), { constrain: { keys: [[5n], [6n]] } });
       expect(constrained.keys).toEqual(['I5']);
@@ -392,6 +390,25 @@ describe('compile', () => {
     }),
   );
 
+  it.effect('filters on two single refs cut the answer, as only one first key can be checked', ({ expect }) =>
+    Effect.gen(function* () {
+      const organization = yield* refTo(organizations, 7n);
+      const second: Mount.FieldMapping = {
+        kind: 'ref',
+        field: 'employer',
+        columns: ['affiliations.0.institution.id'],
+        target: organizations.typename,
+        filter: 'affiliations.institution.id',
+      };
+      const mapping: Mount.TypeMapping = { ...people, fields: [...people.fields, second] };
+      const { plan, keys, truncated } = compiled(
+        Query.select(Filter.and(personType, Filter.props({ organization, employer: organization }))),
+        { mount: { ...mount, types: [organizations, mapping] } },
+      );
+      expect({ filters: plan.filters, keys, truncated }).toEqual({ filters: [], keys: [], truncated: true });
+    }),
+  );
+
   it('a ref key is spelled by the mount that maps its target', ({ expect }) => {
     const target: Mount.Mount = { ...mount, name: 'other', tag: 4, types: [{ ...organizations, id: idOf('X') }] };
     const constrain = { field: 'organization', keys: [[7n]] };
@@ -433,8 +450,12 @@ describe('compile', () => {
     expect(pick(query.skip(5).limit(20))).toEqual({ pageSize: 20, limit: 20, skip: 5, truncated: false });
     expect(pick(query.limit(20).skip(5))).toEqual({ pageSize: 15, limit: 15, skip: 5, truncated: false });
     expect(pick(query.limit(5).skip(20)).limit).toBe(0);
-    expect(pick(query.skip(10_000)).truncated).toBe(false);
-    expect(pick(query.skip(20_000)).truncated).toBe(true);
+    const past = (skip: number) => {
+      const { keys, truncated } = compiled(query.skip(skip));
+      return { keys, truncated };
+    };
+    expect(past(10_000)).toEqual({ keys: undefined, truncated: false });
+    expect(past(20_000)).toEqual({ keys: [], truncated: true });
   });
 
   it('query clauses that are not one list request are refused', ({ expect }) => {
