@@ -124,7 +124,7 @@ git diff --stat "$BASE"...HEAD
 
 - Every claim points at evidence: a test name, a file path, a log line, a measurement, a link.
 - Write each slot per the `readable-prose` skill. Length is earned by content; a one-line fix gets
-  short slots even with five sections.
+  short slots even with six sections.
 - Binaries (screenshots, videos, diagram PNGs) are attached with `gh --attach` so they render inline,
   falling back to the R2 bucket — both per the `hosting-artifacts` skill. Never commit them to make
   them visible.

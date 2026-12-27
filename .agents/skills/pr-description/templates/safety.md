@@ -27,7 +27,7 @@ Each answer cell starts with exactly one of the words shown, followed, where the
 | ------------------- | -------------------------------------------------------------------------------------------------- |
 | `{{CHANGES_TESTS}}` | `No`, or `Yes: <which tests> — <why the old expectation was wrong or obsolete>`.                   |
 | `{{ADDS_TESTS}}`    | `No: <why none is needed>`, or `Yes: <file> — <what it covers>`.                                   |
-| `{{NEW_APIS}}`      | `No`, or `Yes: <the names of the entries marked added or changed in the API section>`.              |
+| `{{NEW_APIS}}`      | `No`, or `Yes: <the names of the API section's entries>`, whenever that section is not `None.`   |
 | `{{STORAGE}}`       | `No`, or `Yes: <what persisted data changes shape> — <the migration>`.                             |
 | `{{WIRE}}`          | `No`, or `Yes: <which protocol or message> — <how old and new peers interoperate>`.                |
 | `{{REVERTABLE}}`    | `Yes`, or `No: <what a revert would leave behind>`.                                                |
