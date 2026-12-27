@@ -97,6 +97,36 @@ describe('Row', () => {
     expect('organization' in json).toBe(false);
   });
 
+  test('a ref to a target with a multi-column id is omitted', async ({ expect }) => {
+    const target: Mount.TypeMapping = { ...organizations, id: { kind: 'hash', columns: ['org_id', 'phase'] } };
+    const mount = { ...crmMount, types: [contacts, target] };
+    const json = await run(Row.toEchoJson(mount, contacts, contactRow, { mounts: [mount] }));
+    expect('organization' in json).toBe(false);
+    expect(json.fullName).toBe('Ada Lovelace');
+  });
+
+  test('a null column leaves no hole in an array', async ({ expect }) => {
+    const mapping: Mount.TypeMapping = {
+      ...contacts,
+      fields: [
+        { kind: 'column', field: 'emails.0.value', column: 'mail' },
+        { kind: 'column', field: 'emails.1.value', column: 'other' },
+        { kind: 'column', field: 'urls.1.value', column: 'site' },
+        { kind: 'column', field: 'tags', column: 'tags', codec: 'json' },
+      ],
+    };
+    const json = await toJson(mapping, {
+      contact_id: 1,
+      mail: null,
+      other: 'ada@example.org',
+      site: 'https://example.com',
+      tags: '["a",null]',
+    });
+    expect(json.emails).toStrictEqual([{ value: 'ada@example.org' }]);
+    expect(json.urls).toStrictEqual([{ value: 'https://example.com' }]);
+    expect(json.tags).toStrictEqual(['a', null]);
+  });
+
   test('codecs convert column values to JSON', async () => {
     const mapping: Mount.TypeMapping = {
       ...organizations,

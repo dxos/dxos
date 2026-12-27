@@ -176,6 +176,9 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
           if (!typenames.has(mapping.target)) {
             error(`${fieldPath}.target`, `Type is not mapped: ${mapping.target}`);
           }
+          if ((findType(mount, mapping.target)?.id.columns.length ?? 0) > 1) {
+            error(`${fieldPath}.target`, `A ref needs a target with a one-column id: ${mapping.target}`);
+          }
           break;
       }
     });

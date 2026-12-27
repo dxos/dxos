@@ -115,6 +115,20 @@ describe('Mount', () => {
     ]);
   });
 
+  test('rejects a ref to a target with a multi-column id', ({ expect }) => {
+    const compound: Mount.Mount = {
+      ...mount,
+      types: [contacts, { ...organizations, id: { kind: 'hash', columns: ['org_id', 'phase'] } }],
+    };
+    expect(Mount.validate(compound, catalog)).toEqual([
+      {
+        severity: 'error',
+        path: 'types.0.fields.4.target',
+        message: 'A ref needs a target with a one-column id: org.dxos.type.organization',
+      },
+    ]);
+  });
+
   test('rejects two fields with one path', ({ expect }) => {
     const duplicate: Mount.Mount = {
       ...mount,

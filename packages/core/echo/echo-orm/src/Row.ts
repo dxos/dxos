@@ -44,12 +44,18 @@ export const toEchoJson = (
       '@meta': { keys: [{ source: `${mount.name}/${mapping.table}`, id: key.map(String).join(',') }] },
     };
 
+    const arrays = new Set<unknown[]>();
     for (const field of mapping.fields) {
       const value =
         field.kind === 'ref' ? yield* readRef([mount, ...options.mounts], field, row) : readValue(field, row);
       if (value !== undefined) {
-        setPath(json, field.field, value);
+        setPath(json, field.field, value, arrays);
       }
+    }
+
+    // A null column leaves a hole, which would serialize as `null`.
+    for (const array of arrays) {
+      array.splice(0, array.length, ...array.filter(() => true));
     }
 
     return json;
@@ -90,6 +96,10 @@ const readRef = (
     for (const mount of mounts) {
       const target = Mount.findType(mount, field.target);
       if (target) {
+        // One column cannot name a row keyed by several, so the ref would dangle.
+        if (target.id.columns.length !== 1) {
+          return undefined;
+        }
         const entityId = yield* RowId.encode(mount, target, [toKeyValue(target, column, value)]);
         return { '/': EID.make({ entityId }) };
       }
@@ -145,23 +155,24 @@ const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {
   }
 };
 
-/** Writes `value` at a `.`-separated path, where a numeric segment indexes an array. */
-const setPath = (target: Record<PropertyKey, unknown>, path: string, value: unknown): void => {
+/** Writes `value` at a `.`-separated path, where a numeric segment indexes an array; collects the arrays written. */
+const setPath = (target: Record<PropertyKey, unknown>, path: string, value: unknown, arrays: Set<unknown[]>): void => {
+  const assignAt = (node: unknown, [head, ...rest]: readonly string[]): unknown => {
+    if (head === undefined) {
+      return value;
+    }
+    if (Array.isArray(node) || (node === undefined && /^\d+$/.test(head))) {
+      const array: unknown[] = Array.isArray(node) ? node : [];
+      array[Number(head)] = assignAt(array[Number(head)], rest);
+      arrays.add(array);
+      return array;
+    }
+
+    const record = Predicate.isObject(node) ? node : {};
+    record[head] = assignAt(record[head], rest);
+    return record;
+  };
+
   const [head, ...rest] = path.split('.');
-  target[head] = assignAt(target[head], rest, value);
-};
-
-const assignAt = (node: unknown, [head, ...rest]: readonly string[], value: unknown): unknown => {
-  if (head === undefined) {
-    return value;
-  }
-  if (Array.isArray(node) || (node === undefined && /^\d+$/.test(head))) {
-    const array: unknown[] = Array.isArray(node) ? node : [];
-    array[Number(head)] = assignAt(array[Number(head)], rest, value);
-    return array;
-  }
-
-  const record = Predicate.isObject(node) ? node : {};
-  record[head] = assignAt(record[head], rest, value);
-  return record;
+  target[head] = assignAt(target[head], rest);
 };
