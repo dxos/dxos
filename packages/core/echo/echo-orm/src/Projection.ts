@@ -18,6 +18,7 @@ import { EFK, type SpaceId } from '@dxos/keys';
 import * as Federator from './Federator.ts';
 import * as Mount from './Mount.ts';
 import * as MountIdStore from './MountIdStore.ts';
+import * as RowId from './RowId.ts';
 import type * as SourceAdapter from './SourceAdapter.ts';
 
 /** A mount does not fit the database it maps. */
@@ -67,6 +68,11 @@ export type Projection = {
    * type. Fails when the source did not answer.
    */
   loadByAddress(address: EFK.EFK): Effect.Effect<Obj.Unknown | undefined, QueryError | SourceFailedError>;
+  /**
+   * Reads the whole row an address names, and gives its live object the fields a mapping marks `detail`, which a query
+   * leaves out. The object is the one queries return; undefined and failure are as for `loadByAddress`.
+   */
+  complete(address: EFK.EFK): Effect.Effect<Obj.Unknown | undefined, QueryError | SourceFailedError>;
   /** Live objects by typename; the other rows exist only in their database. */
   cachedCounts(): ReadonlyMap<string, number>;
 };
@@ -195,6 +201,12 @@ export const make = ({
       }
     });
 
+    const revive = (row: Federator.QueryAnswer['rows'][number], uri: EFK.EFK | undefined) =>
+      Effect.tryPromise(() => Obj.fromJSON(row, { refResolver, uri })).pipe(
+        Effect.tapError(({ cause }) => Effect.logWarning(`Row does not fit its type: ${row.id}`, cause)),
+        Effect.orElseSucceed(() => undefined),
+      );
+
     const materialize = Effect.fnUntraced(function* (row: Federator.QueryAnswer['rows'][number]) {
       const [foreignKey] = row['@meta'].keys;
       const uri = spaceId && EFK.make({ spaceId, mount: foreignKey.source, id: foreignKey.id });
@@ -203,10 +215,7 @@ export const make = ({
       if (existing) {
         return existing;
       }
-      const created = yield* Effect.tryPromise(() => Obj.fromJSON(row, { refResolver, uri })).pipe(
-        Effect.tapError(({ cause }) => Effect.logWarning(`Row does not fit its type: ${row.id}`, cause)),
-        Effect.orElseSucceed(() => undefined),
-      );
+      const created = yield* revive(row, uri);
       if (!created) {
         return undefined;
       }
@@ -221,6 +230,28 @@ export const make = ({
         relations.set(row.id, key);
       }
       return created;
+    });
+
+    /** The objects that hold their detail, so that a row is read whole once. */
+    const whole = new WeakSet<Obj.Unknown>();
+
+    const detailFields = (address: EFK.EFK): string[] =>
+      (spaceId ? RowId.decodeAddress(mounts, spaceId, address) : undefined)?.mapping.fields.flatMap((field) =>
+        field.kind === 'column' && field.detail ? [field.field] : [],
+      ) ?? [];
+
+    const readRow = Effect.fnUntraced(function* (address: EFK.EFK, detail: boolean) {
+      const errors = new Map<string, string>();
+      const {
+        rows: [row],
+        sources,
+      } = yield* federator.read([address], { detail }).pipe(Effect.provideService(SourceErrors, errors));
+      const failed = sources.find(({ state }) => state !== 'ok');
+      if (failed) {
+        const { mount, state } = failed;
+        return yield* new SourceFailedError({ mount, state, message: errors.get(mount) ?? `${mount} (${state})` });
+      }
+      return row;
     });
 
     const run: Projection['run'] = Effect.fnUntraced(function* (query, request = {}) {
@@ -251,17 +282,31 @@ export const make = ({
       serves: federator.serves,
       cachedByAddress: cached,
       loadByAddress: Effect.fnUntraced(function* (address) {
-        const errors = new Map<string, string>();
-        const {
-          rows: [row],
-          sources,
-        } = yield* federator.read([address]).pipe(Effect.provideService(SourceErrors, errors));
-        const failed = sources.find(({ state }) => state !== 'ok');
-        if (failed) {
-          const { mount, state } = failed;
-          return yield* new SourceFailedError({ mount, state, message: errors.get(mount) ?? `${mount} (${state})` });
-        }
+        const row = yield* readRow(address, false);
         return row && (yield* materialize(row));
+      }),
+      complete: Effect.fnUntraced(function* (address) {
+        const held = cached(address);
+        if (held && whole.has(held)) {
+          return held;
+        }
+        const row = yield* readRow(address, true);
+        const object = row && (yield* materialize(row));
+        if (!row || !object) {
+          return undefined;
+        }
+        // An object a query made holds no detail, and stays the one object of its row.
+        const fresh = object === held ? yield* revive(row, address) : object;
+        const fields = detailFields(address);
+        if (fresh && fresh !== object && fields.length > 0) {
+          Obj.update(object, (object) => {
+            for (const field of fields) {
+              Obj.setValue(object, [field], Obj.getValue(fresh, [field]));
+            }
+          });
+        }
+        whole.add(object);
+        return object;
       }),
       cachedCounts: () => {
         const counts = new Map<string, number>();

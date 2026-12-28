@@ -38,6 +38,8 @@ export type SourceQuery = {
   after?: readonly unknown[];
   /** Keeps the rows with these keys, or whose ref `field` holds one of them. */
   constrain?: { field?: string; keys: readonly RowId.RowKey[] };
+  /** Reads the fields a mapping marks `detail` too. */
+  detail?: boolean;
   /** Finds the row an id names, for filters by id and by ref. */
   resolveId: (id: string) => RowId.Decoded | undefined;
 };

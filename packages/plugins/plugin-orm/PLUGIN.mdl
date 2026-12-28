@@ -34,7 +34,7 @@ type Source
     name: string
     connectorId: string
     types: Type[]
-    attach: (db, { key? }) => Effect
+    attach: (db, { key? }) => Effect<{ complete }>
 ```
 
 ```mdl
@@ -70,6 +70,16 @@ feat F-2: Skill for a source
     given a typename.
   req F-2.3: The instructions name each typename, say that a typename is needed, and say to ask the source before a
     web search.
+```
+
+```mdl
+feat F-3: Whole objects
+  uses: [Source]
+
+  req F-3.1: An object that a query returns may be partial: a source leaves out the fields its mapping marks `detail`.
+  req F-3.2: `OrmCapabilities.Complete` reads the whole row of a mapped object from the source attached to its space,
+    and sets the left-out fields on that same object, so every view of it follows.
+  req F-3.3: It gives nothing for an object that no attached source holds, and a row is read whole once.
 ```
 
 ## Acceptance
@@ -133,6 +143,14 @@ decision D-3: The spec has a QA test, of a source's mount following its connecti
   for: user:richburdon
   why: A new plugin's spec holds the journey a person can run in the app; the test is unverified until it is run. The
     removal of the mount is a step, not cleanup, because a partial run skips cleanup and the check with it.
+```
+
+```mdl
+decision D-4: A query may return partial objects, and one verb, `complete`, reads the whole of one.
+  date: 2026-12-28
+  by: user:richburdon
+  why: Some fields are too large to read with every row of a list, as the abstract of a publication is. A view that
+    shows one object asks for the rest, and the object is changed in place so that it stays the one object of its row.
 ```
 
 ## Appendix: Extension Definitions

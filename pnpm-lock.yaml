@@ -17852,6 +17852,9 @@ importers:
       '@dxos/echo-orm':
         specifier: workspace:*
         version: link:../../core/echo/echo-orm
+      '@dxos/echo-react':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-react
       '@dxos/edge-client':
         specifier: workspace:*
         version: link:../../core/mesh/edge-client

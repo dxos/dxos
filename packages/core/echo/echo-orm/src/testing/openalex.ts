@@ -38,6 +38,7 @@ export class Work extends Type.makeObject<Work>(DXN.make('com.example.type.work'
     citations: Schema.Number,
     /** Where to read it for free; a plain string, as many real addresses do not fit `Format.URL`. */
     pdf: Schema.String.pipe(Schema.optional),
+    abstract: Schema.String.pipe(Schema.optional),
     authors: Schema.Array(Ref.Ref(Person.Person)).pipe(Schema.optional),
   }),
 ) {}
@@ -126,6 +127,14 @@ export const openAlexMount: Mount.Mount = {
         },
         // `open_access.oa_url` may be a page about the work rather than its PDF.
         { kind: 'column', field: 'pdf', column: 'best_oa_location.pdf_url' },
+        // The service holds a text as its words' positions, and sends it only for one work.
+        {
+          kind: 'column',
+          field: 'abstract',
+          column: 'abstract_inverted_index',
+          codec: 'inverted-index',
+          detail: true,
+        },
         {
           kind: 'ref',
           field: 'authors',
@@ -400,6 +409,18 @@ const readCursor = (cursor: string, filter: string, sort: string): number => {
 const times = <T>(count: number, make: (index: number) => T): T[] =>
   Array.from({ length: count }, (_, index) => make(index));
 
+/** The abstract of the work with a title, which repeats a word as a real one does. */
+export const abstractOf = (title: string): string => `We study ${title} and we report what ${title} shows.`;
+
+/** A text as OpenAlex holds it: each word with the positions it has. */
+const invert = (text: string): Record<string, number[]> => {
+  const index: Record<string, number[]> = {};
+  text
+    .split(' ')
+    .forEach((word, position) => (index[word] = [...(Object.hasOwn(index, word) ? index[word] : []), position]));
+  return index;
+};
+
 /** A PDF of one page that shows `title`, as a `data:` address, so that opening it takes no network. */
 const makePdf = (title: string): string => {
   const text = title.replace(/[^\x20-\x7e]/g, '?').replace(/[\\()]/g, '\\$&');
@@ -468,6 +489,10 @@ const makeCollections = (size: OpenAlexSize, caseless: readonly string[]): Recor
       get best_oa_location() {
         return index % 4 === 3 ? null : { pdf_url: index % 4 === 2 ? null : makePdf(title) };
       },
+      // Some works have no abstract.
+      get abstract_inverted_index() {
+        return index % 5 === 4 ? null : invert(abstractOf(title));
+      },
     };
   });
 
@@ -500,7 +525,16 @@ const makeCollections = (size: OpenAlexSize, caseless: readonly string[]): Recor
       searches: { 'display_name.search': ({ display_name }) => display_name },
     }),
     works: makeCollection(works, caseless, {
-      columns: ['id', 'title', 'display_name', 'publication_year', 'cited_by_count', 'authorships', 'best_oa_location'],
+      columns: [
+        'id',
+        'title',
+        'display_name',
+        'publication_year',
+        'cited_by_count',
+        'authorships',
+        'best_oa_location',
+        'abstract_inverted_index',
+      ],
       texts: {
         'openalex': ({ id }) => [id],
         'display_name': ({ display_name }) => [display_name],

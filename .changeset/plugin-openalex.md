@@ -20,3 +20,5 @@ A ref field shows a ref it holds whose target is not among its candidates, from 
 A read-only (`static`) form row sets its label directly on its value: the label row is no longer as tall as a control and its text has no block padding.
 
 A read-only form card leaves out the field its label is read from, which its header already shows.
+
+A mount can mark a field `detail`, which a query for a list leaves out, so objects from a query may be partial. `Projection.complete`, `ProjectionMount`'s `complete` and the capability `OrmCapabilities.Complete` read the whole row of one object and set the left-out fields on it in place. A publication has an optional `abstract`, read this way when its article opens; the `inverted-index` codec reads the text from the word positions OpenAlex holds.

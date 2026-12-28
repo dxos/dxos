@@ -112,6 +112,14 @@ export const mount: Mount.Mount = {
         },
         // `open_access.oa_url` may be a page about the work rather than its PDF.
         { kind: 'column', field: 'pdf', column: 'best_oa_location.pdf_url' },
+        // The service holds a text as its words' positions, and sends it only for one work.
+        {
+          kind: 'column',
+          field: 'abstract',
+          column: 'abstract_inverted_index',
+          codec: 'inverted-index',
+          detail: true,
+        },
         {
           kind: 'ref',
           field: 'authors',

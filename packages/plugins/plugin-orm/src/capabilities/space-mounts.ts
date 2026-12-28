@@ -10,8 +10,8 @@ import * as Atom from 'effect/reactivity/Atom';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import { type Space, SpaceState } from '@dxos/client/echo';
-import { Filter, type QueryResult } from '@dxos/echo';
-import { type SpaceId } from '@dxos/keys';
+import { Filter, Obj, type QueryResult } from '@dxos/echo';
+import { EFK, type SpaceId } from '@dxos/keys';
 import { Connection } from '@dxos/link';
 import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -45,6 +45,21 @@ export default Capability.makeModule(
         ...(present ? [mount] : []),
       ]);
 
+    /** By space and source. */
+    const attached = new Map<string, OrmCapabilities.Attached>();
+    const complete: OrmCapabilities.Complete = Effect.fnUntraced(function* (object) {
+      const address = EFK.tryParse(Obj.getURI(object).toString());
+      const prefix = address && `${EFK.getSpaceId(address)}/`;
+      // The name of a mount is its source's own, so each source of the space is asked.
+      for (const [key, handle] of prefix ? attached : []) {
+        const whole = key.startsWith(prefix ?? '') ? yield* handle.complete(object) : undefined;
+        if (whole) {
+          return whole;
+        }
+      }
+      return undefined;
+    });
+
     const hold = (space: Space, source: OrmCapabilities.Source, connection: Connection.Connection) =>
       Effect.promise(async () => {
         // A row whose type the database does not know cannot be read.
@@ -52,10 +67,17 @@ export default Capability.makeModule(
         return (await connection.accessToken?.load())?.token;
       }).pipe(
         Effect.andThen((key) => source.attach(space.db, key ? { key } : {})),
-        Effect.andThen(
+        Effect.andThen((handle) =>
           Effect.acquireRelease(
-            Effect.sync(() => mark({ source: source.id, spaceId: space.id }, true)),
-            () => Effect.sync(() => mark({ source: source.id, spaceId: space.id }, false)),
+            Effect.sync(() => {
+              attached.set(`${space.id}/${source.id}`, handle);
+              mark({ source: source.id, spaceId: space.id }, true);
+            }),
+            () =>
+              Effect.sync(() => {
+                attached.delete(`${space.id}/${source.id}`);
+                mark({ source: source.id, spaceId: space.id }, false);
+              }),
           ),
         ),
         Effect.andThen(Effect.never),
@@ -130,6 +152,9 @@ export default Capability.makeModule(
       }),
     );
 
-    return [Capability.contribute(OrmCapabilities.Mounted, mounted)];
+    return [
+      Capability.contribute(OrmCapabilities.Mounted, mounted),
+      Capability.contribute(OrmCapabilities.Complete, complete),
+    ];
   }),
 );

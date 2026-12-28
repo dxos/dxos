@@ -8,6 +8,7 @@ import type { QueryAST } from '@dxos/echo-protocol';
 
 import type * as Mount from '../Mount.ts';
 import { matchesType, toListedRefs } from '../routing.ts';
+import * as Row from '../Row.ts';
 import type * as RowId from '../RowId.ts';
 import {
   type Context,
@@ -120,7 +121,7 @@ export const compile = (
       mapping,
       plan: {
         collection: mapping.table,
-        select: selectOf(mapping),
+        select: selectOf(mapping, request.detail),
         filters,
         order: order.map(({ param, direction }) => ({ param, direction })),
         page: { kind: 'first' },
@@ -223,7 +224,7 @@ const compileOrder = (
     // The service orders by code and ECHO by literal, so a merge with other sources would be wrong.
     return unsupported(`Query order names an enum field: ${property}`);
   }
-  if (field?.kind === 'ref' || (field?.kind === 'column' && (field.codec === 'json' || field.codec === 'bytes'))) {
+  if (field?.kind === 'ref' || (field?.kind === 'column' && Row.isOpaque(field.codec))) {
     // The row shows the ref or the encoded value, which has no order that the service or another source shares.
     return unsupported(`Query order names a field with no order of its own: ${property}`);
   }
@@ -355,7 +356,7 @@ const compileValues = (
       : compileRefValues(field, field.filter, 'eq', values, context);
   }
   // The codes of an enum have an order that ECHO does not see.
-  if (field.kind === 'enum' ? !isMembership : field.codec === 'json' || field.codec === 'bytes') {
+  if (field.kind === 'enum' ? !isMembership : Row.isOpaque(field.codec)) {
     return UNSENT;
   }
   // With no codec the row shows what the service stores, whose type is not known; it never shows null.

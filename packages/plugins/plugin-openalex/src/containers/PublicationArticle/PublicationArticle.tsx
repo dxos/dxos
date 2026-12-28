@@ -2,13 +2,18 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import * as AppHooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
+import { useObject } from '@dxos/echo-react';
 import { proxyFetchLegacy } from '@dxos/edge-client';
 import * as Preview from '@dxos/plugin-file/Preview';
+import * as OrmCapabilities from '@dxos/plugin-orm/OrmCapabilities';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Field from '@dxos/react-ui/Field';
@@ -30,6 +35,7 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
   const { t } = Hooks.useTranslation(OpenAlexNamespace.key);
   const loaded = usePdf(subject.pdf);
   const [reading, open, close] = useReading();
+  const abstract = useAbstract(subject);
 
   return (
     // No `dx-document`: a PDF uses the full width of the plank.
@@ -60,6 +66,14 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
                   <Surface.Surface type={AppSurface.CardContent} data={{ subject }} limit={1} />
                 </Card.Body>
               </ObjectCard.Root>
+              {abstract && (
+                <Flex column gap='form' classNames='dx-card-max-width'>
+                  <Field.Root>
+                    <Field.Label>{t('abstract.label')}</Field.Label>
+                  </Field.Root>
+                  <p>{abstract}</p>
+                </Flex>
+              )}
               <Flex column gap='form' classNames='dx-card-max-width'>
                 <Field.Root>
                   <Field.Label>{t('pdf.label')}</Field.Label>
@@ -92,6 +106,28 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
 };
 
 PublicationArticle.displayName = 'PublicationArticle';
+
+/** The abstract, which a list of publications leaves out, so the whole record is asked for here. */
+const useAbstract = (subject: Publication.Publication): string | undefined => {
+  const [abstract] = useObject(subject, 'abstract');
+  // Absent where no source is mounted, as in a story.
+  const [complete] = AppHooks.useCapabilities(OrmCapabilities.Complete);
+  useEffect(() => {
+    if (!complete) {
+      return;
+    }
+    const fiber = Effect.runFork(
+      complete(subject).pipe(
+        Effect.tapError((error) => Effect.logWarning('The whole publication was not read', error)),
+        Effect.ignore,
+      ),
+    );
+    return () => {
+      Effect.runFork(Fiber.interrupt(fiber));
+    };
+  }, [subject, complete]);
+  return abstract;
+};
 
 /** Whether the browser tells its history entries apart, which a reader's place in the history is read from. */
 const hasNavigation = (): boolean => 'navigation' in window;

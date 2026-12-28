@@ -19,7 +19,10 @@ export default Capability.makeModule(({ fetch }: OpenAlexCapabilities.PluginOpti
       name: 'OpenAlex',
       connectorId: OpenAlexConnection.CONNECTOR_ID,
       types: OpenAlexMount.types,
-      attach: (db, options) => OpenAlexMount.attach(db, { fetch, ...options }),
+      attach: (db, options) =>
+        OpenAlexMount.attach(db, { fetch, ...options }).pipe(
+          Effect.map(({ mounted }) => ({ complete: mounted.complete })),
+        ),
     }),
   ]),
 );

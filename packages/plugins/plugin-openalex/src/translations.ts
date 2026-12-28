@@ -21,6 +21,7 @@ export const translations = [
       [OpenAlexNamespace.key]: {
         'plugin.name': 'OpenAlex',
         'pdf-loading.message': 'Reading the PDF…',
+        'abstract.label': 'Abstract',
         'pdf.label': 'PDF',
         'pdf-read.label': 'Read PDF',
         'pdf-open.label': 'Open PDF at publisher',

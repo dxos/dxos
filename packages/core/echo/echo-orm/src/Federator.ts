@@ -84,7 +84,10 @@ export interface Federator {
    *
    * A missing row is gone only when the state of its mount is `ok` and not `truncated`.
    */
-  read(addresses: readonly string[]): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
+  read(
+    addresses: readonly string[],
+    options?: { /** Reads the fields a mapping marks `detail` too. */ detail?: boolean },
+  ): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
 }
 
 /** One row past the cap tells an answer that is cut from one that just fits. */
@@ -202,7 +205,7 @@ type Holder = {
   leg: Leg;
 };
 
-type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrain?: Constraint };
+type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrain?: Constraint; detail?: boolean };
 
 /** A federator over `mounts`, each read through the adapter of its source; throws when two have one name. */
 export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Federator => {
@@ -214,7 +217,10 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
     throw new Error(issue.message);
   }
 
-  const ask = (leg: Leg, { place = START, limit, resolveId, constrain }: AskOptions): Effect.Effect<Outcome> => {
+  const ask = (
+    leg: Leg,
+    { place = START, limit, resolveId, constrain, detail }: AskOptions,
+  ): Effect.Effect<Outcome> => {
     const { mount, query } = leg;
     // No key means no row, and saves the source a statement.
     if (place === DONE || constrain?.keys.length === 0) {
@@ -225,33 +231,35 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
       return Effect.succeed({ leg, state: emptyState(mount, 'unreachable'), failure: 'unreachable' });
     }
     const after = place === START ? undefined : place;
-    return adapter.query({ mount, mounts, spaceId, query, limit, after, constrain, resolveId }).pipe(
-      Effect.flatMap(
-        (answer): Effect.Effect<Outcome, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> => {
-          const { state } = answer.state;
-          if (state !== 'ok') {
-            // Rows of a cut-off answer cannot be told from a whole one, so none are kept.
-            return Effect.succeed({ leg, state: emptyState(mount, state), failure: state });
-          }
-          return after === undefined || fitsOrder(after, answer.order)
-            ? Effect.map(toPage(leg, answer, limit), (page) => ({ leg, state: page.answer.state, page }))
-            : Effect.fail(
-                new SourceAdapter.UnsupportedQueryError({ message: 'Position does not fit the order of the query' }),
-              );
-        },
-      ),
-      Effect.tapError((error) => Effect.logWarning(`Source did not answer: ${mount.name}`, error)),
-      Effect.catchTags({
-        SourceError: () => Effect.succeed<Outcome>({ leg, state: emptyState(mount, 'failed'), failure: 'failed' }),
-        UnsupportedQueryError: ({ message }) =>
-          Effect.succeed<Outcome>({
-            leg,
-            state: emptyState(mount, 'failed'),
-            failure: 'failed',
-            unsupported: message,
-          }),
-      }),
-    );
+    return adapter
+      .query({ mount, mounts, spaceId, query, limit, after, constrain, resolveId, ...(detail && { detail }) })
+      .pipe(
+        Effect.flatMap(
+          (answer): Effect.Effect<Outcome, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> => {
+            const { state } = answer.state;
+            if (state !== 'ok') {
+              // Rows of a cut-off answer cannot be told from a whole one, so none are kept.
+              return Effect.succeed({ leg, state: emptyState(mount, state), failure: state });
+            }
+            return after === undefined || fitsOrder(after, answer.order)
+              ? Effect.map(toPage(leg, answer, limit), (page) => ({ leg, state: page.answer.state, page }))
+              : Effect.fail(
+                  new SourceAdapter.UnsupportedQueryError({ message: 'Position does not fit the order of the query' }),
+                );
+          },
+        ),
+        Effect.tapError((error) => Effect.logWarning(`Source did not answer: ${mount.name}`, error)),
+        Effect.catchTags({
+          SourceError: () => Effect.succeed<Outcome>({ leg, state: emptyState(mount, 'failed'), failure: 'failed' }),
+          UnsupportedQueryError: ({ message }) =>
+            Effect.succeed<Outcome>({
+              leg,
+              state: emptyState(mount, 'failed'),
+              failure: 'failed',
+              unsupported: message,
+            }),
+        }),
+      );
   };
 
   /** Asks the legs that answered the first page of the walk; the others keep the state they had on it. */
@@ -626,7 +634,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
       };
     }),
 
-    read: Effect.fnUntraced(function* (addresses) {
+    read: Effect.fnUntraced(function* (addresses, { detail } = {}) {
       const named = new Map<string, { leg: Leg; keys: RowId.RowKey[] }>();
       for (const address of new Set(addresses)) {
         const row = spaceId && RowId.decodeAddress(mounts, spaceId, address);
@@ -653,6 +661,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
             // The query names no id, as the keys are known.
             resolveId: () => undefined,
             constrain: { keys },
+            detail,
           }),
         { concurrency: 'unbounded' },
       );

@@ -2317,3 +2317,10 @@ decision D-100: Approve [D-89] to [D-93].
   date: 2026-12-27
   by: user:richburdon
 ```
+
+```mdl
+decision D-101: A query may return partial objects. A mapping marks a field `detail`, and `Projection.complete` reads the whole row of one object and sets those fields on it in place.
+  date: 2026-12-28
+  by: user:richburdon
+  why: Some fields are too large to read with every row of a list, as the abstract of an OpenAlex work is.
+```

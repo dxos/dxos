@@ -11,7 +11,7 @@ import * as Semaphore from 'effect/Semaphore';
 
 import { Event } from '@dxos/async';
 import { type Context } from '@dxos/context';
-import { type Obj, type Query } from '@dxos/echo';
+import { Obj, type Query } from '@dxos/echo';
 import { type EchoDatabase, type LoadBackend, type RemoteQuerySource, type SourceEntry } from '@dxos/echo-client';
 import { QueryAST } from '@dxos/echo-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -29,6 +29,13 @@ export type Mounted = {
     query: Query.Query<Obj.Unknown>,
     request: Projection.PageRequest,
   ): Effect.Effect<Projection.QueryPage, PageError>;
+  /**
+   * Gives a mapped object the fields its mapping marks `detail`, which a query leaves out, by reading its whole row.
+   * Undefined for an object that is no row of the mount, or whose row is gone.
+   */
+  complete(
+    object: Obj.Unknown,
+  ): Effect.Effect<Obj.Unknown | undefined, Projection.QueryError | Projection.SourceFailedError>;
 };
 
 /** `db.query` failed while it read a page. */
@@ -271,6 +278,10 @@ export const mount = (
     });
 
     return {
+      complete: (object) => {
+        const address = EFK.tryParse(Obj.getURI(object).toString());
+        return address ? projection.complete(address) : Effect.succeed(undefined);
+      },
       runPage: (query, request) =>
         readPage(query, request).pipe(
           Effect.ensuring(Effect.sync(() => (state.pending = undefined))),

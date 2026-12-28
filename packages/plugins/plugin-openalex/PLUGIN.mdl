@@ -35,6 +35,7 @@ type Publication
     year: number
     citations: number
     pdf?: string                  # where to read it for free
+    abstract?: string             # read with the whole record alone
     authors?: Ref<Person>[]
 ```
 
@@ -107,6 +108,8 @@ feat F-4: Publication article
     site read it. The OpenAlex key is not sent with either request.
   req F-4.3: An answer that is not a PDF is not shown; the article then links to the address at the publisher.
   req F-4.4: A publication that names no PDF opens as any other record.
+  req F-4.5: The article asks plugin-orm for the whole record and shows the abstract below the form once it is read. A
+    list of publications asks OpenAlex for no abstract, and a publication with none shows no abstract section.
 ```
 
 ```mdl
@@ -313,6 +316,14 @@ decision D-15: A publication's title is optional; QA-1 starts with no OpenAlex c
   why: OpenAlex holds works with no title, which a required title drops from every answer. A second connection keeps
     the catalog mounted, so the test's last check fails in a space that already holds one. The removal is a step, not
     cleanup, because a partial run skips cleanup and the check with it.
+```
+
+```mdl
+decision D-16: A publication has an optional abstract, which is read only when the article of the publication asks.
+  date: 2026-12-28
+  by: user:richburdon
+  why: OpenAlex holds an abstract as the positions of its words, which is large, so a list of publications leaves it out.
+    The mount marks the field `detail`, and the article asks plugin-orm to complete the object it shows.
 ```
 
 ## Appendix: Extension Definitions

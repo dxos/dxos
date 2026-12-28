@@ -7,7 +7,18 @@
 import * as Schema from 'effect/Schema';
 
 /** How a column's value is converted to and from an ECHO field. */
-export const Codec = Schema.Literals(['string', 'number', 'boolean', 'json', 'unix-ms', 'unix-s', 'iso-date', 'bytes']);
+export const Codec = Schema.Literals([
+  'string',
+  'number',
+  'boolean',
+  'json',
+  'unix-ms',
+  'unix-s',
+  'iso-date',
+  'bytes',
+  /** A JSON object of each word of a text to the positions it has there, read as the text. */
+  'inverted-index',
+]);
 export type Codec = Schema.Schema.Type<typeof Codec>;
 
 /** How a row's key becomes an ECHO object id, and back. */
@@ -43,6 +54,8 @@ export const FieldMapping = Schema.Union([
     column: Schema.String,
     codec: Schema.optional(Codec),
     writable: Schema.optional(Schema.Boolean),
+    /** Read only with the whole row, which a query for a list leaves out; a source may read it always. */
+    detail: Schema.optional(Schema.Boolean),
     ...requestParams,
   }),
   Schema.Struct({

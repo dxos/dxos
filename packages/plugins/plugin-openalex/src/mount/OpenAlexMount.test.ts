@@ -9,7 +9,7 @@ import { describe, onTestFinished, test } from 'vitest';
 
 import { Filter, Obj, Query, Ref, Relation, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
-import { makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
+import { abstractOf, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { Employer, Organization, Person } from '@dxos/types';
 
@@ -59,6 +59,36 @@ describe('OpenAlexMount', () => {
 
     await EffectEx.runPromise(Scope.close(scope, Exit.void));
     expect(await db.query(Filter.type(Publication.Publication)).run()).toHaveLength(0);
+  });
+
+  test('a publication of a list holds no abstract until its whole record is read', async ({ expect }) => {
+    const db = await openDatabase();
+    const service = makeOpenAlexService(SIZE);
+    const scope = Scope.makeUnsafe();
+    onTestFinished(() => EffectEx.runPromise(Scope.close(scope, Exit.void)));
+    const { mounted } = await EffectEx.runPromise(
+      OpenAlexMount.attach(db, { fetch: service.fetch }).pipe(Scope.provide(scope)),
+    );
+
+    const [work] = await db.query(Filter.type(Publication.Publication)).run();
+    expect(work.abstract).toBeUndefined();
+    expect(service.requests.some((request) => request.includes('abstract_inverted_index'))).toBe(false);
+
+    const asked = service.requests.length;
+    const whole = await EffectEx.runPromise(mounted.complete(work));
+    expect(whole).toBe(work);
+    expect(work.abstract).toBe(abstractOf(work.title ?? ''));
+    expect(service.requests.slice(asked)).toHaveLength(1);
+    expect(service.requests[asked]).toContain('abstract_inverted_index');
+
+    // The record is read once, and a later list leaves the abstract in place.
+    await EffectEx.runPromise(mounted.complete(work));
+    const [again] = await db.query(Filter.type(Publication.Publication)).run();
+    expect(again).toBe(work);
+    expect(again.abstract).toBeDefined();
+    expect(service.requests.slice(asked).filter((request) => request.includes('abstract_inverted_index'))).toHaveLength(
+      1,
+    );
   });
 
   test('reads every institution of an author as an employer, from either end', async ({ expect }) => {

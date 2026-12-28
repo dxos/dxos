@@ -10,9 +10,17 @@ import * as Row from '../Row.ts';
 /** The path segment that stands for every element of an array. */
 const EACH = '*';
 
-/** The first segment of every path the mapping reads, id columns first, each once. */
-export const selectOf = (mapping: Mount.TypeMapping): string[] => [
-  ...new Set(pathsOf(mapping).map((path) => path.split('.')[0])),
+/**
+ * The first segment of every path the mapping reads, id columns first, each once; the paths of `detail` fields only
+ * when `detail` is set.
+ */
+export const selectOf = (mapping: Mount.TypeMapping, detail = false): string[] => [
+  ...new Set(
+    pathsOf({
+      ...mapping,
+      fields: mapping.fields.filter((field) => detail || !(field.kind === 'column' && field.detail)),
+    }).map((path) => path.split('.')[0]),
+  ),
 ];
 
 /** A service's record as a row: one entry for each path the mapping reads, `null` where the record has no value. */

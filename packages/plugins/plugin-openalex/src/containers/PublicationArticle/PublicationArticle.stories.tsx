@@ -20,7 +20,15 @@ type StoryArgs = {
 
 const DefaultStory = ({ pdf }: StoryArgs) => {
   const subject = useMemo(
-    () => Obj.make(Publication.Publication, { title: 'Scalable molecular dynamics', year: 2006, citations: 4200, pdf }),
+    () =>
+      Obj.make(Publication.Publication, {
+        title: 'Scalable molecular dynamics',
+        year: 2006,
+        citations: 4200,
+        pdf,
+        abstract:
+          'Many proteins can be partially or completely disordered under physiological conditions. Molecular dynamics simulations could in principle provide a description of the structural and dynamic properties of these states.',
+      }),
     [pdf],
   );
   return <PublicationArticle role='article' attendableId='story' subject={subject} />;

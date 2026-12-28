@@ -31,7 +31,7 @@ const config: Plugin.PluginConfig = Plugin.config({
       'SpaceMounts',
       {
         requires: [Capabilities.AtomRegistry, ClientCapabilities.Client],
-        provides: [OrmCapabilities.Mounted],
+        provides: [OrmCapabilities.Mounted, OrmCapabilities.Complete],
         activatesOn: ClientEvents.SpacesAvailable,
         environments: ['browser', 'tauri'],
       },

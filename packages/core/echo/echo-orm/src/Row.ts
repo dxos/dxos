@@ -202,6 +202,8 @@ const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {
     case 'json':
       // Some drivers parse JSON columns themselves.
       return typeof value === 'string' ? (JSON.parse(value) ?? undefined) : value;
+    case 'inverted-index':
+      return toTextOfIndex(typeof value === 'string' ? JSON.parse(value) : value);
     case 'unix-ms':
       return toTime(value, 1);
     case 'unix-s':
@@ -219,6 +221,32 @@ const decode = (codec: Mount.Codec | undefined, value: unknown): unknown => {
       return typeof value === 'bigint' ? Number(value) : value;
   }
 };
+
+/** The words of an inverted index in the order of their positions; undefined for a value that is no such index. */
+const toTextOfIndex = (index: unknown): string | undefined => {
+  if (!Predicate.isObject(index)) {
+    return undefined;
+  }
+  const words: string[] = [];
+  for (const [word, positions] of Object.entries(index)) {
+    for (const position of Array.isArray(positions) ? positions : []) {
+      if (Number.isSafeInteger(position) && position >= 0 && position < MAX_INDEX_WORDS) {
+        words[position] = word;
+      }
+    }
+  }
+  // A position no word has leaves a hole, which `join` would show as a second space.
+  return words.filter((word) => word !== undefined).join(' ') || undefined;
+};
+
+/** The longest text an inverted index is read as, so that one position cannot ask for a huge array. */
+const MAX_INDEX_WORDS = 100_000;
+
+export type OpaqueCodec = 'json' | 'bytes' | 'inverted-index';
+
+/** Whether a codec shows a value that no source compares or orders as ECHO would. */
+export const isOpaque = (codec: Mount.Codec | undefined): codec is OpaqueCodec =>
+  codec === 'json' || codec === 'bytes' || codec === 'inverted-index';
 
 /** The codecs with a grammar: a stored value outside it is absent, here and in the SQL of `sqlite/compile.ts` alike. */
 export const GRAMMAR_CODECS: ReadonlySet<Mount.Codec | undefined> = new Set<Mount.Codec | undefined>([
