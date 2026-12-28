@@ -7,6 +7,7 @@
 import * as Effect from 'effect/Effect';
 import type * as SqlClient from 'effect/sql/SqlClient';
 
+import * as Limits from '../Limits.ts';
 import { toObjects, toSourceError } from '../page.ts';
 import type * as Row from '../Row.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
@@ -30,16 +31,32 @@ export const make = (sql: SqlClient.SqlClient): SourceAdapter.SourceAdapter => (
 const query = (sql: SqlClient.SqlClient, request: SourceAdapter.SourceQuery) =>
   Effect.gen(function* () {
     const { mount } = request;
-    const compiled = yield* Effect.fromResult(compile(request));
+    let sqlMs = 0;
+    const read = Effect.fnUntraced(function* (limit: number) {
+      const compiled = yield* Effect.fromResult(compile({ ...request, limit }));
+      const start = performance.now();
+      const result = yield* sql
+        .unsafe<Row.SqlRow>(compiled.statement.sql, compiled.statement.params)
+        .pipe(Effect.mapError((cause) => toSourceError(mount, cause)));
+      sqlMs += performance.now() - start;
+      return { compiled, result, ...(yield* toObjects(request, compiled.mapping, result)) };
+    });
 
-    const start = performance.now();
-    const result = yield* sql
-      .unsafe<Row.SqlRow>(compiled.statement.sql, compiled.statement.params)
-      .pipe(Effect.mapError((cause) => toSourceError(mount, cause)));
-    const sqlMs = performance.now() - start;
-
-    const objects = yield* toObjects(request, compiled.mapping, result);
-    const rows = result.slice(0, objects.length);
+    let { limit } = request;
+    let answer = yield* read(limit);
+    // An answer with no row ends a walk, so rows that are all left out must not hide those after them.
+    while (
+      answer.objects.length === 0 &&
+      answer.result.length > 0 &&
+      answer.result.length >= limit &&
+      limit <= Limits.MAX_PAGE_ROWS
+    ) {
+      limit *= 2;
+      answer = yield* read(limit);
+    }
+    const { compiled, result } = answer;
+    const objects = answer.objects.slice(0, request.limit);
+    const rows = answer.kept.slice(0, request.limit).map((index) => result[index]);
     return {
       mapping: compiled.mapping,
       rows,

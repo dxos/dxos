@@ -97,8 +97,8 @@ client of a mounted source, whose schema must stay as it is.
   that list. A null leaves no gap in a list, so another column could show there; the answer is cut instead.
 - The five codecs below read a stored value by a grammar, in the row and in a filter or an order alike. A value outside
   it, such as a blob, is absent. The `bytes` codec shows a blob as an ECHO bytes value.
-- A row of a web API whose key holds half of a surrogate pair has no address. It is left out, and the answer is reported
-  as `truncated`.
+- A row whose key holds half of a surrogate pair has no address. It is left out, and the answer is reported as
+  `truncated`. With a `spaceId` the same holds for a row with a ref to such a key.
 - An integer above 2^53 in the column of a plain field fails its whole source for that page, and so it does for a field
   with one of these codecs that reads the same column.
 

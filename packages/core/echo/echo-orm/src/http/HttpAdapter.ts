@@ -186,12 +186,12 @@ const query = (
     );
     const sqlMs = performance.now() - start;
 
-    const objects = yield* toObjects(
+    const { objects, kept: indices } = yield* toObjects(
       request,
       mapping,
       records.map(({ row }) => row),
     );
-    const kept = records.slice(0, objects.length);
+    const kept = indices.map((index) => records[index]);
     const positions = yield* readable(request, () =>
       kept.map(({ row, token, index }) => [...sortValuesOf(compiled, row), token, index]),
     );
