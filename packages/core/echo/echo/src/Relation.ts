@@ -424,9 +424,9 @@ export const setValue: (rel: Mutable<Unknown>, path: readonly (string | number)[
 //
 
 /**
- * Get the canonical URI of the relation. Returns `URI.URI` — today always an EID,
- * but future entity kinds may surface other URI schemes; narrow with `EID.parse(uri)`
- * or `DXN.tryMake(uri)` at the point of use. Accepts both reactive relations and snapshots.
+ * Get the canonical URI of the relation. Returns `URI.URI`, which is not
+ * always an EID; narrow with `EID.isEID(uri)`, `EID.tryParse(uri)` or `DXN.tryMake(uri)` at the point
+ * of use. Accepts both reactive relations and snapshots.
  *
  * @param options.prefer - Controls the URI form (see {@link internal.GetURIOptions}).
  *
