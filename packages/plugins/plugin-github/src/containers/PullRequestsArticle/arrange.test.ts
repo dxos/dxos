@@ -25,13 +25,9 @@ const make = (
 const checks = (ci: PullRequestRow['ci'], state?: PullRequest.Verdict['state']): Partial<PullRequestRow> => ({
   ci,
   approval: PullRequest.getApproval({
-    state: 'open',
     headSha: 'head',
-    updatedAt: '2026-10-02T10:00:00Z',
     reviews: {
-      headSha: 'head',
       updatedAt: '2026-10-02T10:00:00Z',
-      complete: true,
       verdicts: state ? [{ login: 'ada', state, at: '2026-10-02T10:00:00Z', commit: 'head' }] : [],
     },
   }),
@@ -56,16 +52,14 @@ describe('toRow', () => {
       checks: 'failure' as const,
       updatedAt: '2026-10-02T10:00:00Z',
       reviews: {
-        headSha: 'head',
         updatedAt: '2026-10-02T10:00:00Z',
-        complete: true,
         verdicts: [{ login: 'ada', state: 'approved' as const, at: '2026-10-02T10:00:00Z', commit: 'head' }],
       },
     };
     // Approved does not hide failing checks.
     expect(toRow(PullRequest.make({ ...props, state: 'open' }), [])).toMatchObject({
       ci: 'failure',
-      approval: { state: 'approved' },
+      approval: { state: 'unconfirmed' },
     });
     expect(toRow(PullRequest.make({ ...props, state: 'merged' }), []).ci).toBeUndefined();
   });
@@ -78,7 +72,7 @@ describe('toRow', () => {
     const pullRequest = make(1, {
       headSha: 'old',
       updatedAt: '2026-10-02T10:00:00Z',
-      reviews: { headSha: 'old', updatedAt: '2026-10-02T10:00:00Z', complete: true, verdicts: [] },
+      reviews: { updatedAt: '2026-10-02T10:00:00Z', verdicts: [] },
     });
     expect(toRow(pullRequest, []).ci).toBe('none');
     // As a pull request that lost its connection is read.

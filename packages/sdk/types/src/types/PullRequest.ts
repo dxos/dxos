@@ -38,17 +38,10 @@ export const Verdict = Schema.Struct({
 });
 export interface Verdict extends Schema.Schema.Type<typeof Verdict> {}
 
-/**
- * What people answered, from one read of the pull request. It is only ever replaced whole: a head commit
- * from one read and verdicts from another could together show an approval nobody gave.
- */
+/** What people answered, as of one read of the pull request; replaced whole by the next. */
 export const Reviews = Schema.Struct({
-  /** Head commit when it was read. */
-  headSha: Schema.String,
   /** `updatedAt` of the pull request when it was read; a later one means people may have answered since. */
   updatedAt: Format.DateTime,
-  /** Whether the read got everything that could speak against an approval; without that none is confirmed. */
-  complete: Schema.Boolean,
   /** Each person's newest approval or request for changes, reviews and approval comments alike. */
   verdicts: Schema.Array(Verdict),
 });
@@ -142,24 +135,23 @@ export const instanceOf = (value: unknown): value is PullRequest => Obj.instance
 export const reference = Issue.reference;
 
 /** Where a pull request stands with the people who answered it. */
-export type Approval = {
+export const Approval = Schema.Struct({
   /**
-   * Only `approved` is one to land on: a complete read shows that someone approved the head commit.
-   * `outdated` is approved, but for an older commit; `unconfirmed` is approved, but nothing proves for
-   * which commit. One standing request for changes outweighs every approval.
+   * Only `approved` is one to land on: a read made just now shows that someone approved the head commit.
+   * `outdated` is approved, but for an older commit; `unconfirmed` is approved, but nothing proves that it
+   * covers the head commit now. One standing request for changes outweighs every approval.
    */
-  state: 'approved' | 'unconfirmed' | 'outdated' | 'changes_requested';
+  state: Schema.Literals(['approved', 'unconfirmed', 'outdated', 'changes_requested']),
   /** The verdicts that make it so, newest first. */
-  verdicts: readonly Verdict[];
-};
+  verdicts: Schema.Array(Verdict),
+});
+export interface Approval extends Schema.Schema.Type<typeof Approval> {}
 
-/** The pull request's {@link Approval}, or undefined when nobody has approved it or asked for changes. */
-export const getApproval = ({
-  state,
-  reviews,
-  headSha,
-  updatedAt,
-}: Pick<PullRequest, 'state' | 'reviews' | 'headSha' | 'updatedAt'>): Approval | undefined => {
+/**
+ * What the stored reviews say, or undefined when nobody approved or asked for changes. Never `approved`: an
+ * approval can be withdrawn after it was stored, so only a live read of the host confirms one.
+ */
+export const getApproval = ({ reviews, headSha }: Pick<PullRequest, 'reviews' | 'headSha'>): Approval | undefined => {
   const standing = (verdict: Verdict['state']) =>
     (reviews?.verdicts ?? [])
       .filter(({ state }) => state === verdict)
@@ -171,12 +163,6 @@ export const getApproval = ({
   const approvals = standing('approved');
   if (approvals.length === 0) {
     return undefined;
-  }
-  // The head and the reviews must come from one read. Remarks go on after a pull request is settled, and change nothing.
-  const settled = state === 'merged' || state === 'closed';
-  const whole = reviews?.complete && reviews.headSha === headSha && (settled || reviews.updatedAt === updatedAt);
-  if (whole && approvals.some(({ commit }) => commit === headSha)) {
-    return { state: 'approved', verdicts: approvals };
   }
   const older = headSha !== undefined && approvals.every(({ commit }) => commit !== undefined && commit !== headSha);
   return { state: older ? 'outdated' : 'unconfirmed', verdicts: approvals };

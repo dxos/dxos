@@ -189,8 +189,7 @@ const sameValue = (left: unknown, right: unknown): boolean =>
 /**
  * The fields where GitHub's answer differs from the stored pull request, so a re-sync writes only what
  * changed and an unchanged pull request costs no mutation. An answer older than what is stored, which a
- * slow request can bring after a newer one, changes nothing. The reviews are replaced whole, since only one
- * read of all of them can show an approval.
+ * slow request can bring after a newer one, changes nothing.
  */
 export const pullRequestChanges = (
   pullRequest: PullRequest.PullRequest,
@@ -229,13 +228,6 @@ export const applyPullRequestFields = (pullRequest: PullRequest.PullRequest, fie
   }
   return updated;
 };
-
-/**
- * The stored reviews after a read that could not see the conversation: an approval may have been withdrawn
- * without GitHub reporting any change, so they prove nothing until a read sees them again.
- */
-export const unprovenReviews = ({ state, reviews }: PullRequest.PullRequest): Pick<PullRequestFields, 'reviews'> =>
-  isInFlight(state) && reviews ? { reviews: { ...copyReviews(reviews), complete: false } } : {};
 
 /** A copy free of the stored object, to put on another one. */
 export const copyReviews = (reviews: PullRequest.Reviews) => ({

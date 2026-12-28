@@ -32,10 +32,10 @@ export type PullRequestRowGroup = {
 /** The row for a stored pull request, which the poll keeps current, so the list asks GitHub nothing itself. */
 export const toRow = (pullRequest: PullRequest.PullRequest, tasks: readonly Task.Task[]): PullRequestRow => {
   const live = pullRequest.state === 'open' || pullRequest.state === 'draft';
-  // Reviews of this head come from a read that covers its checks too, so none stored means it has none.
+  // The reviews come from a read that covers the checks too, so none stored as of then means it has none.
   const ci =
     pullRequest.checks === 'neutral' ||
-    (!pullRequest.checks && pullRequest.reviews && pullRequest.reviews.headSha === pullRequest.headSha)
+    (!pullRequest.checks && pullRequest.reviews && pullRequest.reviews.updatedAt === pullRequest.updatedAt)
       ? 'none'
       : pullRequest.checks;
   return {
@@ -74,7 +74,8 @@ export const relevance = ({ pullRequest, ci, approval, tasks }: PullRequestRow):
     if (approval?.state === 'changes_requested') {
       score += 250;
     }
-    if (approval?.state === 'approved' && ci !== 'failure' && ci !== 'pending') {
+    // A list shows stored approvals, which are never confirmed.
+    if (approval?.state === 'unconfirmed' && ci !== 'failure' && ci !== 'pending') {
       score += 200;
     }
     if (ci === 'pending') {

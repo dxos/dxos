@@ -16,8 +16,7 @@ const verdict = (state: PullRequest.Verdict['state'], commit?: string): PullRequ
 });
 
 const reviewed = (...verdicts: PullRequest.Verdict[]) => {
-  const updatedAt = '2026-10-02T10:00:00Z';
-  return { headSha: 'head', updatedAt, reviews: { headSha: 'head', updatedAt, complete: true, verdicts } };
+  return { headSha: 'head', reviews: { updatedAt: '2026-10-02T10:00:00Z', verdicts } };
 };
 
 describe('describePullRequest', () => {
@@ -31,18 +30,15 @@ describe('describePullRequest', () => {
       const approved = describePullRequest({ state, ...reviewed(verdict('approved', 'head')) });
       expect(plain.badge).toBeNull();
       expect(approved).toMatchObject({ icon: plain.icon, iconClassNames: plain.iconClassNames });
-      expect(approved.badge?.label).toMatch(/^Approved: ada/);
+      expect(approved.badge?.label).toMatch(/^Approval unconfirmed: ada/);
     }
   });
 
-  test('approved, unconfirmed, outdated and changes requested look and read differently', ({ expect }) => {
-    const badges = [
-      verdict('approved', 'head'),
-      verdict('approved'),
-      verdict('approved', 'old'),
-      verdict('changes_requested', 'head'),
-    ].map((verdict) => describePullRequest({ state: 'open', ...reviewed(verdict) }).badge);
-    expect(new Set(badges.map((badge) => badge?.icon)).size).toBe(4);
-    expect(new Set(badges.map((badge) => badge?.label.split(':')[0])).size).toBe(4);
+  test('unconfirmed, outdated and changes requested look and read differently', ({ expect }) => {
+    const badges = [verdict('approved', 'head'), verdict('approved', 'old'), verdict('changes_requested', 'head')].map(
+      (verdict) => describePullRequest({ state: 'open', ...reviewed(verdict) }).badge,
+    );
+    expect(new Set(badges.map((badge) => badge?.icon)).size).toBe(3);
+    expect(new Set(badges.map((badge) => badge?.label.split(':')[0])).size).toBe(3);
   });
 });

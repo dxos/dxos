@@ -8,14 +8,12 @@ import * as Option from 'effect/Option';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database } from '@dxos/echo';
-import { log } from '@dxos/log';
 
 import { GitHubOperation } from '#types';
 
 import { approvalCommentBody, isApprovalRefused } from '../approval.ts';
 import { GitHubApi } from '../services/index.ts';
-import { githubAccess, githubWriteCredentials, resolvePullRequest } from './pull-request.ts';
-import { refreshPullRequest } from './refresh.ts';
+import { githubWriteCredentials, resolvePullRequest } from './pull-request.ts';
 
 const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApproval> =
   GitHubOperation.SubmitPullRequestApproval.pipe(
@@ -25,14 +23,6 @@ const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApp
         const credentials = yield* githubWriteCredentials().pipe(Effect.provide(Database.layer(db)));
         const { owner, repo, number } = pullRequest;
         const commit = seen ?? pullRequest.headSha;
-        // What was sent is no proof of where the pull request stands, so it shows once GitHub is read again. The
-        // submission stands either way, and a read that fails is left to the next refresh.
-        const readBack = Effect.gen(function* () {
-          yield* refreshPullRequest(pullRequest, yield* githubAccess());
-        }).pipe(
-          Effect.provide(Database.layer(db)),
-          Effect.catchCause((cause) => Effect.sync(() => log.info('approval not read back', { cause }))),
-        );
         const review = yield* GitHubApi.approvePullRequest(owner, repo, number, { body, commit }).pipe(
           Effect.provide(credentials),
           Effect.asSome,
@@ -40,7 +30,6 @@ const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApp
           Effect.catchIf(isApprovalRefused, () => Effect.succeedNone),
         );
         if (Option.isSome(review)) {
-          yield* readBack;
           return { reviewId: review.value.id, commented: false };
         }
 
@@ -50,7 +39,6 @@ const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApp
           number,
           approvalCommentBody(body, commit),
         ).pipe(Effect.provide(credentials));
-        yield* readBack;
         return { commentId: comment.id, url: comment.html_url ?? undefined, commented: true };
       }, Effect.provide(FetchHttpClient.layer)),
     ),

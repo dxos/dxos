@@ -880,7 +880,7 @@ const PullRequestTag = ({
   pullRequest: PullRequest.PullRequest;
   anchor: ReturnType<typeof usePreviewAnchor>;
 }) => {
-  const [{ state, number, reviews, headSha, updatedAt }] = useObject(pullRequest);
+  const [{ state, number, reviews, headSha }] = useObject(pullRequest);
   const { icon, classNames } = pullRequestStateIcon(state);
   return (
     <>
@@ -894,7 +894,7 @@ const PullRequestTag = ({
         label={`#${number}`}
         tabIndex={-1}
       />
-      <PullRequestApproval approval={PullRequest.getApproval({ state, reviews, headSha, updatedAt })} iconOnly />
+      <PullRequestApproval approval={PullRequest.getApproval({ reviews, headSha })} iconOnly />
     </>
   );
 };

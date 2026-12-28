@@ -22,7 +22,6 @@ import { Milestone, Organization, Person, PullRequest, Repo, Task, TaskSet } fro
 import { approvalCommentBody } from '../approval.ts';
 import { resolvePullRequestPreview } from '../capabilities/link-resolver.ts';
 import { GITHUB_PROVIDER_ID, GITHUB_SOURCE } from '../constants.ts';
-import { applyPullRequestFields } from '../pull-request.ts';
 import getPullRequestStates from './get-pull-request-states.ts';
 import getPullRequestStatus from './get-pull-request-status.ts';
 import importPullRequest from './import-pull-request.ts';
@@ -51,6 +50,8 @@ type GitHubState = {
   comments: Comment[];
   /** Whether GitHub holds reviewers beyond the ones it lists. */
   moreReviews?: boolean;
+  /** Whether the conversation is longer than what one answer lists. */
+  olderComments?: boolean;
   /** When GitHub moved the pull request to another base branch because its own was deleted. */
   retargetedAt?: string;
 };
@@ -70,6 +71,8 @@ type FakeGitHub = {
   /** What the issues delta lists; every pull request unless set. */
   delta?: number[];
   graphqlErrors?: unknown[];
+  /** Whether GitHub fails every read of reviews and comments that asks for a conversation. */
+  failConversations?: boolean;
   /** Whether GitHub answers for the repository only with a token. */
   private?: boolean;
   requests: string[];
@@ -126,7 +129,7 @@ const toDetail = (pull: GitHubState, comments: boolean, retargets: boolean) => (
     ? {
         baseChanges: { nodes: retargets && pull.retargetedAt ? [{ createdAt: pull.retargetedAt }] : [] },
         comments: {
-          pageInfo: { hasPreviousPage: false, startCursor: null },
+          pageInfo: { hasPreviousPage: pull.olderComments ?? false, startCursor: 'x' },
           nodes: pull.comments.map(({ login, body, at, association = 'MEMBER' }) => ({
             body,
             createdAt: at,
@@ -156,6 +159,9 @@ const fakeFetch =
         return Response.json({ data: null, errors: server.graphqlErrors });
       }
       const { query } = Schema.decodeUnknownSync(GraphQLRequest)(await request.json());
+      if (server.failConversations && /\bcomments\(/.test(query)) {
+        return Response.json({ data: null, errors: [{ type: 'INTERNAL', message: 'Timed out' }] });
+      }
       const repository: Record<string, unknown> = {};
       for (const [, alias, number, selection] of query.matchAll(/(pr\d+): pullRequest\(number: (\d+)\) \{([^\n]*)/g)) {
         const pull = server.pulls.get(Number(number));
@@ -220,6 +226,9 @@ const fakeFetch =
     }
     const listed = path.match(/\/(?:issues|pulls)\/(\d+)\/(reviews|comments)$/);
     const listing = listed && server.pulls.get(Number(listed[1]));
+    if (listing && server.failConversations) {
+      return new Response(null, { status: 502 });
+    }
     if (listing) {
       const authored = ({ login, association = 'MEMBER' }: { login: string | null; association?: string }) => ({
         user: login === null ? null : { id: 1, login, type: 'User' },
@@ -342,8 +351,11 @@ describe('stored pull requests follow GitHub', () => {
       return binding;
     };
     const refresh = () => run(refreshPullRequests.handler({}));
+    /** What a page that shows the pull request reads of it. */
+    const read = (pullRequest: PullRequest.PullRequest) =>
+      run(getPullRequestStatus.handler({ pullRequest: Ref.make(pullRequest) }));
     const pullRequests = () => db.query(Filter.type(PullRequest.PullRequest)).run();
-    return { db, github, run, store, bind, refresh, pullRequests };
+    return { db, github, run, store, bind, refresh, read, pullRequests };
   };
 
   test('a closed pull request that is reopened is open again', async ({ expect }) => {
@@ -468,7 +480,7 @@ describe('stored pull requests follow GitHub', () => {
     });
     pull.updatedAt = '2026-10-02T11:00:00Z';
     await refresh();
-    expect(PullRequest.getApproval(pullRequest)?.state).toBe('approved');
+    expect(PullRequest.getApproval(pullRequest)?.state).toBe('unconfirmed');
 
     pull.headSha = 'c'.repeat(40);
     pull.updatedAt = '2026-10-02T12:00:00Z';
@@ -481,7 +493,7 @@ describe('stored pull requests follow GitHub', () => {
     const pullRequest = store(1);
     github.pulls.set(1, pullState(1, { reviews: [{ login: 'ada', state: 'APPROVED', at: '2026-10-02T09:30:00Z' }] }));
     await run(syncRepoBinding(bind()));
-    expect(PullRequest.getApproval(pullRequest)?.state).toBe('approved');
+    expect(PullRequest.getApproval(pullRequest)?.state).toBe('unconfirmed');
     expect(github.requests.filter((request) => request.includes('graphql'))).toHaveLength(1);
   });
 
@@ -553,11 +565,9 @@ describe('stored pull requests follow GitHub', () => {
     const headSha = 'a'.repeat(40);
     const named = { login: 'ada', body: approvalCommentBody(undefined, headSha), at: '2026-10-02T09:30:00Z' };
     const readState = async (overrides: Partial<GitHubState>) => {
-      const { github, store, refresh } = await setup();
-      const pullRequest = store(1);
+      const { github, store, read } = await setup();
       github.pulls.set(1, pullState(1, overrides));
-      await refresh();
-      return PullRequest.getApproval(pullRequest)?.state;
+      return (await read(store(1))).review;
     };
 
     test('a comment that names no commit, though it came after the push', async ({ expect }) => {
@@ -582,7 +592,7 @@ describe('stored pull requests follow GitHub', () => {
 
     test('an approval sent from here that no complete read shows', async ({ expect }) => {
       const send = async (overrides: Partial<GitHubState>, graphqlErrors?: unknown[]) => {
-        const { github, run, store } = await setup();
+        const { github, run, store, read } = await setup();
         const pullRequest = store(1, { headSha });
         github.pulls.set(1, pullState(1, overrides));
         github.graphqlErrors = graphqlErrors;
@@ -590,15 +600,22 @@ describe('stored pull requests follow GitHub', () => {
           submitApproval.handler({ pullRequest: Ref.make(pullRequest), commit: headSha }),
         );
         expect(commented).toBe(true);
-        return PullRequest.getApproval(pullRequest)?.state;
+        return (await read(pullRequest)).review;
       };
       const reviews = [{ login: 'bob', state: 'CHANGES_REQUESTED', at: '2026-10-02T09:15:00Z' }];
       expect(await send({})).toBe('approved');
       expect(await send({ reviews })).toBe('changes_requested');
       expect(await send({ moreReviews: true })).toBe('unconfirmed');
-      expect(await send({}, [{ type: 'FORBIDDEN', message: 'No access', path: ['repository'] }])).toBeUndefined();
-      // The approval is on GitHub, so a read that fails does not fail the submission.
-      expect(await send({}, [{ type: 'INTERNAL', message: 'Out of order' }])).toBeUndefined();
+      expect(await send({}, [{ type: 'FORBIDDEN', message: 'No access', path: ['repository'] }])).toBe('unconfirmed');
+    });
+
+    test('a pull request as stored, though the read that stored it proved the approval', async ({ expect }) => {
+      const { github, store, refresh, read } = await setup();
+      const pullRequest = store(1);
+      github.pulls.set(1, pullState(1, { comments: [named] }));
+      await refresh();
+      expect((await read(pullRequest)).review).toBe('approved');
+      expect(PullRequest.getApproval(pullRequest)?.state).toBe('unconfirmed');
     });
 
     test('a preview of an older head, beside reviews read at a newer one', async ({ expect }) => {
@@ -623,66 +640,76 @@ describe('stored pull requests follow GitHub', () => {
     });
   });
 
-  describe('an approval comment that is deleted, though GitHub does not move the pull request', () => {
-    const approved = () =>
-      pullState(1, {
-        comments: [{ login: 'ada', body: approvalCommentBody(undefined, 'a'.repeat(40)), at: '2026-10-02T09:30:00Z' }],
-      });
+  test('an approval comment that is deleted goes at the next read, though GitHub does not move the pull request', async ({
+    expect,
+  }) => {
+    const { github, store, refresh, read } = await setup();
+    const pullRequest = store(1);
+    const body = approvalCommentBody(undefined, 'a'.repeat(40));
+    const pull = pullState(1, { comments: [{ login: 'ada', body, at: '2026-10-02T09:30:00Z' }] });
+    github.pulls.set(1, pull);
+    await refresh();
+    expect((await read(pullRequest)).review).toBe('approved');
+    pull.comments = [];
+    expect((await read(pullRequest)).review).toBe('none');
+    expect(PullRequest.getApproval(pullRequest)?.state).toBe('unconfirmed');
+  });
 
-    test('goes at the next refresh', async ({ expect }) => {
+  test('the evidence for an approval is read in one request, however long the conversation', async ({ expect }) => {
+    const { github, store, read } = await setup();
+    const body = approvalCommentBody(undefined, 'a'.repeat(40));
+    const comments = [{ login: 'ada', body, at: '2026-10-02T09:30:00Z' }];
+    github.pulls.set(1, pullState(1, { comments, olderComments: true }));
+    expect((await read(store(1))).review).toBe('approved');
+    expect(github.requests.filter((request) => request.includes('graphql'))).toHaveLength(1);
+  });
+
+  describe('a conversation that cannot be read costs neither the state nor the checks', () => {
+    const merged = { state: 'merged', headSha: 'c'.repeat(40), checks: 'FAILURE' } as const;
+
+    test('of a refresh', async ({ expect }) => {
       const { github, store, refresh } = await setup();
       const pullRequest = store(1);
-      const pull = approved();
-      github.pulls.set(1, pull);
-      await refresh();
-      expect(PullRequest.getApproval(pullRequest)?.state).toBe('approved');
-      pull.comments = [];
-      await refresh();
-      expect(PullRequest.getApproval(pullRequest)).toBeUndefined();
+      github.pulls.set(1, pullState(1, { headSha: merged.headSha, checks: 'FAILURE' }));
+      github.failConversations = true;
+      expect(await refresh()).toMatchObject({ failed: 0 });
+      expect(pullRequest).toMatchObject({ headSha: merged.headSha, checks: 'failure' });
+      expect(pullRequest.reviews).toBeUndefined();
     });
 
-    test('goes at the next sync of a bound repository', async ({ expect }) => {
+    test('of a sync', async ({ expect }) => {
       const { github, store, bind, run } = await setup();
       const pullRequest = store(1);
-      const pull = approved();
-      github.pulls.set(1, pull);
-      const binding = bind();
-      await run(syncRepoBinding(binding));
-      expect(PullRequest.getApproval(pullRequest)?.state).toBe('approved');
-      pull.comments = [];
-      github.delta = [];
-      await run(syncRepoBinding(binding));
-      expect(PullRequest.getApproval(pullRequest)).toBeUndefined();
+      github.pulls.set(1, pullState(1, { headSha: merged.headSha, checks: 'FAILURE' }));
+      github.failConversations = true;
+      await run(syncRepoBinding(bind()));
+      expect(pullRequest).toMatchObject({ headSha: merged.headSha, checks: 'failure' });
+      expect(pullRequest.reviews).toBeUndefined();
     });
 
-    test('is unconfirmed while no read can see the conversation', async ({ expect }) => {
-      const { github, store, refresh } = await setup();
-      const pullRequest = store(1);
-      github.pulls.set(1, approved());
-      await refresh();
-      github.graphqlErrors = [{ type: 'FORBIDDEN', message: 'SAML enforcement', path: ['repository'] }];
-      await refresh();
-      expect(PullRequest.getApproval(pullRequest)?.state).toBe('unconfirmed');
-      github.graphqlErrors = undefined;
-      await refresh();
-      expect(PullRequest.getApproval(pullRequest)?.state).toBe('approved');
+    test.for([true, false])('of a page (connected: %s)', async (connected, { expect }) => {
+      const { github, store, read } = await setup({ connected });
+      github.pulls.set(1, pullState(1, merged));
+      github.failConversations = true;
+      expect(await read(store(1))).toMatchObject({
+        state: 'merged',
+        commit: merged.headSha,
+        ci: 'none',
+        review: 'none',
+        reviewed: false,
+      });
     });
   });
 
-  test('an approval sent from here reaches every stored object, and an older answer does not undo it', async ({
+  test('every stored object of a closed pull request gets the answer when the turn comes for one', async ({
     expect,
   }) => {
-    const { github, run, store } = await setup();
-    const headSha = 'a'.repeat(40);
-    const both = [store(1), store(1)];
-    const before = '2026-10-02T09:45:00Z';
+    const { github, store, run } = await setup();
+    // One more than a refresh reads of the closed ones.
+    const stored = Array.from({ length: 51 }, () => store(1, { state: 'closed' }));
     github.pulls.set(1, pullState(1));
-    await run(submitApproval.handler({ pullRequest: Ref.make(both[0]), commit: headSha }));
-    const states = () => both.map((pullRequest) => PullRequest.getApproval(pullRequest)?.state);
-    expect(states()).toEqual(['approved', 'approved']);
-    const reviews = { headSha, updatedAt: before, complete: true, verdicts: [] };
-    both.forEach((pullRequest) => applyPullRequestFields(pullRequest, { headSha, updatedAt: before, reviews }));
-    expect(states()).toEqual(['approved', 'approved']);
+    await run(refreshStoredPullRequests(stored, { token: 'tok', connected: true }));
+    expect(new Set(stored.map(({ state }) => state))).toEqual(new Set(['open']));
   });
 
   test('a token GitHub rejects still leaves every closed pull request its turn', async ({ expect }) => {
@@ -774,15 +801,15 @@ describe('stored pull requests follow GitHub', () => {
     }
   });
 
-  test('approving in Composer shows at once, for the commit the approver saw', async ({ expect }) => {
-    const { github, run, store } = await setup();
+  test('approving in Composer shows at the next read, for the commit the approver saw', async ({ expect }) => {
+    const { github, run, store, read } = await setup();
     const seen = 'a'.repeat(40);
     const pullRequest = store(1);
     github.pulls.set(1, pullState(1));
     await run(refreshPullRequest(pullRequest, { token: 'tok', connected: true }));
     const { commented } = await run(submitApproval.handler({ pullRequest: Ref.make(pullRequest), commit: seen }));
     expect(commented).toBe(true);
-    expect(PullRequest.getApproval(pullRequest)?.state).toBe('approved');
+    expect((await read(pullRequest)).review).toBe('approved');
     // What GitHub now holds reads back the same way.
     expect(github.pulls.get(1)?.comments.map(({ body }) => body)).toEqual([approvalCommentBody(undefined, seen)]);
   });

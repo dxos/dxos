@@ -34,7 +34,7 @@ import {
 } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
 import { findPullRequests } from './pull-request.ts';
-import { hasApproval, needsConversation } from './refresh.ts';
+import { needsConversation } from './refresh.ts';
 import { ensureRepo, toRepoDescriptor } from './repo.ts';
 
 const { mergeField, snapshotField } = ConnectorSync;
@@ -45,8 +45,7 @@ const { mergeField, snapshotField } = ConnectorSync;
 // A binding is a `Cursor` whose target is a `Repo`. Each poll reads one delta — the repository's
 // issues and pull requests updated since `Cursor.max`, newest first, sent with the ETag of the last
 // delta in `Cursor.spec.token` — so a quiet repository costs a single `304`. Pull requests in the
-// delta, plus open ones that are approved or whose checks are still pending (neither a CI result nor, as far
-// as GitHub says, a deleted comment moves `updated_at`), are
+// delta, plus open ones whose checks are still pending (a CI result does not move `updated_at`), are
 // then read in one GraphQL batch. Issues keep the snapshot-driven three-way merge and push of title,
 // description and status; pull requests are pull-only.
 //
@@ -546,8 +545,7 @@ const upsertPullRequest = Effect.fn('upsertPullRequest')(function* (
 });
 
 /**
- * The repository's open pull requests whose checks have not settled or that hold an approval, which can be
- * withdrawn without moving `updated_at`, or every open one when `settled`:
+ * The repository's open pull requests whose checks have not settled, or every open one when `settled`:
  * a re-run moves settled checks without moving `updated_at`, so those are re-read on the hourly schedule.
  */
 const queryOpenPullRequests = (repo: Repo.Repo, { settled }: { settled: boolean }) =>
@@ -557,7 +555,7 @@ const queryOpenPullRequests = (repo: Repo.Repo, { settled }: { settled: boolean 
         (pullRequest) =>
           samePullRequest(pullRequest, { owner: repo.owner, repo: repo.name, number: pullRequest.number }) &&
           (pullRequest.state === 'open' || pullRequest.state === 'draft') &&
-          (settled || pullRequest.checks === 'pending' || hasApproval(pullRequest)),
+          (settled || pullRequest.checks === 'pending'),
       ),
     ),
   );
@@ -1025,9 +1023,13 @@ export const syncRepoBinding = Effect.fn('syncRepoBinding')(function* (binding: 
           const details = new Map<number, GitHubApi.PullRequestDetail>();
           for (let offset = 0; offset < targets.length; offset += GitHubApi.PULL_REQUEST_BATCH_SIZE) {
             const batch = targets.slice(offset, offset + GitHubApi.PULL_REQUEST_BATCH_SIZE).map(({ number }) => number);
-            for (const detail of yield* GitHubApi.fetchPullRequestDetails(repo.owner, repo.name, batch, {
-              comments: conversations,
-            })) {
+            const read = (comments?: ReadonlySet<number>) =>
+              GitHubApi.fetchPullRequestDetails(repo.owner, repo.name, batch, { comments });
+            // A conversation that cannot be read must not cost the poll; a failure of GitHub's own fails again.
+            const answer = read(conversations).pipe(
+              Effect.catch((error) => (conversations.size > 0 ? read() : Effect.fail(error))),
+            );
+            for (const detail of yield* answer) {
               details.set(detail.number, detail);
             }
             requests++;

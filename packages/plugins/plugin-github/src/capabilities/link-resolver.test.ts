@@ -94,9 +94,7 @@ describe('resolvePullRequestPreview', () => {
           ...{ owner: 'dxos', repo: 'dxos', number: 1, title: 'One', state: 'open', headSha: sha },
           updatedAt: at,
           reviews: {
-            headSha: sha,
             updatedAt: at,
-            complete: true,
             verdicts: [{ login: 'ada', state: 'approved', at, commit: sha }],
           },
         }),
@@ -109,7 +107,7 @@ describe('resolvePullRequestPreview', () => {
           ?.state;
       const before = JSON.stringify(stored);
 
-      expect(await approvalOf({ ...open, updated_at: at })).toBe('approved');
+      expect(await approvalOf({ ...open, updated_at: at })).toBe('unconfirmed');
       expect(await approvalOf({ ...open, updated_at: '2026-10-02T11:00:00Z' })).toBe('unconfirmed');
       const pushed = { ref: 'one', sha: 'b'.repeat(40) };
       expect(await approvalOf({ ...open, title: 'Two', head: pushed, updated_at: at })).toBe('outdated');

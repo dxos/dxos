@@ -362,7 +362,6 @@ export const GetPullRequestStates = Operation.make({
         number: Schema.Number,
         state: PullRequest.State,
         headSha: Schema.String.pipe(Schema.optional),
-        updatedAt: Schema.String.pipe(Schema.optional),
         reviews: PullRequest.Reviews.pipe(Schema.optional),
       }),
     ),
@@ -459,8 +458,10 @@ export const GetPullRequestStatus = Operation.make({
     review: ReviewState,
     /** People whose latest verdict is an approval. */
     approvals: Schema.Number,
-    /** What people answered, by reviews and by approval comments, as of `commit`. */
-    reviews: PullRequest.Reviews.pipe(Schema.optional),
+    /** Who made `review` so; absent when it is `none`, or when the reviews could not be read. */
+    approval: PullRequest.Approval.pipe(Schema.optional),
+    /** Whether the reviews were read; without that `review` says nothing. */
+    reviewed: Schema.Boolean,
     /** When GitHub last changed the pull request, which tells this answer from an older stored one. */
     updatedAt: Schema.String.pipe(Schema.optional),
   }),

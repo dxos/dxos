@@ -13,8 +13,7 @@ import { type PullRequestReference } from '../github-link.ts';
 import { REFRESH_INTERVAL_MS } from '../operations/refresh.ts';
 
 /** What a lookup tells of a pull request the space does not store. */
-export type LookedUpPullRequest = PullRequestReference &
-  Pick<PullRequest.PullRequest, 'state' | 'headSha' | 'updatedAt' | 'reviews'>;
+export type LookedUpPullRequest = PullRequestReference & Pick<PullRequest.PullRequest, 'state' | 'headSha' | 'reviews'>;
 
 /** Follows a pull request the space does not store until the returned function is called. */
 export type PullRequestLookup = (

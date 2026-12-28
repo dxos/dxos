@@ -18,7 +18,14 @@ import { GitHubOperation } from '#types';
 import { GitHubGraphQLError } from '../errors.ts';
 import { isFileBinding } from '../file-sync/sync-files.ts';
 import { type PullRequestReference } from '../github-link.ts';
-import { applyPullRequestFields, detailFields, isInFlight, pullFields, unprovenReviews } from '../pull-request.ts';
+import {
+  type PullRequestFields,
+  applyPullRequestFields,
+  detailFields,
+  isInFlight,
+  pullFields,
+  samePullRequest,
+} from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
 import {
   type GitHubAccess,
@@ -45,25 +52,16 @@ export const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 /** Conversations read in one request: comment bodies make an answer large. */
 const CONVERSATION_BATCH_SIZE = 25;
 
-/** Whether an approval is stored, whichever commit it is of. */
-export const hasApproval = ({ reviews }: PullRequest.PullRequest): boolean =>
-  reviews?.verdicts.some(({ state }) => state === 'approved') ?? false;
-
 /**
  * Whether the stored reviews may be out of date as of `updatedAt`. A settled pull request is not asked
- * about: its reviews were read when it settled, and one stored settled was never waiting on any. An
- * approved one always is, since GitHub does not say that deleting a comment moves `updatedAt`.
+ * about: its reviews were read when it settled, and one stored settled was never waiting on any.
  */
 export const needsConversation = (
   pullRequests: readonly PullRequest.PullRequest[],
   updatedAt: string | undefined,
   open: boolean,
 ): boolean =>
-  pullRequests.some(
-    (pullRequest) =>
-      (open || isInFlight(pullRequest.state)) &&
-      (!pullRequest.reviews?.complete || pullRequest.reviews.updatedAt !== updatedAt || hasApproval(pullRequest)),
-  );
+  pullRequests.some(({ state, reviews }) => (open || isInFlight(state)) && reviews?.updatedAt !== updatedAt);
 
 /** GitHub's answer for a read the token cannot make, which an anonymous one may still get. */
 const mayReflectTokenScope = (error: unknown): boolean => {
@@ -74,6 +72,12 @@ const mayReflectTokenScope = (error: unknown): boolean => {
   const status = GitHubApi.responseStatus(error);
   return status !== undefined && MAY_REFLECT_TOKEN_SCOPE.has(status);
 };
+
+const skipConversations = (repo: string, numbers: readonly number[], error: unknown) =>
+  Effect.sync((): readonly GitHubApi.PullRequestDetail[] => {
+    log.info('pull request conversations not read', { repo, numbers, error });
+    return [];
+  });
 
 /** The details of one repository's pull requests by number; empty when the token does not reach it. */
 const readDetails = Effect.fn('readDetails')(function* (
@@ -86,7 +90,10 @@ const readDetails = Effect.fn('readDetails')(function* (
     Effect.gen(function* () {
       for (let offset = 0; offset < numbers.length; offset += size) {
         const batch = numbers.slice(offset, offset + size);
-        for (const detail of yield* GitHubApi.fetchPullRequestDetails(owner, repo, batch, { comments })) {
+        const answer = GitHubApi.fetchPullRequestDetails(owner, repo, batch, { comments });
+        // A conversation that cannot be read must not cost the state and checks the first pass found.
+        const read = comments ? answer.pipe(Effect.catch((error) => skipConversations(repo, batch, error))) : answer;
+        for (const detail of yield* read) {
           details.set(detail.number, detail);
         }
       }
@@ -114,9 +121,9 @@ export type RefreshOutcome =
 
 /**
  * Re-read stored pull requests from GitHub and write back the fields that changed: what {@link selectRefresh}
- * picks for `window`, in one GraphQL request per repository and a second only where a conversation moved or
- * holds an approval. One the token cannot reach is read alone and anonymously, which gives its state but not
- * its checks or approvals; `fallbackLimit` bounds those. One that fails leaves the others refreshed.
+ * picks for `window`, in one GraphQL request per repository and a second only where a conversation moved. One
+ * the token cannot reach is read alone and anonymously, which gives its state but not its checks or approvals;
+ * `fallbackLimit` bounds those. One that fails leaves the others refreshed.
  */
 export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(function* (
   pullRequests: readonly PullRequest.PullRequest[],
@@ -124,6 +131,14 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
   { window = 0, fallbackLimit = REFRESH_BATCH_SIZE }: { window?: number; fallbackLimit?: number } = {},
 ) {
   const outcomes: RefreshOutcome[] = [];
+  // A space can store a pull request more than once, and the turn of closed ones may come for only one of them.
+  const apply = (pullRequest: PullRequest.PullRequest, fields: PullRequestFields): RefreshOutcome => {
+    const updated = applyPullRequestFields(pullRequest, fields);
+    pullRequests
+      .filter((other) => samePullRequest(other, pullRequest))
+      .forEach((other) => applyPullRequestFields(other, fields));
+    return { status: 'read', updated };
+  };
   const unread: PullRequest.PullRequest[] = [];
   // Without a token the fallback picks from all of them: from an already picked slice it would never reach some.
   if (access.token === '') {
@@ -151,7 +166,7 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
     for (const pullRequest of group) {
       const detail = details?.get(pullRequest.number);
       if (detail) {
-        outcomes.push({ status: 'read', updated: applyPullRequestFields(pullRequest, detailFields(detail)) });
+        outcomes.push(apply(pullRequest, detailFields(detail)));
       } else if (details) {
         unread.push(pullRequest);
       } else {
@@ -164,10 +179,7 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
     selectFallback(unread, window, fallbackLimit),
     (pullRequest) =>
       fetchPullRequestWithFallback(pullRequest, access).pipe(
-        Effect.map((pull): RefreshOutcome => ({
-          status: 'read',
-          updated: applyPullRequestFields(pullRequest, { ...pullFields(pull), ...unprovenReviews(pullRequest) }),
-        })),
+        Effect.map((pull) => apply(pullRequest, pullFields(pull))),
         Effect.catchDefect((cause) =>
           Effect.sync((): RefreshOutcome => {
             const { owner, repo, number } = pullRequest;
@@ -193,11 +205,9 @@ export const refreshPullRequest = Effect.fn('refreshPullRequest')(function* (
 ) {
   const detail = yield* readPullRequestDetail(pullRequest, access);
   const fields = detail ? detailFields(detail) : pullFields(yield* fetchPullRequestWithFallback(pullRequest, access));
-  const apply = (target: PullRequest.PullRequest) =>
-    applyPullRequestFields(target, { ...fields, ...(detail ? {} : unprovenReviews(target)) });
   const stored = yield* findPullRequests(pullRequest).pipe(Effect.orDie);
-  stored.filter(({ id }) => id !== pullRequest.id).forEach(apply);
-  return apply(pullRequest);
+  stored.filter(({ id }) => id !== pullRequest.id).forEach((other) => applyPullRequestFields(other, fields));
+  return applyPullRequestFields(pullRequest, fields);
 });
 
 /** Pull requests with their conversations, in one request per repository and {@link CONVERSATION_BATCH_SIZE}; ones out of the token's reach are left out. */
@@ -232,7 +242,7 @@ export const readConversations = Effect.fn('readConversations')(function* (
   return found;
 });
 
-/** One pull request with its conversation, or undefined where the token does not reach it. */
+/** One pull request with its conversation in a single response, or undefined where GraphQL gives none and REST may. */
 export const readPullRequestDetail = (
   { owner, repo, number }: PullRequestReference,
   { token }: GitHubAccess,
@@ -242,8 +252,12 @@ export const readPullRequestDetail = (
     : GitHubApi.fetchPullRequestDetails(owner, repo, [number], { comments: new Set([number]) }).pipe(
         Effect.map(([detail]) => detail),
         Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token })),
-        Effect.catchIf(mayReflectTokenScope, () => Effect.succeed(undefined)),
-        Effect.orDie,
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            log.info('pull request not read over GraphQL', { owner, repo, number, error });
+            return undefined;
+          }),
+        ),
       );
 
 /** Code-unit order, so every peer and EDGE agree on it regardless of locale. */

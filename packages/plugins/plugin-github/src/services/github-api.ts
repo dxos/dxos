@@ -748,11 +748,6 @@ const ConversationCommentSchema = Schema.Struct({
 });
 export type ConversationComment = Schema.Schema.Type<typeof ConversationCommentSchema>;
 
-const CommentPageSchema = Schema.Struct({
-  pageInfo: Schema.Struct({ hasPreviousPage: Schema.Boolean, startCursor: Schema.NullOr(Schema.String) }),
-  nodes: Schema.Array(Schema.NullOr(ConversationCommentSchema)),
-});
-
 const TimelineEventsSchema = Schema.Struct({
   nodes: Schema.Array(Schema.NullOr(Schema.Struct({ createdAt: Schema.String }))),
 });
@@ -790,8 +785,8 @@ const PullRequestDetailSchema = Schema.Struct({
   ).pipe(Schema.optional),
   /** The newest change of the base branch, by a person or by GitHub when the old one is deleted, which changes what the same head commit merges. */
   baseChanges: TimelineEventsSchema.pipe(Schema.optional),
-  /** The whole conversation, oldest first; absent unless the read asked for it. */
-  comments: CommentPageSchema.pipe(Schema.optional),
+  /** The newest comments, oldest first; absent unless the read asked for them. */
+  comments: Schema.Struct({ nodes: Schema.Array(Schema.NullOr(ConversationCommentSchema)) }).pipe(Schema.optional),
 });
 
 /** Everything a pull request holds that the issues delta lacks. */
@@ -806,18 +801,16 @@ const CLOSING_ISSUES_LIMIT = 50;
 /** Reviewers beyond this many are not read. */
 const REVIEWS_LIMIT = 50;
 
-/** Comments per page; GitHub's own maximum. */
-const COMMENTS_PAGE = 100;
-
-/** Older comment pages one pull request may cost, so a very long conversation stays bounded. */
-const MAX_COMMENT_PAGES = 10;
-
-const COMMENT_PAGE_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes {
-  body createdAt authorAssociation author { __typename login } url lastEditedAt editor { __typename login }
-}`.replace(/\s+/g, ' ');
+/**
+ * Comments beyond the newest this many are not read; GitHub's own maximum for one request. A further request
+ * would see another moment, and what both say together would prove nothing.
+ */
+const COMMENTS_LIMIT = 100;
 
 /** The conversation, and when the base branch last changed, which an approval has to come after. */
-const CONVERSATION_FIELDS = `comments(last: ${COMMENTS_PAGE}) { ${COMMENT_PAGE_FIELDS} }
+const CONVERSATION_FIELDS = `comments(last: ${COMMENTS_LIMIT}) {
+    nodes { body createdAt authorAssociation author { __typename login } url lastEditedAt editor { __typename login } }
+  }
   baseChanges: timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
     nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } }
   }`.replace(/\s+/g, ' ');
@@ -841,17 +834,6 @@ const GraphQLRepositorySchema = Schema.Struct({
   data: Schema.NullOr(
     Schema.Struct({
       repository: Schema.NullOr(Schema.Record(Schema.String, Schema.NullOr(PullRequestDetailSchema))),
-    }),
-  ).pipe(Schema.optional),
-  errors: GraphQLErrorsSchema.pipe(Schema.optional),
-});
-
-const GraphQLCommentsSchema = Schema.Struct({
-  data: Schema.NullOr(
-    Schema.Struct({
-      repository: Schema.NullOr(
-        Schema.Struct({ pullRequest: Schema.NullOr(Schema.Struct({ comments: CommentPageSchema })) }),
-      ),
     }),
   ).pipe(Schema.optional),
   errors: GraphQLErrorsSchema.pipe(Schema.optional),
@@ -895,7 +877,7 @@ const graphqlRequest = <T extends { readonly errors?: Schema.Schema.Type<typeof 
  * asked for by number under its own alias. A number GitHub cannot resolve is left out of the result.
  *
  * `comments` names the ones whose conversation is read too: bodies are most of an answer's size, so a
- * caller asks for them only where one may have changed. A conversation past one page costs more requests.
+ * caller asks for them only where one may have changed.
  */
 export const fetchPullRequestDetails = (
   owner: string,
@@ -919,32 +901,9 @@ export const fetchPullRequestDetails = (
       .join('\n');
     const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${selections} } }`;
     const response = yield* graphqlRequest(query, { owner, name: repo }, GraphQLRepositorySchema);
-    const details = Object.values(response.data?.repository ?? {}).filter(
+    return Object.values(response.data?.repository ?? {}).filter(
       (detail): detail is PullRequestDetail => detail != null,
     );
-    return yield* Effect.forEach(details, (detail) => withOlderComments(owner, repo, detail));
-  });
-
-const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $before: String) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    comments(last: ${COMMENTS_PAGE}, before: $before) { ${COMMENT_PAGE_FIELDS} }
-  } }
-}`;
-
-/** The detail with every earlier page of its conversation: an approval may be older than the last page. */
-const withOlderComments = (owner: string, repo: string, detail: PullRequestDetail): GraphQLEffect<PullRequestDetail> =>
-  Effect.gen(function* () {
-    let comments = detail.comments;
-    for (let page = 0; comments?.pageInfo.hasPreviousPage && page < MAX_COMMENT_PAGES; page++) {
-      const variables = { owner, name: repo, number: detail.number, before: comments.pageInfo.startCursor };
-      const response = yield* graphqlRequest(COMMENTS_QUERY, variables, GraphQLCommentsSchema);
-      const older = response.data?.repository?.pullRequest?.comments;
-      if (!older) {
-        break;
-      }
-      comments = { pageInfo: older.pageInfo, nodes: [...older.nodes, ...comments.nodes] };
-    }
-    return comments === detail.comments ? detail : { ...detail, comments };
   });
 
 //

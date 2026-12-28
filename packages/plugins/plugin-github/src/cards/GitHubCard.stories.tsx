@@ -184,7 +184,7 @@ export const TestPopover: Story = {
 const ApprovalsStory = () => {
   const subjects = useMemo(
     () =>
-      (['none', 'approved', 'unconfirmed', 'outdated', 'changesRequested'] as const).map((approval) => {
+      (['none', 'approved', 'outdated', 'changesRequested'] as const).map((approval) => {
         const pullRequest = createPullRequest();
         Obj.update(pullRequest, (pullRequest) => {
           pullRequest.state = approval === 'approved' ? 'merged' : 'open';
@@ -228,12 +228,7 @@ export const Approvals: Story = {
   render: () => <ApprovalsStory />,
   play: async ({ canvasElement }) => {
     const tags = await within(canvasElement).findAllByTestId('pull-request.approval');
-    await expect(tags.map((tag) => tag.dataset.approval)).toEqual([
-      'approved',
-      'unconfirmed',
-      'outdated',
-      'changes_requested',
-    ]);
+    await expect(tags.map((tag) => tag.dataset.approval)).toEqual(['unconfirmed', 'outdated', 'changes_requested']);
     await expect(within(canvasElement).getByText('merged')).toBeVisible();
   },
 };

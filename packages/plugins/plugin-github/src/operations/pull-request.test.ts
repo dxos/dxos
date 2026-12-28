@@ -23,7 +23,6 @@ import {
   githubWriteCredentials,
   resolvePullRequest,
   summarizeCheckRuns,
-  summarizeReviews,
   toCheckRun,
 } from './pull-request.ts';
 
@@ -94,39 +93,6 @@ describe('toCheckRun', () => {
       url: 'https://depot.dev/orgs/acme/workflows/abc?job=1',
       startedAt: '2026-09-23T12:47:05Z',
       completedAt: '2026-09-23T12:51:13Z',
-    });
-  });
-});
-
-describe('summarizeReviews', () => {
-  const verdict = (login: string, state: PullRequest.Verdict['state'], commit = 'head'): PullRequest.Verdict => ({
-    login,
-    state,
-    at: '2026-10-02T10:00:00Z',
-    commit,
-  });
-
-  const reviewed = (...verdicts: PullRequest.Verdict[]) => {
-    const updatedAt = '2026-10-02T10:00:00Z';
-    const reviews = { headSha: 'head', updatedAt, complete: true, verdicts };
-    return summarizeReviews({ state: 'open', headSha: 'head', updatedAt, reviews });
-  };
-
-  test('no verdict is none', () => {
-    expect(reviewed()).toEqual({ review: 'none', approvals: 0 });
-  });
-
-  test('an outstanding request for changes outweighs approvals', () => {
-    expect(reviewed(verdict('alice', 'approved'), verdict('bob', 'changes_requested'))).toEqual({
-      review: 'changes_requested',
-      approvals: 1,
-    });
-  });
-
-  test('an approval of an older head is not reported as one of this head', () => {
-    expect(reviewed(verdict('alice', 'approved', 'older'))).toEqual({
-      review: 'outdated',
-      approvals: 1,
     });
   });
 });

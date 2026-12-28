@@ -86,7 +86,7 @@ describe('pull request pill', () => {
     const headSha = 'a'.repeat(40);
     const updatedAt = '2026-10-02T10:00:00Z';
     const verdicts = [{ login: 'ada', state: 'approved' as const, at: updatedAt, commit: headSha }];
-    const pullRequest = store({ headSha, updatedAt, reviews: { headSha, updatedAt, complete: true, verdicts } });
+    const pullRequest = store({ headSha, updatedAt, reviews: { updatedAt, verdicts } });
     await db.flush();
     const { pill, stop } = mount();
     await vi.waitFor(() => expect(pill.current.badge).toBeTruthy());

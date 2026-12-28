@@ -97,9 +97,7 @@ const verdict = (login: string, state: PullRequest.Verdict['state'], commit = FI
 export const FIXTURE_UPDATED_AT = '2026-12-27T20:03:35Z';
 
 const reviews = (...verdicts: PullRequest.Verdict[]): PullRequest.Reviews => ({
-  headSha: FIXTURE_HEAD,
   updatedAt: FIXTURE_UPDATED_AT,
-  complete: true,
   verdicts,
 });
 
@@ -108,7 +106,6 @@ export const APPROVAL_FIXTURES = {
   none: reviews(),
   approved: reviews(verdict('dmaretskyi', 'approved')),
   outdated: reviews(verdict('dmaretskyi', 'approved', 'b'.repeat(40))),
-  unconfirmed: { ...reviews(verdict('dmaretskyi', 'approved')), complete: false },
   changesRequested: reviews(verdict('dmaretskyi', 'approved'), verdict('wittjosiah', 'changes_requested')),
 } satisfies Record<string, PullRequest.Reviews>;
 

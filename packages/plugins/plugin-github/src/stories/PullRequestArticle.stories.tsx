@@ -30,7 +30,6 @@ import { translations } from '#translations';
 import { GitHubOperation } from '#types';
 
 import { PullRequestArticle } from '../containers/PullRequestArticle/PullRequestArticle.tsx';
-import { summarizeReviews } from '../operations/pull-request.ts';
 import {
   APPROVAL_FIXTURES,
   FIXTURE_HEAD,
@@ -56,7 +55,6 @@ const SCENARIOS = new Map<number, Scenario>([
   [3, { state: 'open', ci: 'success', approval: 'changesRequested' }],
   [4, { state: 'open', ci: 'failure', approval: 'approved' }],
   [5, { state: 'merged', ci: 'success', approval: 'approved' }],
-  [9, { state: 'open', ci: 'success', approval: 'approved' }],
 ]);
 
 /** The commit the {@link PushedWhileReading} story's diff was read at, which its head has left behind. */
@@ -65,7 +63,7 @@ const DIFF_COMMIT = 'c'.repeat(40);
 const PUSHED_WHILE_READING = 6;
 const READ_FAILS_AFTER_APPROVAL = 7;
 const SLOW_FIRST_READ = 8;
-const WITHDRAWN_SINCE = 9;
+const STORED_ONLY = 9;
 
 /** Lets the reads the {@link SlowFirstRead} story holds back answer. */
 const heldReads: (() => void)[] = [];
@@ -77,10 +75,13 @@ const answered = fn();
 const submitted = fn<(commit: string | undefined) => void>();
 
 /** What GitHub answers for a scenario. */
-const status = ({ ci, approval, state }: Scenario) => {
+const status = ({ ci, approval: scenario, state }: Scenario) => {
   const total = PULL_REQUEST_13348_RUNS.length;
-  const reviews = APPROVAL_FIXTURES[approval];
-  const updatedAt = FIXTURE_UPDATED_AT;
+  const { verdicts } = APPROVAL_FIXTURES[scenario];
+  const stored = PullRequest.getApproval({ headSha: FIXTURE_HEAD, reviews: APPROVAL_FIXTURES[scenario] });
+  // GitHub answers for certain here, which only its live answer can.
+  const approval: PullRequest.Approval | undefined =
+    stored && (scenario === 'approved' ? { ...stored, state: 'approved' } : stored);
   return {
     state,
     title: 'plugin-preview: open a card for a link no resolver can preview',
@@ -89,9 +90,11 @@ const status = ({ ci, approval, state }: Scenario) => {
     ci,
     checks: { total, passed: ci === 'failure' ? total - 1 : total, failed: ci === 'failure' ? 1 : 0, pending: 0 },
     runs: PULL_REQUEST_13348_RUNS,
-    ...summarizeReviews({ state, headSha: FIXTURE_HEAD, updatedAt, reviews }),
-    updatedAt,
-    reviews,
+    review: approval?.state ?? ('none' as const),
+    approvals: verdicts.filter(({ state }) => state === 'approved').length,
+    approval,
+    reviewed: true,
+    updatedAt: FIXTURE_UPDATED_AT,
   };
 };
 
@@ -109,7 +112,8 @@ const handlers = OperationHandlerSet.make(
             }),
           );
     }
-    if (pullRequest.target?.number === READ_FAILS_AFTER_APPROVAL && submitted.mock.calls.length > 0) {
+    const { number } = pullRequest.target ?? {};
+    if (number === STORED_ONLY || (number === READ_FAILS_AFTER_APPROVAL && submitted.mock.calls.length > 0)) {
       return Effect.die(new Error('GitHub cannot be reached.'));
     }
     return Effect.succeed(status(SCENARIOS.get(pullRequest.target?.number ?? 0) ?? DEFAULT_SCENARIO));
@@ -178,8 +182,8 @@ const DefaultStory = ({ target, number = 13348 }: StoryArgs) => {
         state: 'open',
         baseBranch: 'main',
         headBranch: 'dm/wonderful-thompson-njcels',
-        ...(number === WITHDRAWN_SINCE
-          ? { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT, reviews: APPROVAL_FIXTURES.none }
+        ...(number === STORED_ONLY
+          ? { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT, reviews: APPROVAL_FIXTURES.approved }
           : {}),
       }),
     [number],
@@ -350,18 +354,10 @@ export const ApprovedUnread: Story = {
   },
 };
 
-/** The poll no longer sees the approval this page read, though GitHub gives both answers the same time. */
-export const WithdrawnSince: Story = {
-  args: { number: WITHDRAWN_SINCE },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    // The outcome shows only once the status is read.
-    await waitFor(() => expect(canvas.getByTestId('pull-request.status.ci').textContent).toContain('CI passing'), {
-      timeout: 10_000,
-    });
-    await expect(canvas.queryByTestId('pull-request.approval')).toBeNull();
-    await expect(canvas.getByTestId('pull-request.toolbar.approve')).toBeInTheDocument();
-  },
+/** An approval that was stored is not confirmed while GitHub cannot be read. */
+export const StoredOnly: Story = {
+  args: { number: STORED_ONLY },
+  play: ({ canvasElement }) => expectApproval(canvasElement, 'unconfirmed', { canApprove: true }),
 };
 
 /** A read that began before an approval was sent and answers after a later one changes nothing. */

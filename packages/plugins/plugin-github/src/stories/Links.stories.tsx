@@ -40,7 +40,7 @@ import { trim } from '@dxos/util';
 import * as GitHubPlugin from '#meta';
 
 import { PULL_REQUEST_ICON, type PullRequestLinkWatcher, githubLinks } from '../extensions/index.ts';
-import { APPROVAL_FIXTURES, FIXTURE_HEAD, FIXTURE_UPDATED_AT, FixtureLinkSourcePlugin } from '../testing/index.ts';
+import { APPROVAL_FIXTURES, FIXTURE_HEAD, FixtureLinkSourcePlugin } from '../testing/index.ts';
 
 /** The popover's card is whatever `CardContent` surface the resolved object's type has — this plugin's, for a PR or issue. */
 const PreviewCard = () => {
@@ -74,7 +74,7 @@ const PreviewCard = () => {
   );
 };
 
-const REVIEWED = { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT };
+const REVIEWED = { headSha: FIXTURE_HEAD };
 
 /** Pull request number → what the space stores of it; any other one is not stored, and claims no state. */
 const STORED = new Map<number, Parameters<typeof describePullRequest>[0]>([
@@ -200,6 +200,8 @@ export const PullRequestStates: Story = {
     const pills = [...canvasElement.querySelectorAll('dx-anchor')];
     await expect(pills.map((pill) => pill.querySelectorAll('dx-icon').length)).toEqual([1, 2, 2, 2, 2, 1, 1, 1]);
     await expect(pills[4].querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--git-merge--regular');
-    await expect(pills[1].querySelector('dx-icon[title]')?.getAttribute('aria-label')).toMatch(/^Approved: dmaretskyi/);
+    await expect(pills[1].querySelector('dx-icon[title]')?.getAttribute('aria-label')).toMatch(
+      /^Approval unconfirmed: dmaretskyi/,
+    );
   },
 };

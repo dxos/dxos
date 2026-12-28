@@ -151,13 +151,13 @@ export const Default: Story = {
       { timeout: 10_000 },
     );
     // Approved, and still first: failing checks are not hidden by it.
-    await expect(within(rows[0]).getByTestId('pull-request.approval').dataset.approval).toBe('approved');
+    await expect(within(rows[0]).getByTestId('pull-request.approval').dataset.approval).toBe('unconfirmed');
     await expect(
       canvas
         .getAllByTestId('pull-request.approval')
         .map((tag) => tag.dataset.approval)
         .sort(),
-    ).toEqual(['approved', 'approved', 'approved', 'changes_requested', 'outdated']);
+    ).toEqual(['changes_requested', 'outdated', 'unconfirmed', 'unconfirmed', 'unconfirmed']);
     await expect(within(rows[0]).getByTestId('pull-requests.row.tasks').textContent).toContain('Fix index rebuild');
   },
 };

@@ -189,7 +189,6 @@ export const resolvePullRequestPreview = (
       if (space.canWrite) {
         stored.forEach((pullRequest) => applyPullRequestFields(pullRequest, pullFields(pull)));
       }
-      // Whether they prove an approval of the head this read reports is for `getApproval` to say.
       const { reviews } = newestPullRequest(stored) ?? {};
       if (reviews) {
         Obj.update(preview, (preview) => {

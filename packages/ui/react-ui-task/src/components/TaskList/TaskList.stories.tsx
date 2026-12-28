@@ -308,9 +308,7 @@ const seedArtifacts = (): Task.Task[] => {
     headSha: 'head',
     updatedAt: '2026-12-27T20:03:35Z',
     reviews: {
-      headSha: 'head',
       updatedAt: '2026-12-27T20:03:35Z',
-      complete: true,
       verdicts: [{ login: 'riley', state: 'approved', at: '2026-12-27T20:03:35Z', commit: 'head' }],
     },
   });

@@ -256,14 +256,6 @@ export const summarizeCheckRuns = (
   return { ci, checks };
 };
 
-/** Where a pull request's reviews stand, as {@link PullRequest.getApproval} weighs them. */
-export const summarizeReviews = (
-  pullRequest: Parameters<typeof PullRequest.getApproval>[0],
-): { review: GitHubOperation.ReviewState; approvals: number } => ({
-  review: PullRequest.getApproval(pullRequest)?.state ?? 'none',
-  approvals: (pullRequest.reviews?.verdicts ?? []).filter(({ state }) => state === 'approved').length,
-});
-
 /** The space's objects for one pull request: an import, a sync and a link may each have made one. */
 export const findPullRequests = (reference: PullRequestReference) =>
   Database.query(Filter.type(PullRequest.PullRequest, { number: reference.number })).run.pipe(

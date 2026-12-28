@@ -9,7 +9,13 @@ import { describe, expect, test } from 'vitest';
 
 import { PullRequest } from '@dxos/types';
 
-import { APPROVAL_MARKER, approvalCommentBody, isApprovalComment, isApprovalRefused } from './approval.ts';
+import {
+  APPROVAL_MARKER,
+  approvalCommentBody,
+  isApprovalComment,
+  isApprovalRefused,
+  liveApproval,
+} from './approval.ts';
 import { detailFields } from './pull-request.ts';
 import { type GitHubApi } from './services/index.ts';
 
@@ -24,7 +30,7 @@ const statusError = (status: number) => {
 };
 
 describe('approval fallback', () => {
-  test('the markers come first, so no code block the summary leaves open takes them in', () => {
+  test('an approval is written the way it is recognised, whatever its summary holds', () => {
     const body = approvalCommentBody('Example:\n```ts\nconst x = 1;', HEAD);
     expect(isApprovalComment(body)).toBe(true);
     expect(approvalOf([], [comment('ada', LATER, { body })])?.state).toBe('approved');
@@ -89,37 +95,38 @@ const detail = (
   statusCheckRollup: null,
   latestOpinionatedReviews: { pageInfo: { hasNextPage: false }, nodes: reviews },
   baseChanges: { nodes: [] },
-  comments: { pageInfo: { hasPreviousPage: false, startCursor: null }, nodes: comments },
+  comments: { nodes: comments },
   ...overrides,
 });
 
 /** Where that pull request stands. */
-const approvalOf = (...args: Parameters<typeof detail>) =>
-  PullRequest.getApproval({ state: 'open', ...detailFields(detail(...args)) });
-
-// Recorded from dxos/dxos#14949, as Composer posted it.
-const RECORDED = [
-  'Approved — good to land.',
-  '_GitHub declined an approving review from this connection (a pull request cannot be approved by its own author, and some tokens carry no review permission), so the approval is recorded here._',
-  '<!-- dxos:approval state=approved -->',
-].join('\n\n');
+const approvalOf = (...args: Parameters<typeof detail>) => liveApproval(detail(...args));
 
 describe('which comments approve', () => {
+  const written = approvalCommentBody('Good.', HEAD);
+
   test('one Composer posted, with either line ending', () => {
-    expect(isApprovalComment(RECORDED)).toBe(true);
-    expect(isApprovalComment(RECORDED.replaceAll('\n', '\r\n'))).toBe(true);
+    expect(isApprovalComment(written)).toBe(true);
+    expect(isApprovalComment(written.replaceAll('\n', '\r\n'))).toBe(true);
+    expect(isApprovalComment(`\n\n${written}`)).toBe(true);
   });
 
-  test('not one that quotes the marker, shows it as code or mentions it', () => {
-    expect(isApprovalComment(RECORDED.replace(/^/gm, '> '))).toBe(false);
-    expect(isApprovalComment(['```', APPROVAL_MARKER, '```'].join('\n'))).toBe(false);
-    expect(isApprovalComment(['````', '```', APPROVAL_MARKER, '````'].join('\n'))).toBe(false);
+  test('not one with the marker below anything else, which may be showing it', () => {
+    for (const lead of ['Like this:', '<pre>', '```', '> Quoted', '- ```', '<!-- note -->', '<details>']) {
+      expect(isApprovalComment(`${lead}\n${written}`), lead).toBe(false);
+      expect(isApprovalComment(`${lead}\n\n${written}`), lead).toBe(false);
+    }
+  });
+
+  test('not one that starts with a quoted, indented or mentioned marker', () => {
+    expect(isApprovalComment(written.replace(/^/gm, '> '))).toBe(false);
     expect(isApprovalComment(`    ${APPROVAL_MARKER}`)).toBe(false);
-    expect(isApprovalComment(`The marker is \`${APPROVAL_MARKER}\`.`)).toBe(false);
+    expect(isApprovalComment(`${APPROVAL_MARKER} is the marker.`)).toBe(false);
   });
 
-  test('a reply under a quoted approval that approves too counts', () => {
-    expect(isApprovalComment(`> ${APPROVAL_MARKER}\n\n${approvalCommentBody()}`)).toBe(true);
+  test('a commit named further down counts for nothing', () => {
+    const body = `${APPROVAL_MARKER}\n\nThe other marker:\n<!-- dxos:approval commit=${HEAD} -->`;
+    expect(approvalOf([], [comment('ada', LATER, { body })])?.state).toBe('unconfirmed');
   });
 
   test('only from someone who can write to the repository', () => {
@@ -130,16 +137,6 @@ describe('which comments approve', () => {
       expect(approvalOf([], [comment('eve', EARLIER, { authorAssociation })])).toBeUndefined();
       expect(approvalOf([review('eve', 'APPROVED', EARLIER, { authorAssociation })])).toBeUndefined();
     }
-  });
-});
-
-describe('markers that are shown, not used', () => {
-  test('in a code block that a fence with text after it does not close', () => {
-    expect(isApprovalComment(['```', '```html', APPROVAL_MARKER, '```'].join('\n'))).toBe(false);
-  });
-
-  test('in a code block of a list', () => {
-    expect(isApprovalComment(['- ```', `  ${APPROVAL_MARKER}`, '  ```'].join('\n'))).toBe(false);
   });
 });
 
@@ -183,21 +180,22 @@ describe('an answer that proves no approval', () => {
       ['more reviews', detail([], named, { latestOpinionatedReviews: { pageInfo: { hasNextPage: true }, nodes: [] } })],
       ['whether there are more', detail([], named, { latestOpinionatedReviews: { nodes: [] } })],
       ['who asks for changes', detail([review('bob', 'CHANGES_REQUESTED', EARLIER, { author: null })], named)],
-      ['one comment', detail([], [null, ...named])],
-      ['who approved by comment', detail([], [...named, comment('bob', LATER, { author: null })])],
-      [
-        'older comments',
-        detail([], named, { comments: { pageInfo: { hasPreviousPage: true, startCursor: 'x' }, nodes: named } }),
-      ],
       ['base changes', detail([], named, { baseChanges: undefined })],
       ['one base change', detail([], named, { baseChanges: { nodes: [null] } })],
     ];
     for (const [what, answer] of missing) {
-      const fields = detailFields(answer);
-      expect(fields.reviews?.complete, what).toBe(false);
-      expect(PullRequest.getApproval({ state: 'open', ...fields })?.state, what).toBe('unconfirmed');
+      expect(liveApproval(answer)?.state, what).toBe('unconfirmed');
     }
     expect(approvalOf([], named, { latestOpinionatedReviews: { pageInfo, nodes: [] } })?.state).toBe('approved');
+  });
+
+  test('a comment nobody can be named for approves nothing and stands in no way', () => {
+    expect(approvalOf([], [null, comment('bob', LATER, { author: null }), ...named])?.state).toBe('approved');
+    expect(approvalOf([], [comment('bob', LATER, { author: null })])).toBeUndefined();
+  });
+
+  test('one without the comments', () => {
+    expect(approvalOf([review('ada', 'APPROVED', LATER)], [], { comments: undefined })).toBeUndefined();
   });
 
   test('one where the base branch changed since', () => {
@@ -220,24 +218,13 @@ describe('an answer that proves no approval', () => {
   });
 });
 
-describe('a head and reviews that are not from one read', () => {
-  const fields = detailFields(detail([], [comment('ada', LATER)]));
-  const stateOf = (overrides: Parameters<typeof PullRequest.getApproval>[0]) =>
-    PullRequest.getApproval({ ...fields, ...overrides })?.state;
-
-  test('prove no approval of an open pull request', () => {
-    expect(stateOf({ state: 'open' })).toBe('approved');
-    // GitHub reports a later change than the reviews know of, or an older one.
-    expect(stateOf({ state: 'open', updatedAt: '2026-10-02T13:00:00Z' })).toBe('unconfirmed');
-    expect(stateOf({ state: 'open', updatedAt: '2026-10-02T11:00:00Z' })).toBe('unconfirmed');
-    // The approval names this head, but it was read at another.
-    const reviews = fields.reviews && { ...fields.reviews, headSha: OLDER };
-    expect(stateOf({ state: 'open', reviews })).toBe('unconfirmed');
-    expect(stateOf({ state: 'open', headSha: undefined })).toBe('unconfirmed');
-  });
-
-  test('keep the approval of a merged one, which later remarks do not change', () => {
-    expect(stateOf({ state: 'merged', updatedAt: '2026-10-02T13:00:00Z' })).toBe('approved');
+describe('a stored pull request', () => {
+  test('never reads as approved, whatever the read that was stored could prove', () => {
+    const answer = detail([], [comment('ada', LATER)]);
+    expect(liveApproval(answer)?.state).toBe('approved');
+    const fields = detailFields(answer);
+    expect(PullRequest.getApproval(fields)?.state).toBe('unconfirmed');
+    expect(PullRequest.getApproval({ ...fields, headSha: OLDER })?.state).toBe('outdated');
   });
 });
 
@@ -312,13 +299,6 @@ describe('commits after the approval', () => {
     for (const commits of [[], [HEAD.slice(0, 9)], [HEAD, OLDER]]) {
       expect(approvalOf([], [comment('ada', LATER, { body: body(...commits) })])?.state).toBe('unconfirmed');
     }
-  });
-
-  test('dxos/dxos#14952: commits pushed after an approval comment that names none', () => {
-    // Recorded from GitHub on 2026-12-28.
-    const comments = [comment('dmaretskyi', '2026-12-27T22:25:38Z', { authorAssociation: 'MEMBER', body: RECORDED })];
-    const headRefOid = '6900280f6e6af6f71651de540b92a09b3faa75fc';
-    expect(approvalOf([], comments, { headRefOid })?.state).toBe('unconfirmed');
   });
 
   test('the description says who approved, and that newer commits came after', () => {

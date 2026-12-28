@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type PullRequest } from '@dxos/types';
+import { PullRequest } from '@dxos/types';
 
 import { GitHubApi } from './services/index.ts';
 
@@ -21,46 +21,30 @@ const APPROVAL_TEXT =
   '_GitHub declined an approving review from this connection (a pull request cannot be approved by ' +
   'its own author, and some tokens carry no review permission), so the approval is recorded here._';
 
-/** Start of every commit marker, so one that names no whole commit is told from a comment without one. */
-const COMMIT_MARKER_PREFIX = '<!-- dxos:approval commit=';
+/** Start of every marker line. */
+const MARKER_PREFIX = '<!-- dxos:approval ';
 
 const COMMIT_MARKER = /^<!-- dxos:approval commit=([0-9a-f]{40}) -->$/;
 
-const commitMarker = (commit: string) => `${COMMIT_MARKER_PREFIX}${commit} -->`;
+const commitMarker = (commit: string) => `${MARKER_PREFIX}commit=${commit} -->`;
 
 /**
  * Body of the fallback comment: the markers, the reviewer's own summary, and the standing text. The markers
- * come first, so that no open code block in the summary takes them in. `commit` is the head the reviewer
+ * come first, since only {@link leadingMarkers} count. `commit` is the head the reviewer
  * approved, which GitHub records for a review but not for a comment.
  */
 export const approvalCommentBody = (body?: string, commit?: string): string =>
   [commit && commitMarker(commit), APPROVAL_MARKER, body?.trim(), APPROVAL_TEXT].filter(Boolean).join('\n\n');
 
-/**
- * The lines a comment says itself. A quoted or indented line keeps what precedes it, so it equals no
- * marker, and code is dropped here: all are how someone shows the marker rather than uses it.
- */
-const ownLines = (body: string): string[] => {
-  const lines: string[] = [];
-  let fence: string | undefined;
-  for (const line of body.split(/\r?\n/)) {
-    const [, marker, info = ''] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
-    if (fence) {
-      // A fence with text after it opens a block and closes none.
-      if (marker?.startsWith(fence) && info.trim() === '') {
-        fence = undefined;
-      }
-    } else if (marker) {
-      fence = marker;
-    } else {
-      lines.push(line.trimEnd());
-    }
-  }
-  return lines;
+/** The marker lines a comment starts with. Further down, one may be quoted or shown as code instead of used. */
+const leadingMarkers = (body: string): string[] => {
+  const lines = body.split(/\r?\n/).filter((line) => line.trim() !== '');
+  const end = lines.findIndex((line) => !line.startsWith(MARKER_PREFIX));
+  return (end === -1 ? lines : lines.slice(0, end)).map((line) => line.trimEnd());
 };
 
-/** Whether a comment body records an approval: it holds {@link APPROVAL_MARKER} on a line of its own, not quoted or as code. */
-export const isApprovalComment = (body: string): boolean => ownLines(body).includes(APPROVAL_MARKER);
+/** Whether a comment records an approval: {@link APPROVAL_MARKER} is among the lines it starts with. */
+export const isApprovalComment = (body: string): boolean => leadingMarkers(body).includes(APPROVAL_MARKER);
 
 /** GitHub's `author_association` values of people who can write to the repository; anyone else can comment too. */
 const WRITE_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
@@ -148,7 +132,7 @@ const commentVerdict = (comment: GitHubApi.ConversationComment): PullRequest.Ver
   if (comment.lastEditedAt && comment.editor?.login !== comment.author.login) {
     return undefined;
   }
-  const [marker, ...others] = new Set(ownLines(comment.body).filter((line) => line.startsWith(COMMIT_MARKER_PREFIX)));
+  const [marker, ...others] = leadingMarkers(comment.body).filter((line) => line !== APPROVAL_MARKER);
   const commit = marker && others.length === 0 ? COMMIT_MARKER.exec(marker)?.[1] : undefined;
   return {
     login: comment.author.login,
@@ -194,18 +178,29 @@ export const standingVerdicts = (
   });
 };
 
-/**
- * What people answered on a pull request, with the head commit it was read at, or undefined when its
- * conversation was not read. It is complete when nothing that could speak against an approval is missing.
- */
+const listed = <T>(connection: { readonly nodes: readonly (T | null)[] } | null | undefined): T[] =>
+  (connection?.nodes ?? []).filter((node) => node !== null);
+
+/** What people answered on a pull request, or undefined when its conversation was not read. */
 export const pullRequestReviews = (detail: GitHubApi.PullRequestDetail): PullRequest.Reviews | undefined => {
-  const { headRefOid: headSha, updatedAt, reviewDecision, latestOpinionatedReviews, comments, baseChanges } = detail;
-  if (!comments || !updatedAt) {
-    return undefined;
-  }
-  const reviews = (latestOpinionatedReviews?.nodes ?? []).filter((review) => review !== null);
-  const posted = comments.nodes.filter((comment) => comment !== null);
-  const [baseChange] = baseChanges?.nodes ?? [];
+  const { headRefOid: headSha, updatedAt, latestOpinionatedReviews, comments, baseChanges } = detail;
+  return comments && updatedAt
+    ? {
+        updatedAt,
+        verdicts: standingVerdicts(listed(latestOpinionatedReviews), listed(comments), {
+          headSha,
+          baseChangedAt: baseChanges?.nodes[0]?.createdAt,
+        }),
+      }
+    : undefined;
+};
+
+/**
+ * Whether the answer holds everything that could speak against an approval. Comments beyond the newest page
+ * cannot: a comment only ever approves.
+ */
+const isConclusive = ({ latestOpinionatedReviews, reviewDecision, baseChanges }: GitHubApi.PullRequestDetail) => {
+  const reviews = listed(latestOpinionatedReviews);
   // A token that cannot see private members reports them as outsiders, so their request may count. GitHub's own
   // decision tells when there is one; a bot is no member.
   const unplacedRequest = reviews.some(
@@ -214,21 +209,28 @@ export const pullRequestReviews = (detail: GitHubApi.PullRequestDetail): PullReq
       !WRITE_ASSOCIATIONS.has(authorAssociation) &&
       (reviewDecision ? reviewDecision === 'CHANGES_REQUESTED' : author?.__typename !== 'Bot'),
   );
-  return {
-    headSha,
-    updatedAt,
-    complete:
-      latestOpinionatedReviews?.pageInfo?.hasNextPage === false &&
-      reviews.length === latestOpinionatedReviews.nodes.length &&
-      reviews.every(({ author, submittedAt }) => author && submittedAt) &&
-      !unplacedRequest &&
-      !comments.pageInfo.hasPreviousPage &&
-      posted.length === comments.nodes.length &&
-      posted.every(({ author, body }) => author || !isApprovalComment(body)) &&
-      baseChanges !== undefined &&
-      baseChange !== null,
-    verdicts: standingVerdicts(reviews, posted, { headSha, baseChangedAt: baseChange?.createdAt }),
-  };
+  return (
+    latestOpinionatedReviews?.pageInfo?.hasNextPage === false &&
+    reviews.length === latestOpinionatedReviews.nodes.length &&
+    reviews.every(({ author, submittedAt }) => author && submittedAt) &&
+    !unplacedRequest &&
+    baseChanges !== undefined &&
+    baseChanges.nodes[0] !== null
+  );
+};
+
+/**
+ * Where a pull request stands by one answer of GitHub, and the only source of `approved`. `detail` must be a
+ * single GraphQL response: a head and reviews from two requests could show an approval nobody gave.
+ */
+export const liveApproval = (detail: GitHubApi.PullRequestDetail): PullRequest.Approval | undefined => {
+  const headSha = detail.headRefOid;
+  const approval = PullRequest.getApproval({ reviews: pullRequestReviews(detail), headSha });
+  return approval?.state === 'unconfirmed' &&
+    isConclusive(detail) &&
+    approval.verdicts.some(({ commit }) => commit === headSha)
+    ? { ...approval, state: 'approved' }
+    : approval;
 };
 
 /**

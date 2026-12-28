@@ -45,6 +45,7 @@ import {
 } from '../../hooks/index.ts';
 import { GitHubNamespace } from '../../namespace.ts';
 import { githubWriteConnection } from '../../operations/pull-request.ts';
+import { REFRESH_INTERVAL_MS } from '../../operations/refresh.ts';
 import { pullRequestUrl } from '../../pull-request.ts';
 import { newestWalkthrough } from '../../walkthrough/index.ts';
 import { pullRequestFailureKey } from './failure.ts';
@@ -62,7 +63,9 @@ type Status = {
   ci: GitHubOperation.CiState;
   checks: GitHubOperation.CheckCounts;
   runs: readonly GitHubOperation.CheckRun[];
-  reviews?: PullRequest.Reviews;
+  approval?: PullRequest.Approval;
+  /** Whether this read saw the reviews. */
+  reviewed: boolean;
   headSha?: string;
   updatedAt?: string;
 };
@@ -104,18 +107,12 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
 
   const [status, setStatus] = useState<Status>();
   // The stored pull request moves on after the live read (a poll, an approval made here), so whichever is
-  // newer counts, and the article agrees with the lists and pills that show the stored one. It counts whole:
-  // a head from one read and reviews from the other could show an approval nobody gave.
-  const current = status && isNewer(status.updatedAt, subject.updatedAt) ? status : subject;
-  const { state } = current;
-  const commit = current.headSha ?? subject.headSha;
-  const live = PullRequest.getApproval(current);
-  // GitHub need not report that an approval comment was deleted, so of two answers with one time either may
-  // be the later, and an approval must be in both.
-  const approval =
-    live?.state === 'approved' && subject.reviews && isNewer(subject.updatedAt, current.updatedAt)
-      ? PullRequest.getApproval(subject)
-      : live;
+  // newer counts. It counts whole: a head from one read and reviews from the other could show an approval
+  // nobody gave.
+  const live = status && isNewer(status.updatedAt, subject.updatedAt) ? status : undefined;
+  const { state } = live ?? subject;
+  const commit = live?.headSha ?? subject.headSha;
+  const approval = live?.reviewed ? live.approval : PullRequest.getApproval(subject);
   const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -200,17 +197,24 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
     );
     if (error) {
       log.warn('pull request status failed', { error });
+    }
+    if (read < readsRef.current.shown) {
       return;
     }
-    if (data && read > readsRef.current.shown) {
-      readsRef.current.shown = read;
+    readsRef.current.shown = read;
+    if (error) {
+      // What an earlier read confirmed may no longer hold.
+      setStatus((status) => status && { ...status, reviewed: false });
+    }
+    if (data) {
       setStatus({
         state: data.state,
         body: data.body,
         ci: data.ci,
         checks: data.checks,
         runs: data.runs,
-        reviews: data.reviews,
+        approval: data.approval,
+        reviewed: data.reviewed,
         headSha: data.commit,
         updatedAt: data.updatedAt,
       });
@@ -220,9 +224,19 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
     }
   }, [invokePromise, pullRequest, pullRequestRef, spaceId, sync]);
 
+  // Read again while the page is open, so that a withdrawn approval does not stay on it.
   useEffect(() => {
     void refreshStatus();
+    const timer = setInterval(() => void refreshStatus(), REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
   }, [refreshStatus]);
+
+  const overtaken = status !== undefined && live === undefined;
+  useEffect(() => {
+    if (overtaken) {
+      void refreshStatus();
+    }
+  }, [overtaken, refreshStatus]);
 
   const toast = useCallback(
     (id: string, title: string, success: boolean, description?: string) =>
@@ -567,7 +581,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
               title={subject.title}
               state={state}
               approval={approval}
-              reviewed={current.reviews !== undefined}
+              reviewed={live?.reviewed || subject.reviews !== undefined}
               ci={status && { state: status.ci, checks: status.checks }}
             />
             {composing && !lineTarget && <CommentBand {...composerProps} />}
