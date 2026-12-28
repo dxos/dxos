@@ -128,6 +128,8 @@ client of a mounted source, whose schema must stay as it is.
   meta key, and a filter on the properties of a nested object. A web API takes `contains` on a ref to many rows, and
   cuts the answer for the others.
 - A value compares only with a value of the same type, as in ECHO: the number 12 is not equal to the text `12`.
+- A ref that names its space, such as `echo://<space>/<id>`, cuts the answer when a mapped row has the same id. The refs
+  a row shows name no space, and a source does not know which space it is in.
 - A web API may ignore the case of text. The adapter drops the rows that are not equal to the value as ECHO compares it,
   so `eq` and `in` are exact. A `neq` on text is reported as `truncated`, as the service may leave out rows that pass.
 - Text search looks for one literal substring in each text column, enum literal and text constant. ECHO splits the text

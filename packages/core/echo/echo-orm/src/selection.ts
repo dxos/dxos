@@ -120,6 +120,15 @@ export const refKeyOf = (field: RefMapping, value: unknown, context: Context): R
   return row && target && isRowOf(row, target.mount, target.mapping) ? row.key : undefined;
 };
 
+/**
+ * Whether a ref names, in a given space, an id that a row the field can show has too.
+ * A row's own refs name no space, and a source does not know its own, so whether the two are one row is unknown.
+ */
+export const isQualifiedRef = (field: RefMapping, value: unknown, context: Context): boolean => {
+  const eid = isEncodedReference(value) ? EID.tryParse(value['/']) : undefined;
+  return eid !== undefined && !EID.isLocal(eid) && refKeyOf(field, value, context) !== undefined;
+};
+
 /** The keys of the rows of this mapping among `ids`; the ids of other tables match nothing here. */
 export const keysOfIds = (ids: readonly string[], mapping: Mount.TypeMapping, context: Context): RowId.RowKey[] =>
   ids

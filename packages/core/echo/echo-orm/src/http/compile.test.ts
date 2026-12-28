@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import { test } from 'vitest';
 
 import { DXN, Filter, Order, Query, Ref, Type } from '@dxos/echo';
-import { EID, EntityId } from '@dxos/keys';
+import { EID, EntityId, SpaceId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import type * as Mount from '../Mount.ts';
@@ -736,6 +736,38 @@ describe('compile', () => {
         expect(byAuthors(Filter.contains(value)), JSON.stringify(value)).toEqual(nothing);
       }
       expect(predicateOf(personType, Filter.props({ organization: Filter.contains(foreign) }))).toEqual(cut);
+    }),
+  );
+
+  it.effect('a ref that names a space cuts the answer', ({ expect }) =>
+    Effect.gen(function* () {
+      const spaceId = SpaceId.random();
+      const encode = (entityId: EntityId, space?: SpaceId) =>
+        Ref.fromURI(EID.make({ spaceId: space, entityId }))
+          .noInline()
+          .encode();
+      const organizationId = yield* RowId.encode(mount, organizations, [7n]);
+      const authorId = yield* RowId.encode(mount, people, [7n]);
+
+      const organization = encode(organizationId, spaceId);
+      const ref = Ref.fromURI(EID.make({ spaceId, entityId: organizationId }));
+      for (const filter of [
+        Filter.eq(ref),
+        Filter.neq(organization),
+        Filter.in(organization),
+        Filter.in(encode(organizationId), organization),
+        Filter.not(Filter.in(organization)),
+      ]) {
+        expect(predicateOf(personType, Filter.props({ organization: filter })), Filter.pretty(filter)).toEqual(cut);
+      }
+      const contains = Filter.contains(encode(authorId, spaceId));
+      for (const filter of [contains, Filter.not(contains), Filter.or(contains, Filter.contains(encode(authorId)))]) {
+        expect(predicateOf(workType, Filter.props({ authors: filter })), Filter.pretty(filter)).toEqual(cut);
+      }
+
+      // No row shows this id, whatever its space.
+      const unknown = Filter.contains(encode(EntityId.random(), spaceId));
+      expect(predicateOf(workType, Filter.props({ authors: unknown }))).toEqual(nothing);
     }),
   );
 

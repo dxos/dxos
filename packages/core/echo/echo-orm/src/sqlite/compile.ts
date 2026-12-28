@@ -19,6 +19,7 @@ import {
   addSkip,
   checkUnpaged,
   findMapping,
+  isQualifiedRef,
   keysOfIds,
   mergeFilter,
   movesInArray,
@@ -47,7 +48,7 @@ export type Compiled = {
   truncated: boolean;
 };
 
-/** Raised inside a filter or order for a field SQL cannot read; it cuts the answer rather than failing it. */
+/** Raised inside a filter or order for a field SQL cannot read, or cannot compare with the operand; it cuts the answer rather than failing it. */
 class UnreadableFieldError extends Data.TaggedError('UnreadableFieldError')<{ field: string }> {}
 
 type Direction = QueryAST.OrderDirection;
@@ -484,6 +485,9 @@ const compileProperty = (
   context: Context,
 ): FragmentResult =>
   Result.gen(function* () {
+    if (field.kind === 'ref' && operandsOf(filter).some((value) => isQualifiedRef(field, value, context))) {
+      return yield* Result.fail(new UnreadableFieldError({ field: field.field }));
+    }
     switch (filter.type) {
       case 'compare': {
         const expression = yield* fieldExpression(mapping, field);
@@ -582,6 +586,20 @@ const compileProperty = (
         return yield* unsupported(`Property filter is not supported: ${filter.type}`);
     }
   });
+
+/** The values a property filter itself compares with. */
+const operandsOf = (filter: QueryAST.Filter): readonly unknown[] => {
+  switch (filter.type) {
+    case 'compare':
+      return [filter.value];
+    case 'in':
+      return filter.values;
+    case 'range':
+      return [filter.from, filter.to];
+    default:
+      return [];
+  }
+};
 
 /** Limits `comparison` to the rows whose field shows a value of the type of `operand`, as ECHO never converts one. */
 const compileTyped = (

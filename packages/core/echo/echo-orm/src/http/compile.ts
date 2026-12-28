@@ -16,6 +16,7 @@ import {
   addSkip,
   checkUnpaged,
   findMapping,
+  isQualifiedRef,
   keysOfIds,
   mergeFilter,
   movesInArray,
@@ -310,7 +311,7 @@ const compileProperty = (filter: QueryAST.Filter, field: Mount.FieldMapping, con
       return compileValues(field, 'in', filter.values, context);
     case 'contains':
       return field.kind === 'ref' && field.many && field.filter !== undefined
-        ? compileRef(field, field.filter, 'eq', toRefKeys(field, [filter.value], context))
+        ? compileRefValues(field, field.filter, 'eq', [filter.value], context)
         : UNSENT;
     case 'range':
       return typeof filter.from !== typeof filter.to
@@ -345,7 +346,7 @@ const compileValues = (
     return UNSENT;
   }
   if (field.kind === 'ref') {
-    return op === 'eq' || op === 'in' ? compileRef(field, field.filter, op, toRefKeys(field, values, context)) : UNSENT;
+    return op === 'eq' || op === 'in' ? compileRefValues(field, field.filter, op, values, context) : UNSENT;
   }
   // The codes of an enum have an order that ECHO does not see.
   if (field.kind === 'enum' ? !isMembership : field.codec === 'json' || field.codec === 'bytes') {
@@ -397,6 +398,18 @@ const toExclusive = (
   }
   return op === 'gte' ? { op: 'gt', values: [Math.floor(bound)] } : { op: 'lt', values: [Math.ceil(bound)] };
 };
+
+/** Compares a ref with encoded refs. */
+const compileRefValues = (
+  field: RefMapping,
+  param: string,
+  op: 'eq' | 'in',
+  values: readonly unknown[],
+  context: Context,
+): Predicate =>
+  values.some((value) => isQualifiedRef(field, value, context))
+    ? UNSENT
+    : compileRef(field, param, op, toRefKeys(field, values, context));
 
 const compileRef = (field: RefMapping, param: string, op: 'eq' | 'in', targets: readonly string[]): Predicate => {
   const keys = new Set(targets);

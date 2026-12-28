@@ -8,7 +8,7 @@ import * as Result from 'effect/Result';
 import type * as SqlClient from 'effect/sql/SqlClient';
 
 import { Order as EchoOrder, Filter, Query, Ref, Type } from '@dxos/echo';
-import { EID, EntityId } from '@dxos/keys';
+import { EID, EntityId, SpaceId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import type * as Mount from '../Mount.ts';
@@ -724,6 +724,37 @@ describe('compile', () => {
       const expected = (yield* readOrders(sales)).filter((row) => row.contact_id === 5);
       expect(expected.length).toBeGreaterThan(0);
       expect(column(rows, '__key0')).toEqual(expected.map((row) => row.order_no));
+    }),
+  );
+
+  it.effect('a ref that names a space cuts the answer', ({ expect }) =>
+    Effect.gen(function* () {
+      const { sales } = yield* makeSources(size);
+      const entityId = yield* RowId.encode(crmMount, crmMount.types[1], [5n]);
+      const spaceId = SpaceId.random();
+      const ref = Ref.fromURI(EID.make({ spaceId, entityId }));
+      const qualified = ref.noInline().encode();
+      const local = Ref.fromURI(EID.make({ entityId })).noInline().encode();
+      const ask = (contact: Filter.Any) =>
+        runQuery(sales, Query.select(Filter.type(Type.getURI(Order), { contact })), {
+          mount: salesMount,
+          mounts: [crmMount],
+        });
+      for (const filter of [
+        Filter.eq(ref),
+        Filter.neq(qualified),
+        Filter.in(qualified),
+        Filter.in(local, qualified),
+        Filter.not(Filter.eq(ref)),
+      ]) {
+        const { rows, truncated } = yield* ask(filter);
+        expect({ rows, truncated }, Filter.pretty(filter)).toEqual({ rows: [], truncated: true });
+      }
+      expect((yield* ask(Filter.in(local))).rows.length).toBeGreaterThan(0);
+
+      // No row shows this id, whatever its space.
+      const unknown = yield* ask(Filter.eq(Ref.fromURI(EID.make({ spaceId, entityId: EntityId.random() }))));
+      expect({ rows: unknown.rows, truncated: unknown.truncated }).toEqual({ rows: [], truncated: false });
     }),
   );
 
