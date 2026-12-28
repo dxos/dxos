@@ -103,6 +103,12 @@ export class PromptNotDeliveredError extends BaseError.extend(
   'The agent has not received every waiting prompt yet, so this one could not be sent now. Try again in a moment.',
 ) {}
 
+/** A prompt held back because a change to the chat's skills, objects or connectors, made before it, was not saved. */
+export class PromptNotSentError extends BaseError.extend(
+  'PromptNotSentError',
+  'A change to what this chat can use was not saved, so the message was not sent. Check the change, then send the message again.',
+) {}
+
 const defaultOptions: Partial<ChatModelOptions> = {
   model: Model.DEFAULT_EDGE,
 };
@@ -135,9 +141,14 @@ export type ChatCancelResult = {
 };
 
 /** Settles the dispatch of one prompt: resolved once the agent holds it, rejected if it never will. */
-export type PromptSubmission = { resolve: () => void; reject: (error: unknown) => void };
+export type PromptSubmission = {
+  resolve: () => void;
+  reject: (error: unknown) => void;
+  /** Settles with why the prompt must not be sent, if a context change under way when it was submitted is not saved. */
+  unsaved?: Promise<PromptNotSentError | undefined>;
+};
 
-type OutboxPayload = { request: ChatRequest; prepare?: () => Promise<void> | void };
+type OutboxPayload = { request: ChatRequest; prepare?: () => Promise<void> | void } & Pick<PromptSubmission, 'unsaved'>;
 
 /** One call of `request`, from its start until the agent holds the prompt or the call ends. */
 type RequestAttempt = { readonly request: ChatRequest; submitted: boolean; cancelled: boolean };
@@ -249,6 +260,10 @@ const unavailableModel = (err: unknown): string | undefined => {
  * to avoid leaking implementation detail.
  */
 export const parseError = (err: unknown): Error => {
+  if (PromptNotSentError.is(err)) {
+    return err;
+  }
+
   const quotaError = findInCause(err, UsageQuotaExceededError.is);
   if (quotaError || isQuotaError(err)) {
     return new AiUsageQuotaError(quotaError?.message?.trim() || QUOTA_EXCEEDED_MESSAGE, { cause: err });
@@ -556,7 +571,7 @@ export class LiveChatModel implements ChatModel {
     const blocks = typeof content === 'string' ? [ContentBlock.Text.make({ text: content })] : content;
     // What the feed holds now cannot be this prompt's echo, however alike it reads.
     const known = new Set(this.#registry.get(this.#feedMessages).map(({ id }) => id));
-    return this.#outbox.add({ request, prepare }, { blocks, known }).id;
+    return this.#outbox.add({ request, prepare, unsaved: this.#unsavedChange() }, { blocks, known }).id;
   }
 
   /** Forgets a prompt this client sent; withdrawing one the agent's queue holds is the feed's business. */
@@ -664,12 +679,15 @@ export class LiveChatModel implements ChatModel {
    * Hands one outbox prompt to the agent, settling once it is submitted rather than when its turn
    * ends, so the next prompt can follow it into the queue while this one runs.
    */
-  async #dispatch({ request, prepare }: OutboxPayload): Promise<void> {
+  async #dispatch(payload: OutboxPayload): Promise<void> {
+    const { request, prepare, unsaved } = payload;
+    // Only the first try answers for the changes made before it: sent again, the reader has seen that they failed.
+    payload.unsaved = undefined;
     await prepare?.();
     // Read at dispatch, not at submit: the previous prompt's request is what makes the agent active.
     if (this.#registry.get(this.active)) {
       try {
-        await this.#enqueue(request);
+        await this.#enqueue(request, unsaved);
       } catch (err) {
         this.#registry.set(this.error, Option.some(parseError(err)));
         throw err;
@@ -678,8 +696,21 @@ export class LiveChatModel implements ChatModel {
     }
 
     await new Promise<void>((resolve, reject) => {
-      void this.request(request, { resolve, reject });
+      void this.request(request, { resolve, reject, unsaved });
     });
+  }
+
+  /**
+   * Settles once the context changes under way at the call end, with why a prompt must not be sent if one is not saved.
+   * Not a rejection, since nothing may be waiting for it yet.
+   */
+  async #unsavedChange(): Promise<PromptNotSentError | undefined> {
+    try {
+      await this.context.whenWritten();
+      return undefined;
+    } catch (error) {
+      return new PromptNotSentError({ cause: error });
+    }
   }
 
   /**
@@ -689,6 +720,7 @@ export class LiveChatModel implements ChatModel {
    * this resolves after.
    */
   async request(requestProp: ChatRequest, submission?: PromptSubmission): Promise<void> {
+    const unsaved = submission?.unsaved ?? this.#unsavedChange();
     if (this.#requestFiber) {
       await this.cancel();
     }
@@ -707,11 +739,14 @@ export class LiveChatModel implements ChatModel {
       this.#registry.set(this.active, true);
       await this.#ensureTurnReview();
       // The agent reads what is bound from the feed, so a connector turned off just before the prompt must be there.
-      await this.context.whenWritten();
+      const notSent = (await unsaved) ?? (await this.#unsavedChange());
       if (attempt.cancelled) {
         // Cancelled before there was a fiber to interrupt.
         submission?.reject(new PromptCancelledError());
         return;
+      }
+      if (notSent) {
+        throw notSent;
       }
 
       const effect = Effect.gen({ self: this }, function* () {
@@ -802,8 +837,11 @@ export class LiveChatModel implements ChatModel {
     }
   }
 
-  async #enqueue(requestProp: ChatRequest): Promise<void> {
-    await this.context.whenWritten();
+  async #enqueue(requestProp: ChatRequest, unsaved = this.#unsavedChange()): Promise<void> {
+    const notSent = (await unsaved) ?? (await this.#unsavedChange());
+    if (notSent) {
+      throw notSent;
+    }
     const error = this.#registry.get(this.error);
     await this._runtime.runPromise(
       Effect.gen({ self: this }, function* () {

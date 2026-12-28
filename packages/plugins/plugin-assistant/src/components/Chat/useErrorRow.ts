@@ -9,7 +9,7 @@ import { type ErrorRow, errorTag } from '@dxos/react-ui-assistant';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { Message } from '@dxos/types';
 
-import { AiUsageQuotaError } from '../../chat-model/index.ts';
+import { AiUsageQuotaError, PromptNotSentError } from '../../chat-model/index.ts';
 import { AssistantNamespace } from '../../namespace.ts';
 
 export type UseErrorRowOptions = {
@@ -43,7 +43,14 @@ export const useErrorRow = ({
       created: new Date().toISOString(),
       sender: { role: 'assistant' },
       blocks: [
-        { _tag: 'text', text: errorTag({ title: t('ai-service-error.label'), message: error.message, actions }) },
+        {
+          _tag: 'text',
+          text: errorTag({
+            title: t(PromptNotSentError.is(error) ? 'prompt-not-sent.label' : 'ai-service-error.label'),
+            message: error.message,
+            actions,
+          }),
+        },
       ],
     });
   }, [error, retryable, viewUsage, t]);

@@ -11,6 +11,7 @@ import { type AiContext } from '@dxos/assistant';
 import type * as Agent from '@dxos/compute/Agent';
 import type * as Skill from '@dxos/compute/Skill';
 import { type Database, Obj } from '@dxos/echo';
+import { log } from '@dxos/log';
 import { Listbox } from '@dxos/react-ui-list';
 import * as Accordion from '@dxos/react-ui/Accordion';
 import * as Button from '@dxos/react-ui/Button';
@@ -159,7 +160,7 @@ export const ChatContextSection = ({ chat, db, context, chatModel, messages }: C
                 key={object.id}
                 id={`object:${object.id}`}
                 removeLabel={t('remove-object.label')}
-                onRemove={() => onUpdateObject(Obj.getURI(object), false)}
+                onRemove={() => onUpdateObject(Obj.getURI(object), false).catch((error) => log.catch(error))}
               />
             ))}
           </Listbox.Content>
@@ -179,7 +180,7 @@ export const ChatContextSection = ({ chat, db, context, chatModel, messages }: C
                 key={getSkillId(skill)}
                 id={`skill:${getSkillId(skill)}`}
                 removeLabel={t('remove-skill.label')}
-                onRemove={() => onUpdateSkill(skill, false)}
+                onRemove={() => onUpdateSkill(skill, false).catch((error) => log.catch(error))}
               />
             ))}
           </Listbox.Content>

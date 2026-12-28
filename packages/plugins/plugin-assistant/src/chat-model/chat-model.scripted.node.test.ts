@@ -7,6 +7,7 @@ import * as AiError from 'effect/ai/AiError';
 import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import { vi } from 'vitest';
@@ -21,13 +22,14 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import { Database, Feed, Query, Ref } from '@dxos/echo';
+import { closeFeedWrites } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
 import { getBlockInfo } from './block-info.ts';
-import { LiveChatModel } from './chat-model.ts';
+import { LiveChatModel, PromptNotSentError } from './chat-model.ts';
 import { ChatModelRecorder } from './testing/chat-model-recorder.ts';
 import { makeDecoratedSpaceLayer, makeSpaceLayer, makeTestRuntime } from './testing/harness.ts';
 
@@ -270,6 +272,40 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
       TestHelpers.provideTestContext,
     ),
   );
+
+  for (const moment of ['under way when it is sent', 'over before its turn to be sent'] as const) {
+    it.live(
+      `a prompt behind a skill change that is not saved is held back until sent again, the change ${moment}`,
+      Effect.fn(
+        function* ({ expect }) {
+          const { feed, chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+          const { db } = yield* Database.Service;
+          const { context } = chatModel;
+          const connect = yield* closeFeedWrites(db);
+          // The store is back at once, so only the chat model can hold the prompt.
+          const changing: Promise<void> = context
+            .unbind({ skills: [Skill.makeRef(GateSkill)] })
+            .catch(() => EffectEx.runPromise(connect));
+          chatModel.send({ message: 'Hello?' }, moment.startsWith('over') ? { prepare: () => changing } : {});
+          yield* awaitPromise(() => recorder.until((state) => state.error !== '-' && state.active === 'false'));
+
+          expect(Option.getOrUndefined(registry.get(chatModel.error))).toBeInstanceOf(PromptNotSentError);
+          expect(context.getSkills().map(({ name }) => name)).toEqual([GateSkill.name]);
+          const prompts = Effect.map(Feed.query(feed, Query.type(Trajectory.Event)).run, (events) =>
+            events.filter(({ payload }) => payload._tag === 'message'),
+          );
+          expect(yield* prompts).toEqual([]);
+
+          yield* awaitPromise(() => chatModel.retry());
+          yield* awaitPromise(() =>
+            recorder.until((state) => state.thread === 'user[read]:"Hello?" | assistant:"Hi."'),
+          );
+        },
+        Effect.provide(testLayer([{ parts: [text('Hi.')] }])),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  }
 
   it.live(
     'a prompt shows in the thread at once and is read before the reply lands',

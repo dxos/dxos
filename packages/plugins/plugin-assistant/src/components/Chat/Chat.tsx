@@ -43,7 +43,6 @@ import { type TaskColumn, TaskList, TaskQuestion } from '@dxos/react-ui-task';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
-import * as Toast from '@dxos/react-ui/Toast';
 import * as Util from '@dxos/react-ui/Util';
 import { type Actor, Message, Task } from '@dxos/types';
 import { createObjectLinkResolver } from '@dxos/ui-editor';
@@ -67,6 +66,7 @@ import {
   ChatPrompt as NaturalChatPrompt,
   type ChatPromptProps as NaturalChatPromptProps,
 } from '../ChatPrompt/index.ts';
+import { ChatErrorToast } from './ChatErrorToast.tsx';
 import {
   ChatContextProvider,
   type ChatContextValue,
@@ -686,7 +686,6 @@ const ChatThread = ({
     },
     [getObject],
   );
-  const [toastError, setToastError] = useState<Error | undefined>(undefined);
   const retryable = useAtomValue(getChatModelState(chatModel).retryable);
   const modelError = Option.getOrUndefined(useAtomValue(getChatModelState(chatModel).error));
   // A failed request ends the thread until it is retried or another prompt is sent. A row of the thread and not of
@@ -761,7 +760,7 @@ const ChatThread = ({
           controllerRef.current?.navigation.step(1);
           break;
         case 'error':
-          setToastError(event.error);
+          // ChatErrorToast shows it.
           break;
         case 'view-usage':
           onViewUsage?.();
@@ -812,16 +811,7 @@ const ChatThread = ({
         <NaturalChatThread.Viewport classNames={classNames} />
       </NaturalChatThread.Root>
 
-      {/* Errors of the chat's own controls (a slash command, an answered request); a failed request is a row. */}
-      <Toast.Root
-        data-testid='assistant.error-toast'
-        open={!!toastError}
-        duration={20_000}
-        onOpenChange={(open) => !open && setToastError(undefined)}
-      >
-        <Toast.Header icon='ph--warning--regular'>{t('ai-service-error.label')}</Toast.Header>
-        <Toast.Description>{toastError?.message}</Toast.Description>
-      </Toast.Root>
+      <ChatErrorToast event={event} context={chatModel?.context} />
     </>
   );
 };

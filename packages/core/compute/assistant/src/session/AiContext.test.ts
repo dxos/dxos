@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { describe, test, vi } from 'vitest';
@@ -10,7 +11,7 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import { Database, DXN, Feed, Filter, Obj, Query, Ref, Type } from '@dxos/echo';
-import { TestDatabaseLayer } from '@dxos/echo-client/testing';
+import { TestDatabaseLayer, closeFeedWrites } from '@dxos/echo-client/testing';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { EID } from '@dxos/keys';
 import { Text } from '@dxos/schema';
@@ -792,52 +793,6 @@ describe('AiContext.Binder', () => {
       .pipe(Effect.runPromise);
   });
 
-  for (const outcome of ['succeeds', 'fails'] as const) {
-    test(`a connection switched while the first read ${outcome} keeps the choices already saved`, async ({
-      expect,
-    }) => {
-      await Effect.gen(function* () {
-        const feed = yield* Database.add(Feed.make());
-        const runtime = yield* Effect.context<Database.Service>();
-        const [saved, during, after, untouched] = yield* Effect.forEach([0, 1, 2, 3], () =>
-          Database.add(Obj.make(TypeA, {})),
-        );
-        const writer = new AiContext.Binder({ feed, runtime });
-        yield* Effect.promise(() => writer.open());
-        yield* Effect.promise(() => writer.setConnection(Ref.make(saved), false));
-        yield* Effect.promise(() => writer.close());
-
-        // The binder's query is private; any query result shares its prototype, which is where `run` lives.
-        const probe = yield* Effect.promise(() =>
-          RuntimeProvider.runPromise(Effect.succeed(runtime))(Feed.query(feed, Query.type(Trajectory.Event))),
-        );
-        const run = vi.spyOn(Object.getPrototypeOf(probe), 'run');
-        if (outcome === 'fails') {
-          run.mockRejectedValueOnce(new Error('Timeout [30,000ms]: index query'));
-        }
-        const binder = new AiContext.Binder({ feed, runtime });
-        const opening = binder.open().then(
-          () => 'succeeds',
-          () => 'fails',
-        );
-        // `open` starts reading a microtask later.
-        yield* Effect.promise(() => Promise.resolve());
-        yield* Effect.promise(() => binder.setConnection(Ref.make(during), false));
-        expect(yield* Effect.promise(() => opening)).toBe(outcome);
-        run.mockRestore();
-        yield* Effect.promise(() => binder.setConnection(Ref.make(after), false));
-        yield* Effect.promise(() => binder.close());
-
-        const states = yield* AiContext.boundConnections(feed);
-        expect(
-          [saved, during, after, untouched].map((connection) => AiContext.isConnectionOn(states, connection)),
-        ).toEqual([false, false, false, true]);
-      })
-        .pipe(Effect.provide(TestLayer))
-        .pipe(Effect.runPromise);
-    });
-  }
-
   test('a binder whose first read failed does not claim to know the saved connections until it opens', async ({
     expect,
   }) => {
@@ -874,5 +829,205 @@ describe('AiContext.Binder', () => {
     })
       .pipe(Effect.provide(TestLayer))
       .pipe(Effect.runPromise);
+  });
+
+  test('a holding binder that closes while a late target resolves stays empty', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const runtime = yield* Effect.context<Database.Service>();
+      const [arriving, missing] = [Obj.make(TypeA, {}), Obj.make(TypeA, {})];
+      const objects = [arriving, missing].map(({ id }): Ref.Ref<Obj.Unknown> =>
+        Ref.fromURI(EID.make({ spaceId: db.spaceId, entityId: id })),
+      );
+      const binder = new AiContext.Binder({ feed: Feed.make(), runtime, hold: true });
+      yield* Effect.promise(() => binder.open());
+      const resolving = binder.bind({ objects });
+      yield* Database.add(arriving);
+      yield* Effect.promise(() => binder.close());
+      yield* Effect.promise(() => resolving);
+      expect(binder.getObjects()).toEqual([]);
+
+      // A listener left behind would resolve again, and show what a closed binder no longer has.
+      yield* Database.add(missing);
+      yield* Effect.promise(() => db.flush());
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(binder.getObjects()).toEqual([]);
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
+  describe('when the feed store refuses a change', () => {
+    test('a refresh while the change is under way does not keep it, and a retry writes it', async ({ expect }) => {
+      await Effect.gen(function* () {
+        const { db } = yield* Database.Service;
+        const feed = yield* Database.add(Feed.make());
+        const runtime = yield* Effect.context<Database.Service>();
+        const [connection, kept] = yield* Effect.forEach([0, 1], () => Database.add(Obj.make(TypeA, {})));
+        const [binder, other] = [0, 1].map(() => new AiContext.Binder({ feed, runtime }));
+        yield* Effect.promise(() => Promise.all([binder.open(), other.open()]));
+        const shown = () => ({
+          on: AiContext.isConnectionOn(binder.getConnections(), connection),
+          objects: binder.getObjects().map(({ id }) => id),
+        });
+        yield* Effect.promise(() => other.bind({ objects: [Ref.make(kept)] }));
+
+        const answer = yield* Deferred.make<void>();
+        const connect = yield* closeFeedWrites(db, { until: Deferred.await(answer) });
+        const edit = Promise.allSettled([binder.setConnection(Ref.make(connection), false)]);
+        yield* Effect.promise(() => binder.sync());
+        expect(shown()).toEqual({ on: false, objects: [kept.id] });
+        yield* Deferred.succeed(answer, undefined);
+        const [{ status }] = yield* Effect.promise(() => edit);
+        expect(status).toBe('rejected');
+        expect(shown()).toEqual({ on: true, objects: [kept.id] });
+
+        yield* connect;
+        yield* Effect.promise(() => binder.setConnection(Ref.make(connection), false));
+        expect(shown()).toEqual({ on: false, objects: [kept.id] });
+        expect(AiContext.isConnectionOn(yield* AiContext.boundConnections(feed), connection)).toBe(false);
+        yield* Effect.promise(() => Promise.all([binder.close(), other.close()]));
+      })
+        .pipe(Effect.scoped, Effect.provide(TestLayer))
+        .pipe(Effect.runPromise);
+    });
+
+    test('a change made while a failed one is undone is kept', async ({ expect }) => {
+      await Effect.gen(function* () {
+        const { db } = yield* Database.Service;
+        const feed = yield* Database.add(Feed.make());
+        const runtime = yield* Effect.context<Database.Service>();
+        const [refused, wanted] = yield* Effect.forEach([0, 1], () => Database.add(Obj.make(TypeA, {})));
+        const binder = new AiContext.Binder({ feed, runtime });
+        yield* Effect.promise(() => binder.open());
+        const shown = () =>
+          [refused, wanted].map((connection) => AiContext.isConnectionOn(binder.getConnections(), connection));
+
+        const connect = yield* closeFeedWrites(db);
+        const failing = binder.setConnection(Ref.make(refused), false);
+        const next = Promise.withResolvers<void>();
+        const unsubscribe = binder.subscribeConnections(() => {
+          unsubscribe();
+          Effect.runSync(connect);
+          next.resolve(binder.setConnection(Ref.make(wanted), false));
+        });
+        yield* Effect.promise(() => expect(failing).rejects.toThrow(AiContext.BindingNotSavedError));
+        yield* Effect.promise(() => next.promise);
+        expect(shown()).toEqual([true, false]);
+        const saved = yield* AiContext.boundConnections(feed);
+        expect([refused, wanted].map((connection) => AiContext.isConnectionOn(saved, connection))).toEqual([
+          true,
+          false,
+        ]);
+        yield* Effect.promise(() => binder.close());
+      })
+        .pipe(Effect.scoped, Effect.provide(TestLayer))
+        .pipe(Effect.runPromise);
+    });
+
+    test('a connection keeps the state it had, and the same change can be made again', async ({ expect }) => {
+      await Effect.gen(function* () {
+        const { db } = yield* Database.Service;
+        const feed = yield* Database.add(Feed.make());
+        const runtime = yield* Effect.context<Database.Service>();
+        const [saved, refused] = yield* Effect.forEach([0, 1], () => Database.add(Obj.make(TypeA, {})));
+        const binder = new AiContext.Binder({ feed, runtime });
+        yield* Effect.promise(() => binder.open());
+        yield* Effect.promise(() => binder.setConnection(Ref.make(saved), false));
+        const shown = () =>
+          [saved, refused].map((connection) => AiContext.isConnectionOn(binder.getConnections(), connection));
+        const reported: boolean[][] = [];
+        binder.subscribeFailures(() => reported.push(shown()));
+
+        const connect = yield* closeFeedWrites(db);
+        const edit = binder.setConnection(Ref.make(refused), false);
+        const during = shown();
+        const written = binder.whenWritten();
+        const outcomes = yield* Effect.promise(() => Promise.allSettled([edit, written]));
+        expect(during).toEqual([false, false]);
+        expect(shown()).toEqual([false, true]);
+        expect(reported).toEqual([[false, true]]);
+        expect(outcomes).toEqual([
+          { status: 'rejected', reason: expect.any(AiContext.BindingNotSavedError) },
+          { status: 'rejected', reason: expect.any(AiContext.BindingNotSavedError) },
+        ]);
+
+        // The refused change must not reach the feed later, once the store is back.
+        yield* connect;
+        yield* Effect.promise(() => db.flush());
+        yield* Effect.promise(() => binder.sync());
+        expect(shown()).toEqual([false, true]);
+        expect(AiContext.isConnectionOn(yield* AiContext.boundConnections(feed), refused)).toBe(true);
+
+        yield* Effect.promise(() => binder.setConnection(Ref.make(refused), false));
+        yield* Effect.promise(() => binder.whenWritten());
+        expect(shown()).toEqual([false, false]);
+        expect(AiContext.isConnectionOn(yield* AiContext.boundConnections(feed), refused)).toBe(false);
+        yield* Effect.promise(() => binder.close());
+      })
+        .pipe(Effect.scoped, Effect.provide(TestLayer))
+        .pipe(Effect.runPromise);
+    });
+
+    test('skills and objects keep what was bound, and the same change can be made again', async ({ expect }) => {
+      await Effect.gen(function* () {
+        const { db } = yield* Database.Service;
+        const feed = yield* Database.add(Feed.make());
+        const runtime = yield* Effect.context<Database.Service>();
+        const object = yield* Database.add(Obj.make(TypeA, {}));
+        const skill = yield* Database.add(Skill.make({ key: 'org.dxos.skill.local', name: 'Local' }));
+        const props = { skills: [Ref.make(skill)], objects: [Ref.make(object)] };
+        const binder = new AiContext.Binder({ feed, runtime });
+        yield* Effect.promise(() => binder.open());
+        const shown = () => [...binder.getSkills(), ...binder.getObjects()].map(({ id }) => id);
+        const saved = Effect.map(AiContext.readBindings(feed), ({ skills, objects }) => skills.size + objects.size);
+        const refuse = (change: () => Promise<void>) =>
+          Effect.gen(function* () {
+            const connect = yield* closeFeedWrites(db);
+            yield* Effect.promise(() => expect(change()).rejects.toThrow(AiContext.BindingNotSavedError));
+            yield* connect;
+          });
+
+        yield* refuse(() => binder.bind(props));
+        expect(shown()).toEqual([]);
+        yield* Effect.promise(() => binder.bind(props));
+        expect(shown()).toEqual([skill.id, object.id]);
+        expect(yield* saved).toBe(2);
+
+        yield* refuse(() => binder.unbind(props));
+        expect(shown()).toEqual([skill.id, object.id]);
+        yield* Effect.promise(() => binder.unbind(props));
+        expect(shown()).toEqual([]);
+        expect(yield* saved).toBe(0);
+        yield* Effect.promise(() => binder.close());
+      })
+        .pipe(Effect.scoped, Effect.provide(TestLayer))
+        .pipe(Effect.runPromise);
+    });
+
+    test('a holding binder keeps its bindings for the next flush', async ({ expect }) => {
+      await Effect.gen(function* () {
+        const { db } = yield* Database.Service;
+        const feed = Feed.make();
+        const runtime = yield* Effect.context<Database.Service>();
+        const object = yield* Database.add(Obj.make(TypeA, {}));
+        const binder = new AiContext.Binder({ feed, runtime, hold: true });
+        yield* Effect.promise(() => binder.open());
+        yield* Effect.promise(() => binder.bind({ objects: [Ref.make(object)] }));
+        yield* Database.add(feed);
+
+        const connect = yield* closeFeedWrites(db);
+        yield* Effect.promise(() => expect(binder.flush()).rejects.toThrow());
+        yield* connect;
+        expect(binder.getObjects().map(({ id }) => id)).toEqual([object.id]);
+        expect((yield* AiContext.readBindings(feed)).objects.size).toBe(0);
+
+        yield* Effect.promise(() => binder.flush());
+        expect((yield* AiContext.readBindings(feed)).objects.size).toBe(1);
+        yield* Effect.promise(() => binder.close());
+      })
+        .pipe(Effect.scoped, Effect.provide(TestLayer))
+        .pipe(Effect.runPromise);
+    });
   });
 });

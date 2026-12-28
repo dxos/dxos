@@ -8,6 +8,7 @@ import { AiContext } from '@dxos/assistant';
 import { type Database } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type Connection } from '@dxos/link';
+import { log } from '@dxos/log';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Menu from '@dxos/react-ui/Menu';
@@ -114,7 +115,12 @@ export const ChatAddMenu = ({
                 checked={AiContext.isConnectionOn(connectionStates, connection)}
                 onCheckedChange={
                   context && known
-                    ? (enabled) => void context.setConnection(AiContext.connectionRef(connection), enabled)
+                    ? (enabled) => {
+                        // The chat's error toast tells the reader.
+                        context
+                          .setConnection(AiContext.connectionRef(connection), enabled)
+                          .catch((error) => log.catch(error));
+                      }
                     : undefined
                 }
               />

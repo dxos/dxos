@@ -21,6 +21,7 @@ import { Database, DXN, Feed, Filter, Obj, type QueryResult, Ref, Type } from '@
 import * as AtomEx from '@dxos/effect/AtomEx';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
+import { BaseError } from '@dxos/errors';
 import { assertArgument, invariant } from '@dxos/invariant';
 import { EID, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -207,6 +208,12 @@ export type BinderOptions = {
   defaultSkills?: readonly Ref.Ref<Skill.Skill>[];
 };
 
+/** A change to what a conversation binds that its feed did not take; the binder shows what was bound before it. */
+export class BindingNotSavedError extends BaseError.extend(
+  'BindingNotSavedError',
+  'The change to what this conversation can use was not saved.',
+) {}
+
 /**
  * Manages bindings of skills and objects to a conversation.
  */
@@ -249,6 +256,14 @@ export class Binder extends Resource {
 
   /** This binder's own changes that `#items` does not hold yet, each with the ids of the events that record it. */
   #unread: { readonly ids: readonly string[]; readonly delta: BindingDelta }[] = [];
+
+  /** Ids of the events of failed writes: taken back from the feed, but a read made before that still returns them. */
+  readonly #withdrawn = new Set<string>();
+
+  readonly #failureListeners = new Set<(error: BindingNotSavedError) => void>();
+
+  /** How often the binder closed, so a write that outlives a close leaves the emptied atoms alone. */
+  #closes = 0;
 
   /** Bumped by whatever changes what is bound, so a resolution that was under way starts again. */
   #generation = 0;
@@ -349,6 +364,15 @@ export class Binder extends Resource {
     return this._registry.subscribe(this._connections, () => cb(this._registry.get(this._connections)));
   }
 
+  /**
+   * Subscribe to changes that could not be saved, whoever asked for them. By the time `cb` runs the binder shows what
+   * was bound before the change, so the same change can be asked for again.
+   */
+  subscribeFailures(cb: (error: BindingNotSavedError) => void): () => void {
+    this.#failureListeners.add(cb);
+    return () => this.#failureListeners.delete(cb);
+  }
+
   protected override async _open(): Promise<void> {
     if (this._hold) {
       this.#pending = [];
@@ -374,11 +398,15 @@ export class Binder extends Resource {
   }
 
   /**
-   * Settles once every binding asked for before the call is in the feed, and at once if there is none. It does not fail
-   * when a write does: whoever asked for the write gets that. A prompt waits for it, since its agent reads the feed.
+   * Settles once every change under way at the call has ended, and at once if there is none. Fails with
+   * {@link BindingNotSavedError} if one of them was not saved. A prompt waits for it, since its agent reads the feed.
    */
   async whenWritten(): Promise<void> {
-    await Promise.allSettled(this.#writing);
+    const results = await Promise.allSettled(this.#writing);
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) {
+      throw failed.reason;
+    }
   }
 
   /** Runs a write after the first read of the feed's bindings, or at once when none runs, and tracks it until it ends. */
@@ -403,14 +431,22 @@ export class Binder extends Resource {
     }
     invariant(Obj.getDatabase(this._feed), 'The feed must be stored before its bindings are flushed.');
     this.#pending = undefined;
+    const closes = this.#closes;
     const { skills, objects } = reduce(held);
     const connections = connectionChanges(held);
     if (skills.size > 0 || objects.size > 0 || connections.added.length > 0 || connections.removed.length > 0) {
-      await this._append({
-        skills: { added: [...skills], removed: [] },
-        objects: { added: [...objects], removed: [] },
-        connections,
-      });
+      try {
+        await this._append({
+          skills: { added: [...skills], removed: [] },
+          objects: { added: [...objects], removed: [] },
+          connections,
+        });
+      } catch (error) {
+        // Still held, so the next flush writes them.
+        this.#pending = held;
+        await this.#restore(closes);
+        throw error;
+      }
     }
   }
 
@@ -505,7 +541,7 @@ export class Binder extends Resource {
 
   private async _updateBindings(items: readonly Obj.Unknown[]): Promise<void> {
     const read = new Set<string>(items.map(({ id }) => id));
-    this.#items = items;
+    this.#items = items.filter(({ id }) => !this.#withdrawn.has(id));
     this.#unread = this.#unread.filter(({ ids }) => !ids.every((id) => read.has(id)));
     this.#generation++;
     // Closing replaces the context, so only the one held from before the wait tells that the binder closed.
@@ -519,15 +555,21 @@ export class Binder extends Resource {
   /**
    * Sets the atoms from what the feed binds and this binder's changes it does not hold yet. Loading a target can take
    * a while, so it starts again if the bindings change meanwhile: what it began with may no longer be bound.
+   *
+   * @param options.revert Whether to set them even if nothing is bound, for a change that has to be undone.
    */
-  async #resolveBindings(): Promise<void> {
+  async #resolveBindings({ revert = false }: { revert?: boolean } = {}): Promise<void> {
     const ctx = this._ctx;
     let generation: number;
     do {
       generation = this.#generation;
       const deltas = [...toDeltas(this.#items), ...this.#unread.map(({ delta }) => delta)];
       // Skip update if no bindings - preserve existing state set by bind().
-      if (deltas.length === 0 && (this.#defaultSkills.length === 0 || this._registry.get(this._skills).length > 0)) {
+      if (
+        !revert &&
+        deltas.length === 0 &&
+        (this.#defaultSkills.length === 0 || this._registry.get(this._skills).length > 0)
+      ) {
         return;
       }
 
@@ -606,6 +648,7 @@ export class Binder extends Resource {
   }
 
   protected override async _close(): Promise<void> {
+    this.#closes++;
     this.#stopWaiting?.();
     this.#stopWaiting = undefined;
     // Reset atoms to empty state.
@@ -706,7 +749,32 @@ export class Binder extends Resource {
       await this._resolveHeld(this.#pending);
       return;
     }
-    await this._append(binding);
+    const closes = this.#closes;
+    try {
+      await this._append(binding);
+    } catch (error) {
+      await this.#restore(closes);
+      const failure = new BindingNotSavedError({ cause: error });
+      this.#failureListeners.forEach((listener) => listener(failure));
+      throw failure;
+    }
+  }
+
+  /**
+   * Sets the atoms back to what is held or in the feed, after a change that was shown but not written.
+   *
+   * @param closes The value of `#closes` when the write began: a binder that closed since has nothing to show.
+   */
+  async #restore(closes: number): Promise<void> {
+    if (closes !== this.#closes) {
+      return;
+    }
+    try {
+      await (this.#pending ? this._resolveHeld(this.#pending) : this.#resolveBindings({ revert: true }));
+    } catch (error) {
+      // The caller reports the failed write, which this must not hide.
+      log.catch(error);
+    }
   }
 
   /**
@@ -714,6 +782,7 @@ export class Binder extends Resource {
    * resolved against the database, which also spans the registry.
    */
   private async _resolveHeld(held: BindingDelta[]): Promise<void> {
+    const ctx = this._ctx;
     const generation = ++this.#heldGeneration;
     const { skills, objects } = reduce(held);
     const skillRefs = this.#hydrate(skills);
@@ -722,7 +791,7 @@ export class Binder extends Resource {
       this._resolve(skillRefs, this._registry.get(this._skills)),
       this._resolve(objectRefs, this._registry.get(this._objects)),
     ]);
-    if (generation !== this.#heldGeneration) {
+    if (ctx.disposed || generation !== this.#heldGeneration) {
       return;
     }
     this._registry.set(this._connections, connectionStates(held));
@@ -734,12 +803,18 @@ export class Binder extends Resource {
   private async _append(binding: BindingDelta): Promise<void> {
     const events = toEvents(binding);
     const write = { ids: events.map(({ id }) => id), delta: binding };
+    const run = RuntimeProvider.runPromise(Effect.succeed(this._runtime));
     this.#unread.push(write);
     this.#generation++;
     try {
-      await RuntimeProvider.runPromise(Effect.succeed(this._runtime))(Feed.append(this._feed, events));
+      await run(Feed.append(this._feed, events));
     } catch (error) {
       this.#unread = this.#unread.filter((other) => other !== write);
+      write.ids.forEach((id) => this.#withdrawn.add(id));
+      this.#items = this.#items.filter(({ id }) => !this.#withdrawn.has(id));
+      this.#generation++;
+      // The feed keeps showing a refused write and sends it once its store is back, long after it was reported as failed.
+      await run(Feed.remove(this._feed, events)).catch((removeError) => log.catch(removeError));
       throw error;
     }
     countBindingWrite(this._feed);

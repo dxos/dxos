@@ -12,7 +12,7 @@ import * as Theme from '@dxos/react-ui/Theme';
 
 import { translations } from '#translations';
 
-import { AiUsageQuotaError, parseError } from '../../chat-model/index.ts';
+import { AiUsageQuotaError, PromptNotSentError, parseError } from '../../chat-model/index.ts';
 import { type UseErrorRowOptions, useErrorRow } from './useErrorRow.ts';
 
 describe('useErrorRow', () => {
@@ -28,6 +28,13 @@ describe('useErrorRow', () => {
     expect(result.current && isErrorRow(result.current)).toBe(true);
     expect(payload(result.current).title).toBe('AI service error');
     expect(payload(result.current).message).toBe('Invalid request.');
+    expect(actions(result.current)).toEqual([['retry', 'Retry']]);
+  });
+
+  test('a prompt held back by an unsaved change says so, and offers Retry', ({ expect }) => {
+    const { result } = setup({ error: parseError(new PromptNotSentError()), retryable: true });
+    expect(payload(result.current).title).toBe('Message not sent');
+    expect(payload(result.current).message).toContain('was not saved');
     expect(actions(result.current)).toEqual([['retry', 'Retry']]);
   });
 
