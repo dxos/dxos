@@ -15,6 +15,7 @@ import { DXN, EFK } from '@dxos/keys';
 import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Organization, Person } from '@dxos/types';
 import { trim } from '@dxos/util';
+
 import { parseSearch } from '../../components/PredicateSearch/parser.ts';
 import {
   MAX_AUTHORS,
