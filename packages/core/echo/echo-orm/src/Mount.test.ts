@@ -241,6 +241,53 @@ describe('Mount', () => {
     ]);
   });
 
+  test('the structure is checked without a catalog', ({ expect }) => {
+    expect(Mount.validateStructure(mount)).toEqual([]);
+    const broken: Mount.Mount = {
+      ...mount,
+      tag: -1,
+      types: [
+        {
+          ...contacts,
+          table: 'nope',
+          extras: 'other',
+          rowVersion: undefined,
+          id: { kind: 'integer', columns: [] },
+          fields: [
+            { kind: 'column', field: 'id', column: 'external_id' },
+            { kind: 'const', field: 'id', value: 'x' },
+            { kind: 'concat', field: 'fullName', columns: [], separator: ' ' },
+            { kind: 'ref', field: 'organization', columns: ['org_id'], target: 'x.y' },
+          ],
+        },
+        { ...organizations, table: 'nope' },
+        { ...organizations, table: 'other' },
+      ],
+    };
+    const issues = Mount.validateStructure(broken);
+    expect(issues.map(({ path }) => path)).toEqual([
+      'tag',
+      'types.0.extras',
+      'types.0.id.columns',
+      'types.0.rowVersion',
+      'types.0.fields.0.field',
+      'types.0.fields.1.field',
+      'types.0.fields.1.field',
+      'types.0.fields.2.columns',
+      'types.0.fields.3.target',
+      'types.1.table',
+      'types.2.typename',
+    ]);
+    // The catalog only adds to them.
+    expect(Mount.validate(broken, catalog).filter(({ message }) => !message.includes('not in source'))).toEqual(issues);
+  });
+
+  test('the structure takes a ref to a type of another mount', ({ expect }) => {
+    const other = withField(4, { kind: 'ref', field: 'organization', columns: ['org_id'], target: 'x.y' });
+    expect(Mount.validateStructure(other)).toMatchObject([{ path: 'types.0.fields.4.target' }]);
+    expect(Mount.validateStructure(other, { typenames: ['x.y'] })).toEqual([]);
+  });
+
   test('a mount with nothing writable is read-only', ({ expect }) => {
     expect(Mount.validateReadOnly({ ...mount, types: [organizations] })).toEqual([]);
   });

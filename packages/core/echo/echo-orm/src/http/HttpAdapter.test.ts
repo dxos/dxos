@@ -1288,19 +1288,52 @@ describe('HttpAdapter', () => {
 
     it.effect('a collection the service does not have is an error', ({ expect }) =>
       Effect.gen(function* () {
-        const { service, issues } = check({ ...openAlexMount, types: [{ ...institutions, table: 'nosuch' }, works] });
+        const { service, issues } = check({
+          ...openAlexMount,
+          types: [{ ...institutions, table: 'nosuch' }, authors, works],
+        });
         const found = yield* issues;
         expect(found).toMatchObject([{ severity: 'error', path: 'types.0' }]);
         expect(found[0].message).toContain('nosuch');
-        expect(service.requests).toHaveLength(2);
+        expect(service.requests).toHaveLength(3);
       }),
     );
 
     it.effect('a writable type is refused before any request', ({ expect }) =>
       Effect.gen(function* () {
-        const { service, issues } = check({ ...openAlexMount, types: [{ ...institutions, writable: true }, works] });
-        expect(yield* issues).toMatchObject([{ severity: 'error', path: 'types.0.writable' }]);
+        const types = [{ ...institutions, writable: true }, authors, works];
+        const { service, issues } = check({ ...openAlexMount, types });
+        expect((yield* issues).map(({ path }) => path)).toContain('types.0.writable');
         expect(service.requests).toEqual([]);
+      }),
+    );
+
+    it.effect('a field that overwrites the id of the object is refused before any request', ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, issues } = check(withFields({ kind: 'column', field: 'id', column: 'external_id' }));
+        expect(yield* issues).toEqual([
+          {
+            severity: 'error',
+            path: expect.stringMatching(/^types\.0\.fields\.\d+\.field$/),
+            message: 'Field is reserved: id',
+          },
+        ]);
+        expect(service.requests).toEqual([]);
+      }),
+    );
+
+    it.effect('a ref to a type of another mount needs that type named', ({ expect }) =>
+      Effect.gen(function* () {
+        const mount: Mount.Mount = { ...openAlexMount, types: [works] };
+        const unnamed = check(mount);
+        expect((yield* unnamed.issues).map(({ message }) => message)).toEqual([
+          `Type is not mapped: ${authors.typename}`,
+        ]);
+        expect(unnamed.service.requests).toEqual([]);
+        const named = HttpAdapter.check({ baseUrl: BASE, profile, fetch: unnamed.service.fetch }, mount, {
+          typenames: [authors.typename],
+        });
+        expect(yield* named).toEqual([]);
       }),
     );
 

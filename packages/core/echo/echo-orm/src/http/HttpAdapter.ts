@@ -38,7 +38,8 @@ export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter =
 });
 
 /**
- * Asks the service whether it takes every collection, field, filter, search and sort that `mount` names.
+ * Checks `mount` on its own, and when it has no issue asks the service whether it takes every collection, field,
+ * filter, search and sort that the mount names. `typenames` are the types of the other mounts its refs point at.
  * A clean mount costs one request for each type, and each refusal of a type costs it at most one more. A refusal of
  * unknown names lists those the service has, so there are two at most, one for fields and one for filters and sorts.
  * The values sent are made up, so a refusal of one is a warning, and there can be one for each filter. A type that
@@ -47,9 +48,10 @@ export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter =
 export const check = (
   options: HttpAdapterOptions,
   mount: Mount.Mount,
+  validateOptions?: Mount.ValidateOptions,
 ): Effect.Effect<Mount.Issue[], SourceAdapter.SourceError> =>
   Effect.gen(function* () {
-    const issues = Mount.validateReadOnly(mount);
+    const issues = [...Mount.validateStructure(mount, validateOptions), ...Mount.validateReadOnly(mount)];
     if (issues.length > 0) {
       return issues;
     }

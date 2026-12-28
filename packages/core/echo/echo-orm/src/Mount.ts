@@ -130,11 +130,21 @@ export const PROTOTYPE_SEGMENTS: ReadonlySet<string> = new Set(['__proto__', 'co
 /** The properties `Row` sets itself, which give the object its identity. */
 const RESERVED_FIELDS: ReadonlySet<string> = new Set(['id', '@type', '@meta']);
 
-/**
- * Checks a mount against its source's catalog, collecting every issue.
- * `typenames` are those every mount of the space maps, so a ref to another mount resolves.
- */
-export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: readonly string[] } = {}): Issue[] => {
+export type ValidateOptions = {
+  /** The types that every mount of the space maps, so that a ref to another mount resolves. */
+  typenames?: readonly string[];
+};
+
+/** Checks a mount on its own and against its source's catalog, collecting every issue. */
+export const validate = (mount: Mount, catalog: Catalog, options: ValidateOptions = {}): Issue[] =>
+  collectIssues(mount, catalog, options);
+
+/** The part of `validate` that needs no catalog, for a source that has none, such as a web API. */
+export const validateStructure = (mount: Mount, options: ValidateOptions = {}): Issue[] =>
+  collectIssues(mount, undefined, options);
+
+/** Without a catalog, whether the tables and columns exist is not checked. */
+const collectIssues = (mount: Mount, catalog: Catalog | undefined, options: ValidateOptions): Issue[] => {
   const issues: Issue[] = [];
   const error = (path: string, message: string) => issues.push({ severity: 'error', path, message });
   const typenames = new Set([...mount.types.map((type) => type.typename), ...(options.typenames ?? [])]);
@@ -155,8 +165,8 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
     if (type.extras !== undefined) {
       error(`${typePath}.extras`, 'Unmapped columns are not supported');
     }
-    const table = catalog.tables.find((candidate) => candidate.name === type.table);
-    if (!table) {
+    const table = catalog?.tables.find((candidate) => candidate.name === type.table);
+    if (catalog && !table) {
       error(`${typePath}.table`, `Table not in source: ${type.table}`);
     }
 
@@ -235,7 +245,7 @@ export const validate = (mount: Mount, catalog: Catalog, options: { typenames?: 
   return issues;
 };
 
-/** The issues a mount has with a source that takes no writes, on top of those of `validate`. */
+/** The issues a mount has with a source that takes no writes, on top of those of `validate` or `validateStructure`. */
 export const validateReadOnly = (mount: Mount): Issue[] => {
   const issues: Issue[] = [];
   const error = (path: string, message: string) => issues.push({ severity: 'error', path, message });
