@@ -534,6 +534,13 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
         const asked = Math.max(0, Math.trunc(most ?? Limits.DEFAULT_LIMIT));
         return yield* queryRelations(clause, Math.min(asked, Limits.MAX_PAGE_ROWS));
       }
+      // A relation below a clause that is not read through, as `skip`, would be planned as no rows.
+      if (findCore(query).type === 'relation') {
+        return yield* new QueryRefusedError({
+          reason: 'unsupported',
+          message: 'A relation is read whole or cut by a limit, and by no other clause',
+        });
+      }
 
       const queryHash = yield* hashQuery(query);
       const cursor = encoded === undefined ? undefined : yield* readCursor(encoded, queryHash);

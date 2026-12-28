@@ -413,11 +413,13 @@ const createStars = (db: Database.Database): BrowserStars => {
   const tags = db.query(Query.select(Filter.foreignKeys(Tag.Tag, [STARRED_KEY]))).atom;
   const starred = Atom.family((id: string) =>
     Atom.make((get) => {
-      const index = spaceIndex(get(indexes));
       const [tag] = get(tags);
-      return index && tag && Obj.ID.isValid(id)
-        ? get(TagIndex.atom(index, id, Obj.getURI(tag).toString()))
-        : get(NOT_STARRED);
+      if (!tag || !Obj.ID.isValid(id)) {
+        return get(NOT_STARRED);
+      }
+      // Two members who each star first make an index each, so a star is in any of them.
+      const uri = Obj.getURI(tag).toString();
+      return spaceIndexes(get(indexes)).some((index) => get(TagIndex.atom(index, id, uri)));
     }),
   );
 
@@ -426,15 +428,21 @@ const createStars = (db: Database.Database): BrowserStars => {
     if (!Obj.isObject(entity)) {
       return;
     }
-    const index =
-      spaceIndex(await db.query(Query.select(Filter.type(TagIndex.TagIndex))).run()) ?? db.add(TagIndex.make());
-    const tag = await Tag.findOrCreate(db, { key: STARRED_KEY, label: 'Starred', hue: 'amber' });
+    const { all, tag } = await (preparing ??= prepare().finally(() => (preparing = undefined)));
     const uri = Obj.getURI(tag).toString();
     if (value) {
-      Tagging.set(entity, uri, { index });
+      Tagging.set(entity, uri, { index: all[0] });
     } else {
-      Tagging.unset(entity, uri, { index });
+      all.forEach((index) => Tagging.unset(entity, uri, { index }));
     }
+  };
+
+  /** One for the stars set at the same time, so that the first of them makes one index and one tag. */
+  let preparing: Promise<{ all: TagIndex.TagIndex[]; tag: Tag.Tag }> | undefined;
+  const prepare = async () => {
+    const found = spaceIndexes(await db.query(Query.select(Filter.type(TagIndex.TagIndex))).run());
+    const all = found.length > 0 ? found : [db.add(TagIndex.make())];
+    return { all, tag: await Tag.findOrCreate(db, { key: STARRED_KEY, label: 'Starred', hue: 'amber' }) };
   };
 
   return {
@@ -445,9 +453,9 @@ const createStars = (db: Database.Database): BrowserStars => {
   };
 };
 
-/** The index the space owns: one with a parent, as a mailbox's, is deleted with that parent. */
-const spaceIndex = (indexes: readonly TagIndex.TagIndex[]): TagIndex.TagIndex | undefined =>
-  indexes.find((index) => Obj.getParent(index) === undefined);
+/** The indexes the space owns: one with a parent, as a mailbox's, is deleted with that parent. */
+const spaceIndexes = (indexes: readonly TagIndex.TagIndex[]): TagIndex.TagIndex[] =>
+  indexes.filter((index) => Obj.getParent(index) === undefined);
 
 const unionPages = (pages: BrowserPageAtom[], limit: number): BrowserPageAtom => {
   const [only] = pages;

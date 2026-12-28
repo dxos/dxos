@@ -84,6 +84,9 @@ describe('OpenAlex projection', () => {
 
         const refused = yield* projection.run(anchor.limit(0).sourceOf(Employer.Employer).ast).pipe(Effect.flip);
         expect(refused).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
+
+        const skipped = yield* projection.run(anchor.sourceOf(Employer.Employer).skip(0).ast).pipe(Effect.flip);
+        expect(skipped).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
       }).pipe(Effect.scoped),
     ));
 

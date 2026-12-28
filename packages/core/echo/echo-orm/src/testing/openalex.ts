@@ -162,14 +162,18 @@ type Item = Record<string, unknown> & { id: string; display_name: string; cited_
 /** Whether `text` holds `value`, in which a word that ends in a wildcard is the start of a word of the text. */
 const findsText = (text: string, value: string): boolean =>
   value.includes('*')
-    ? value
-        .split(/\s+/)
-        .every((word) =>
-          word.endsWith('*')
-            ? text.split(/[^\p{L}\p{N}_]+/u).some((part) => part.startsWith(word.slice(0, -1)))
-            : text.includes(word),
-        )
+    ? value.split(/\s+/).every((word) =>
+        // Both are split alike, so that a stem with a hyphen finds the words it spans.
+        word.endsWith('*') ? ` ${wordsOf(text)}`.includes(` ${wordsOf(word.slice(0, -1))}`) : text.includes(word),
+      )
     : text.includes(value);
+
+/** The words of a text, which letters and digits make, with one space between them. */
+const wordsOf = (text: string): string =>
+  text
+    .split(/[^\p{L}\p{N}_]+/u)
+    .filter((word) => word.length > 0)
+    .join(' ');
 
 /** What a collection can be filtered, searched and sorted by. */
 type Definition<Row extends Item> = {

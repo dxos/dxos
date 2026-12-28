@@ -134,14 +134,23 @@ const hasNavigation = (): boolean => 'navigation' in window;
 
 /**
  * Whether the PDF is shown, with the ways in and out of it. Showing it adds an entry to the browser's history, and it
- * is shown at that entry and those after it: Back from the entry returns to the record, and Forward to the PDF.
+ * is shown at that entry and those after it: Back from the entry returns to the record, and Forward to the PDF. A
+ * browser with no Navigation API closes it on any step through the history.
  */
 const useReading = (): [reading: boolean, open: () => void, close: () => void] => {
   const [reading, setReading] = useState(false);
   const entry = useRef<string | undefined>(undefined);
+  /** Whether an entry of this reader is the current one, in a browser that does not tell entries apart. */
+  const pushed = useRef(false);
   useEffect(() => {
     if (!hasNavigation()) {
-      return;
+      // Any step through the history leaves the entry, so it closes the PDF.
+      const leave = () => {
+        pushed.current = false;
+        setReading(false);
+      };
+      window.addEventListener('popstate', leave);
+      return () => window.removeEventListener('popstate', leave);
     }
     const sync = () => {
       const own = navigation.entries().findIndex(({ key }) => key === entry.current);
@@ -151,9 +160,11 @@ const useReading = (): [reading: boolean, open: () => void, close: () => void] =
     return () => navigation.removeEventListener('currententrychange', sync);
   }, []);
   const open = useCallback(() => {
+    window.history.pushState(window.history.state, '', window.location.href);
     if (hasNavigation()) {
-      window.history.pushState(window.history.state, '', window.location.href);
       entry.current = navigation.currentEntry?.key;
+    } else {
+      pushed.current = true;
     }
     setReading(true);
   }, []);
@@ -163,6 +174,8 @@ const useReading = (): [reading: boolean, open: () => void, close: () => void] =
     if (before) {
       // A traversal the browser refuses, as one another navigation interrupts, still closes the PDF.
       navigation.traverseTo(before.key).committed?.catch(() => setReading(false));
+    } else if (pushed.current) {
+      window.history.back();
     } else {
       setReading(false);
     }

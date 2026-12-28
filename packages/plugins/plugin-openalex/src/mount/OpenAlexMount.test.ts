@@ -61,6 +61,25 @@ describe('OpenAlexMount', () => {
     expect(await db.query(Filter.type(Publication.Publication)).run()).toHaveLength(0);
   });
 
+  test('reads a work that has no title', async ({ expect }) => {
+    const db = await openDatabase();
+    const service = makeOpenAlexService(SIZE);
+    // OpenAlex holds works whose title is null, which the service of the test does not make.
+    const fetch = async (request: Request) => {
+      const response = await service.fetch(request);
+      const body: { results?: { title?: unknown }[] } = await response.json();
+      body.results?.forEach((work) => (work.title = null));
+      return Response.json(body, { status: response.status });
+    };
+    const scope = Scope.makeUnsafe();
+    onTestFinished(() => EffectEx.runPromise(Scope.close(scope, Exit.void)));
+    await EffectEx.runPromise(OpenAlexMount.attach(db, { fetch }).pipe(Scope.provide(scope)));
+
+    const works = await db.query(Filter.type(Publication.Publication)).run();
+    expect(works.length).toBeGreaterThan(0);
+    expect(works.every((work) => work.title === undefined && work.year > 0)).toBe(true);
+  });
+
   test('a publication of a list holds no abstract until its whole record is read', async ({ expect }) => {
     const db = await openDatabase();
     const service = makeOpenAlexService(SIZE);

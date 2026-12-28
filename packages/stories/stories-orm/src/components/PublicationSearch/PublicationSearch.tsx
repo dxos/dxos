@@ -118,7 +118,7 @@ export const PublicationSearch = ({
       works.objects.map((work) => ({
         value: work.id,
         work,
-        label: work.title,
+        label: work.title ?? work.id,
         icon: WORK_STYLE.icon,
         description: `${work.year} · ${formatCount(work.citations)} citations`,
       })),
