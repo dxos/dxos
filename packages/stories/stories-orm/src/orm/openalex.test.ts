@@ -13,13 +13,14 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { EFK, SpaceId } from '@dxos/keys';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
 import * as Publication from '@dxos/plugin-openalex/Publication';
-import { Organization, Person } from '@dxos/types';
+import { Employer, Organization, Person } from '@dxos/types';
 
 import { authorsOf, openIds, worksOf } from '../testing/index.ts';
 
 const refResolver = new StaticRefResolver()
   .addSchema(Organization.Organization)
   .addSchema(Person.Person)
+  .addSchema(Employer.Employer)
   .addSchema(Publication.Publication);
 
 const organizations = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
@@ -65,6 +66,24 @@ describe('OpenAlex projection', () => {
             .filter(Obj.instanceOf(Person.Person))
             .every(({ organization }) => organization?.uri.toString().includes(objects[0].id)),
         ).toBe(true);
+      }).pipe(Effect.scoped),
+    ));
+
+  test('follows a relation from a row named by id, and refuses an anchor with a window', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const { projection } = yield* open;
+        const { objects: rows } = yield* projection.run(organizations.ast, { limit: 1 });
+        const [organization] = rows.filter(Obj.instanceOf(Organization.Organization));
+        const page = yield* projection.run(authorsOf(organization).ast, { limit: 1 });
+        const [person] = page.objects.filter(Obj.instanceOf(Person.Person));
+
+        const anchor = Query.select(Filter.id(person.id));
+        const employers = yield* projection.run(anchor.sourceOf(Employer.Employer).ast);
+        expect(employers.objects.length).toBeGreaterThan(0);
+
+        const refused = yield* projection.run(anchor.limit(0).sourceOf(Employer.Employer).ast).pipe(Effect.flip);
+        expect(refused).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
       }).pipe(Effect.scoped),
     ));
 

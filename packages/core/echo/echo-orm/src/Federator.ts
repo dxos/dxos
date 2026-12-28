@@ -512,6 +512,12 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
     query: Effect.fnUntraced(function* ({ query, cursor: encoded, limit: requestLimit }) {
       const clause = findRelationClause(query);
       if (clause) {
+        if (!selectsByIdAlone(clause.anchor)) {
+          return yield* new QueryRefusedError({
+            reason: 'unsupported',
+            message: 'A relation is read from the rows that ids alone name',
+          });
+        }
         if (encoded !== undefined) {
           return yield* new QueryRefusedError({ reason: 'cursor', message: 'Relations are read in one page' });
         }

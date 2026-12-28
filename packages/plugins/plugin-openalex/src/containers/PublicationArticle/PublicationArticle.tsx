@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -93,43 +93,44 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
 
 PublicationArticle.displayName = 'PublicationArticle';
 
-/** The articles that show their PDF, in the order they opened it: each added one entry to the browser's history. */
-const readers: (() => void)[] = [];
-
-/** Back leaves the entry of the article that opened its PDF last, so that one alone closes. */
-const closeLastReader = () => readers.at(-1)?.();
+/** Whether the browser tells its history entries apart, which a reader's place in the history is read from. */
+const hasNavigation = (): boolean => 'navigation' in window;
 
 /**
- * Whether the PDF is shown, with the ways in and out of it. Showing it adds an entry to the browser's history, so that
- * Back returns to the record.
+ * Whether the PDF is shown, with the ways in and out of it. Showing it adds an entry to the browser's history, and it
+ * is shown at that entry and those after it: Back from the entry returns to the record, and Forward to the PDF.
  */
 const useReading = (): [reading: boolean, open: () => void, close: () => void] => {
   const [reading, setReading] = useState(false);
-  const reader = useCallback(() => setReading(false), []);
+  const entry = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!reading) {
+    if (!hasNavigation()) {
       return;
     }
-    readers.push(reader);
-    if (readers.length === 1) {
-      window.addEventListener('popstate', closeLastReader);
-    }
-    return () => {
-      readers.splice(0, readers.length, ...readers.filter((other) => other !== reader));
-      if (readers.length === 0) {
-        window.removeEventListener('popstate', closeLastReader);
-      }
+    const sync = () => {
+      const own = navigation.entries().findIndex(({ key }) => key === entry.current);
+      setReading(own >= 0 && (navigation.currentEntry?.index ?? -1) >= own);
     };
-  }, [reading, reader]);
+    navigation.addEventListener('currententrychange', sync);
+    return () => navigation.removeEventListener('currententrychange', sync);
+  }, []);
   const open = useCallback(() => {
-    window.history.pushState(window.history.state, '', window.location.href);
+    if (hasNavigation()) {
+      window.history.pushState(window.history.state, '', window.location.href);
+      entry.current = navigation.currentEntry?.key;
+    }
     setReading(true);
   }, []);
   const close = useCallback(() => {
-    // Back closes the last reader, which this one becomes.
-    readers.splice(0, readers.length, ...readers.filter((other) => other !== reader), reader);
-    window.history.back();
-  }, [reader]);
+    const entries = hasNavigation() ? navigation.entries() : [];
+    const before = entries[entries.findIndex(({ key }) => key === entry.current) - 1];
+    if (before) {
+      // A traversal the browser refuses, as one another navigation interrupts, still closes the PDF.
+      navigation.traverseTo(before.key).committed?.catch(() => setReading(false));
+    } else {
+      setReading(false);
+    }
+  }, []);
   return [reading, open, close];
 };
 

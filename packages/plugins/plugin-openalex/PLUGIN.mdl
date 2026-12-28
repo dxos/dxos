@@ -169,7 +169,6 @@ test QA-1: Connect a space to OpenAlex and browse it
     - name: See the type
       do: Choose the Schema view.
       expect: the diagram shows Publication with a reference to Person
-  after:
     - name: Delete the connection
       do: Open the space's Settings -> Connections and delete the OpenAlex connection this test added.
       expect: the Browser view lists no institution of OpenAlex
@@ -307,12 +306,13 @@ decision D-14: Each last-known institution of an author is an `Employer` relatio
 ```
 
 ```mdl
-decision D-15: A publication's title is optional, and QA-1 starts from a space with no OpenAlex connection.
+decision D-15: A publication's title is optional; QA-1 starts with no OpenAlex connection and deletes its own in a step.
   date: 2026-12-28
   by: agent:claude-code
   for: user:richburdon
   why: OpenAlex holds works with no title, which a required title drops from every answer. A second connection keeps
-    the catalog mounted, so the test's last check fails in a space that already holds one.
+    the catalog mounted, so the test's last check fails in a space that already holds one. The removal is a step, not
+    cleanup, because a partial run skips cleanup and the check with it.
 ```
 
 ## Appendix: Extension Definitions

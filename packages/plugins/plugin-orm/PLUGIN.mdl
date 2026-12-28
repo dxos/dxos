@@ -99,7 +99,6 @@ test QA-1: A source's mount follows its connection
     - name: See the mount
       do: Open an Explorer graph in the space, choose the Browser view and the Organization type.
       expect: the first column lists institutions of OpenAlex
-  after:
     - name: Delete the connection
       do: Open the space's Settings -> Connections and delete the OpenAlex connection this test added.
       expect: the Browser view lists no institution of OpenAlex
@@ -132,7 +131,8 @@ decision D-3: The spec has a QA test, of a source's mount following its connecti
   date: 2026-12-28
   by: agent:claude-code
   for: user:richburdon
-  why: A new plugin's spec holds the journey a person can run in the app; the test is unverified until it is run.
+  why: A new plugin's spec holds the journey a person can run in the app; the test is unverified until it is run. The
+    removal of the mount is a step, not cleanup, because a partial run skips cleanup and the check with it.
 ```
 
 ## Appendix: Extension Definitions
