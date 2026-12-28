@@ -3,9 +3,10 @@
 //
 
 import { type BrowserContext, type Page, expect, test } from '@playwright/test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 import { log } from '@dxos/log';
 import {
@@ -278,7 +279,8 @@ const runScenario = async (scenario: Scenario, mode: Mode, iteration: number): P
     runner.dispose();
     expect(offsite, 'responses from off the machine while partitioned').toEqual([]);
     const failed = rows.filter((row) => !row.ok);
-    expect(failed.map((row) => `${row.stage}: ${row.error}`)).toEqual([]);
+    const reported = failed.length > 0 ? await saveAppLog(page, artifactDir, scenario.privateData === true) : [];
+    expect(failed.map((row) => `${row.stage}: ${row.error}`).concat(reported)).toEqual([]);
   } finally {
     // Written whatever happened: a failed run is where the proof that nothing left the machine matters most.
     if (instrumented.partition) {
@@ -288,6 +290,36 @@ const runScenario = async (scenario: Scenario, mode: Mode, iteration: number): P
     if (profileDir) {
       rmSync(profileDir, { recursive: true, force: true });
     }
+  }
+};
+
+/** The app's own errors to quote in a failed run; the whole log is saved beside its artifacts. */
+const REPORTED_ERRORS = 5;
+
+const LOG_EXPORT_TIMEOUT_MS = 30_000;
+
+/**
+ * Saves the log the app kept and returns its last errors, since a stage that failed knows only what the page did not
+ * show. A `private` run saves nothing, because the log can hold the data.
+ */
+const saveAppLog = async (page: Page, artifactDir: string, isPrivate: boolean): Promise<string[]> => {
+  if (isPrivate) {
+    return [];
+  }
+  try {
+    const exported = page.waitForEvent('download', { timeout: LOG_EXPORT_TIMEOUT_MS });
+    const [download] = await Promise.all([exported, page.evaluate(() => globalThis.downloadLogs?.())]);
+    const file = path.join(artifactDir, 'app-log.ndjson.gz');
+    await download.saveAs(file);
+    return gunzipSync(readFileSync(file))
+      .toString()
+      .split('\n')
+      .filter((line) => line.includes('"l":"E"'))
+      .slice(-REPORTED_ERRORS)
+      .map((line) => `app error: ${line.slice(0, 1_000)}`);
+  } catch (error) {
+    // The stage's own failure is what the run must report, so a page too broken to export its log only says so.
+    return [`app log not saved: ${error instanceof Error ? error.message : String(error)}`];
   }
 };
 

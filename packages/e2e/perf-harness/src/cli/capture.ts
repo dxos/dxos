@@ -50,8 +50,15 @@ const nameWorker = async (worker: Attached): Promise<void> => {
 type SpawnedWorkers = {
   /** Workers whose profiler runs. */
   profiled: Attached[];
-  /** Name lookups to await before the profiles are written, since a profile's file is named after its worker. */
-  naming: Promise<void>[];
+  /** Workers still being attached or named; awaited before the profiles are written, which are named after them. */
+  attaching: Set<Promise<void>>;
+};
+
+/** Waits for every worker being attached, those that attach meanwhile included. */
+const settleWorkers = async ({ attaching }: SpawnedWorkers): Promise<void> => {
+  while (attaching.size > 0) {
+    await Promise.all(attaching);
+  }
 };
 
 /**
@@ -67,7 +74,7 @@ const profileWorkersOf = async (
 ) => {
   owner.cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }: AttachedToTarget) => {
     const cdp = owner.cdp.session(sessionId);
-    void (async () => {
+    const attach = async () => {
       let unnamed: Attached | undefined;
       try {
         if (targetInfo.type === 'worker') {
@@ -92,9 +99,11 @@ const profileWorkersOf = async (
       }
       if (unnamed) {
         // A held worker answers no evaluation until it runs.
-        spawned.naming.push(nameWorker(unnamed));
+        await nameWorker(unnamed);
       }
-    })();
+    };
+    const attached = attach().finally(() => spawned.attaching.delete(attached));
+    spawned.attaching.add(attached);
   });
   await owner.cdp.trySend('Target.setAutoAttach', {
     autoAttach: true,
@@ -149,7 +158,7 @@ export const capture = async ({
     const profiler = startProfiling(artifacts);
     await profiler.beginStage(CAPTURE_STAGE, profiled);
     process.stderr.write(`profiling ${profiled.map(({ name: realm }) => realm).join(', ')} for ${seconds}s\n`);
-    const spawned: SpawnedWorkers = { profiled: [], naming: [] };
+    const spawned: SpawnedWorkers = { profiled: [], attaching: new Set() };
     // Chrome's in-browser switch lists dedicated workers without a URL, so `url` cannot match them; a matched page's are
     // reached through the page, which also leaves other tabs' workers alone.
     const known = new Set(targets.map(({ info }) => info.id));
@@ -163,7 +172,7 @@ export const capture = async ({
       process.stderr.write('reloaded the page\n');
     }
     await sleep(seconds * 1000);
-    await Promise.all(spawned.naming);
+    await settleWorkers(spawned);
     const { files } = await profiler.endStage();
     if (spawned.profiled.length > 0) {
       process.stderr.write(
