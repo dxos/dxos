@@ -334,7 +334,7 @@ decision D-10: This plugin provides the form toolkit's folder dialog (`Directory
 ```
 
 ```mdl
-decision D-13: A script runs in the dev server's environment without what moon, proto, pnpm and npm set for the task that started it, `node_modules` entries on `PATH` included; where those tools are installed is kept. Builds on [D-4], [D-12].
+decision D-11: A script runs in the dev server's environment without what moon, proto, pnpm and npm set for the task that started it, `node_modules` entries on `PATH` included; where those tools are installed is kept. Builds on [D-4].
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
