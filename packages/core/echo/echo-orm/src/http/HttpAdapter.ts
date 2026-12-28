@@ -644,11 +644,15 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
         return yield* Effect.fail(toError(collection, 'an API key is sent over https alone'));
       }
       yield* Effect.fromResult(checkRequests(++sent));
-      return yield* Effect.tryPromise({
+      const response = yield* Effect.tryPromise({
         // A redirect could take the key to another host, or off https; Cloudflare Workers refuse `error` here.
         try: (signal) => fetch(new Request(request, { signal, ...(key !== undefined && { redirect: 'manual' }) })),
         catch: (cause) => toFetchError(collection, cause instanceof Error ? cause.message : String(cause)),
       });
+      // It can be temporary, or the whole service can have moved, so it does not say that a record is gone.
+      return key !== undefined && isRedirect(response)
+        ? yield* Effect.fail(toError(collection, 'the service redirected, which a request with a key does not follow'))
+        : response;
     });
   const read = (collection: string, response: Response): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
     profile.response(response).pipe(
@@ -659,12 +663,7 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
   const sendPlan = (plan: ServiceProfile.HttpPlan) =>
     Effect.gen(function* () {
       const built = yield* build(plan.collection, () => profile.request(baseUrl, plan, key));
-      const response = yield* send(plan.collection, yield* Effect.fromResult(built));
-      return key !== undefined && isRedirect(response)
-        ? yield* Effect.fail(
-            toError(plan.collection, 'the service redirected, which a request with a key does not follow'),
-          )
-        : response;
+      return yield* send(plan.collection, yield* Effect.fromResult(built));
     });
 
   return {
@@ -686,9 +685,7 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       Effect.gen(function* () {
         const request = yield* build(collection, () => profile.requestOne(baseUrl, collection, id, select, key));
         const response = yield* send(collection, request);
-        // A record that has moved has another key, and the address it moved to must not get the API key.
-        const isGone = response.status === 404 || (key !== undefined && isRedirect(response));
-        return isGone ? { records: [] } : yield* read(collection, response);
+        return response.status === 404 ? { records: [] } : yield* read(collection, response);
       }),
   };
 };

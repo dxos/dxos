@@ -152,6 +152,7 @@ A crossing reads at most 1,000 anchor rows and reports `truncated` past that. It
 
 - A source that fails on the first page is named in `sources`, and the answer holds the rows of the others. Later pages
   leave that source out too.
+- A request to a web API that carries an API key follows no redirect. A redirect fails the source, also for a read by id.
 - When a source fails on a later page, the page is empty and `next` is the same cursor. Send it again to retry.
 
 ### Ids

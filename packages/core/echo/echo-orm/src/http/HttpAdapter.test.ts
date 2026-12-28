@@ -1001,17 +1001,14 @@ describe('HttpAdapter', () => {
         for (const error of [
           yield* Effect.flip(ask(organizations)),
           yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1, 2]) } })),
+          yield* Effect.flip(ask(organizations, { constrain: { keys: rowKeys([1]) } })),
           yield* Effect.flip(HttpAdapter.check({ baseUrl: BASE, profile, fetch, key: 'test-key' }, mount)),
         ]) {
           expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
           expect(error.message).toContain('the service redirected');
           expect(printed(error)).not.toMatch(/test-key|https?:|example\.org|api\.openalex/);
         }
-        // The record is at another address now, so there is none with this key.
-        const one = yield* ask(organizations, { constrain: { keys: rowKeys([1]) } });
-        expect(one.objects).toEqual([]);
-        expect(one.state).toMatchObject({ state: 'ok', truncated: false });
-        expect(printed(one)).not.toMatch(/test-key|example\.org/);
+        expect(sent.every(({ url }) => url.startsWith(BASE))).toBe(true);
         expect(sent.map(({ redirect }) => redirect)).toEqual(['manual', 'manual', 'manual', 'manual']);
       }
 
@@ -1022,8 +1019,21 @@ describe('HttpAdapter', () => {
         followed.push(request.redirect);
         return service.fetch(request);
       };
-      expect((yield* setup({}, { fetch }).ask(organizations)).objects).toHaveLength(3);
-      expect(followed).toEqual(['follow']);
+      const { ask } = setup({}, { fetch });
+      expect((yield* ask(organizations)).objects).toHaveLength(3);
+      expect((yield* ask(organizations, { constrain: { keys: rowKeys([1]) } })).objects).toHaveLength(1);
+      expect(followed).toEqual(['follow', 'follow']);
+    }),
+  );
+
+  it.effect('a record the service does not have is no row, with a key too', ({ expect }) =>
+    Effect.gen(function* () {
+      const fetch = async () => new Response(null, { status: 404 });
+      const one = yield* setup({}, { fetch, key: 'test-key' }).ask(organizations, {
+        constrain: { keys: rowKeys([1]) },
+      });
+      expect(one.objects).toEqual([]);
+      expect(one.state).toMatchObject({ state: 'ok', truncated: false });
     }),
   );
 
