@@ -9,6 +9,7 @@ import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Stream from 'effect/Stream';
+import { vi } from 'vitest';
 
 import { TrajectoryStore } from '@dxos/assistant';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
@@ -61,6 +62,31 @@ describe('feedTrajectory', () => {
       expect(reopened).toBe(first);
       registry.dispose();
     }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('a view is released once its time after closing is over', ({ expect }) =>
+    Effect.gen(function* () {
+      const registry = AtomRegistry.make();
+      const broker = ServiceBroker.fromContext(Context.empty());
+      const feed = yield* Database.add(Feed.make());
+      yield* TrajectoryStore.append(feed, [say('one')]);
+      const close = registry.mount(feedTrajectory(feed, broker));
+      yield* messagesReading(registry, feedTrajectory(feed, broker), ['one']);
+
+      // The registry times idle atoms with the platform's timers, which Effect's test clock does not move.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })),
+        () => Effect.sync(() => vi.useRealTimers()),
+      );
+      close();
+      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+      vi.advanceTimersByTime(4 * 60_000);
+      expect(registry.getNodes().size).toBeGreaterThan(0);
+      vi.advanceTimersByTime(2 * 60_000);
+      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+      expect(registry.getNodes().size).toBe(0);
+      registry.dispose();
+    }).pipe(Effect.scoped, Effect.provide(TestLayer)),
   );
 
   it.live('a feed stored after its chat was first shown is not left empty', ({ expect }) =>
