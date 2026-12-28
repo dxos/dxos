@@ -38,7 +38,7 @@ export const translations = [
         'view.lattice.label': 'Lattice',
         'view.swarm.label': 'Swarm',
         'view.hypercube.label': 'Hypercube',
-        'view.schema.label': 'Schema',
+        'view.schema.label': 'ERD',
         'schema.empty.message': 'No types',
         'schema.missing-type.label': 'Not in this set of types',
         'schema.more-fields.label': '+{{count}} more',
