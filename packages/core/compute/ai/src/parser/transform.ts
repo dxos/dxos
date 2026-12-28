@@ -37,7 +37,7 @@ type CodeSpan = {
   /** The runs of backticks since then, of other lengths: one of them opens the span if nothing closes the first. */
   runs: string[];
   fence: boolean;
-  /** Whether the scan position is still on the line that opened a fence. */
+  /** Whether the scan position is still on the line that opened it. */
   firstLine: boolean;
 };
 
@@ -94,8 +94,21 @@ const FENCE_PREFIX = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?$/;
 /** A line without text, or what precedes a closing fence on its line: indentation and quote markers. */
 const BLANK = /^[\s>]*$/;
 
-/** The end of a paragraph, as far as code spans need it: a blank line, or a line that opens a fence. */
-const PARAGRAPH_END = /\n[ \t>]*(?:\r?\n|(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:`{3,}|~{3,}))/;
+/** A heading, which is a paragraph of one line. */
+const HEADING = /^[\s>]*#{1,6}(?:\s|$)/;
+
+/** The start of a heading or a list item, which ends the paragraph before it. */
+const BLOCK_START = /^[\s>]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]/;
+
+/** A rule or the underline of a heading, which ends the paragraph before it. */
+const RULE = /^[\s>]*(?:=+|-+|\*{3,}|_{3,})\s*$/;
+
+/**
+ * A run of backticks, or the end of a paragraph, as far as code spans need it: a blank line, or a line that starts a
+ * heading, a list item or a fence, or that is a rule.
+ */
+const RUN_OR_PARAGRAPH_END =
+  /`+|\n[ \t>]*(?:\r?\n|#{1,6}\s|(?:[-*+]|\d+[.)])[ \t]|`{3,}|~{3,}|(?:=+|-+|\*{3,}|_{3,})[ \t]*\r?\n)/g;
 
 /**
  * Permissive streaming transformer that processes mixed content (plain text and XML fragments) from the AI service.
@@ -165,6 +178,8 @@ export class StreamTransform {
         continue;
       }
 
+      this.#endSpanBeforeBlock();
+
       const marker = /^(?:`+|~+)/.exec(rest)?.[0];
       if (marker) {
         const following = rest.slice(marker.length);
@@ -201,12 +216,20 @@ export class StreamTransform {
     return blocks;
   }
 
+  /** A heading or a list item ends the paragraph before it, and so the code span that it left open. */
+  #endSpanBeforeBlock(): void {
+    if (this.#code && !this.#code.fence && !this.#code.firstLine && BLOCK_START.test(this.#line)) {
+      this.#code = undefined;
+    }
+  }
+
   /** A fence outlives its lines, a code span only those of its paragraph. */
   #endLine(): void {
-    if (this.#code?.fence) {
-      this.#code.firstLine = false;
-    } else if (BLANK.test(this.#line)) {
+    this.#endSpanBeforeBlock();
+    if (this.#code && !this.#code.fence && [BLANK, HEADING, RULE].some((pattern) => pattern.test(this.#line))) {
       this.#code = undefined;
+    } else if (this.#code) {
+      this.#code.firstLine = false;
     }
   }
 
@@ -225,9 +248,16 @@ export class StreamTransform {
       return undefined;
     }
     if (this.#code) {
-      const place = placeOf(this.#code, input.slice(length), { closing: tag.closing, final });
-      if (place !== 'text') {
-        return place === 'incomplete' ? 'incomplete' : undefined;
+      const following = input.slice(length);
+      const code = this.#code.fence
+        ? settleFence(this.#code, following, { closing: tag.closing, final })
+        : settleSpan(this.#code, this.#line, following, final);
+      if (code === 'incomplete') {
+        return 'incomplete';
+      }
+      this.#code = code;
+      if (code) {
+        return undefined;
       }
     }
 
@@ -294,7 +324,7 @@ const nextCodeSpan = (
     return code;
   }
   if (!code) {
-    return { marker, runs: [], fence: false, firstLine: false };
+    return { marker, runs: [], fence: false, firstLine: true };
   }
   if (marker === code.marker) {
     return undefined;
@@ -305,37 +335,61 @@ const nextCodeSpan = (
 };
 
 /**
- * Whether a tag is in code or in text: backticks that no equal run follows in the paragraph are text, and a closing tag
- * ends a fence that is never closed. `incomplete` if only more input can tell.
+ * The fence that a tag is in, if any: a closing tag ends one that is never closed. `incomplete` if only more input can
+ * tell.
  */
-const placeOf = (
+const settleFence = (
   code: CodeSpan,
   following: string,
   { closing = false, final }: { closing?: boolean; final: boolean },
-): 'code' | 'text' | 'incomplete' => {
-  if (code.fence) {
-    return !closing || isFenceClosed(code, following, final) ? 'code' : final ? 'text' : 'incomplete';
-  }
-  const end = following.search(PARAGRAPH_END);
-  const paragraph = end === -1 ? following : following.slice(0, end);
-  const ended = end !== -1 || final;
-  const before = [code.marker, ...code.runs];
-  const after = [...paragraph.matchAll(/`+/g)]
-    .filter((run) => ended || run.index + run[0].length < paragraph.length)
-    .map(([run]) => run);
-  const runs = [...before, ...after];
+): CodeSpan | 'incomplete' | undefined =>
+  !closing || isFenceClosed(code, following, final) ? code : final ? undefined : 'incomplete';
+
+/**
+ * The code span that a tag is in, if any: backticks that no equal run follows in the paragraph are text, and the next
+ * run after them may open the span instead. `incomplete` if only more input can tell.
+ */
+const settleSpan = (
+  code: CodeSpan,
+  line: string,
+  following: string,
+  final: boolean,
+): CodeSpan | 'incomplete' | undefined => {
+  const paragraph = HEADING.test(line) ? following.split('\n', 1)[0] : following;
+  const ended = final || paragraph.length < following.length;
+  const runs = [code.marker, ...code.runs];
   let opener = 0;
-  while (opener < before.length) {
-    const closer = runs.indexOf(runs[opener], opener + 1);
-    if (closer >= before.length) {
-      return 'code';
+  while (opener < runs.length) {
+    const marker = runs[opener];
+    const closer = runs.indexOf(marker, opener + 1);
+    if (closer !== -1) {
+      opener = closer + 1;
+      continue;
     }
-    if (closer === -1 && !ended) {
+    const closed = isSpanClosed(marker, paragraph, ended);
+    if (closed === 'incomplete') {
       return 'incomplete';
     }
-    opener = (closer === -1 ? opener : closer) + 1;
+    if (closed) {
+      // Without the runs that turned out to be text, so the next tag does not search the paragraph for them again.
+      return opener === 0 ? code : { ...code, marker, runs: runs.slice(opener + 1) };
+    }
+    opener++;
   }
-  return 'text';
+  return undefined;
+};
+
+/** Whether an equal run follows in the paragraph; reads no further than that run. */
+const isSpanClosed = (marker: string, following: string, ended: boolean): boolean | 'incomplete' => {
+  for (const { 0: match, index } of following.matchAll(RUN_OR_PARAGRAPH_END)) {
+    if (match[0] === '\n') {
+      return false;
+    }
+    if (match === marker && (ended || index + match.length < following.length)) {
+      return true;
+    }
+  }
+  return ended ? false : 'incomplete';
 };
 
 /** Whether the input so far closes a fence. */

@@ -93,6 +93,26 @@ describe('StreamTransform', () => {
       expect(recognized('A ` here.\n' + DONE + '\n```\n`<status>x</status>\n```')).toEqual([DONE]);
     });
 
+    test('a heading, a list item and a rule end the paragraph of an unmatched backtick', ({ expect }) => {
+      for (const next of ['# Use `x`', '###### `x`', '- use `x`', '2. use `x`', '---\nUse `x`', '***\nUse `x`']) {
+        expect(recognized('<cot>a ` b</cot>\n' + next)).toEqual(['<cot>a ` b</cot>']);
+        expect(recognized('A ` here. ' + DONE + '\n' + next)).toEqual([DONE]);
+      }
+      expect(recognized('# A ` here. ' + DONE + '\nUse `x`')).toEqual([DONE]);
+    });
+
+    test('an unmatched backtick does not reach into the next heading or list item', ({ expect }) => {
+      for (const next of ['# ', '- ', '2. ', '---\n']) {
+        expect(recognized('A ` here.\n' + next + 'Use `<status>x</status>` ' + DONE)).toEqual([DONE]);
+      }
+      expect(recognized('# A ` here.\nUse `<status>x</status>` ' + DONE)).toEqual([DONE]);
+      expect(recognized('A ` here.\n- one\ntwo `<status>x</status>` ' + DONE)).toEqual([DONE]);
+    });
+
+    test('a hash or a dash inside of a line does not end a span', ({ expect }) => {
+      expect(recognized('Use `one\n#two <status>x</status>\n-three` here. ' + DONE)).toEqual([DONE]);
+    });
+
     test('a line of three backticks opens a fence, also after three in a sentence', ({ expect }) => {
       expect(recognized('Use ```line one\n' + DONE + '\n```\n<status>Code</status>')).toEqual([DONE]);
     });
@@ -143,7 +163,28 @@ describe('StreamTransform', () => {
   });
 
   const piece = FastCheck.constantFrom(
-    ...['`', '``', '```', '~~~', '~', '\n', '\n\n', '\r\n', ' ', '> ', '- ', 'a', '<', '>', '/', '"', '='],
+    ...[
+      '`',
+      '``',
+      '```',
+      '~~~',
+      '~',
+      '\n',
+      '\n\n',
+      '\r\n',
+      ' ',
+      '> ',
+      '- ',
+      '# ',
+      '1. ',
+      '---',
+      'a',
+      '<',
+      '>',
+      '/',
+      '"',
+      '=',
+    ],
     ...['<status>', '</status>', '<cot>', '</cot>', '<select>', '<option>', '</option>', '</select>', '<toolkit/>'],
     ...['<Row>', '</Row>', '<status a="b">', "<cot x='", '<sta', '</'],
   );
