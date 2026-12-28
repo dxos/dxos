@@ -10,7 +10,7 @@ import { raise } from '@dxos/debug';
 import type { ForeignKey } from '@dxos/echo-protocol';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
 import { assertArgument, invariant } from '@dxos/invariant';
-import { DXN, EID, type EntityId, type URI } from '@dxos/keys';
+import { DXN, type EFK, type EID, type EntityId, type URI } from '@dxos/keys';
 import { assumeType } from '@dxos/util';
 
 import type * as Database from './Database.ts';
@@ -264,11 +264,11 @@ export const setParent = (entity: Obj.Unknown, parent: Unknown): Obj.Unknown => 
  *
  * @performance O(1) read of the stored endpoint URI.
  */
-export const getSourceURI = (value: Unknown | Snapshot): EID.EID => {
+export const getSourceURI = (value: Unknown | Snapshot): EID.EID | EFK.EFK => {
   assertArgument(isRelation(value), 'Expected a relation');
   assumeType<internal.InternalObjectProps>(value);
   const uri = (value as internal.InternalObjectProps)[internal.RelationSourceDXNId];
-  invariant(EID.isEID(uri));
+  invariant(internal.isEntityAddress(uri));
   return uri;
 };
 
@@ -279,11 +279,11 @@ export const getSourceURI = (value: Unknown | Snapshot): EID.EID => {
  *
  * @performance O(1) read of the stored endpoint URI.
  */
-export const getTargetURI = (value: Unknown | Snapshot): EID.EID => {
+export const getTargetURI = (value: Unknown | Snapshot): EID.EID | EFK.EFK => {
   assertArgument(isRelation(value), 'Expected a relation');
   assumeType<internal.InternalObjectProps>(value);
   const uri = (value as internal.InternalObjectProps)[internal.RelationTargetDXNId];
-  invariant(EID.isEID(uri));
+  invariant(internal.isEntityAddress(uri));
   return uri;
 };
 

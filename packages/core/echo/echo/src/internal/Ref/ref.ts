@@ -19,7 +19,7 @@ import { type CustomInspectFunction, inspectCustom } from '@dxos/debug';
 import { EncodedReference } from '@dxos/echo-protocol';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { assertArgument, invariant } from '@dxos/invariant';
-import { DXN, EID, EntityId, type URI } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, type URI } from '@dxos/keys';
 
 import * as Database from '../../Database.ts';
 import type * as EchoError from '../../Error.ts';
@@ -38,6 +38,7 @@ import {
   type UnknownTypeSchema,
   getStaticTypeSchema,
 } from '../common/types/index.ts';
+import { SelfURIId } from '../common/types/model-symbols.ts';
 import { type JsonSchemaType } from '../JsonSchema/index.ts';
 import * as RefAtoms from './atoms.ts';
 import { isTargetDeleted } from './utils.ts';
@@ -399,7 +400,8 @@ Ref.make = <T extends AnyProperties>(obj: T): Ref<T> => {
   // TODO(dmaretskyi): Extract to `getObjectEchoUri` function.
   const id = obj.id;
   invariant(EntityId.isValid(id), 'Invalid object ID');
-  const uri = EID.make({ entityId: id });
+  const address: unknown = Reflect.get(obj, SelfURIId);
+  const uri = EFK.isEFK(address) ? EFK.parse(address) : EID.make({ entityId: id });
   const ref = new RefImpl(uri, obj);
   return ref;
 };
@@ -537,6 +539,11 @@ const makeReferenceSchema = (
               if (EID.isEID(uri) && EID.tryParse(uri) === undefined) {
                 return yield* Effect.fail(
                   new SchemaIssue.InvalidValue({ message: `Invalid echo URI: ${uri}` }, candidate),
+                );
+              }
+              if (EFK.isEFK(uri) && EFK.tryParse(uri) === undefined) {
+                return yield* Effect.fail(
+                  new SchemaIssue.InvalidValue({ message: `Invalid echo-fk URI: ${uri}` }, candidate),
                 );
               }
               return Option.isSome(dbService) ? dbService.value.db.makeRef(uri) : Ref.fromURI(uri);

@@ -394,7 +394,8 @@ const createNotes = (space: Space, presence?: Notes['presence']): Notes => ({
     const relations = await space.db.query(Filter.type(HasSubject.HasSubject)).run();
     for (const relation of relations) {
       const source = Relation.getSource(relation);
-      if (EID.getEntityId(Relation.getTargetURI(relation)) === subject.id && Obj.instanceOf(Text.Text, source)) {
+      const uri = Relation.getTargetURI(relation);
+      if (EID.isEID(uri) && EID.getEntityId(uri) === subject.id && Obj.instanceOf(Text.Text, source)) {
         return source;
       }
     }
