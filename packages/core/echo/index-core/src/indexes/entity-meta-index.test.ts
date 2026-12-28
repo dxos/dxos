@@ -15,7 +15,7 @@ import {
   ATTR_RELATION_TARGET,
   ATTR_TYPE,
 } from '@dxos/echo/internal';
-import { DXN, EID, EntityId, SpaceId } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, SpaceId } from '@dxos/keys';
 
 import { ConvergenceKeyIntentStore } from '../convergence-key-intent-store.ts';
 import { IndexTracker } from '../index-tracker.ts';
@@ -462,6 +462,43 @@ describe('EntityMetaIndex', () => {
         endpoint: 'target',
         anchorDxns: [EID.make({ entityId: objectId2 })],
       });
+      expect(byTarget.map((_) => _.objectId)).toEqual([relationId]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('keeps a relation endpoint whose address is echo-fk, with no local id', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const index = new EntityMetaIndex(sql);
+      yield* index.migrate();
+
+      const spaceId = SpaceId.random();
+      const relationId = EntityId.random();
+      const address = EFK.make({ spaceId, mount: 'crm', id: 'organizations/12' });
+      yield* index.update([
+        {
+          spaceId,
+          queueId: null,
+          queueNamespace: null,
+          documentId: 'doc',
+          recordId: null,
+          createdAt: null,
+          updatedAt: Date.now(),
+          data: {
+            id: relationId,
+            [ATTR_TYPE]: TYPE_RELATION,
+            [ATTR_RELATION_SOURCE]: EID.make({ entityId: EntityId.random() }),
+            [ATTR_RELATION_TARGET]: address,
+            [ATTR_DELETED]: false,
+          },
+        },
+      ]);
+
+      const rows = yield* sql<{ targetId: string | null; target: string | null }>`
+        SELECT targetId, target FROM objectMeta WHERE objectId = ${relationId}`;
+      expect(rows).toEqual([{ targetId: null, target: address }]);
+
+      const byTarget = yield* index.queryRelations({ endpoint: 'target', anchorDxns: [address] });
       expect(byTarget.map((_) => _.objectId)).toEqual([relationId]);
     }).pipe(Effect.provide(TestLayer)),
   );

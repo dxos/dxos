@@ -175,6 +175,8 @@ type TaskListRootProps = PropsWithChildren<{
    * nothing — so delete is an ordinary contributed action rather than a special case of its own.
    */
   getTaskActions?: (task: Task.Task) => MenuItem[];
+  /** The colour of an actor in the `assignee` column; without one, agents share a colour and people another. */
+  getAssigneeHue?: (actor: Actor.Actor) => Avatar.Hue | undefined;
   /** The agents a row's assignee picker can hand the task to, listed after the people. */
   getDelegateActions?: (task: Task.Task) => MenuItem[];
   /**
@@ -245,6 +247,7 @@ const TaskListRoot = ({
   selectable: selectableProp,
   checked = EMPTY_IDS,
   getTaskActions,
+  getAssigneeHue,
   getDelegateActions,
   onTaskCreate,
   onTaskUpdate,
@@ -345,6 +348,7 @@ const TaskListRoot = ({
       selected={selected}
       checked={checked}
       getTaskActions={getTaskActions}
+      getAssigneeHue={getAssigneeHue}
       getDelegateActions={getDelegateActions}
       onCollapseToggle={onCollapseToggle}
       onTaskCreate={onTaskCreate}
@@ -906,12 +910,14 @@ type TaskListAssigneeProps = {
   delegate?: Actor.Actor;
   /** Shows the glyph alone, naming the assignee on hover — for a row where the name crowds the title. */
   iconOnly?: boolean;
+  /** Overrides an actor's colour in the glyph. */
+  getHue?: (actor: Actor.Actor) => Avatar.Hue | undefined;
   /** Takes the glyph's click (a menu trigger), so a session's card opens on hover alone. */
   onClick?: (event: MouseEvent) => void;
 };
 
 const TaskListAssignee = Util.composable<HTMLButtonElement, TaskListAssigneeProps>(
-  ({ assignee, delegate, iconOnly, ...props }, forwardedRef) => {
+  ({ assignee, delegate, iconOnly, getHue, ...props }, forwardedRef) => {
     const { t } = Hooks.useTranslation(translationKey);
     const owner = useAssigneeDisplay(assignee);
     const worker = useAssigneeDisplay(delegate);
@@ -937,6 +943,7 @@ const TaskListAssignee = Util.composable<HTMLButtonElement, TaskListAssigneeProp
     const hue = agent ? 'purple' : 'indigo';
 
     if (iconOnly && label) {
+      const shown = assignee ?? delegate;
       const trigger = props.onClick !== undefined;
       const button = (
         <Button.Root
@@ -959,14 +966,20 @@ const TaskListAssignee = Util.composable<HTMLButtonElement, TaskListAssigneeProp
             <Avatar.Root
               size='xs'
               variant={agent ? 'square' : 'circle'}
-              hue={hue}
+              hue={(shown && getHue?.(shown)) ?? hue}
               icon={agent ? icon : undefined}
               fallback={(assignee ? owner : worker).label}
               label={label}
             />
             {badged && (
               <Badge.Mark data-testid='taskList.item.delegate'>
-                <Avatar.Root fill variant='square' hue='purple' icon={worker.icon} aria-hidden />
+                <Avatar.Root
+                  fill
+                  variant='square'
+                  hue={(delegate && getHue?.(delegate)) ?? 'purple'}
+                  icon={worker.icon}
+                  aria-hidden
+                />
               </Badge.Mark>
             )}
           </Badge.Root>
@@ -1008,11 +1021,14 @@ const TaskListAssigneeControl = ({
   delegate?: Actor.Actor;
 }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { members, people, onTaskUpdate, getDelegateActions } = useTaskListContext('TaskList.AssigneeControl');
+  const { members, people, onTaskUpdate, getAssigneeHue, getDelegateActions } =
+    useTaskListContext('TaskList.AssigneeControl');
   const current = useAssigneeDisplay(assignee);
   const worker = useAssigneeDisplay(delegate);
   if (!onTaskUpdate) {
-    return assignee || delegate ? <TaskListAssignee assignee={assignee} delegate={delegate} iconOnly /> : null;
+    return assignee || delegate ? (
+      <TaskListAssignee assignee={assignee} delegate={delegate} getHue={getAssigneeHue} iconOnly />
+    ) : null;
   }
 
   return (
@@ -1035,6 +1051,7 @@ const TaskListAssigneeControl = ({
         <TaskListAssignee
           assignee={assignee}
           delegate={delegate}
+          getHue={getAssigneeHue}
           iconOnly
           onClick={(event: MouseEvent) => event.stopPropagation()}
         />

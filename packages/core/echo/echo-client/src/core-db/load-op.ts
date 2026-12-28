@@ -78,9 +78,10 @@ export class LoadOpTable {
 
   /**
    * Acquire (create-or-reuse) the op for `uri` at the given ceiling, incrementing its refcount.
-   * Escalates the ceiling (and re-invokes the backend) when a higher tier is requested.
+   * Escalates the ceiling (and re-invokes the backend) when a higher tier is requested. With `retry`, asks the
+   * backend again for a body it did not have before.
    */
-  acquire(uri: URI.URI, source: RefSource): LoadOp {
+  acquire(uri: URI.URI, source: RefSource, { retry = false }: { retry?: boolean } = {}): LoadOp {
     const existing = this.#ops.get(uri);
     if (existing) {
       existing.refcount++;
@@ -94,11 +95,17 @@ export class LoadOpTable {
           this.#startLoad(existing, existing.maxCeiling);
         }
       }
+      if (existing.state === 'unavailable') {
+        // The entity can have come into memory by another way than this op, which nothing told it of.
+        this.refreshFromWorkingSet(uri);
+      }
       if (isHigherCeiling(source, existing.maxCeiling)) {
         existing.maxCeiling = source;
         if (existing.state !== 'ready') {
           this.#startLoad(existing, source);
         }
+      } else if (retry && existing.state === 'unavailable') {
+        this.#startLoad(existing, existing.maxCeiling);
       }
       return existing;
     }
@@ -161,6 +168,53 @@ export class LoadOpTable {
   }
 
   /**
+   * Ask a backend registered late for the held ops its space settled `unavailable` without it.
+   * An op stays `unavailable` until the backend has the entity, so no settled request goes back to waiting.
+   */
+  retryUnavailable(backend: LoadBackend, serves: (uri: URI.URI) => boolean): void {
+    for (const op of [...this.#ops.values()]) {
+      // A listener of an op settled earlier in this loop may have released this one.
+      if (op.refcount === 0 || op.state !== 'unavailable' || !serves(op.uri)) {
+        continue;
+      }
+      const probed = backend.probe(op.uri);
+      if (probed) {
+        // A backend registered earlier may still be loading, and its late answer would overwrite this one.
+        op.cancel?.();
+        op.cancel = undefined;
+        this.#set(op, 'ready', probed);
+      } else if (op.maxCeiling !== 'working-set') {
+        op.cancel?.();
+        this.#setCancel(
+          op,
+          backend.load(op.uri, op.maxCeiling, (state, result) => {
+            // Progress would put a settled request back to waiting.
+            if (state === 'ready' || state === 'unavailable') {
+              this.#set(op, state, result);
+            }
+          }),
+        );
+      }
+    }
+  }
+
+  /**
+   * Withdraw the answer of each held op whose backend is gone, whoever holds it.
+   * An op still loading is left to the caller, which knows whether another backend takes it.
+   */
+  withdrawReady(served: (uri: URI.URI) => boolean): void {
+    for (const op of [...this.#ops.values()]) {
+      // A listener of an op withdrawn earlier in this loop may have released this one.
+      if (op.refcount === 0 || op.state !== 'ready' || !served(op.uri)) {
+        continue;
+      }
+      op.cancel?.();
+      op.cancel = undefined;
+      this.#set(op, 'unavailable', undefined);
+    }
+  }
+
+  /**
    * Decrement the refcount; at zero, cancel IO and drop the op (does not evict the entity from its
    * backing store's working set).
    */
@@ -186,7 +240,19 @@ export class LoadOpTable {
     }
     op.cancel?.();
     op.state = 'requesting';
-    op.cancel = backend.load(op.uri, source, (state, result) => this.#set(op, state, result));
+    this.#setCancel(
+      op,
+      backend.load(op.uri, source, (state, result) => this.#set(op, state, result)),
+    );
+  }
+
+  /** A listener of a synchronous answer can release the op before its cancellation is known. */
+  #setCancel(op: LoadOp, cancel: () => void): void {
+    if (op.refcount > 0) {
+      op.cancel = cancel;
+    } else {
+      cancel();
+    }
   }
 
   #set(op: LoadOp, state: LoadOpState, result: LoadResult | undefined): void {

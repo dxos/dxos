@@ -3,9 +3,10 @@
 //
 
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
-import { describe, expect, expectTypeOf, test } from 'vitest';
+import { describe, expect, expectTypeOf, onTestFinished, test } from 'vitest';
 
-import { DXN, EID } from '@dxos/keys';
+import { DXN, EFK, EID, SpaceId } from '@dxos/keys';
+import { LogLevel, type LogProcessor, log } from '@dxos/log';
 
 import type * as Change from './Change.ts';
 import * as Entity from './Entity.ts';
@@ -939,6 +940,31 @@ describe('Obj', () => {
       expect(child.name).toBe('John');
       expect(Obj.getParent(child)).toBe(parent);
     });
+  });
+});
+
+describe('Obj.setParent', () => {
+  test('a parent that holds a ref to a mapped row refers to its child', async ({ expect }) => {
+    const warnings: string[] = [];
+    const collect: LogProcessor = (_, entry) => {
+      if (entry.level === LogLevel.WARN && entry.message) {
+        warnings.push(entry.message);
+      }
+    };
+    onTestFinished(log.addProcessor(collect));
+    const makeRow = (id: string) =>
+      Obj.fromJSON(Obj.toJSON(Obj.make(TestSchema.Person, { name: 'Row' })), {
+        uri: EFK.make({ spaceId: SpaceId.random(), mount: 'crm', id }),
+      });
+    const [row, other] = [await makeRow('people/12'), await makeRow('people/13')];
+    const parent = Obj.make(TestSchema.Task, { title: 'Parent', assignee: Ref.make(row) });
+
+    Obj.setParent(row, parent);
+    expect(Obj.getParent(row)).toBe(parent);
+    expect(warnings).toEqual([]);
+
+    Obj.setParent(other, parent);
+    expect(warnings).toEqual(['parent edge without a ref from parent to child']);
   });
 });
 
