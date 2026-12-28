@@ -91,6 +91,9 @@ export const prune = Effect.fnUntraced(function* (
   feed: Feed.Feed,
   over: (id: string) => boolean,
 ): Effect.fn.Return<void, never, Database.Service> {
+  const { db } = yield* Database.Service;
+  const own = recorded.get(db);
+  own?.forEach((id) => over(id) && own.delete(id));
   yield* withStore(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

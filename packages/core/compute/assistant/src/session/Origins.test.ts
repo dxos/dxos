@@ -65,6 +65,7 @@ describe('Origins', () => {
       yield* Origins.record(feed, [two]);
       yield* Origins.record(other, [three]);
       yield* Origins.prune(feed, (id) => id !== one);
+      expect([...(yield* Origins.locate(feed, [one, two])).here]).toEqual([one]);
       Origins.forget(db);
       expect([...(yield* Origins.locate(feed, [one, two])).here]).toEqual([one]);
       expect([...(yield* Origins.locate(other, [three])).here]).toEqual([three]);

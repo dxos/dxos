@@ -168,43 +168,41 @@ const stillOpen = Effect.fnUntraced(function* (
 });
 
 /** What the feed says was taken up, opened and answered. */
-const taken = (feed: Feed.Feed) =>
-  Effect.gen(function* () {
-    const events = yield* TrajectoryStore.read(feed);
-    const { state } = yield* TrajectoryStore.load(feed, Reducer.thread);
-    const { state: open } = yield* TrajectoryStore.load(feed, Reducer.session);
-    return {
-      openTurns: open.turns.length,
-      queued: open.queue.length,
-      turns: events.filter(({ payload }) => payload._tag === 'turnBegin').length,
-      prompts: events.filter(({ payload, sender }) => payload._tag === 'message' && sender.role === 'user').length,
-      consumed: events.flatMap(({ payload }) => (payload._tag === 'promptConsume' ? [payload.message] : [])),
-      answers: events.flatMap(({ payload, sender }) =>
-        payload._tag === 'message' && sender.role === 'assistant'
-          ? payload.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : []))
-          : [],
-      ),
-      threads: events.filter(({ payload }) => payload._tag === 'threadOpen').length,
-      interrupted: events.filter(({ payload }) => payload._tag === 'turnEnd' && payload.error === 'interrupted').length,
-      running: state.lanes.filter(({ status }) => status === 'running' || status === 'waiting').length,
-    };
-  });
+const taken = Effect.fnUntraced(function* (feed: Feed.Feed) {
+  const events = yield* TrajectoryStore.read(feed);
+  const { state } = yield* TrajectoryStore.load(feed, Reducer.thread);
+  const { state: open } = yield* TrajectoryStore.load(feed, Reducer.session);
+  return {
+    openTurns: open.turns.length,
+    queued: open.queue.length,
+    turns: events.filter(({ payload }) => payload._tag === 'turnBegin').length,
+    prompts: events.filter(({ payload, sender }) => payload._tag === 'message' && sender.role === 'user').length,
+    consumed: events.flatMap(({ payload }) => (payload._tag === 'promptConsume' ? [payload.message] : [])),
+    answers: events.flatMap(({ payload, sender }) =>
+      payload._tag === 'message' && sender.role === 'assistant'
+        ? payload.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : []))
+        : [],
+    ),
+    threads: events.filter(({ payload }) => payload._tag === 'threadOpen').length,
+    interrupted: events.filter(({ payload }) => payload._tag === 'turnEnd' && payload.error === 'interrupted').length,
+    running: state.lanes.filter(({ status }) => status === 'running' || status === 'waiting').length,
+  };
+});
 
 type Taken = Effect.Success<ReturnType<typeof taken>>;
 
 /** Waits until the feed says so, looking again whenever it changes. */
-const waitFor = (feed: Feed.Feed, done: (state: Taken) => boolean) =>
-  Effect.gen(function* () {
-    const changed = yield* Queue.sliding<void>(1);
-    const events = yield* Feed.query(feed, Filter.type(Trajectory.Event), { branches: 'all' });
-    yield* Effect.acquireRelease(
-      Effect.sync(() => events.subscribe(() => Queue.offerUnsafe(changed, undefined), { fire: true })),
-      (unsubscribe) => Effect.sync(unsubscribe),
-    );
-    while (!done(yield* taken(feed))) {
-      yield* Queue.take(changed);
-    }
-  }).pipe(Effect.scoped);
+const waitFor = Effect.fnUntraced(function* (feed: Feed.Feed, done: (state: Taken) => boolean) {
+  const changed = yield* Queue.sliding<void>(1);
+  const events = yield* Feed.query(feed, Filter.type(Trajectory.Event), { branches: 'all' });
+  yield* Effect.acquireRelease(
+    Effect.sync(() => events.subscribe(() => Queue.offerUnsafe(changed, undefined), { fire: true })),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  );
+  while (!done(yield* taken(feed))) {
+    yield* Queue.take(changed);
+  }
+}, Effect.scoped);
 
 /** A chat with one prompt answered. */
 const answered = Effect.gen(function* () {
