@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useAtom } from '@effect/atom-react/Hooks';
+import { useAtom, useAtomValue } from '@effect/atom-react/Hooks';
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
 import React, { type ReactNode, useContext, useMemo } from 'react';
 
@@ -89,13 +89,21 @@ const Loaded = ({ client, design, flows, matrix, actions, onOpen }: LoadedProps)
   );
 };
 
-/** The dashboards of results; each reads the same matrix. */
+/** The dashboards of results: the overview of main, and the others of the branches the reader chose. */
 const ResultsDashboard = ({ client, design, onOpen, flows }: Omit<LoadedProps, 'matrix' | 'actions'>) => {
   const { t } = useTranslation(QaNamespace.key);
+  const { matrix, mainMatrix } = queriesOf(client);
+  const { onlyMain } = useAtomValue(savedView);
+  const isMain = onlyMain || design === 'overview';
   return (
-    <Reading atom={queriesOf(client).matrix} title={t('dashboard.error.title')} describe={QaService.describeFailure}>
+    <Reading
+      atom={isMain ? mainMatrix : matrix}
+      title={t('dashboard.error.title')}
+      describe={QaService.describeFailure}
+    >
       {(matrix, actions) =>
-        matrix.runs.length === 0 ? (
+        // Without runs of main, the table is still there to choose the other branches in.
+        matrix.runs.length === 0 && (design === 'overview' || !isMain) ? (
           <Status.Empty icon='ph--check-square-offset--regular'>{t('dashboard.empty.message')}</Status.Empty>
         ) : (
           <CommitsProvider client={client} runs={matrix.runs}>

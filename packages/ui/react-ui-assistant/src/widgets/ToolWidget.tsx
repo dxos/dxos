@@ -5,12 +5,13 @@
 import React, { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { type TogglePanelRootProps } from '@dxos/react-ui-components';
+import { useWidgetData } from '@dxos/react-ui-feed';
 import { JsonHighlighter, SyntaxHighlighter } from '@dxos/react-ui-syntax-highlighter';
 import * as Accordion from '@dxos/react-ui/Accordion';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as SystemButton from '@dxos/react-ui/SystemButton';
 import { type ContentBlock } from '@dxos/types';
-import { type WidgetProps, getXmlTextChild } from '@dxos/ui-editor';
+import { type WidgetProps } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { parsePartialJson, safeParseJson } from '@dxos/util';
 
@@ -22,6 +23,8 @@ import { BlockInfoLine } from './BlockInfoWidget.tsx';
 import { PANEL_FRAME, WidgetPanel, WidgetPanelRow } from './WidgetPanel.tsx';
 
 export type ToolWidgetProps = WidgetProps<{
+  /** Index of the run in the document's data. */
+  data?: string;
   /** `true` on a tag the verbose view emits: the panel and its rows start open. */
   expanded?: string;
   /** A host's slot at the end of each call's row (its cost, say), keyed by the call's id. */
@@ -30,18 +33,16 @@ export type ToolWidgetProps = WidgetProps<{
   renderRunAspect?: (toolCallIds: readonly string[]) => ReactNode;
 }>;
 
-/**
- * A run of tool blocks as one collapsible panel with a row per call. The `<toolkit>` tag carries
- * the run as JSON — the item is rebuilt from its message alone, so there is no widget-state side
- * channel to accumulate blocks through.
- */
-export const ToolWidget = ({ view, children, renderCallAspect, renderRunAspect, expanded }: ToolWidgetProps) => {
-  const blocks = useMemo<ToolkitBlock[]>(() => {
-    const parsed = safeParseJson(getXmlTextChild(children ?? []) ?? '');
-    return Array.isArray(parsed) ? (parsed as ToolkitBlock[]) : [];
-  }, [children]);
+const isRun = (value: unknown): value is readonly ToolkitBlock[] =>
+  Array.isArray(value) && value.every((block) => typeof block === 'object' && block !== null && '_tag' in block);
 
-  const entries = useMemo(() => toEntries(blocks), [blocks]);
+/**
+ * A run of tool blocks as one collapsible panel with a row per call. The `<toolkit>` tag names the run
+ * by its index in the data its document was rendered with.
+ */
+export const ToolWidget = ({ view, data, renderCallAspect, renderRunAspect, expanded }: ToolWidgetProps) => {
+  const run = useWidgetData(data);
+  const entries = useMemo(() => (isRun(run) ? toEntries(run) : []), [run]);
 
   // CodeMirror measures the block as the portal mounts, before the panel has settled to its
   // collapsed height — leaving the heightmap taller than the row and the editor scrolling behind it.
@@ -84,7 +85,7 @@ export const ToolWidget = ({ view, children, renderCallAspect, renderRunAspect, 
  */
 export type ToolEntry = {
   id: string;
-  kind: 'call' | 'status' | 'reasoning';
+  kind: 'call' | 'status' | 'reasoning' | 'synthetic';
   /** Present tense while the call is unanswered, which is what the summary advertises. */
   active: boolean;
   title: string;
@@ -134,6 +135,7 @@ const addInfo = (info: ToolEntryInfo | undefined, block: ToolkitBlock): Pick<Too
 const TOOL_ICON = 'ph--wrench--regular';
 const STATUS_ICON = 'ph--info--regular';
 const REASONING_ICON = 'ph--brain--regular';
+const SYNTHETIC_ICON = 'ph--lightning--regular';
 
 /**
  * The call's display label where its producer supplied one (a code-mode `eval`), else the operation's
@@ -252,6 +254,23 @@ export const toEntries = (blocks: readonly ToolkitBlock[]): ToolEntry[] => {
           // Named by {@link entryLabel}; the prose is what the row opens onto.
           title: '',
           icon: REASONING_ICON,
+          text,
+          ...addInfo(undefined, block),
+        });
+        break;
+      }
+
+      case 'text': {
+        const text = block.disposition === 'synthetic' ? block.text.trim() : '';
+        if (!text) {
+          break;
+        }
+        entries.push({
+          id: `synthetic-${entries.length}`,
+          kind: 'synthetic',
+          active: false,
+          title: text.split('\n')[0],
+          icon: SYNTHETIC_ICON,
           text,
           ...addInfo(undefined, block),
         });
@@ -466,7 +485,12 @@ const ToolCallDetail = ({ entry, classNames }: { entry: ToolEntry; classNames?: 
     // and taking the summary row with it.
     <div className={mx('flex flex-col gap-1 min-w-0', classNames)}>
       {entry.text !== undefined && (
-        <p className='text-sm text-fg-muted whitespace-pre-wrap px-1 py-trim-sm'>{entry.text}</p>
+        <p
+          className='text-sm text-fg-muted whitespace-pre-wrap px-1 py-trim-sm'
+          data-synthetic-text={entry.kind === 'synthetic' ? '' : undefined}
+        >
+          {entry.text}
+        </p>
       )}
       {entry.input !== undefined && <ToolSection label={t('tool-input.label')} data={entry.input} />}
       {entry.error !== undefined && <ToolSection label={t('tool-error.label')} data={entry.error} />}

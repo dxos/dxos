@@ -3,17 +3,18 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React from 'react';
+import React, { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { MarkdownBlock, WidgetStateProvider, createWidgetStateStore } from '@dxos/react-ui-feed';
+import * as Button from '@dxos/react-ui/Button';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
-import { ContentBlock } from '@dxos/types';
+import { ContentBlock, Message } from '@dxos/types';
 import { trim } from '@dxos/util';
 
 import { assistantRegistry } from './registry.tsx';
-import { BACKGROUND_TOOL } from './renderer.ts';
+import { BACKGROUND_TOOL, createRenderer } from './renderer.ts';
 import { translations } from './translations.ts';
 import { errorTag } from './types.ts';
 
@@ -28,17 +29,46 @@ const store = createWidgetStateStore();
  * conversation.
  */
 type StoryArgs = {
-  content: string;
+  content?: string;
+  /** Runs of tool blocks, each rendered after `content` as its own message. */
+  runs?: readonly ContentBlock.Any[][];
 };
 
+/** What the renderer emits: the text, and the runs its `<toolkit>` tags name. */
+type Rendered = { text: string; data: readonly unknown[] };
+
+/** One tag per run, which is what the thread's projection produces after folding a turn's messages. */
+const renderRun = (blocks: ContentBlock.Any[]): Rendered => {
+  const content = createRenderer(undefined)(Message.make({ sender: 'assistant', blocks }));
+  return content.kind === 'markdown' ? { text: content.text, data: content.data ?? [] } : { text: '', data: [] };
+};
+
+/** Several contents as one document, each tag still naming its own run. */
+const join = (parts: readonly Rendered[]): Rendered =>
+  parts.reduce<Rendered>(
+    (joined, { text, data }) => ({
+      text: [
+        ...(joined.text ? [joined.text] : []),
+        text.replace(/ data="(\d+)"/g, (_match, index) => ` data="${Number(index) + joined.data.length}"`),
+      ].join('\n\n'),
+      data: [...joined.data, ...data],
+    }),
+    { text: '', data: [] },
+  );
+
+const renderArgs = ({ content, runs = [] }: StoryArgs): Rendered =>
+  join([...(content ? [{ text: content, data: [] }] : []), ...runs.map(renderRun)]);
+
 // Stands in for the query container a thread gets from `Column.Center`, so `cqi` is not the viewport.
-const DefaultStory = ({ content }: StoryArgs) => (
+const Document = ({ text, data }: Rendered) => (
   <WidgetStateProvider store={store}>
     <div className='dx-container-type-inline-size p-4'>
-      <MarkdownBlock text={content} registry={assistantRegistry} />
+      <MarkdownBlock text={text} data={data} registry={assistantRegistry} />
     </div>
   </WidgetStateProvider>
 );
+
+const DefaultStory = (args: StoryArgs) => <Document {...renderArgs(args)} />;
 
 const meta = {
   title: 'ui/react-ui-assistant/widgets/Registry',
@@ -57,37 +87,36 @@ type Story = StoryObj<typeof meta>;
 /** Every widget in one column, in registry order, so their rows, carets and buttons can be compared. */
 // Resolved at render: the stories it collects are declared below it.
 const allWidgets = () =>
-  [
-    Prompt,
-    SyntheticVariants,
-    Reasoning,
-    Status,
-    Reference,
-    Suggestion,
-    Select,
-    Stats,
-    Toolkit,
-    ToolkitFailed,
-    ToolkitNarrated,
-    ToolkitStatus,
-    ToolkitBackgroundResult,
-    ToolkitBackgroundError,
-    Summary,
-    Error,
-    Request,
-    RequestAnswered,
-    Surface,
-    Json,
-  ]
-    .map((story) => story.args?.content ?? '')
-    .join('\n\n');
+  join(
+    [
+      Prompt,
+      SyntheticVariants,
+      Reasoning,
+      Status,
+      Reference,
+      Suggestion,
+      Select,
+      Stats,
+      Toolkit,
+      ToolkitFailed,
+      ToolkitNarrated,
+      ToolkitStatus,
+      ToolkitBackgroundResult,
+      ToolkitBackgroundError,
+      Summary,
+      Error,
+      Request,
+      RequestAnswered,
+      Surface,
+      Json,
+    ].map((story) => renderArgs(story.args ?? {})),
+  );
 
 export const AllWidgets: Story = {
-  args: { content: '' },
   render: () => (
     <ScrollArea.Root classNames='h-full'>
       <ScrollArea.Viewport>
-        <DefaultStory content={allWidgets()} />
+        <Document {...allWidgets()} />
       </ScrollArea.Viewport>
     </ScrollArea.Root>
   ),
@@ -297,8 +326,7 @@ const status = (text: string): ContentBlock.Status => ({ _tag: 'status', statusT
 
 const reasoning = (text: string): ContentBlock.Reasoning => ({ _tag: 'reasoning', reasoningText: text });
 
-/** One tag per run, which is what the thread's projection produces after folding a turn's messages. */
-const toolkit = (blocks: ContentBlock.Any[]): string => `<toolkit>${JSON.stringify(blocks)}</toolkit>`;
+const toolkit = (blocks: ContentBlock.Any[]): StoryArgs => ({ runs: [blocks] });
 
 const toolchain: [ContentBlock.ToolCall, ContentBlock.ToolResult][] = [
   [
@@ -337,229 +365,228 @@ const toolchain: [ContentBlock.ToolCall, ContentBlock.ToolResult][] = [
 
 /** A finished run: the summary counts, and every call is one row a click from its payload. */
 export const Toolkit: Story = {
-  args: {
-    content: toolkit([
-      call('tc-1', 'read_document'),
-      result('tc-1', 'read_document', { ok: true, rows: [{ id: 1 }, { id: 2 }] }),
-      call('tc-2', 'search_index'),
-      result('tc-2', 'search_index', { ok: true, hits: 12 }),
-      call('tc-3', 'write_document'),
-      result('tc-3', 'write_document', { ok: true }),
-    ]),
+  args: toolkit([
+    call('tc-1', 'read_document'),
+    result('tc-1', 'read_document', { ok: true, rows: [{ id: 1 }, { id: 2 }] }),
+    call('tc-2', 'search_index'),
+    result('tc-2', 'search_index', { ok: true, hits: 12 }),
+    call('tc-3', 'write_document'),
+    result('tc-3', 'write_document', { ok: true }),
+  ]),
+};
+
+/** A run that gains a call while the reader has it open: the tag stays the same, and the panel follows the run. */
+const GrowingRun = () => {
+  const [grown, setGrown] = useState(false);
+  const run = [
+    call('tc-1', 'read_document'),
+    result('tc-1', 'read_document', { rows: 'first payload' }),
+    call('tc-2', 'search_index'),
+    ...(grown ? [result('tc-2', 'search_index', { hits: 12 }), call('tc-3', 'write_document')] : []),
+  ];
+  return (
+    <>
+      <Button.Root onClick={() => setGrown(true)}>Grow</Button.Root>
+      <DefaultStory runs={[run]} />
+    </>
+  );
+};
+
+export const TestToolkitGrows: Story = {
+  render: () => <GrowingRun />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = await canvas.findByTestId('assistant.tool-run');
+    await expect(canvasElement).not.toHaveTextContent('first payload');
+    await userEvent.click(trigger);
+    await waitFor(() => expect(canvas.getAllByTestId('assistant.tool-call')).toHaveLength(2));
+    await userEvent.click(canvas.getAllByTestId('assistant.tool-call')[0]);
+    await waitFor(() => expect(canvasElement).toHaveTextContent('first payload'));
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Grow' }));
+    await waitFor(() => expect(canvas.getAllByTestId('assistant.tool-call')).toHaveLength(3));
+    // The open panel and row are the same ones, not a remount that closed them.
+    await expect(canvas.getByTestId('assistant.tool-run')).toBe(trigger);
+    await expect(canvasElement).toHaveTextContent('first payload');
   },
 };
 
 /** A lone call whose payload is far taller than the panel: collapsed, it must not scroll. */
 export const ToolkitSingleLarge: Story = {
-  args: {
-    content: toolkit([
-      call('tc-1', 'markdown-update', {
-        doc: 'echo://SPACE/01ABC',
-        edits: Array.from({ length: 12 }, (_, i) => ({ oldString: `old ${i}`, newString: `new ${i}` })),
-      }),
-      result('tc-1', 'markdown-update', { newContent: 'x'.repeat(400) }),
-    ]),
-  },
+  args: toolkit([
+    call('tc-1', 'markdown-update', {
+      doc: 'echo://SPACE/01ABC',
+      edits: Array.from({ length: 12 }, (_, i) => ({ oldString: `old ${i}`, newString: `new ${i}` })),
+    }),
+    result('tc-1', 'markdown-update', { newContent: 'x'.repeat(400) }),
+  ]),
 };
 
 /** A single call still in flight: the summary names it rather than counting. */
 export const ToolkitRunning: Story = {
-  args: {
-    content: toolkit([call('tc-1', 'read_document')]),
-  },
+  args: toolkit([call('tc-1', 'read_document')]),
 };
 
 /** A later call in flight: the summary names the active one and carries the run's count. */
 export const ToolkitRunningRun: Story = {
-  args: {
-    content: toolkit([
-      call('tc-1', 'read_document'),
-      result('tc-1', 'read_document', { ok: true }),
-      call('tc-2', 'search_index'),
-      result('tc-2', 'search_index', { ok: true }),
-      call('tc-3', 'write_document'),
-    ]),
-  },
+  args: toolkit([
+    call('tc-1', 'read_document'),
+    result('tc-1', 'read_document', { ok: true }),
+    call('tc-2', 'search_index'),
+    result('tc-2', 'search_index', { ok: true }),
+    call('tc-3', 'write_document'),
+  ]),
 };
 
 /** A failed call, which the summary reports without the reader opening anything. */
 export const ToolkitFailed: Story = {
-  args: {
-    content: toolkit([
-      call('tc-1', 'read_document'),
-      result('tc-1', 'read_document', { ok: true }),
-      call('tc-2', 'search_index'),
-      failure('tc-2', 'search_index', 'ENOENT: no such file or directory'),
-      call('tc-3', 'write_document'),
-      result('tc-3', 'write_document', { ok: true }),
-    ]),
-  },
+  args: toolkit([
+    call('tc-1', 'read_document'),
+    result('tc-1', 'read_document', { ok: true }),
+    call('tc-2', 'search_index'),
+    failure('tc-2', 'search_index', 'ENOENT: no such file or directory'),
+    call('tc-3', 'write_document'),
+    result('tc-3', 'write_document', { ok: true }),
+  ]),
 };
 
 const evalCode = (code: string) => ({ code: trim`${code}` });
 
 /** Code mode's `eval`: printed output comes back as plain text, and a throw fails the call with it. */
 export const ToolkitCodeMode: Story = {
-  args: {
-    content: toolkit([
-      call(
-        'tc-1',
-        'eval',
-        evalCode(`
+  args: toolkit([
+    call(
+      'tc-1',
+      'eval',
+      evalCode(`
           const tasks = await query({ typename: 'com.example.type.task' });
           print('count', tasks.length);
           print('titles', tasks.map((task) => task.title));
         `),
-      ),
-      result('tc-1', 'eval', 'count 2\ntitles [\n  "Write the docs",\n  "Fix the build"\n]'),
-      call(
-        'tc-2',
-        'eval',
-        evalCode(`
+    ),
+    result('tc-1', 'eval', 'count 2\ntitles [\n  "Write the docs",\n  "Fix the build"\n]'),
+    call(
+      'tc-2',
+      'eval',
+      evalCode(`
           print('updating', 2, 'tasks');
           await ops['dxn:com.example.operation.score']({ title: 42 });
         `),
-      ),
-      failure('tc-2', 'eval', 'updating 2 tasks\nError: Expected string, actual 42\n  at ["title"]'),
-    ]),
-  },
+    ),
+    failure('tc-2', 'eval', 'updating 2 tasks\nError: Expected string, actual 42\n  at ["title"]'),
+  ]),
 };
 
 /** An `eval` call still streaming: its input is cut-off JSON, and the code so far still renders as code. */
 export const ToolkitCodeModeStreaming: Story = {
-  args: {
-    content: toolkit([
-      {
-        ...call('tc-1', 'eval'),
-        input: JSON.stringify(
-          evalCode(`
+  args: toolkit([
+    {
+      ...call('tc-1', 'eval'),
+      input: JSON.stringify(
+        evalCode(`
             const tasks = yield* Database.query(Filter.type(Task, { status: 'open' })).run;
             yield* print('open', tasks.length);
             for (const task of tasks) {
               yield* print(task.title, "is open");
             }
           `),
-        ).slice(0, -12),
-        pending: true,
-      },
-    ]),
-  },
+      ).slice(0, -12),
+      pending: true,
+    },
+  ]),
 };
 
 /** The pre-fold shape, kept so a regression to one panel per message is visible. */
 export const ToolkitUnmerged: Story = {
-  args: {
-    content: toolchain.map(([toolCall, toolResult]) => toolkit([toolCall, toolResult])).join('\n\n'),
-  },
+  args: { runs: toolchain },
 };
 
 /** Operation-backed calls: the row shows the operation's name and icon, not the raw tool name. */
 export const ToolkitOperations: Story = {
-  args: {
-    content: toolkit([
-      operationCall('tc-1', 'markdown-update', 'Update document', 'ph--file-text--regular'),
-      result('tc-1', 'markdown-update', { ok: true }),
-      operationCall('tc-2', 'space-query', 'Query space', 'ph--planet--regular'),
-      result('tc-2', 'space-query', { hits: 12 }),
-    ]),
-  },
+  args: toolkit([
+    operationCall('tc-1', 'markdown-update', 'Update document', 'ph--file-text--regular'),
+    result('tc-1', 'markdown-update', { ok: true }),
+    operationCall('tc-2', 'space-query', 'Query space', 'ph--planet--regular'),
+    result('tc-2', 'space-query', { hits: 12 }),
+  ]),
 };
 
 /** A code-mode `eval` call: named after the operation its code invokes, not after the `eval` tool. */
 export const ToolkitCodeModeNamed: Story = {
-  args: {
-    content: toolkit([
-      {
-        ...call('tc-1', 'eval', { code: "await ops.createTask({ title: 'Ship the release notes' })" }),
-        displayName: 'Create task',
-        displayIcon: 'ph--check-square--regular',
-      },
-      result('tc-1', 'eval', { output: 'Created task 01J9…', ok: true }),
-    ]),
-  },
+  args: toolkit([
+    {
+      ...call('tc-1', 'eval', { code: "await ops.createTask({ title: 'Ship the release notes' })" }),
+      displayName: 'Create task',
+      displayIcon: 'ph--check-square--regular',
+    },
+    result('tc-1', 'eval', { output: 'Created task 01J9…', ok: true }),
+  ]),
 };
 
 /** A code-mode `eval` call spanning several operations: listed by name, in the order the code calls them. */
 export const ToolkitCodeModeNamedMultiple: Story = {
-  args: {
-    content: toolkit([
-      {
-        ...call('tc-1', 'eval', {
-          code: "const [task] = await query('com.example.type.task');\nawait ops.updateTask({ task, status: 'done' });\nawait ops.createTask({ title: 'Follow up' });",
-        }),
-        displayName: 'Update task, Create task',
-      },
-      result('tc-1', 'eval', { output: 'ok', ok: true }),
-    ]),
-  },
+  args: toolkit([
+    {
+      ...call('tc-1', 'eval', {
+        code: "const [task] = await query('com.example.type.task');\nawait ops.updateTask({ task, status: 'done' });\nawait ops.createTask({ title: 'Follow up' });",
+      }),
+      displayName: 'Update task, Create task',
+    },
+    result('tc-1', 'eval', { output: 'ok', ok: true }),
+  ]),
 };
 
 /** Status and reasoning narrate the run from inside its panel; settled, the summary counts. */
 export const ToolkitNarrated: Story = {
-  args: {
-    content: toolkit([
-      reasoning('The document has to be read before it can be edited, so the read comes first.'),
-      operationCall('tc-1', 'markdown-update', 'Update document', 'ph--file-text--regular'),
-      result('tc-1', 'markdown-update', { ok: true }),
-      status('Indexing the space'),
-      operationCall('tc-2', 'space-query', 'Query space', 'ph--planet--regular'),
-      result('tc-2', 'space-query', { hits: 12 }),
-    ]),
-  },
+  args: toolkit([
+    reasoning('The document has to be read before it can be edited, so the read comes first.'),
+    operationCall('tc-1', 'markdown-update', 'Update document', 'ph--file-text--regular'),
+    result('tc-1', 'markdown-update', { ok: true }),
+    status('Indexing the space'),
+    operationCall('tc-2', 'space-query', 'Query space', 'ph--planet--regular'),
+    result('tc-2', 'space-query', { hits: 12 }),
+  ]),
 };
 
 /** The same run mid-flight: the summary leads with the narration, since the step is still open. */
 export const ToolkitNarratedRunning: Story = {
-  args: {
-    content: toolkit([
-      reasoning('The document has to be read before it can be edited, so the read comes first.'),
-      operationCall('tc-1', 'markdown-update', 'Update document', 'ph--file-text--regular'),
-      result('tc-1', 'markdown-update', { ok: true }),
-      status('Indexing the space'),
-      operationCall('tc-2', 'space-query', 'Query space', 'ph--planet--regular'),
-    ]),
-  },
+  args: toolkit([
+    reasoning('The document has to be read before it can be edited, so the read comes first.'),
+    operationCall('tc-1', 'markdown-update', 'Update document', 'ph--file-text--regular'),
+    result('tc-1', 'markdown-update', { ok: true }),
+    status('Indexing the space'),
+    operationCall('tc-2', 'space-query', 'Query space', 'ph--planet--regular'),
+  ]),
 };
 
 /** A run that never reached a call: the panel is the model saying what it is doing, nothing more. */
 export const ToolkitNarrationOnly: Story = {
-  args: {
-    content: toolkit([
-      status('Reading the space'),
-      reasoning('The document has to be read before it can be edited, so the read comes first.'),
-    ]),
-  },
+  args: toolkit([
+    status('Reading the space'),
+    reasoning('The document has to be read before it can be edited, so the read comes first.'),
+  ]),
 };
 
 /** A lone status, which is what a run looks like mid-stream: a plain row, with nothing to open. */
 export const ToolkitStatus: Story = {
-  args: {
-    content: toolkit([status('Reading the space')]),
-  },
+  args: toolkit([status('Reading the space')]),
 };
 
 /** A background tool's result, recovered on a later turn without the call it answers. */
 export const ToolkitBackgroundResult: Story = {
-  args: {
-    content: toolkit([
-      result('9b14bf5b-4723-46f8-976e-1cacad08d854', BACKGROUND_TOOL, {
-        stdout: '0\n',
-        stderr: '',
-        exitCode: 0,
-        success: true,
-      }),
-    ]),
-  },
+  args: toolkit([
+    result('9b14bf5b-4723-46f8-976e-1cacad08d854', BACKGROUND_TOOL, {
+      stdout: '0\n',
+      stderr: '',
+      exitCode: 0,
+      success: true,
+    }),
+  ]),
 };
 
 /** The same background run reported twice shows once, with the latest report. */
 export const TestToolkitBackgroundDuplicate: Story = {
-  args: {
-    content: toolkit([
-      result('pid-1', BACKGROUND_TOOL, { exitCode: 1 }),
-      result('pid-1', BACKGROUND_TOOL, { exitCode: 0 }),
-    ]),
-  },
+  args: toolkit([result('pid-1', BACKGROUND_TOOL, { exitCode: 1 }), result('pid-1', BACKGROUND_TOOL, { exitCode: 0 })]),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const row = await canvas.findByTestId('assistant.tool-call');
@@ -571,17 +598,15 @@ export const TestToolkitBackgroundDuplicate: Story = {
 };
 
 export const ToolkitBackgroundError: Story = {
-  args: {
-    content: toolkit([
-      {
-        _tag: 'toolResult',
-        toolCallId: '7',
-        name: BACKGROUND_TOOL,
-        error: 'Timed out after 30s',
-        providerExecuted: false,
-      },
-    ]),
-  },
+  args: toolkit([
+    {
+      _tag: 'toolResult',
+      toolCallId: '7',
+      name: BACKGROUND_TOOL,
+      error: 'Timed out after 30s',
+      providerExecuted: false,
+    },
+  ]),
 };
 
 export const Summary: Story = {

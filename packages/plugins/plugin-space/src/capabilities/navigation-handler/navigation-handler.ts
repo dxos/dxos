@@ -8,6 +8,7 @@ import * as Stream from 'effect/Stream';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as Account from '@dxos/app-toolkit/Account';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as SpaceInvitationOperation from '@dxos/app-toolkit/SpaceInvitationOperation';
@@ -118,7 +119,8 @@ export default Capability.makeModule(
         }
 
         const invitationCode = invitationUrlHandler ? url.searchParams.get(invitationProp) : null;
-        if (!invitationCode) {
+        // Onboarding owns a link that also carries an account to create, which has to exist before the join.
+        if (!invitationCode || Account.readAccountInvitation(url)) {
           return;
         }
 

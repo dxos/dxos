@@ -6,10 +6,24 @@ import React from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { useObject } from '@dxos/echo-react';
+import * as Icon from '@dxos/react-ui/Icon';
 import { type PullRequest } from '@dxos/types';
 
 import { useSyncPullRequest } from '../hooks/index.ts';
+import { pullRequestStateIcon } from '../pull-request.ts';
 import { GitHubCard } from './GitHubCard.tsx';
+
+/**
+ * Header icon for a pull request card: reflects `open`, `draft`, `merged`, or `closed` instead of the
+ * type's static open-green default, so the header never disagrees with the state badge below it.
+ */
+export const PullRequestCardIcon = ({ subject }: AppSurface.CardProps<PullRequest.PullRequest>) => {
+  const [pullRequest] = useObject(subject);
+  const { icon, classNames } = pullRequestStateIcon(pullRequest?.state);
+  return <Icon.Icon icon={icon} classNames={classNames} />;
+};
+
+PullRequestCardIcon.displayName = 'PullRequestCardIcon';
 
 /**
  * A pull request's card, re-synced from GitHub whenever it is shown: the card is often where a stale

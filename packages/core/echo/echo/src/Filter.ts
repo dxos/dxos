@@ -12,7 +12,7 @@ import type * as Types from 'effect/Types';
 import { type ForeignKey, type QueryAST } from '@dxos/echo-protocol';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { assertArgument } from '@dxos/invariant';
-import { EID, EntityId, type URI } from '@dxos/keys';
+import { EFK, EID, EntityId, type URI } from '@dxos/keys';
 
 import type * as Annotation from './Annotation.ts';
 import type * as Change from './Change.ts';
@@ -556,6 +556,7 @@ export type ChildOfOptions = {
  * Filter objects that are children of the specified parent(s).
  * Accepts ECHO objects, Refs, or arrays of either.
  * Refs are resolved to DXNs without loading; objects use {@link Obj.getURI}.
+ * A ref to a row of a mounted source matches nothing until its target is loaded.
  * With transitive=true (default), also matches grandchildren and beyond.
  *
  * @performance O(k) in the number of parents; refs are read by URI without loading.
@@ -565,17 +566,21 @@ export const childOf = (
   options?: ChildOfOptions,
 ): Any => {
   const items = Array.isArray(parents) ? parents : [parents];
-  const dxns = items.map((item) => {
-    if (Ref.isRef(item)) {
-      return EID.parse(item.uri);
-    }
-    return EID.parse(internal.getUri(item));
-  });
   return new FilterClass({
     type: 'child-of',
-    parents: dxns,
+    parents: items.flatMap(getAnchorIds),
     transitive: options?.transitive ?? true,
   });
+};
+
+/** An `echo-fk` address holds no entity id, so its row is named by its own, which only a loaded target gives. */
+const getAnchorIds = (item: Obj.Unknown | Ref.Unknown): EID.EID[] => {
+  const uri = Ref.isRef(item) ? item.uri : internal.getUri(item);
+  if (!EFK.isEFK(uri)) {
+    return [EID.parse(uri)];
+  }
+  const target = Ref.isRef(item) ? item.peek() : item;
+  return target ? [EID.make({ entityId: target.id })] : [];
 };
 
 /**
@@ -604,7 +609,7 @@ export const changes = (
   const items = Array.isArray(targets) ? targets : [targets];
   return new FilterClass({
     type: 'changes',
-    targets: items.map((item) => (Ref.isRef(item) ? EID.parse(item.uri) : EID.parse(internal.getUri(item)))),
+    targets: items.flatMap(getAnchorIds),
   });
 };
 

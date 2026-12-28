@@ -1,0 +1,2319 @@
+---
+id: org.dxos.echo-orm
+name: EchoOrm
+version: 0.1.0
+---
+
+ECHO ORM lets a space mount external SQL databases. A mount maps foreign tables onto ECHO types, ids
+and refs, so rows are queried, traversed, edited and subscribed to through the ECHO `Database`
+interface (`org.dxos.echo`) without being replicated. Today every object of a space is synchronized
+to every client, which bounds a space by what a client can hold.
+
+Three properties define it:
+
+- **Rows stay in their database.** Only rows a query or a ref returned become objects. Client memory
+  and storage follow what callers hold, not table size [F-8].
+- **One database interface.** Mapped rows and replicated objects arrive in one `db.query` result. A
+  mapped object that behaves differently from a replicated one says so with a typed error or a visible
+  state, never silently [F-6.6].
+- **SQL stays on the server.** The client sends the ECHO query AST. Table names, SQL text and
+  credentials never reach it [F-1.4].
+
+The federator, the component that plans and runs mount queries, is a library with no Cloudflare
+dependency. EDGE hosts it in production and tests host it in the client's process [F-11.1].
+
+A source may also be a web API. Its collections are mapped as tables are, and the federator sends it
+requests in place of SQL statements [F-15].
+
+Out of scope: offline writes, CRDT merge or history for mapped objects, transactions that span objects
+or sources, row-level access rules, evaluating a new query against the local cache alone, and
+sharding one logical table across databases.
+
+Notes on today's code, measured costs, spike findings and build phases are in the project's
+`DESIGN.md`. They are not part of this spec.
+
+## Dependencies
+
+```mdl
+uses org.dxos.echo: The `Database` interface, the query AST and the object model that mounts serve.
+```
+
+```mdl
+uses org.dxos.compute.service-http: How EDGE serves a `Service` contract, which is what MountService is.
+```
+
+```mdl
+uses org.dxos.echo-sqlite: The precedent for raising UnsupportedOperationError on calls a backend cannot serve.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `table`    | `org.dxos.mdl.table@1.0`    |
+| `uses`     | `dxos.spec.core/uses`       |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Types
+
+```mdl
+type Source
+  desc: One external database or web API. Held by EDGE and never sent to a client.
+  fields:
+    id: SourceId
+    dialect: sqlite | postgres | mysql | http
+    connection: D1Binding | DurableObjectStub | SecretRef | HttpEndpoint
+```
+
+```mdl
+type HttpEndpoint
+  desc: Where a web API is reached, and how its requests are spelled.
+  fields:
+    baseUrl: string             # a public address [D-60]
+    profile: string             # the name of a ServiceProfile, such as openalex
+    secret?: SecretRef          # an API key; the adapter adds it to each request [F-15.14]
+```
+
+```mdl
+type ServiceProfile
+  desc: |
+    How one web API spells what every such API offers: a filter, an order, a page, a batch of keys and
+    a count. Code in the federator's package, one per service; it holds no mapping and no address.
+  fields:
+    name: string
+    maxPageSize: number         # rows in one response; 200 for OpenAlex
+    maxKeys: number             # keys in one filter; 100 for OpenAlex
+    maxOffset: number           # rows reachable by page number; 10,000 for OpenAlex
+    request: (collection, select, filters, order, page) → Request
+    response: (Response) → { rows, cursor?, total?, budget? }
+```
+
+```mdl
+type Mount
+  desc: |
+    The mapping of one Source into one space. The copy EDGE holds is authoritative, because the mapping
+    decides which tables and columns the members of the space can read and write. A copy the members
+    could edit would let any writer reach any table of the source. EDGE writes a read-only copy into
+    the space as an ECHO object, so clients resolve types and work offline [F-1.5].
+  fields:
+    name: string                # fixed once set; the mount segment of an `echo-fk` address [F-3.6]
+    label?: string              # what the panel shows; may be changed at any time
+    source: SourceId
+    tag: number                 # 16 bits, unique within the space; part of an `integer` id
+    refetchSeconds?: number     # interval for re-running live queries; default 60
+    types: TypeMapping[]
+    annotations: Ref<TagIndex>  # where stars and labels on this mount's rows are recorded [F-13.1]
+```
+
+```mdl
+type TypeMapping
+  desc: One foreign table as one ECHO type. Holds identifiers and codecs only, never SQL text.
+  fields:
+    typename: string            # an existing type such as org.dxos.type.person, or a new one
+    version: string             # ECHO type version
+    table: string               # for an http source, a collection of the service, such as institutions
+    id: IdStrategy
+    rowVersion?: RowVersionStrategy  # how a row's version is read; absent means the type is read-only
+    writable: boolean
+    fields: FieldMapping[]
+    extras?: string             # ECHO field that receives unmapped columns as a record
+```
+
+```mdl
+type FieldMapping
+  desc: |
+    How one ECHO field is read from, and written to, the row. `column` is one column through a codec.
+    `concat` joins several columns and is read-only. `enum` maps an integer code to a string literal.
+    `ref` turns a foreign key into a ref to a typename in this or another mount of the space.
+    `const` supplies a value the ECHO type requires and the table lacks.
+  fields:
+    kind: column | concat | enum | ref | const
+    field: JsonPath             # a nested path such as emails.0.value reaches into an array
+    column?: string             # column, enum; for an http source, a path into the record
+    columns?: string[]          # concat, ref
+    separator?: string          # concat
+    values?: string[]           # enum; the literal at each integer code
+    target?: string             # ref; a typename
+    codec?: Codec               # column
+    value?: unknown             # const
+    writable?: boolean          # column, enum, ref
+    many?: boolean              # ref; the path yields several keys and the field is an array of refs [F-15.9]
+    filter?: string             # http; the parameter that filters on this field, when the service has one
+    search?: string             # http; the parameter that finds text within this field
+    sort?: string               # http; the parameter that orders by this field
+```
+
+```mdl
+type IdStrategy
+  desc: How a row's key becomes an ECHO object id, and back.
+  fields:
+    kind: column | integer | hash
+    columns: string[]
+    strip?: string              # integer; a prefix removed before the value is read, such as https://openalex.org/I
+```
+
+```mdl
+type RowVersionStrategy
+  desc: |
+    Where a row's version comes from. `column` is a column of the foreign schema that every writer
+    bumps. `system` is a version the database engine keeps for each row, where the dialect has one.
+  fields:
+    kind: column | system
+    column?: string             # column
+```
+
+```mdl
+type Codec
+  literals: string | number | boolean | json | unix-ms | unix-s | iso-date | bytes
+```
+
+```mdl
+type RowVersion
+  desc: The state of a row a result was read at. A third variant of the version a query result carries.
+  fields:
+    kind: row
+    mount: string
+    version: string
+```
+
+```mdl
+type Mutation
+  desc: |
+    One change to one mapped row. It names ECHO fields, never columns. `create` carries the mount and
+    typename and no id; `update` and `delete` carry the id and the version that was read.
+  fields:
+    kind: create | update | delete
+    id?: ObjectId               # update, delete
+    version?: RowVersion        # update, delete
+    mount?: string              # create
+    typename?: string           # create
+    set?: Record<JsonPath, unknown>  # create, update
+```
+
+```mdl
+type MutationResult
+  desc: The outcome of one Mutation, in the order sent.
+  fields:
+    state: ok | conflict | read-only | constraint | gone
+    row?: EchoJson              # ok: the row as written; conflict: the row as it is now
+    version?: RowVersion
+    message?: string
+```
+
+```mdl
+type Page
+  desc: One page of a paged query, in the query's order. Mapped rows and replicated objects share it.
+  fields:
+    objects: Object[]
+    next?: PageCursor           # absent on the last page
+    total?: number              # rows that match; absent when a source cannot count them cheaply
+    sources: SourceState[]
+```
+
+```mdl
+type PageCursor
+  desc: |
+    Where a page ended: the sort key and row key of the last object taken from each mounted table, and
+    from the space's replicated objects. Opaque to the caller, and valid only for the query that
+    produced it. The federator makes and reads it; a SourceAdapter sees only the position of its table.
+  fields:
+    queryHash: string
+    count: number               # objects on the pages before; they count towards the query's own limit
+    positions: Record<string, unknown[] | start | done>  # by `mount/table`, plus one entry for replicated objects; `start` when no page took a row of it, `done` when none are left
+    missing: Record<string, failed | timeout | unreachable>  # by `mount/table`; those that did not answer the first page [F-8.6]
+```
+
+```mdl
+type SourceQuery
+  desc: One query from the federator to one source, over one mapped type.
+  fields:
+    mount: Mount
+    mounts?: Mount[]            # the mounts of the space, where the target of a ref is found; `mount` alone when absent
+    query: QueryAST
+    limit: number
+    after?: unknown[]           # the position the rows come after, from an earlier SourceAnswer
+    constrain?: { field?: JsonPath, keys: RowKey[] }  # keeps the rows with these keys, or whose ref `field` holds one of them
+    resolveId: (id: ObjectId) → { mount, mapping, key } | undefined  # the row an id in a filter names
+```
+
+```mdl
+type SourceAnswer
+  desc: |
+    The rows of one source, in the query's order. It carries no cursor: the federator builds the
+    PageCursor from the positions of the rows it takes.
+  fields:
+    mapping: TypeMapping        # the type of the rows; after a traversal, not the type the query starts from
+    rows: Row[]
+    objects: EchoJson[]         # one for each row
+    positions: unknown[][]      # one for each row: its sort values, its key, then values only the adapter reads [F-15.5]
+    order: { direction: asc | desc, integer: boolean }[]  # how each value of a position compares; `integer` marks decimal text that sorts as a number
+    state: SourceState
+```
+
+```mdl
+type MountsState
+  desc: The value of MountService.mounts.
+  fields:
+    mounts: Mount[]             # every mount of the space, as EDGE holds them; no Source and no credentials
+    hash: string                # changes whenever a mount is set or removed
+```
+
+```mdl
+type SourceInfo
+  desc: What an admin sees of a Source. It never carries the secret.
+  fields:
+    id: SourceId
+    name: string
+    dialect: sqlite | postgres | mysql | http
+    host: string                # the host of the address, with no path and no query
+    secretSetAt?: number        # when the current secret was set; the secret itself is never read back
+    mounts: string[]            # the mounts of the space that name this source
+```
+
+```mdl
+type SourceState
+  desc: What one mount contributed to a query answer.
+  fields:
+    mount: string
+    state: ok | failed | timeout | unreachable | limited  # `limited`: the service refused the request for rate or budget [F-15.11]
+    truncated: boolean          # the answer was cut at a limit, or a predicate could not be pushed down
+    scan: boolean               # the statement reads the whole table
+    sourceOrder: boolean        # the rows are in the source's own text order, not UTF-8 byte order [F-15.18]
+    sqlMs: number
+```
+
+```mdl
+type WriteState
+  desc: The state every mapped object exposes.
+  fields:
+    backing: row
+    mount: string
+    state: clean | dirty | flushing | conflict | rejected
+    stale: boolean              # read from the cache and not yet confirmed by the source
+```
+
+## Services
+
+```mdl
+service MountService
+  desc: |
+    The one service between client and federator. It is a `Service` contract of `@dxos/compute`: each
+    member has a schema, so EDGE serves it over RPC and HTTP with no transport code of its own, and a
+    provider in the client's process is called directly [F-11.1]. One instance serves one space, and
+    every call is authorized by membership of that space [F-1]. Reads are one verb and writes are one
+    verb; a lookup by id is a query that filters by id.
+  ops:
+    MountService.query(query: QueryAST, cursor?, limit) → { rows: EchoJson[], versions: RowVersion[], next?: Cursor, sources: SourceState[] }  # method [F-4, F-5]
+    MountService.mutate(mutations: Mutation[]) → MutationResult[]  # method; atomic within one source [F-6]
+    MountService.mounts → MountsState  # reactive property; readable by every member [F-1.5, F-1.7]
+    MountService.changed → { mount, typename, ids: ObjectId[] }  # event; one per write through EDGE [F-7.1]
+    MountService.setMount(mount: Mount) → MountsState  # method; admin only [F-1.2]
+    MountService.removeMount(name) → MountsState  # method; admin only [F-1.2]
+    MountService.sources → SourceInfo[]  # reactive property; admin only [F-16.2]
+    MountService.setSource(source: { name, dialect, address, profile?, secret? }) → SourceInfo  # method; admin only [F-16.3]
+    MountService.removeSource(id: SourceId) → void  # method; admin only; refused while a mount names it [F-16.10]
+    MountService.draftMount(source: SourceId) → Mount  # method; admin only; introspects and drafts, stores nothing [F-16.5]
+```
+
+```mdl
+service SourceAdapter
+  desc: |
+    One backend as the federator sees it, with the same two verbs as MountService for a single
+    source. The adapter owns the translation to its engine's SQL: the federator hands it a query or a
+    mutation in ECHO terms with the mapping, and never SQL text. Adapters for one dialect share a
+    compiler. D1 and Durable Object SQLite come first; node and in-memory SQLite serve tests; Postgres
+    and MySQL fit the same interface and are not in the first build. HttpAdapter serves a web API
+    through the same interface, with requests in place of statements [F-15].
+  ops:
+    SourceAdapter.introspect() → Catalog
+    SourceAdapter.query(request: SourceQuery) → SourceAnswer  # [F-10.1]
+    SourceAdapter.mutate(mount: Mount, mutations: Mutation[]) → MutationResult[]  # atomic [F-10.1]
+    SourceAdapter.limits() → { maxParams, maxStatementBytes, maxRowBytes }
+```
+
+```mdl
+service Mounts
+  desc: |
+    The client API beyond the `Database` interface. `create` and `writeState` are Effects that require
+    the ECHO `Database` service, so the space comes from the context and not from an argument.
+  ops:
+    Mounts.create(mount: string, type, fields) → Object  # creates a row; returns once the source assigned the key [F-6.3]
+    Mounts.writeState(object) → WriteState | undefined  # undefined for a replicated object [F-6.6]
+    Mounts.page(query: Query, options: { after?: PageCursor, limit: number }) → Page  # one page of a query [F-4.7]
+    Mounts.tagIndex(object) → TagIndex | undefined  # the index that holds a mapped row's tags; undefined for a replicated object [F-13.1]
+    Mounts.introspect(adapter: SourceAdapter) → Mount  # drafts a mapping from a catalog [F-2.6]
+    Mounts.codegen(mount: Mount) → string  # Effect Schema source for a plugin to commit [F-2.6]
+```
+
+```mdl
+service Hypergraph
+  desc: The two seams of the client's hypergraph a mount plugs into. Only the ops this spec touches.
+  ops:
+    Hypergraph.registerQuerySourceProvider(provider) → void  # existing; the mount query source [F-4.1]
+    Hypergraph.registerFallbackLoadBackend(spaceId, backend: LoadBackend) → void  # new; resolves ids the space does not hold [F-5.1]
+    Hypergraph.unregisterFallbackLoadBackend(spaceId) → void  # new
+```
+
+## Storage
+
+```mdl
+table mounts: One mount of the space, authoritative.
+  store: the space's Durable Object on EDGE
+  columns:
+    name: TEXT PRIMARY KEY
+    sourceId: TEXT
+    tag: INTEGER              # unique within the space
+    mapping: TEXT             # the Mount as JSON
+    updatedAt: INTEGER
+  new: table
+```
+
+```mdl
+table sources: One Source of the space, without its secret.
+  store: the space's Durable Object on EDGE
+  columns:
+    id: TEXT PRIMARY KEY
+    name: TEXT
+    dialect: TEXT
+    address: TEXT
+    profile: TEXT             # http only
+    secretRef: TEXT           # a reference into the secret store [D-59]
+    secretSetAt: INTEGER
+  new: table
+```
+
+```mdl
+table mountIds: The way back from a `hash` or `column` id to its table and row key.
+  store: the space's Durable Object on EDGE
+  columns:
+    id: TEXT PRIMARY KEY      # the ECHO object id
+    mount: TEXT
+    tableName: TEXT
+    key: TEXT                 # the row key as JSON
+  new: table
+```
+
+```mdl
+table mountRows: One cached row of a mounted source.
+  store: the client's SQLite
+  columns:
+    spaceId: TEXT
+    id: TEXT                  # the ECHO object id
+    mount: TEXT
+    row: TEXT                 # the row as ECHO JSON
+    version: TEXT
+    fetchedAt: INTEGER
+    usedAt: INTEGER           # drives least-recently-used eviction
+    bytes: INTEGER
+    pins: INTEGER             # replicated objects that ref this row
+  key: spaceId, id
+  indexes:
+    - mountRowsUsed(spaceId, usedAt): eviction reads the oldest rows first
+  new: table
+```
+
+```mdl
+table mountResults: One cached query answer.
+  store: the client's SQLite
+  columns:
+    spaceId: TEXT
+    queryHash: TEXT
+    ids: TEXT                 # the ordered object ids as JSON
+    cursor?: TEXT
+    fetchedAt: INTEGER
+    usedAt: INTEGER
+  key: spaceId, queryHash
+  new: table
+```
+
+## Features
+
+```mdl
+feat F-1: Mounting and access
+
+  req F-1.1:
+    when: a source is mounted
+    then: it mounts into a normal space and its types appear in the same space.db beside replicated
+          objects; there is no separate kind of space
+
+  req F-1.2:
+    when: a caller sets or removes a mount
+    then: the call succeeds only for a space admin; EDGE validates every table and column name against
+          the source's introspected catalog and rejects a mapping that names one the source lacks
+
+  req F-1.3:
+    when: any MountService op is called
+    then: EDGE checks space membership with the credential it already verifies; readers may call query
+          and read mounts and changed, and writers may also call mutate where the mapping marks the type
+          and field writable
+
+  req F-1.4:
+    when: a client talks to a mount
+    then: it sends the query AST and receives ECHO JSON; SQL text, the Source and its credentials stay
+          on EDGE
+
+  req F-1.5:
+    when: a mount is set or removed
+    then: EDGE writes a read-only copy of each Mount into the space as an ECHO object; only the EDGE
+          peer may change that object, and a change to it by any other peer is rejected [F-12]
+
+  req F-1.6:
+    when: a space mounts several sources
+    then: each source is one database of up to about 10 GB, and a type may be mapped by more than one
+          of them
+
+  req F-1.7:
+    when: a client reads MountService.mounts
+    then: it gets every Mount of the space as EDGE holds them, with no Source and no credentials, and
+          a hash; the property emits again whenever a mount is set or removed, and a client whose copy
+          in the space has a different hash uses the property's value
+```
+
+```mdl
+feat F-2: Mapping and types
+
+  req F-2.1:
+    when: a table is mapped
+    then: the foreign schema is unchanged; ECHO does not own the table and the mapping carries no SQL
+
+  req F-2.2:
+    when: a row arrives and a static type is registered for its typename
+    then: the row becomes a strict typed object; EDGE has checked, when the mount was set, that every
+          required field is mapped and each codec fits the field's type
+
+  req F-2.3:
+    when: a row arrives and no static type is registered
+    then: the client builds a runtime type from the mapping and registers it, so the object is typed
+          and tables and forms can render it
+
+  req F-2.4:
+    when: a mapping binds a table to an existing type such as Person
+    then: the type is both replicated and mapped; Filter.type(Person) runs locally and fans out to
+          every mount that maps Person
+
+  req F-2.5:
+    when: a many-to-many join table is mapped
+    then: it maps to an ECHO relation whose two ref fields are its source and target
+
+  req F-2.6:
+    when: an author needs a mapping or a type
+    then: introspect drafts a Mount from a catalog and codegen emits Effect Schema source from a Mount;
+          neither runs in the request path
+```
+
+```mdl
+feat F-3: Identity
+
+  req F-3.1:
+    when: a table's mapping uses the `column` strategy
+    then: the column value is the ECHO id, and id to row is an indexed lookup on that column; EDGE
+          records the id in mountIds as [F-3.3] does, which names the table to look in
+
+  req F-3.2:
+    when: a table's mapping uses the `integer` strategy
+    then: the id encodes the 16-bit mount tag, a 32-bit table tag and the 64-bit key, and decodes to the
+          row with no lookup
+
+  req F-3.3:
+    when: a table's mapping uses the `hash` strategy
+    then: the id is the first 128 bits of SHA-256 over mount, table and key; EDGE records id to key in
+          mountIds with one batched insert-or-ignore per query page, so a ref resolves after a reload
+
+  req F-3.4:
+    when: a row becomes an object
+    then: its ECHO meta carries the foreign key { source: <mount>, id: <id> }, where <mount> is the
+          mount's name and <id> is the mount's own id for the row; the same row is the same object
+          for as long as a caller holds it
+
+  req F-3.5:
+    when: code sorts mapped objects by id
+    then: the order means nothing; a synthesized id carries no creation time
+
+  req F-3.6:
+    when: a mapped row is addressed
+    then: the address is `echo-fk:<space>:<mount>:<id>`, the row's foreign key [F-3.4] written as a
+          URI in this space; <id> is percent-encoded, and only the mount that issued it reads it
+
+  req F-3.9:
+    when: an `echo-fk` address is written
+    then: it has one spelling: the space is always present, and in <id> every character other than a
+          letter, a digit, `-`, `.`, `_` and `~` is percent-encoded with upper-case hex digits; two
+          addresses name the same row only when they are the same string
+
+  req F-3.7:
+    when: an adapter issues the <id> of a row
+    then: the id is unique within the mount; the SQL adapter writes `<table>/<key>`, and an adapter
+          whose keys are already unique across the mount writes the key alone
+
+  req F-3.8:
+    when: a mapped object is built from a row
+    then: it has both an ECHO id by its mapping's strategy [F-3.1] to [F-3.3] and the address of
+          [F-3.6]; the id names the object in memory and in a query, and the address is what a ref stores
+```
+
+```mdl
+feat F-4: Queries
+
+  req F-4.1:
+    when: db.query runs in a space with a mount
+    then: the replicated sources answer as today, the mount query source answers from MountService, and
+          the engine merges both into one result in the query's order
+
+  req F-4.2:
+    when: a query names no type
+    then: it does not reach mounts; a mount serves a query only when it names a mapped type or filters
+          by id, so global search does not find mapped rows
+
+  req F-4.3:
+    when: the federator plans a query
+    then: it routes to every mount that maps the query's types, and compiles filters, order and limit on
+          mapped columns to one SQL statement per mount
+
+  req F-4.4:
+    when: a predicate names an unmapped field or one the dialect cannot express
+    then: that mount's answer is marked truncated, or the predicate is applied after the fetch when the
+          page is small; the SourceState says which
+
+  req F-4.5:
+    when: a query traverses a ref
+    then: a hop within one source is a SQL join, and a hop across sources is one batched key lookup on
+          the second source; neither costs another client round trip
+
+  req F-4.6:
+    when: several sources answer one ordered query
+    then: the federator merge-sorts their pages by the query's order and cuts to the limit; paging keeps
+          one keyset position per mounted table in one PageCursor
+
+  req F-4.7:
+    when: a caller wants a query a page at a time
+    then: Mounts.page returns one page and a cursor for the next; the cursor holds the last sort key of
+          each mounted table and of the replicated objects, so a page costs each source one keyset read however
+          deep it is, and no object appears on two pages
+
+  req F-4.10:
+    when: a query uses skip instead of a cursor
+    then: each mount applies it as an offset, up to 10,000 rows, and reports truncated beyond that; the
+          offset does not count replicated objects, so a caller that needs exact pages uses Mounts.page
+
+  req F-4.11:
+    when: a caller raises the limit of a live query
+    then: the mount source keeps a cursor per query shape and fetches only the rows past it
+
+  req F-4.8:
+    when: a mount query has no limit
+    then: it gets a limit of 500, and reports truncated only when more rows exist past that limit
+
+  req F-4.9:
+    when: a query joins a mapped type with replicated objects
+    then: the replicated half runs locally and the mapped half is fetched by id in one batched call;
+          EDGE does not join against replicated documents
+
+  req F-4.12:
+    when: a query orders mapped rows
+    then: every source sorts alike, so that their pages merge: text by its UTF-8 bytes, whatever
+          collation the column declares; null first ascending and last descending; an enum by its
+          literal, not by the code in the column; a web API source is the exception [F-15.18]
+```
+
+```mdl
+feat F-5: Refs and loading
+
+  req F-5.1:
+    when: a ref to a mapped row is loaded and the row is not in memory
+    then: the space's own database and feeds are asked first; once they settle unavailable the mount's
+          fallback load backend fetches the row, batching ids that arrive in the same tick into one query by id
+
+  req F-5.2:
+    when: a replicated object refs a mapped row
+    then: the ref carries only the row's address [F-3.6] and the row is not copied into the space;
+          Ref.make on a mapped object produces such a ref
+
+  req F-5.3:
+    when: getObjectById is called for a mapped row
+    then: it answers synchronously from rows already loaded and never fetches
+
+  req F-5.4:
+    when: a bare id must be routed to a mount
+    then: `integer` ids decode, and `hash` and `column` ids are looked up in mountIds; an id found by
+          neither probes only the tables that use the `column` strategy, in one batched call per table
+
+  req F-5.5:
+    when: a ref that carries an `echo-fk` address is loaded
+    then: the address names the mount, and the mount reads the row by the address's id; no id lookup
+          is made
+
+  req F-5.6:
+    when: a replicated object in the space carries the same foreign key as an `echo-fk` address
+    then: the ref still resolves to the mount's row; the space is not searched by foreign key
+
+  req F-5.7:
+    when: a ref or a relation endpoint names a mapped row by an `echo:` address with this space's id
+    then: it is not read as a ref to the row, and no data is migrated to the `echo-fk` form
+```
+
+```mdl
+feat F-6: Writes
+
+  req F-6.1:
+    when: Obj.update changes a mapped object
+    then: the changed fields are coalesced into one `update` Mutation carrying the version that was
+          read, and the source's adapter applies it guarded by key and version
+
+  req F-6.2:
+    when: the guarded update finds the row at another version
+    then: the result is `conflict` with the current row; the client applies it, discards the local change, and raises
+          WriteConflictError on the object's write state
+
+  req F-6.3:
+    when: db.add is called
+    then: it always creates a replicated object; a row is created only with Mounts.create, which
+          returns once the source has assigned the key
+
+  req F-6.4:
+    when: db.remove is called on a mapped object
+    then: one `delete` Mutation is sent with the version
+
+  req F-6.5:
+    when: a type's mapping has no RowVersionStrategy
+    then: the type is read-only and a write is rejected with a typed error
+
+  req F-6.6:
+    when: history, branches, versions or migrations are called on a mapped object
+    then: the call raises UnsupportedOperationError, and every mapped object exposes its WriteState
+
+  req F-6.7:
+    when: a ref field is written
+    then: it is writable when its mapping says so and the target is in the same source; a ref to another
+          source is read-only
+
+  req F-6.8:
+    when: the client is offline
+    then: a write to a mapped object is rejected at once; nothing is queued
+
+  req F-6.9:
+    when: db.flush is called
+    then: it waits for pending mutations
+```
+
+```mdl
+feat F-7: Change notice
+
+  req F-7.1:
+    when: a write passes through EDGE
+    then: EDGE emits { mount, typename, ids } on MountService.changed; clients refetch those ids if loaded and re-run
+          live queries that name the typename
+
+  req F-7.2:
+    when: an outside system writes to the source
+    then: clients see it by refetch: a live query re-runs on focus, on reconnect and on the mount's
+          interval
+
+  req F-7.3:
+    when: many clients run the same query within 5 seconds
+    then: EDGE answers from a result cache keyed by query and cursor, so the source sees one read
+```
+
+```mdl
+feat F-8: Cache and bounded memory
+
+  req F-8.1:
+    when: rows become objects
+    then: the objects are held weakly, so memory follows what callers retain
+
+  req F-8.2:
+    when: a row is fetched
+    then: it is stored in mountRows under a byte budget per space, 200 MB by default, and the least
+          recently used rows are evicted first
+
+  req F-8.3:
+    when: a replicated object refs a mapped row
+    then: the row is pinned: it does not count against the byte budget and is not evicted; pinned rows
+          have their own cap, 10,000 per space by default, past which the least recently used pinned
+          rows become evictable
+
+  req F-8.4:
+    when: a query seen before runs online
+    then: the cached result shows at once, marked stale, and is replaced when the source answers
+
+  req F-8.5:
+    when: the client is offline
+    then: a query seen before answers from mountResults, a ref resolves from mountRows, and every such
+          object is marked stale; a query not seen before returns empty and names its sources as
+          unreachable
+
+  req F-8.6:
+    when: a fan-out query cannot reach one of its sources on its first page
+    then: it returns the rows of the sources it reached and names the missing ones in SourceState; the
+          later pages leave those sources out and still name them
+
+  req F-8.7:
+    when: a source fails on a page reached by a cursor
+    then: the page holds no rows, names the source in SourceState and returns the same cursor, so the
+          caller retries the page and never passes over rows of the failed source
+```
+
+```mdl
+feat F-9: Limits
+
+  req F-9.1:
+    when: a page is built
+    then: it holds at most 1,000 rows or 4 MB of JSON, whichever comes first
+
+  req F-9.2:
+    when: a mount is set, and on first use of each query shape
+    then: the federator reads the statement's query plan and reports a full table scan in SourceState
+
+  req F-9.3:
+    when: a statement runs longer than 5 seconds
+    then: it is cancelled and its source reports timeout
+
+  req F-9.4:
+    when: a query plan needs more than 50 database calls
+    then: it is refused
+
+  req F-9.5:
+    when: a key lookup has more keys than the dialect allows parameters
+    then: the keys travel as one JSON array parameter, so the batch is bounded by statement size
+
+  req F-9.6:
+    when: a text predicate has no full-text table to use and the table is above a row threshold
+    then: the query is refused rather than run as a scan
+
+  req F-9.7:
+    when: a column value is larger than the source's row limit allows
+    then: the column is not mapped; such data is referenced as a blob
+```
+
+```mdl
+feat F-10: Backends
+
+  req F-10.1:
+    when: a query or a mutation reaches a source
+    then: that source's SourceAdapter translates it to its engine's SQL from the query AST or the
+          Mutation and the mapping; the federator holds no SQL, and no ORM library runs in the request
+          path
+
+  req F-10.2:
+    when: a backend is added
+    then: it is a SourceAdapter over an Effect SQL client and passes the adapter contract suite [T-9]
+
+  req F-10.3:
+    when: an integer version column is not available
+    then: a timestamp column may be used, and the mapping validator warns when its resolution is coarser
+          than a millisecond
+
+  req F-10.4:
+    when: the dialect keeps a version for each row itself
+    then: the mapping may use the `system` strategy and the foreign schema needs no version column
+
+  req F-10.5:
+    when: a version is needed for a table that has neither
+    then: the federator does not create a version table in the source; the type stays read-only
+```
+
+```mdl
+feat F-11: Testing without EDGE
+
+  req F-11.1:
+    when: tests run
+    then: the federator, adapters over in-memory SQLite and MountService run in the client's process,
+          with no EDGE and no network
+
+  req F-11.2:
+    when: a fixture is needed
+    then: it is a foreign schema that looks nothing like ECHO, in two databases, with integer and text
+          keys, a join table, a ref that crosses sources and one table with no version column, filled to
+          a chosen row count by a generator
+
+  req F-11.3:
+    when: transport behaviour is tested
+    then: a fault-injecting transport adds latency, drops a source and forces conflicts
+```
+
+```mdl
+feat F-12: Read-only records in ECHO
+
+  desc: |
+    What this design needs from ECHO itself. A full answer is per-peer edit permissions; until those
+    exist, a stub that tells the EDGE peer from every other peer is enough.
+
+  req F-12.1:
+    when: an object is marked read-only for peers other than EDGE
+    then: a change to it that did not come from the EDGE peer is rejected on every peer that receives it
+
+  req F-12.2:
+    when: a client tries to change such an object locally
+    then: the write fails with a typed error before it is stored
+```
+
+```mdl
+feat F-13: Stars and labels on mapped rows
+
+  desc: |
+    A mapped row belongs to another system's database, so it is immutable to annotation, as a feed
+    message is. It is tagged the way plugin-inbox tags a feed message: with the `Tag`, `TagIndex` and
+    `Tagging` of ECHO, where a tag index in the space records which object ids carry which tag.
+
+  req F-13.1:
+    when: a mount is set
+    then: EDGE creates a TagIndex in the space as a child of the Mount record and names it in
+          Mount.annotations; members of the space may write the index, though not the Mount record
+
+  req F-13.2:
+    when: a tag is set on, or removed from, a mapped row
+    then: Tagging records it in the mount's TagIndex under the row's object id; nothing is written to the
+          source, the row is not copied into the space, and the change replicates to every member
+
+  req F-13.3:
+    when: a mapped row and a replicated object are both starred
+    then: both carry the same Tag object, the canonical starred tag of the space; a label is a Tag too,
+          so one label applies to mapped rows and replicated objects alike
+
+  req F-13.4:
+    when: a caller asks for the mapped rows that carry a tag
+    then: the ids come from the TagIndex and the rows from one query by id; the source is not asked
+          which rows are tagged
+
+  req F-13.5:
+    when: a tagged row no longer exists in the source
+    then: a query by id reports it missing and the client removes its memberships from the TagIndex
+
+  req F-13.6:
+    when: the client is offline
+    then: tags can still be set and removed, because the TagIndex is replicated; only the row itself is
+          read-only [F-6.8]
+```
+
+```mdl
+feat F-14: Relations that end on a mapped row
+
+  desc: |
+    A mapped object has the fields its mapping gives it and no others. What a space adds to a row, such
+    as a document of notes, is a replicated object joined to the row by a relation. The relation is
+    stored in the space and holds the row's id; the row is not copied.
+
+  req F-14.1:
+    when: a relation is created whose source or target is a mapped object
+    then: the relation is added to the space, and its endpoint is stored as the row's address
+          [F-3.6] alone; nothing is written to the source
+
+  req F-14.2:
+    when: a mapped object is built from a row
+    then: it carries its own address [F-3.6], so a relation or a Ref.make can name it without a copy [D-27]
+
+  req F-14.3:
+    when: a relation's mapped endpoint is loaded
+    then: the row is fetched through the fallback load backend [D-26]
+
+  req F-14.4:
+    when: a query traverses a relation from mapped rows selected by id
+    then: the space's own relations answer it; no source is asked
+
+  req F-14.5:
+    when: a query traverses a relation from mapped rows selected by a filter
+    then: the source returns at most one page of rows, their ids join the space's relations, and the
+          result is marked truncated when more rows exist
+
+  req F-14.6:
+    when: a relation ends on a mapped row
+    then: the row is pinned in the row cache as a row that a replicated object refs is [D-23]
+
+  req F-14.7:
+    when: the row a relation ends on no longer exists, or its source cannot be reached
+    then: the endpoint loads as missing; the relation and the object at its other end are kept
+```
+
+```mdl
+feat F-15: Web API sources
+
+  desc: |
+    A large dataset behind a web API is mapped where it is [D-51]. One adapter, HttpAdapter, serves
+    every such source; a ServiceProfile tells it how one service spells its requests. OpenAlex is the
+    first profile: institutions as Organization, authors as Person, and works as a new type whose
+    authors are refs to Person.
+
+  req F-15.1:
+    when: a query reaches a source whose dialect is http
+    then: HttpAdapter turns the SourceQuery into GET requests from the mapping and the source's
+          ServiceProfile, and builds rows from the records returned; it runs wherever the federator runs
+
+  req F-15.2:
+    when: HttpAdapter requests a list
+    then: the request names only the fields of the record that the mapping reads
+
+  req F-15.3:
+    when: a predicate is on a field whose mapping names a filter parameter
+    then: it is sent to the service: equal, one of, not, and a range of numbers or dates; a text match
+          uses the field's search parameter; any other predicate follows [F-4.4]
+
+  req F-15.4:
+    when: a query orders by a field whose mapping names no sort parameter
+    then: the query is refused for that mount with UnsupportedQueryError
+
+  req F-15.5:
+    when: a page is read
+    then: the adapter uses the service's own cursor; the position of a row holds its sort values, its
+          key, the cursor of the page it came on and its index in that page; to read the rows after
+          a position the adapter requests that page again and drops the rows up to the index
+
+  req F-15.6:
+    when: a query uses skip [F-4.10]
+    then: the adapter pages by number up to the profile's maxOffset and reports truncated beyond it
+
+  req F-15.7:
+    when: rows are loaded by key, for a ref, an id filter or a hop from another source [F-4.5]
+    then: one key is read at the record's own address, and several are read with one filter per
+          maxKeys keys
+
+  req F-15.8:
+    when: a query asks for the rows whose ref names given rows
+    then: the keys go to the ref field's filter parameter, one request per maxKeys keys
+
+  req F-15.9:
+    when: a ref field's path yields several keys
+    then: with `many` the field is an array of refs; without it the field is a ref to the first key,
+          and a row that the service returns for a later key is dropped from the answer to [F-15.8]
+
+  req F-15.10:
+    when: the service reports how many records match
+    then: Page.total carries that count
+
+  req F-15.11:
+    when: the service refuses a request for rate or for budget
+    then: the source reports `limited` in SourceState with no rows; rows and results already cached
+          still answer, marked stale [F-8.4]; the adapter does not retry within the query
+
+  req F-15.12:
+    when: an http source answers a query
+    then: EDGE keeps the answer in its result cache for the mount's refetchSeconds, which defaults to
+          3,600 for an http source, in place of the 5 seconds of [F-7.3]
+
+  req F-15.13:
+    when: a mapping of an http source is validated
+    then: `writable` and `rowVersion` are refused; every type is read-only and mutate returns
+          NotSupportedError
+
+  req F-15.14:
+    when: a Source holds an API key
+    then: HttpAdapter adds it to each request as the profile directs; it is stored and changed as any
+          Source secret is, and never reaches a client [F-1.4]
+
+  req F-15.15:
+    when: a mount of an http source is set
+    then: each mapped collection is asked for one row with every field, filter, search and sort name
+          the mapping uses; a name the service refuses fails the mount and is reported
+
+  req F-15.16:
+    when: tests run
+    then: HttpAdapter runs against a service in the test's process that holds fixture rows and answers
+          the profile's filter, order, cursor, key and count parameters; recorded responses of the
+          real service fix the shape of its records; no test needs the network [F-11.1]
+
+  req F-15.17:
+    when: a query plan needs more requests than the call limit of [F-9.4]
+    then: it is refused, as a plan of SQL statements is
+
+  req F-15.18:
+    when: a query orders an http source's rows by text
+    then: the rows are merged with those of other sources by UTF-8 bytes as the service ordered them,
+          and the source reports sourceOrder in SourceState; no row is lost or repeated
+```
+
+Where HttpAdapter sits:
+
+```diagram
+diagram flow=down
+group client "Client" {
+  node Query "db.query"
+}
+group fed "Federator, in EDGE or a test" {
+  node Mounts "MountService"
+  node Fed "Federator"
+  node Sql "SqliteAdapter"
+  node Http "HttpAdapter"
+  node Profile "ServiceProfile"
+  node Cache "Result cache"
+}
+group sources "Sources" {
+  node D1 "D1 or DO SQLite"
+  node Api "OpenAlex API"
+  node Fake "In-process service"
+}
+edge Query -> Mounts "query AST"
+edge Mounts -> Fed
+edge Fed -> Cache "refetchSeconds"
+edge Fed -> Sql "SourceQuery"
+edge Fed -> Http "SourceQuery"
+edge Http depends-on Profile "spells requests"
+edge Sql -> D1 "SQL"
+edge Http -> Api "GET with key"
+edge Http -> Fake "tests"
+```
+
+```mdl
+feat F-16: Sources and mounts in the space's settings
+
+  desc: |
+    An admin registers a Source and sets a Mount in Composer, in a "Data sources" panel of the space's
+    settings. The panel is a client of MountService and holds no state of its own: it lists what
+    `mounts` and `sources` emit and calls the admin ops. Every member sees which sources the space
+    reads; only an admin sees where they are and can change them.
+
+  req F-16.1:
+    when: a member opens the space's settings
+    then: a "Data sources" panel lists each Mount of MountService.mounts as one row: its name, its
+          dialect, the ECHO types it maps and the state of its last answer [F-16.11]
+
+  req F-16.2:
+    when: the member is not an admin of the space
+    then: the panel shows no control that changes anything and no address; MountService.sources and
+          every admin op refuse the call, so hiding the controls is not what protects them
+
+  req F-16.3:
+    when: an admin adds a source
+    then: a form takes a name, a dialect, an address and a secret, and for `http` a ServiceProfile and
+          an API key; MountService.setSource refuses a private address [D-60], calls introspect on the
+          source, and stores the Source only when that call succeeds; a failure is shown on the form
+          with its reason and nothing is stored
+
+  req F-16.4:
+    when: a Source has a secret
+    then: the panel shows when it was set and never its value; an admin replaces it by entering a new
+          one, which becomes the next secret until the old one is withdrawn [D-58]
+
+  req F-16.5:
+    when: an admin adds a mount
+    then: the admin picks a Source, MountService.draftMount returns a Mount drafted from its catalog,
+          and the panel shows the draft as a form with one section for each table: whether to include
+          it, the ECHO type it maps to, each column's field, and whether the type is writable
+
+  req F-16.6:
+    when: an admin picks the ECHO type for a table
+    then: the choices are the types registered in the space and "new type"; for an existing type the
+          form marks each required field that no column maps, and the mount cannot be saved while one
+          is unmapped [F-2]
+
+  req F-16.7:
+    when: an admin saves the form
+    then: the panel calls MountService.setMount; when EDGE rejects the mapping the form stays open and
+          marks the table or column EDGE named [F-1.2]
+
+  req F-16.8:
+    when: MountService.setMount succeeds
+    then: the mount appears in the panel of every member through MountService.mounts, and its types
+          answer db.query in open clients without a reload [F-1.7]
+
+  req F-16.9:
+    when: an admin edits a mount
+    then: the same form opens on the current mapping; the mount's name, its tag and each type's
+          id strategy are read-only, because changing any of them changes the address or the id of every
+          row the space already refs; the label is editable
+
+  req F-16.10:
+    when: an admin removes a source
+    then: MountService.removeSource refuses while a mount names it, and the panel lists those mounts
+
+  req F-16.11:
+    when: a source's last answer was failed, timeout, unreachable or limited
+    then: its mounts' rows show that state and the time of the last good answer; members see the
+          state and not the address or the error text of the source
+
+  req F-16.12:
+    when: an admin removes a mount
+    then: the panel asks for confirmation and states how many rows of the mount carry a tag or end a
+          relation; on confirmation EDGE removes the mount and deletes its TagIndex, every relation
+          that ends on one of its rows, and each note such a relation attaches to a row
+
+  req F-16.14:
+    when: a mount is removed and a replicated object holds a plain ref to one of its rows
+    then: the ref is left as it is and resolves to nothing; it resolves again when a mount of the
+          same name is set
+
+  req F-16.13:
+    when: the panel runs in a story or a test
+    then: it takes MountService as a prop and runs against the in-process provider over in-memory
+          SQLite, with an admin and a non-admin identity [F-11.1]
+```
+
+```diagram
+diagram kind=sequence
+node Admin role=actor
+node Panel "Data sources panel"
+node Service "MountService"
+node Source "Source worker"
+node Space "Space"
+edge Admin -> Panel "add source"
+edge Panel calls Service "setSource"
+edge Service calls Source "introspect"
+edge Source returns Service "catalog"
+edge Service returns Panel "SourceInfo"
+edge Admin -> Panel "add mount"
+edge Panel calls Service "draftMount"
+edge Service returns Panel "draft Mount"
+edge Admin -> Panel "edit, save"
+edge Panel calls Service "setMount"
+edge Service sends Space "Mount record"
+edge Service returns Panel "MountsState"
+```
+
+## Scenarios
+
+```mdl
+scenario T-1: Mapped rows and replicated objects arrive in one result
+  given: a space with one replicated Organization, and a mount that maps 200 companies onto Organization
+  when: db.query selects Organization ordered by name with limit 10
+  then:
+    - the result holds 10 objects in name order
+    - the replicated object and the mapped rows are both present
+    - each mapped object carries its foreign key in meta
+  tags: [F-4.1, F-3.4]
+```
+
+```mdl
+scenario T-2: Memory follows rows seen
+  given: a mount over a table of 1,000,000 rows
+  when: 20 pages of 50 rows are queried and the results dropped
+  then:
+    - at most 1,000 row objects were created
+    - heap returns near its starting level after collection
+  tags: [F-8.1]
+```
+
+```mdl
+scenario T-3: A ref from a replicated object to a mapped row resolves
+  given: a replicated Person whose organization refs a mapped Organization
+  when: the ref is loaded after a reload
+  then:
+    - the row loads through the fallback load backend
+    - the row is not an object of the space's database
+  tags: [F-5.1, F-5.2, F-3.3]
+```
+
+```mdl
+scenario T-4: A stale write is a conflict
+  given: a mapped object read at version 3 whose row an outside system has moved to version 4
+  when: Obj.update changes a field and db.flush is awaited
+  then:
+    - the object holds the row at version 4
+    - its write state is conflict with a WriteConflictError
+    - the row in the source is unchanged by this client
+  tags: [F-6.1, F-6.2]
+```
+
+```mdl
+scenario T-5: Offline reads the cache and rejects writes
+  given: a query that ran online, then the transport dropped
+  when: the same query runs, a new query runs, and a mapped object is updated
+  then:
+    - the same query returns its cached objects marked stale
+    - the new query returns empty and names its source unreachable
+    - the update is rejected and nothing is queued
+  tags: [F-8.5, F-6.8]
+```
+
+```mdl
+scenario T-6: An untyped query does not reach a mount
+  given: a space with a mount
+  when: a query with no type filter runs
+  then:
+    - MountService.query is not called
+    - the result holds replicated objects only
+  tags: [F-4.2]
+```
+
+```mdl
+scenario T-7: A query across two sources
+  given: contacts in one source and orders in another, with orders.contact_id naming a contact
+  when: a query traverses from one contact to its orders
+  then:
+    - the federator sends one statement to each source
+    - the client makes one round trip
+  tags: [F-4.5]
+```
+
+```mdl
+scenario T-8: The same data answers the same either way
+  given: one dataset loaded as replicated objects and as a mount
+  when: each query of a corpus runs against both
+  then:
+    - the two result sets are equal for every query the mount serves
+  tags: [F-4, F-11.1]
+```
+
+```mdl
+scenario T-9: Adapter contract
+  given: any SourceAdapter
+  when: the contract suite runs against it
+  then:
+    - introspect, query and mutate behave as on node SQLite
+    - mutate is atomic
+    - its limits are reported and respected
+  tags: [F-10.2]
+```
+
+```mdl
+scenario T-10: A pinned row survives eviction
+  given: a replicated object that refs a mapped row, and a row cache filled past its byte budget
+  when: the client goes offline and the ref is loaded
+  then:
+    - the row resolves from the cache, marked stale
+  tags: [F-8.3]
+```
+
+```mdl
+scenario T-11: Pages do not overlap
+  given: a mount of 10,000 organizations and one replicated organization that sorts first
+  when: Mounts.page is called three times with limit 50, each with the cursor of the page before
+  then:
+    - each page holds exactly 50 objects
+    - the replicated organization is on the first page only
+    - the three pages together equal the first 150 objects of the unpaged query
+  tags: [F-4.7]
+```
+
+```mdl
+scenario T-12: A star on a mapped row lives in the space
+  given: a mount, and a mapped organization that a query returned
+  when: the starred tag is set on it with Tagging and the mount's TagIndex
+  then:
+    - the TagIndex lists the row's id under the starred tag
+    - the row is not an object of the space's database
+    - no statement was sent to the source
+    - a second client of the space sees the star
+  tags: [F-13.2, F-13.3]
+```
+
+```mdl
+scenario T-13: A web API answers an ECHO query
+  given: a mount of the OpenAlex profile over the in-process service, with institutions mapped to Organization
+  when: db.query filters Organization by country, orders by works count descending and limits to 50
+  then:
+    - one request is sent, with the filter, the order and the mapped fields only
+    - 50 organizations are returned in that order, and the page carries the total
+  tags: [F-15.1, F-15.2, F-15.3, F-15.10]
+```
+
+```mdl
+scenario T-14: Pages of a web API do not overlap
+  given: a mount of the OpenAlex profile and one replicated organization that sorts into the first page
+  when: Mounts.page is called three times with limit 50, each with the cursor of the page before
+  then:
+    - each page holds exactly 50 objects
+    - the three pages together equal the first 150 objects of the unpaged query
+    - the second page requests the first page of the service again, and no other request is repeated
+  tags: [F-15.5, F-4.7]
+```
+
+```mdl
+scenario T-15: A spent budget does not empty the result
+  given: a query answered once from OpenAlex, and a service that then refuses every request for budget
+  when: the query runs again
+  then:
+    - the cached rows are returned, marked stale
+    - SourceState names the mount as limited
+  tags: [F-15.11]
+```
+
+```mdl
+scenario T-16: People of an organization across a web API
+  given: authors mapped to Person with a ref to the first of their institutions
+  when: a query asks for the people whose organization is a given institution
+  then:
+    - the institution's key is sent to the authors' filter for that ref
+    - an author whose first institution is another one is not returned
+  tags: [F-15.8, F-15.9]
+```
+
+## Changelog
+
+```mdl
+decision D-1: A mount maps a pre-existing foreign schema onto ECHO types, ids and refs. ECHO does not own the tables.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-2.1, Mount]
+```
+
+```mdl
+decision D-2: A space maps types from several databases into its graph, each up to about 10 GB, and queries fan out across them.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-1.6, F-4.3]
+```
+
+```mdl
+decision D-3: Offline, cached rows stay readable and writes are rejected.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-8.5, F-6.8]
+```
+
+```mdl
+decision D-4: A write is a field-level patch guarded by a row version check.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-6.1]
+```
+
+```mdl
+decision D-5: Writes that pass through ECHO are pushed to clients; writes by other systems are found by refetch.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-7.1, F-7.2]
+```
+
+```mdl
+decision D-6: Sources mount into normal spaces. Mapped types appear in the same space.db beside replicated objects.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-1.1]
+```
+
+```mdl
+decision D-7: Access to mapped data is decided by space membership only.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-1.3]
+```
+
+```mdl
+decision D-8: EDGE compiles the ECHO query AST to SQL with our own compiler over Effect SQL drivers. One mapping yields both strict ECHO types and generic ECHO objects built at runtime.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-10.1, F-2.2, F-2.3]
+```
+
+```mdl
+decision D-9: A mapping may target an existing type such as Person, as well as generated ones.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-2.4]
+```
+
+```mdl
+decision D-10: Mounts plug into the existing database through its query source and load seams; space.db stays the one database.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [Hypergraph, F-4.1, F-5.1]
+  rejected:
+    - A composite database that wraps the replicated database and a separate projected one.
+    - Federation on the client, with the client compiling SQL.
+```
+
+```mdl
+decision D-11: The federator is a library with no Cloudflare dependency, hosted by EDGE in production and in the client's process in tests. Fills in [D-10].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.1, SourceAdapter]
+  why: The request asked for a way to test without EDGE, and one library run in two hosts tests the code that ships.
+```
+
+```mdl
+decision D-12: A row's id comes from one of three strategies: `column`, `integer` or `hash`. Fills in [D-1].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3, IdStrategy, mountIds]
+  why: A ref carries only an id, so the id must lead back to the row. Integer keys decode with no lookup; text and composite keys need a side table.
+  rejected:
+    - Requiring every foreign table to add an ECHO id column: the schema is not ours to change.
+```
+
+```mdl
+decision D-13: A table with no version column is read-only, and a mapping can mark a type or a field read-only. Fills in [D-4] and [D-7].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.5, F-1.3, TypeMapping]
+  why: Without a version there is no check to guard the patch.
+```
+
+```mdl
+decision D-14: Setting or removing a mount is an admin action. Fills in [D-7].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.2]
+  why: A mount exposes an external database to every member of the space.
+```
+
+```mdl
+decision D-15: A fan-out query that cannot reach a source returns what it reached and names the missing sources. Fills in [D-2] and [D-3].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.6, SourceState]
+```
+
+```mdl
+decision D-16: db.add always creates a replicated object; a row is created with an explicit Mounts.create. Fills in [D-9].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.3, Mounts]
+  why: A type can be both replicated and mapped, so the type alone does not say where a new object goes.
+```
+
+```mdl
+decision D-17: A caller pages by raising the limit; there is no new public paging API. Fills in [D-2].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: Existing callers of db.query work unchanged.
+```
+
+```mdl
+decision D-18: The services worker calls MountService, and the caches sit beside it. Fills in [D-10].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, mountRows, mountResults]
+  why: The worker already holds the connection to EDGE and the client's SQLite.
+```
+
+```mdl
+decision D-19: The space holds a read-only copy of each Mount, checked against a hash on every response. Fills in [D-6].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5]
+  why: Clients need the mapping to resolve types offline, and EDGE stays the authority.
+```
+
+```mdl
+decision D-20: A ref field is writable only when its target is in the same source. Fills in [D-4].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.7]
+  why: A write across sources would need a transaction the design does not have.
+```
+
+```mdl
+decision D-21: A query that names no type does not reach mounts.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-4.2]
+```
+
+```mdl
+decision D-22: Mount definitions and the `hash` id side table live in the space's existing Durable Object.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [mounts, mountIds]
+```
+
+```mdl
+decision D-23: A row that a replicated object refs is pinned in the row cache, with a cap on pinned rows.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-8.3]
+```
+
+```mdl
+decision D-24: The cap on pinned rows defaults to 10,000 per space, and past it the least recently used pinned rows become evictable. Fills in [D-23].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.3, mountRows]
+```
+
+```mdl
+decision D-25: FieldMapping has `concat` and `enum` kinds beside `column`, `ref` and `const`. Fills in [D-1].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [FieldMapping]
+  why: Mapping a table with split name columns and an integer status code onto Person and Organization needed both.
+```
+
+```mdl
+decision D-26: The hypergraph gains a fallback load backend per space, asked only after the space's own database and feeds settle unavailable. Fills in [D-10].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Hypergraph, F-5.1]
+  why: The hypergraph routes an id to a private per-space backend, so a mount had no way to resolve a ref. Asking the mount last adds no cost to an object the space holds.
+```
+
+```mdl
+decision D-27: A ref from a replicated object to a mapped row carries only the id, and Ref.make on a mapped object produces such a ref. Fills in [D-6].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.2]
+  why: A ref built from the row object adds the row to the space when its holder is added, which copies the table into replicated documents.
+```
+
+```mdl
+decision D-28: Approve the design: [D-11] to [D-20].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-29: Whether mount queries on the space Durable Object's single thread slow sync is not settled here; it is measured when EDGE hosts the federator. Fills in [D-22].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [mounts, MountService]
+  why: The load depends on real query traffic, which does not exist yet.
+```
+
+```mdl
+decision D-30: Mounts.create takes the database from an Effect `Database` requirement, not as its first argument.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [Mounts]
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067155158
+```
+
+```mdl
+decision D-31: The source database must support row versions: in its schema, in the database's own metadata, or in a table we create.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-6.5, RowVersionStrategy]
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067153461
+```
+
+```mdl
+decision D-32: ECHO supports read-only records, or per-peer edit permissions, with at least a stub that tells EDGE peers from other peers until Keyhive.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-12]
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067163578
+```
+
+```mdl
+decision D-33: MountService is a `Service` contract of `@dxos/compute`: methods `query`, `mutate`, `setMount` and `removeMount`, a reactive property `mounts`, and an event `changed`.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, F-11.1]
+  why: A contract carries a schema for each member, so RPC and HTTP on EDGE come with it, and a provider in the client's process is called directly, which is the in-process test host this spec needs.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067137690
+```
+
+```mdl
+decision D-34: MountService has one read verb and one write verb. A lookup by id is a query; create, update and delete are Mutation messages sent to `mutate`.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, Mutation, MutationResult, F-6]
+  why: The query AST already selects by id, and one message type for writes lets several changes to one source apply atomically.
+  rejected:
+    - Separate get, create, patch and remove ops: four shapes for what two cover.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067144294
+```
+
+```mdl
+decision D-35: Each SourceAdapter translates queries and mutations to its own engine's SQL, and the federator holds no SQL.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceAdapter, F-10.1]
+  why: Dialects differ in more than quoting, and an adapter that takes ECHO terms can also front a backend that is not SQL. This places the compiler of [D-8] inside the adapter; adapters of one dialect share it, and no ORM library is used.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067144294
+```
+
+```mdl
+decision D-36: `describe` and the hash on every response are replaced by the reactive property `mounts`, whose value is every Mount of the space and a hash.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, MountsState, F-1.7]
+  why: A property states what a client receives and when it changes, which the op did not.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067139021
+```
+
+```mdl
+decision D-37: EDGE, not the admin's client, writes the copy of each Mount into the space, as a read-only record. Fills in [D-32].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5, Mount]
+  supersedes: D-19
+  why: The mapping decides what members can read and write in the source, so only the party that enforces access may change it.
+  source: https://github.com/dxos/dxos/pull/14947#discussion_r5067146642
+```
+
+```mdl
+decision D-38: A row version comes from a column or from the engine's own per-row version. The federator creates no version table in a source. Fills in [D-31].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [RowVersionStrategy, F-10.4, F-10.5]
+  why: A table we create is bumped only by writes that pass through EDGE, so a write by the system that owns the database would go unseen and the check would pass on stale data. Creating it also changes a schema that [D-1] says is not ours.
+```
+
+```mdl
+decision D-39: Approve [D-24], [D-25], [D-26], [D-27], [D-29], [D-33], [D-34], [D-35], [D-36], [D-37] and [D-38].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-40: The design supports paged queries.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-4.7]
+  supersedes: D-17
+```
+
+```mdl
+decision D-41: A page is fetched with Mounts.page, which returns the objects and an opaque keyset cursor that covers every source and the replicated objects. Fills in [D-40].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Mounts, Page, PageCursor, F-4.7, F-4.10, F-4.11]
+  why: In the spike, skip and limit over a merged result gave a first page of 51 objects for a limit of 50, because the offset reached the mount but not the replicated objects. A cursor with one position for each side has no such gap, and a keyset read costs the same at any depth.
+  rejected:
+    - Offset paging through skip alone: a deep page reads and discards every row before it, and it miscounts when replicated objects share the result.
+    - Paging on the query result object itself: that changes the ECHO query API for every caller, and only mounts need it today.
+```
+
+```mdl
+decision D-42: Mapped rows support stars and labels, through the same abstraction plugin-inbox uses to put annotations on immutable records.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-13]
+```
+
+```mdl
+decision D-43: Each mount has one TagIndex in the space, created by EDGE with the Mount record and writable by members. Fills in [D-42].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Mount, F-13.1, F-13.6]
+  why: An index that the first client to tag creates would be created twice by two clients at once, and each would hold half the stars. The Mount record itself is read-only to members [D-37], so the index is a separate object.
+  rejected:
+    - One TagIndex for the whole space: a mount that is removed would leave its memberships behind with nothing to find them by.
+```
+
+```mdl
+decision D-44: Tags are never pushed to the source; rows that carry a tag are found from the TagIndex and fetched by id. Fills in [D-42].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-13.2, F-13.4, F-13.5]
+  why: The foreign schema is not ours to add a column to [D-1], and a star is a fact about the space, not about the other system's data.
+```
+
+```mdl
+decision D-45: Approve [D-41], [D-43] and [D-44].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+question Q-1: How does the UI show a mapped object's write state and stale flag?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [WriteState, F-6.6]
+  context: This spec defines the state. Nothing yet says where a user sees a conflict or a stale row.
+  options:
+    - Per object: a badge on the object wherever it is rendered.
+    - Per view: one status line for the query a view shows.
+    - Later: leave it to the first plugin that edits mapped data.
+```
+
+```mdl
+question Q-2: Which public dataset does the test fixture map?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.2]
+  context: The user asked for a public dataset, such as top-rated GitHub or npm projects, to map in part onto the fixture database.
+  options:
+    - GitHub by script: top-starred repositories with owners and contributors, fetched into a local file and not committed.
+    - GitHub sample: a few hundred organizations and repositories with no person data, committed.
+    - npm: top packages and their maintainers.
+    - Synthetic: keep the generated data only.
+```
+
+```mdl
+question Q-3: May a table with no row version be written by comparing the old values of the changed fields?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.5, RowVersionStrategy]
+  context: |
+    The update would succeed only if each changed column still holds the value the client read. It
+    needs no version column and no table of ours, and it detects a concurrent change to the same
+    fields, but not to other fields of the row.
+  options:
+    - Yes: add a `fields` strategy, so most foreign tables are writable.
+    - No: a table with no version stays read-only.
+```
+
+```mdl
+question Q-4: Is a row that carries a tag pinned in the row cache, as a row that a replicated object refs is?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.3, F-13]
+  context: A starred row is one the user chose to keep track of, so it is a likely thing to open offline. Pinning it spends the pinned-row cap of [D-24].
+  options:
+    - Pin: tagged rows are pinned and count against the same cap.
+    - Do not pin: tagged rows are evicted like any other row.
+```
+
+```mdl
+question Q-5: How does a developer add a Source to EDGE?
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [Source, SourceAdapter, F-1.2]
+  context: The spec says EDGE holds each Source and an admin sets a Mount that names one, but not how a Source comes to exist, nor whether a plugin takes part.
+  options:
+    - Own worker: the developer deploys a Worker or Durable Object that serves the SourceAdapter contract next to its database, and an admin registers its address and a secret as a Source. A plugin ships the types and the Mount, never backend code.
+    - EDGE binding: an operator adds a D1 or Durable Object binding to the EDGE deployment and a Source that names it. Only databases in our Cloudflare account can be mounted.
+    - Plugin: a plugin contributes the adapter as a capability and EDGE loads it. EDGE would run third-party code.
+```
+
+```mdl
+question Q-6: How does EDGE prove to a Source that a request comes from EDGE?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source, SourceAdapter]
+  context: A Source holds a secret, but the spec does not say what form it takes. A Source that is its own worker ([Q-5]) is reachable on the network, so knowing its address must not be enough to query it.
+  options:
+    - Signed request: EDGE signs each request and a timestamp with the secret, so a captured request cannot be sent again.
+    - Bearer token: EDGE sends the secret in a header. A captured request can be sent again until the secret changes.
+    - Mutual TLS: EDGE and the Source each present a certificate. No secret travels in a request.
+```
+
+```mdl
+question Q-7: How is a Source's secret changed and withdrawn?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source]
+  context: A secret that leaks must stop working, and a change must not cut off queries that are in flight.
+  options:
+    - Two secrets: a Source accepts a current and a next secret, so an admin changes one side at a time with no gap.
+    - One secret: an admin replaces the secret on both sides, and queries fail in between.
+```
+
+```mdl
+question Q-8: Where does EDGE keep a Source's secret?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source, F-1.2]
+  context: Mount definitions live in the space's Durable Object ([D-22]). A secret kept beside them is readable by anything that reads that storage.
+  options:
+    - Encrypted apart: the secret is encrypted at rest in a store of its own, and the Source record holds only a reference to it.
+    - With the Source: the secret is a field of the Source record in the space's Durable Object.
+```
+
+```mdl
+question Q-9: May a Source name any address?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source]
+  context: EDGE calls the address an admin gives. An address inside our own network would let an admin of one space make EDGE call a service that the admin cannot reach.
+  options:
+    - Public only: EDGE refuses an address that resolves to a private or internal host.
+    - Allow list: an operator lists the hosts a Source may name.
+    - Any: EDGE calls whatever address the admin gives.
+```
+
+```mdl
+decision D-46: SourceAdapter.query takes a SourceQuery, with a position, key constraints, an id resolver and the space's mounts, and returns a SourceAnswer with a position for each row. It returns no cursor; the federator owns it. Fills in [D-35] and [D-41].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceAdapter, SourceQuery, SourceAnswer]
+  why: The federator takes only some of the rows a source returns when it merges, so only the federator knows where the page ended. The key constraints carry a hop across sources, and the resolver keeps the id store out of the adapter.
+```
+
+```mdl
+decision D-47: PageCursor counts the objects already returned, lists the tables that did not answer the first page, and keys positions by `mount/table`, each a position, `start` or `done`. Fills in [D-41].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [PageCursor, F-4.6, F-4.7]
+  why: One query can read several tables of a mount, so a mount name does not identify a position. The count lets a query's own limit hold over all pages, and `start` and `done` tell a table not yet read from one that is used up.
+```
+
+```mdl
+decision D-48: mountIds records `column` ids as well as `hash` ids. Fills in [D-12] and [D-22].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [mountIds, F-3.1, F-5.4]
+  why: A `column` id does not say which table holds it, so without a record each lookup probes every table that uses the strategy.
+```
+
+```mdl
+decision D-49: A source that fails on a page reached by a cursor makes that page return no rows and the same cursor. Fills in [D-15] and [D-41].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.6, F-8.7]
+  why: Rows taken past a failed source would put its own rows out of order once it answers.
+```
+
+```mdl
+decision D-50: Mapped rows sort by the UTF-8 bytes of text, with null first ascending and last descending, and enums by literal. Fills in [D-41].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.12, F-4.6]
+  why: The merge compares values from several sources, so all must sort by one rule. The codes of an enum can differ between tables, while its literals belong to the ECHO type.
+```
+
+```mdl
+decision D-51: A large external dataset behind a web API is not copied into a SQL database. A virtual adapter maps ECHO queries onto OpenAPI calls to the service that holds it.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [Source, SourceAdapter]
+```
+
+```mdl
+decision D-52: Own worker. A developer deploys a Worker or Durable Object that serves the SourceAdapter contract next to its database, and an admin registers its address and a secret as a Source. A plugin ships the types and the Mount, never backend code.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-5
+  affects: [Source, SourceAdapter, F-1.2]
+```
+
+```mdl
+decision D-53: OpenAlex. Its authors, institutions and works are mapped through the virtual adapter of [D-51], as one service whose API filters and sorts on the most fields.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-2
+  affects: [F-11.2, SourceAdapter]
+```
+
+```mdl
+decision D-54: An answer is truncated only when more rows exist past a limit or a cap. A query with no limit whose whole result fits is not truncated.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-4.8]
+```
+
+```mdl
+decision D-55: A source that returns exactly as many rows as it was asked for counts as having more rows. Fills in [D-54].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: A source is asked for the limit and no row more, so it cannot tell a full last page from a cut one. The page after it is empty and ends the walk.
+  rejected: Asking each source for one row past the limit, which changes how pages merge and where the page caps fall.
+```
+
+```mdl
+decision D-56: Approve [D-46] to [D-50] and [D-55].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-57: Signed request. EDGE signs each request and a timestamp with the Source's secret, so a captured request cannot be sent again.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-6
+  affects: [Source, SourceAdapter]
+```
+
+```mdl
+decision D-58: Two secrets. A Source accepts a current and a next secret, so an admin changes one side at a time with no gap.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-7
+  affects: [Source]
+```
+
+```mdl
+decision D-59: Encrypted apart. A Source's secret is encrypted at rest in a store of its own, and the Source record holds only a reference to it.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-8
+  affects: [Source, F-1.2]
+```
+
+```mdl
+decision D-60: Public only. EDGE refuses a Source address that resolves to a private or internal host.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-9
+  affects: [Source]
+```
+
+```mdl
+decision D-61: What a space adds to a mapped row is joined to it by a relation, because a field cannot be added to a mapped object. The first case is a markdown document, created when it is first needed.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-14]
+```
+
+```mdl
+decision D-62: A relation may end on a mapped row; it is stored in the space.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-14.1]
+```
+
+```mdl
+decision D-63: The mapped endpoint of a relation is stored as the row's address alone, and a mapped object carries that address. Fills in [D-62].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-14.1, F-14.2]
+  why: A ref to a mapped row is already stored this way [D-27], and feed objects already carry their own address for the same purpose.
+  rejected: A replicated stand-in object per row, which gives each annotated row a second identity to keep in step.
+```
+
+```mdl
+decision D-64: A traversal from mapped rows selected by id is answered from the space's relations alone; one from rows selected by a filter asks the source for one page of rows at most. Fills in [D-62].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-14.4, F-14.5]
+  why: Relations are replicated, so only the choice of rows needs the source, and an id needs no choice.
+  rejected: Sending the relation's ids to the source to join there, which no source can do for data it does not hold.
+```
+
+```mdl
+decision D-65: A relation whose row is missing or unreachable is kept, and the row it ends on is pinned in the row cache. Fills in [D-62].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-14.3, F-14.6, F-14.7]
+  why: A source that cannot be reached looks the same as a deleted row, and deleting the relation would lose the document's link for good.
+  rejected: Removing the relation when its row is reported missing, as a tag membership is removed [F-13.5].
+```
+
+```mdl
+decision D-66: Approve [D-63] to [D-65].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-67: A web API source is served by one HttpAdapter inside the federator, with a ServiceProfile for each service. OpenAlex is the first profile. Fills in [D-51].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source, HttpEndpoint, ServiceProfile, SourceAdapter, F-15.1]
+  why: Services differ in how a filter, an order, a cursor and a batch of keys are spelled and not in the plan, as SQL dialects share one compiler. A web API holds no database of ours, so a worker of our own beside it [D-52] would only add a hop.
+  rejected: Generating the adapter from an OpenAPI document, which names a service's parameters and does not say which one is a cursor or a batch of keys.
+```
+
+```mdl
+decision D-68: An http source uses TypeMapping and FieldMapping as they are: `table` is a collection and `column` is a path into the record. A field adds the names of its filter, search and sort parameters, `many` for a ref with several keys, and an id may strip a prefix. Fills in [D-51].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TypeMapping, FieldMapping, IdStrategy, F-15.3, F-15.4, F-15.9]
+  why: Ids, refs, the row cache and the client read one mapping, so a second mapping type would fork all four. OpenAlex names the filter of a field apart from the field: `display_name` is read and `display_name.search` finds text in it.
+  rejected: A mapping that names operations and response paths of an OpenAPI document.
+```
+
+```mdl
+decision D-69: An http source pages with the service's own cursor. A row's position carries the cursor of its page and its index in it, after the sort values and the key. Fills in [D-46].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceAnswer, F-15.5, F-15.6]
+  why: The federator may take only part of a source's page, so it resumes after a row and not after a page. OpenAlex cannot filter text by range (`display_name:>M` matched no author), so the position cannot be sent as a filter; its page numbers stop at 10,000 records.
+  rejected: Building the service's cursor from a row, whose format is not documented.
+```
+
+```mdl
+decision D-70: Every type of an http source is read-only. Fills in [D-51].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.13]
+  why: OpenAlex has no write operations, and a write to a web API has no row version to compare.
+  rejected: Mapping create, update and delete onto POST, PATCH and DELETE operations, which waits for a service that needs it.
+```
+
+```mdl
+decision D-71: A service that refuses a request for rate or budget makes its source `limited`, and cached rows still answer. An http source's answers are cached for the mount's refetchSeconds, 3,600 by default. Fills in [D-51].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceState, F-15.11, F-15.12]
+  why: OpenAlex bills each request: a list costs 1 credit, a text search 10 and one record by id none, against 1,000 credits a day with no key and 10,000 with a free key. Its data changes daily at most, and its changed-since filter needs a paid plan, so five seconds of cache would spend the budget on answers that cannot differ.
+  rejected: Retrying inside the query, which holds a page open while the budget stays spent.
+```
+
+```mdl
+decision D-72: A ref field whose path yields several keys is an array of refs when the mapping says `many`, and otherwise a ref to the first key. Fills in [D-68].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [FieldMapping, F-15.9]
+  why: An OpenAlex author lists several institutions and Person has one organization; a work lists its authors, and the new work type can hold them all. The authors' filter by institution matches any of an author's institutions, so the answer drops the authors whose first one differs.
+  rejected: A relation object generated for each pair, which no source can hold [D-62].
+```
+
+```mdl
+decision D-73: An http mount is checked against the live service when it is set, and tested against a service in the test's process. Fills in [D-67].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.15, F-15.16]
+  why: OpenAlex answers an unknown field, filter or select name with an error that lists the valid ones, so one row per collection proves a mapping. A recorded response fixes a shape and cannot answer a query the recording did not make.
+  rejected: Tests that call the live service, which spend a shared daily budget and need the network.
+```
+
+```mdl
+question Q-10: How is a text-ordered page of a web API merged with other sources?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.12, F-15]
+  context: Every source must sort text by its UTF-8 bytes so that pages merge [F-4.12]. A web API sorts text by its own rule and takes no parameter to change it. Person and Organization are existing types, so a query ordered by name in a space with an OpenAlex mount merges its rows with replicated objects and with rows of other mounts. Orders by a number or a date are not affected.
+  options:
+    - Merge as given: the page is merged by UTF-8 bytes although the service ordered it by its own rule; a row can appear a few places from where it belongs, and SourceState says the order is the source's.
+    - Refuse: a text-ordered query that would merge a web API source with anything else is refused for that mount.
+    - Sort in the federator: the adapter fetches up to 1,000 matching rows, the federator sorts them, and the answer is truncated past that.
+```
+
+```mdl
+decision D-74: Merge as given.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-10
+  affects: [F-15.18, F-4.12, SourceState]
+```
+
+```mdl
+decision D-75: Approve [D-67] to [D-73].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-76: An admin registers a Source and sets a Mount in a panel of the space's settings.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-16]
+```
+
+```mdl
+decision D-77: A Source belongs to one space and is stored in that space's Durable Object. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Source, sources, F-16.3]
+  why: The only role the spec has is the admin of a space, and mounts already live there ([D-22]). A Source shared by several spaces needs an owner above the space, which nothing defines.
+  rejected: A Source registered once for an account and named by many spaces. It saves entering the secret again, and needs a new role to decide who may name it.
+```
+
+```mdl
+decision D-78: MountService gains `sources`, `setSource`, `removeSource` and `draftMount`, all admin only. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [MountService, SourceInfo, F-16.2, F-16.5]
+  why: The panel then has one service and one membership check, the same as for queries. `draftMount` runs introspect on EDGE because the Source and its secret never reach a client ([F-1.4]).
+  rejected: A separate admin service. It would repeat the space scope and the credential check of MountService.
+```
+
+```mdl
+decision D-79: A secret is written and never read back; the panel shows only when it was set. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SourceInfo, F-16.4]
+  why: A second admin, or a stolen admin session, must not be able to read a secret that another admin entered.
+```
+
+```mdl
+decision D-80: The mapping is edited as a form drafted from the source's catalog, one section for each table. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-16.5, F-16.6, F-16.7]
+  why: An admin can only pick tables and columns the source has, so most rejections of [F-1.2] cannot be typed. The draft makes a first mount a review, not an authoring task.
+  rejected: Editing the Mount as JSON. It is the fastest to build, and every error is found only when EDGE rejects it.
+```
+
+```mdl
+decision D-81: Every member sees the mounts and their state; only an admin sees a source's address and errors. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-16.1, F-16.2, F-16.11]
+  why: A member whose query returns nothing needs to know a source is down. The address and the error text can name internal hosts and tables the mapping does not expose.
+```
+
+```mdl
+decision D-82: A mount's tag and its types' id strategies cannot be changed once set. Fills in [D-76].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-16.9, Mount, IdStrategy]
+  why: Both are inputs to a row's id ([F-3]). Changing one orphans every ref, tag and relation in the space that names a row of the mount.
+```
+
+```mdl
+question Q-11: What happens to tags and relations on a mount's rows when the mount is removed?
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-16.12, F-13, F-14]
+  context: Stars, labels and notes on mapped rows are replicated objects in the space. They name rows by id, and the ids resolve only while the mount exists.
+  options:
+    - Keep: they stay in the space and resolve again if the same mount is set again with the same tag.
+    - Delete: removing the mount deletes its TagIndex and every relation that ends on one of its rows.
+    - Ask: the confirmation offers both, and the admin chooses each time.
+```
+
+```mdl
+decision D-83: Delete.
+  date: 2026-12-27
+  by: user:richburdon
+  answers: Q-11
+  affects: [F-16.12, F-13, F-14]
+```
+
+```mdl
+decision D-84: Approve [D-77] to [D-82].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-85: Removing a mount also deletes the notes attached to its rows.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-16.12, F-14]
+```
+
+```mdl
+decision D-86: A ref to a mapped row uses a new address scheme, `echo-fk:<space>:<mount>:<mount-specific-id>`.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-3.6, F-5.2, F-14.1]
+```
+
+```mdl
+decision D-87: The `echo-fk` address aligns with the foreign key an object carries in its keys.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-3.4, F-3.6]
+```
+
+```mdl
+decision D-88: The table is not part of the address. It is an internal detail of the SQL adapter, and other adapters may have no tables.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-3.6, F-3.7]
+```
+
+```mdl
+decision D-89: A plain ref to a mapped row and the mapped endpoint of a relation both store the `echo-fk` address. Fills in [D-86].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-63
+  affects: [F-5.2, F-14.1, F-14.2]
+  why: An address in the `echo:` scheme with this space's id reads as an object the space holds, which is how the host loses the relation; one form for both keeps a ref and a relation resolving the same way. It also changes the stored form that [D-27] gave a plain ref.
+  rejected: The `echo-fk` address for relations only, which leaves plain refs to mapped rows looking like local objects.
+```
+
+```mdl
+decision D-90: The address's mount segment is the mount's name, the `source` of the foreign key. Fills in [D-87].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.4, F-3.6]
+  why: A foreign key's source is a name everywhere else, and the address is the same pair. The cost is that a mount's name is its identity: a renamed mount is a removed mount and a new one.
+  rejected: The mount's 16-bit tag, which survives a rename but is not what the object's foreign key holds.
+```
+
+```mdl
+decision D-91: The id in the address is unique within the mount, and the adapter that issues it makes it so; the SQL adapter writes `<table>/<key>`. Fills in [D-88].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.4, F-3.7]
+  why: SQL keys repeat across tables, so without the table two rows of one mount share an address. Putting it inside the id keeps the address free of tables, and moves it out of the foreign key's source, which was `<mount>/<table>`.
+```
+
+```mdl
+decision D-92: The id is percent-encoded in the address. Fills in [D-86].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.6]
+  why: A key may hold a colon or a slash: an OpenAlex key is a URL, and a composite key joins several values.
+  rejected: Reading the id as everything after the third colon, which works only while no later segment is added.
+```
+
+```mdl
+decision D-93: A mapped object keeps an ECHO id by its mapping's strategy, beside the address. Fills in [D-86].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.8, F-5.5]
+  why: Obj.id, the row cache and Filter.id take an entity id, and the address is not one.
+```
+
+```mdl
+decision D-94: An `echo-fk` address has one spelling: the space is always present, and the id is percent-encoded by one fixed rule. Fills in [D-92].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.9]
+  why: The reverse-ref index files a ref of a scheme it does not know under the string as written and matches it exactly, so two spellings of one row would not find each other's refs.
+  rejected: Normalizing in the index as it does for `echo:` addresses, which makes the host parse a scheme it otherwise only stores.
+```
+
+```mdl
+decision D-95: An `echo-fk` ref resolves through its mount only, never to a replicated object that carries the same foreign key. Fills in [D-87].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.5, F-5.6]
+  why: Foreign keys have no index: the foreign-key filter walks the keys inside each object's stored snapshot, so a lookup per ref load is a scan of the space.
+  rejected: Asking the space first and the mount second, as [F-5.1] does for an id.
+```
+
+```mdl
+decision D-96: Approve [D-94] and [D-95].
+  date: 2026-12-27
+  by: user:richburdon
+```
+
+```mdl
+decision D-97: A mount's name is fixed once set, and the panel shows it read-only. A separate display label can be edited freely.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [Mount, F-16.9, F-3.6]
+```
+
+```mdl
+decision D-98: A plain ref to a row of a removed mount is left dangling. It resolves to nothing, as a ref to a deleted object does, and resolves again if a mount of the same name is set.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-16.14, F-5.5]
+```
+
+```mdl
+decision D-99: No migration. The `echo-fk` address replaces the earlier stored form outright, and the earlier form is not read.
+  date: 2026-12-27
+  by: user:richburdon
+  affects: [F-5.7]
+```
+
+```mdl
+decision D-100: Approve [D-89] to [D-93].
+  date: 2026-12-27
+  by: user:richburdon
+```

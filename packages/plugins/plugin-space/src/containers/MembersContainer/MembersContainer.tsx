@@ -11,9 +11,10 @@ import * as AppAnnotation from '@dxos/app-toolkit/AppAnnotation';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Annotation, Obj } from '@dxos/echo';
+import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import { useConfig } from '@dxos/react-client';
-import { type SpaceMember_Role, useSpaceInvitations } from '@dxos/react-client/echo';
+import { SpaceMember_Role, useSpaceInvitations } from '@dxos/react-client/echo';
 import { useContacts } from '@dxos/react-client/halo';
 import {
   type CancellableInvitationObservable,
@@ -198,6 +199,35 @@ export const MembersContainer = ({ space, createInvitationUrl, heading = true }:
   );
   const showContactPicker = isSurfaceAvailable({ type: AppSurface.ContactPicker, data: contactPickerData });
 
+  const emailInvitationData = useMemo(
+    (): AppSurface.EmailInvitationData => ({
+      space,
+      createLink: async () => {
+        const { data: invitation, error } = await invokePromise(SpaceOperation.Share, {
+          space,
+          type: Invitation_Type.DELEGATED,
+          authMethod: Invitation_AuthMethod.KNOWN_PUBLIC_KEY,
+          multiUse: false,
+          target: target && Obj.getURI(target),
+          role: SpaceMember_Role.EDITOR,
+        });
+        if (error) {
+          throw error;
+        }
+        invariant(invitation, 'missing invitation');
+        const code = await new Promise<string>((resolve, reject) => {
+          invitation.subscribe((current) => {
+            if (current.state === Invitation_State.CONNECTING) {
+              resolve(InvitationEncoder.encode(current));
+            }
+          }, reject);
+        });
+        return { link: createInvitationUrl(code), cancel: () => invitation.cancel() };
+      },
+    }),
+    [space, target, invokePromise, createInvitationUrl],
+  );
+
   const [selectedInvitation, setSelectedInvitation] = useState<CancellableInvitationObservable | null>(null);
   const handleSend = (event: { type: 'selectInvitation'; invitation: CancellableInvitationObservable }) => {
     setSelectedInvitation(event.invitation);
@@ -222,6 +252,7 @@ export const MembersContainer = ({ space, createInvitationUrl, heading = true }:
                 <Surface.Surface type={AppSurface.ContactPicker} data={contactPickerData} limit={1} />
               </Form.FieldSet>
             )}
+            <Surface.Surface type={AppSurface.EmailInvitation} data={emailInvitationData} limit={1} />
             <Form.FieldSet
               label={t('invitations.label')}
               description={selectedInvitation ? undefined : t('space-invitation.description')}

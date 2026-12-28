@@ -54,6 +54,24 @@ describe('createRenderer', () => {
     expect(toolkitTags(rendered)).toBe(1);
   });
 
+  test('each panel names its own run, whose payload stays out of the document', ({ expect }) => {
+    const call = (toolCallId: string): ContentBlock.ToolCall => ({
+      _tag: 'toolCall',
+      toolCallId,
+      name: 'eval',
+      input: JSON.stringify({ code: 'long payload' }),
+      providerExecuted: false,
+    });
+    const run = message([call('1'), { _tag: 'text', text: 'Next' }, call('2')]);
+    const rendered = createRenderer('normal')(run);
+    expect(markdown(rendered)).toBe('<toolkit data="0"></toolkit>\n\nNext\n\n<toolkit data="1"></toolkit>');
+    expect(runs(rendered)).toMatchObject([[{ toolCallId: '1' }], [{ toolCallId: '2' }]]);
+
+    // The debug view has no widget to read the run, so its text shows it.
+    expect(markdown(createRenderer('debug')(run))).toContain('"code": "long payload"');
+    expect(runs(createRenderer('debug')(run))).toBeUndefined();
+  });
+
   test('an error row keeps its payload in every view, whatever the message holds', ({ expect }) => {
     const row = { title: 'Failed', message: 'Bad <tag> & "quote" in echo://SPACE1/OBJ1, then\n\nnext', actions: [] };
     const failed = message([{ _tag: 'text', text: errorTag(row) }]);
@@ -194,13 +212,48 @@ describe('createRenderer', () => {
       message([
         { _tag: 'stats' },
         ContentBlock.Text.make({ text: 'Scheduled alarm fired.', disposition: 'synthetic' }),
-        { _tag: 'toolCall', toolCallId: '1', name: 'a', input: '{}', providerExecuted: false },
-        { _tag: 'toolResult', toolCallId: '1', name: 'a', providerExecuted: false, result: 'ok' },
       ]),
     );
 
-    expect(markdown(rendered)).toContain('<synthetic>Scheduled alarm fired.</synthetic>');
-    expect(toolkitTags(rendered)).toBe(1);
+    expect(markdown(rendered)).toBe('<synthetic>Scheduled alarm fired.</synthetic>');
+  });
+
+  test('a synthetic notice collapses into the tool panel when activity follows it', ({ expect }) => {
+    const render = createRenderer('normal');
+    const folded = render(
+      userMessage([
+        ContentBlock.Text.make({ text: 'Mode: supervisor. Plan, do not work.', disposition: 'synthetic' }),
+        { _tag: 'toolCall', toolCallId: '1', name: 'step_add', input: '{}', providerExecuted: false },
+        { _tag: 'toolResult', toolCallId: '1', name: 'step_add', providerExecuted: false, result: 'ok' },
+        ContentBlock.Text.make({ text: 'Skills enabled in this turn.', disposition: 'synthetic' }),
+        { _tag: 'toolCall', toolCallId: '2', name: 'eval', input: '{}', providerExecuted: false },
+        { _tag: 'toolResult', toolCallId: '2', name: 'eval', providerExecuted: false, result: 'ok' },
+      ]),
+    );
+
+    expect(markdown(folded)).not.toContain('<synthetic>');
+    expect(toolkitTags(folded)).toBe(1);
+    expect(runs(folded)).toMatchObject([
+      [
+        { _tag: 'text', text: 'Mode: supervisor. Plan, do not work.' },
+        { _tag: 'toolCall', name: 'step_add' },
+        { _tag: 'toolResult', name: 'step_add' },
+        { _tag: 'text', text: 'Skills enabled in this turn.' },
+        { _tag: 'toolCall', name: 'eval' },
+        { _tag: 'toolResult', name: 'eval' },
+      ],
+    ]);
+
+    // A synthetic prompt with no activity after it still renders its own panel.
+    const trailing = render(
+      userMessage([
+        { _tag: 'toolCall', toolCallId: '1', name: 'eval', input: '{}', providerExecuted: false },
+        { _tag: 'toolResult', toolCallId: '1', name: 'eval', providerExecuted: false, result: 'ok' },
+        ContentBlock.Text.make({ text: 'keep going', disposition: 'synthetic' }),
+      ]),
+    );
+    expect(toolkitTags(trailing)).toBe(1);
+    expect(markdown(trailing)).toContain('<synthetic>keep going</synthetic>');
   });
 
   // A message the renderer maps to nothing is dropped as an empty row, so a synthetic-only turn
@@ -214,7 +267,7 @@ describe('createRenderer', () => {
 
   // The runtime feeds a background tool's outcome back as a synthetic prompt; it is a result, not input.
   test('a recovered background result renders in the tool panel, not as a prompt', ({ expect }) => {
-    const text = renderUser(
+    const rendered = createRenderer('normal')(
       userMessage([
         ContentBlock.Text.make({
           text: '<result pid=9b14bf5b>{"stdout":"0\\n","exitCode":0}</result>',
@@ -223,16 +276,16 @@ describe('createRenderer', () => {
       ]),
     );
 
-    expect(text).not.toContain('<synthetic>');
-    expect(text).toMatch(/^<toolkit>.*"name":"background".*<\/toolkit>$/);
+    expect(markdown(rendered)).toBe('<toolkit data="0"></toolkit>');
+    expect(runs(rendered)).toMatchObject([[{ _tag: 'toolResult', name: 'background', toolCallId: '9b14bf5b' }]]);
   });
 
   test('a recovered background error renders as a failed result', ({ expect }) => {
-    const text = renderUser(
+    const rendered = createRenderer('normal')(
       userMessage([ContentBlock.Text.make({ text: '<error pid=7>Timed out</error>', disposition: 'synthetic' })]),
     );
 
-    expect(text).toContain('"error":"Timed out"');
+    expect(runs(rendered)).toMatchObject([[{ _tag: 'toolResult', error: 'Timed out' }]]);
   });
 
   test('the summary view still hides synthetic turns', ({ expect }) => {
@@ -278,12 +331,10 @@ describe('verbose', () => {
     result: 'ok',
     providerExecuted: false,
   };
+  const renderContent = (message: Message.Message, getBlockInfo?: GetBlockInfo) =>
+    createRenderer('verbose', { getBlockInfo, showTokens: true })(message);
   const render = (message: Message.Message, getBlockInfo?: GetBlockInfo) =>
-    markdown(createRenderer('verbose', { getBlockInfo, showTokens: true })(message));
-  const payload = (text: string): unknown => {
-    const [, json = ''] = text.match(/<toolkit[^>]*>(.*)<\/toolkit>/) ?? [];
-    return JSON.parse(json.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
-  };
+    markdown(renderContent(message, getBlockInfo));
 
   test('each answer block is headed by its info, and the token gutter is off', ({ expect }) => {
     const infos: BlockInfo[] = [
@@ -312,12 +363,17 @@ describe('verbose', () => {
       { created, duration: 10, origin: 'local' },
       { created, duration: 20, origin: 'edge' },
     ];
-    const text = render(message([{ _tag: 'reasoning', reasoningText: 'because' }, call, result]), () => infos);
-    expect(text).toMatch(/^<toolkit expanded="true">/);
-    expect(payload(text)).toMatchObject([
-      { _tag: 'reasoning', info: infos[0] },
-      { _tag: 'toolCall', info: infos[1] },
-      { _tag: 'toolResult', info: infos[2] },
+    const rendered = renderContent(
+      message([{ _tag: 'reasoning', reasoningText: 'because' }, call, result]),
+      () => infos,
+    );
+    expect(markdown(rendered)).toBe('<toolkit data="0" expanded="true"></toolkit>');
+    expect(runs(rendered)).toMatchObject([
+      [
+        { _tag: 'reasoning', info: infos[0] },
+        { _tag: 'toolCall', info: infos[1] },
+        { _tag: 'toolResult', info: infos[2] },
+      ],
     ]);
   });
 
@@ -360,10 +416,11 @@ describe('verbose', () => {
 
   test('no other view carries info or opens its panels', ({ expect }) => {
     for (const view of ['normal', 'summary', 'thinking', 'debug'] as const) {
-      const text = markdown(createRenderer(view)(message([call, result, { _tag: 'text', text: 'Done' }])));
+      const rendered = createRenderer(view)(message([call, result, { _tag: 'text', text: 'Done' }]));
+      const text = markdown(rendered);
       expect(text).not.toContain('expanded');
       expect(text).not.toContain('blockinfo');
-      expect(text).not.toContain('"info"');
+      expect(JSON.stringify([text, runs(rendered)])).not.toContain('"info"');
     }
   });
 
@@ -387,6 +444,9 @@ const message = (blocks: NonNullable<Parameters<typeof Message.make>[0]['blocks'
 
 /** The renderer's markdown, which is the only shape these cases produce. */
 const markdown = (content: ItemContent): string => (content.kind === 'markdown' ? content.text : '');
+
+/** The runs the markdown's `<toolkit>` tags name. */
+const runs = (content: ItemContent) => (content.kind === 'markdown' ? content.data : undefined);
 
 const toolkitTags = (content: ItemContent) => markdown(content).match(/<toolkit/g)?.length ?? 0;
 

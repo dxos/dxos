@@ -547,10 +547,13 @@ export class ObjectsTreeModel {
     );
     return Atom.make((get) => {
       const unique = [...new Map(get(entities).map((entity) => [entity.id, entity])).values()];
-      const directed = unique.filter(Relation.isRelation).map((relation) => ({
-        relation,
-        direction: EID.getEntityId(Relation.getSourceURI(relation)) === entity.id ? outgoing : incoming,
-      }));
+      const directed = unique.filter(Relation.isRelation).map((relation) => {
+        const uri = Relation.getSourceURI(relation);
+        return {
+          relation,
+          direction: EID.isEID(uri) && EID.getEntityId(uri) === entity.id ? outgoing : incoming,
+        };
+      });
       return {
         children: unique.filter((entity) => !Relation.isRelation(entity)),
         relations: [

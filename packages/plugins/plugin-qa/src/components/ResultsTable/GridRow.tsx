@@ -60,6 +60,8 @@ export type GridRowProps = {
   id: string;
   index: number;
   node: ResultNode;
+  /** The row's result in every run, which the score and its trend are of, whatever the columns are. */
+  runCells: ResultNode['cells'];
   /** On a flow's row. */
   flowState?: FlowState;
   depth: number;
@@ -81,6 +83,7 @@ export const GridRow = memo(
     id,
     index,
     node,
+    runCells,
     flowState,
     depth,
     open,
@@ -96,9 +99,9 @@ export const GridRow = memo(
     const { t } = useTranslation(QaNamespace.key);
     const { values, info, trend, domain } = useMemo(() => {
       const info = infoOf(measure, metrics);
-      const values = node.cells.map((cell) => valueOf(cell, measure));
+      const values = runCells.map((cell) => valueOf(cell, measure));
       return { values, info, trend: trendOf(values, info), domain: domainOf(values, info) };
-    }, [node, measure, metrics]);
+    }, [runCells, measure, metrics]);
     const typical = useMemo(
       () =>
         new Map(

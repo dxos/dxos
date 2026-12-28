@@ -68,6 +68,23 @@ describe('pull request refresh', () => {
     expect(ensured.enabled).toBe(false);
   });
 
+  test('migrates a legacy hourly refresh trigger forward to the 5-minute schedule', async ({ expect }) => {
+    const db = await setup();
+    const legacy = db.add(
+      Trigger.make({
+        enabled: true,
+        remote: true,
+        spec: Trigger.specTimer('17 * * * *'),
+        runnable: Ref.fromURI(GitHubOperation.RefreshPullRequests.meta.key),
+        input: {},
+      }),
+    );
+
+    const ensured = await run(db, ensureRefreshTrigger());
+    expect(ensured.id).toBe(legacy.id);
+    expect(ensured.spec).toEqual({ kind: 'timer', cron: REFRESH_CRON });
+  });
+
   test('only pull requests GitHub can still change are refreshed', async ({ expect }) => {
     const db = await setup();
     const make = (number: number, state: PullRequest.State) =>
