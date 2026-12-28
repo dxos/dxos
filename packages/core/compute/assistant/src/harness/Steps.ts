@@ -75,7 +75,7 @@ export const View = Schema.Struct({
   tasks: Schema.Array(TaskRecord),
   /** By the id of the step or task; an item never worked on has none. */
   timings: Schema.Record(Schema.String, Timing),
-  /** When the status last changed, in epoch milliseconds, by the id of the step or task. */
+  /** When the status last changed, in epoch milliseconds, by the id of the step or task; none where it is not known. */
   changed: Schema.Record(Schema.String, Schema.Number),
 });
 export type View = Schema.Schema.Type<typeof View>;
@@ -148,18 +148,36 @@ const retime = (view: View, at: number): View => {
   return { ...view, timings };
 };
 
-/** The times of `view` with `item`'s set to `at` when its status differs from the one it had among `items`. */
-const markChanged = (view: View, items: readonly TaskRecord[], item: TaskRecord, at: number): View['changed'] => {
+const omitChanged = (id: string, { [id]: _, ...changed }: View['changed']): View['changed'] => changed;
+
+/** The times of `view` with `item`'s set to `at`, or to none, when its status is not the one it had among `items`. */
+const markChanged = (
+  view: View,
+  items: readonly TaskRecord[],
+  item: TaskRecord,
+  at: number | undefined,
+): View['changed'] => {
   const previous = items.find(({ id }) => id === item.id);
-  return previous && previous.status === item.status ? view.changed : { ...view.changed, [item.id]: at };
+  if (previous && previous.status === item.status) {
+    return view.changed;
+  }
+  return at === undefined ? omitChanged(item.id, view.changed) : { ...view.changed, [item.id]: at };
 };
+
+/** The date a task's log gives, unless it is of an earlier status: one can be set with no entry in the log. */
+const datedAfter = (view: View, id: string, date: number | undefined): number | undefined =>
+  date !== undefined && date > (view.changed[id] ?? -Infinity) ? date : undefined;
 
 const putStep = (view: View, step: Step, at: number): View =>
   retime({ ...view, steps: upsert(view.steps, step), changed: markChanged(view, view.steps, step, at) }, at);
 
-const putTask = (view: View, { id, status }: TaskRecord, at: number): View => {
+/** Clocks move at `at`; the status changed at `changedAt`, if that is known. */
+const putTask = (view: View, { id, status }: TaskRecord, at: number, changedAt: number | undefined): View => {
   const task: TaskRecord = { id, ...(status ? { status } : {}) };
-  return retime({ ...view, tasks: upsert(view.tasks, task), changed: markChanged(view, view.tasks, task, at) }, at);
+  return retime(
+    { ...view, tasks: upsert(view.tasks, task), changed: markChanged(view, view.tasks, task, changedAt) },
+    at,
+  );
 };
 
 /** The steps of a session, and the time spent on them and on its tasks, folded from its trajectory. */
@@ -187,7 +205,8 @@ export const reducer: Reducer.Durable<View> = {
       case TASK_EVENT_TYPE:
         return Option.match(decodeTaskChange(payload.data), {
           onNone: () => view,
-          onSome: ({ at, ...task }) => putTask(view, task, at ?? written),
+          onSome: ({ at, ...task }) =>
+            putTask(view, task, at ?? written, at === undefined ? written : datedAfter(view, task.id, at)),
         });
       default:
         return view;
@@ -210,8 +229,11 @@ export const withTasks = (view: View, tasks: readonly Task.Task[]): View =>
     if (recorded?.status === task.status) {
       return current;
     }
-    const at = statusChangedAt(task) ?? current.timings[task.id]?.since;
-    return at === undefined ? current : putTask(current, { id: task.id, status: task.status }, at);
+    const date = statusChangedAt(task);
+    const at = date ?? current.timings[task.id]?.since;
+    return at === undefined
+      ? { ...current, changed: omitChanged(task.id, current.changed) }
+      : putTask(current, { id: task.id, status: task.status }, at, datedAfter(current, task.id, date));
   }, view);
 
 /** Milliseconds spent by `now`. */

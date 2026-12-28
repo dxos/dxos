@@ -119,6 +119,39 @@ describe('Steps', () => {
     expect(Steps.withTasks(view, [finished]).changed).toEqual({ [finished.id]: START + 40_000 });
   });
 
+  test.for([
+    { name: 'started, never logged', from: 'started', logged: false, change: undefined },
+    { name: 'todo, never logged', from: 'todo', logged: false, change: undefined },
+    { name: 'started, logged only then', from: 'started', logged: true, change: undefined },
+    { name: 'started, recorded later with the old date', from: 'started', logged: true, change: { at: START } },
+  ] as const)(
+    'a status set with no entry in the log has no known time ($name)',
+    ({ from, logged, change }, { expect }) => {
+      const finished = Task.make({
+        title: 'Task',
+        status: 'done',
+        ...(logged
+          ? {
+              history: [
+                {
+                  event: 'updated',
+                  date: new Date(START).toISOString(),
+                  description: 'Status changed from todo to started.',
+                },
+              ],
+            }
+          : {}),
+      });
+      const events = [task(0, finished.id, from)];
+      if (change) {
+        events.push(event(3_600, Steps.TASK_EVENT_TYPE, { id: finished.id, status: 'done', ...change }));
+      }
+      const view = Steps.withTasks(fold(...events), [finished]);
+      expect(view.changed).toEqual({});
+      expect(view.timings).toEqual(from === 'started' ? { [finished.id]: { spent: 0 } } : {});
+    },
+  );
+
   test('goals written before the rename are read as steps', ({ expect }) => {
     const goal = (seconds: number, state: string) =>
       event(seconds, Steps.LEGACY_EVENT_TYPE, { id: 'g1', title: 'Goal', state, refs: [], note: 'Sent.' });

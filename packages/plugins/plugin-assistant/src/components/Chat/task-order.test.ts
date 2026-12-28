@@ -4,6 +4,7 @@
 
 import { describe, test } from 'vitest';
 
+import { Steps } from '@dxos/assistant';
 import { Ref } from '@dxos/echo';
 import { type TaskNode, type TaskStep, buildTaskForest } from '@dxos/react-ui-task';
 import { Task } from '@dxos/types';
@@ -69,6 +70,21 @@ describe('arrangeTasks', () => {
     const root = buildTaskForest([untitled, post, later, draft], [step('s1', 'started', post.id), step('s2', 'done')]);
     expect(outline(arrangeTasks({}, NOW)(root))).toEqual(['s2', 'post', '  draft', '  s1', '  later', 'no status']);
   });
+
+  test.for(['started', 'todo'] as const)(
+    'shows a task finished with no dated entry in its log, long after it was recorded as %s',
+    (status, { expect }) => {
+      const task = Task.make({ title: 'finished', status: 'done' });
+      const view: Steps.View = {
+        steps: [],
+        tasks: [{ id: task.id, status }],
+        timings: status === 'started' ? { [task.id]: { spent: 0, since: LONG_AGO } } : {},
+        changed: { [task.id]: LONG_AGO },
+      };
+      const { changed } = Steps.withTasks(view, [task]);
+      expect(outline(arrangeTasks(changed, NOW)(buildTaskForest([task], [])))).toEqual(['finished']);
+    },
+  );
 
   test('leaves out what finished ten minutes ago, and nothing else', ({ expect }) => {
     const root = buildTaskForest(
