@@ -24,7 +24,7 @@ import {
   type EntityMetaJSON,
 } from '@dxos/echo/internal';
 import { assertArgument, invariant } from '@dxos/invariant';
-import { EID, type EntityId } from '@dxos/keys';
+import { EFK, EID, type EntityId } from '@dxos/keys';
 
 import { isValidAutomergeUrl } from '../automerge/automerge-url.ts';
 import { type DocHandleProxy, type RepoProxy } from '../automerge/index.ts';
@@ -319,15 +319,21 @@ const toObjectJSON = (id: EntityId, structure: EntityStructure): Obj.JSON => {
   if (parent) {
     json[ATTR_PARENT] = parent;
   }
-  const source = system?.source && EID.tryParse(EncodedReference.toURI(system.source));
+  const source = system?.source && toEndpointAddress(system.source);
   if (source) {
     json[ATTR_RELATION_SOURCE] = source;
   }
-  const target = system?.target && EID.tryParse(EncodedReference.toURI(system.target));
+  const target = system?.target && toEndpointAddress(system.target);
   if (target) {
     json[ATTR_RELATION_TARGET] = target;
   }
   return json;
+};
+
+/** An endpoint may be a row of a mounted source, whose address is no `echo:` id. */
+const toEndpointAddress = (endpoint: EncodedReference): EID.EID | EFK.EFK | undefined => {
+  const uri = EncodedReference.toURI(endpoint);
+  return EID.tryParse(uri) ?? EFK.tryParse(uri);
 };
 
 const toMetaJSON = ({ keys, tags, key, version, annotations }: EntityMeta): EntityMetaJSON => ({
