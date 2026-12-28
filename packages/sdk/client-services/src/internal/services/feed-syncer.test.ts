@@ -162,6 +162,7 @@ const createFeedSyncHarness = async ({
   syncNamespaces: namespaces = [syncNamespace],
   reconcilePollingInterval,
   interceptRequest,
+  beforeResponse,
   answerSubscribe,
 }: {
   spaceId: SpaceId;
@@ -171,6 +172,8 @@ const createFeedSyncHarness = async ({
   syncNamespaces?: string[];
   reconcilePollingInterval?: number;
   interceptRequest?: (message: ProtocolMessage) => ProtocolMessage | undefined;
+  /** Runs once the server has produced a response and before the client receives it. */
+  beforeResponse?: (message: ProtocolMessage) => Promise<void> | void;
   answerSubscribe?: AnswerSubscribe;
 }) => {
   const trackedSpaceIds = new Set(spaceIds);
@@ -192,6 +195,7 @@ const createFeedSyncHarness = async ({
     sendMessage: (_ctx, message) =>
       Effect.promise(async () => {
         serverMessages.push(message);
+        await beforeResponse?.(message);
         const routerMessage = createBuf(MessageSchema, {
           source: {
             identityKey: 'server-identity',
@@ -931,6 +935,131 @@ describe('FeedSyncer', () => {
     }
     await vi.waitFor(() => expect(emptyPullsOf(spaceId)).toHaveLength(2));
     expect(pullsOf(untrackedSpaceId)).toHaveLength(0);
+  });
+
+  describe('a request to pull that arrives during a pull', () => {
+    type Harness = Awaited<ReturnType<typeof createFeedSyncHarness>>;
+    const hintFor = (spaceId: SpaceId): ProtocolMessage => ({
+      _tag: 'FeedAdvanced',
+      spaceId,
+      feedNamespace: syncNamespace,
+      position: 1,
+      senderPeerId: 'server',
+      recipientPeerId: 'client',
+    });
+
+    const requests: { name: string; request: (harness: Harness, spaceId: SpaceId) => void }[] = [
+      { name: 'a server hint', request: ({ pushToClient }, spaceId) => pushToClient(hintFor(spaceId)) },
+      { name: 'schedulePoll', request: ({ syncer }) => syncer.schedulePoll() },
+      { name: 'a reconnect', request: ({ reconnect }) => reconnect() },
+    ];
+    test.each(requests)('$name brings the block that the pull missed', async ({ request }) => {
+      const spaceId = SpaceId.random();
+      const feedId = EntityId.random();
+      let requested = false;
+      const harness: Harness = await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 60_000,
+        beforeResponse: async (message) => {
+          if (requested || message._tag !== 'QueryResponse') {
+            return;
+          }
+          requested = true;
+          // The empty page is already on its way, so only another pull can bring this block.
+          await harness.serverFeedStore
+            .appendLocal([{ spaceId, feedId, feedNamespace: syncNamespace, data: new Uint8Array([1]) }])
+            .pipe(RuntimeProvider.runPromise(harness.serverRuntime.contextEffect));
+          request(harness, spaceId);
+        },
+      });
+      await harness.syncer.open(new Context());
+
+      await vi.waitFor(async () => {
+        const { blocks } = await harness.clientFeedStore
+          .query({ spaceId, feedNamespace: syncNamespace, position: -1, query: { feedIds: [feedId] } })
+          .pipe(RuntimeProvider.runPromise(harness.clientRuntime.contextEffect));
+        expect(blocks).toHaveLength(1);
+      });
+
+      // The pull that missed the block, the one that brought it, and the one that found nothing more.
+      await vi.waitFor(() => expect(harness.emptyPullsOf(spaceId)).toHaveLength(2));
+      await sleep(300);
+      expect(harness.pullsOf(spaceId)).toHaveLength(3);
+    });
+
+    test('any number of hints during one pull cause one more pull', async () => {
+      const spaceId = SpaceId.random();
+      let hinted = false;
+      const harness: Harness = await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 60_000,
+        beforeResponse: (message) => {
+          if (!hinted && message._tag === 'QueryResponse') {
+            hinted = true;
+            for (let hint = 0; hint < 5; hint++) {
+              harness.pushToClient(hintFor(spaceId));
+            }
+          }
+        },
+      });
+      await harness.syncer.open(new Context());
+
+      await vi.waitFor(() => expect(harness.emptyPullsOf(spaceId)).toHaveLength(2));
+      await sleep(300);
+      expect(harness.pullsOf(spaceId)).toHaveLength(2);
+    });
+
+    test('schedulePoll during every pull stays within its throttle', async () => {
+      const spaceId = SpaceId.random();
+      const pulledAt: number[] = [];
+      const harness: Harness = await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 60_000,
+        beforeResponse: (message) => {
+          if (message._tag === 'QueryResponse') {
+            pulledAt.push(Date.now());
+            harness.syncer.schedulePoll();
+          }
+        },
+      });
+      await harness.syncer.open(new Context());
+
+      await vi.waitFor(() => expect(pulledAt.length).toBeGreaterThanOrEqual(4), { timeout: 5_000 });
+      // The first request is not throttled; every later one waits out the 250 ms throttle.
+      expect(pulledAt[3] - pulledAt[1]).toBeGreaterThanOrEqual(2 * (250 - TIMER_SLACK_MS));
+    });
+
+    test('a space reported deleted during a failing pull stays dropped', async () => {
+      const spaceId = SpaceId.random();
+      const liveSpaceId = SpaceId.random();
+      const { syncer, pullsOf } = await createFeedSyncHarness({
+        spaceId: liveSpaceId,
+        spaceIds: [spaceId, liveSpaceId],
+        pollingInterval: 60_000,
+        syncNamespaces,
+        interceptRequest: (message) =>
+          message._tag === 'QueryRequest' && message.spaceId === spaceId
+            ? {
+                _tag: 'Error',
+                requestId: message.requestId,
+                message: 'unavailable',
+                // The first namespace fails and would be retried; the last one reports the deletion.
+                code:
+                  message.feedNamespace === syncNamespaces[syncNamespaces.length - 1]
+                    ? FeedProtocol.ErrorCode.SPACE_DELETED
+                    : undefined,
+                senderPeerId: 'server',
+                recipientPeerId: 'client',
+              }
+            : undefined,
+      });
+      await syncer.open(new Context());
+
+      await vi.waitFor(() => expect(pullsOf(spaceId)).toHaveLength(syncNamespaces.length));
+      // Longer than the first retry's back-off.
+      await sleep(600);
+      expect(pullsOf(spaceId)).toHaveLength(syncNamespaces.length);
+    });
   });
 
   test('a hint for an unknown space id is ignored rather than throwing', async () => {

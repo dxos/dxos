@@ -560,7 +560,6 @@ export class FeedSyncer extends Resource {
     if (!this.#backgroundSync) {
       return;
     }
-    this.#beginFullPoll();
     if (this.#throttledPollScheduled) {
       return;
     }
@@ -576,6 +575,8 @@ export class FeedSyncer extends Resource {
       () => {
         this.#throttledPollScheduled = false;
         this.#lastRequestedPollAt = Date.now();
+        // Queued only now: a round that ends sooner would pull the spaces at once, ahead of the throttle.
+        this.#beginFullPoll();
         this.#pollTask.schedule();
       },
       delay,
@@ -762,9 +763,12 @@ export class FeedSyncer extends Resource {
     Effect.gen({ self: this }, function* () {
       let hadPullFailure = false;
       yield* Effect.forEach(
-        this.#spacesToPoll,
+        // Copied, since a space queued again must wait for the next round and its back-off.
+        [...this.#spacesToPoll],
         (spaceId) =>
           Effect.gen({ self: this }, function* () {
+            // Taken off the set before the pull, so a request that arrives during it queues the space again.
+            this.#spacesToPoll.delete(spaceId);
             let doneForAllNamespaces = true;
             for (const feedNamespace of this.#syncNamespaces) {
               if (this.#deletedSpaces.has(spaceId)) {
@@ -793,8 +797,8 @@ export class FeedSyncer extends Resource {
                 doneForAllNamespaces = false;
               }
             }
-            if (doneForAllNamespaces) {
-              this.#spacesToPoll.delete(spaceId);
+            if (!doneForAllNamespaces) {
+              this.#spacesToPoll.add(spaceId);
             }
           }),
         { concurrency: this.#syncConcurrency },
