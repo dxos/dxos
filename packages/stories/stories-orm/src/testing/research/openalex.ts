@@ -10,16 +10,16 @@ import { type EchoDatabase } from '@dxos/echo-client';
 import { type SourceAdapter } from '@dxos/echo-orm';
 import { type OpenAlexSize, Work, openAlexMount } from '@dxos/echo-orm/testing';
 import { type SpaceId } from '@dxos/keys';
+import { Organization, Person } from '@dxos/types';
+
 import {
   type InvalidMountError,
   type MountedProjection,
-  type OpenAlexConnection,
   type Projection,
   makeProjection,
   mountProjection,
-  openAlex,
-} from '@dxos/stories-orm/testing';
-import { Organization, Person } from '@dxos/types';
+} from '../../orm/index.ts';
+import { type OpenAlexConnection, openAlex } from '../index.ts';
 
 /** The types OpenAlex is mapped onto, which the client of a story that mounts it must know. */
 export const openAlexTypes = [Organization.Organization, Person.Person, Work];

@@ -6,14 +6,19 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
 
 import { ScriptedScene } from '@dxos/ai/testing';
+import {
+  type ChatModuleData,
+  StoryRole,
+  createDecorators,
+  storyParameters,
+  submitPrompt,
+} from '@dxos/stories-assistant/testing';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 
-import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
-import { RESEARCH_QUESTION, research } from '../../scripts/research.ts';
-import { createDecorators, storyParameters, submitPrompt } from '../../testing/index.ts';
-import { OPENALEX_FIXTURE, openAlexTypes } from '../../testing/openalex.ts';
-import { ResearchPlugin } from '../../testing/research-plugin.ts';
-import { ResearchSkill } from '../../testing/research.ts';
+import { OPENALEX_FIXTURE, openAlexTypes } from '../testing/research/openalex.ts';
+import { ResearchPlugin } from '../testing/research/research-plugin.ts';
+import { RESEARCH_QUESTION, research } from '../testing/research/research-script.ts';
+import { ResearchSkill } from '../testing/research/research.ts';
 
 /** Read from the server's environment, so the key is in no story argument and no URL. */
 const OPENALEX_API_KEY = import.meta.env.VITE_OPENALEX_API_KEY || undefined;
@@ -28,7 +33,7 @@ const LIVE_QUESTIONS = [
  * the space of the story as organizations, people and works.
  */
 const meta: Meta<typeof ModuleContainer.Root> = {
-  title: 'stories/stories-assistant/chat/Research',
+  title: 'stories/stories-orm/Research',
   render: ModuleContainer.Root,
   parameters: storyParameters,
 };

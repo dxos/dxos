@@ -4,9 +4,9 @@
 
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as Skill from '@dxos/compute/Skill';
+import { composerAsides, threadPrompt } from '@dxos/stories-assistant/testing';
 
-import { FindAuthors, GetPublication, SearchPublications } from '../testing/research.ts';
-import { composerAsides, threadPrompt } from '../testing/scripted.ts';
+import { FindAuthors, GetPublication, SearchPublications } from './research.ts';
 
 const { capture } = ScriptedScene;
 

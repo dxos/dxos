@@ -16,8 +16,8 @@ import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { HttpAdapter, OpenAlex } from '@dxos/echo-orm';
 import { type OpenAlexService, Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { openAlex } from '@dxos/stories-orm/testing';
 
+import { openAlex } from '../index.ts';
 import { OPENALEX_FIXTURE, type OpenAlexMounted, mountConnection, openAlexTypes } from './openalex.ts';
 import {
   FindAuthors,

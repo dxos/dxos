@@ -13,17 +13,17 @@ import { Database, Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { Work } from '@dxos/echo-orm/testing';
 import { BaseError } from '@dxos/errors';
 import { DXN, EFK } from '@dxos/keys';
+import { Organization, Person } from '@dxos/types';
+import { trim } from '@dxos/util';
+
+import { parseSearch } from '../../components/PredicateSearch/parser.ts';
 import {
   MAX_AUTHORS,
   MAX_ORGANIZATIONS,
   checkName,
   compilePublications,
-  parseSearch,
   publicationPredicates,
-} from '@dxos/stories-orm/testing';
-import { Organization, Person } from '@dxos/types';
-import { trim } from '@dxos/util';
-
+} from '../../search/index.ts';
 import { type OpenAlexMounted } from './openalex.ts';
 
 const DEFAULT_LIMIT = 10;
