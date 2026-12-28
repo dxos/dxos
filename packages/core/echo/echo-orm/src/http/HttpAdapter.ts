@@ -274,6 +274,7 @@ const readList =
       const drops = compiled.firstKeyOf !== undefined || compiled.checks.length > 0 || batches.length > 1;
       let skip = drops ? window.skip : 0;
       let cut = false;
+      let answered = false;
       let total: number | undefined;
       let place: Place | undefined = window.position
         ? yield* Effect.fromResult(resume(window.position, batches.length))
@@ -297,7 +298,19 @@ const readList =
         }
 
         const { filters } = batches[batch];
-        const answer: ServiceProfile.HttpRecords = yield* client.list({ ...plan, filters, order, page, pageSize });
+        const answer: ServiceProfile.HttpRecords | undefined = yield* client
+          .list({ ...plan, filters, order, page, pageSize })
+          .pipe(
+            // A service may refuse a later page alone, as OpenAlex does with no key, and the rows read so far hold.
+            Effect.catchTag('SourceError', (error) => (answered ? Effect.succeed(undefined) : Effect.fail(error))),
+          );
+        if (!answer) {
+          if (last) {
+            found[found.length - 1] = { ...last, token: tokenOf(batch, page), index: drop - 1 };
+          }
+          return { cut: true };
+        }
+        answered = true;
         // The service also counts the rows that are dropped here.
         total = drops ? undefined : answer.total;
         const token = tokenOf(batch, page);
