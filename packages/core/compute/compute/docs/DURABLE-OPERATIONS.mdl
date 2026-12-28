@@ -166,6 +166,9 @@ feat F-4: Durability
           context each run, and for a plain operation that is not idempotent, which refuses to run twice;
           the runtime recognizes these by its own wrappers, so a definition carries no flag for it, and an
           authored durable operation is always resumable [F-4.1]
+  req F-4.4:
+    when: several callers revive one process at once
+    then: the runtime revives it once and each of them gets that one instance [D-9]
 ```
 
 ```mdl
@@ -285,4 +288,13 @@ decision D-8: The script process and `OperationProcess` (for a non-idempotent op
   for: user:dmaretskyi
   affects: [F-4.3]
   why: Both wrappers live in compute-runtime beside the manager, so the brand never leaves the package that reads it.
+```
+
+```mdl
+decision D-9: A runtime holds at most one live instance of a process: callers that revive one together wait for the first and get its instance. Two runtimes that share a store, such as two tabs, are not covered.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.4]
+  why: Two instances share a pid, so when one ended the runtime forgot the other, which ran on while the operations it called no longer got its space.
 ```

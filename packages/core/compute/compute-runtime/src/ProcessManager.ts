@@ -341,6 +341,8 @@ type Spawner = {
 export class Impl implements Manager {
   readonly #idGenerator: ProcessIdGenerator;
   readonly #handles = new Map<Process.ID, ProcessHandle.Impl<any, any, any>>();
+  /** Held while a process is revived: a second copy under its id would outlive the handle its children inherit from. */
+  readonly #hydrationLocks = new Map<Process.ID, Semaphore.Semaphore>();
   /** Authorities of live processes: each one's own (which {@link grant} extends) and those it inherited. */
   readonly #authorities = new Map<Process.ID, HeldAuthorities>();
   /** The tool call each process runs for; a child runs for its parent's unless its spawn names one. */
@@ -518,6 +520,7 @@ export class Impl implements Manager {
     this.#handles.delete(pid);
     this.#authorities.delete(pid);
     this.#toolCalls.delete(pid);
+    this.#hydrationLocks.delete(pid);
     const clearStorage = this.#inMemory.get(pid);
     this.#inMemory.delete(pid);
     if (clearStorage) {
@@ -1278,10 +1281,20 @@ export class Impl implements Manager {
       const handle = yield* this.#rehydrate(record, definition);
       return handle as unknown as Process.Process<I, O, Rpcs>;
     }).pipe(
+      this.#hydrationLock(id).withPermits(1),
       Effect.withSpan('ProcessManager.hydrate', {
         attributes: { [SpanAttributes.PROCESS.id]: id, [SpanAttributes.PROCESS.key]: definition.key },
       }),
     );
+  }
+
+  #hydrationLock(id: Process.ID): Semaphore.Semaphore {
+    let lock = this.#hydrationLocks.get(id);
+    if (lock === undefined) {
+      lock = Semaphore.makeUnsafe(1);
+      this.#hydrationLocks.set(id, lock);
+    }
+    return lock;
   }
 
   /**

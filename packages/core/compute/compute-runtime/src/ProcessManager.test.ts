@@ -2053,6 +2053,21 @@ const DurabilityTestLayer = Layer.mergeAll(
   Trace.layerNoop,
 );
 
+/** In memory, but each read answers a tick later, as IndexedDB's do. */
+const deferredStorageLayer = Layer.sync(KeyValueStore.KeyValueStore, () => {
+  const values = new Map<string, string>();
+  return KeyValueStore.makeStringOnly({
+    get: (key) => Effect.promise(async () => values.get(key)),
+    set: (key, value) => Effect.sync(() => void values.set(key, value)),
+    remove: (key) => Effect.sync(() => void values.delete(key)),
+    clear: Effect.sync(() => values.clear()),
+    size: Effect.sync(() => values.size),
+    keys: Effect.sync(() => [...values.keys()]),
+  });
+});
+
+const DeferredStorageTestLayer = Layer.mergeAll(DurabilityTestLayer, deferredStorageLayer);
+
 describe('reentrancy', () => {
   it.effect(
     'shutdown and startup are idempotent',
@@ -2388,6 +2403,66 @@ describe('durability', () => {
       const store = new ProcessStore(kv);
       expect(yield* store.getProcess(pid)).toBeUndefined();
     }, Effect.provide(DurabilityTestLayer)),
+  );
+
+  it.effect(
+    'two callers that hydrate a process at once get one live process',
+    Effect.fn(function* ({ expect }) {
+      const kv = yield* KeyValueStore.KeyValueStore;
+      const registry = yield* Registry.AtomRegistry;
+      const resolver = yield* ServiceBroker.ServiceBroker;
+      const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
+      const traceSink = yield* Trace.TraceSink;
+
+      const space = Key.SpaceId.random();
+      const creating = yield* Queue.unbounded<void>();
+      const resume = yield* Deferred.make<void>();
+      const childSpaces: (string | undefined)[] = [];
+      let created = 0;
+      const parentDefinition = Operation.makeDurable({
+        key: 'test.hydrated-twice',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [Process.ManagerService, OperationHandlerSet.OperationHandlerProvider],
+      }).pipe(
+        Operation.withDurableHandler(() =>
+          Effect.gen(function* () {
+            // The first is the spawn; what follows revives the process, and waits as a slow start of the app makes it.
+            if (created++ > 0) {
+              yield* Queue.offer(creating, undefined);
+              yield* Deferred.await(resume);
+            }
+            return {
+              onInput: () =>
+                spawnOperation(WhoAmI, undefined).pipe(
+                  Effect.flatMap(Process.awaitOutput),
+                  Effect.map((child) => childSpaces.push(child.space)),
+                  Effect.asVoid,
+                ),
+            };
+          }),
+        ),
+      );
+
+      const managerA = mkManager({ kv, registry, resolver, handlerSet, traceSink });
+      yield* managerA.spawn(parentDefinition, { environment: { space } });
+      yield* managerA.shutdown();
+
+      const managerB = mkManager({ kv, registry, resolver, handlerSet, traceSink });
+      const [dormant] = yield* managerB.list({ key: parentDefinition.key });
+      const first = yield* Effect.forkChild(dormant.hydrate(parentDefinition));
+      const second = yield* Effect.forkChild(dormant.hydrate(parentDefinition));
+      yield* Queue.take(creating);
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(resume, undefined);
+      const restored = yield* Fiber.join(first);
+      expect(yield* Fiber.join(second)).toBe(restored);
+      expect(created).toBe(2);
+
+      yield* restored.submitInput(undefined);
+      yield* restored.runToCompletion();
+      expect(childSpaces).toEqual([space]);
+    }, Effect.provide(DeferredStorageTestLayer)),
   );
 
   it.effect(
