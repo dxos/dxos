@@ -11,7 +11,8 @@ description: >-
 
 A **runner** is a second worktree, detached at one commit, with the dev server running in it. Edits, tests and
 rebases in your own worktree never reach it. When work is ready, commit it and **bump** the runner: the server
-stops, moves to the commit and starts again, and an open page reloads once.
+stops, moves to the commit and starts again, and an open page reloads once. With the config below, a Vite app's page
+reloads for nothing else.
 
 The user asked for this worktree, so it is the exception to the "no side worktrees" rule in `AGENTS.md`. The script
 creates it, on no branch. Never edit, commit or build in it.
@@ -41,11 +42,16 @@ node .agents/skills/app-runner/scripts/runner.mjs start composer \
   --env HTTPS=true --env DX_EDGE_BASE_URL=https://dev.dxos.network/ \
   --env DX_HUB_URL=https://dev.dxos.network/hub/ --env DX_AUTH_URL=https://account.dev.composer.space \
   --env DX_AGENT_CWD="$PWD" \
-  -- moon run composer-app:serve -- --port 443 --strictPort
+  -- moon run composer-app:serve -- --port 443 --strictPort \
+  --config ../../../.agents/skills/app-runner/scripts/pinned.vite.mjs
 ```
 
 - **`DX_AGENT_CWD` is where Composer's own agents run commands and edit files.** Without it they edit the pinned
   worktree, which reloads the app under them and blocks the next bump.
+- **`--config` keeps the page open when the connection drops.** Vite's page reloads after any lost connection, which
+  ends the turn of an agent in the app. `pinned.vite.mjs` wraps the app's own Vite config and lets the page reload only
+  when the served commit has changed. The path is relative to the app's package. A runner started without it takes it
+  with `stop`, then `start <name> -- <the whole command>`; its other options stay.
 - **Keep the URL.** Browser storage belongs to the origin, so another host or port opens an empty profile.
 - Check it in Chrome. Claude's built-in browser pane blocks scripts from `local.composer.space` and cannot start the
   app's shared worker over HTTPS, so a loader that never finishes there says nothing about the app.

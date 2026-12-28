@@ -16,12 +16,16 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { COMMIT_PATH, commitChanged, servedCommit } from './pinned-client.mjs';
 
 const RUNNER = path.join(import.meta.dirname, 'runner.mjs');
 
@@ -79,7 +83,7 @@ before(async () => {
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
-  writeFileSync(path.join(repo, '.gitignore'), '.worktrees/\nsecret.env\n*.log\ndist/\n');
+  writeFileSync(path.join(repo, '.gitignore'), '.worktrees/\nnode_modules\nsecret.env\n*.log\ndist/\n');
   writeFileSync(path.join(repo, 'server.mjs'), SERVER);
   writeFileSync(path.join(repo, 'secret.env'), 'from-primary');
   writeFileSync(path.join(repo, 'version.txt'), 'v1');
@@ -282,4 +286,47 @@ void test('reports a server that exits before it answers', () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /boom/);
   ok('remove', 'broken');
+});
+
+void test('a page learns of a bump, and of nothing else', async (context) => {
+  symlinkSync(path.join(import.meta.dirname, '../../../../node_modules'), path.join(repo, 'node_modules'));
+  writeFileSync(path.join(repo, 'index.html'), '<!doctype html><title>app</title>');
+  // Proves that the app's own config is still in effect.
+  writeFileSync(
+    path.join(repo, 'vite.config.mjs'),
+    `export default { plugins: [{ name: 'app', transformIndexHtml: (html) => html.replace('app', 'configured') }] };`,
+  );
+  git('add', '.');
+  git('commit', '-qm', 'vite');
+  const commit = git('rev-parse', 'HEAD');
+  const vitePort = await freePort();
+  const origin = `http://127.0.0.1:${vitePort}`;
+  const url = `${origin}${COMMIT_PATH}`;
+  const command = `node_modules/.bin/vite dev --host 127.0.0.1 --port ${vitePort} --strictPort`.split(' ');
+  const config = path.join(import.meta.dirname, 'pinned.vite.mjs');
+  context.after(() => runner('stop', 'page'));
+  const options = ['--port', String(vitePort), '--url', origin, '--link', 'node_modules'];
+  ok('start', 'page', ...options, '--', ...command, '--config', config);
+
+  const html = await (await fetch(origin)).text();
+  assert.match(html, /<title>configured</);
+  const [, script] = html.match(/src="([^"]*app-runner[^"]*)"/) ?? [];
+  const client = await fetch(origin + script);
+  assert.equal(client.status, 200);
+  assert.match(await client.text(), /import\.meta\.hot = /, 'without a hot context the page gets no disconnect event');
+  assert.equal(await servedCommit(url), commit);
+
+  let changed = false;
+  const waiting = commitChanged(url, commit, 50).then(() => (changed = true));
+  await sleep(500);
+  assert.equal(changed, false, 'a server that answers with the same commit is no reason to reload');
+  ok('stop', 'page');
+  ok('start', 'page');
+  await sleep(500);
+  assert.equal(changed, false, 'neither is a restart on the same commit');
+
+  commitVersion('v-page');
+  ok('bump', 'page');
+  await waiting;
+  assert.equal(await servedCommit(url), git('rev-parse', 'HEAD'));
 });
