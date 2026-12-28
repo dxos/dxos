@@ -170,6 +170,12 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [ ] **A generic source browser article** — design an article that reads the types and the refs between them from a
   mount and presents the search and filter UI of the stories (lists, predicate search, stars, detail), adapted to
   whatever source is mounted; nothing in it names OpenAlex or the sales fixture.
+  The design, as given: a Finder-like interface of columns of cards, each card with a separate row per ref; each column
+  has a header with a type picker and a search filter; the item or items selected in one column are the context of the
+  next; selecting a ref row shows its target or targets in the next column; the type picker lists the types of the
+  relations for which the column to the left is a source or a target.
+  - [ ] The card, drawn from an object's schema and refs, with a story (in `plugin-explorer`).
+  - [ ] The columns, the header's type picker and search filter.
 - [ ] **An OpenAlex plugin** — a Composer plugin that mounts OpenAlex, with the browser article above and search, and
   that the assistant can use (the research demo above is its story).
 - [x] **A publication search story** — a predicate search box (`foo organization:google author:bob`, `has:star`) over
