@@ -149,6 +149,10 @@ export const Scopes: Story = {
 
     await userEvent.click(canvas.getByRole('button', { name: 'Toggle types' }));
     await waitFor(async () => expect(await findBox('org.dxos.type.milestone')).toBeDefined());
-    await waitFor(async () => expect(await rectOf(person)).toEqual(framed));
+    // A box of another drawing lands on a fraction of a pixel, which rounds either way.
+    await waitFor(async () => {
+      const moved = (await rectOf(person)).map((value, index) => Math.abs(value - framed[index]));
+      await expect(Math.max(...moved)).toBeLessThanOrEqual(1);
+    });
   },
 };

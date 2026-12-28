@@ -154,7 +154,7 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
                   <Card.Text variant='muted' truncate title={label}>
                     {label}
                   </Card.Text>
-                  <Card.Text lines={2} classNames='wrap-anywhere'>
+                  <Card.Text truncate title={value}>
                     {value}
                   </Card.Text>
                 </Grid>

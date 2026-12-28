@@ -7,6 +7,7 @@ import {
   type GraphModel,
   type LatticeSpec,
   type NodeRegistry,
+  type Slot,
   graphDocument,
   graphLayout,
 } from '@dxos/react-ui-canvas';
@@ -77,6 +78,268 @@ export const bundleEdges = (edges: readonly SchemaEdge[]): SchemaEdge[] => {
   return [...bundles.values()].map(({ edge, names }) => ({ ...edge, label: [...names].join(', ') }));
 };
 
+/** How many times the search for straight links tries every type. */
+const SEARCH_PASSES = 12;
+
+/** Weights of an arrangement's cost: a bent link outweighs any length, and a step of a link a cell of the frame. */
+const BENT_COST = 20;
+const CROSSING_COST = 20;
+const LENGTH_COST = 2;
+const AREA_COST = 1;
+
+type Edges = readonly Pick<GraphModel['edges'][number], 'from' | 'to'>[];
+
+const keyOf = ({ column, row }: Slot) => `${column},${row}`;
+
+const frameOf = (slots: ReadonlyMap<string, Slot>) => {
+  const columns = [...slots.values()].map(({ column }) => column);
+  const rows = [...slots.values()].map(({ row }) => row);
+  const origin = { column: Math.min(...columns), row: Math.min(...rows) };
+  return { origin, width: Math.max(...columns) - origin.column + 1, height: Math.max(...rows) - origin.row + 1 };
+};
+
+/**
+ * What an arrangement of joined types costs to read, from the cells alone: a link is straight when its types share a
+ * row or a column with no type between them. Routing every link, as the canvas does, is too slow to search with.
+ */
+export const slotCost = (slots: ReadonlyMap<string, Slot>, edges: Edges): number => {
+  const taken = new Set([...slots.values()].map(keyOf));
+  const { width, height } = frameOf(slots);
+  const runs: { across: boolean; at: number; from: number; to: number }[] = [];
+  let cost = width * height * AREA_COST;
+  for (const { from, to } of edges) {
+    const source = slots.get(from);
+    const target = slots.get(to);
+    if (!source || !target) {
+      continue;
+    }
+    const across = Math.abs(source.column - target.column);
+    const down = Math.abs(source.row - target.row);
+    const between = Array.from({ length: Math.max(across, down) - 1 }, (_, index) => ({
+      column: source.column + Math.sign(target.column - source.column) * (index + 1),
+      row: source.row + Math.sign(target.row - source.row) * (index + 1),
+    }));
+    const straight = (across === 0 || down === 0) && between.every((slot) => !taken.has(keyOf(slot)));
+    cost += (across + down) * LENGTH_COST + (straight ? 0 : BENT_COST);
+    if (straight) {
+      runs.push(
+        down === 0
+          ? {
+              across: true,
+              at: source.row,
+              from: Math.min(source.column, target.column),
+              to: Math.max(source.column, target.column),
+            }
+          : {
+              across: false,
+              at: source.column,
+              from: Math.min(source.row, target.row),
+              to: Math.max(source.row, target.row),
+            },
+      );
+    }
+  }
+  const crossings = runs
+    .filter(({ across }) => across)
+    .reduce(
+      (sum, level) =>
+        sum +
+        runs.filter(
+          (upright) =>
+            !upright.across &&
+            level.from < upright.at &&
+            upright.at < level.to &&
+            upright.from < level.at &&
+            level.at < upright.to,
+        ).length,
+      0,
+    );
+  return cost + crossings * CROSSING_COST;
+};
+
+/**
+ * `seed` with each type in turn moved to the cell, or swapped with the type, in or beside the group's frame that
+ * lowers `slotCost` most, until a pass moves none.
+ */
+const tightenSlots = (seed: ReadonlyMap<string, Slot>, edges: Edges): Map<string, Slot> => {
+  let current = new Map(seed);
+  let best = slotCost(current, edges);
+  const ids = [...current.keys()].sort();
+  for (let pass = 0; pass < SEARCH_PASSES; pass++) {
+    const before = best;
+    for (const id of ids) {
+      const from = current.get(id);
+      if (!from) {
+        continue;
+      }
+      const occupant = new Map([...current].map(([other, slot]) => [keyOf(slot), other]));
+      let choice: Map<string, Slot> | undefined;
+      for (const slot of cellsAround(current)) {
+        const other = occupant.get(keyOf(slot));
+        if (other === id) {
+          continue;
+        }
+        const candidate = new Map(current).set(id, slot);
+        if (other) {
+          candidate.set(other, from);
+        }
+        const cost = slotCost(candidate, edges);
+        if (cost < best) {
+          best = cost;
+          choice = candidate;
+        }
+      }
+      current = choice ?? current;
+    }
+    if (best === before) {
+      break;
+    }
+  }
+  return current;
+};
+
+/** The cells in or beside the frame of `slots`, row by row. */
+const cellsAround = (slots: ReadonlyMap<string, Slot>): Slot[] => {
+  const { origin, width, height } = frameOf(slots);
+  return Array.from({ length: (width + 2) * (height + 2) }, (_, index) => ({
+    column: origin.column - 1 + (index % (width + 2)),
+    row: origin.row - 1 + Math.floor(index / (width + 2)),
+  }));
+};
+
+/**
+ * A first arrangement of a group: `first`, then each time the type with the most placed neighbours, on the
+ * free cell that costs least; so a type lands beside the ones it is joined to.
+ */
+const growSlots = ({ nodes, edges }: GraphModel, first: string): Map<string, Slot> => {
+  const neighbours = (id: string) => edges.flatMap(({ from, to }) => (from === id ? [to] : to === id ? [from] : []));
+  const slots = new Map<string, Slot>();
+  const rest = new Set(nodes.map(({ id }) => id).sort());
+  while (rest.size > 0) {
+    const rank = (id: string) => {
+      const joined = neighbours(id);
+      return joined.filter((other) => slots.has(other)).length * edges.length + joined.length;
+    };
+    const [next] = slots.size === 0 ? [first] : [...rest].sort((left, right) => rank(right) - rank(left));
+    rest.delete(next);
+    if (slots.size === 0) {
+      slots.set(next, { column: 0, row: 0 });
+      continue;
+    }
+    const taken = new Set([...slots.values()].map(keyOf));
+    const placed = edges.filter(({ from, to }) => (slots.has(from) || from === next) && (slots.has(to) || to === next));
+    const [cell] = cellsAround(slots)
+      .filter((slot) => !taken.has(keyOf(slot)))
+      .map((slot) => ({ slot, cost: slotCost(new Map(slots).set(next, slot), placed) }))
+      .sort((left, right) => left.cost - right.cost);
+    slots.set(next, cell.slot);
+  }
+  return slots;
+};
+
+/** The most types of a group that the search starts from, which bounds its time for a large group. */
+const MAX_STARTS = 12;
+
+/**
+ * The arrangement of a group that costs least, of those grown from each of its most joined types: the search from one
+ * start stops where no single move helps, which another start often gets past.
+ */
+const bestSlots = (group: GraphModel): Map<string, Slot> => {
+  const degree = (id: string) => group.edges.filter(({ from, to }) => from === id || to === id).length;
+  const starts = group.nodes
+    .map(({ id }) => id)
+    .sort((left, right) => degree(right) - degree(left) || left.localeCompare(right))
+    .slice(0, MAX_STARTS);
+  const [best] = starts
+    .map((first) => closeGaps(tightenSlots(growSlots(group, first), group.edges)))
+    .map((slots) => ({ slots, cost: slotCost(slots, group.edges) }))
+    .sort((left, right) => left.cost - right.cost);
+  return best.slots;
+};
+
+/** `slots` turned on its side when it is taller than wide, as a view is wide; a straight link stays straight. */
+const widen = (slots: Map<string, Slot>): Map<string, Slot> => {
+  const { width, height } = frameOf(slots);
+  return height > width
+    ? new Map([...slots].map(([id, { column, row }]) => [id, { column: row, row: column }]))
+    : slots;
+};
+
+/** `slots` with no row or column empty, which shortens links and bends none. */
+const closeGaps = (slots: ReadonlyMap<string, Slot>): Map<string, Slot> => {
+  const dense = (values: number[]) =>
+    new Map([...new Set(values)].sort((left, right) => left - right).map((value, index) => [value, index]));
+  const columns = dense([...slots.values()].map(({ column }) => column));
+  const rows = dense([...slots.values()].map(({ row }) => row));
+  return new Map(
+    [...slots].map(([id, { column, row }]) => [id, { column: columns.get(column) ?? 0, row: rows.get(row) ?? 0 }]),
+  );
+};
+
+/** The groups of types that edges join, largest first, each with its edges; a type with no edge is in none. */
+const componentsOf = (graph: GraphModel): GraphModel[] => {
+  const group = new Map<string, string>();
+  const find = (id: string): string => {
+    const parent = group.get(id) ?? id;
+    return parent === id ? id : find(parent);
+  };
+  for (const { from, to } of graph.edges) {
+    group.set(find(from), find(to));
+  }
+  const joined = new Set(graph.edges.flatMap(({ from, to }) => [from, to]));
+  return [...new Set([...joined].map(find))]
+    .map((root) => ({
+      nodes: graph.nodes.filter(({ id }) => joined.has(id) && find(id) === root),
+      edges: graph.edges.filter(({ from }) => find(from) === root),
+    }))
+    .sort((left, right) => right.nodes.length - left.nodes.length || left.nodes[0].id.localeCompare(right.nodes[0].id));
+};
+
+/** The width of a drawing over its height that a wide view shows largest. */
+const ASPECT = 1.6;
+
+const frameCells = ({ column, row, width, height }: Slot & { width: number; height: number }): Slot[] =>
+  Array.from({ length: width * height }, (_, index) => ({
+    column: column + (index % width),
+    row: row + Math.floor(index / width),
+  }));
+
+/**
+ * Every group's cells in one drawing: each group, largest first, at the first free place row by row, no wider than gives the drawing
+ * the shape of a view.
+ */
+const packGroups = (groups: readonly ReadonlyMap<string, Slot>[], pitch: Point): Map<string, Slot> => {
+  const frames = groups.map((slots) => ({ slots, ...frameOf(slots) }));
+  const cells = frames.reduce((sum, { width, height }) => sum + width * height, 0);
+  const limit = Math.max(
+    ...frames.map(({ width }) => width),
+    Math.ceil(Math.sqrt((cells * ASPECT * pitch.y) / pitch.x)),
+  );
+  const packed = new Map<string, Slot>();
+  const taken = new Set<string>();
+  for (const { slots, origin, width } of frames) {
+    const cells = [...slots.values()].map(({ column, row }) => ({
+      column: column - origin.column,
+      row: row - origin.row,
+    }));
+    // The first place, row by row, where the group's frame is free: a small group goes beside or under a large one.
+    for (let index = 0; ; index++) {
+      const at = { column: index % limit, row: Math.floor(index / limit) };
+      const fits =
+        at.column + width <= limit &&
+        frameCells({ ...at, width, height: frameOf(slots).height }).every((slot) => !taken.has(keyOf(slot)));
+      if (fits) {
+        frameCells({ ...at, width, height: frameOf(slots).height }).forEach((slot) => taken.add(keyOf(slot)));
+        [...slots.keys()].forEach((id, cell) =>
+          packed.set(id, { column: at.column + cells[cell].column, row: at.row + cells[cell].row }),
+        );
+        break;
+      }
+    }
+  }
+  return packed;
+};
+
 /** Cells for the types with no edges: rows under the arranged ones, no wider than they are. */
 const placeLoose = (
   loose: readonly string[],
@@ -125,22 +388,32 @@ export const layoutSchema = ({ entities, edges }: SchemaModel, nodes: NodeRegist
     shape: () => ({ kind: ENTITY_KIND }),
   };
 
-  // The arrangement pushes types with no edges away on their own, so only the joined ones are arranged by it.
-  const joined = new Set(graph.edges.flatMap(({ from, to }) => [from, to]));
-  const loose = graph.nodes.filter(({ id }) => !joined.has(id)).map(({ id }) => id);
-  const arranged = graphLayout(
-    { ...graph, nodes: graph.nodes.filter(({ id }) => joined.has(id)) },
-    joined.size > MAX_ROUTED ? options : { ...options, arrange: 'routed', nodes },
-  );
-  const centers = Object.fromEntries(
-    Object.values(arranged.elements).flatMap(({ id, center }) => (center ? [[id, center]] : [])),
-  );
-  if (joined.size === 0) {
+  if (graph.edges.length === 0) {
     return graphDocument(graphLayout(graph, options));
   }
+
+  // Each group of joined types is arranged alone, since one arrangement of them all spreads the groups over the canvas.
+  const pitch = { x: lattice.width + lattice.gutterX, y: lattice.height + lattice.gutterY };
+  const groups = componentsOf(graph).map((group) => {
+    if (group.nodes.length > MAX_ROUTED) {
+      return widen(bestSlots(group));
+    }
+    const arranged = graphLayout(group, { ...options, arrange: 'routed', nodes });
+    const routed = new Map(
+      Object.values(arranged.elements).flatMap(({ id, center }): [string, Slot][] =>
+        center ? [[id, { column: Math.round(center.x / pitch.x), row: Math.round(center.y / pitch.y) }]] : [],
+      ),
+    );
+    return widen(closeGaps(tightenSlots(routed, group.edges)));
+  });
+  const centers = Object.fromEntries(
+    [...packGroups(groups, pitch)].map(([id, { column, row }]) => [id, { x: column * pitch.x, y: row * pitch.y }]),
+  );
+  const loose = graph.nodes.filter(({ id }) => !centers[id]).map(({ id }) => id);
   return graphDocument(
-    loose.length === 0
-      ? arranged
-      : graphLayout(graph, options, { ...centers, ...placeLoose(loose, Object.values(centers), lattice) }),
+    graphLayout(graph, options, {
+      ...centers,
+      ...(loose.length > 0 && placeLoose(loose, Object.values(centers), lattice)),
+    }),
   );
 };
