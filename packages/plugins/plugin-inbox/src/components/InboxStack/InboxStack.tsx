@@ -57,6 +57,9 @@ export type InboxStackActionHandler = (action: InboxStackAction) => void;
  */
 export type InboxStackTag = { id: string; label: string; hue?: string };
 
+/** How far work on a message has come, shown as a row of its own at the end of the card. */
+export type InboxStackStatus = { label: string; icon: string };
+
 /** A conversation (email thread) rendered as one stack entry. */
 export type MessageGroup = {
   /** Thread id, or the message id for singleton conversations without a thread. */
@@ -76,6 +79,9 @@ export type InboxStackSection = { id: string; label: string; hue?: string; count
 /** Per-message tag chip atom family; each tile subscribes to just its own message's tags. */
 export type MessageTagsFamily = (messageId: string) => Atom.Atom<InboxStackTag[]>;
 
+/** Per-message status atom family; each tile subscribes to just its own message's status. */
+export type MessageStatusFamily = (messageId: string) => Atom.Atom<InboxStackStatus | undefined>;
+
 /** Per-message boolean-membership atom family; each tile subscribes to only its own state. */
 export type MembershipFamily = (messageId: string) => Atom.Atom<boolean>;
 
@@ -83,6 +89,8 @@ export type MembershipFamily = (messageId: string) => Atom.Atom<boolean>;
 export type StarredFamily = MembershipFamily;
 
 const EMPTY_TAGS_ATOM = Atom.make((): InboxStackTag[] => []);
+
+const NO_STATUS_ATOM = Atom.make((): InboxStackStatus | undefined => undefined);
 
 const NOT_STARRED_ATOM = Atom.make(() => false);
 
@@ -107,6 +115,8 @@ export type InboxStackProps = {
   items?: InboxStackItem[];
   /** Per-message tag chip atom family; each tile subscribes to only its own message's tags. */
   tagsAtom?: MessageTagsFamily;
+  /** Per-message status atom family; omitted, cards show no status row. A conversation shows its latest message's. */
+  statusAtom?: MessageStatusFamily;
   currentId?: string;
   /** IDs of selected messages (forwarded to Mosaic so `aria-selected` fires `dx-selected`). */
   selectedIds?: ReadonlySet<string>;
@@ -164,6 +174,7 @@ export const InboxStack = Util.composable<HTMLDivElement, InboxStackProps>(
     {
       items,
       tagsAtom,
+      statusAtom,
       currentId,
       selectedIds,
       starredAtom,
@@ -198,6 +209,7 @@ export const InboxStack = Util.composable<HTMLDivElement, InboxStackProps>(
             ...heading,
             ...toStackTileData(item, {
               tagsAtom,
+              statusAtom,
               starredAtom,
               inboxAtom,
               unreadAtom,
@@ -215,6 +227,7 @@ export const InboxStack = Util.composable<HTMLDivElement, InboxStackProps>(
         items,
         getSection,
         tagsAtom,
+        statusAtom,
         starredAtom,
         inboxAtom,
         unreadAtom,
@@ -348,6 +361,7 @@ export type StackTileData = MessageTileData | ConversationTileData;
 export type StackTileOptions = Pick<
   InboxStackProps,
   | 'tagsAtom'
+  | 'statusAtom'
   | 'starredAtom'
   | 'inboxAtom'
   | 'unreadAtom'
@@ -370,7 +384,7 @@ export const getStackTileId = (data: StackTileData): string =>
 /** Builds the tile data for one stack entry; shared by every layout that renders mailbox tiles. */
 export const toStackTileData = (
   item: InboxStackItem,
-  { tagsAtom, starredAtom, inboxAtom, unreadAtom, ...options }: StackTileOptions,
+  { tagsAtom, statusAtom, starredAtom, inboxAtom, unreadAtom, ...options }: StackTileOptions,
 ): StackTileData =>
   isMessageGroup(item)
     ? {
@@ -379,6 +393,7 @@ export const toStackTileData = (
         messages: item.messages,
         total: item.total,
         // Conversations show the latest message; star reflects/toggles that message.
+        statusAtom: statusAtom?.(item.messages[0]?.id),
         starredAtom: starredAtom?.(item.messages[0]?.id),
         inboxAtom: inboxAtom?.(item.messages[0]?.id),
         unreadAtom: unreadAtom?.(item.messages[0]?.id),
@@ -387,6 +402,7 @@ export const toStackTileData = (
         ...options,
         message: item,
         tagsAtom: tagsAtom?.(item.id),
+        statusAtom: statusAtom?.(item.id),
         starredAtom: starredAtom?.(item.id),
         inboxAtom: inboxAtom?.(item.id),
         unreadAtom: unreadAtom?.(item.id),
@@ -454,6 +470,7 @@ type SectionData = { section?: InboxStackSection };
 type MessageTileData = SectionData & {
   message: Message.Message;
   tagsAtom?: Atom.Atom<InboxStackTag[]>;
+  statusAtom?: Atom.Atom<InboxStackStatus | undefined>;
   starredAtom?: Atom.Atom<boolean>;
   inboxAtom?: Atom.Atom<boolean>;
   unreadAtom?: Atom.Atom<boolean>;
@@ -480,6 +497,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
     const {
       message,
       tagsAtom,
+      statusAtom,
       starredAtom,
       inboxAtom,
       unreadAtom,
@@ -604,6 +622,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
             </Card.Row>
           )}
           <Row.Tags tags={messageTags} onTagClick={handleTagClick} />
+          <StatusRow statusAtom={statusAtom} />
         </Card.Body>
       </CardTile.Root>
     );
@@ -621,6 +640,7 @@ type ConversationTileData = SectionData & {
   messages: Message.Message[];
   /** Full thread size when `messages` is a capped preview; drives the "+N more" affordance. */
   total?: number;
+  statusAtom?: Atom.Atom<InboxStackStatus | undefined>;
   starredAtom?: Atom.Atom<boolean>;
   inboxAtom?: Atom.Atom<boolean>;
   unreadAtom?: Atom.Atom<boolean>;
@@ -648,6 +668,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
       conversationId,
       messages,
       total,
+      statusAtom,
       starredAtom,
       inboxAtom,
       unreadAtom,
@@ -785,6 +806,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
               <Card.Text variant='muted'>{`+${remaining} more`}</Card.Text>
             </Card.Row>
           )}
+          <StatusRow statusAtom={statusAtom} />
         </Card.Body>
       </CardTile.Root>
     );
@@ -792,6 +814,23 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
 );
 
 ConversationTile.displayName = 'ConversationTile';
+
+//
+// StatusRow
+//
+
+type StatusRowProps = Pick<MessageTileData, 'statusAtom'>;
+
+const StatusRow = ({ statusAtom }: StatusRowProps) => {
+  const status = useAtomValue(statusAtom ?? NO_STATUS_ATOM);
+  return (
+    status && (
+      <Card.Row icon={status.icon} data-testid='inbox.message.status'>
+        <Card.Text variant='muted'>{status.label}</Card.Text>
+      </Card.Row>
+    )
+  );
+};
 
 //
 // SenderHeader

@@ -22,6 +22,7 @@ import { FeedProtocol } from '@dxos/protocols';
 
 import { type Cypher, CypherError } from './cypher.ts';
 import { MIGRATIONS, MIGRATIONS_TABLE } from './migrations/index.ts';
+import { selectAllBranches } from './select-all-branches.ts';
 import { ITEM_KEY, selectItems } from './select-items.ts';
 
 type AppendRequest = FeedProtocol.AppendRequest;
@@ -1502,22 +1503,7 @@ export class FeedStore {
           : desc
             ? sql`AND blocks.insertionId < ${after.insertionId}`
             : sql`AND blocks.insertionId > ${after.insertionId}`;
-      const limit = request.limit === undefined ? sql`` : sql`LIMIT ${request.limit}`;
-      const blocks = desc
-        ? yield* sql<Block>`
-            SELECT blocks.*, feeds.feedId, feeds.feedNamespace
-            FROM blocks JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
-            WHERE blocks.feedPrivateId = ${feedPrivateId} ${bound}
-            ${notExpired}
-            ORDER BY blocks.insertionId DESC ${limit}
-          `
-        : yield* sql<Block>`
-            SELECT blocks.*, feeds.feedId, feeds.feedNamespace
-            FROM blocks JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
-            WHERE blocks.feedPrivateId = ${feedPrivateId} ${bound}
-            ${notExpired}
-            ORDER BY blocks.insertionId ASC ${limit}
-          `;
+      const blocks = yield* selectAllBranches(sql, { feedPrivateId, bound, notExpired, desc, limit: request.limit });
       return yield* this.#openRows(blocks, request.spaceId, request.feedNamespace);
     }
 

@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { type ReactNode, useEffect, useState } from 'react';
-import { expect, waitFor } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { random } from '@dxos/random';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
@@ -940,6 +940,78 @@ export const TestLegendStats: Story = {
 
     await userEvent.click(toggle);
     await waitFor(() => expect(canvasElement.querySelector('[data-testid="gantt.legend.stats"]')).toBeNull());
+  },
+};
+
+/**
+ * The legend is a tree: one keyboard stop whose arrows move between the lanes and open and close them.
+ *
+ * 1. Every row is level with its lane in the chart.
+ * 2. Click the first lane, then press ArrowDown: the next row has the focus, ringed as a tree row and not outlined.
+ * 3. ArrowUp, then ArrowLeft on a lane with others beneath it: they leave the legend and the chart.
+ * 4. ArrowRight brings them back.
+ */
+export const TestLegendTree: Story = {
+  args: {
+    inspect: false,
+    axis: 'time',
+    lanes: [
+      ...lanes.map((lane) => (lane.id === 'a:triage' || lane.id === 'a:docs' ? { ...lane, parentId: 'a' } : lane)),
+      { id: 'plus+parent', label: 'A lane with a plus in its id', status: 'done' },
+      { id: 'plus+child', parentId: 'plus+parent', label: 'Its sub-lane', status: 'done' },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const { userEvent } = await import('vitest/browser');
+    const legendRows = () => [...canvasElement.querySelectorAll<HTMLElement>('[data-testid="gantt.legend.row"]')];
+    await waitFor(() => expect(legendRows().length).toBeGreaterThan(1), { timeout: 10_000 });
+    const chart = canvasElement.querySelector<SVGSVGElement>('[data-testid="gantt.chart"]');
+    if (!chart) {
+      throw new Error('No chart.');
+    }
+    const count = legendRows().length;
+    await expect(within(canvasElement).getByText('Its sub-lane')).toBeTruthy();
+    const height = chart.getBoundingClientRect().height;
+    const top = chart.getBoundingClientRect().top + 20;
+    legendRows().forEach((row, index) =>
+      expect(Math.abs(row.getBoundingClientRect().top - (top + index * 24))).toBeLessThan(1),
+    );
+
+    const [first, second] = legendRows();
+    await userEvent.click(first);
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(document.activeElement).toBe(second));
+    await expect(getComputedStyle(second).outlineStyle).toBe('none');
+    await expect(getComputedStyle(second, '::before').boxShadow).not.toBe('none');
+
+    const parent = lanes.find(({ id }) => id === 'a')?.label;
+    const branch = legendRows().find((row) => parent && row.textContent?.includes(parent));
+    if (!branch?.querySelector('[data-part="branch-trigger"]')) {
+      throw new Error('No lane with others beneath it.');
+    }
+    await userEvent.click(branch);
+    await userEvent.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(legendRows().length).toBeLessThan(count));
+    await expect(chart.getBoundingClientRect().height).toBe(height - (count - legendRows().length) * 24);
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(legendRows()).toHaveLength(count));
+
+    // A node hidden with its lane is no longer the current one, so the keyboard still moves over the chart.
+    const node = chart.querySelector('[data-lane-id="a:triage"][data-marker-id]');
+    if (!node) {
+      throw new Error('No node on the nested lane.');
+    }
+    await userEvent.click(node);
+    await waitFor(() => expect(chart.getAttribute('aria-activedescendant')).toBe(node.id));
+    await userEvent.click(branch);
+    await userEvent.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(chart.getAttribute('aria-activedescendant')).toBeNull());
+    chart.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => {
+      const active = chart.getAttribute('aria-activedescendant');
+      return expect(active && chart.querySelector(`[id="${active}"]`)).toBeTruthy();
+    });
   },
 };
 
