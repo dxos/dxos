@@ -100,5 +100,11 @@ export interface SourceAdapter {
     mount: Mount.Mount,
     mutations: readonly Mutation[],
   ): Effect.Effect<readonly MutationResult[], SourceError | NotSupportedError>;
-  limits(): { maxParams: number; maxStatementBytes: number; maxRowBytes: number };
+  limits(): {
+    maxParams: number;
+    maxStatementBytes: number;
+    maxRowBytes: number;
+    /** The most keys one query may name; more are refused. Absent when there is no such cap. */
+    maxKeys?: number;
+  };
 }

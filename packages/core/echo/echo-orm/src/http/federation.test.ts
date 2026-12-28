@@ -11,6 +11,7 @@ import { Organization, Person } from '@dxos/types';
 
 import * as Federator from '../Federator.ts';
 import { HttpAdapter, OpenAlex } from '../index.ts';
+import * as Limits from '../Limits.ts';
 import type * as Mount from '../Mount.ts';
 import * as MountIdStore from '../MountIdStore.ts';
 import * as RowId from '../RowId.ts';
@@ -119,6 +120,10 @@ const rowsOf = (pages: readonly Federator.QueryAnswer[]) => pages.flatMap(({ row
 const idsOf = (pages: readonly Federator.QueryAnswer[]) => rowsOf(pages).map(({ id }) => id);
 const mountsOf = (pages: readonly Federator.QueryAnswer[]) =>
   pages.flatMap(({ versions }) => versions.map(({ mount }) => mount));
+
+/** The addresses of the first institutions. */
+const addressesOf = (count: number): string[] =>
+  Array.from({ length: count }, (_, index) => RowId.address(SPACE, openAlexMount, institutions, [BigInt(index)]));
 
 const paramsOf = (request: string): URLSearchParams => new URL(request, BASE).searchParams;
 
@@ -487,6 +492,36 @@ describe('Federator over a web API', () => {
           expect(answer.sources).toMatchObject([{ state: 'ok', truncated: false }]);
           expect((yield* ask(Filter.not(filter))).rows).toHaveLength(size.authors);
         }
+      }
+    }),
+  );
+
+  it.effect('a read of more web API rows than one request takes is sent in batches', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture([openAlexMount], {}, SPACE);
+      const answer = yield* federator.read(addressesOf(150));
+      expect(answer.rows).toHaveLength(150);
+      expect(answer.sources).toMatchObject([{ mount: 'openalex', state: 'ok', truncated: false }]);
+      expect(service.requests.map((request) => paramsOf(request).get('filter')?.split('|').length)).toEqual([100, 50]);
+    }),
+  );
+
+  it.effect('a read of more web API rows than all its requests take is cut, and not refused', ({ expect }) =>
+    Effect.gen(function* () {
+      for (const small of [{ maxKeys: 2 }, { maxPageSize: 2 }]) {
+        const { sales } = yield* makeSources(size);
+        const service = makeOpenAlexService(size);
+        const profile = { ...OpenAlex.profile, ...small };
+        const federator = Federator.make({
+          mounts: [openAlexMount],
+          adapters: { openalex: HttpAdapter.make({ baseUrl: BASE, profile, fetch: service.fetch }) },
+          ids: yield* MountIdStore.make(sales),
+          spaceId: SPACE,
+        });
+        const answer = yield* federator.read(addressesOf(150));
+        expect(service.requests).toHaveLength(Limits.MAX_REQUESTS);
+        expect(answer.rows).toHaveLength(2 * Limits.MAX_REQUESTS);
+        expect(answer.sources).toMatchObject([{ mount: 'openalex', state: 'ok', truncated: true }]);
       }
     }),
   );

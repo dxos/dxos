@@ -34,7 +34,12 @@ export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter =
   introspect: () => Effect.succeed({ tables: [] }),
   query: (request) => query(options, request),
   mutate: () => Effect.fail(new SourceAdapter.NotSupportedError({ message: 'A web API source is read-only' })),
-  limits: () => ({ maxParams: options.profile.maxKeys, maxStatementBytes: 8_000, maxRowBytes: 1_000_000 }),
+  limits: () => ({
+    maxParams: options.profile.maxKeys,
+    maxStatementBytes: 8_000,
+    maxRowBytes: 1_000_000,
+    maxKeys: Limits.MAX_REQUESTS * keyBatchSize(options.profile),
+  }),
 });
 
 /**

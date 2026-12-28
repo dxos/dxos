@@ -75,8 +75,13 @@ export interface Federator {
   query(request: QueryRequest): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
   /**
    * The rows `addresses` name, read by key with no id lookup, in no order of theirs. An address that names no row here
-   * is left out; without a `spaceId` none does. One request per table, of at most `Limits.MAX_PAGE_ROWS` rows.
-   * There is no `next`: a source whose rows did not all fit is `truncated`.
+   * is left out; without a `spaceId` none does.
+   *
+   * Each table is asked once, for at most `Limits.MAX_PAGE_ROWS` rows; a web API adapter sends that in batches of keys,
+   * and is asked for no more than `Limits.MAX_REQUESTS` of them. Past `Limits.MAX_PAGE_BYTES` in all, the mounts later by
+   * name give nothing. There is no `next`: a source with rows left out is `truncated`, and can be asked for them again.
+   *
+   * A missing row is gone only when the state of its mount is `ok` and not `truncated`.
    */
   read(addresses: readonly string[]): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
 }
@@ -190,6 +195,9 @@ type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrai
 
 /** A federator over `mounts`, each read through the adapter of its source; throws when two have one name. */
 export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Federator => {
+  const findAdapter = ({ source }: Mount.Mount): SourceAdapter.SourceAdapter | undefined =>
+    Object.hasOwn(adapters, source) ? adapters[source] : undefined;
+
   const [issue] = Mount.validateSet(mounts);
   if (issue) {
     throw new Error(issue.message);
@@ -201,7 +209,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
     if (place === DONE || constrain?.keys.length === 0) {
       return Effect.succeed({ leg, state: emptyState(mount, 'ok') });
     }
-    const adapter = Object.hasOwn(adapters, mount.source) ? adapters[mount.source] : undefined;
+    const adapter = findAdapter(mount);
     if (!adapter) {
       return Effect.succeed({ leg, state: emptyState(mount, 'unreachable'), failure: 'unreachable' });
     }
@@ -492,7 +500,12 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
         }
       }
 
-      const tables = [...named.values()].sort((left, right) => compareLegs(left.leg, right.leg));
+      const tables = [...named.values()]
+        .sort((left, right) => compareLegs(left.leg, right.leg))
+        .map(({ leg, keys }) => {
+          const { maxKeys = Number.POSITIVE_INFINITY } = findAdapter(leg.mount)?.limits() ?? {};
+          return { leg, keys: keys.slice(0, Math.min(maxKeys, Limits.MAX_PAGE_ROWS)), total: keys.length };
+        });
       const outcomes = yield* Effect.forEach(
         tables,
         ({ leg, keys }) =>
@@ -500,7 +513,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
             limit: PROBE_LIMIT,
             // The query names no id, as the keys are known.
             resolveId: () => undefined,
-            constrain: { keys: keys.slice(0, Limits.MAX_PAGE_ROWS) },
+            constrain: { keys },
           }),
         { concurrency: 'unbounded' },
       );
@@ -515,7 +528,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
         sources: statesByMount(
           outcomes.map(({ leg, state }, index) => ({
             ...state,
-            truncated: state.truncated || tables[index].keys.length > Limits.MAX_PAGE_ROWS || cut.has(leg),
+            truncated: state.truncated || tables[index].keys.length < tables[index].total || cut.has(leg),
           })),
         ),
       };
