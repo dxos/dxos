@@ -339,7 +339,18 @@ decision D-10: This plugin provides the form toolkit's folder dialog (`Directory
 ```
 
 ```mdl
-decision D-11: A session can be bound to a directory on the file system, kept as an annotation, and the shell and edit tools run there.
+decision D-11: A script runs in the dev server's environment without what moon, proto, pnpm and npm set for the task that started it, `node_modules` entries on `PATH` included; where those tools are installed is kept. Builds on [D-4].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op bash]
+  why: A session's folder can be another checkout, where the dev server's moon workspace, cache and binaries made `moon run` panic.
+  rejected:
+    - Starting scripts from a login shell, which runs the user's profile on every call and drops what they set for the dev server.
+```
+
+```mdl
+decision D-12: A session can be bound to a directory on the file system, kept as an annotation, and the shell and edit tools run there.
   date: 2026-12-26
   by: user:dmaretskyi
   affects: [op bash, op edits]
@@ -347,7 +358,7 @@ decision D-11: A session can be bound to a directory on the file system, kept as
 ```
 
 ```mdl
-decision D-12: The binding is a list with one folder per device, on the session or its project; a session with none of its own reads its project's, and each request to the shell and files routes names the resulting root beside the `cwd`. Fills in [D-11].
+decision D-13: The binding is a list with one folder per device, on the session or its project; a session with none of its own reads its project's, and each request to the shell and files routes names the resulting root beside the `cwd`. Fills in [D-12].
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
@@ -360,18 +371,7 @@ decision D-12: The binding is a list with one folder per device, on the session 
 ```
 
 ```mdl
-decision D-13: A script runs in the dev server's environment without what moon, proto, pnpm and npm set for the task that started it, `node_modules` entries on `PATH` included; where those tools are installed is kept. Builds on [D-4], [D-12].
-  date: 2026-12-26
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [op bash]
-  why: A session's folder can be another checkout, where the dev server's moon workspace, cache and binaries made `moon run` panic.
-  rejected:
-    - Starting scripts from a login shell, which runs the user's profile on every call and drops what they set for the dev server.
-```
-
-```mdl
-decision D-14: The shell's tools learn which device they run on from the identity service, not from the app's capabilities. Fills in [D-12].
+decision D-14: The shell's tools learn which device they run on from the identity service, not from the app's capabilities. Fills in [D-13].
   date: 2026-12-27
   by: agent:claude-code
   for: user:dmaretskyi
@@ -380,7 +380,7 @@ decision D-14: The shell's tools learn which device they run on from the identit
 ```
 
 ```mdl
-decision D-15: In a browser this plugin tells plugin-coding that the page reaches this machine's folders (`CodingCapabilities.LocalFolders`), which is what shows the folder fields. Builds on [D-12].
+decision D-15: In a browser this plugin tells plugin-coding that the page reaches this machine's folders (`CodingCapabilities.LocalFolders`), which is what shows the folder fields. Builds on [D-13].
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi

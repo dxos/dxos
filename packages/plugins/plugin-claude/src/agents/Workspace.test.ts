@@ -45,8 +45,7 @@ describe('Workspace', () => {
     expect,
   }) => {
     const project = Project.make({ name: 'Code' });
-    const chat = Agent.makeSession({ feed: Ref.make(Feed.make()) });
-    Obj.setParent(chat, project);
+    const chat = Agent.makeSession({ feed: Ref.make(Feed.make()), [Obj.Parent]: project });
     const folderOn = (device: string, state?: { repositories: Record<string, string> }) =>
       Workspace.sessionFolder(chat, { device, state });
     expect(folderOn('laptop')).toEqual({});

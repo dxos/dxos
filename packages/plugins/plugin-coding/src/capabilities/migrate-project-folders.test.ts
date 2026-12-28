@@ -38,8 +38,9 @@ describe('migrateProjectFolders', () => {
         const blank = yield* Database.add(Project.make({ name: 'Blank' }));
         Workspace.setHostPath(kept, 'laptop', '/already-set');
 
-        const chat = yield* Database.add(Agent.makeSession({ feed: Ref.make(yield* Database.add(Feed.make())) }));
-        Obj.setParent(chat, moved);
+        const chat = yield* Database.add(
+          Agent.makeSession({ feed: Ref.make(yield* Database.add(Feed.make())), [Obj.Parent]: moved }),
+        );
 
         const registry = Registry.make();
         const stateAtom = Atom.make<State.State>({
