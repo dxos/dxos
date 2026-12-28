@@ -22,6 +22,7 @@ export default defineConfig({
     'harness/Supervisor': 'src/harness/Supervisor.ts',
     'session/Legacy': 'src/session/Legacy.ts',
     'session/ThreadToolkit': 'src/session/ThreadToolkit.ts',
+    'session/Origins': 'src/session/Origins.ts',
     'session/TrajectoryCache': 'src/session/TrajectoryCache.ts',
     'session/TrajectoryStore': 'src/session/TrajectoryStore.ts',
     'session/Alarm': 'src/session/Alarm.ts',

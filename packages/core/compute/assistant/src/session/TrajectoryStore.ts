@@ -21,6 +21,7 @@ import { log } from '@dxos/log';
 import { Message } from '@dxos/types';
 
 import * as Legacy from './Legacy.ts';
+import * as Origins from './Origins.ts';
 import { lastOn, readItems } from './trajectory-items.ts';
 import * as TrajectoryCache from './TrajectoryCache.ts';
 
@@ -204,7 +205,9 @@ const openThread = Effect.fnUntraced(function* (
     // A turn always follows a prompt on main, so a thread with nothing to fork from is a caller's bug.
     return yield* Effect.die(new Error(`Thread ${parent ?? 'main'} has no event to fork a thread from.`));
   }
-  return yield* Feed.fork(feed, [opener, ...rest], { at });
+  const thread = yield* Feed.fork(feed, [opener, ...rest], { at });
+  yield* Origins.record(feed, [thread, ...rest.map(({ id }) => id)]);
+  return thread;
 });
 
 /**
@@ -437,6 +440,9 @@ export const mergeFork = Effect.fnUntraced(function* (
   ]);
 });
 
+/** Sender name of a message one thread sends another. */
+export const BETWEEN_THREADS = 'thread';
+
 /** How often a waiting turn looks at the lane it waits for. */
 const WAIT_POLL_MS = 500;
 
@@ -542,7 +548,11 @@ export const waitForThread = Effect.fnUntraced(function* (
     const { state: session } = yield* load(feed, Reducer.session);
     const works =
       session.turns.some((open) => view.laneOf[open] === target) ||
-      view.items.some(({ thread, status }) => status === 'queued' && thread === target);
+      // Which thread a message between threads is for is known only to the process that runs them, so any may be.
+      view.items.some(
+        ({ thread, status, sender }) =>
+          status === 'queued' && (thread === target || (thread === undefined && sender.name === BETWEEN_THREADS)),
+      );
     const now = yield* Clock.currentTimeMillis;
     idleSince = works ? undefined : (idleSince ?? now);
     return idleSince !== undefined && now - idleSince >= idle
@@ -627,6 +637,15 @@ export const cancelPrompt = (
   message: Trajectory.EventId,
 ): Effect.Effect<void, never, Database.Service> =>
   append(feed, [Trajectory.make({ payload: { _tag: 'promptCancel', message }, sender: { role: 'user' } })]);
+
+/** Whether `message` was withdrawn before any turn took it up: of a cancel and a consume, the first on the feed counts. */
+export const isWithdrawn = (
+  feed: Feed.Feed,
+  message: Trajectory.EventId,
+): Effect.Effect<boolean, never, Database.Service> =>
+  Effect.map(load(feed, Reducer.thread), ({ state }) =>
+    state.items.some(({ id, status }) => id === message && status === 'cancelled'),
+  );
 
 /**
  * Discards the conversation from `from` on (edit-and-resend): the next turn continues from what precedes it.
@@ -718,6 +737,7 @@ export const postPrompt = Effect.fnUntraced(function* (
     return source;
   }
   yield* append(feed, [promptMessage(prompt)]);
+  yield* Origins.record(feed, [prompt.id]);
   return { message: prompt.id };
 });
 
@@ -839,7 +859,8 @@ export const interruptedLane = Effect.fnUntraced(function* (
  * Ends the threads whose work died with their process, and joins what they did to main as a stopped thread's is: left
  * open they would read as running for good, and a thread that waits for one would wait in vain. A turn on main or in a
  * fork that died ends too. What one of the `pending` prompts goes on with stays open. Only for a process that runs the
- * feed's threads, has none running, and keeps other processes out (`ChatLock`).
+ * feed's threads, has none running, and keeps other processes out (`ChatLock`). That lock does not reach another device,
+ * so what this one did not begin (`Origins`) stays open too.
  */
 export const endAbandonedThreads = Effect.fnUntraced(function* (
   feed: Feed.Feed,
@@ -849,15 +870,19 @@ export const endAbandonedThreads = Effect.fnUntraced(function* (
   const { state: session } = yield* load(feed, Reducer.session);
   const waiting = new Set(pending.map(({ id }) => id));
   const resumed = view.items.filter(({ id }) => waiting.has(id));
-  const turns = session.turns.filter((turn) => !resumed.some(({ thread }) => thread === turn));
+  const active = view.lanes.filter(isActive);
+  const open = [...new Set([...session.turns, ...active.map(({ id }) => id)])];
+  const { here } = yield* Origins.locate(feed, open);
+  const turns = session.turns.filter((turn) => here.has(turn) && !resumed.some(({ thread }) => thread === turn));
   if (turns.length > 0) {
     log.info('ending turns their process abandoned', { turns });
     yield* append(feed, turns.map(interrupted));
   }
-  const abandoned = view.lanes.filter(
+  const abandoned = active.filter(
     (lane) =>
       (lane.kind === 'light' || lane.kind === 'fresh') &&
-      isActive(lane) &&
+      here.has(lane.id) &&
+      !session.turns.some((turn) => view.laneOf[turn] === lane.id && !here.has(turn)) &&
       mergePolicyOf(policy, lane.kind) === 'auto' &&
       !resumed.some((item) => item.lane === lane.id || item.thread === lane.id),
   );
@@ -865,6 +890,7 @@ export const endAbandonedThreads = Effect.fnUntraced(function* (
     log.info('ending a thread its process abandoned', { thread: lane.id, started: lane.created });
     yield* mergeThread(feed, lane.id, undefined, { policy });
   }
+  yield* Origins.prune(feed, [...open, ...session.queue]);
 });
 
 /**

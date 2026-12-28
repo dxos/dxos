@@ -37,7 +37,10 @@ export type Tenant = {
 };
 
 export type ThreadingOptions = {
-  /** Light threads that run at once, besides the turn on main. */
+  /**
+   * How many light threads there may be, besides the turn on main, for another one to start. One that waits for another
+   * thread does not count and goes on once that ends, so for a time more than this may run.
+   */
   readonly limit?: number;
   /** Other agents sharing the chat; with any, every prompt runs in a light thread, so each lane has an owner. */
   readonly tenants?: readonly Tenant[];

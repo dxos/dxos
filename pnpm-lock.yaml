@@ -5150,6 +5150,9 @@ importers:
       '@dxos/permission':
         specifier: workspace:*
         version: link:../../../common/permission
+      '@dxos/sql-sqlite':
+        specifier: workspace:*
+        version: link:../../../common/sql-sqlite
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.2)

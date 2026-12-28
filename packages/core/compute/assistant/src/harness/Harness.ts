@@ -174,11 +174,6 @@ export interface Harness {
   readonly close: Effect.Effect<void, never, Services>;
   /** Drops the inputs an earlier harness left, for a conversation this harness does not resume. */
   readonly discardInherited: Effect.Effect<void, HarnessClosedError, Services>;
-  /**
-   * Completes when another process of this origin has begun work on the conversation and then stopped, finished or not;
-   * answers with the call that goes on with what it left.
-   */
-  readonly takeOver: Effect.Effect<Wake, HarnessClosedError, Services>;
   /** The host's next call as things stand, for a harness that has just been built. */
   readonly wake: () => Wake;
 }
@@ -268,8 +263,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     }).pipe(Scope.provide(scope));
     const sessionStore = new SessionStore();
     const chatId = ChatLock.idOf(feed);
-    const announcements = yield* ChatLock.announcements.pipe(Scope.provide(scope));
-    // When a person stopped the process, as opposed to its tab closing, which leaves the work to be gone on with.
+    // When a person stopped the process, as opposed to its tab closing, which leaves the work for later.
     let cancelledAt: number | undefined;
     const cancellation = yield* Cancellation.signal;
     cancellation.addEventListener('abort', () => (cancelledAt = now()), { once: true });
@@ -558,6 +552,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // process and drops it. In memory because it describes this incarnation's writes only; a
     // later one re-reads the feed from scratch.
     const unseenWriteIds = new Set<string>();
+    // Prompts handed to this process, and those its turns took up: what a stop may withdraw beside another process.
+    const submitted = new Set<string>();
+    const taken = new Set<string>();
     let unseenWriteWakes = 0;
 
     const pendingWork = (state: PendingState): boolean =>
@@ -780,7 +777,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                 );
           const inheritedWords = inherited.flatMap((post) => post.request ?? []);
           const message = Message.make({
-            sender: { role: 'user', name: 'thread' },
+            sender: { role: 'user', name: TrajectoryStore.BETWEEN_THREADS },
             blocks: [
               {
                 _tag: 'text',
@@ -943,6 +940,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       // leaves new prompts queued, so the next turn routes them (a supervisor plans each one).
       const steerable = threading === undefined && thread === undefined && tenant === undefined && routed === undefined;
       const steered: string[] = [];
+      if (dequeued !== undefined) {
+        taken.add(dequeued.id);
+      }
       yield* (tenant?.producer ?? session)
         .runTurn({
           prompt,
@@ -1033,8 +1033,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       Effect.gen(function* () {
         const inherited = new Set(startupPending.pendingMessages.map(({ id }) => id));
         // Read again, as another process may have answered some of them since the harness was built.
-        const { pendingMessages } = yield* sessionStore.loadPending(feed, { interrupted: sole });
-        const left = pendingMessages.filter(({ id }) => inherited.has(id));
+        const own = sole ? yield* sessionStore.loadOwn(feed) : [];
+        const left = own.filter(({ id }) => inherited.has(id));
         if (left.length > 0) {
           log.info('discarding queue entries left by a previous harness', { count: left.length });
           yield* Effect.forEach(left, (message) => sessionStore.ack(feed, message), { discard: true });
@@ -1060,24 +1060,27 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           )
         : Effect.void;
 
-    // Withdraws, before another tab may run the chat, what a person's stop cut off: it would go on with it otherwise.
-    const withdrawStopped = Effect.fnUntraced(function* (hold: ChatLock.Hold) {
-      const { pendingMessages } = yield* sessionStore.loadPending(feed);
-      const before = pendingMessages.filter(({ created }) => Date.parse(created) <= (cancelledAt ?? now()));
-      yield* Effect.forEach(before, (message) => sessionStore.ack(feed, message), { discard: true });
-      yield* endAbandoned(hold);
+    // Withdraws what was asked for up to `until`: all of this device's when no other process runs the chat, else only
+    // what this process was asked, as the rest may be alive in another tab.
+    const withdraw = Effect.fnUntraced(function* ({ sole }: ChatLock.Hold, until: number) {
+      const pending = sole
+        ? yield* sessionStore.loadOwn(feed)
+        : (yield* sessionStore.loadPending(feed)).pendingMessages.filter(
+            ({ id }) => submitted.has(id) || taken.has(id),
+          );
+      const left = pending.filter(({ id, created }) => !ackedEntries.includes(id) && Date.parse(created) <= until);
+      for (const message of left) {
+        // Never ends a turn of another tab that took the prompt first: the feed keeps the first of the two.
+        yield* sole || taken.has(message.id)
+          ? sessionStore.ack(feed, message)
+          : TrajectoryStore.cancelPrompt(feed, message.id);
+      }
+      return left;
     });
 
-    const takeOver = Effect.gen(function* () {
-      let heard: ChatLock.Announcement | undefined;
-      while (heard?.event !== 'begin' || heard.chat !== chatId) {
-        heard = yield* announcements.next;
-      }
-      yield* ChatLock.exclusive(chatId, endAbandoned, seeOtherProcess);
-      yield* seeOtherProcess;
-      yield* reconcileAlarm;
-      return wakeOf();
-    });
+    // Before another tab may run the chat, as it would go on with what a person's stop cut off.
+    const withdrawStopped = (hold: ChatLock.Hold, until: number) =>
+      Effect.andThen(withdraw(hold, until), endAbandoned(hold));
 
     const setAlarm = Effect.fnUntraced(function* (at: number, message?: string) {
       const alarm = yield* sessionStore.setAlarm(feed, { wakeAt: at, message });
@@ -1095,6 +1098,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       if (self) {
         selfQueued.add(message.id);
       }
+      submitted.add(message.id);
       yield* sessionStore.enqueueMessage(feed, message, thread);
       markWork('agent.prompt-queued');
       Queue.offerUnsafe(wake, undefined);
@@ -1168,7 +1172,6 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
               yield* SelfWakesCell.set(selfWakes);
             }
             yield* Trace.emitRequestPhase('preparing');
-            yield* announcements.announce({ event: 'begin', chat: chatId });
             // No lane runs between two runs of the scheduler, so a thread still open now died with an earlier process.
             yield* endAbandoned(hold);
             yield* runLanes(
@@ -1365,7 +1368,6 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           dequeued !== undefined && Obj.instanceOf(Message.Message, dequeued)
             ? yield* TrajectoryStore.forkOf(feed, dequeued.id)
             : undefined;
-        yield* announcements.announce({ event: 'begin', chat: chatId });
         yield* executeTurn({ prompt, dequeued, ...(fork !== undefined ? { thread: fork } : {}) });
         const after = yield* loadPending;
 
@@ -1536,17 +1538,57 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         closed ? Effect.fail(new HarnessClosedError()) : effect,
       );
 
+    // Whether this process has work of its own to do, as opposed to what it finds on the feed of a chat another one runs.
+    const isOwed = Effect.map(
+      sessionStore.loadQueued(feed),
+      (queued) => toolResults.length > 0 || unseenWriteIds.size > 0 || queued.some(({ id }) => submitted.has(id)),
+    );
+
+    // Arms for the alarms still to come: those that are due belong to the process that runs the chat.
+    const armLater = Effect.flatMap(sessionStore.loadPending(feed), ({ pendingAlarms }) =>
+      reconcileAlarmWith({ pendingMessages: [], pendingAlarms: pendingAlarms.filter(({ wakeAt }) => wakeAt > now()) }),
+    );
+
+    // How this process holds the chat while it does a step.
+    let holding: ChatLock.Hold | undefined;
+
     const run = Effect.fnUntraced(function* (limits: RunLimits = {}) {
       const deadline = limits.time === undefined ? undefined : now() + Duration.toMillis(limits.time);
       const halt = stopped;
       let steps = 0;
+      const isLate = () => deadline !== undefined && now() >= deadline;
       while (true) {
         // The wake this call answers is the one its own work leaves, so the one that brought it here is spent.
         wakeAt = undefined;
         settled = false;
-        const cancellable = (hold: ChatLock.Hold) =>
-          step(hold).pipe(Effect.onInterrupt(() => (cancelledAt !== undefined ? withdrawStopped(hold) : Effect.void)));
-        const interrupted = yield* ChatLock.exclusive(chatId, cancellable, seeOtherProcess).pipe(
+        const work = (hold: ChatLock.Hold) =>
+          Effect.suspend(() => {
+            // The limit may have passed while another process had the chat; the first step runs whatever it is.
+            if (waited && isLate()) {
+              return arm(0);
+            }
+            holding = hold;
+            return step(hold).pipe(
+              Effect.onInterrupt(() => (cancelledAt !== undefined ? withdrawStopped(hold, cancelledAt) : Effect.void)),
+              Effect.ensuring(Effect.sync(() => (holding = undefined))),
+            );
+          });
+        let waited = false;
+        const claim = Effect.gen(function* () {
+          if (Option.isSome(yield* ChatLock.ifFree(chatId, work))) {
+            return;
+          }
+          // Another process has the chat, unless it was a cleanup of this one.
+          yield* cleaning.withPermits(1)(Effect.void);
+          if (yield* isOwed) {
+            waited = true;
+            yield* ChatLock.exclusive(chatId, work, seeOtherProcess);
+          } else if (Option.isNone(yield* ChatLock.ifFree(chatId, work))) {
+            log('another process runs the chat, leaving its work to it');
+            yield* armLater;
+          }
+        });
+        const interrupted = yield* claim.pipe(
           Effect.as(false),
           Effect.raceFirst(Effect.as(Deferred.await(halt), true)),
         );
@@ -1555,8 +1597,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         }
         steps++;
         const due = wakeAt !== undefined && wakeAt <= now();
-        const spent =
-          (limits.steps !== undefined && steps >= limits.steps) || (deadline !== undefined && now() >= deadline);
+        const spent = (limits.steps !== undefined && steps >= limits.steps) || isLate();
         if (!due || spent) {
           return wakeOf();
         }
@@ -1570,11 +1611,15 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     // Ends what is running and withdraws what no turn has taken, so nothing the person stopped runs later.
     const stop = Effect.gen(function* () {
+      const held = holding;
       yield* Deferred.succeed(stopped, undefined);
       stopped = yield* Deferred.make<void>();
-      const { pendingMessages } = yield* sessionStore.loadPending(feed);
-      const withdrawn = pendingMessages.filter((message) => !ackedEntries.includes(message.id));
-      yield* Effect.forEach(withdrawn, (message) => sessionStore.ack(feed, message), { discard: true });
+      const withdrawAll = (hold: ChatLock.Hold) => withdraw(hold, Number.POSITIVE_INFINITY);
+      const withdrawn =
+        held !== undefined
+          ? yield* withdrawAll(held)
+          : (Option.getOrElse(yield* unlessRunElsewhere(withdrawAll), () => undefined) ??
+            (yield* withdrawAll({ sole: false })));
       ackedEntries = [...ackedEntries, ...withdrawn.map((message) => message.id)];
       yield* AckedEntriesCell.set(ackedEntries);
       unseenWriteIds.clear();
@@ -1598,6 +1643,10 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         return;
       }
       closed = true;
+      // Asked for but never begun, or cut off while another process had the chat, which would answer it.
+      if (cancelledAt !== undefined) {
+        yield* withdraw({ sole: false }, cancelledAt);
+      }
       yield* Scope.close(scope, Exit.void);
     });
 
@@ -1619,7 +1668,6 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       stop: guard(stop),
       close,
       discardInherited: guard(discardInherited),
-      takeOver: guard(takeOver),
       wake: wakeOf,
     };
   });

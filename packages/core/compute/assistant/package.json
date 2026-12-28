@@ -103,6 +103,11 @@
       "types": "./dist/types/src/session/ThreadToolkit.d.ts",
       "import": "./dist/lib/session/ThreadToolkit.mjs"
     },
+    "./Origins": {
+      "source": "./src/session/Origins.ts",
+      "types": "./dist/types/src/session/Origins.d.ts",
+      "import": "./dist/lib/session/Origins.mjs"
+    },
     "./TrajectoryCache": {
       "source": "./src/session/TrajectoryCache.ts",
       "types": "./dist/types/src/session/TrajectoryCache.d.ts",

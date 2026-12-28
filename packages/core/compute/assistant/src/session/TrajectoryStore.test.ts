@@ -103,6 +103,29 @@ describe('TrajectoryStore', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.live('a wait does not end while a message between threads is still queued', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      const queue = (name?: string) =>
+        Trajectory.make({
+          payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'hello' }] },
+          sender: { role: 'user', ...(name !== undefined ? { name } : {}) },
+        });
+      yield* TrajectoryStore.append(feed, [queue()]);
+      const own = yield* TrajectoryStore.openLightThread(feed, { purpose: 'own' });
+      const other = yield* TrajectoryStore.openLightThread(feed, { purpose: 'other' });
+      const post = queue(TrajectoryStore.BETWEEN_THREADS);
+      yield* TrajectoryStore.append(feed, [post]);
+      const wait = () => TrajectoryStore.waitForThread(feed, { turn: own, on: other, idle: 0, timeout: 500 });
+      expect(yield* wait()).toContain('is still running');
+      yield* TrajectoryStore.cancelPrompt(feed, post.id);
+      expect(yield* TrajectoryStore.waitForThread(feed, { turn: own, on: other, idle: 0 })).toContain(
+        'Nothing works on thread',
+      );
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.live('a wait for a thread nothing works on ends without the timeout', () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service;

@@ -7,9 +7,6 @@
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import * as Queue from 'effect/Queue';
-import * as Schema from 'effect/Schema';
-import type * as Scope from 'effect/Scope';
 
 import { type Feed, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
@@ -21,7 +18,7 @@ import { log } from '@dxos/log';
  */
 const PREFIX = '@dxos/assistant/ChatLock';
 
-/** Names a chat to the other tabs: the URI of its feed, which its process also has as its conversation. */
+/** Names a chat to the other tabs: the URI of its feed. */
 export type ChatId = string;
 
 /** The {@link ChatId} of the chat whose feed this is. */
@@ -127,54 +124,3 @@ export const ifFree = <A, E, R>(
       Effect.ensuring(lock.release),
     );
   });
-
-/** Waits until no process runs `chat`, whether the one that did has finished or its tab has gone. */
-export const whenFree = (chat: ChatId): Effect.Effect<void> => exclusive(chat, () => Effect.void, Effect.void);
-
-/** What one process of an origin tells the others about a chat. */
-export type Announcement = {
-  /** `begin`: work on the chat begins here. `stop`: a person stopped the process `pid` that the chat had here. */
-  readonly event: 'begin' | 'stop';
-  readonly chat: ChatId;
-  readonly pid?: string;
-};
-
-/** How the processes of an origin tell each other about their chats. */
-export type Announcements = {
-  /** Tells every other process; none answers. */
-  readonly announce: (announcement: Announcement) => Effect.Effect<void>;
-  /** The next announcement of another process; never one made here. */
-  readonly next: Effect.Effect<Announcement>;
-};
-
-const isAnnouncement = Schema.is(
-  Schema.Struct({
-    event: Schema.Literals(['begin', 'stop']),
-    chat: Schema.String,
-    pid: Schema.optional(Schema.String),
-  }),
-);
-
-/**
- * Joins the announcements until the scope closes; in a host with no tabs none ever comes. They only prompt the others to
- * look: the lock and the feed decide who does what, so one that is lost or late costs no correctness.
- */
-export const announcements: Effect.Effect<Announcements, never, Scope.Scope> = Effect.gen(function* () {
-  if (typeof BroadcastChannel === 'undefined' || lockManager() === undefined) {
-    return { announce: () => Effect.void, next: Effect.never };
-  }
-  const heard = yield* Queue.unbounded<Announcement>();
-  const channel = yield* Effect.acquireRelease(
-    Effect.sync(() => new BroadcastChannel(PREFIX)),
-    (channel) => Effect.sync(() => channel.close()),
-  );
-  channel.onmessage = ({ data }: MessageEvent<unknown>) => {
-    if (isAnnouncement(data)) {
-      Queue.offerUnsafe(heard, data);
-    }
-  };
-  return {
-    announce: (announcement) => Effect.sync(() => channel.postMessage(announcement)),
-    next: Queue.take(heard),
-  };
-});

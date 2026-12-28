@@ -387,6 +387,15 @@ export class Session extends Resource {
         systemPrompt: yield* formatSystem(skills, objects),
       });
 
+      // A person may have withdrawn the prompt, from another tab too, after it was read off the queue.
+      if (
+        source !== undefined &&
+        'message' in source &&
+        (yield* TrajectoryStore.isWithdrawn(this._feed, source.message))
+      ) {
+        return [];
+      }
+
       if (params.notes && !compacted) {
         for (const note of yield* params.notes('began')) {
           yield* request.submitNotice(note);

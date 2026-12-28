@@ -11,6 +11,7 @@ import { Message } from '@dxos/types';
 
 import * as Alarm from './Alarm.ts';
 import * as Legacy from './Legacy.ts';
+import * as Origins from './Origins.ts';
 import * as TrajectoryStore from './TrajectoryStore.ts';
 
 /**
@@ -58,7 +59,9 @@ export class SessionStore {
       const { state: thread } = yield* TrajectoryStore.load(feed, Reducer.thread);
       const queued = new Map(thread.items.map((item) => [item.id, item]));
       // A message whose turn never ended (its process died mid-turn) is owed a reply, so it stays pending.
-      const open = new Set(session.turns);
+      // One another device began is that device's to answer.
+      const { elsewhere } = yield* Origins.locate(feed, withInterrupted ? session.turns : []);
+      const open = new Set(session.turns.filter((turn) => !elsewhere.has(turn)));
       const interrupted = thread.items.filter(
         (item) => item.status === 'consumed' && item.thread !== undefined && open.has(item.thread),
       );
@@ -75,6 +78,18 @@ export class SessionStore {
         )
         .sort((left, right) => left.wakeAt - right.wakeAt);
       return { pendingMessages, pendingAlarms };
+    });
+  }
+
+  /**
+   * {@link loadPending} without what another device queued, which that device still runs: what this one may withdraw.
+   */
+  loadOwn(feed: Feed.Feed): Effect.Effect<Message.Message[], never, Database.Service> {
+    return Effect.gen({ self: this }, function* () {
+      const { pendingMessages } = yield* this.loadPending(feed);
+      const { state: session } = yield* TrajectoryStore.load(feed, Reducer.session);
+      const { elsewhere } = yield* Origins.locate(feed, session.queue);
+      return pendingMessages.filter(({ id }) => !elsewhere.has(id));
     });
   }
 
@@ -118,7 +133,7 @@ export class SessionStore {
     /** The fork the message is queued in; main when absent. */
     thread?: Trajectory.ThreadId,
   ): Effect.Effect<Message.Message, never, Database.Service> {
-    return TrajectoryStore.append(feed, [
+    const queue = TrajectoryStore.append(feed, [
       Trajectory.make({
         id: message.id,
         payload: {
@@ -131,7 +146,10 @@ export class SessionStore {
         created: message.created,
         thread,
       }),
-    ]).pipe(Effect.as(message));
+    ]);
+    return Effect.all([queue, Origins.record(feed, [message.id])], { concurrency: 'unbounded' }).pipe(
+      Effect.as(message),
+    );
   }
 
   /**
