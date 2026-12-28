@@ -159,22 +159,16 @@ describe('InvitationTopology', () => {
     expect(await topology.onOffer(admitted)).toBe(false);
   });
 
-  test('a retired guest that rejoins while the host serves another one is dialed again', () => {
-    const { connect, topology, join, leave, openSession, closeSession } = setup();
+  test('a guest refuses the offers of a host it retired, and accepts those of other hosts', async () => {
+    const { topology, offer, closeSession } = setup(InvitationOptions_Role.GUEST);
     const [failed, other] = [PublicKey.random(), PublicKey.random()];
 
-    join(failed);
-    openSession(failed);
+    expect(await offer(failed)).toBe(true);
     topology.retire(failed);
     closeSession(failed);
 
-    join(other);
-    openSession(other);
-    leave(failed);
-    join(failed);
-    closeSession(other);
-    leave(other);
-    expect(connect).toHaveBeenLastCalledWith(failed);
+    expect(await offer(failed)).toBe(false);
+    expect(await offer(other)).toBe(true);
   });
 
   test('a guest never dials', () => {

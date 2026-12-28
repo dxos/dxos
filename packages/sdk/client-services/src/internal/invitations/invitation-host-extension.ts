@@ -49,9 +49,6 @@ type InvitationHostExtensionCallbacks = {
   onStateUpdate: (newState: Invitation_State) => void;
 
   admit: (request: AdmissionRequest) => Promise<AdmissionResponse>;
-
-  /** The guest entered a wrong code {@link MAX_OTP_ATTEMPTS} times, after which it ends the session. */
-  onAttemptsExhaust: () => void;
 };
 
 /**
@@ -184,9 +181,6 @@ export class InvitationHostExtension
                   status = AuthenticationResponse_Status.INVALID_OPT_ATTEMPTS;
                 } else if (code !== invitation.authCode) {
                   status = AuthenticationResponse_Status.INVALID_OTP;
-                  if (this.authenticationRetry >= MAX_OTP_ATTEMPTS) {
-                    this._callbacks.onAttemptsExhaust();
-                  }
                 } else {
                   this.authenticationPassed = true;
                 }

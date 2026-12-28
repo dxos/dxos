@@ -203,11 +203,6 @@ export class InvitationsHandler {
           }
         },
 
-        onAttemptsExhaust: () => {
-          // The guest stays in the swarm for other hosts; dialed again, it would hold the one flow until it times out.
-          topology.retire(remotePeerId);
-        },
-
         onOpen: (connectionCtx: Context, extensionsCtx: ExtensionContext) => {
           let admitted = false;
           connectionCtx.onDispose(() => {
@@ -359,6 +354,7 @@ export class InvitationsHandler {
       invariant(invitation.kind === Invitation_Kind.DEVICE, 'deviceProfile provided for non-device invitation');
     }
 
+    const topology = new InvitationTopology(InvitationOptions_Role.GUEST);
     const triedPeersIds = new ComplexSet(PublicKey.hash);
     const guardedState = createGuardedInvitationState(ctx, invitation, stream);
     // A delegated invitation races EDGE against member devices, so its type cannot say which one admitted the guest.
@@ -451,7 +447,12 @@ export class InvitationsHandler {
                       extension,
                       (state) => guardedState.set(extension, state),
                       otpEnteredTrigger,
-                      { timeout },
+                      {
+                        timeout,
+                        // This flow stays in the swarm for other hosts; in a new session with this one it would wait for
+                        // a code and keep the host from the next guest.
+                        onAttemptsExhaust: () => topology.retire(extensionCtx.remotePeerId),
+                      },
                     );
                     break;
                   case Invitation_AuthMethod.KNOWN_PUBLIC_KEY:
@@ -560,13 +561,7 @@ export class InvitationsHandler {
         // Timeout if no connection is established.
         scheduleTask(ctx, timeoutInactive, timeout);
 
-        await this._joinSwarm(
-          ctx,
-          invitation,
-          InvitationOptions_Role.GUEST,
-          new InvitationTopology(InvitationOptions_Role.GUEST),
-          createExtension,
-        );
+        await this._joinSwarm(ctx, invitation, InvitationOptions_Role.GUEST, topology, createExtension);
         guardedState.set(null, Invitation_State.CONNECTING);
       }
     });
@@ -605,7 +600,7 @@ export class InvitationsHandler {
     extension: InvitationGuestExtension,
     setState: (newState: Invitation_State) => void,
     authenticated: Trigger<string>,
-    options: { timeout: number },
+    { onAttemptsExhaust, ...options }: { timeout: number; onAttemptsExhaust: () => void },
   ): Promise<void> {
     for (let attempt = 1; attempt <= MAX_OTP_ATTEMPTS; attempt++) {
       log('guest waiting for authentication code...');
@@ -623,6 +618,7 @@ export class InvitationsHandler {
 
       if (response.status === AuthenticationResponse_Status.INVALID_OTP) {
         if (attempt === MAX_OTP_ATTEMPTS) {
+          onAttemptsExhaust();
           throw new Error(`Maximum retry attempts: ${MAX_OTP_ATTEMPTS}`);
         } else {
           log('retrying invalid code', { attempt });

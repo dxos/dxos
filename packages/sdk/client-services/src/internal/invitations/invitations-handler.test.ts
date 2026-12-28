@@ -2,12 +2,13 @@
 // Copyright 2024 DXOS.org
 //
 
+import { create } from '@bufbuild/protobuf';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 
 import { type PushStream, Trigger, sleep, waitForCondition } from '@dxos/async';
 import { Context } from '@dxos/context';
 import { PublicKey } from '@dxos/keys';
-import { fromPublicKey, toPublicKey } from '@dxos/protocols/buf';
+import { fromPublicKey, requirePublicKey, toPublicKey } from '@dxos/protocols/buf';
 import {
   Invitation,
   Invitation_AuthMethod,
@@ -15,6 +16,11 @@ import {
   Invitation_State,
   Invitation_Type,
 } from '@dxos/protocols/buf/dxos/client/invitation_pb';
+import {
+  SwarmEvent_PeerAvailableSchema,
+  SwarmEvent_PeerLeftSchema,
+  SwarmEventSchema,
+} from '@dxos/protocols/buf/dxos/edge/signal_pb';
 import { openAndClose } from '@dxos/test-utils';
 import { type StartSpanOptions, TRACE_PROCESSOR, type TracingBackend } from '@dxos/tracing';
 import { range } from '@dxos/util';
@@ -271,7 +277,7 @@ describe('InvitationHandler', { timeout: 30_000 }, () => {
   });
 
   describe('a guest that used up its codes', () => {
-    test('is not dialed again, so the host is free for the next guest', async () => {
+    test('does not keep the host from the next guest', async () => {
       const host = await createPeer();
       const invitation = await createInvitation(host);
       await hostInvitation(host, invitation);
@@ -302,6 +308,45 @@ describe('InvitationHandler', { timeout: 30_000 }, () => {
       await waitForCondition({ condition: () => host.ctx.disposed });
       expect(host.sink.lastState).toBe(Invitation_State.SUCCESS);
     });
+  });
+
+  // After a tab reload the same peer rejoins before the host has closed its connection to the old tab.
+  test('a guest that used up its codes is admitted when it rejoins while its connection is still closing', async () => {
+    const host = await createPeer();
+    const invitation = await createInvitation(host);
+    await hostInvitation(host, invitation);
+    const guest = await createPeer(host.spaceKey);
+    const reloadedGuest = await createPeer(host.spaceKey, guest.peer);
+
+    const hostSwarm = host.peer.networkManager.getSwarm(requirePublicKey(invitation.swarmKey));
+    const peer = guest.peer.networkManager.getPeerInfo();
+    const rejoined = new Trigger<number>();
+    const next = guest.sink.next.bind(guest.sink);
+    guest.sink.next = (update) => {
+      next(update);
+      // The guest reports the error before it starts to close the connection.
+      if (update.state === Invitation_State.ERROR && hostSwarm) {
+        const left = hostSwarm.onSwarmEvent(
+          create(SwarmEventSchema, {
+            topic: invitation.swarmKey,
+            event: { case: 'peerLeft', value: create(SwarmEvent_PeerLeftSchema, { peer }) },
+          }),
+        );
+        const available = hostSwarm.onSwarmEvent(
+          create(SwarmEventSchema, {
+            topic: invitation.swarmKey,
+            event: { case: 'peerAvailable', value: create(SwarmEvent_PeerAvailableSchema, { peer }) },
+          }),
+        );
+        void Promise.all([left, available]).then(() => rejoined.wake(hostSwarm.connections.length));
+      }
+    };
+    await failAuth(guest, invitation);
+    expect(await rejoined.wait()).toBe(1);
+
+    await performAuth(reloadedGuest, invitation);
+    await waitForCondition({ condition: () => host.ctx.disposed });
+    expect(host.sink.lastState).toBe(Invitation_State.SUCCESS);
   });
 
   describeFlaky('guest span', { retry: 3 }, () => {
@@ -358,8 +403,13 @@ describe('InvitationHandler', { timeout: 30_000 }, () => {
     });
   });
 
-  const createPeer = async (spaceKey: PublicKey | null = null): Promise<PeerSetup> => {
+  const createPeer = async (spaceKey: PublicKey | null = null, reloadOf?: TestPeer): Promise<PeerSetup> => {
     const peer = testBuilder.createPeer();
+    if (reloadOf) {
+      // The same device, and so the same peer key in the swarm, behind a network stack of its own.
+      peer.props.keyring = reloadOf.keyring;
+      peer.props.signingContext = reloadOf.identity;
+    }
     await peer.createIdentity();
     await openAndClose(peer.echoHost, peer.dataSpaceManager);
     await peer.echoHost.addReplicator(Context.default(), peer.meshEchoReplicator);

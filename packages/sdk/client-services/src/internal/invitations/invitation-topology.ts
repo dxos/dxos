@@ -18,8 +18,7 @@ const MAX_DIALS_PER_PEER = 3;
  * and no dial still waiting for the swarm to create its connection.
  * A peer whose connection closed is dialed again once the swarm offers it as a candidate after its backoff,
  * up to {@link MAX_DIALS_PER_PEER} times, so a session that fails before the invitation opens does not strand it.
- * A retired peer (an admitted guest, a guest that used up its codes, or another host) is not dialed,
- * and its offers are refused.
+ * A retired peer, an admitted guest or another host, is not dialed and its offers are refused.
  * When the invitation flow ends guest leaves the swarm and topology is updated once again,
  * so we can connect to the next peer.
  *
@@ -27,6 +26,7 @@ const MAX_DIALS_PER_PEER = 3;
  * the host won't retry their offer.
  * Even if we started an invitation flow with one host we might want to try other hosts in case
  * the first one failed due to a network error, so multiple connections are accepted.
+ * A guest retires a host on which it used up its codes, and refuses that host for the rest of its flow.
  */
 export class InvitationTopology implements Topology {
   private _controller?: SwarmController;
@@ -62,15 +62,6 @@ export class InvitationTopology implements Topology {
       candidates.filter((peerId) => this._pending.has(peerId)),
     );
 
-    // Before the check for an active flow, or a peer that leaves and rejoins during one would keep its old count.
-    this._dials = new ComplexMap<PublicKey, number>(
-      PublicKey.hash,
-      allPeers.flatMap((peerId): [PublicKey, number][] => {
-        const count = this._dials.get(peerId);
-        return count === undefined ? [] : [[peerId, count]];
-      }),
-    );
-
     // don't start a connection while we have an active invitation flow
     if (connected.length > 0) {
       // Record a connection another host initiated with us, without counting one we already dialed again.
@@ -81,6 +72,15 @@ export class InvitationTopology implements Topology {
       });
       return;
     }
+
+    // Cleanup.
+    this._dials = new ComplexMap<PublicKey, number>(
+      PublicKey.hash,
+      allPeers.flatMap((peerId): [PublicKey, number][] => {
+        const count = this._dials.get(peerId);
+        return count === undefined ? [] : [[peerId, count]];
+      }),
+    );
 
     // A pending dial already holds the one invitation flow.
     if (this._pending.size > 0) {
