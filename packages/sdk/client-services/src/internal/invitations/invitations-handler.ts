@@ -203,7 +203,7 @@ export class InvitationsHandler {
           }
         },
 
-        onAttemptsExhausted: () => {
+        onAttemptsExhaust: () => {
           // The guest stays in the swarm for other hosts; dialed again, it would hold the one flow until it times out.
           topology.retire(remotePeerId);
         },
