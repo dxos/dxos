@@ -6,12 +6,12 @@ import * as SqliteClient from '@effect/sql-sqlite-node/SqliteClient';
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as SqlClient from 'effect/sql/SqlClient';
+import * as Statement from 'effect/sql/Statement';
 
 import { EntityId, SpaceId } from '@dxos/keys';
 import { FeedProtocol } from '@dxos/protocols';
 
 import { FeedStore } from './feed-store.ts';
-import { selectAllBranches } from './select-all-branches.ts';
 
 const TestLayer = SqliteClient.layer({ filename: ':memory:' });
 
@@ -32,7 +32,7 @@ const setup = Effect.gen(function* () {
   return { store, append, spaceId, feedNamespace, feedId, otherFeedId };
 });
 
-describe('selectAllBranches', () => {
+describe('FeedStore.walk over every branch', () => {
   it.effect('a limited walk of every branch gives the start of the whole walk, from any cursor', () =>
     Effect.gen(function* () {
       const { store, append, spaceId, feedNamespace, feedId, otherFeedId } = yield* setup;
@@ -63,22 +63,29 @@ describe('selectAllBranches', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
-  it.effect('a page reads the payloads of its own blocks only', () =>
+  it.effect('a limited walk reads the content of its own page only', () =>
     Effect.gen(function* () {
-      yield* setup;
+      const { store, append, spaceId, feedNamespace, feedId } = yield* setup;
+      const ids = yield* Effect.forEach(['a', 'b', 'c', 'd', 'e'], (id) => append(id));
       const sql = yield* SqlClient.SqlClient;
-      for (const desc of [true, false]) {
-        for (const bound of [sql``, sql`AND blocks.insertionId > ${1}`]) {
-          const [statement, params] = selectAllBranches(sql, {
-            feedPrivateId: 1,
-            bound,
-            notExpired: sql``,
-            desc,
-            limit: 8,
-          }).compile();
-          const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, [...params]);
+      for (const direction of ['asc', 'desc'] as const) {
+        for (const after of [undefined, ids[2]]) {
+          const statements: [string, readonly unknown[]][] = [];
+          yield* store
+            .walk({ spaceId, feedNamespace, feedId, branch: 'all', direction, limit: 1, ...(after ? { after } : {}) })
+            .pipe(
+              Effect.provideService(Statement.CurrentTransformer, (statement) =>
+                Effect.sync(() => {
+                  statements.push([...statement.compile()]);
+                  return statement;
+                }),
+              ),
+            );
+          const [page, ...others] = statements.filter(([text]) => text.includes('blocks.*'));
+          expect(others).toEqual([]);
+          const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${page[0]}`, [...page[1]]);
+          // Every other way to read `blocks` loads the row, content included, of each block it passes.
           const reads = plan.map(({ detail }) => detail).filter((detail) => / blocks /.test(detail));
-          // The page by primary key, and the ids from an index that holds them.
           expect(reads).toEqual([
             expect.stringContaining('USING INTEGER PRIMARY KEY (rowid=?)'),
             expect.stringContaining('USING COVERING INDEX'),
