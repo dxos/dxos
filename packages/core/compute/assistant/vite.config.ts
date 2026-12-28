@@ -14,6 +14,7 @@ export default defineConfig({
     'types/AgentSetup': 'src/types/AgentSetup.ts',
     'request/AiRequest': 'src/request/AiRequest.ts',
     'session/AiSession': 'src/session/AiSession.ts',
+    'harness/ChatLock': 'src/harness/ChatLock.ts',
     'harness/Harness': 'src/harness/Harness.ts',
     'harness/Extension': 'src/harness/Extension.ts',
     'harness/Lanes': 'src/harness/Lanes.ts',
