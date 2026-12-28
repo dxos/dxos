@@ -73,6 +73,12 @@ export interface Federator {
   /** False for a query that names no mapped type and filters by no id. */
   serves(query: QueryAST.Query): boolean;
   query(request: QueryRequest): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
+  /**
+   * The rows `addresses` name, read by key with no id lookup, in no order of theirs. An address that names no row here
+   * is left out; without a `spaceId` none does. One request per table, of at most `Limits.MAX_PAGE_ROWS` rows.
+   * There is no `next`: a source whose rows did not all fit is `truncated`.
+   */
+  read(addresses: readonly string[]): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
 }
 
 /** One row past the cap tells an answer that is cut from one that just fits. */
@@ -167,6 +173,9 @@ type Page = {
   open: boolean;
   taken: number;
 };
+
+/** One row of a page that the merge took. */
+type Taken = { page: Page; index: number };
 
 type Outcome = {
   leg: Leg;
@@ -457,10 +466,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
       const unlimited = requestLimit === undefined && total === undefined;
       const capped = full || requested > limit;
       return {
-        rows: taken.map(({ page, index }) => page.answer.objects[index]),
-        versions: taken.map(({ page: { leg, answer }, index }) =>
-          Row.versionOf(leg.mount, answer.mapping, answer.rows[index]),
-        ),
+        ...toRows(taken),
         ...(next !== undefined && { next }),
         ...(isCounted && { total: totals.reduce((sum, matched) => sum + matched, 0) }),
         sources: statesByMount([
@@ -470,6 +476,48 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
             truncated: state.truncated || ((unlimited || capped) && page !== undefined && hasMore(page)),
           })),
         ]),
+      };
+    }),
+
+    read: Effect.fnUntraced(function* (addresses) {
+      const named = new Map<string, { leg: Leg; keys: RowId.RowKey[] }>();
+      for (const address of new Set(addresses)) {
+        const row = spaceId && RowId.decodeAddress(mounts, spaceId, address);
+        if (row) {
+          const { mount, mapping, key } = row;
+          const name = legKey(mount, mapping);
+          const table = named.get(name) ?? { leg: { key: name, mount, mapping, query: selectType(mapping) }, keys: [] };
+          table.keys.push(key);
+          named.set(name, table);
+        }
+      }
+
+      const tables = [...named.values()].sort((left, right) => compareLegs(left.leg, right.leg));
+      const outcomes = yield* Effect.forEach(
+        tables,
+        ({ leg, keys }) =>
+          ask(leg, {
+            limit: PROBE_LIMIT,
+            // The query names no id, as the keys are known.
+            resolveId: () => undefined,
+            constrain: { keys: keys.slice(0, Limits.MAX_PAGE_ROWS) },
+          }),
+        { concurrency: 'unbounded' },
+      );
+      yield* checkSupported(outcomes, undefined);
+      // Rows in no order need not wait for those a source left out.
+      const pages = outcomes.flatMap(({ page }) => (page ? { ...page, open: false } : []));
+      yield* recordIds(pages);
+      const { taken } = merge(pages, Number.POSITIVE_INFINITY);
+      const cut = new Set(pages.filter(hasMore).map(({ leg }) => leg));
+      return {
+        ...toRows(taken),
+        sources: statesByMount(
+          outcomes.map(({ leg, state }, index) => ({
+            ...state,
+            truncated: state.truncated || tables[index].keys.length > Limits.MAX_PAGE_ROWS || cut.has(leg),
+          })),
+        ),
       };
     }),
   };
@@ -801,9 +849,9 @@ const hasMore = ({ positions, taken, open }: Page): boolean => open || taken < p
  * Takes the first rows of all pages in order, advancing `taken` of each.
  * `full` is set when the page stopped at its byte cap.
  */
-const merge = (pages: readonly Page[], limit: number): { taken: { page: Page; index: number }[]; full: boolean } => {
+const merge = (pages: readonly Page[], limit: number): { taken: Taken[]; full: boolean } => {
   const encoder = new TextEncoder();
-  const taken: { page: Page; index: number }[] = [];
+  const taken: Taken[] = [];
   let bytes = 0;
   while (taken.length < limit) {
     // The next row of a source cut short is unknown, and could come before every row left.
@@ -825,6 +873,13 @@ const merge = (pages: readonly Page[], limit: number): { taken: { page: Page; in
   }
   return { taken, full: false };
 };
+
+const toRows = (taken: readonly Taken[]): Pick<QueryAnswer, 'rows' | 'versions'> => ({
+  rows: taken.map(({ page, index }) => page.answer.objects[index]),
+  versions: taken.map(({ page: { leg, answer }, index }) =>
+    Row.versionOf(leg.mount, answer.mapping, answer.rows[index]),
+  ),
+});
 
 const compareHeads = (left: Page, right: Page): number => {
   const rightKeys = right.sortKeys[right.taken];

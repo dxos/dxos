@@ -751,6 +751,150 @@ describe('Federator', () => {
     }),
   );
 
+  describe('read', () => {
+    const [organizationType] = crmMount.types;
+    const [orderType, productType] = salesMount.types;
+    const organizationAt = (key: bigint) => RowId.address(SPACE, crmMount, organizationType, [key]);
+    const orderAddress = `echo-fk:${SPACE}:sales:orders%2FSO-000007`;
+    const keysOf = ({ rows }: Federator.QueryAnswer) => rows.map((row) => row['@meta']);
+
+    it.effect('rows are read by the keys their addresses hold, with no id lookup', () =>
+      Effect.gen(function* () {
+        const { remake, ids, requests } = yield* makeFixture({ spaceId: SPACE });
+        let lookups = 0;
+        const counted = <T>(effect: T): T => {
+          lookups++;
+          return effect;
+        };
+        const federator = remake({
+          ...ids,
+          resolve: (mounts, named) => counted(ids.resolve(mounts, named)),
+          lookup: (named) => counted(ids.lookup(named)),
+        });
+        const answer = yield* federator.read([orderAddress, organizationAt(7n), orderAddress]);
+        expect(keysOf(answer)).toEqual([
+          { keys: [{ source: 'crm', id: 'organizations/7' }] },
+          { keys: [{ source: 'sales', id: 'orders/SO-000007' }] },
+        ]);
+        expect(answer.versions.map(({ mount }) => mount)).toEqual(['crm', 'sales']);
+        expect(answer.next).toBeUndefined();
+        expect(requests.map(({ mount, constrain }) => [mount.name, constrain?.keys.length])).toEqual([
+          ['crm', 1],
+          ['sales', 1],
+        ]);
+        expect(lookups).toBe(0);
+        // The id of the order is known from here on.
+        const id = yield* RowId.encode(salesMount, orderType, ['SO-000007']);
+        expect((yield* ids.lookup([id])).get(id)).toMatchObject({ table: 'orders', key: ['SO-000007'] });
+      }),
+    );
+
+    it.effect('an address that names no row here sends no request', () =>
+      Effect.gen(function* () {
+        const { federator, requests } = yield* makeFixture({ spaceId: SPACE });
+        const none = yield* federator.read([
+          RowId.address(SpaceId.random(), crmMount, organizationType, [1n]),
+          `echo-fk:${SPACE}:nosuch:organizations%2F1`,
+          `echo-fk:${SPACE}:crm:nosuch%2F1`,
+          `echo-fk:${SPACE}:crm:organizations%2F012`,
+          EID.make({ entityId: yield* RowId.encode(crmMount, organizationType, [1n]) }),
+          'not a uri',
+        ]);
+        expect(none).toEqual({ rows: [], versions: [], sources: [] });
+        expect(yield* federator.read([])).toEqual(none);
+
+        const placeless = yield* makeFixture();
+        expect(yield* placeless.federator.read([organizationAt(1n)])).toEqual(none);
+        expect([...requests, ...placeless.requests]).toEqual([]);
+      }),
+    );
+
+    it.effect('a missing row is left out, and its source has answered', () =>
+      Effect.gen(function* () {
+        const { federator } = yield* makeFixture({ spaceId: SPACE });
+        const answer = yield* federator.read([organizationAt(999_999n)]);
+        expect(answer.rows).toEqual([]);
+        expect(answer.sources).toMatchObject([{ mount: 'crm', state: 'ok', truncated: false }]);
+      }),
+    );
+
+    it.effect('addresses of one table are one request, and a table keyed by a column is read too', () =>
+      Effect.gen(function* () {
+        const { federator, requests } = yield* makeFixture({ spaceId: SPACE });
+        const pair = yield* federator.read([organizationAt(3n), organizationAt(2n)]);
+        expect(keysOf(pair)).toEqual(
+          ['2', '3'].map((key) => ({ keys: [{ source: 'crm', id: `organizations/${key}` }] })),
+        );
+        expect(requests.map(({ constrain }) => constrain?.keys.length)).toEqual([2]);
+
+        const id = EntityId.deterministic('product', 3);
+        expect(idsOf([yield* federator.read([RowId.address(SPACE, salesMount, productType, [id])])])).toEqual([id]);
+      }),
+    );
+
+    it.effect('a source that cannot be reached is named beside the rows of the others', () =>
+      Effect.gen(function* () {
+        const { federator } = yield* makeFixture({ spaceId: SPACE, adapters: { crm: undefined } });
+        const answer = yield* federator.read([organizationAt(7n), orderAddress]);
+        expect(keysOf(answer)).toEqual([{ keys: [{ source: 'sales', id: 'orders/SO-000007' }] }]);
+        expect(answer.sources).toMatchObject([
+          { mount: 'crm', state: 'unreachable' },
+          { mount: 'sales', state: 'ok' },
+        ]);
+      }),
+    );
+
+    it.effect('a table gives at most 1,000 rows, and says when it was asked for more', () =>
+      Effect.gen(function* () {
+        const { federator, requests } = yield* makeFixture({
+          mounts: [crmMount, salesMount],
+          size: { contacts: 1_200 },
+          spaceId: SPACE,
+        });
+        const contactType = crmMount.types[1];
+        const contactsTo = (count: number) =>
+          Array.from({ length: count }, (_, index) => RowId.address(SPACE, crmMount, contactType, [BigInt(index + 1)]));
+        const full = yield* federator.read([...contactsTo(1_000), orderAddress]);
+        expect(full.rows).toHaveLength(1_001);
+        expect(full.sources.every(({ truncated }) => !truncated)).toBe(true);
+
+        requests.length = 0;
+        const cut = yield* federator.read([...contactsTo(1_001), orderAddress]);
+        expect(cut.rows).toHaveLength(1_001);
+        expect(cut.sources).toMatchObject([
+          { mount: 'crm', truncated: true },
+          { mount: 'sales', truncated: false },
+        ]);
+        expect(requests.map(({ constrain }) => constrain?.keys.length)).toEqual([1_000, 1]);
+      }),
+    );
+
+    it.effect('rows past 4 MB are left out, and every source that lost one says so', () =>
+      Effect.gen(function* () {
+        const { federator } = yield* makeFixture({
+          spaceId: SPACE,
+          setup: ["UPDATE organizations SET about = printf('%.*c', 1500000, 'x') WHERE org_id <= 3"],
+        });
+        const large = [1n, 2n, 3n].map(organizationAt);
+        // The source of the large rows cuts its answer, which holds back no row of another.
+        const one = yield* federator.read([...large, orderAddress]);
+        expect(mountsOf([one])).toEqual(['crm', 'crm', 'sales']);
+        expect(one.sources).toMatchObject([
+          { mount: 'crm', truncated: true },
+          { mount: 'sales', truncated: false },
+        ]);
+
+        const second = RowId.address(SPACE, crm2Mount, organizationType, [1n]);
+        const both = yield* federator.read([large[0], large[1], second]);
+        expect(mountsOf([both])).toEqual(['crm', 'crm']);
+        expect(both.sources).toMatchObject([
+          { mount: 'crm', truncated: false },
+          { mount: 'crm2', truncated: true },
+        ]);
+      }),
+    );
+  });
+
   it.effect('an id store that fails is a typed error', () =>
     Effect.gen(function* () {
       const { ids, remake } = yield* makeFixture();

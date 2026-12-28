@@ -393,6 +393,30 @@ describe('Federator over a web API', () => {
     }),
   );
 
+  it.effect('rows of a web API and of SQL are read by address, one request a table', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture([crmMount, openAlexMount], {}, SPACE);
+      const addresses = [
+        `echo-fk:${SPACE}:openalex:institutions%2F9`,
+        `echo-fk:${SPACE}:openalex:institutions%2F7`,
+        `echo-fk:${SPACE}:openalex:institutions%2F999999`,
+        `echo-fk:${SPACE}:crm:organizations%2F1`,
+      ];
+      const answer = yield* federator.read(addresses);
+      expect(answer.rows.map((row) => row['@meta'])).toEqual(
+        ['crm:organizations/1', 'openalex:institutions/9', 'openalex:institutions/7'].map((name) => {
+          const [source, id] = name.split(':');
+          return { keys: [{ source, id }] };
+        }),
+      );
+      expect(answer.sources).toMatchObject([
+        { mount: 'crm', state: 'ok', truncated: false },
+        { mount: 'openalex', state: 'ok', truncated: false },
+      ]);
+      expect(service.requests).toHaveLength(1);
+    }),
+  );
+
   it.effect('with a space a list that contains an address finds the rows that show it', ({ expect }) =>
     Effect.gen(function* () {
       const { federator } = yield* makeFixture([openAlexMount], {}, SPACE);
