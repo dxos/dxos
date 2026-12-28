@@ -86,6 +86,8 @@ type Dataset = Record<'organizations' | 'people' | 'orders' | 'products' | 'item
 
 type SidesShape = {
   data: Dataset;
+  /** How many rows the sales source has in `order_items`. */
+  itemCount: number;
   /** The federator's answer, which must be whole. */
   federated: (query: Query.Any) => Effect.Effect<Row.EchoJson[]>;
   /** The ids of ECHO's answer. */
@@ -105,6 +107,7 @@ class Sides extends Context.Service<Sides, SidesShape>()('@dxos/echo-orm/test/Si
       for (const statement of SALES_SETUP) {
         yield* sales.unsafe(statement);
       }
+      const itemCount = (yield* sales`SELECT order_no FROM order_items`.pipe(Effect.orDie)).length;
       const { crm: local } = yield* makeSources({ organizations: 1, contacts: 1, orders: 1, products: 1 });
       const federator = Federator.make({
         mounts: [crmWithConst, salesWithGoods],
@@ -146,7 +149,7 @@ class Sides extends Context.Service<Sides, SidesShape>()('@dxos/echo-orm/test/Si
 
       const replicated = (query: Query.Any) =>
         Effect.promise(() => db.query(query).run()).pipe(Effect.map((objects) => objects.map(({ id }) => String(id))));
-      return { data, federated, replicated, federator };
+      return { data, itemCount, federated, replicated, federator };
     }),
   );
 }
@@ -365,15 +368,15 @@ const buyerOf = ({ orders, people }: Dataset): Row.EchoJson => {
 layer(Sides.layer)('differential', (it) => {
   it.effect('the dataset is whole, and its totals and times are unique', () =>
     Effect.gen(function* () {
-      const { data } = yield* Sides;
+      const { data, itemCount } = yield* Sides;
+      expect(itemCount).toBeGreaterThan(size.orders);
       expect(Object.values(data).map((rows) => rows.length)).toEqual([
         size.organizations,
         size.contacts,
         size.orders,
         size.products,
-        data.items.length,
+        itemCount,
       ]);
-      expect(data.items.length).toBeGreaterThan(size.orders);
       // Tied rows of a table without integer keys go by key here and by object id in ECHO.
       for (const field of ['total', 'placedAt']) {
         expect(new Set(data.orders.map((row) => row[field])).size).toBe(size.orders);

@@ -206,7 +206,8 @@ export const getReferenceTarget = (ast: SchemaAST.AST): URI.URI | undefined => {
 export const getReferenceTargets = (ast: SchemaAST.AST): URI.URI[] => {
   const members = refInternal.getReferenceTargetsAst(ast);
   if (members) {
-    return members.map(({ typename, version }) => DXN.make(typename, version));
+    // A member rebuilt from a JSON schema that names no version has an empty one.
+    return members.map(({ typename, version }) => DXN.make(typename, version || undefined));
   }
   const target = getReferenceTarget(ast);
   return target === undefined ? [] : [target];

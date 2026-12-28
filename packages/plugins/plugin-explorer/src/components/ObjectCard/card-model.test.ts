@@ -84,9 +84,10 @@ describe('createCardModel', () => {
       key: 'hunter2',
       tokens: ['alpha', 'beta'],
       login: { user: 'ada', password: 'hunter3' },
+      pin: 'hunter4',
     });
     const model = createCardModel(Vault, vault);
-    expect(valuesOf(model)).toEqual({ key: '••••••', tokens: '••••••', login: 'ada ••••••' });
+    expect(valuesOf(model)).toEqual({ key: '••••••', tokens: '••••••', login: 'ada ••••••', pin: '••••••' });
     expect(JSON.stringify(model)).not.toMatch(/hunter|alpha|beta/);
     expect(model.label).toBe(vault.id.slice(-8));
   });
@@ -311,6 +312,7 @@ class Vault extends Type.makeObject<Vault>(DXN.make('com.example.type.vault', '0
     key: Password,
     tokens: Schema.Array(Password),
     login: Schema.Struct({ user: Schema.String, password: Password }),
+    pin: Schema.Union([Password, Schema.Number]),
   }).pipe(Annotation.LabelAnnotation.set(['key'])),
 ) {}
 

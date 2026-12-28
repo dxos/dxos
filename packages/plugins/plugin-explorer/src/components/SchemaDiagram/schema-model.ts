@@ -210,6 +210,11 @@ export const readSecrets = (type: Type.AnyEntity, object: object): Set<string> =
       collect(value);
       return;
     }
+    // A text may be the password member of a union.
+    if (SchemaAST.isUnion(ast)) {
+      ast.types.forEach((member) => visit(member, value));
+      return;
+    }
     if (typeof value !== 'object') {
       return;
     }
@@ -227,9 +232,6 @@ export const readSecrets = (type: Type.AnyEntity, object: object): Set<string> =
           value.forEach((item, index) =>
             (index < ast.elements.length ? [ast.elements[index]] : ast.rest).forEach((element) => visit(element, item)),
           );
-        break;
-      case 'Union':
-        ast.types.forEach((member) => visit(member, value));
         break;
     }
   };
