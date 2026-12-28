@@ -240,18 +240,30 @@ const growSlots = ({ nodes, edges }: GraphModel, first: string): Map<string, Slo
 /** The most types of a group that the search starts from, which bounds its time for a large group. */
 const MAX_STARTS = 12;
 
+/** The largest group that is searched from every one of `MAX_STARTS` starts. */
+const FULL_SEARCH = 16;
+
+/** The largest group whose arrangement is tightened, which is the slow part of a start. */
+const MAX_TIGHTENED = 32;
+
 /**
  * The arrangement of a group that costs least, of those grown from each of its most joined types: the search from one
  * start stops where no single move helps, which another start often gets past.
  */
 const bestSlots = (group: GraphModel): Map<string, Slot> => {
   const degree = (id: string) => group.edges.filter(({ from, to }) => from === id || to === id).length;
+  const size = group.nodes.length;
+  // One start costs about the cube of the group's size, so a larger group gets fewer, and the largest no tightening.
+  const count = Math.max(1, Math.min(MAX_STARTS, Math.floor(MAX_STARTS * (FULL_SEARCH / size) ** 3)));
   const starts = group.nodes
     .map(({ id }) => id)
     .sort((left, right) => degree(right) - degree(left) || left.localeCompare(right))
-    .slice(0, MAX_STARTS);
+    .slice(0, count);
   const [best] = starts
-    .map((first) => closeGaps(tightenSlots(growSlots(group, first), group.edges)))
+    .map((first) => {
+      const grown = growSlots(group, first);
+      return closeGaps(size > MAX_TIGHTENED ? grown : tightenSlots(grown, group.edges));
+    })
     .map((slots) => ({ slots, cost: slotCost(slots, group.edges) }))
     .sort((left, right) => left.cost - right.cost);
   return best.slots;

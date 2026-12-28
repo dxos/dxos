@@ -120,6 +120,19 @@ const selectedIds = (query: QueryAST.Query): readonly string[] => {
   }
 };
 
+/** The most objects the `limit` clauses that `selectedIds` reads through leave a query. */
+const limitOf = (query: QueryAST.Query): number => {
+  switch (query.type) {
+    case 'limit':
+      return Math.min(query.limit, limitOf(query.query));
+    case 'options':
+    case 'from':
+      return limitOf(query.query);
+    default:
+      return Number.POSITIVE_INFINITY;
+  }
+};
+
 /**
  * Projects the rows of foreign databases and services as ECHO objects.
  * Rows stay in their source: only those a query returned become objects, and those are held weakly.
@@ -217,13 +230,17 @@ export const make = ({
         .pipe(Effect.provideService(SourceErrors, errors));
       const start = performance.now();
       const read = (yield* Effect.forEach(rows, materialize)).filter((object) => object !== undefined);
-      const objects = [...read, ...selectedIds(query).flatMap((id) => cached(relations.get(id) ?? '') ?? [])];
+      const held = selectedIds(query)
+        .flatMap((id) => cached(relations.get(id) ?? '') ?? [])
+        .filter((object) => !read.includes(object));
+      const room = Math.min(request.limit ?? Number.POSITIVE_INFINITY, limitOf(query)) - read.length;
+      const objects = [...read, ...held.slice(0, Math.max(0, room))];
       return {
         objects,
         next,
         sources,
         errors: Object.fromEntries(errors),
-        unfit: rows.length - objects.length,
+        unfit: rows.length - read.length,
         mapMs: performance.now() - start,
         resident: live.size,
       };

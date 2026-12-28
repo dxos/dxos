@@ -728,6 +728,7 @@ export const createCanvasController = ({
     const union = unionBounds(nodes.map(nodeBounds));
     if (union) {
       fitMode().exitFit();
+      fitMode().takeOver();
       camera().animateTo(fitBounds(union, viewport(), inset(), NOMINAL_ZOOM));
     }
   };

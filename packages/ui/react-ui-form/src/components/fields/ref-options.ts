@@ -82,27 +82,30 @@ export const useRefOptions = (value: unknown, options: RefOption[]): RefOption[]
   const [loaded, setLoaded] = useState<RefOption[]>([]);
   useEffect(() => {
     let current = true;
-    void Promise.all(missing.map(async (ref) => ({ ref, target: ref.peek() ?? (await ref.tryLoad()) }))).then(
-      (targets) => {
-        if (current) {
-          setLoaded(
-            targets.flatMap(({ ref, target }) => {
-              if (!Entity.isEntity(target)) {
-                return [];
-              }
-              const icon = Entity.getIcon(target);
-              return [
-                {
-                  id: ref.uri,
-                  label: Entity.getLabel(target) ?? ref.uri,
-                  ...(icon && { icon: icon.icon, iconHue: icon.hue }),
-                },
-              ];
-            }),
-          );
-        }
-      },
-    );
+    // A ref that cannot be loaded, as one bound to no database, has no label, and the others keep theirs.
+    const load = async (ref: Ref.Unknown) => ({
+      ref,
+      target: ref.peek() ?? (await ref.tryLoad().catch(() => undefined)),
+    });
+    void Promise.all(missing.map(load)).then((targets) => {
+      if (current) {
+        setLoaded(
+          targets.flatMap(({ ref, target }) => {
+            if (!Entity.isEntity(target)) {
+              return [];
+            }
+            const icon = Entity.getIcon(target);
+            return [
+              {
+                id: ref.uri,
+                label: Entity.getLabel(target) ?? ref.uri,
+                ...(icon && { icon: icon.icon, iconHue: icon.hue }),
+              },
+            ];
+          }),
+        );
+      }
+    });
     return () => {
       current = false;
     };

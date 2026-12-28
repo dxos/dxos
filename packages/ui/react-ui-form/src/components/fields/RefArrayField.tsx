@@ -158,6 +158,7 @@ export const RefArrayField = ({
     <ObjectMultiPicker
       {...pickerProps}
       value={ids}
+      held={held}
       ordered={ordered}
       placeholder={placeholder || label}
       data-testid={jsonPath}

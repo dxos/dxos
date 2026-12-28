@@ -157,7 +157,7 @@ const findsText = (text: string, value: string): boolean =>
         .split(/\s+/)
         .every((word) =>
           word.endsWith('*')
-            ? text.split(/\W+/).some((part) => part.startsWith(word.slice(0, -1)))
+            ? text.split(/[^\p{L}\p{N}_]+/u).some((part) => part.startsWith(word.slice(0, -1)))
             : text.includes(word),
         )
     : text.includes(value);

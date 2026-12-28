@@ -31,7 +31,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 type Publication
   desc: A publication. ECHO type `org.dxos.type.publication`; every instance is a row of the OpenAlex `works` collection.
   fields:
-    title: string
+    title?: string
     year: number
     citations: number
     pdf?: string                  # where to read it for free
@@ -156,7 +156,7 @@ test QA-1: Connect a space to OpenAlex and browse it
   covers: [F-2.1, F-2.2]
   status: unverified
   given:
-    - an identity and a space exist
+    - an identity exists, and a space that holds no OpenAlex connection
     - plugin-openalex, plugin-connector and plugin-explorer are enabled
   steps:
     - name: Add the connection
@@ -171,7 +171,7 @@ test QA-1: Connect a space to OpenAlex and browse it
       expect: the diagram shows Publication with a reference to Person
   after:
     - name: Delete the connection
-      do: Open the space's Settings -> Connections and delete the OpenAlex connection.
+      do: Open the space's Settings -> Connections and delete the OpenAlex connection this test added.
       expect: the Browser view lists no institution of OpenAlex
 ```
 
@@ -304,6 +304,15 @@ decision D-14: Each last-known institution of an author is an `Employer` relatio
   by: user:richburdon
   why: An author has several institutions and a person one `organization`, so the ref alone lists an institution's
     people short. The ref stays because echo-orm's own tests and spec read it.
+```
+
+```mdl
+decision D-15: A publication's title is optional, and QA-1 starts from a space with no OpenAlex connection.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: OpenAlex holds works with no title, which a required title drops from every answer. A second connection keeps
+    the catalog mounted, so the test's last check fails in a space that already holds one.
 ```
 
 ## Appendix: Extension Definitions

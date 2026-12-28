@@ -201,16 +201,20 @@ export const createDatabaseSource = (
   };
 };
 
-/** How many objects the space holds of each type, by typename; the rows a query source mounts are not among them. */
+/**
+ * How many objects the space holds of each type, by typename, or by the type's address for a type the space stores;
+ * the rows a query source mounts are not among them.
+ */
 export const countTypes = (db: Database.Database): Atom.Atom<Readonly<Record<string, number>>> =>
   Atom.map(
     db.query(Query.select(Filter.everything()).aggregate({ type: Aggregate.type(), count: Aggregate.count() })).atom,
     (records) => {
       const counts: Record<string, number> = {};
       for (const { type, count } of records) {
-        const typename = type && DXN.isDXN(type) ? DXN.getName(type) : undefined;
-        if (typename) {
-          counts[typename] = (counts[typename] ?? 0) + count;
+        // A type that the space stores is named by its address, and one in code by its name over every version.
+        const key = type && DXN.isDXN(type) ? DXN.getName(type) : type ? String(type) : undefined;
+        if (key) {
+          counts[key] = (counts[key] ?? 0) + count;
         }
       }
       return counts;
@@ -409,7 +413,7 @@ const createStars = (db: Database.Database): BrowserStars => {
   const tags = db.query(Query.select(Filter.foreignKeys(Tag.Tag, [STARRED_KEY]))).atom;
   const starred = Atom.family((id: string) =>
     Atom.make((get) => {
-      const [index] = get(indexes);
+      const index = spaceIndex(get(indexes));
       const [tag] = get(tags);
       return index && tag && Obj.ID.isValid(id)
         ? get(TagIndex.atom(index, id, Obj.getURI(tag).toString()))
@@ -422,8 +426,8 @@ const createStars = (db: Database.Database): BrowserStars => {
     if (!Obj.isObject(entity)) {
       return;
     }
-    const [existing] = await db.query(Query.select(Filter.type(TagIndex.TagIndex))).run();
-    const index = existing ?? db.add(TagIndex.make());
+    const index =
+      spaceIndex(await db.query(Query.select(Filter.type(TagIndex.TagIndex))).run()) ?? db.add(TagIndex.make());
     const tag = await Tag.findOrCreate(db, { key: STARRED_KEY, label: 'Starred', hue: 'amber' });
     const uri = Obj.getURI(tag).toString();
     if (value) {
@@ -440,6 +444,10 @@ const createStars = (db: Database.Database): BrowserStars => {
     },
   };
 };
+
+/** The index the space owns: one with a parent, as a mailbox's, is deleted with that parent. */
+const spaceIndex = (indexes: readonly TagIndex.TagIndex[]): TagIndex.TagIndex | undefined =>
+  indexes.find((index) => Obj.getParent(index) === undefined);
 
 const unionPages = (pages: BrowserPageAtom[], limit: number): BrowserPageAtom => {
   const [only] = pages;

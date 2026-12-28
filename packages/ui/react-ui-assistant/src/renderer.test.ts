@@ -122,6 +122,17 @@ describe('createRenderer', () => {
     expect(markdown(rendered)).toBe('Two papers:\n\n1. **First** is old.\n2. **Second**');
   });
 
+  test('texts that a hidden block parts stay apart', ({ expect }) => {
+    const rendered = createRenderer('normal')(
+      message([
+        { _tag: 'text', text: 'I will search.' },
+        { _tag: 'reasoning', reasoningText: 'Which source?' },
+        { _tag: 'text', text: 'These are the results.' },
+      ]),
+    );
+    expect(markdown(rendered)).toBe('I will search.\n\nThese are the results.');
+  });
+
   test('an empty text block between calls does not split the run', ({ expect }) => {
     const render = createRenderer(undefined);
     // What the runtime actually emits around tool calls. Flushing on one produced a panel per call

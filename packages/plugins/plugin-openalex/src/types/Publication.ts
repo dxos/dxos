@@ -12,7 +12,8 @@ import { Person } from '@dxos/types';
 /** A publication; its authors are rows of the same catalog. */
 export class Publication extends Type.makeObject<Publication>(DXN.make('org.dxos.type.publication', '0.1.0'))(
   Schema.Struct({
-    title: Schema.String,
+    /** OpenAlex holds works with no title. */
+    title: Schema.String.pipe(Schema.optional),
     year: Schema.Number,
     citations: Schema.Number,
     /** Where to read it for free; a plain string, as many real addresses do not fit `Format.URL`. */

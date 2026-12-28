@@ -124,7 +124,8 @@ const spellPrefixes = (text: string): string =>
     .replace(/[*?]/g, ' ')
     .split(/\s+/)
     .filter(Boolean)
-    .map((word) => (word.length < MIN_PREFIX ? word : `${word}*`))
+    // OpenAlex splits a word at a hyphen or a slash, and counts the characters of its last part.
+    .map((word) => ((word.split(/[-/]/).pop() ?? word).length < MIN_PREFIX ? word : `${word}*`))
     .join(' ');
 
 const collectionUrl = (baseUrl: string, path: string): URL => new URL(`${baseUrl.replace(/\/$/, '')}/${path}`);

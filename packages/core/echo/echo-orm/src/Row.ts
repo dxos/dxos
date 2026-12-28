@@ -103,7 +103,8 @@ export const refTargetsOf = (mounts: readonly Mount.Mount[], field: RefMapping, 
   if (target?.mapping.id.columns.length !== 1) {
     return [];
   }
-  if (field.many && !Array.isArray(value)) {
+  // A relation's column may hold the one key of a foreign key, where a ref to many holds a list.
+  if (field.many && !Array.isArray(value) && field.field !== Mount.RELATION_FIELD) {
     throw new Error(`Invalid keys in ${column}: ${String(value)}`);
   }
   const values: unknown[] = field.many && Array.isArray(value) ? value : [value];

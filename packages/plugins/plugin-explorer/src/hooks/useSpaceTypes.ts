@@ -50,7 +50,7 @@ export const useSpaceTypes = (
       (type) =>
         TypeOptions.isUserType(type, { includeHidden: scope === 'all' }) &&
         Type.getTypename(type) !== Type.getTypename(Collection.Collection) &&
-        (scope !== 'populated' || (counts[Type.getTypename(type)] ?? 0) > 0),
+        (scope !== 'populated' || (counts[Type.getTypename(type)] ?? counts[Type.getURI(type).toString()] ?? 0) > 0),
     );
     const typenames = new Set(objects.map((type) => Type.getTypename(type)));
     const relations = available.filter((type) => {

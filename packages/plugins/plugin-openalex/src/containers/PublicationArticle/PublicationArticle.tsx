@@ -35,7 +35,12 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
     // No `dx-document`: a PDF uses the full width of the plank.
     <Panel.Root role={role}>
       {reading && loaded?.url ? (
-        <Preview.Root type={PDF} url={loaded.url} name={`${subject.title}.pdf`} attendableId={attendableId}>
+        <Preview.Root
+          type={PDF}
+          url={loaded.url}
+          name={`${subject.title ?? subject.id}.pdf`}
+          attendableId={attendableId}
+        >
           <Panel.Header>
             <Preview.Toolbar>
               <Button.Root iconOnly icon='ph--arrow-left--regular' label={t('pdf-close.label')} onClick={close} />
@@ -88,25 +93,43 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
 
 PublicationArticle.displayName = 'PublicationArticle';
 
+/** The articles that show their PDF, in the order they opened it: each added one entry to the browser's history. */
+const readers: (() => void)[] = [];
+
+/** Back leaves the entry of the article that opened its PDF last, so that one alone closes. */
+const closeLastReader = () => readers.at(-1)?.();
+
 /**
  * Whether the PDF is shown, with the ways in and out of it. Showing it adds an entry to the browser's history, so that
  * Back returns to the record.
  */
 const useReading = (): [reading: boolean, open: () => void, close: () => void] => {
   const [reading, setReading] = useState(false);
+  const reader = useCallback(() => setReading(false), []);
   useEffect(() => {
     if (!reading) {
       return;
     }
-    const onPopState = () => setReading(false);
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [reading]);
+    readers.push(reader);
+    if (readers.length === 1) {
+      window.addEventListener('popstate', closeLastReader);
+    }
+    return () => {
+      readers.splice(0, readers.length, ...readers.filter((other) => other !== reader));
+      if (readers.length === 0) {
+        window.removeEventListener('popstate', closeLastReader);
+      }
+    };
+  }, [reading, reader]);
   const open = useCallback(() => {
     window.history.pushState(window.history.state, '', window.location.href);
     setReading(true);
   }, []);
-  const close = useCallback(() => window.history.back(), []);
+  const close = useCallback(() => {
+    // Back closes the last reader, which this one becomes.
+    readers.splice(0, readers.length, ...readers.filter((other) => other !== reader), reader);
+    window.history.back();
+  }, [reader]);
   return [reading, open, close];
 };
 
@@ -143,7 +166,10 @@ const usePdf = (address: string | undefined): { url?: string } | undefined => {
 /** Few publishers let a page of another site read their files, so the proxy reads the ones that do not. */
 const readPdf = async (address: string, signal: AbortSignal): Promise<Blob> => {
   const target = new URL(address);
-  const direct = await fetch(target, { signal }).then(toPdf, () => undefined);
+  // A body that cannot be read is tried again through the proxy, as a refused request is.
+  const direct = await fetch(target, { signal })
+    .then(toPdf)
+    .catch((error) => (signal.aborted ? Promise.reject(error) : undefined));
   const blob = direct ?? (await proxyFetchLegacy(target, { signal }).then(toPdf));
   if (!blob) {
     throw new Error('Not a PDF');

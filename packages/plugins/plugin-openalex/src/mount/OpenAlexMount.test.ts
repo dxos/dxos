@@ -51,7 +51,7 @@ describe('OpenAlexMount', () => {
     const [{ year }] = works;
     const ofYear = await db.query(Query.select(Filter.type(Publication.Publication, { year }))).run();
     expect(ofYear.length).toBeGreaterThan(0);
-    expect(ofYear.every((work) => work.year === year && work.title.length > 0)).toBe(true);
+    expect(ofYear.every((work) => work.year === year && (work.title?.length ?? 0) > 0)).toBe(true);
 
     const authored = works.find((work) => (work.authors?.length ?? 0) > 0);
     const author = await authored?.authors?.[0].load();

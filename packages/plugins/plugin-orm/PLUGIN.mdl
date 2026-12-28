@@ -80,6 +80,31 @@ scenario T-1: A source follows its connection
   then: adding a connection of the source's connector lists the mount in `Mounted`, and deleting it removes the mount
 ```
 
+## QA
+
+```mdl
+test QA-1: A source's mount follows its connection
+  desc: The one journey the plugin has, shown with the source that plugin-openalex contributes.
+  actors: human
+  covers: [F-1.1, F-1.4]
+  status: unverified
+  given:
+    - an identity exists, and a space that holds no OpenAlex connection
+    - plugin-orm, plugin-openalex, plugin-connector and plugin-explorer are enabled
+  steps:
+    - name: Add the connection
+      do: Open the space's Settings -> Connections, add a connection, choose OpenAlex and save with no key.
+      expect: the space's connections list OpenAlex
+      note: NO `invoke`; the plugin has no operation.
+    - name: See the mount
+      do: Open an Explorer graph in the space, choose the Browser view and the Organization type.
+      expect: the first column lists institutions of OpenAlex
+  after:
+    - name: Delete the connection
+      do: Open the space's Settings -> Connections and delete the OpenAlex connection this test added.
+      expect: the Browser view lists no institution of OpenAlex
+```
+
 ## Changelog
 
 ```mdl
@@ -100,6 +125,14 @@ decision D-2: The package's slice is `plugin-features`, and its uses of `@dxos/c
   for: user:richburdon
   why: A source's plugin is in `plugin-integrations`, which may depend on `plugin-features`. The module follows the
     client's spaces and hands a source the space's database, as plugin-openalex did before this plugin took that over.
+```
+
+```mdl
+decision D-3: The spec has a QA test, of a source's mount following its connection.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: A new plugin's spec holds the journey a person can run in the app; the test is unverified until it is run.
 ```
 
 ## Appendix: Extension Definitions

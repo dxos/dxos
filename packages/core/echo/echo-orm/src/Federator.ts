@@ -456,6 +456,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
 
     const rows: Row.EchoJson[] = [];
     const versions: Row.RowVersion[] = [];
+    const seen = new Set<string>();
     let cut = false;
     for (const [index, { page }] of outcomes.entries()) {
       const { holder, among } = asks[index];
@@ -466,11 +467,17 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
           if ((among && !among.has(String(target.key[0]))) || !RowId.isAddressable([...sourceKey, ...target.key])) {
             continue;
           }
+          const json = yield* toRelationJson(holder, sourceKey, target);
+          // A row may name one target twice, and two asks may reach one relation.
+          if (seen.has(json.id)) {
+            continue;
+          }
           if (rows.length >= limit) {
             cut = true;
             continue;
           }
-          rows.push(yield* toRelationJson(holder, sourceKey, target));
+          seen.add(json.id);
+          rows.push(json);
           versions.push(Row.versionOf(holder.mount, holder.mapping, row));
         }
       }
@@ -491,13 +498,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
     serves: (query) => {
       const clause = findRelationClause(query);
       if (clause) {
-        const anchor = findRoot(clause.anchor);
-        return (
-          anchor !== undefined &&
-          !anchor.traversed &&
-          filtersById(anchor.filter) &&
-          findHolders(clause, mounts).length > 0
-        );
+        return selectsByIdAlone(clause.anchor) && findHolders(clause, mounts).length > 0;
       }
       const root = findRoot(query);
       const resolveId: ResolveId = (id) => RowId.decodeInteger(mounts, id);
@@ -514,7 +515,9 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
         if (encoded !== undefined) {
           return yield* new QueryRefusedError({ reason: 'cursor', message: 'Relations are read in one page' });
         }
-        const asked = Math.max(0, Math.trunc(requestLimit ?? totalLimit(query) ?? Limits.DEFAULT_LIMIT));
+        const own = totalLimit(query);
+        const most = requestLimit === undefined ? own : Math.min(requestLimit, own ?? requestLimit);
+        const asked = Math.max(0, Math.trunc(most ?? Limits.DEFAULT_LIMIT));
         return yield* queryRelations(clause, Math.min(asked, Limits.MAX_PAGE_ROWS));
       }
 
@@ -788,6 +791,26 @@ const filtersById = (filter: QueryAST.Filter): boolean => {
     case 'and':
     case 'or':
       return filter.filters.some(filtersById);
+    default:
+      return false;
+  }
+};
+
+/** Whether a query selects rows by id and nothing else: an anchor's other filters and its window are not applied. */
+const selectsByIdAlone = (query: QueryAST.Query): boolean => {
+  switch (query.type) {
+    case 'options':
+    case 'from':
+      return selectsByIdAlone(query.query);
+    case 'select': {
+      const { filter } = query;
+      return (
+        filter.type === 'object' &&
+        filter.typename === null &&
+        (filter.id?.length ?? 0) > 0 &&
+        Object.keys(filter.props).length === 0
+      );
+    }
     default:
       return false;
   }

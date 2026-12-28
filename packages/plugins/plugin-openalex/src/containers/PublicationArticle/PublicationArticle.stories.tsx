@@ -40,10 +40,29 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** A PDF of one empty page, with the table of offsets a reader needs. */
+const makePdf = (): string => {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
+  ];
+  let body = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = body.length;
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  const table = offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  return `${body}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${table}trailer\n<< /Size ${
+    objects.length + 1
+  } /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`;
+};
+
 /** The PDF is read here, so the button shows it in the article. */
 export const Default: Story = {
   args: {
-    pdf: `data:application/pdf;base64,${btoa('%PDF-1.4\n%%EOF\n')}`,
+    pdf: `data:application/pdf;base64,${btoa(makePdf())}`,
   },
 };
 

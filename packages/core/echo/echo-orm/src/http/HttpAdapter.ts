@@ -301,7 +301,10 @@ const readList =
           .list({ ...plan, filters, order, page, pageSize })
           .pipe(
             // A service may refuse a later page alone, as OpenAlex does with no key, and the rows read so far hold.
-            Effect.catchTag('SourceError', (error) => (last ? Effect.succeed(undefined) : Effect.fail(error))),
+            // A read that must be whole cannot stand on a part: its order is of all the rows.
+            Effect.catchTag('SourceError', (error) =>
+              last && !window.whole ? Effect.succeed(undefined) : Effect.fail(error),
+            ),
           );
         if (!answer) {
           if (last) {

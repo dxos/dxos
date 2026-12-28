@@ -54,9 +54,11 @@ export const createRenderer = (
     // A provider splits one answer into a text block per cited span, and a blank line between them breaks a list;
     // the verbose view heads each block with its info, so there they stay apart.
     const joins = !verbose && !isPrompt(message) && !isHostRow(message) && !isErrorRow(message);
+    // A hidden block between two texts still parts them, so only blocks that follow one another join.
+    let last = -1;
     const blocks = visible.reduce<typeof visible>((merged, entry) => {
       const previous = merged[merged.length - 1];
-      if (joins && previous && isProse(previous.block) && isProse(entry.block)) {
+      if (joins && previous && entry.index === last + 1 && isProse(previous.block) && isProse(entry.block)) {
         merged[merged.length - 1] = {
           index: previous.index,
           block: { ...entry.block, text: previous.block.text + entry.block.text },
@@ -64,6 +66,7 @@ export const createRenderer = (
       } else {
         merged.push(entry);
       }
+      last = entry.index;
       return merged;
     }, []);
     const segments: string[] = [];
