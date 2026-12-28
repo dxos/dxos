@@ -1390,6 +1390,21 @@ describe('Feed', () => {
       expect(await ref.load()).toBe(item);
       expect(ref.target).toMatchObject({ name: 'in the database' });
     });
+
+    // The database object answers here although the feed holds an item with its id, because that item is not loaded yet.
+    test('a loaded database object wins over an item with its id that is not loaded', async ({ expect }) => {
+      const { db, ref } = await readReference(async (db, feed) => {
+        const person = db.add(Obj.make(TestSchema.Person, { name: 'in the database' }));
+        const copy = await Obj.fromJSON({ ...Obj.toJSON(person), name: 'in the feed' });
+        await Feed.append(feed, [copy]).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
+        return Ref.make(person);
+      });
+      const people = await db.query(Filter.type(TestSchema.Person)).run();
+      const person = people.find(({ name }) => name === 'in the database');
+      invariant(person);
+
+      expect(await ref.load()).toBe(person);
+    });
   });
 
   test('ref.load resolves queue item when feed queue is not in knownQueues', async ({ expect }) => {
