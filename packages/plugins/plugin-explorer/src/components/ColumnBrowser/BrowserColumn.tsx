@@ -152,6 +152,7 @@ export const BrowserColumn = ({
       classNames={[COLUMN_WIDTH, 'border-e border-separator']}
       data-testid='column-browser.column'
       data-source={sourceId}
+      data-count={count}
       ref={rootRef}
     >
       <Panel.Header>
@@ -162,9 +163,6 @@ export const BrowserColumn = ({
             value={sourceId}
             onValueChange={onSourceChange}
           />
-          <Toolbar.Text classNames='text-end text-description' data-testid='column-browser.count'>
-            {count}
-          </Toolbar.Text>
         </Toolbar.Root>
         <Toolbar.Root>
           <SearchInput

@@ -150,7 +150,7 @@ type Canvas = { getAllByTestId: (id: string) => HTMLElement[] };
 const readColumns = (canvas: Canvas) =>
   canvas.getAllByTestId('column-browser.column').map((column) => ({
     source: column.dataset.source,
-    count: within(column).getByTestId('column-browser.count').textContent,
+    count: column.dataset.count,
   }));
 
 /** Waits for the column to list something, then gives its first card. */
