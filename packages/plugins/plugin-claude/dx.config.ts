@@ -11,8 +11,6 @@ import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabili
 import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as ConnectorSurface from '@dxos/plugin-connector/ConnectorSurface';
-import * as ProjectCapabilities from '@dxos/plugin-projects/ProjectCapabilities';
-import * as ProjectsEvents from '@dxos/plugin-projects/ProjectsEvents';
 import { trim } from '@dxos/util';
 
 import { ClaudeNamespace } from './src/namespace.ts';
@@ -37,7 +35,7 @@ const config: Plugin.PluginConfig = Plugin.config({
     icon: { key: 'px--anthropic--regular', hue: 'yellow' },
     spec: 'PLUGIN.mdl',
     tags: ['labs'],
-    dependsOn: ['org.dxos.plugin.assistant', 'org.dxos.plugin.code'],
+    dependsOn: ['org.dxos.plugin.assistant', 'org.dxos.plugin.code', 'org.dxos.plugin.coding'],
   },
   modules: [
     /** Runs coding agents through the desktop app's `dx-agent` sidecar. */
@@ -76,15 +74,6 @@ const config: Plugin.PluginConfig = Plugin.config({
       content: () => import('./PLUGIN.mdl?raw', { with: { type: 'module-url' } }),
       mimeType: 'application/x-mdl',
     }),
-    Capability.lazyModule(
-      'ProjectConfig',
-      {
-        requires: [ClaudeCapabilities.State],
-        provides: [ProjectCapabilities.ConfigGroup],
-        activatesOn: ProjectsEvents.Start,
-      },
-      () => import('./src/capabilities/project-config.ts', { with: { type: 'module-url' } }),
-    ),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
@@ -98,11 +87,6 @@ const config: Plugin.PluginConfig = Plugin.config({
     }),
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
-    ),
-    Capability.lazyModule(
-      'State',
-      { provides: [ClaudeCapabilities.State], activatesOn: ActivationEvents.Startup },
-      () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.surface(() => import('./src/capabilities/react-surface.tsx', { with: { type: 'module-url' } }), {
       roles: [ConnectorSurface.ConnectionSection],

@@ -1760,6 +1760,17 @@ decision D-90: A plugin adds behaviour around the turns of every chat with the `
   why: Steps and the supervisor were the only extensions, and were named in the agent process.
 ```
 
+```mdl
+decision D-91: A plugin names the parts of a chat that a fork or a delegation takes over with the `SessionAspect` capability. The agent service reads the contributions where it is built, and the fork operation gets them from a service it declares. Fills in D-33 of the agent service's spec.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: This plugin must not know that a chat can have a folder to code in, which is an aspect defined in plugin-coding.
+  rejected:
+    - Reading the capability inside the fork operation, which ties the operation to the app.
+    - A fixed list in this plugin, which would name the packages that define the aspects.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

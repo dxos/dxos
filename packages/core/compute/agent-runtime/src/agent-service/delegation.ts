@@ -22,13 +22,14 @@ export type DelegationPlan = {
 
 /**
  * Hands work from `caller` to another session of its agent: the session `target` names, or a new one that starts on the
- * caller's skills, context and instructions and is filed under the caller's agent. The request's task goes on the
+ * caller's skills, context, instructions and `aspects` and is filed under the caller's agent. The request's task goes on the
  * receiver's checklist with the receiver as its delegate.
  */
 export const prepareSessionDelegation = (
   caller: Agent.Session,
   request: Agent.DelegateRequest,
   target: URI.URI | undefined,
+  aspects: readonly Agent.SessionAspect[] = [],
 ): Effect.Effect<DelegationPlan, never, Database.Service | Scope.Scope> =>
   Effect.gen(function* () {
     const receiver =
@@ -59,6 +60,7 @@ export const prepareSessionDelegation = (
               }),
             );
             Agent.seedSession(session, caller.session);
+            aspects.forEach((aspect) => aspect.inherit(session, caller));
             return session;
           });
     return yield* assign(receiver, request);

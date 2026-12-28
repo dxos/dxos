@@ -171,6 +171,11 @@ export const HarnessExtension = Capability.make<Extension.Definition>()(
   `${AssistantNamespace.key}.capability.harnessExtension`,
 );
 
+/** An aspect of a chat that one made from it, by a fork or a delegation, takes over; see `Agent.SessionAspect`. */
+export const SessionAspect = Capability.make<ComputeAgent.SessionAspect>()(
+  `${AssistantNamespace.key}.capability.sessionAspect`,
+);
+
 /**
  * The authority a local chat's agent process acts with: its principal and the grants it holds. The first contribution
  * that returns one for the session applies; a session none covers acts as itself with no grants. A call its grants do

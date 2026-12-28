@@ -6,8 +6,9 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 
-import { DevServerMachine } from '#shell';
 import { DevShellOperation } from '#types';
+
+import { workspaceMachine } from './workspace-machine.ts';
 
 /** The limit the tool documents when the model sets none. */
 const DEFAULT_TIMEOUT = 60_000;
@@ -17,7 +18,7 @@ const handler: Operation.WithHandler<typeof DevShellOperation.Bash> = DevShellOp
     Effect.fn(function* ({ script, cwd, timeout }) {
       // A missing dev server means no machine runs the script, which no retry can fix; the failure has to
       // reach the developer rather than read as an empty command output.
-      const host = yield* DevServerMachine.get;
+      const host = yield* workspaceMachine;
       const result = yield* host.exec({ command: script, cwd, timeout: timeout ?? DEFAULT_TIMEOUT });
       return {
         stdout: result.stdout,

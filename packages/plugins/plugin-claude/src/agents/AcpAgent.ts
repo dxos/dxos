@@ -52,6 +52,8 @@ export const sessionIdOf = (chat: Agent.Session, agent: string): string | undefi
  */
 type Live = {
   session: AcpSession.Session;
+  /** The directory the agent was started in. */
+  cwd: string;
   idle?: Fiber.Fiber<void>;
   servers?: string;
   token?: string;
@@ -89,14 +91,14 @@ export class Sessions {
 
   /**
    * The chat's live session, or a new one from `open`; either way its idle clock restarts. A live
-   * session opened with other MCP `servers` is closed first, since an agent takes them only when a
-   * session opens; the new one continues it. Unknown `servers` (they could not be read) keep the live
+   * session opened in another `cwd` or with other MCP `servers` is closed first, since an agent takes them only when
+   * a session opens; the new one continues it. Unknown `servers` (they could not be read) keep the live
    * session as it is.
    */
   acquire(
     key: string,
     open: () => Effect.Effect<Acquired, AgentError>,
-    servers?: string,
+    { cwd, servers }: { cwd: string; servers?: string },
   ): Effect.Effect<Acquired, AgentError> {
     // One at a time per chat, so two turns never each start an agent and orphan one of them.
     return this.#lockFor(key).withPermits(1)(
@@ -105,7 +107,7 @@ export class Sessions {
         if (existing?.idle) {
           yield* Fiber.interrupt(existing.idle);
         }
-        if (existing && servers !== undefined && existing.servers !== servers) {
+        if (existing && (existing.cwd !== cwd || (servers !== undefined && existing.servers !== servers))) {
           this.#live.delete(key);
           existing.session.close();
           existing = undefined;
@@ -115,6 +117,7 @@ export class Sessions {
         }
         const live: Live = existing ?? {
           ...(yield* open().pipe(Effect.ensuring(Effect.sync(() => this.#opening.delete(key))))),
+          cwd,
           servers,
         };
         if (!existing) {
@@ -288,13 +291,13 @@ export const runTurn = (
         new AgentError({ message: 'This chat runs on another device, which is the only one that can drive it.' }),
       );
     }
+    const cwd = yield* options.workspace(chat);
+    // Claimed only once this device has a folder to work in, or a refused turn would keep the chat from the one that does.
     if (host === undefined && device !== undefined) {
       Obj.update(chat, (chat) => {
         chat.session = { ...chat.session, host: device };
       });
     }
-
-    const cwd = yield* options.workspace(chat);
     const resume = sessionIdOf(chat, options.id);
     const produced: Message.Message[] = [];
     const resumed = yield* TrajectoryStore.resumeInterrupted(feed, request.source);
@@ -350,7 +353,7 @@ export const runTurn = (
             });
             return { session, token: tools?.token, offered: offeredKey(connections) };
           }),
-        servers && serversKey(servers),
+        { cwd, servers: servers && serversKey(servers) },
       );
       let live = yield* acquire;
       if (!opened && options.connections && servers) {

@@ -8,6 +8,8 @@ import type * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { Obj } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
+import * as ProjectFolder from '@dxos/plugin-coding/ProjectFolder';
+import * as Workspace from '@dxos/plugin-coding/Workspace';
 
 import { AGENT_KEY_PREFIX } from '../constants.ts';
 
@@ -19,6 +21,35 @@ export const projectOf = (chat: Agent.Session): Project.Project | undefined => {
   const parent = Obj.getParent(chat);
   return parent && Obj.instanceOf(Project.Project, parent) ? parent : undefined;
 };
+
+/**
+ * The folder `chat` works in on `device`: its own, else its project's. `elsewhere` names whichever of the two has
+ * folders on other devices only, so the work is refused rather than done in an unrelated folder.
+ */
+export const sessionFolder = (
+  chat: Agent.Session,
+  options: ProjectFolder.Options,
+): { folder?: string; elsewhere?: 'chat' | 'project' } => {
+  const own = Workspace.get(chat);
+  if (own.length > 0) {
+    const folder = Workspace.hostPath(own, options.device);
+    return folder ? { folder } : { elsewhere: 'chat' };
+  }
+  const project = projectOf(chat);
+  const folder = project && ProjectFolder.get(project, options);
+  if (folder) {
+    return { folder };
+  }
+  return project && Workspace.get(project).length > 0 ? { elsewhere: 'project' } : {};
+};
+
+/**
+ * Whether `chat` works in a worktree of its folder: one delegated a task does, whichever folder it has, so its changes
+ * stay apart from the checkout and from other delegations. Settled by its first turn (`started`), as an agent moved to
+ * another directory later loses its conversation: a recorded branch keeps it there though its tasks are deleted.
+ */
+export const isIsolated = (chat: Agent.Session, { started }: { started: boolean }): boolean =>
+  Obj.getKeys(chat, BRANCH_KEY).length > 0 || (chat.tasks.length > 0 && !started);
 
 /** Names the chat's worktree: its space and id, which is how a sweep finds the chat again. */
 export const worktreeKey = (chat: Agent.Session): string | undefined => {

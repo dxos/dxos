@@ -34,6 +34,7 @@ import * as CloudflareOsPlugin from '@dxos/plugin-cloudflare-os/CloudflareOsPlug
 import * as CloudflarePlugin from '@dxos/plugin-cloudflare/CloudflarePlugin';
 import * as CodeGraphPlugin from '@dxos/plugin-code-graph/CodeGraphPlugin';
 import * as CodePlugin from '@dxos/plugin-code/CodePlugin';
+import * as CodingPlugin from '@dxos/plugin-coding/CodingPlugin';
 import * as CommercePlugin from '@dxos/plugin-commerce/CommercePlugin';
 import * as ConductorPlugin from '@dxos/plugin-conductor/ConductorPlugin';
 import * as CrmPlugin from '@dxos/plugin-crm/CrmPlugin';
@@ -170,6 +171,9 @@ export const getDefaults = ({ isDev, isLocal, isMobile, isPreview, scriptedModel
     // it reads the plugin's capabilities optionally, so enabling it changes no other surface. Still
     // listed under labs below; the dedupe at the end collapses the two entries.
     TranscriptionPlugin.meta.profile.key,
+
+    // A dev server hosts the dev shell, whose tools work in the folders this plugin gives chats.
+    import.meta.env.DEV && CodingPlugin.meta.profile.key,
 
     // Dev and preview defaults.
     (isDev || isPreview) && [
@@ -321,6 +325,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     config.scriptedModel !== 'service-discovery' && CloudflareAiPlugin.make(),
     CloudflareOsPlugin.make(),
     CodePlugin.make(),
+    CodingPlugin.make(),
     // Reads code-index through a `vite dev` route (see its vite plugin below in vite.config.ts); inert in a build.
     CodeGraphPlugin.make(),
     CommercePlugin.make(),

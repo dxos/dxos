@@ -66,6 +66,23 @@ describe('Worktrees', () => {
     expect(await Worktrees.remove(context, 'never')).toBe('missing');
   });
 
+  test("refuses a chat's worktree once its folder is another repository", async ({ expect }) => {
+    await Worktrees.ensure(context, { repository, key: 'moved', branch: 'composer/moved' });
+    const other = join(dir, 'other');
+    await mkdir(other);
+    git(other, 'init', '-q', '-b', 'main');
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'init');
+    await expect(
+      Worktrees.ensure(context, { repository: other, key: 'moved', branch: 'composer/moved' }),
+    ).rejects.toThrow(/another repository/);
+
+    const plain = join(dir, 'plain');
+    await mkdir(plain);
+    await expect(
+      Worktrees.ensure(context, { repository: plain, key: 'moved', branch: 'composer/moved' }),
+    ).rejects.toThrow(/another repository/);
+  });
+
   test('checks out a branch that already exists rather than failing', async ({ expect }) => {
     await Worktrees.ensure(context, { repository, key: 'once', branch: 'composer/again' });
     await Worktrees.remove(context, 'once');

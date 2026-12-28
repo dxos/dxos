@@ -1,0 +1,147 @@
+---
+id: org.dxos.plugin.coding
+name: CodingPlugin
+version: 0.1.0
+---
+
+Lets agents code from Composer: a project, or a single chat, has a folder on this device that its agents work in.
+
+The folder is an aspect of a session (`org.dxos.compute.agent-service#SessionAspect`), so the assistant and the core
+packages know nothing of it. The plugins that run code there, plugin-claude and plugin-dev-shell, read it through
+`@dxos/plugin-coding/Workspace`.
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.agent-service: The folder is an aspect of its sessions.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `test`     | `org.dxos.mdl.test@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## Types
+
+```mdl
+type Workspace
+  desc: |
+    A directory on a machine that work happens in. A project or a session holds a list of them in the annotation
+    `org.dxos.annotation.workspaces`, at most one for each device.
+  fields:
+    machine: MachineRef    # the machine that has the directory
+    device?: string        # the device whose host `machine` is; absent for a sandbox
+    path: string           # absolute path on that machine
+```
+
+## Capabilities
+
+```mdl
+type LocalFolders
+  desc: |
+    Contributed by a host that reaches the folders of the machine the app is on: the desktop app, through this plugin,
+    and a dev server's page, through plugin-dev-shell. The folder fields show while there is one.
+  fields:
+    name: string
+```
+
+## Features
+
+```mdl
+feat F-1: Working folder
+  uses: [Workspace, LocalFolders]
+
+  req F-1.1: Where the app reaches this device's folders, the Software group of a project's configuration holds the project's code folder on this device, below the project's repositories.
+  req F-1.2: There, a chat's properties hold its working folder on this device: where the agent's shell and file tools run.
+  req F-1.3: A chat with no folder on any device uses the project's code folder, which its field shows as the placeholder.
+  req F-1.4: A fork of a chat, and a session it delegates to, start with the chat's working folders, or with its project's when the chat has none and the new session is not in that project.
+  req F-1.5: A session created in a project works in the project's folder, and follows it when it moves, until it is given a folder of its own.
+  req F-1.6: A project's folder chosen before projects carried it, which this device kept to itself, is copied onto the project as its space loads, unless the project already names one for this device. The kept folder is used until the field is next set.
+  req F-1.7: While the plugin is off, chats fork and delegate as usual without the folder, and the folders stored on projects and chats are kept as they are.
+```
+
+## QA
+
+```mdl
+test QA-1: A chat works in its project's folder
+  desc: Needs a page that reaches this device's folders, and a coding tool such as the Dev Shell skill.
+  actors: agent
+  status: unverified
+  given:
+    - Composer is served by `vite dev`
+    - space: a space is open
+    - folder: a git repository on this device
+  steps:
+    - name: Choose the folder
+      do: Open a project's Overview, and in Config, under Software, set "Code folder on this device" to the repository.
+      expect: the field shows the path
+    - name: Ask in a chat of the project
+      do: Open a chat of the project, enable the Dev Shell skill and ask for the output of `pwd`.
+      expect: the path is the repository
+    - name: Fork the chat
+      do: Fork the chat and open the properties of the fork.
+      expect: the working folder field shows the project's folder as its placeholder
+```
+
+## Changelog
+
+```mdl
+decision D-1: `@dxos/compute` stays independent of coding, and the folder a session codes in is an aspect of the session. The words of D-32 of the agent service's spec.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [Workspace, F-1.4]
+```
+
+```mdl
+decision D-2: All that is about coding is this private plugin: the folder's model, its fields on projects and chats, and the session aspect. It reaches the assistant and projects only through capabilities they offer to any plugin. Fills in [D-1].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1]
+  why: The assistant and projects plugins are published, and a published package may not depend on a private one; the names of folders in them would also tie them to coding.
+  rejected:
+    - A private `@dxos/coding` package that the assistant imports, which the check of public dependencies refuses.
+    - A separate package for the model beside this plugin, as every plugin that reads the folder may depend on this one.
+```
+
+```mdl
+decision D-3: The folder fields show where a host contributes [type LocalFolders], and only a person sets a folder.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [LocalFolders, F-1.1, F-1.2]
+  why: A browser page off the machine cannot run anything in a folder, and the folder is what holds the agent's tools to one directory.
+  rejected:
+    - Asking whether plugin-claude has an agent host, as other agents work in the folder too.
+    - A control in the prompt, which is for what changes from turn to turn.
+```
+
+```mdl
+decision D-4: Sessions created from a project that has a working folder inherit it.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-1.4, F-1.5]
+  why: The folder is configured once, on the project.
+```
+
+```mdl
+decision D-5: The folders this device kept to itself, and their migration onto projects, move here from plugin-claude with the field that sets them. The storage key stays `org.dxos.plugin.code.state`. Follows D-22 of plugin-claude's spec.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.6]
+  why: Setting the field has to drop the kept folder, or clearing it would bring the old one back.
+```
+
+```mdl
+decision D-6: Plugin-claude enables this plugin with itself, and Composer enables it by default where a dev server hosts the dev shell. The dev shell does not require it.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1]
+  why: Nobody who has the folder field today may lose it, and a core plugin's dependencies could not be turned off during development, projects among them.
+```

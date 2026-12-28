@@ -6,7 +6,12 @@ version: 0.1.0
 
 Proof-of-concept, dev-only coding harness for Composer ("Dev Shell"): a bash tool and a
 multi-string-replace edit tool, carried by a single vite server route (`vite dev` or `vite preview`)
-that runs a shell script under a configured root. Nothing is mounted outside a vite server.
+that runs a shell script under a root. Nothing is mounted outside a vite server.
+
+The root of a call is the folder its session works in on this device, set by a person on the session or on its
+project (`@dxos/plugin-coding/Workspace`), else the dev server's configured root. A session whose folders are all on other
+devices gets an error, and so does one whose folder is gone; neither runs in the configured root instead. The model
+chooses only a `cwd` inside the root.
 
 In a browser it also contributes the browser version of plugin-projects' **Composer Plugin** project template:
 a project whose agent uses these tools to build a TypeScript Composer plugin on this machine and offer it back
@@ -28,10 +33,10 @@ In a browser it also opens this machine's folder dialog for every form's directo
 ```mdl
 op bash
   key: org.dxos.operation.devShell.runBash
-  desc: Runs a shell script under the harness root and returns its output.
+  desc: Runs a shell script under the session's working folder and returns its output.
   input:
     script: string
-    cwd?: string         # relative to the harness root
+    cwd?: string         # relative to the session's working folder
     timeout?: number     # ms, clamped by the host
   output:
     stdout: string
@@ -334,6 +339,27 @@ decision D-10: This plugin provides the form toolkit's folder dialog (`Directory
 ```
 
 ```mdl
+decision D-11: A session can be bound to a directory on the file system, kept as an annotation, and the shell and edit tools run there.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [op bash, op edits]
+  why: Every session on the dev server shared one root, so two sessions could not work in two checkouts.
+```
+
+```mdl
+decision D-12: The binding is a list with one folder per device, on the session or its project; a session with none of its own reads its project's, and each request to the shell and files routes names the resulting root beside the `cwd`. Fills in [D-11].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op bash, op edits]
+  why: The object syncs to devices where its path means nothing or, worse, something else, and a `cwd` alone could not leave the configured root.
+  rejected:
+    - Copying the project's folder into each new session, which would leave existing sessions behind when the project's folder moves.
+    - Falling back to the configured root when the folder is on another device or gone, which would run commands in an unrelated checkout.
+    - Letting an operation set the folder, since it is what holds the agent to one directory.
+```
+
+```mdl
 decision D-13: A script runs in the dev server's environment without what moon, proto, pnpm and npm set for the task that started it, `node_modules` entries on `PATH` included; where those tools are installed is kept. Builds on [D-4], [D-12].
   date: 2026-12-26
   by: agent:claude-code
@@ -342,4 +368,21 @@ decision D-13: A script runs in the dev server's environment without what moon, 
   why: A session's folder can be another checkout, where the dev server's moon workspace, cache and binaries made `moon run` panic.
   rejected:
     - Starting scripts from a login shell, which runs the user's profile on every call and drops what they set for the dev server.
+```
+
+```mdl
+decision D-14: The shell's tools learn which device they run on from the identity service, not from the app's capabilities. Fills in [D-12].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op bash, op edits]
+  why: An operation that needs the app's capabilities runs only in the app, and never on EDGE.
+```
+
+```mdl
+decision D-15: In a browser this plugin tells plugin-coding that the page reaches this machine's folders (`CodingCapabilities.LocalFolders`), which is what shows the folder fields. Builds on [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: The fields used to ask plugin-claude for an agent host, though this plugin's own tools work in the folder without one.
 ```

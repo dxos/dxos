@@ -244,6 +244,11 @@ export interface Options {
   /** Lifecycle hooks the agent process can run (see `SessionProcessOptions.hooks`). */
   hooks?: () => readonly Hook.Definition[];
   /**
+   * What a session that another one delegates to takes over from it, beside its skills, context and instructions. Read
+   * at each delegation.
+   */
+  aspects?: () => readonly Agent.SessionAspect[];
+  /**
    * The authority a local session's process is spawned with when the open names none, such as a session another agent
    * delegated to: it runs on its own agent's permissions, never the caller's.
    */
@@ -797,7 +802,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
                     yield* Database.resolve(target.agent, Agent.Agent).pipe(Effect.orDie),
                     request,
                   )
-                : yield* prepareSessionDelegation(caller, request, target.session);
+                : yield* prepareSessionDelegation(caller, request, target.session, opts?.aspects?.());
             yield* prepare(plan.receiver);
             const handle = yield* handleFor(plan.receiver, undefined, { turn: true });
             yield* handle.submitPrompt(plan.prompt, plan.sender ? { sender: plan.sender } : undefined);

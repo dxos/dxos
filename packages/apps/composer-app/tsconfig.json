@@ -205,6 +205,9 @@
       "path": "../../plugins/plugin-code-graph"
     },
     {
+      "path": "../../plugins/plugin-coding"
+    },
+    {
       "path": "../../plugins/plugin-commerce"
     },
     {

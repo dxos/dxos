@@ -33,7 +33,6 @@ export const translations = [
       },
       [ClaudeNamespace.key]: {
         'plugin.name': 'Claude',
-        'software-config.label': 'Software',
         'plan-usage.label': 'Plan usage',
         'plan-usage-refresh.label': 'Refresh plan usage',
         'plan-usage-loading.label': 'Loading plan usage…',
