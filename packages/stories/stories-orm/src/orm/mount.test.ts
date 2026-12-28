@@ -12,6 +12,7 @@ import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder, type EchoTestPeer } from '@dxos/echo-client/testing';
 import { Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { EID } from '@dxos/keys';
 import { Tagging, TagIndex, Text } from '@dxos/schema';
 import { HasSubject, Organization, Person } from '@dxos/types';
 
@@ -270,6 +271,84 @@ describe('mount', () => {
     expect(Relation.getSource(found).id).toBe(note.id);
     expect(Relation.getTarget(found).id).toBe(organization.id);
     expect(Relation.getTargetURI(found)).toBe(Obj.getURI(organization));
+  });
+
+  test('a ref to a row of a removed mount dangles, and resolves when the mount is set again', async () => {
+    const first = Scope.makeUnsafe();
+    await mount(first);
+    const [organization] = await db.query(organizationsByName.limit(1)).run();
+    db.add(Obj.make(Person.Person, { fullName: 'Local Person', organization: Ref.make(organization) }));
+    await db.flush();
+    await EffectEx.runPromise(Scope.close(first, Exit.void));
+
+    await peer.reload();
+    db = await peer.openLastDatabase();
+    const [reloaded] = await db.query(Filter.type(Person.Person, { fullName: 'Local Person' })).run();
+    expect(await reloaded.organization?.tryLoad()).toBeUndefined();
+    await mount();
+    expect((await reloaded.organization?.tryLoad())?.name).toBe(organization.name);
+  });
+
+  test('a replicated object with the same foreign key is not what the ref resolves to', async () => {
+    await mount();
+    const [organization] = await db.query(organizationsByName.limit(1)).run();
+    const twin = db.add(
+      Obj.make(Organization.Organization, {
+        [Obj.Meta]: { keys: [...Obj.getMeta(organization).keys] },
+        name: 'Twin',
+      }),
+    );
+    const person = db.add(Obj.make(Person.Person, { organization: Ref.make(organization) }));
+    await db.flush({ indexes: true });
+    const target = await person.organization?.load();
+    expect(target?.id).toBe(organization.id);
+    expect(target?.id).not.toBe(twin.id);
+  });
+
+  test('the load backend does not answer the earlier echo: form', async () => {
+    await mount();
+    const [organization] = await db.query(organizationsByName.limit(1)).run();
+    const request = db.graph
+      .createRefResolver({ context: { space: db.spaceId } })
+      .resolve(EID.make({ spaceId: db.spaceId, entityId: organization.id }), { source: 'disk' });
+    expect(await request.wait()).toBeUndefined();
+    request.abort();
+  });
+
+  test('a relation to a row of a removed mount is stored, and is returned when the mount is set again', async () => {
+    const first = Scope.makeUnsafe();
+    await mount(first);
+    const [organization] = await db.query(organizationsByName.limit(1)).run();
+    const note = db.add(Obj.make(Text.Text, { content: 'A note' }));
+    db.add(Relation.make(HasSubject.HasSubject, { [Relation.Source]: note, [Relation.Target]: organization }));
+    await db.flush({ indexes: true });
+    await EffectEx.runPromise(Scope.close(first, Exit.void));
+
+    await peer.reload();
+    db = await peer.openLastDatabase();
+    const relations = () => db.query(Filter.type(HasSubject.HasSubject)).run();
+    expect(await relations()).toEqual([]);
+    expect((await db.query(Filter.type(Text.Text)).run()).map(({ id }) => id)).toEqual([note.id]);
+
+    await mount();
+    await expect.poll(async () => (await relations()).length).toBe(1);
+    const [found] = await relations();
+    expect(Relation.getTargetURI(found)).toBe(Obj.getURI(organization));
+  });
+
+  test('a relation holds the relative address of its target, mapped or replicated', async () => {
+    await mount();
+    const local = db.add(Obj.make(Organization.Organization, { name: 'AAA Local Co' }));
+    await db.flush({ indexes: true });
+    const organizations = await db.query(organizationsByName.limit(2)).run();
+    expect(organizations[0].id).toBe(local.id);
+    for (const organization of organizations) {
+      const note = db.add(Obj.make(Text.Text, { content: 'A note' }));
+      const relation = db.add(
+        Relation.make(HasSubject.HasSubject, { [Relation.Source]: note, [Relation.Target]: organization }),
+      );
+      expect(Relation.getTargetURI(relation)).toBe(Obj.getURI(organization, { prefer: 'relative' }));
+    }
   });
 
   test('pages follow the cursor, with the replicated objects on the first', async () => {

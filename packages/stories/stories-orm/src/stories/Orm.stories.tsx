@@ -20,7 +20,7 @@ import {
 } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { EID, type SpaceId } from '@dxos/keys';
+import { type SpaceId } from '@dxos/keys';
 import { requirePublicKey } from '@dxos/protocols/buf';
 import { type Space, useSpace, useSpaces } from '@dxos/react-client/echo';
 import { useIdentity } from '@dxos/react-client/halo';
@@ -385,17 +385,18 @@ const createAnnotations = async (space: Space): Promise<Annotations> => {
 
 /**
  * Keeps a subject's notes as a `Text` in the space, joined to it by a `HasSubject` relation. The relation holds a
- * mapped row's id alone, so the row is not copied into the space.
+ * mapped row's address alone, so the row is not copied into the space, and a peer with the same mount finds it.
  */
 const createNotes = (space: Space, presence?: Notes['presence']): Notes => ({
   presence,
   subscribe: (listener) => space.db.query(Filter.type(HasSubject.HasSubject)).subscribe(listener),
   find: async (subject) => {
+    // The form a relation holds: a replicated object's address there names no space.
+    const address = Obj.getURI(subject, { prefer: 'relative' });
     const relations = await space.db.query(Filter.type(HasSubject.HasSubject)).run();
     for (const relation of relations) {
       const source = Relation.getSource(relation);
-      const uri = Relation.getTargetURI(relation);
-      if (EID.isEID(uri) && EID.getEntityId(uri) === subject.id && Obj.instanceOf(Text.Text, source)) {
+      if (Relation.getTargetURI(relation) === address && Obj.instanceOf(Text.Text, source)) {
         return source;
       }
     }
