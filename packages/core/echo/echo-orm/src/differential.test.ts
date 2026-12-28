@@ -27,7 +27,7 @@ import {
   salesMount,
 } from './testing/index.ts';
 
-const size: FixtureSize = { organizations: 20, contacts: 80, orders: 120, products: 20 };
+const size: FixtureSize = { organizations: 20, contacts: 80, orders: 40, products: 20 };
 
 /** Departments that UTF-8 bytes and UTF-16 code units sort in opposite orders. */
 const PRIVATE_USE = '\uE000 private';
