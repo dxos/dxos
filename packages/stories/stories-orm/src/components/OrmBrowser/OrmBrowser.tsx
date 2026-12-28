@@ -617,7 +617,7 @@ type PdfViewerProps = {
 
 /**
  * The browser's own viewer: `Media.Player` plays no PDF, and one drawn by pdf.js is fetched by the page, which few
- * publishers allow.
+ * publishers allow. The frame has no `sandbox`, in which the browser's viewer draws nothing.
  */
 const PdfViewer = ({ url, title }: PdfViewerProps) =>
   url ? (

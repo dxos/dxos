@@ -375,7 +375,7 @@ const openSpaceSession = (
     }
     const annotations = yield* Effect.promise(() => createAnnotations(space));
     if (seed) {
-      yield* Effect.promise((signal) => seedSpace(space.db, signal));
+      yield* seedSpace(space.db);
     }
     return { ...session, mounted, annotations, notes: createNotes(space, presence) };
   });

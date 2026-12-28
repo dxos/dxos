@@ -92,13 +92,13 @@ describe('mount', () => {
     };
     const controller = new AbortController();
     controller.abort();
-    await seedSpace(db, controller.signal);
+    await EffectEx.runPromise(seedSpace(db), { signal: controller.signal }).catch(() => undefined);
     expect(await replicated()).toEqual([]);
 
     // What a seed that stopped halfway leaves.
     db.add(Obj.make(Organization.Organization, { name: 'Aardvark Replicated Co', status: 'active' }));
-    await seedSpace(db);
-    await seedSpace(db);
+    await EffectEx.runPromise(seedSpace(db));
+    await EffectEx.runPromise(seedSpace(db));
     expect(await replicated()).toEqual(['Aardvark Replicated Co', 'Aaron Replicated']);
   });
 
