@@ -12,10 +12,11 @@ import * as Template from '@dxos/compute/Template';
 import { Database, Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { Work } from '@dxos/echo-orm/testing';
 import { BaseError } from '@dxos/errors';
-import { DXN } from '@dxos/keys';
+import { DXN, EFK } from '@dxos/keys';
 import {
   MAX_AUTHORS,
   MAX_ORGANIZATIONS,
+  checkName,
   compilePublications,
   parseSearch,
   publicationPredicates,
@@ -39,6 +40,13 @@ export class InvalidSearchError extends BaseError.extend('INVALID_SEARCH', 'Inva
 /** OpenAlex did not answer, so an empty result would read as "nothing found". */
 export class SourceUnavailableError extends BaseError.extend('SOURCE_UNAVAILABLE', 'OpenAlex did not answer') {}
 
+/** The service limits how often it is asked, so a model that repeats the call at once makes it worse. */
+const toUnavailable = (cause: { message: string }) =>
+  new SourceUnavailableError({
+    message: `OpenAlex did not answer: ${cause.message}. Do not retry at once; tell the user.`,
+    cause,
+  });
+
 const Uri = Schema.String.annotate({ description: 'The address of the object, to pass to other tools.' });
 
 const Limit = Schema.Number.annotate({
@@ -46,6 +54,10 @@ const Limit = Schema.Number.annotate({
 }).pipe(Schema.optional);
 
 const Truncated = Schema.Boolean.annotate({ description: 'True when there are more matches than these.' });
+
+const Notes = Schema.Array(Schema.String).annotate({
+  description: 'Why the result is incomplete or empty; tell the user what they say.',
+});
 
 const Publication = Schema.Struct({
   uri: Uri,
@@ -86,9 +98,7 @@ export const SearchPublications = Operation.make({
   output: Schema.Struct({
     publications: Schema.Array(Publication),
     truncated: Truncated,
-    notes: Schema.Array(Schema.String).annotate({
-      description: 'Why the result is incomplete or empty; tell the user what they say.',
-    }),
+    notes: Notes,
   }),
   services: [Database.Service],
 });
@@ -151,6 +161,7 @@ export const GetPublication = Operation.make({
     ...Publication.fields,
     authors: Schema.Array(Author).annotate({ description: `The first ${MAX_LISTED_AUTHORS} authors.` }),
     authorCount: Schema.Number,
+    notes: Notes,
   }),
   services: [Database.Service],
 });
@@ -170,19 +181,16 @@ export const makeResearchHandlers = (
   });
 
   const findByName = Effect.fnUntraced(function* (
+    mount: OpenAlexMounted,
     type: typeof Person.Person | typeof Organization.Organization,
     property: string,
     name: string,
     limit?: number,
   ) {
-    // A predicate that takes a name refuses the characters which the service cannot search for.
-    const { errors } = parseSearch(`author:"${name}"`, PREDICATES);
-    if (errors.length > 0) {
-      return yield* Effect.fail(
-        new InvalidSearchError({ message: errors.map(({ message }) => message.replace(/^author/, 'name')).join('; ') }),
-      );
+    const problem = checkName(name);
+    if (problem) {
+      return yield* Effect.fail(new InvalidSearchError({ message: problem }));
     }
-    const mount = yield* getMount;
     return yield* readPage(
       mount,
       Query.select(Filter.type(Type.getURI(type), { [property]: Filter.text(name) })),
@@ -195,23 +203,27 @@ export const makeResearchHandlers = (
       Operation.withHandler(
         Effect.fnUntraced(function* ({ query: text, limit }) {
           const mount = yield* getMount;
-          const { query, errors, cuts, empty } = yield* compilePublications(parseSearch(text, PREDICATES), {
+          const { query, errors, failures, cuts, empty } = yield* compilePublications(parseSearch(text, PREDICATES), {
             projection: mount.projection,
             starredIds: [],
           });
           if (errors.length > 0) {
             return yield* Effect.fail(new InvalidSearchError({ message: `${errors.join('; ')}. ${PREDICATE_HINT}` }));
           }
+          if (failures.length > 0) {
+            return yield* Effect.fail(toUnavailable({ message: failures.join('; ') }));
+          }
           if (!query) {
             return { publications: [], truncated: false, notes: empty ? [empty] : [] };
           }
-          const { objects, more } = yield* readPage(mount, query, limit);
+          const { objects, more, unfit } = yield* readPage(mount, query, limit);
           const publications = objects.filter(Obj.instanceOf(Work)).map(describeWork);
           return {
             publications,
-            truncated: more || cuts.length > 0,
+            truncated: more || unfit > 0 || cuts.length > 0,
             notes: [
-              ...(more ? [`Only the ${publications.length} most cited matches are listed`] : []),
+              ...(more ? [`Only the ${publications.length + unfit} most cited matches were asked for`] : []),
+              ...(unfit > 0 ? [`${unfit} matches could not be read, and are left out`] : []),
               ...cuts.map((cut) => `Searched only ${cut}`),
             ],
           };
@@ -221,22 +233,27 @@ export const makeResearchHandlers = (
     FindAuthors.pipe(
       Operation.withHandler(
         Effect.fnUntraced(function* ({ name, limit }) {
-          const { objects, more } = yield* findByName(Person.Person, 'fullName', name, limit);
-          return { authors: yield* describeAuthors(objects.filter(Obj.instanceOf(Person.Person))), truncated: more };
+          const mount = yield* getMount;
+          const { objects, more, unfit } = yield* findByName(mount, Person.Person, 'fullName', name, limit);
+          return {
+            authors: yield* describeAuthors(mount, objects.filter(Obj.instanceOf(Person.Person))),
+            truncated: more || unfit > 0,
+          };
         }),
       ),
     ),
     FindInstitutions.pipe(
       Operation.withHandler(
         Effect.fnUntraced(function* ({ name, limit }) {
-          const { objects, more } = yield* findByName(Organization.Organization, 'name', name, limit);
+          const mount = yield* getMount;
+          const { objects, more, unfit } = yield* findByName(mount, Organization.Organization, 'name', name, limit);
           return {
             institutions: objects.filter(Obj.instanceOf(Organization.Organization)).map((organization) => ({
               uri: Obj.getURI(organization),
               name: organization.name ?? '',
               website: organization.website,
             })),
-            truncated: more,
+            truncated: more || unfit > 0,
           };
         }),
       ),
@@ -244,16 +261,27 @@ export const makeResearchHandlers = (
     GetPublication.pipe(
       Operation.withHandler(
         Effect.fnUntraced(function* ({ work: ref }) {
-          yield* getMount;
-          const work = yield* Database.load(ref);
+          const mount = yield* getMount;
+          const work = yield* loadRow(mount, ref);
           if (!Obj.instanceOf(Work, work)) {
-            return yield* Effect.fail(new InvalidSearchError({ message: `${ref.uri} is not a publication` }));
+            return yield* Effect.fail(
+              new InvalidSearchError({
+                message: `No publication can be read at ${ref.uri}. Pass a uri as it was given`,
+              }),
+            );
           }
           const refs = work.authors ?? [];
-          const authors = yield* Effect.forEach(refs.slice(0, MAX_LISTED_AUTHORS), (author) => Database.load(author), {
+          const rows = yield* Effect.forEach(refs.slice(0, MAX_LISTED_AUTHORS), (author) => loadRow(mount, author), {
             concurrency: CONCURRENCY,
           });
-          return { ...describeWork(work), authors: yield* describeAuthors(authors), authorCount: refs.length };
+          return {
+            ...describeWork(work),
+            authors: yield* describeAuthors(mount, rows.filter(Obj.instanceOf(Person.Person))),
+            authorCount: refs.length,
+            notes: rows.flatMap((row, index) =>
+              Obj.instanceOf(Person.Person, row) ? [] : [`Author ${index + 1} of ${refs.length} could not be read`],
+            ),
+          };
         }),
       ),
     ),
@@ -281,20 +309,23 @@ const make = () =>
 
         The query of the publication search is a list of words and predicates. All of them must match.
 
-        - word or "exact phrase": found in the title. Abstracts are not searched, so use few, specific words.
-        - title:word or title:"exact phrase": the same as a word.
-        - author:"Jane Smith": written by an author whose name holds this.
-        - organization:"University of Oslo": written by an author whose first institution has this in its name.
+        - word: found in the title. Abstracts are not searched, so use few, specific words.
+        - title:word or title:"several words": the title has all of these words. An exact phrase cannot be searched for.
+        - author:"Jane Smith": written by an author whose name has all of these words.
+        - organization:"University of Oslo": written by an author whose first institution has all of these words in its
+          name.
         - year:2020, year:>=2020, year:<2020, year:2015..2020: the year of publication.
         - citations:>100, citations:10..50: how often it is cited.
-        - A minus excludes, as in -author:"Jane Smith" or -year:2020. A title, a word or a range cannot be excluded.
+        - A minus excludes, as in -author:"Jane Smith" or -year:2020. A title, a word, a range, or a name that stands for
+          too many people cannot be excluded.
 
         A value cannot hold the characters , | ! : \\ nor start with < or >, other than the bounds of a number.
         There is no OR: search once for each alternative.
-        Example: "protein folding" organization:deepmind year:>=2020
+        Example: protein folding organization:deepmind year:>=2020
 
         Results come the most cited first, so the first result is the most cited match.
-        If a search is refused, the error says what to correct. Correct the query and search again.
+        If a search is refused as invalid, the error says what to correct. Correct the query and search again.
+        If OpenAlex did not answer, the query is not at fault. Do not retry at once; tell the user what happened.
 
         ## Incomplete results
 
@@ -305,6 +336,7 @@ const make = () =>
           most ${MAX_ORGANIZATIONS} institutions and ${MAX_AUTHORS} of their authors, so important publications can be
           missing. For a large institution, search by topic and year without organization:, then read the most cited
           publications to see where their authors work.
+        - Some matches could not be read: they are missing from the results, and no other search shows them.
 
         Tell the user when an answer rests on an incomplete result.
 
@@ -336,26 +368,39 @@ const PREDICATES = publicationPredicates().filter(({ name }) => name !== 'has');
 
 const PREDICATE_HINT = `The predicates are ${PREDICATES.map(({ name }) => `${name}:`).join(', ')}`;
 
-/** Reads the first rows of a query of the space, and says whether there are more. */
+/** Reads the first rows of a query of the space, and says whether there are more, and how many do not fit their type. */
 const readPage = (
   { mounted }: OpenAlexMounted,
   query: Query.Query<Obj.Unknown>,
   limit = DEFAULT_LIMIT,
-): Effect.Effect<{ objects: Obj.Unknown[]; more: boolean }, SourceUnavailableError> =>
+): Effect.Effect<{ objects: Obj.Unknown[]; more: boolean; unfit: number }, SourceUnavailableError> =>
   Effect.gen(function* () {
-    const { objects, next, sources, errors } = yield* mounted
+    const { objects, next, sources, errors, unfit } = yield* mounted
       .runPage(query, { limit: Math.min(Math.max(Math.trunc(limit), 1), MAX_LIMIT) })
-      .pipe(Effect.mapError(SourceUnavailableError.wrap()));
+      .pipe(Effect.mapError(toUnavailable));
     const failed = sources.find(({ state }) => state !== 'ok');
     if (failed) {
       return yield* Effect.fail(
-        new SourceUnavailableError({
-          message: `OpenAlex did not answer (${failed.state}): ${errors[failed.mount] ?? 'no reason given'}`,
-        }),
+        toUnavailable({ message: `${failed.state}: ${errors[failed.mount] ?? 'no reason given'}` }),
       );
     }
-    return { objects, more: next !== undefined || sources.some(({ truncated }) => truncated) };
+    return { objects, more: next !== undefined || sources.some(({ truncated }) => truncated), unfit };
   });
+
+/**
+ * The row a ref names, or undefined when there is none that fits its type. Asks the projection, as a ref that is loaded
+ * through the space does not say whether the source refused.
+ */
+const loadRow = (
+  { projection }: OpenAlexMounted,
+  ref: Ref.Unknown,
+): Effect.Effect<Obj.Unknown | undefined, SourceUnavailableError> => {
+  const address = EFK.tryParse(ref.uri);
+  const cached = address && projection.cachedByAddress(address);
+  return !address || cached
+    ? Effect.succeed(cached)
+    : projection.loadByAddress(address).pipe(Effect.mapError(toUnavailable));
+};
 
 const describeWork = (work: Work) => ({
   uri: Obj.getURI(work),
@@ -365,13 +410,16 @@ const describeWork = (work: Work) => ({
   pdf: work.pdf,
 });
 
-/** Names the institution of each author, which a row of an author holds as a ref alone. */
-const describeAuthors = Effect.fnUntraced(function* (authors: readonly Person.Person[]) {
+/** Names the institution of each author, which a row of an author holds as a ref alone; one that cannot be read has none. */
+const describeAuthors = Effect.fnUntraced(function* (mount: OpenAlexMounted, authors: readonly Person.Person[]) {
   const refs = new Map(authors.flatMap(({ organization }) => (organization ? [[organization.uri, organization]] : [])));
   const names = new Map(
     yield* Effect.forEach(
       refs,
-      ([uri, ref]) => Database.load(ref).pipe(Effect.map(({ name }) => [uri, name] as const)),
+      ([uri, ref]) =>
+        loadRow(mount, ref).pipe(
+          Effect.map((row) => [uri, Obj.instanceOf(Organization.Organization, row) ? row.name : undefined] as const),
+        ),
       { concurrency: CONCURRENCY },
     ),
   );

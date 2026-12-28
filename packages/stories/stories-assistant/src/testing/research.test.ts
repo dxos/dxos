@@ -13,10 +13,12 @@ import type * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { Database, Filter, Obj } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
-import { Work } from '@dxos/echo-orm/testing';
+import { HttpAdapter, OpenAlex } from '@dxos/echo-orm';
+import { type OpenAlexService, Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { openAlex } from '@dxos/stories-orm/testing';
 
-import { OPENALEX_FIXTURE, type OpenAlexMounted, mountOpenAlex, openAlexTypes } from './openalex.ts';
+import { OPENALEX_FIXTURE, type OpenAlexMounted, mountConnection, openAlexTypes } from './openalex.ts';
 import {
   FindAuthors,
   FindInstitutions,
@@ -31,14 +33,45 @@ describe('research', () => {
   let db: EchoDatabase;
   let scope: Scope.Closeable;
   let mount: OpenAlexMounted;
+  let service: OpenAlexService;
+  /** Changes a row the service answers with; one it gives nothing for is left out. */
+  let rewrite: (row: Row) => Row | undefined;
   let handlers: OperationHandlerSet.OperationHandlerSet;
+
+  /** Mounts a service of its own, which no earlier request has filled the projection from. */
+  const openMount = async () => {
+    scope = Scope.makeUnsafe();
+    service = makeOpenAlexService(OPENALEX_FIXTURE);
+    rewrite = (row) => row;
+    const adapter = HttpAdapter.make({
+      baseUrl: 'https://api.openalex.org',
+      profile: OpenAlex.profile,
+      fetch: async (request) => {
+        const response = await service.fetch(request);
+        if (!response.ok) {
+          return response;
+        }
+        const body = await response.json();
+        if (body.results) {
+          return Response.json({ ...body, results: body.results.flatMap((row: Row) => rewrite(row) ?? []) });
+        }
+        const row = rewrite(body);
+        return row ? Response.json(row) : new Response('Not found', { status: 404 });
+      },
+    });
+    mount = await EffectEx.runPromise(
+      openAlex(OPENALEX_FIXTURE).pipe(
+        Effect.flatMap(({ ids }) => mountConnection(db, { adapters: { [openAlexMount.source]: adapter }, ids })),
+        Scope.provide(scope),
+      ),
+    );
+    handlers = makeResearchHandlers(Effect.succeed(mount));
+  };
 
   beforeEach(async () => {
     builder = await new EchoTestBuilder().open();
     ({ db } = await builder.createDatabase({ types: openAlexTypes }));
-    scope = Scope.makeUnsafe();
-    mount = await EffectEx.runPromise(mountOpenAlex({ db, fixture: OPENALEX_FIXTURE }).pipe(Scope.provide(scope)));
-    handlers = makeResearchHandlers(Effect.succeed(mount));
+    await openMount();
   });
 
   afterEach(async () => {
@@ -86,7 +119,7 @@ describe('research', () => {
     const { publications, truncated, notes } = await call(SearchPublications, { query: 'steel', limit: 3 });
     expect(publications).toHaveLength(3);
     expect(truncated).toBe(true);
-    expect(notes).toEqual(['Only the 3 most cited matches are listed']);
+    expect(notes).toEqual(['Only the 3 most cited matches were asked for']);
   });
 
   test('says when a name stands for more authors than are searched', async () => {
@@ -128,7 +161,91 @@ describe('research', () => {
       name: 'INVALID_SEARCH',
       message: 'Unknown predicate: venue. The predicates are title:, author:, organization:, year:, citations:',
     });
-    await expect(call(FindAuthors, { name: 'Smith, John' })).rejects.toMatchObject({ name: 'INVALID_SEARCH' });
+    await expect(call(SearchPublications, { query: 'alloy -steel' })).rejects.toMatchObject({
+      name: 'INVALID_SEARCH',
+      message: expect.stringContaining('-steel: a word cannot be excluded'),
+    });
+    const asked = service.requests.length;
+    for (const name of ['Smith, John', 'foo" year:2020', 'foo" bar', ' ']) {
+      await expect(call(FindAuthors, { name }), name).rejects.toMatchObject({
+        name: 'INVALID_SEARCH',
+        message: expect.stringMatching(/^name: /),
+      });
+    }
+    expect(service.requests).toHaveLength(asked);
+  });
+
+  test('leaves out the name of an institution that cannot be read, and keeps its author', async () => {
+    rewrite = (row) => (isInstitution(row) ? { ...row, homepage_url: 'https://one.example.org/#' } : row);
+    const { authors } = await call(FindAuthors, { name: 'Andreas Ansari' });
+    expect(authors).toMatchObject([{ name: 'Andreas Ansari' }]);
+    expect(authors[0].institution).toBeUndefined();
+
+    const { publications } = await call(SearchPublications, { query: 'author:"Andreas Ansari" year:>=2010' });
+    const publication = await call(GetPublication, { work: publications[0].uri });
+    expect(publication.authors.map(({ name }) => name)).toEqual(['Andreas Ansari', 'Mark Vásquez', 'Janusz Yakubu']);
+    expect(publication.notes).toEqual([]);
+  });
+
+  test('lists the authors that can be read, and says which cannot', async () => {
+    const { publications } = await call(SearchPublications, { query: 'author:"Andreas Ansari" year:>=2010' });
+    rewrite = (row) => (row.display_name === 'Mark Vásquez' ? undefined : row);
+    const publication = await call(GetPublication, { work: publications[0].uri });
+    expect(publication.authors.map(({ name }) => name)).toEqual(['Andreas Ansari', 'Janusz Yakubu']);
+    expect(publication).toMatchObject({ authorCount: 3, notes: ['Author 2 of 3 could not be read'] });
+  });
+
+  test('says when matches are left out as they cannot be read', async () => {
+    const { institutions } = await call(FindInstitutions, { name: 'group' });
+    // The same page is read again, with one of its rows now unfit.
+    await EffectEx.runPromise(Scope.close(scope, Exit.void));
+    await openMount();
+    rewrite = (row) =>
+      row.display_name === institutions[0].name ? { ...row, homepage_url: 'https://one.example.org/#' } : row;
+    const rest = await call(FindInstitutions, { name: 'group' });
+    expect(rest.institutions.map(({ name }) => name)).toEqual(institutions.slice(1).map(({ name }) => name));
+    expect(rest.truncated).toBe(true);
+
+    rewrite = (row) => ('publication_year' in row ? { ...row, publication_year: 'unknown' } : row);
+    expect(await call(SearchPublications, { query: 'steel', limit: 50 })).toMatchObject({
+      publications: [],
+      truncated: true,
+      notes: ['Only the 50 most cited matches were asked for', '50 matches could not be read, and are left out'],
+    });
+  });
+
+  test('says the source did not answer, wherever it refuses, and works once it answers', async () => {
+    const { publications } = await call(SearchPublications, { query: 'steel', limit: 1 });
+    const [{ uri }] = publications;
+    const works = await db.query(Filter.type(Work)).run();
+    const author = works.find((work) => Obj.getURI(work) === uri)?.authors?.[0];
+    expect(author).toBeDefined();
+    service.refuse(429);
+    const unavailable = { name: 'SOURCE_UNAVAILABLE', message: expect.stringContaining('Do not retry at once') };
+    // The name is looked up before the works are.
+    await expect(call(SearchPublications, { query: 'author:a' })).rejects.toMatchObject(unavailable);
+    await expect(call(SearchPublications, { query: 'steel' })).rejects.toMatchObject(unavailable);
+    await expect(call(FindAuthors, { name: 'a' })).rejects.toMatchObject(unavailable);
+    await expect(call(GetPublication, { work: uri })).rejects.toMatchObject(unavailable);
+    await expect(author?.load()).rejects.toThrow();
+
+    // The authors are read, and their institutions are not.
+    service.refuse(429, 1);
+    await expect(call(FindAuthors, { name: 'a' })).rejects.toMatchObject(unavailable);
+
+    service.refuse(undefined);
+    expect((await call(GetPublication, { work: uri })).authors.length).toBeGreaterThan(0);
+    expect(await author?.load()).toBeDefined();
+  });
+
+  test('refuses an address that names no publication', async () => {
+    const { institutions } = await call(FindInstitutions, { name: 'group', limit: 1 });
+    for (const uri of [institutions[0].uri, `echo-fk:${db.spaceId}:openalex:works%2FW0`]) {
+      await expect(call(GetPublication, { work: uri }), uri).rejects.toMatchObject({
+        name: 'INVALID_SEARCH',
+        message: expect.stringContaining(uri),
+      });
+    }
   });
 
   test('says why there is nothing for a name nobody has', async () => {
@@ -152,3 +269,8 @@ describe('research', () => {
     });
   });
 });
+
+/** A row as the service writes it. */
+type Row = Record<string, unknown>;
+
+const isInstitution = ({ id }: Row): boolean => typeof id === 'string' && /\/I\d+$/.test(id);

@@ -13,6 +13,7 @@ import { type SpaceId } from '@dxos/keys';
 import {
   type InvalidMountError,
   type MountedProjection,
+  type OpenAlexConnection,
   type Projection,
   makeProjection,
   mountProjection,
@@ -35,6 +36,8 @@ export type MountOpenAlexOptions = {
   key?: string;
 };
 
+type MountError = InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError;
+
 export type OpenAlexMounted = {
   spaceId: SpaceId;
   /** Looks up the names a search holds. */
@@ -48,14 +51,16 @@ export const mountOpenAlex = ({
   db,
   fixture,
   key,
-}: MountOpenAlexOptions): Effect.Effect<
-  OpenAlexMounted,
-  InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError,
-  Scope.Scope
-> =>
+}: MountOpenAlexOptions): Effect.Effect<OpenAlexMounted, MountError, Scope.Scope> =>
+  openAlex(fixture, key).pipe(Effect.flatMap((connection) => mountConnection(db, connection)));
+
+/** Mounts the OpenAlex that a connection reaches. */
+export const mountConnection = (
+  db: EchoDatabase,
+  { adapters, ids }: OpenAlexConnection,
+): Effect.Effect<OpenAlexMounted, MountError, Scope.Scope> =>
   Effect.gen(function* () {
     const { spaceId } = db;
-    const { adapters, ids } = yield* openAlex(fixture, key);
     const projection = yield* makeProjection({
       mounts: [openAlexMount],
       adapters,
