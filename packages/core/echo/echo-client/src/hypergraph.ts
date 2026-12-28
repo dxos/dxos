@@ -19,7 +19,7 @@ import {
   resolveMergeRedirect,
   setRefResolver,
 } from '@dxos/echo/internal';
-import { DXN, EID, EntityId, type SpaceId, type URI } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { trace } from '@dxos/tracing';
 import { entry } from '@dxos/util';
@@ -62,6 +62,12 @@ type FallbackLoad = {
   cancel?: () => void;
 };
 
+/** A read of `ref.target` by address: the load it holds, and the refs to notify once that load is answered. */
+type AddressRead = {
+  request: RefResolverRequest;
+  readonly listeners: Set<() => void>;
+};
+
 /**
  * Manages cross-space database interactions.
  */
@@ -93,9 +99,10 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   readonly #spaceBackends = new Map<SpaceId, LoadBackend>();
   readonly #fallbackBackends = new Map<SpaceId, LoadBackend>();
   readonly #fallbackLoads = new Map<SpaceId, Set<FallbackLoad>>();
+  readonly #addressReads = new Map<EFK.EFK, AddressRead>();
   readonly #blobManager = new BlobManager();
 
-  /** Malformed `echo:` URIs already warned about; a ref is read on every render, so one warning each. */
+  /** Malformed `echo:` and `echo-fk:` URIs already warned about; a ref is read on every render, so one warning each. */
   readonly #reportedMalformedUris = new Set<string>();
 
   constructor() {
@@ -260,7 +267,11 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
           const res = this._resolveSync(eid, context, onLoad);
           return res ? materializeStoredSchema(res) : undefined;
         }
-        if (EID.isEID(uri)) {
+        const address = EFK.tryParse(uri);
+        if (address) {
+          return this.#resolveAddressSync(address, load, onLoad);
+        }
+        if (EID.isEID(uri) || EFK.isEFK(uri)) {
           if (!this.#reportedMalformedUris.has(uri)) {
             this.#reportedMalformedUris.add(uri);
             log.warn('malformed echo reference', { uri, space: context.space });
@@ -279,7 +290,9 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       },
 
       resolveLegacy: async (uri, options) => {
-        const obj = await this._resolveAsync(uri, context, options);
+        const obj = EFK.isEFK(uri)
+          ? await this.#resolveAddressAsync(uri)
+          : await this._resolveAsync(uri, context, options);
         return obj ? materializeStoredSchema(obj) : undefined;
       },
 
@@ -341,13 +354,18 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 
   /**
    * Route a URI to its resolution backend: registry for `dxn:` and a single-space backend for a
-   * space-qualified `echo:` EID. A space-less EID is unroutable here — callers qualify relative URIs
-   * to a space (via {@link #qualifyToContext} for request roots, or the owning space for discovered
-   * strong-dependency edges) before routing.
+   * space-qualified `echo:` EID. An `echo-fk:` address goes to the fallback backend of its space alone,
+   * as the space's own objects are never what it names. A space-less EID is unroutable here — callers
+   * qualify relative URIs to a space (via {@link #qualifyToContext} for request roots, or the owning
+   * space for discovered strong-dependency edges) before routing.
    */
   #routeBackend(uri: URI.URI): LoadBackend | undefined {
     if (DXN.isDXN(uri)) {
       return this.#registryBackend;
+    }
+    const address = EFK.tryParse(uri);
+    if (address) {
+      return this.#registeredFallback(EFK.getSpaceId(address));
     }
     const eid = EID.tryParse(uri);
     if (!eid || EID.getEntityId(eid) == null) {
@@ -436,26 +454,22 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   /**
    * Registers a backend that resolves the ids of `spaceId` the space's own database and feeds do not hold.
    * It is asked only after they settle `unavailable`, so it adds no cost to an object the space holds.
+   * An `echo-fk:` address of the space is asked of it at once, and of nothing else.
    * A space has one: registering another replaces it.
    */
   registerFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
     const previous = this.#fallbackBackends.get(spaceId);
     this.#fallbackBackends.set(spaceId, backend);
-    this.#loadOpTable.retryUnavailable(
-      {
-        // A listener of a load settled here may register another backend, which then serves the rest.
-        probe: (uri) => this.#fallbackBackends.get(spaceId)?.probe(uri),
-        load: (uri, source, set) => {
-          const current = this.#fallbackBackends.get(spaceId);
-          return current ? this.#loadFromFallback(spaceId, current, uri, source, set) : () => {};
-        },
-      },
-      (uri) => {
-        const eid = EID.tryParse(uri);
-        return eid !== undefined && EID.getSpaceId(eid) === spaceId;
-      },
-    );
+    this.#loadOpTable.retryUnavailable(this.#registeredFallback(spaceId), (uri) => {
+      const address = EFK.tryParse(uri);
+      if (address) {
+        return EFK.getSpaceId(address) === spaceId;
+      }
+      const eid = EID.tryParse(uri);
+      return eid !== undefined && EID.getSpaceId(eid) === spaceId;
+    });
     if (previous !== undefined && previous !== backend) {
+      this.#releaseAnsweredReads(spaceId);
       this.#detachFallbackLoads(spaceId, previous);
     }
   }
@@ -467,7 +481,80 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   unregisterFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
     if (this.#fallbackBackends.get(spaceId) === backend) {
       this.#fallbackBackends.delete(spaceId);
+      this.#releaseAnsweredReads(spaceId);
       this.#detachFallbackLoads(spaceId, backend);
+    }
+  }
+
+  /** The fallback backend of a space, looked up on each call, since a callback of one load may register another. */
+  #registeredFallback(spaceId: SpaceId): LoadBackend {
+    return {
+      probe: (uri) => this.#fallbackBackends.get(spaceId)?.probe(uri),
+      load: (uri, source, set) => {
+        const current = this.#fallbackBackends.get(spaceId);
+        if (!current) {
+          set('unavailable', undefined);
+          return () => {};
+        }
+        return this.#loadFromFallback(spaceId, current, uri, source, set);
+      },
+    };
+  }
+
+  /**
+   * Resolves an address from memory and, with `load`, starts a load that calls `onLoad` once answered. The load
+   * stays held, so a read of a missing row asks its backend once and a backend registered later answers it.
+   */
+  #resolveAddressSync(address: EFK.EFK, load: boolean, onLoad?: () => void): AnyProperties | undefined {
+    const source: RefSource = load ? 'disk' : 'working-set';
+    const request = new RequestImpl(this.#loadOpTable, this.#loadOpTable.acquire(address, source), source);
+    const result = request.getResult();
+    if (result || !load) {
+      request.abort();
+      return result;
+    }
+
+    const held = this.#addressReads.get(address);
+    const read: AddressRead = { request, listeners: held?.listeners ?? new Set() };
+    this.#addressReads.set(address, read);
+    held?.request.abort();
+    if (onLoad) {
+      read.listeners.add(onLoad);
+    }
+    request.stateChanged.on(() => {
+      if (request.state !== 'ready') {
+        return;
+      }
+      const listeners = [...read.listeners];
+      read.listeners.clear();
+      batchEvents(() => listeners.forEach((listener) => listener()));
+      // Held on only for a backend that keeps no row in memory, where the next read would load again.
+      const backend = this.#fallbackBackends.get(EFK.getSpaceId(address));
+      if (this.#addressReads.get(address) === read && (!backend || backend.probe(address))) {
+        this.#addressReads.delete(address);
+        request.abort();
+      }
+    });
+    return undefined;
+  }
+
+  async #resolveAddressAsync(address: EFK.EFK): Promise<AnyProperties | undefined> {
+    const request = new RequestImpl(this.#loadOpTable, this.#loadOpTable.acquire(address, 'network'), 'network');
+    try {
+      return await request.wait();
+    } finally {
+      request.abort();
+    }
+  }
+
+  /** Lets go of the rows a backend answered with, so that a ref to one dangles without that backend. */
+  #releaseAnsweredReads(spaceId: SpaceId): void {
+    for (const [address, { request, listeners }] of this.#addressReads) {
+      // One with listeners has yet to tell them, and is let go once it has.
+      if (EFK.getSpaceId(address) === spaceId && request.state === 'ready' && listeners.size === 0) {
+        this.#addressReads.delete(address);
+        request.abort();
+      }
     }
   }
 
