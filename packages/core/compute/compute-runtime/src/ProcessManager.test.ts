@@ -2466,6 +2466,129 @@ describe('durability', () => {
   );
 
   it.effect(
+    'a caller that waits while a process is hydrated is refused with another definition',
+    Effect.fn(function* ({ expect }) {
+      const kv = yield* KeyValueStore.KeyValueStore;
+      const registry = yield* Registry.AtomRegistry;
+      const resolver = yield* ServiceBroker.ServiceBroker;
+      const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
+      const traceSink = yield* Trace.TraceSink;
+
+      const creating = yield* Queue.unbounded<void>();
+      const resume = yield* Deferred.make<void>();
+      let created = 0;
+      const definition = Operation.makeDurable({
+        key: 'test.hydrated-by-one-definition',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler(() =>
+          Effect.gen(function* () {
+            if (created++ > 0) {
+              yield* Queue.offer(creating, undefined);
+              yield* Deferred.await(resume);
+            }
+            return {};
+          }),
+        ),
+      );
+
+      const managerA = mkManager({ kv, registry, resolver, handlerSet, traceSink });
+      yield* managerA.spawn(definition);
+      yield* managerA.shutdown();
+
+      const managerB = mkManager({ kv, registry, resolver, handlerSet, traceSink });
+      const [dormant] = yield* managerB.list({ key: definition.key });
+      const first = yield* Effect.forkChild(dormant.hydrate(definition));
+      yield* Queue.take(creating);
+      const second = yield* Effect.forkChild(Effect.exit(dormant.hydrate(makeWaitingExecutable())));
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(first);
+      const refused = yield* Fiber.join(second);
+      expect(Exit.isFailure(refused) && Cause.pretty(refused.cause)).toContain('Process definition key mismatch');
+    }, Effect.provide(DeferredStorageTestLayer)),
+  );
+
+  it.effect(
+    'callers that hydrate a process together get it even when it ends at once',
+    Effect.fn(function* ({ expect }) {
+      const kv = yield* KeyValueStore.KeyValueStore;
+      const registry = yield* Registry.AtomRegistry;
+      const resolver = yield* ServiceBroker.ServiceBroker;
+      const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
+      const traceSink = yield* Trace.TraceSink;
+
+      const started = yield* Queue.unbounded<void>();
+      let runs = 0;
+      const definition = Operation.makeDurable({
+        key: 'test.ends-once-hydrated',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler((ctx) =>
+          Effect.succeed({
+            // Cut off by the shutdown the first time, so it is delivered again to the hydrated process, which ends in it.
+            onInput: () =>
+              runs++ === 0
+                ? Effect.andThen(Queue.offer(started, undefined), Effect.never)
+                : Effect.sync(() => ctx.succeed()),
+          }),
+        ),
+      );
+
+      const managerA = mkManager({ kv, registry, resolver, handlerSet, traceSink });
+      const spawned = yield* managerA.spawn(definition);
+      yield* Effect.forkChild(spawned.submitInput(undefined));
+      yield* Queue.take(started);
+      yield* managerA.shutdown();
+
+      const managerB = mkManager({ kv, registry, resolver, handlerSet, traceSink });
+      const [dormant] = yield* managerB.list({ key: definition.key });
+      const callers = Array.from({ length: 5 }, () => dormant.hydrate(definition));
+      const [first, ...others] = yield* Effect.all(callers, { concurrency: 'unbounded' });
+      others.forEach((other) => expect(other).toBe(first));
+      yield* first.runToCompletion();
+      expect(first.status.state).toBe(Process.State.SUCCEEDED);
+    }, Effect.provide(DeferredStorageTestLayer)),
+  );
+
+  it.effect(
+    'hydrating a process whose record is gone or terminal fails each caller and leaves nothing behind',
+    Effect.fn(function* ({ expect }) {
+      const kv = yield* KeyValueStore.KeyValueStore;
+      const registry = yield* Registry.AtomRegistry;
+      const resolver = yield* ServiceBroker.ServiceBroker;
+      const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
+      const traceSink = yield* Trace.TraceSink;
+
+      const waiting = makeWaitingExecutable();
+      const store = new ProcessStore(kv);
+      const managerA = mkManager({ kv, registry, resolver, handlerSet, traceSink });
+      const gone = yield* managerA.spawn(waiting);
+      const terminal = yield* managerA.spawn(waiting);
+      yield* managerA.shutdown();
+
+      const managerB = mkManager({ kv, registry, resolver, handlerSet, traceSink });
+      const dormant = yield* managerB.list({ key: waiting.key });
+      yield* store.deleteProcess(gone.pid);
+      yield* store.setState(terminal.pid, Process.State.SUCCEEDED);
+
+      for (const process of dormant) {
+        const exits = yield* Effect.all(
+          Array.from({ length: 3 }, () => Effect.exit(process.hydrate(waiting))),
+          { concurrency: 'unbounded' },
+        );
+        expect(exits.map(Exit.isFailure)).toEqual([true, true, true]);
+        expect(managerB.reviving).toEqual([]);
+      }
+      expect(dormant).toHaveLength(2);
+    }, Effect.provide(DeferredStorageTestLayer)),
+  );
+
+  it.effect(
     'a child exit handed over as the app closes still reaches the parent after hydrate',
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;

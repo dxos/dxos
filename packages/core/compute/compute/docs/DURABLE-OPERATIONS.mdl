@@ -168,7 +168,8 @@ feat F-4: Durability
           authored durable operation is always resumable [F-4.1]
   req F-4.4:
     when: several callers revive one process at once
-    then: the runtime revives it once and each of them gets that one instance [D-9]
+    then: the runtime revives it once and each of them gets that one instance, even if it has ended by then; a caller
+      that brings another definition is refused [D-9]
 ```
 
 ```mdl

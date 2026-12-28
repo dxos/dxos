@@ -338,11 +338,19 @@ type Spawner = {
   readonly pid: Process.ID;
 };
 
+/** One revival of a saved process, shared by the callers that ask for it at once. */
+type Revival = {
+  readonly lock: Semaphore.Semaphore;
+  /** How many callers run or wait. */
+  callers: number;
+  handle?: ProcessHandle.Impl<any, any, any>;
+};
+
 export class Impl implements Manager {
   readonly #idGenerator: ProcessIdGenerator;
   readonly #handles = new Map<Process.ID, ProcessHandle.Impl<any, any, any>>();
-  /** Held while a process is revived: a second copy under its id would outlive the handle its children inherit from. */
-  readonly #hydrationLocks = new Map<Process.ID, Semaphore.Semaphore>();
+  /** The revivals under way: a second copy under one id would outlive the handle its children inherit from. */
+  readonly #revivals = new Map<Process.ID, Revival>();
   /** Authorities of live processes: each one's own (which {@link grant} extends) and those it inherited. */
   readonly #authorities = new Map<Process.ID, HeldAuthorities>();
   /** The tool call each process runs for; a child runs for its parent's unless its spawn names one. */
@@ -520,7 +528,6 @@ export class Impl implements Manager {
     this.#handles.delete(pid);
     this.#authorities.delete(pid);
     this.#toolCalls.delete(pid);
-    this.#hydrationLocks.delete(pid);
     const clearStorage = this.#inMemory.get(pid);
     this.#inMemory.delete(pid);
     if (clearStorage) {
@@ -1250,14 +1257,50 @@ export class Impl implements Manager {
     }).pipe(Effect.withSpan('ProcessManager.rehydrate'));
   }
 
+  /** The processes being revived now. */
+  get reviving(): readonly Process.ID[] {
+    return [...this.#revivals.keys()];
+  }
+
   #hydrateFromDefinition<I, O, Rpcs extends Rpc.Any = never>(
     id: Process.ID,
     definition: Operation.Durable<I, O, any, any>,
   ): Effect.Effect<Process.Process<I, O, Rpcs>> {
+    return Effect.acquireUseRelease(
+      Effect.sync(() => this.#joinRevival(id)),
+      (revival) => revival.lock.withPermits(1)(this.#revive<I, O, Rpcs>(id, definition, revival)),
+      (revival) =>
+        Effect.sync(() => {
+          // Kept while a caller waits for it, as a new one would let another caller past the lock.
+          if (--revival.callers === 0) {
+            this.#revivals.delete(id);
+          }
+        }),
+    ).pipe(
+      Effect.withSpan('ProcessManager.hydrate', {
+        attributes: { [SpanAttributes.PROCESS.id]: id, [SpanAttributes.PROCESS.key]: definition.key },
+      }),
+    );
+  }
+
+  #joinRevival(id: Process.ID): Revival {
+    const revival = this.#revivals.get(id) ?? { lock: Semaphore.makeUnsafe(1), callers: 0 };
+    this.#revivals.set(id, revival);
+    revival.callers++;
+    return revival;
+  }
+
+  #revive<I, O, Rpcs extends Rpc.Any = never>(
+    id: Process.ID,
+    definition: Operation.Durable<I, O, any, any>,
+    revival: Revival,
+  ): Effect.Effect<Process.Process<I, O, Rpcs>> {
     return Effect.gen({ self: this }, function* () {
-      const existing = this.#handles.get(id);
+      // A revived process may end, and leave the live ones, before a caller that waited for it gets here.
+      const existing = this.#handles.get(id) ?? revival.handle;
       if (existing) {
         log('lifecycle: hydrate skipped (already live)', { pid: id });
+        yield* existing.hydrate(definition);
         return existing as unknown as Process.Process<I, O, Rpcs>;
       }
 
@@ -1279,22 +1322,9 @@ export class Impl implements Manager {
 
       log('lifecycle: hydrate', { pid: id, key: record.key });
       const handle = yield* this.#rehydrate(record, definition);
+      revival.handle = handle;
       return handle as unknown as Process.Process<I, O, Rpcs>;
-    }).pipe(
-      this.#hydrationLock(id).withPermits(1),
-      Effect.withSpan('ProcessManager.hydrate', {
-        attributes: { [SpanAttributes.PROCESS.id]: id, [SpanAttributes.PROCESS.key]: definition.key },
-      }),
-    );
-  }
-
-  #hydrationLock(id: Process.ID): Semaphore.Semaphore {
-    let lock = this.#hydrationLocks.get(id);
-    if (lock === undefined) {
-      lock = Semaphore.makeUnsafe(1);
-      this.#hydrationLocks.set(id, lock);
-    }
-    return lock;
+    });
   }
 
   /**
