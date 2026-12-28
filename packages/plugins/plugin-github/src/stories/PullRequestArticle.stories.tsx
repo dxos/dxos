@@ -19,7 +19,7 @@ import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Service from '@dxos/compute/Service';
-import { DXN } from '@dxos/echo';
+import { DXN, Obj } from '@dxos/echo';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useViewStateActions } from '@dxos/react-ui-attention';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -64,6 +64,13 @@ const PUSHED_WHILE_READING = 6;
 const READ_FAILS_AFTER_APPROVAL = 7;
 const SLOW_FIRST_READ = 8;
 const STORED_ONLY = 9;
+const CHANGED_WHILE_OPEN = 10;
+
+/** When GitHub last changed {@link CHANGED_WHILE_OPEN}, after the page first read it. */
+const CHANGED_AT = '2026-12-27T21:00:00Z';
+
+/** Stores the newer change of {@link CHANGED_WHILE_OPEN} in the pull request on screen, as the poll does. */
+let storeChange: (() => void) | undefined;
 
 /** Lets the reads the {@link SlowFirstRead} story holds back answer. */
 const heldReads: (() => void)[] = [];
@@ -115,6 +122,13 @@ const handlers = OperationHandlerSet.make(
     const { number } = pullRequest.target ?? {};
     if (number === STORED_ONLY || (number === READ_FAILS_AFTER_APPROVAL && submitted.mock.calls.length > 0)) {
       return Effect.die(new Error('GitHub cannot be reached.'));
+    }
+    if (number === CHANGED_WHILE_OPEN) {
+      return Effect.succeed(
+        pullRequest.target?.updatedAt === CHANGED_AT
+          ? { ...status({ ...DEFAULT_SCENARIO, approval: 'changesRequested' }), updatedAt: CHANGED_AT }
+          : status({ ...DEFAULT_SCENARIO, approval: 'approved' }),
+      );
     }
     return Effect.succeed(status(SCENARIOS.get(pullRequest.target?.number ?? 0) ?? DEFAULT_SCENARIO));
   }),
@@ -188,6 +202,12 @@ const DefaultStory = ({ target, number = 13348 }: StoryArgs) => {
       }),
     [number],
   );
+  useEffect(() => {
+    storeChange = () =>
+      Obj.update(pullRequest, (pullRequest) => {
+        pullRequest.updatedAt = CHANGED_AT;
+      });
+  }, [pullRequest]);
   const { set } = useViewStateActions(PullRequestTarget.aspect, pullRequest.id);
   useEffect(() => {
     if (target) {
@@ -358,6 +378,18 @@ export const ApprovedUnread: Story = {
 export const StoredOnly: Story = {
   args: { number: STORED_ONLY },
   play: ({ canvasElement }) => expectApproval(canvasElement, 'unconfirmed', { canApprove: true }),
+};
+
+/** The poll stores a newer change than the page has read, so the page reads again and its approval goes. */
+export const ChangedWhileOpen: Story = {
+  args: { number: CHANGED_WHILE_OPEN },
+  play: async ({ canvasElement }) => {
+    await expectApproval(canvasElement, 'approved', { canApprove: false });
+    storeChange?.();
+    await waitFor(() =>
+      expect(within(canvasElement).getByTestId('pull-request.approval').dataset.approval).toBe('changes_requested'),
+    );
+  },
 };
 
 /** A read that began before an approval was sent and answers after a later one changes nothing. */
