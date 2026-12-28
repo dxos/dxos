@@ -243,9 +243,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           observableRegistry: registry,
         });
         const unbinding = session.context.unbind({ skills: [Skill.makeRef(GateSkill)] });
+        // The read is released only once the prompt waits for the edit, so the order does not depend on timing.
+        const waiting = vi.spyOn(session.context, 'whenWritten');
         chatModel.send({ message: 'Hello?' });
-        // Long enough for a prompt that does not wait to reach the feed.
-        yield* Effect.sleep('300 millis');
+        yield* awaitPromise(() => vi.waitFor(() => expect(waiting).toHaveBeenCalled()));
         yield* Deferred.succeed(read, undefined);
         yield* awaitPromise(() => Promise.all([opening, unbinding]));
 

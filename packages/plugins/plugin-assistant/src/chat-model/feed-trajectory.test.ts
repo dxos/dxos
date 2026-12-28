@@ -73,16 +73,22 @@ describe('feedTrajectory', () => {
       const close = registry.mount(feedTrajectory(feed, broker));
       yield* messagesReading(registry, feedTrajectory(feed, broker), ['one']);
 
-      // The registry times idle atoms with the platform's timers, which Effect's test clock does not move.
-      yield* Effect.acquireRelease(
-        Effect.sync(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })),
-        () => Effect.sync(() => vi.useRealTimers()),
+      // The registry's own timer is found and fired by hand: a fake clock would also stop the database's timers.
+      const timers = yield* Effect.acquireRelease(
+        Effect.sync(() => vi.spyOn(globalThis, 'setTimeout')),
+        (spy) => Effect.sync(() => spy.mockRestore()),
       );
       close();
       yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
-      vi.advanceTimersByTime(4 * 60_000);
       expect(registry.getNodes().size).toBeGreaterThan(0);
-      vi.advanceTimersByTime(2 * 60_000);
+
+      const kept = 5 * 60_000;
+      const releases = timers.mock.calls.flatMap(([release, delay = 0], index) =>
+        delay >= kept && delay <= kept + 2_000 ? [{ release, timer: timers.mock.results[index].value }] : [],
+      );
+      expect(releases).toHaveLength(1);
+      clearTimeout(releases[0].timer);
+      releases[0].release();
       yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
       expect(registry.getNodes().size).toBe(0);
       registry.dispose();
