@@ -37,7 +37,17 @@ const PROMPT = 'Survey this space.';
 /** The closing line of the scripted conversation (`src/util/scripted-model.ts`). */
 const DONE = /ran 20 database queries/;
 
-/** Twenty-one scripted model turns, slowed by the reads this scenario measures. */
+/** Asks the script for one long answer, streamed in small pieces for about 8 s. */
+const REPORT_PROMPT = 'Write a long report.';
+const REPORT_DONE = 'The report is complete.';
+
+/** Sent one after the other while the first is at work, so each runs in a thread of its own. */
+const THREAD_PROMPTS = ['Survey the notes.', 'Survey the tasks.', 'Survey the projects.'];
+
+/** Lets a prompt sent while the agent works start a thread; the assistant keeps its settings under its plugin's key. */
+const SETTINGS = { 'org.dxos.plugin.assistant': { parallelThreads: true } };
+
+/** Up to twenty-one scripted model turns, slowed by the reads this scenario measures. */
 const WORK_TIMEOUT = 300_000;
 
 const chatPath = (spaceId: string, chatId: string): string =>
@@ -122,7 +132,12 @@ const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number, bou
               ...tool,
               input: JSON.stringify({ code: text(seed, inputChars) }),
             }),
-            message('tool', { _tag: 'toolResult', ...tool, result: text(seed + 50, resultChars) }),
+            message('tool', {
+              _tag: 'toolResult',
+              ...tool,
+              // As the agent stores one: the prompt of every later turn parses it.
+              result: JSON.stringify({ output: text(seed + 50, resultChars) }),
+            }),
             message('assistant', {
               _tag: 'stats',
               model: 'scripted',
@@ -161,18 +176,22 @@ const openChat = async (page: Page, path: string, turns: number, budget: number)
   await plank(page, path).getByText(`Answer ${turns} is complete.`).waitFor({ timeout: budget });
 };
 
-/** Sends one prompt in the open chat and waits for the agent's closing line, `answers` of them in all. */
-const work = async (page: Page, path: string, answers: number, budget: number): Promise<void> => {
+/** Sends one prompt in the open chat. */
+const send = async (page: Page, path: string, text: string, budget: number): Promise<void> => {
   const prompt = plank(page, path).getByTestId('assistant.prompt').locator('.cm-content');
   await prompt.click({ timeout: budget });
-  await prompt.fill(PROMPT);
+  await prompt.fill(text);
   // The editor applies the fill asynchronously; Enter before it lands submits an empty prompt.
-  await expect(prompt).toHaveText(PROMPT);
+  await expect(prompt).toHaveText(text);
   await prompt.press('Enter');
-  await expect(plank(page, path).getByText(DONE)).toHaveCount(answers, {
-    timeout: Math.max(budget, WORK_TIMEOUT),
-  });
+  await expect(prompt).not.toHaveText(text);
 };
+
+const waitForText = (page: Page, path: string, text: string | RegExp, budget: number): Promise<void> =>
+  plank(page, path)
+    .getByText(text)
+    .first()
+    .waitFor({ timeout: Math.max(budget, WORK_TIMEOUT) });
 
 let longChat: string | undefined;
 
@@ -183,6 +202,7 @@ defineScenario({
     'While the agent works in a long chat, the database worker spends its time reading whole feeds, and queries time out at 20-30 s (capture 2026-12-27).',
   scale: `turns=${TURNS},calls=${CALLS},others=${OTHER_CHATS},bound=${BOUND_OBJECTS}`,
   timeoutMs: 20 * 60 * 1_000,
+  settings: SETTINGS,
   fixture: async ({ page, runId, budget }) => {
     const spaceId = await createSpace(page, `PERF: Work in long chat ${runId}`);
     await invokeInPage(page, 'org.dxos.operation.appToolkit.switchWorkspace', { subject: `root/${spaceId}` });
@@ -201,6 +221,19 @@ defineScenario({
     }
     const path = longChat;
     await stage('rest', () => page.waitForTimeout(REST_MS));
-    await stage('work', () => work(page, path, 1, budget));
+    await stage('work', async () => {
+      await send(page, path, PROMPT, budget);
+      await waitForText(page, path, DONE, budget);
+    });
+    await stage('stream', async () => {
+      await send(page, path, REPORT_PROMPT, budget);
+      await waitForText(page, path, REPORT_DONE, budget);
+    });
+    await stage('threads', async () => {
+      for (const prompt of THREAD_PROMPTS) {
+        await send(page, path, prompt, budget);
+      }
+      await Promise.all(THREAD_PROMPTS.map((prompt) => waitForText(page, path, `Finished: ${prompt}`, budget)));
+    });
   },
 });

@@ -47,6 +47,11 @@ describe('countTurnsSincePrompt', () => {
     expect(countTurnsSincePrompt(prompt, TOOL)).toBe(1);
   });
 
+  test('counts a thread begun after a tool result from its own prompt', ({ expect }) => {
+    const prompt = Prompt.make([user('go'), call('a'), result('a'), user('Survey the notes.'), call('b'), result('b')]);
+    expect(countTurnsSincePrompt(prompt, TOOL)).toBe(1);
+  });
+
   test('does not restart on a user message injected after a tool result', ({ expect }) => {
     const prompt = Prompt.make([user('go'), call('a'), result('a'), user('reminder'), call('b'), result('b')]);
     expect(countTurnsSincePrompt(prompt, TOOL)).toBe(2);

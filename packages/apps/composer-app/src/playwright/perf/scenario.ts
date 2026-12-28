@@ -108,6 +108,8 @@ export type Scenario = {
   /** Builds the data, outside every stage. */
   fixture: (context: Omit<ScenarioContext, 'stage'>) => Promise<void>;
   stages: (context: ScenarioContext) => Promise<void>;
+  /** Plugin settings the app starts with, by the key each plugin keeps them under. */
+  settings?: Record<string, unknown>;
   /** Whole-test budget, fixture included. */
   timeoutMs: number;
   /**
@@ -207,6 +209,13 @@ const runScenario = async (scenario: Scenario, mode: Mode, iteration: number): P
       await installReactProbe(page);
     }
 
+    if (scenario.settings) {
+      await page.addInitScript((settings) => {
+        for (const [key, value] of Object.entries(settings)) {
+          localStorage.setItem(key, JSON.stringify(value));
+        }
+      }, scenario.settings);
+    }
     if (comparability.telemetry) {
       await presentAsPersonsBrowser(context, page);
     }
