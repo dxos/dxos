@@ -3,6 +3,7 @@
 //
 
 export * from './Chart/index.ts';
+export * from './ColumnBrowser/index.ts';
 export * from './Globe/index.ts';
 export * from './Graph/index.ts';
 export * from './GraphQuery/index.ts';

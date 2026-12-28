@@ -1,0 +1,199 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import React, { useMemo } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import { Ref, Relation, Type } from '@dxos/echo';
+import { random } from '@dxos/random';
+import { type Space } from '@dxos/react-client/echo';
+import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
+import { withMosaic } from '@dxos/react-ui-mosaic/testing';
+import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
+import { Employer, HasRelationship, Milestone, Organization, Person, Task } from '@dxos/types';
+
+import { translations } from '#translations';
+
+import { ColumnBrowser } from './ColumnBrowser.tsx';
+import { createDatabaseSource } from './database-source.ts';
+
+const TYPES = [
+  Organization.Organization,
+  Person.Person,
+  Task.Task,
+  Milestone.Milestone,
+  Employer.Employer,
+  HasRelationship.HasRelationship,
+];
+
+const PEOPLE_PER_ORGANIZATION = 5;
+
+/** Organizations, their people, the people's tasks, and relations between them, each connected to the next. */
+const seed = async ({ db }: Space) => {
+  random.seed(7);
+  const organizations = Array.from({ length: 30 }, () =>
+    db.add(
+      Organization.make({
+        name: random.company.name(),
+        description: random.lorem.sentence(),
+        website: random.internet.url(),
+      }),
+    ),
+  );
+  const milestones = ['Alpha', 'Beta', 'Launch'].map((name) => db.add(Milestone.make({ name })));
+  const people = organizations.flatMap((organization) =>
+    Array.from({ length: PEOPLE_PER_ORGANIZATION }, () =>
+      db.add(
+        Person.make({
+          fullName: random.person.fullName(),
+          jobTitle: random.person.jobTitle(),
+          emails: [{ label: 'work', value: random.internet.email() }],
+          organization: Ref.make(organization),
+        }),
+      ),
+    ),
+  );
+  people.forEach((person, index) => {
+    if (index % 5 === 0) {
+      const subtasks = ['Draft', 'Review'].map((title) => db.add(Task.make({ title: `${title} ${index}` })));
+      db.add(
+        Task.make({
+          title: `Plan ${index}`,
+          assignee: { contact: Ref.make(person) },
+          milestone: Ref.make(milestones[index % milestones.length]),
+          subtasks: subtasks.map((subtask) => Ref.make(subtask)),
+        }),
+      );
+      db.add(
+        Employer.make({
+          [Relation.Source]: person,
+          [Relation.Target]: organizations[(index + 1) % organizations.length],
+          role: 'Advisor',
+        }),
+      );
+      db.add(
+        HasRelationship.make({
+          [Relation.Source]: person,
+          [Relation.Target]: people[(index + 7) % people.length],
+          kind: 'friend',
+        }),
+      );
+    }
+  });
+  await db.flush({ indexes: true, secondaryIndexes: true });
+};
+
+const DefaultStory = () => {
+  const { space } = useClientStory();
+  const source = useMemo(() => space && createDatabaseSource(space.db, TYPES), [space]);
+  return source ? (
+    <ColumnBrowser
+      classNames='dx-base-surface h-full'
+      source={source}
+      typename={Type.getTypename(Organization.Organization)}
+    />
+  ) : (
+    <Loading data={{ space: !!space }} />
+  );
+};
+
+const meta = {
+  title: 'plugins/plugin-explorer/components/ColumnBrowser',
+  render: DefaultStory,
+  decorators: [
+    withTheme(),
+    withLayout({ layout: 'fullscreen' }),
+    withMosaic(),
+    withClientProvider({
+      types: TYPES,
+      createIdentity: true,
+      createSpace: true,
+      onCreateSpace: ({ space }) => seed(space),
+    }),
+  ],
+  parameters: {
+    layout: 'fullscreen',
+    translations,
+  },
+} satisfies Meta<typeof DefaultStory>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {};
+
+const TIMEOUT = { timeout: 20_000 };
+
+type Canvas = { getAllByTestId: (id: string) => HTMLElement[] };
+
+/** The columns on screen, as what each shows and how many. */
+const readColumns = (canvas: Canvas) =>
+  canvas.getAllByTestId('column-browser.column').map((column) => ({
+    source: column.dataset.source,
+    count: within(column).getByTestId('column-browser.count').textContent,
+  }));
+
+/** Waits for the column to list something, then gives its first card. */
+const findCard = async (canvas: Canvas, index: number) => {
+  await waitFor(() => expect(canvas.getAllByTestId('column-browser.column').length).toBeGreaterThan(index), TIMEOUT);
+  const [card] = await within(canvas.getAllByTestId('column-browser.column')[index]).findAllByTestId(
+    'object-card',
+    undefined,
+    TIMEOUT,
+  );
+  return card;
+};
+
+const ORGANIZATIONS = `type:${Type.getTypename(Organization.Organization)}`;
+const PEOPLE = `incoming:${Type.getTypename(Person.Person)}#organization`;
+
+/** Goes from an organization to its people, and from one of them back to the organization by the row of the ref. */
+export const Navigated: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const organization = await findCard(canvas, 0);
+    await expect(readColumns(canvas)).toEqual([{ source: ORGANIZATIONS, count: '30' }]);
+    const name = organization.querySelector('h1, h2, h3, [data-part="title"]')?.textContent;
+
+    await userEvent.click(organization);
+    await findCard(canvas, 1);
+
+    // Another way to the same organization first, so that the people are picked rather than the default.
+    const pick = async (option: RegExp) => {
+      const column = canvas.getAllByTestId('column-browser.column')[1];
+      await userEvent.click(within(column).getByTestId('column-browser.type'));
+      await userEvent.click(await within(document.body).findByRole('option', { name: option }, TIMEOUT));
+    };
+    await pick(/Employer ← Person/);
+    await waitFor(() => expect(readColumns(canvas)[1].source).toMatch(/^relation:/), TIMEOUT);
+    await pick(/Person via Employer/);
+    await waitFor(
+      () =>
+        expect(readColumns(canvas)).toEqual([
+          { source: ORGANIZATIONS, count: '30' },
+          { source: PEOPLE, count: String(PEOPLE_PER_ORGANIZATION) },
+        ]),
+      TIMEOUT,
+    );
+
+    const person = await findCard(canvas, 1);
+    await userEvent.click(person);
+    await findCard(canvas, 2);
+    const row = within(person)
+      .getAllByTestId('object-card.ref')
+      .find((row) => row.dataset.path === 'organization');
+    await expect(row).toBeDefined();
+    if (row) {
+      await userEvent.click(row);
+    }
+    await waitFor(
+      () => expect(readColumns(canvas).slice(2)).toEqual([{ source: 'ref:organization', count: '1' }]),
+      TIMEOUT,
+    );
+    await expect(await findCard(canvas, 2)).toHaveTextContent(name ?? '');
+    await waitFor(() => expect(row).toHaveAttribute('aria-selected', 'true'), TIMEOUT);
+  },
+};
