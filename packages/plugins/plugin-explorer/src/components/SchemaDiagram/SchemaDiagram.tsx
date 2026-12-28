@@ -133,6 +133,9 @@ export const schemaNodes = createNodeRegistry(
   defaultNodePrototypes,
 );
 
+/** Parallel links run a lane apart, so full-size crow's feet beside each other overlap. */
+const LINK_END_SCALE = 0.5;
+
 const NO_BADGES: Readonly<Record<string, string>> = {};
 
 export type SchemaDiagramProps = Util.ThemedClassName<{
@@ -179,6 +182,7 @@ export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES }: SchemaD
         margin={0.5}
         theme='flat'
         backgroundGrid='none'
+        linkEndScale={LINK_END_SCALE}
         initialDisplay={{ snap: false, guides: false, fit: true }}
         readonly
       >
