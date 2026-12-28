@@ -150,7 +150,7 @@ export const DeskProvider = ({ pace = 400, interval = 2_500, initial = 0, childr
   return value ? (
     <DeskContext.Provider value={value}>{children}</DeskContext.Provider>
   ) : (
-    <Status.Empty icon='ph--buildings--regular' data-testid='desk.opening'>
+    <Status.Empty icon='ph--buildings--regular' data-testid='desk.opening' classNames='grow'>
       {error ?? 'Opening the desk: nine spaces, five identities.'}
     </Status.Empty>
   );

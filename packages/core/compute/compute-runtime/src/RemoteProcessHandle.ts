@@ -363,9 +363,23 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
   }
 
   terminate(): Effect.Effect<void> {
-    return this.#control
-      .terminate(this.#target)
-      .pipe(Effect.andThen(this.#refresh), Effect.andThen(this.#onLifecycleChange), Effect.asVoid);
+    return this.#control.terminate(this.#target).pipe(
+      Effect.andThen(
+        this.#refresh.pipe(
+          // A process terminated before the host spawned it cannot be read back.
+          Effect.catchDefect((defect) => {
+            log('terminated process could not be read back', { pid: this.pid, defect });
+            return this.#setInfo({
+              ...this.#info,
+              state: Process.State.TERMINATED,
+              completedAt: Option.some(Date.now()),
+            });
+          }),
+        ),
+      ),
+      Effect.andThen(this.#onLifecycleChange),
+      Effect.asVoid,
+    );
   }
 
   runToCompletion(): Effect.Effect<void> {

@@ -25,6 +25,7 @@ import { SpaceId } from '@dxos/keys';
 import { ProcessNotFoundError } from './errors.ts';
 import * as ProcessManager from './ProcessManager.ts';
 import * as QueuedRemoteControl from './QueuedRemoteControl.ts';
+import * as RemoteProcessHandle from './RemoteProcessHandle.ts';
 import * as RemoteProcessManager from './RemoteProcessManager.ts';
 import { LocalRemoteHost } from './testing/index.ts';
 import * as Verifier from './Verifier.ts';
@@ -211,7 +212,30 @@ describe('queued remote control (e2e against a local host)', () => {
   );
 
   it.live(
-    'a handle on a process whose spawn never left the client terminates without asking the host about it',
+    'a handle terminated before its spawn is delivered ends without asking the host about it',
+    Effect.fn(function* ({ expect }) {
+      yield* withHarness(({ client, link }) =>
+        Effect.gen(function* () {
+          yield* link.cut;
+          const info = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+          const handle = yield* RemoteProcessHandle.RemoteProcessHandle.make({
+            info,
+            control: client,
+            spaceId: SPACE,
+            registry: Registry.make(),
+          });
+
+          // The host never had this process, so reading it back fails; that must not fail the terminate.
+          yield* handle.terminate();
+          expect(handle.status.state).toEqual(Process.State.TERMINATED);
+          expect(yield* client.pending).toEqual([]);
+        }),
+      );
+    }),
+  );
+
+  it.live(
+    'a process terminated before its spawn is delivered is read without asking the host about it',
     Effect.fn(function* ({ expect }) {
       yield* withHarness(({ client, link }) =>
         Effect.gen(function* () {
@@ -219,12 +243,11 @@ describe('queued remote control (e2e against a local host)', () => {
           const { spawn } = RemoteProcessManager.makeControlVerbs(client, registry, tree(registry));
           yield* link.cut;
           const handle = yield* spawn({ spaceId: SPACE, key: EchoProcess.key, definition: EchoProcess });
-
           // The host dies on a pid it was never given, as EDGE refuses one with a 403 or a 404.
           yield* link.resume;
           yield* handle.terminate();
-          expect(handle.status.state).toEqual(Process.State.TERMINATED);
-          yield* handle.runToCompletion();
+
+          expect((yield* client.status({ spaceId: SPACE, pid: handle.pid })).state).toEqual(Process.State.TERMINATED);
           expect(yield* Stream.runCollect(handle.subscribeOutputs())).toEqual([]);
         }),
       );
