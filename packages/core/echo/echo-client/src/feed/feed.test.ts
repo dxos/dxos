@@ -25,7 +25,7 @@ import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 
 import { getObjectCore } from '../echo-handler/index.ts';
 import { EchoClientError, FeedItemWriteError } from '../errors.ts';
-import { type DatabaseSaveState, type EchoDatabase } from '../proxy-db/index.ts';
+import { type DatabaseImpl, type DatabaseSaveState, type EchoDatabase } from '../proxy-db/index.ts';
 import { EchoTestBuilder, type EchoTestPeer } from '../testing/index.ts';
 import { FeedHandle } from './feed-handle.ts';
 
@@ -1297,7 +1297,7 @@ describe('Feed', () => {
     /** Writes with one client, then reads the feed's only item with a fresh one, so its references use the resolver. */
     const readReference = async (
       write: (db: EchoDatabase, feed: Feed.Feed) => Promise<Ref.Ref<Obj.Unknown>>,
-    ): Promise<{ db: EchoDatabase; ref: Ref.Ref<Obj.Unknown> }> => {
+    ): Promise<{ db: DatabaseImpl; ref: Ref.Ref<Obj.Unknown> }> => {
       const [spaceKey] = PublicKey.randomSequence();
       const peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person, TestSchema.Container] });
       const db = await peer.createDatabase(spaceKey);
@@ -1371,6 +1371,31 @@ describe('Feed', () => {
       expect(ref.target).toBe(winner);
       expect(await ref.load()).toBe(winner);
       expect(await ref.load({ deleted: 'include' })).toBe(winner);
+    });
+
+    test('waits for the parent of a loaded object that is not loaded itself', async ({ expect }) => {
+      const { db, ref } = await readReference(async (db) => {
+        const parent = db.add(Obj.make(TestSchema.Person, { name: 'parent' }));
+        const child = db.add(Obj.make(TestSchema.Person, { name: 'child' }));
+        Obj.setParent(child, parent);
+        return Ref.make(child);
+      });
+      const childId = EID.getEntityId(EID.parse(ref.uri));
+      invariant(childId);
+      const childLoaded = db._entityManager._updateEvent.waitForCondition(
+        () => db.getObjectCoreById(childId, { load: false }) !== undefined,
+      );
+      db.getObjectCoreById(childId);
+      await childLoaded;
+      const core = db.getObjectCoreById(childId);
+      const parentUri = core?.getStrongDependencies().find((uri) => EID.isEID(uri));
+      const parentId = parentUri && EID.getEntityId(EID.parse(parentUri));
+      invariant(core && parentId);
+      expect(db.getObjectCoreById(parentId, { load: false })).toBeUndefined();
+
+      expect(await ref.load()).toMatchObject({ name: 'child' });
+      expect(db.getObjectCoreById(parentId, { load: false })).toBeDefined();
+      expect(db.areStrongDepsSatisfied(core)).toBe(true);
     });
 
     test('an item already read from the feed wins over a loaded database object with its id', async ({ expect }) => {
