@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { EntityId } from '@dxos/keys';
+import { EntityId, SpaceId } from '@dxos/keys';
 
 import * as Mount from './Mount.ts';
 import * as RowId from './RowId.ts';
@@ -27,6 +27,8 @@ const deals = mapping('deals', 'hash', ['region', 'number']);
 const archive = mapping('archive', 'hash', ['region', 'number']);
 const notes = mapping('notes', 'column', ['id']);
 const sales: Mount.Mount = { name: 'sales', source: 'sales', tag: 2, types: [deals, archive, notes] };
+
+const SPACE = SpaceId.random();
 
 const run = EffectEx.runPromise;
 
@@ -96,5 +98,62 @@ describe('RowId', () => {
 
   test('a column id that is not an EntityId dies', async ({ expect }) => {
     await expect(run(RowId.encode(sales, notes, ['note-7']))).rejects.toThrow(/notes.*note-7/);
+  });
+
+  test('the id of a row is its table and key', ({ expect }) => {
+    expect(RowId.foreignId(contacts, [42n])).toBe('contacts/42');
+    expect(RowId.foreignId(contacts, [-1n])).toBe('contacts/-1');
+    expect(RowId.foreignId(deals, ['emea', '7'])).toBe('deals/emea,7');
+    expect(RowId.address(SPACE, crm, contacts, [42n])).toBe(`echo-fk:${SPACE}:crm:contacts%2F42`);
+  });
+
+  test('parts that would join to the same text give different ids', ({ expect }) => {
+    expect(RowId.foreignId(deals, ['a,b', 'c'])).toBe('deals/a%2Cb,c');
+    expect(RowId.foreignId(deals, ['a', 'b,c'])).toBe('deals/a,b%2Cc');
+    expect(RowId.foreignId(mapping('a', 'column', ['id']), ['b/c'])).toBe('a/b%2Fc');
+    expect(RowId.foreignId(mapping('a/b', 'column', ['id']), ['c'])).toBe('a%2Fb/c');
+  });
+
+  test.each([
+    [contacts, [42n]],
+    [contacts, [-(2n ** 63n)]],
+    [deals, ['a,b', 'c/d %']],
+    [notes, ['01J00J9B45YHYSGZQTQMSKMGJ6']],
+  ] as const)('an address reads back', (type, key) => {
+    const mount = crm.types.includes(type) ? crm : sales;
+    expect(RowId.decodeAddress([crm, sales], SPACE, RowId.address(SPACE, mount, type, key))).toEqual({
+      mount,
+      mapping: type,
+      key,
+    });
+  });
+
+  test.each([
+    'contacts/042',
+    'contacts/+42',
+    'contacts/-0',
+    'contacts/4.0',
+    'contacts/9223372036854775808',
+    'contacts/1,2',
+    'contacts/',
+    'contacts',
+    'nosuch/1',
+    'deals/a',
+    'deals/a/b,c',
+    'deals/%2f,c',
+    'deals/%41,c',
+    'deals/\uD800,c',
+    'notes/note-7',
+  ])('an id the mount did not issue names no row: %s', (id) => {
+    expect(
+      RowId.decodeForeignId(id.startsWith('contacts') || id.startsWith('nosuch') ? crm : sales, id),
+    ).toBeUndefined();
+  });
+
+  test('an address of another space or another mount names no row', ({ expect }) => {
+    const uri = RowId.address(SPACE, crm, contacts, [42n]);
+    expect(RowId.decodeAddress([crm], SpaceId.random(), uri)).toBeUndefined();
+    expect(RowId.decodeAddress([sales], SPACE, uri)).toBeUndefined();
+    expect(RowId.decodeAddress([crm], SPACE, uri.replace('%2F', '%2f'))).toBeUndefined();
   });
 });
