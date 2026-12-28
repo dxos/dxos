@@ -331,6 +331,9 @@ feat F-7: Column Browser
   req F-7.10: A column that is still reading says so, and is told from one that has no objects.
   req F-7.11: A column whose source refuses the query or does not answer says that it cannot be read, and is told from one that has no objects.
   req F-7.12: Rows of a database or web API that is mounted into the space are browsed as its objects are. A ref to a row that cannot be read is left out, and the footer counts those.
+  req F-7.13:
+    when: the only selected card of a column, or its selected ref row, is clicked or entered again
+    then: the column has no selection, and the columns after it are removed
 ```
 
 ## Acceptance
@@ -862,6 +865,24 @@ decision D-41: The one who mounts a source tells the browser how the address of 
   why: A database reads many rows by id in one request, but by address only one at a time.
   rejected:
     - loading each ref on its own
+```
+
+```mdl
+decision D-42: A click on the only selected item of a column clears the selection. Fills in [D-18].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ColumnBrowser, F-7.13]
+```
+
+```mdl
+decision D-43: Enter on the only selected card, and a click or Enter on the selected ref row, clear the selection too. A click on the card of a selected ref row selects the card, and a click on one of several selected cards selects just that one. Fills in [D-42].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, ObjectCard, F-7.13]
+  why: Enter does what a click does, and while a ref row is selected its card is not.
+  rejected:
+    - keeping the card selected when its ref row is cleared, which would open the same column again
 ```
 
 ## Appendix: Extension Definitions

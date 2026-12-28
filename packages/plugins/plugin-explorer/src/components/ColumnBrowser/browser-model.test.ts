@@ -147,9 +147,23 @@ describe('selectCard', () => {
     expect(state.columns).toEqual([start.columns[0]]);
   });
 
-  test('selecting the same object again changes nothing after it', ({ expect }) => {
-    const state = setFilter(selectCard(start, 0, cyberdyne, { types: TYPES }), 1, 'ada');
-    expect(selectCard(state, 0, cyberdyne, { types: TYPES })).toEqual(state);
+  test('selecting the only selected object again clears the selection and drops the columns after it', ({ expect }) => {
+    let state = setFilter(start, 0, 'cyber');
+    state = selectCard(selectCard(state, 0, cyberdyne, { types: TYPES }), 1, ada, { types: TYPES });
+    expect(state.columns).toHaveLength(3);
+    expect(selectCard(state, 1, ada, { types: TYPES }).columns).toEqual([
+      state.columns[0],
+      { source: PEOPLE_OF, filter: '', selection: [] },
+    ]);
+    expect(selectCard(state, 0, cyberdyne, { types: TYPES })).toEqual(setFilter(start, 0, 'cyber'));
+  });
+
+  test('selecting one of several selected objects leaves just that one', ({ expect }) => {
+    let state = selectCard(start, 0, initech, { types: TYPES });
+    state = selectCard(state, 0, cyberdyne, { types: TYPES, additive: true });
+    state = selectCard(state, 0, initech, { types: TYPES });
+    expect(state.columns[0].selection).toEqual([initech]);
+    expect(state.columns).toHaveLength(2);
   });
 
   test('opens no column when nothing leads on', ({ expect }) => {
@@ -168,9 +182,17 @@ describe('selectRef', () => {
     expect(state.columns).toHaveLength(3);
   });
 
+  test('selecting the selected ref again clears the selection and drops the column it opened', ({ expect }) => {
+    const people = createBrowser(PERSON);
+    const state = selectRef(people, 0, ada, 'organization');
+    expect(selectRef(state, 0, ada, 'organization')).toEqual(people);
+  });
+
   test('selecting the card takes the selection back from the ref', ({ expect }) => {
     const state = selectRef(createBrowser(PERSON), 0, ada, 'organization');
-    expect(selectCard(state, 0, ada, { types: TYPES }).columns[0].selectedRef).toBeUndefined();
+    const { columns } = selectCard(state, 0, ada, { types: TYPES });
+    expect(columns[0].selectedRef).toBeUndefined();
+    expect(columns[0].selection).toEqual([ada]);
   });
 });
 

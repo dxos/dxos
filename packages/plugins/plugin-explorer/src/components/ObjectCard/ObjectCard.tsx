@@ -50,6 +50,7 @@ export type ObjectCardProps = Util.ThemedClassName<
     /** The path of the selected ref row, which then carries the selection in place of the card. */
     selectedRef?: string;
     onSelect?: (event: { additive: boolean }) => void;
+    /** Also called for the selected row when it is clicked again, so that the owner can clear it. */
     onRefSelect?: (path: string) => void;
   }
 >;
@@ -132,6 +133,7 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
             items={items}
             value={selectedRef}
             onValueChange={onRefSelect}
+            onDeselect={() => selectedRef !== undefined && onRefSelect?.(selectedRef)}
             selectionStyle='outline'
             classNames='border-t border-separator'
             data-place='full'

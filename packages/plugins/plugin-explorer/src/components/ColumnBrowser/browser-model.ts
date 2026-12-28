@@ -190,7 +190,8 @@ export type SelectCardOptions = {
 
 /**
  * Selects an object, which the next column then starts from. That column keeps what it shows when the new selection
- * still offers it, so that moving down a list compares like with like.
+ * still offers it, so that moving down a list compares like with like. The only selected object, selected again, is
+ * cleared; when a ref row carries its selection, the card takes that back instead.
  */
 export const selectCard = (
   state: BrowserState,
@@ -203,6 +204,10 @@ export const selectCard = (
     return state;
   }
   const others = column.selection.filter(({ id }) => id !== item.id);
+  const isOnly = others.length === 0 && column.selection.length === 1;
+  if (!additive && isOnly && !column.selectedRef) {
+    return clearSelection(state, index);
+  }
   const selection = !additive ? [item] : others.length < column.selection.length ? others : [...others, item];
   const { selectedRef: _, ...rest } = column;
   const columns = [...state.columns.slice(0, index), { ...rest, selection }];
@@ -211,6 +216,12 @@ export const selectCard = (
   const kept = current && options.find(({ id }) => id === getSourceId(current));
   const next = kept ?? getDefaultOption(options, selection, column.source);
   return next ? openNext(state, index, columns, next.source) : { columns };
+};
+
+/** Leaves a column as it was before anything in it was selected. */
+const clearSelection = ({ columns }: BrowserState, index: number): BrowserState => {
+  const { selectedRef: _, ...column } = columns[index];
+  return { columns: [...columns.slice(0, index), { ...column, selection: [] }] };
 };
 
 /** Adds the column after `index`, or keeps the one there with those that follow when it would show the same. */
@@ -249,11 +260,14 @@ const getDefaultOption = (
   );
 };
 
-/** Selects a ref of one object, which the next column then shows. */
+/** Selects a ref of one object, which the next column then shows; selected again, it is cleared. */
 export const selectRef = (state: BrowserState, index: number, item: BrowserItem, path: string): BrowserState => {
   const column = state.columns[index];
   if (!column) {
     return state;
+  }
+  if (column.selectedRef?.id === item.id && column.selectedRef.path === path) {
+    return clearSelection(state, index);
   }
   const columns = [
     ...state.columns.slice(0, index),

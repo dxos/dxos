@@ -193,5 +193,23 @@ export const Navigated: Story = {
     );
     await expect(await findCard(canvas, 2)).toHaveTextContent(name ?? '');
     await waitFor(() => expect(row).toHaveAttribute('aria-selected', 'true'), TIMEOUT);
+
+    // Selected again, the row and then the card clear the selection, and the column each opened goes.
+    const expectColumns = (count: number) => waitFor(() => expect(readColumns(canvas)).toHaveLength(count), TIMEOUT);
+    if (row) {
+      await userEvent.click(row);
+      await expectColumns(2);
+      await expect(row).toHaveAttribute('aria-selected', 'false');
+    }
+    await userEvent.click(person);
+    await expectColumns(3);
+    await userEvent.click(person);
+    await expectColumns(2);
+
+    // The story ends on the ref.
+    if (row) {
+      await userEvent.click(row);
+      await expectColumns(3);
+    }
   },
 };
