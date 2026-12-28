@@ -108,16 +108,13 @@ export const projectThread = ({
   /** The lane of each streamed message whose stream named it, for one the feed has not recorded yet. */
   streamedLanes?: ReadonlyMap<string, string>;
 }): ThreadProjection => {
-  const all = Array.dedupeWith([...feedMessages, ...pendingMessages], ({ id: a }, { id: b }) => a === b);
+  const all = dedupeById([...feedMessages, ...pendingMessages]);
   // A turn's messages that the feed has not caught up with yet continue from the thread's head, so
   // they follow the lineage rather than join it: with no parent of their own, lineage would chain them
   // to whatever sorts before them, which after a rewind is the abandoned reply.
   const feedIds = new Set([...feedMessages, ...discarded].map((message) => message.id));
   const unrecorded = Array.sort(
-    Array.dedupeWith(
-      pendingMessages.filter((message) => !feedIds.has(message.id) && !Legacy.isQueued(message)),
-      ({ id: a }, { id: b }) => a === b,
-    ),
+    dedupeById(pendingMessages.filter((message) => !feedIds.has(message.id) && !Legacy.isQueued(message))),
     byAppendOrder,
   );
   // Feed messages arrive in thread order (a consumed prompt already sits where the agent took it up), so they keep
@@ -191,6 +188,12 @@ export const projectThread = ({
   }).length;
 
   return { messages, delivery, queued, tail: tail.length, ...(lanes ? { laneOf: lanes } : {}) };
+};
+
+/** The first message of each id; a chat's thousands of messages are too many to compare in pairs. */
+const dedupeById = (messages: readonly Message.Message[]): Message.Message[] => {
+  const seen = new Set<string>();
+  return messages.filter(({ id }) => !seen.has(id) && seen.add(id));
 };
 
 const projectHistory = (
