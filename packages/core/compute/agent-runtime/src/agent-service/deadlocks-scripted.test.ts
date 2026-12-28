@@ -28,13 +28,15 @@ const { text, toolCall, scriptedAiService } = ScriptedLanguageModel;
 /** Holds every job until all of them run, so what they do next happens at the same moment. */
 const Gate = Operation.make({
   meta: { key: DXN.make('com.example.operation.jobGate'), name: 'Gate', description: 'Runs until released.' },
-  input: Schema.Struct({}),
+  input: Schema.Struct({ until: Schema.Literals(['opened', 'refused']) }),
   output: Schema.String,
 });
 
 /** What a job does, one entry a step; the calls of a step are made side by side. */
 type Step =
   | { readonly gate: true }
+  /** Works on until a thread is told that its wait would never end. */
+  | { readonly untilRefused: true }
   | { readonly wait: readonly string[] }
   | { readonly delegate: readonly string[] }
   | { readonly send: string };
@@ -46,11 +48,22 @@ const threads = new Map<string, Trajectory.ThreadId>();
 /** What each job's tools answered. */
 const results = new Map<string, string>();
 
+/** The jobs whose wait was refused, by the start of an answer: a wait also answers with a transcript, which quotes. */
+const refusedJobs = () =>
+  [...results].filter(([, value]) => /[^\\]"Waiting for thread \S+ would never end/.test(value)).map(([job]) => job);
+
 const handlers = OperationHandlerSet.make(
   Gate.pipe(
     Operation.withHandler(
-      Effect.fnUntraced(function* () {
-        yield* gate ? Deferred.await(gate) : Effect.void;
+      Effect.fnUntraced(function* ({ until }) {
+        if (until === 'refused') {
+          yield* Effect.sync(refusedJobs).pipe(
+            Effect.delay('20 millis'),
+            Effect.repeat({ until: (jobs) => jobs.length > 0 }),
+          );
+        } else {
+          yield* gate ? Deferred.await(gate) : Effect.void;
+        }
         return 'released';
       }),
     ),
@@ -84,8 +97,8 @@ const script = (request: ScriptedLanguageModel.ScriptedRequest) => {
   if (step === undefined) {
     return { parts: [text(`${job} is done.`)] };
   }
-  if ('gate' in step) {
-    return { parts: [toolCall(Skill.toolName(Gate), {})] };
+  if ('gate' in step || 'untilRefused' in step) {
+    return { parts: [toolCall(Skill.toolName(Gate), { until: 'gate' in step ? 'opened' : 'refused' })] };
   }
   if ('delegate' in step) {
     return { parts: step.delegate.map((name) => toolCall('thread_delegate', { task: `Job ${name}`, purpose: name })) };
@@ -172,9 +185,7 @@ const run = Effect.fnUntraced(function* (
   const state = yield* view(session.feed);
   expect(state.lanes.map(({ status }) => status)).toEqual(state.lanes.map(() => 'done'));
   expect([...started(state).keys()].toSorted()).toEqual(Object.keys(jobs).toSorted());
-  // The start of an answer: a thread's own transcript, which a wait answers with, quotes what its tools were told.
-  const refused = [...results].filter(([, value]) => /[^\\]"Waiting for thread \S+ would never end/.test(value));
-  return { state, refused: refused.map(([job]) => job) };
+  return { state, refused: refusedJobs() };
 });
 
 /** A linear congruential generator, so a failing order can be run again. */
@@ -229,11 +240,11 @@ describe('threads never deadlock (scripted)', () => {
     'two waits a turn makes side by side hide no circle',
     Effect.fnUntraced(
       function* (_) {
-        // Recorded together, the wait for C would hide the one for B.
+        // Recorded together, the wait for C would hide the one for B for as long as C works.
         const { refused } = yield* run({
           A: [{ gate: true }, { wait: ['B', 'C'] }],
           B: [{ gate: true }, { wait: ['A'] }],
-          C: [{ gate: true }],
+          C: [{ gate: true }, { untilRefused: true }],
         });
         expect(refused).toHaveLength(1);
       },

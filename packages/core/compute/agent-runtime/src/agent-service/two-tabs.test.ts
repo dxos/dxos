@@ -100,11 +100,16 @@ const openTabWith = (options: AgentService.Options) =>
   );
 const openTab = openTabWith(agent);
 
-/** Begins a turn on main and one in a fork of the first message, and ends neither, as a tab does that dies in them. */
-const beginMainAndForkTurns = Effect.fnUntraced(function* (feed: Feed.Feed) {
+/** Begins a turn in a fork of the first message and does not end it, as a tab does that dies in it. */
+const beginForkTurn = Effect.fnUntraced(function* (feed: Feed.Feed) {
   const [message] = yield* TrajectoryStore.messages(feed);
   const fork = yield* TrajectoryStore.openChatThread(feed, { message });
   yield* TrajectoryStore.beginTurn(feed, { thread: fork });
+});
+
+/** As {@link beginForkTurn}, and one on main. */
+const beginMainAndForkTurns = Effect.fnUntraced(function* (feed: Feed.Feed) {
+  yield* beginForkTurn(feed);
   yield* TrajectoryStore.beginTurn(feed);
 });
 
@@ -361,8 +366,9 @@ describe('a chat open in two tabs', () => {
           yield* service.open(session.chat);
           yield* waitFor(session.feed, ({ openTurns, running }) => openTurns === 0 && running === 0);
 
-          // The process is saved, and is revived in a new tab.
-          yield* beginMainAndForkTurns(session.feed);
+          // The process is saved, and is revived in a new tab, where the turn in the fork is all there is to find.
+          yield* beginForkTurn(session.feed);
+          expect(yield* taken(session.feed)).toMatchObject({ openTurns: 1 });
           yield* (yield* ProcessManager.ProcessManagerService).shutdown();
           const reloaded = yield* openTabWith(options);
           yield* reloaded.hydrate();
@@ -403,7 +409,8 @@ describe('a chat open in two tabs', () => {
         expect(yield* Fiber.join(wait)).toContain('Dead');
       },
       Effect.scoped,
-      Effect.provide(layer()),
+      // The process outlives its turns, so none is started that would clean up first.
+      Effect.provide(layer({ ...agent, resident: true })),
       TestHelpers.provideTestContext,
     ),
     { timeout: 40_000 },
