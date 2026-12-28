@@ -34,14 +34,13 @@ const handler: Operation.WithHandler<typeof GitHubOperation.ImportPullRequest> =
         return yield* Effect.die(new GitHubPullRequestReferenceError({ context: { reference } }));
       }
 
-      const findExisting = (reference: PullRequestReference) =>
-        Effect.gen(function* () {
-          const existing = newestPullRequest(yield* findPullRequests(reference));
-          const known = existing && (yield* findRepo(existing.owner, existing.repo));
-          return (
-            existing && { pullRequest: Ref.make(existing), ...(known && { repo: Ref.make(known) }), imported: false }
-          );
-        }).pipe(Effect.orDie);
+      const findExisting = Effect.fnUntraced(function* (reference: PullRequestReference) {
+        const existing = newestPullRequest(yield* findPullRequests(reference));
+        const known = existing && (yield* findRepo(existing.owner, existing.repo));
+        return (
+          existing && { pullRequest: Ref.make(existing), ...(known && { repo: Ref.make(known) }), imported: false }
+        );
+      }, Effect.orDie);
       const existing = yield* findExisting(parsed);
       if (existing) {
         return existing;
