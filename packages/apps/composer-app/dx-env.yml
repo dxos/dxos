@@ -10,10 +10,6 @@ REMOTE_SOURCE:
   path: runtime.client.remoteSource
   type: string
 
-IPFS_API_SECRET:
-  path: runtime.services.ipfs.serverAuthSecret
-  type: string
-
 DX_EDGE_BASE_URL:
   path: runtime.services.edge.url
   type: string

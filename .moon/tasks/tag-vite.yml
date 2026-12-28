@@ -45,7 +45,6 @@ tasks:
       - $DX_TAURI
       - $DX_TELEMETRY_TAG
       - $DX_VIEWER_URL
-      - $IPFS_API_SECRET
       - $LOG_FILTER
       - $LOG_PREFIX
       - $NODE_ENV
