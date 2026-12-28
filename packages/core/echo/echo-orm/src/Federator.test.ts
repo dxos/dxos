@@ -660,7 +660,7 @@ describe('Federator', () => {
       const entityId = EID.getEntityId(EID.parse(JSON.parse(JSON.stringify(answer.rows[0].order))['/']));
       const target = yield* federator.query({ query: byId(entityId ?? '').ast });
       expect(target.rows).toHaveLength(1);
-      expect(target.rows[0]['@meta']).toEqual({ keys: [{ source: 'sales/orders', id: 'SO-000007' }] });
+      expect(target.rows[0]['@meta']).toEqual({ keys: [{ source: 'sales', id: 'orders/SO-000007' }] });
     }),
   );
 

@@ -151,7 +151,7 @@ describe('toRow', () => {
     });
     expect(json).toMatchObject({
       'id': await EffectEx.runPromise(RowId.encode(mount, authors, [42n])),
-      '@meta': { keys: [{ source: 'openalex/authors', id: '42' }] },
+      '@meta': { keys: [{ source: 'openalex', id: 'authors/42' }] },
       'fullName': 'Ada Lovelace',
       'organization': await refTo(7n),
       'affiliations': [await refTo(7n), await refTo(8n)],

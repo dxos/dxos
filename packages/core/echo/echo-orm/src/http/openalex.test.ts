@@ -276,7 +276,7 @@ describe('openalex profile', () => {
       }
 
       const metaOf = (table: string, ...ids: string[]) =>
-        ids.map((id) => ({ '@meta': { keys: [{ source: `openalex/${table}`, id }] } }));
+        ids.map((id) => ({ '@meta': { keys: [{ source: 'openalex', id: `${table}/${id}` }] } }));
       expect(objects.institutions).toMatchObject(metaOf('institutions', '1294671590', '142606810'));
       expect(objects.authors).toMatchObject(metaOf('authors', '5146805289', '5066405480'));
       expect(objects.works).toMatchObject(metaOf('works', '1775749144', '1979290264'));

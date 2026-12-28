@@ -1555,7 +1555,7 @@ describe('compile', () => {
       [people.orderBy(EchoOrder.updated()), 'Query order is not supported: timestamp'],
       [people.select(Filter.tag('x')), 'Filter is not supported: tag'],
       [
-        people.select(Filter.foreignKeys(Person.Person, [{ source: 'crm/contacts', id: '1' }])),
+        people.select(Filter.foreignKeys(Person.Person, [{ source: 'crm', id: 'contacts/1' }])),
         'Filter is not supported: object with foreignKeys',
       ],
       [

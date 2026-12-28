@@ -118,7 +118,7 @@ describe('mount', () => {
     expect(
       organizations.slice(1).every((organization) => Obj.instanceOf(Organization.Organization, organization)),
     ).toBe(true);
-    expect(Obj.getMeta(organizations[1]).keys[0].source).toBe('crm/organizations');
+    expect(Obj.getMeta(organizations[1]).keys[0].source).toBe('crm');
   });
 
   test('a live query receives mapped rows', async () => {

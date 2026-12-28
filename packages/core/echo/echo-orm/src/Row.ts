@@ -43,7 +43,7 @@ export const toEchoJson = (
     const json: EchoJson = {
       'id': yield* RowId.encode(mount, mapping, key),
       '@type': DXN.make(mapping.typename, mapping.version),
-      '@meta': { keys: [{ source: `${mount.name}/${mapping.table}`, id: key.map(String).join(',') }] },
+      '@meta': { keys: [{ source: mount.name, id: RowId.foreignId(mapping, key) }] },
     };
 
     const arrays = new Set<unknown[]>();

@@ -47,7 +47,7 @@ describe('projection', () => {
         const [organization] = organizations;
         expect(organization.name).toBeTypeOf('string');
         expect(['prospect', 'qualified', 'active', 'commit', 'reject']).toContain(organization.status);
-        expect(Obj.getMeta(organization).keys[0].source).toBe('crm/organizations');
+        expect(Obj.getMeta(organization).keys[0].source).toBe('crm');
 
         const people = yield* projection.run(
           Query.select(Filter.id(organization.id)).referencedBy(Person.Person, 'organization').ast,

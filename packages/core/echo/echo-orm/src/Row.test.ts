@@ -69,7 +69,7 @@ describe('Row', () => {
         jobTitle: 'Engineer',
         emails: [{ value: 'ada@example.com' }],
         organization: Ref.fromURI(EID.make({ entityId: await run(RowId.encode(crmMount, organizations, [7n])) })),
-        [Obj.Meta]: { keys: [{ source: 'crm/contacts', id: '42' }] },
+        [Obj.Meta]: { keys: [{ source: 'crm', id: 'contacts/42' }] },
       }),
     );
     expect(json).toEqual(expected);
