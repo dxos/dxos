@@ -2,13 +2,12 @@
 // Copyright 2025 DXOS.org
 //
 
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import React, { useCallback, useMemo } from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import { Annotation, Obj, Type } from '@dxos/echo';
+import { Obj, Type } from '@dxos/echo';
 import { useObject, useType } from '@dxos/echo-react';
 import { type AnyProperties } from '@dxos/echo/internal';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
@@ -18,6 +17,7 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import { type ProjectionModel } from '@dxos/schema';
 
 import { PreviewNamespace } from '../namespace.ts';
+import { getLabelField } from './label-field.ts';
 
 export type FormCardProps = AppSurface.ObjectCardProps & {
   projection?: ProjectionModel;
@@ -63,13 +63,10 @@ export const FormCard = ({ subject, projection, readonly: readonlyProp = true, l
   }, [runtimeType, staticType]);
 
   // The card's header already shows the label, so a read-only card leaves out the field it is read from.
-  const labelField = useMemo(() => {
-    const resolvedType = runtimeType ?? staticType;
-    const fields = resolvedType
-      ? Annotation.LabelAnnotation.get(Type.getSchema(resolvedType)).pipe(Option.getOrElse((): string[] => []))
-      : [];
-    return readonly ? fields.find((field) => Reflect.get(snapshot, field) != null) : undefined;
-  }, [runtimeType, staticType, readonly, snapshot]);
+  const labelField = useMemo(
+    () => (readonly ? getLabelField(runtimeType ?? staticType, snapshot) : undefined),
+    [runtimeType, staticType, readonly, snapshot],
+  );
   const fieldOverrides = useMemo(() => (labelField ? { [labelField]: { hidden: true } } : undefined), [labelField]);
 
   // Predict whether the form would render anything visible. Without this guard,
