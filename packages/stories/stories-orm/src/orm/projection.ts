@@ -108,7 +108,13 @@ export const makeProjection = ({
     const adapters = Object.fromEntries(
       Object.entries(given).map(([source, adapter]) => [source, withErrors(withLatency(adapter, latency))] as const),
     );
-    // The federator trusts its mounts.
+    // The federator throws for these, and trusts its mounts in all else.
+    const conflicts = Mount.validateSet(mounts);
+    if (conflicts.length > 0) {
+      return yield* new InvalidMountError({
+        message: conflicts.map(({ path, message }) => `${path}: ${message}`).join('; '),
+      });
+    }
     const typenames = mounts.flatMap(({ types }) => types.map(({ typename }) => typename));
     for (const mount of mounts) {
       const adapter = adapters[mount.source];

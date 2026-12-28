@@ -135,4 +135,15 @@ describe('projection', () => {
         expect(error._tag).toBe('InvalidMountError');
       }),
     ));
+
+  test('refuses two mounts of one name', () =>
+    run(
+      Effect.gen(function* () {
+        const { adapters, ids } = yield* open;
+        const error = yield* Effect.flip(
+          makeProjection({ mounts: [...mounts, { ...crmMount, tag: 99 }], adapters, ids, refResolver }),
+        );
+        expect(error).toMatchObject({ _tag: 'InvalidMountError', message: expect.stringContaining('2.name') });
+      }),
+    ));
 });
