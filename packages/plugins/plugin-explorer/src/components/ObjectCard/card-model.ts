@@ -192,7 +192,8 @@ const titleOf = (
     (ends.length > 0 && ends.every(Boolean) ? ends.join(' → ') : undefined) ??
     texts.find((text) => text !== undefined && text.length <= MAX_TITLE_LENGTH && !isTimestamp(text)) ??
     keyOf(object, secrets) ??
-    shortId(object.id)
+    // A source may give a row the value of a password column as its id.
+    (secrets.has(object.id) ? shortTypename(Type.getTypename(type)) : shortId(object.id))
   );
 };
 

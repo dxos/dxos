@@ -99,6 +99,10 @@ describe('createCardModel', () => {
       pin: 1234,
     });
     expect(createCardModel(Vault, keyed).label).toBe(keyed.id.slice(-8));
+
+    const id = Obj.ID.random();
+    const named = Obj.make(Vault, { id, key: id, tokens: [], login: { user: 'ada', password: 'hunter3' }, pin: 1 });
+    expect(createCardModel(Vault, named).label).toBe('Vault');
   });
 
   test('summarizes lists and structs', ({ expect }) => {
