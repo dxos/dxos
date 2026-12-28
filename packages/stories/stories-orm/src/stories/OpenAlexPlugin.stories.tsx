@@ -168,6 +168,18 @@ export const Default: Story = {
     await userEvent.click(star);
     await waitFor(() => expect(star).toHaveAttribute('aria-pressed', 'true'), { timeout: 30_000 });
 
+    // An author's employer is a row of OpenAlex too, which the browser reads by its address.
+    const columns = () => canvas.getAllByTestId('column-browser.column');
+    const cardsOf = (column: HTMLElement) =>
+      within(column).findAllByTestId('object-card', undefined, { timeout: 30_000 });
+    await userEvent.click((await cardsOf(columns()[0]))[0]);
+    await waitFor(() => expect(columns()).toHaveLength(2));
+    await userEvent.click((await cardsOf(columns()[1]))[0]);
+    await waitFor(() => expect(columns()).toHaveLength(3));
+    await expect(columns()[2]).toHaveAttribute('data-source', 'ref:organization');
+    await expect(await cardsOf(columns()[2])).toHaveLength(1);
+    await expect(within(columns()[2]).queryByTestId('column-browser.note')).toBeNull();
+
     // A click on a type's box frames it.
     const boxes = await canvas.findAllByTestId('schema-diagram.entity');
     const [box] = boxes.filter((element) => element.dataset.typename === ORGANIZATION);

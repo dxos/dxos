@@ -782,7 +782,8 @@ const drive = (canvasElement: HTMLElement) => {
   const findCard = async (index: number, source: string, type: string) => {
     await waitFor(() => expect(columnAt(index)?.dataset.source).toBe(source), COLUMN_TIMEOUT);
     const [card] = await within(columnAt(index)).findAllByTestId('object-card', undefined, COLUMN_TIMEOUT);
-    await expect(card).toHaveTextContent(type);
+    // A column of one type names it in its header, and its cards do not.
+    await expect(columnAt(index)).toHaveTextContent(type);
     return card;
   };
 

@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { type KeyboardEvent, useMemo, useState } from 'react';
+import React, { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
 
 import { Type } from '@dxos/echo';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -59,6 +59,8 @@ export const ColumnBrowser = ({
 
   // Until something is chosen the first column follows the counts, which arrive after the first render.
   const [chosen, setChosen] = useState<BrowserState>();
+  // A type that is asked for afterwards starts the browser again from it.
+  useEffect(() => setChosen(undefined), [typename]);
   // A plugin that is turned off takes its types with it, while the browser stays mounted.
   const state = useMemo(() => reconcile(chosen, types, initial), [chosen, types, initial]);
   const update = (change: (state: BrowserState) => BrowserState) =>

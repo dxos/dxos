@@ -20,6 +20,7 @@ import {
   Ref,
   Tag,
   Type,
+  URI,
 } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { Tagging, TagIndex } from '@dxos/schema';
@@ -44,7 +45,7 @@ const SETTLE_INTERVAL = '50 millis';
 export type DatabaseSourceOptions = {
   /**
    * Finds the ids of the rows that addresses of a mounted source name, by address. The database reads a row by its
-   * address alone, one request each, but many by their ids in one.
+   * address alone, one request each, but many by their ids in one; so this reads each row unless told a cheaper way.
    */
   resolveAddresses?: (addresses: readonly string[]) => Effect.Effect<ReadonlyMap<string, string>>;
 };
@@ -53,7 +54,7 @@ export type DatabaseSourceOptions = {
 export const createDatabaseSource = (
   db: Database.Database,
   types: readonly Type.AnyEntity[],
-  { resolveAddresses = () => Effect.succeed(new Map()) }: DatabaseSourceOptions = {},
+  { resolveAddresses = loadAddresses(db) }: DatabaseSourceOptions = {},
 ): BrowserSource => {
   // A query made inside an atom that recomputes must be the same one each time, or each run leaks a subscription.
   const byIds = Atom.family((key: string): Atom.Atom<Answer | undefined> =>
@@ -210,6 +211,25 @@ export const createDatabaseSource = (
       }),
   };
 };
+
+/** How many rows are read by their address at once. */
+const ADDRESS_CONCURRENCY = 8;
+
+/** The id of each row the database can read by its address; one it cannot read is left out, and counted as missing. */
+const loadAddresses =
+  (db: Database.Database) =>
+  (addresses: readonly string[]): Effect.Effect<ReadonlyMap<string, string>> =>
+    Effect.forEach(
+      addresses,
+      (address) =>
+        URI.isURI(address)
+          ? Effect.tryPromise(() => db.makeRef(address).load()).pipe(
+              Effect.map((entity): [string, string][] => [[address, entity.id]]),
+              Effect.orElseSucceed((): [string, string][] => []),
+            )
+          : Effect.succeed([]),
+      { concurrency: ADDRESS_CONCURRENCY },
+    ).pipe(Effect.map((entries) => new Map(entries.flat())));
 
 /**
  * The id of the object of the database's space that a URI names; undefined for one held elsewhere, such as a mounted
