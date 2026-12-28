@@ -38,7 +38,7 @@ export default async (env) => {
   // The app's own Vite, since this file is outside the app's package.
   const vite = createRequire(path.join(process.cwd(), 'package.json')).resolve('vite');
   const { loadConfigFromFile, mergeConfig } = await import(pathToFileURL(vite).href);
-  const app = await loadConfigFromFile(env, undefined, process.cwd(), undefined, undefined, 'native');
+  const app = await loadConfigFromFile(env, undefined, process.cwd());
   const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   return mergeConfig(app?.config ?? {}, { plugins: [pinnedPage(commit)] });
 };
