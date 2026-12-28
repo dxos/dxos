@@ -185,11 +185,13 @@ const createFeedSyncHarness = async ({
 
   const messageListeners = new Set<(message: RouterMessage) => void>();
   const sentMessages: ProtocolMessage[] = [];
+  const serverMessages: ProtocolMessage[] = [];
   const syncServer = new SyncServer({
     peerId: 'server',
     feedStore: serverFeedStore,
     sendMessage: (_ctx, message) =>
       Effect.promise(async () => {
+        serverMessages.push(message);
         const routerMessage = createBuf(MessageSchema, {
           source: {
             identityKey: 'server-identity',
@@ -270,6 +272,13 @@ const createFeedSyncHarness = async ({
       ),
     pullsOf: (pulled: SpaceId) =>
       sentMessages.filter((message) => message._tag === 'QueryRequest' && message.spaceId === pulled),
+    /** Waits for the pull that finds nothing more: one that brings blocks is always followed by another. */
+    waitForEmptyPull: () =>
+      vi.waitFor(() =>
+        expect(serverMessages.some((message) => message._tag === 'QueryResponse' && message.blocks.length === 0)).toBe(
+          true,
+        ),
+      ),
   };
 };
 
@@ -577,7 +586,7 @@ describe('FeedSyncer', () => {
 
   test('a server hint pulls the named space without waiting for the poll interval', async () => {
     const spaceId = SpaceId.random();
-    const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer, pushToClient } =
+    const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer, pushToClient, waitForEmptyPull } =
       await createFeedSyncHarness({ spaceId, pollingInterval: 60_000 });
     const serverFeedId = EntityId.random();
 
@@ -594,10 +603,11 @@ describe('FeedSyncer', () => {
     await appendToServer(new Uint8Array([1, 2, 3]));
     await syncer.open(new Context());
 
-    // Waiting for the first block lands the initial round, so the next append cannot ride it.
     await vi.waitFor(async () => {
       expect((await queryClient()).blocks).toHaveLength(1);
     });
+    // The initial round is over only then, so the next append cannot ride it.
+    await waitForEmptyPull();
 
     await appendToServer(new Uint8Array([7, 8, 9]));
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -686,7 +696,7 @@ describe('FeedSyncer', () => {
 
   test('a hint for a space this client does not sync is ignored', async () => {
     const spaceId = SpaceId.random();
-    const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer, pushToClient } =
+    const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer, pushToClient, waitForEmptyPull } =
       await createFeedSyncHarness({ spaceId, pollingInterval: 60_000 });
     const serverFeedId = EntityId.random();
 
@@ -703,10 +713,11 @@ describe('FeedSyncer', () => {
     await appendToServer(new Uint8Array([1]));
     await syncer.open(new Context());
 
-    // Waiting for the first block lands the initial round, so the next append cannot ride it.
     await vi.waitFor(async () => {
       expect((await queryClient()).blocks).toHaveLength(1);
     });
+    // The initial round is over only then, so the next append cannot ride it.
+    await waitForEmptyPull();
 
     await appendToServer(new Uint8Array([2]));
 
