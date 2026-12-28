@@ -2,9 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { type Database, DXN, Entity, Filter, Obj, Query, Scope, Tag, Type } from '@dxos/echo';
+import { type Database, DXN, Entity, Filter, Obj, Query, Ref, Scope, Tag, Type } from '@dxos/echo';
 import { useType as defaultUseType, useQuery } from '@dxos/echo-react';
 import { ANY_OBJECT_TYPENAME, ReferenceAnnotationId, type ReferenceAnnotationValue } from '@dxos/echo/internal';
 import type * as SchemaAST from '@dxos/effect/SchemaAST';
@@ -16,6 +16,7 @@ import { type CreateOptions, type RefFieldDataProps, type RefOption } from '#typ
 
 import { omitHiddenFormFields, omitId } from '../../util/index.ts';
 import { filterTagCandidates } from '../meta-tags.ts';
+import { findRefOption } from './find-ref-option.ts';
 
 /** The typename of the meta-tags field's targets, whose rows are a multiple selection of chips. */
 export const TAG_TYPENAME = Type.getTypename(Tag.Tag);
@@ -65,6 +66,48 @@ export const withEntityIcons = (options: RefOption[], results: readonly Entity.A
     const icon = option.icon ? undefined : icons.get(option.id);
     return icon ? { ...option, icon: icon.icon, iconHue: option.iconHue ?? icon.hue } : option;
   });
+};
+
+/**
+ * The candidates with an option for each ref of `value` that is not among them, from the ref's own target once it is
+ * loaded: a read-only field shows what it holds, and the candidates are one page of a query that need not hold it.
+ */
+export const useRefOptions = (value: unknown, options: RefOption[]): RefOption[] => {
+  const missing = useMemo(
+    () => (Array.isArray(value) ? value : [value]).filter(Ref.isRef).filter((ref) => !findRefOption(ref, options)),
+    [value, options],
+  );
+  // Refs are made anew on each read of the values, so the effect runs by the addresses they hold.
+  const key = missing.map((ref) => ref.uri).join(' ');
+  const [loaded, setLoaded] = useState<RefOption[]>([]);
+  useEffect(() => {
+    let current = true;
+    void Promise.all(missing.map(async (ref) => ({ ref, target: ref.peek() ?? (await ref.tryLoad()) }))).then(
+      (targets) => {
+        if (current) {
+          setLoaded(
+            targets.flatMap(({ ref, target }) => {
+              if (!Entity.isEntity(target)) {
+                return [];
+              }
+              const icon = Entity.getIcon(target);
+              return [
+                {
+                  id: ref.uri,
+                  label: Entity.getLabel(target) ?? ref.uri,
+                  ...(icon && { icon: icon.icon, iconHue: icon.hue }),
+                },
+              ];
+            }),
+          );
+        }
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [key]);
+  return useMemo(() => (loaded.length > 0 ? [...options, ...loaded] : options), [options, loaded]);
 };
 
 export type RefCandidatesOptions = RefFieldDataProps &
