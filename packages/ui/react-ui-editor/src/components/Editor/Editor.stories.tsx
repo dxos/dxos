@@ -137,11 +137,13 @@ export const Floating: Story = {
 };
 
 /** An editor whose comments are kept in the story, so that the toolbar offers to add one. */
-const SelectionStory = ({ extensions, ...args }: EditorViewProps) => {
-  const commentExtensions = useMemo(() => {
+const SelectionStory = ({ extensions: extensionsProp, ...args }: EditorViewProps) => {
+  // Stable, since the editor is built anew for other extensions.
+  const extensions = useMemo(() => {
     let current: Comment[] = [];
     let update = () => {};
     return [
+      extensionsProp ?? [],
       documentId.of('story'),
       comments({
         id: 'story',
@@ -156,11 +158,11 @@ const SelectionStory = ({ extensions, ...args }: EditorViewProps) => {
         },
       }),
     ];
-  }, []);
+  }, [extensionsProp]);
 
   return (
     <Editor.Root>
-      <Editor.View {...args} extensions={[extensions ?? [], commentExtensions].flat()} />
+      <Editor.View {...args} extensions={extensions} />
       <Editor.SelectionToolbar />
     </Editor.Root>
   );
@@ -352,7 +354,14 @@ export const SelectionToolbarTest: Story = {
     // Long enough for the focus moving back to have opened it again.
     await new Promise((resolve) => setTimeout(resolve, 200));
     await expect(shown()).toBeNull();
+
+    // The browser reports a selection late, so the one that Escape closed can be reported after it.
+    document.dispatchEvent(new Event('selectionchange'));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(shown()).toBeNull();
+
     select('does');
+    await waitFor(() => expect(shown()).toBeVisible());
     select('Monday');
     await waitFor(() => expect(shown()).toBeVisible());
 

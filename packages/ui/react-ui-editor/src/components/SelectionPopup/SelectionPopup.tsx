@@ -10,14 +10,17 @@ import { mx } from '@dxos/ui-theme';
 
 import { FLOATING_GUTTER, floatingTop } from '../Editor/floating.ts';
 
+/** The ends of selected text, as positions in the editor's document. */
+export type SelectedRange = { from: number; to: number };
+
 export type SelectionPopupProps = Util.ThemedClassName<
   PropsWithChildren<{
     /** The editable element, whose focus and selection the popup follows. */
     'content': HTMLElement;
     /** The element that scrolls the text; the popup hides while the selection is scrolled out of it. */
     'scroller': HTMLElement;
-    /** Whether text the popup can act on is selected; read as the selection changes, so it need not be stable. */
-    'hasSelection': () => boolean;
+    /** The selected text the popup can act on, if any; read as the selection changes, so it need not be stable. */
+    'getSelection': () => SelectedRange | undefined;
     'data-testid'?: string;
   }>
 >;
@@ -42,7 +45,7 @@ export const SelectionPopup = ({
   children,
   content,
   scroller,
-  hasSelection,
+  getSelection,
   'data-testid': testId,
 }: SelectionPopupProps) => {
   const [open, setOpen] = useState(false);
@@ -50,27 +53,28 @@ export const SelectionPopup = ({
   const [position, setPosition] = useState<{ left: number; top: number }>();
 
   // Read through a ref: following them would restart the effect below, which would forget an Escape as the popup closes.
-  const latest = useRef({ element, hasSelection });
-  latest.current = { element, hasSelection };
+  const latest = useRef({ element, getSelection });
+  latest.current = { element, getSelection };
 
   useEffect(() => {
     const document = content.ownerDocument;
     let frame = 0;
     let pressed = false;
-    let dismissed = false;
+    let dismissed: SelectedRange | undefined;
     // A frame later: an editor takes the browser's selection into its own state after the event.
     const schedule = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const { element, hasSelection } = latest.current;
+        const { element, getSelection } = latest.current;
+        const selection = getSelection();
+        // Compared, since the browser reports a selection late: the one Escape closed may be reported after it.
+        if (dismissed?.from !== selection?.from || dismissed?.to !== selection?.to) {
+          dismissed = undefined;
+        }
         const active = document.activeElement;
         const focused = active === content || !!element?.contains(active);
-        setOpen(!pressed && !dismissed && focused && hasSelection());
+        setOpen(!pressed && !dismissed && focused && !!selection);
       });
-    };
-    const handleSelectionChange = () => {
-      dismissed = false;
-      schedule();
     };
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button === 0 && event.target instanceof Node && content.contains(event.target)) {
@@ -87,7 +91,7 @@ export const SelectionPopup = ({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        dismissed = true;
+        dismissed = latest.current.getSelection();
         // Its buttons go away with it, and the focus with them.
         if (latest.current.element?.contains(document.activeElement)) {
           content.focus({ preventScroll: true });
@@ -97,7 +101,7 @@ export const SelectionPopup = ({
     };
 
     schedule();
-    document.addEventListener('selectionchange', handleSelectionChange);
+    document.addEventListener('selectionchange', schedule);
     document.addEventListener('focusin', schedule);
     document.addEventListener('focusout', schedule);
     document.addEventListener('pointerdown', handlePointerDown, true);
@@ -106,7 +110,7 @@ export const SelectionPopup = ({
     document.addEventListener('keydown', handleKeyDown, true);
     return () => {
       cancelAnimationFrame(frame);
-      document.removeEventListener('selectionchange', handleSelectionChange);
+      document.removeEventListener('selectionchange', schedule);
       document.removeEventListener('focusin', schedule);
       document.removeEventListener('focusout', schedule);
       document.removeEventListener('pointerdown', handlePointerDown, true);

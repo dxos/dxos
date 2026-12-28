@@ -286,9 +286,9 @@ const DocumentEditorSelectionToolbar = ({ classNames }: DocumentEditorSelectionT
     <SelectionPopup
       content={editor.contentDOM}
       scroller={editor.scrollDOM}
-      hasSelection={() => {
+      getSelection={() => {
         const { readOnly, selection } = editor.state;
-        return !readOnly && selection instanceof GardSelection.Text && !selection.empty;
+        return !readOnly && selection instanceof GardSelection.Text && !selection.empty ? selection : undefined;
       }}
       data-testid='document.selection-toolbar'
     >
