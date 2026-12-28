@@ -72,7 +72,7 @@ export const WaitingNarrow: Story = {
   args: WaitingLongTitles.args,
   decorators: [
     (Story) => (
-      <div className='w-[20rem]'>
+      <div className='w-80'>
         <Story />
       </div>
     ),
