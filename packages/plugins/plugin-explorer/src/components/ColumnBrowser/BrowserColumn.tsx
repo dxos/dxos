@@ -15,6 +15,7 @@ import * as Input from '@dxos/react-ui/Input';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as ScrollContainer from '@dxos/react-ui/ScrollContainer';
 import * as Select from '@dxos/react-ui/Select';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Util from '@dxos/react-ui/Util';
@@ -146,6 +147,8 @@ export const BrowserColumn = ({
       ]
     : [];
   const count = page && `${page.entities.length}${page.truncated ? '+' : ''}`;
+  const [edges, setEdges] = useState<ScrollEdges>(NO_EDGES);
+  const listed = page !== undefined && page.entities.length > 0;
 
   return (
     <Panel.Root
@@ -175,30 +178,42 @@ export const BrowserColumn = ({
         </Toolbar.Root>
       </Panel.Header>
       <ColumnContext.Provider value={tileContext}>
-        <Panel.Body asChild>
+        <Panel.Body classNames='relative'>
           {!page || page.entities.length === 0 ? (
             <Flex
               center
-              classNames='p-4 text-center text-description'
+              classNames='h-full p-4 text-center text-description'
               role={page?.failed ? 'alert' : 'status'}
               data-testid='column-browser.message'
             >
               {t(getMessage(page))}
             </Flex>
           ) : (
-            <CardList entities={page.entities} onListKeyDown={onListKeyDown} />
+            <CardList
+              classNames='h-full'
+              entities={page.entities}
+              onListKeyDown={onListKeyDown}
+              onEdgesChange={setEdges}
+            />
           )}
+          <ScrollContainer.Fade edge='top' visible={listed && edges.top} classNames={FADE_HEIGHT} />
+          <ScrollContainer.Fade edge='bottom' visible={listed && edges.bottom} classNames={FADE_HEIGHT} />
         </Panel.Body>
       </ColumnContext.Provider>
-      {notes.length > 0 && (
-        <Panel.Footer>
-          <Toolbar.Root>
+      <Panel.Footer>
+        <Toolbar.Root>
+          {page && !page.truncated && (
+            <Toolbar.Text classNames='text-description' data-testid='column-browser.count'>
+              {t('column-browser.count.label', { count: page.entities.length })}
+            </Toolbar.Text>
+          )}
+          {notes.length > 0 && (
             <Toolbar.Text classNames='text-description' data-testid='column-browser.note'>
               {notes.join(' · ')}
             </Toolbar.Text>
-          </Toolbar.Root>
-        </Panel.Footer>
-      )}
+          )}
+        </Toolbar.Root>
+      </Panel.Footer>
     </Panel.Root>
   );
 };
@@ -329,14 +344,23 @@ const SearchInput = ({ value, disabled, debounceMs, onValueChange }: SearchInput
 // List
 //
 
+/** The edges of a list that it has cards beyond, which are the ones a fade covers. */
+type ScrollEdges = { top: boolean; bottom: boolean };
+
+const NO_EDGES: ScrollEdges = { top: false, bottom: false };
+
+/** Short enough that the card at an edge stays readable. */
+const FADE_HEIGHT = 'h-8';
+
 type CardListProps = {
   entities: Entity.Unknown[];
   onListKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onEdgesChange?: (edges: ScrollEdges) => void;
 };
 
 /** Mounts only the cards near those in view. */
 const CardList = Util.composable<HTMLDivElement, CardListProps>(
-  ({ entities, onListKeyDown, children: _, ...props }, forwardedRef) => {
+  ({ entities, onListKeyDown, onEdgesChange, children: _, ...props }, forwardedRef) => {
     const [viewport, setViewport] = useState<HTMLElement | null>(null);
     const virtualizer = useVirtualizer({
       count: entities.length,
@@ -349,6 +373,27 @@ const CardList = Util.composable<HTMLDivElement, CardListProps>(
       paddingEnd: CARD_GAP,
       overscan: 8,
     });
+
+    const size = virtualizer.getTotalSize();
+    useEffect(() => {
+      if (!viewport || !onEdgesChange) {
+        return;
+      }
+      const report = () =>
+        onEdgesChange({
+          top: viewport.scrollTop > 0,
+          bottom: viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1,
+        });
+      report();
+      viewport.addEventListener('scroll', report, { passive: true });
+      // The room for the list changes with the window, which moves no scroll position.
+      const observer = new ResizeObserver(report);
+      observer.observe(viewport);
+      return () => {
+        viewport.removeEventListener('scroll', report);
+        observer.disconnect();
+      };
+    }, [viewport, size, onEdgesChange]);
 
     return (
       <Focus.Group

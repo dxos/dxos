@@ -66,6 +66,8 @@ export const translations = [
         'column-browser.group.incoming.label': 'Referenced by',
         'column-browser.group.relations.label': 'Relations',
         'column-browser.incoming.label': '{{type}} via {{property}}',
+        'column-browser.count.label_one': '{{count}} object',
+        'column-browser.count.label_other': '{{count}} objects',
         'column-browser.truncated.message': 'Showing the first {{count}}',
         'column-browser.searched.message': 'Searched the first {{count}} only',
         'column-browser.missing.message': '{{count}} could not be read',

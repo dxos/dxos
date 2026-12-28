@@ -132,11 +132,11 @@ export const createDatabaseSource = (
         }
         const missing = wanted.filter((uri) => !ids.has(uri)).length + known.length - found.entities.length;
         return {
-          // An owner that was not read may hold targets too.
+          // An owner that was not read may hold targets too; a target that was not is counted as missing instead.
           ...matchAnswer(
             {
               entities: inOrder(found.entities, known),
-              cut: unique.length > wanted.length || owners.cut || found.cut,
+              cut: unique.length > wanted.length || owners.entities.length < new Set(anchors.map(({ id }) => id)).size,
               failed: owners.failed || found.failed,
             },
             options,
