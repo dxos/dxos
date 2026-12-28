@@ -72,6 +72,22 @@ describe('FeedStore.queryItems', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('names any number of items in one statement variable', () =>
+    Effect.gen(function* () {
+      const { append, read } = yield* setup();
+      yield* append({ id: 'a' });
+      yield* append({ id: 'b' });
+      const absent = Array.from({ length: 200 }, (_, index) => `absent-${index}`);
+      expect(yield* read(...absent, 'a')).toEqual([{ id: 'a' }]);
+
+      const sql = yield* SqlClient.SqlClient;
+      const args = { feedPrivateId: 1, notExpired: sql`` };
+      const [, one] = selectItems(sql, { ...args, itemIds: ['a'] }).compile();
+      const [, many] = selectItems(sql, { ...args, itemIds: absent }).compile();
+      expect(many).toHaveLength(one.length);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('finds the items by the index of item ids', () =>
     Effect.gen(function* () {
       yield* setup();
