@@ -73,6 +73,18 @@ describe('Steps', () => {
     expect(spent(view, 's1', 100)).toBe(20);
   });
 
+  test('a status keeps the time it last changed, whatever else of the step does', ({ expect }) => {
+    const view = fold(
+      step(0, 's1', 'todo'),
+      step(10, 's1', 'done'),
+      step(50, 's1', 'done', 'other'),
+      step(60, 's2', 'todo'),
+      task(70, 'T1', 'started'),
+      task(80, 'T1', 'done'),
+    );
+    expect(view.changed).toEqual({ s1: START + 10_000, s2: START + 60_000, T1: START + 80_000 });
+  });
+
   test('a task is timed from its status and from the steps under it', ({ expect }) => {
     const view = fold(
       task(0, 'T1', 'started'),
@@ -104,6 +116,7 @@ describe('Steps', () => {
     const view = fold(task(0, finished.id, 'started'));
     expect(spent(view, finished.id, 100)).toBe(100);
     expect(spent(Steps.withTasks(view, [finished]), finished.id, 100)).toBe(40);
+    expect(Steps.withTasks(view, [finished]).changed).toEqual({ [finished.id]: START + 40_000 });
   });
 
   test('goals written before the rename are read as steps', ({ expect }) => {

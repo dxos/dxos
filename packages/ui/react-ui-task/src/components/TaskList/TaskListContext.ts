@@ -19,7 +19,7 @@ import { type TaskDescriptionProps } from './TaskDescription.tsx';
 import { type TaskCreateHandler } from './TaskList.tsx';
 import { type TaskSelectModifiers } from './TaskTreeNode.tsx';
 import { type TaskColumn } from './tracks.ts';
-import { type TaskGroup } from './tree-model.ts';
+import { type TaskArrangement, type TaskGroup } from './tree-model.ts';
 
 //
 // Context — a plain `createContext` context from `@dxos/react-hooks` (un-scoped); nesting task lists has no meaning today.
@@ -34,6 +34,8 @@ export type TaskListContextValue = {
   timings?: Readonly<Record<string, TaskTime>>;
   /** The task or step whose subtree is all the list shows. */
   anchor?: string;
+  /** Rearranges the finished tree. */
+  arrange?: TaskArrangement;
   groupByStatus: boolean;
   /** Host-defined groups, rendered as collapsible headers; supersedes `groupByStatus`. */
   groups?: readonly TaskGroup[];

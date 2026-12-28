@@ -75,10 +75,12 @@ export const View = Schema.Struct({
   tasks: Schema.Array(TaskRecord),
   /** By the id of the step or task; an item never worked on has none. */
   timings: Schema.Record(Schema.String, Timing),
+  /** When the status last changed, in epoch milliseconds, by the id of the step or task. */
+  changed: Schema.Record(Schema.String, Schema.Number),
 });
 export type View = Schema.Schema.Type<typeof View>;
 
-export const EMPTY: View = { steps: [], tasks: [], timings: {} };
+export const EMPTY: View = { steps: [], tasks: [], timings: {}, changed: {} };
 
 const LegacyGoal = Schema.Struct({
   id: Schema.String,
@@ -128,7 +130,7 @@ const running = ({ steps, tasks }: Pick<View, 'steps' | 'tasks'>): ReadonlySet<s
 };
 
 /** `view` with its clocks started and stopped, at `at`, for what is now being worked on. */
-const retime = (view: Pick<View, 'steps' | 'tasks' | 'timings'>, at: number): View => {
+const retime = (view: View, at: number): View => {
   const ids = running(view);
   const timings: Record<string, Timing> = { ...view.timings };
   for (const [id, { spent, since }] of Object.entries(view.timings)) {
@@ -146,14 +148,23 @@ const retime = (view: Pick<View, 'steps' | 'tasks' | 'timings'>, at: number): Vi
   return { ...view, timings };
 };
 
-const putStep = (view: View, step: Step, at: number): View => retime({ ...view, steps: upsert(view.steps, step) }, at);
+/** The times of `view` with `item`'s set to `at` when its status differs from the one it had among `items`. */
+const markChanged = (view: View, items: readonly TaskRecord[], item: TaskRecord, at: number): View['changed'] => {
+  const previous = items.find(({ id }) => id === item.id);
+  return previous && previous.status === item.status ? view.changed : { ...view.changed, [item.id]: at };
+};
 
-const putTask = (view: View, { id, status }: TaskRecord, at: number): View =>
-  retime({ ...view, tasks: upsert(view.tasks, { id, ...(status ? { status } : {}) }) }, at);
+const putStep = (view: View, step: Step, at: number): View =>
+  retime({ ...view, steps: upsert(view.steps, step), changed: markChanged(view, view.steps, step, at) }, at);
+
+const putTask = (view: View, { id, status }: TaskRecord, at: number): View => {
+  const task: TaskRecord = { id, ...(status ? { status } : {}) };
+  return retime({ ...view, tasks: upsert(view.tasks, task), changed: markChanged(view, view.tasks, task, at) }, at);
+};
 
 /** The steps of a session, and the time spent on them and on its tasks, folded from its trajectory. */
 export const reducer: Reducer.Durable<View> = {
-  id: 'steps@1',
+  id: 'steps@2',
   schema: View,
   initial: EMPTY,
   step: (view, event) => {
