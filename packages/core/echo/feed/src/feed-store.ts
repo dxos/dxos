@@ -1450,15 +1450,13 @@ export class FeedStore {
       }
       const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
       const rows = yield* selectItems(sql, { feedPrivateId: feed.feedPrivateId, itemIds: request.itemIds, notExpired });
+      const readable: Block[] = [];
       const damaged: Block[] = [];
-      const readable = rows.flatMap(({ isJson, ...block }) => {
+      for (const { isJson, ...block } of rows) {
         // Checked before the blocks are opened, since an opened one no longer tells that it was sealed.
-        if (isJson || block.encryptionKeyId != null || isJsonPayload(block.data)) {
-          return [block];
-        }
-        damaged.push(block);
-        return [];
-      });
+        const reads = isJson || block.encryptionKeyId != null || (yield* isJsonPayload(block.data));
+        (reads ? readable : damaged).push(block);
+      }
       this.#warnDamaged(request, damaged);
       return yield* this.#openRows(readable, request.spaceId, request.feedNamespace);
     },
@@ -2414,17 +2412,11 @@ export type WalkRequest = {
 };
 
 /** Whether `JSON.parse` accepts a plaintext payload, as a reader decodes it. */
-const isJsonPayload = (data: Uint8Array): boolean => {
-  try {
-    JSON.parse(new TextDecoder().decode(data));
-    return true;
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return false;
-    }
-    throw error;
-  }
-};
+const isJsonPayload = (data: Uint8Array): Effect.Effect<boolean> =>
+  Effect.sync(() => JSON.parse(new TextDecoder().decode(data))).pipe(
+    Effect.as(true),
+    Effect.catchDefect((defect) => (defect instanceof SyntaxError ? Effect.succeed(false) : Effect.die(defect))),
+  );
 
 /** True when a block's `id` is a JSON string; `json_extract` returns an array or object id as JSON text too. */
 const ITEM_KEY_IS_TEXT = "json_type(CAST(blocks.data AS TEXT), '$.id') = 'text'";
