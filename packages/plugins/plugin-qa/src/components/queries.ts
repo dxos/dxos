@@ -67,11 +67,6 @@ const makeQueries = (client: QaService.Reader) => ({
   selection: Atom.family((_design: Design) => Atom.make<Selection | undefined>(undefined).pipe(Atom.keepAlive)),
   /** The rows of a dashboard that the reader opened (true) or closed (false). */
   toggled: Atom.family((_design: Design) => Atom.make<ReadonlyMap<string, boolean>>(new Map()).pipe(Atom.keepAlive)),
-  /**
-   * Whether every branch is shown whatever the reader's own choice is: the overview is of every branch, so a node opened
-   * from it may have no run on main.
-   */
-  everyBranch: Atom.make(false).pipe(Atom.keepAlive),
   /** The run chosen on the overview. */
   chosenRun: Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive),
   /** The demo that is open. */
