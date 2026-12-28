@@ -6,6 +6,7 @@ import type * as Theme from '@dxos/react-ui/Theme';
 
 import { CodingNamespace } from './namespace.ts';
 
+/** The plugin's strings, by language. */
 export const translations = [
   {
     'en-US': {
