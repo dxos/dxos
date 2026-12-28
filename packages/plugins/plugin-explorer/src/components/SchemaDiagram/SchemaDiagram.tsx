@@ -123,19 +123,8 @@ const EntityView = ({ node }: NodeViewProps) => {
           />
         )}
       </Flex>
-      {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
-      {count > 0 && (
-        <Flex
-          align='center'
-          classNames={mx('shrink-0 px-2 text-xs text-description', detailed && 'border-b border-separator')}
-          style={{ height: ROW_HEIGHT }}
-          data-testid='schema-diagram.count'
-        >
-          {t('schema.object-count.label', { count })}
-        </Flex>
-      )}
       {detailed && (
-        <ul>
+        <ul className='border-t border-separator'>
           {fields.map((field) => (
             <FieldRow key={field.name} {...field} />
           ))}
@@ -144,6 +133,18 @@ const EntityView = ({ node }: NodeViewProps) => {
           )}
           {kind === 'missing' && <li className='px-2 text-xs text-description'>{t('schema.missing-type.label')}</li>}
         </ul>
+      )}
+      {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
+      {count > 0 && (
+        <Flex
+          align='center'
+          // Held at the foot of the box, whatever the number of fields above it.
+          classNames={mx('mt-auto shrink-0 px-2 text-xs text-description', detailed && 'border-t border-separator')}
+          style={{ height: ROW_HEIGHT }}
+          data-testid='schema-diagram.count'
+        >
+          {t('schema.object-count.label', { count })}
+        </Flex>
       )}
     </Card.Root>
   );
