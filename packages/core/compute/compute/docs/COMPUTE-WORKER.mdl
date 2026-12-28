@@ -43,7 +43,7 @@ uses org.dxos.agent-code-mode: Defines the sandbox that runs one evaluation, and
 ```
 
 ```mdl
-uses org.dxos.app-framework.edge-plugins: Defines the manifest and per-module environments that say where a plugin's module may run.
+uses org.dxos.app-framework.plugin-worker: Owns the workers, and gives the compute worker its operation handlers and services.
 ```
 
 ```mdl
@@ -64,6 +64,8 @@ uses org.dxos.services: Defines providers, their lifecycles, and the pruning of 
 ## Workers
 
 Workers form a tree. A worker is started only by its parent, is reached through it, and ends with it.
+In Composer the app framework owns the services worker and the compute worker, and fills both with plugin modules
+(`org.dxos.app-framework.plugin-worker`).
 
 ```diagram
 diagram flow=down
@@ -114,7 +116,7 @@ Each op has one of three scopes:
 | ----------------- | -------------------------------------------------------------- | --------------------------------------------------------- |
 | one space or none | `spawn`                                                        | `environment.space`, if given                             |
 | one process       | `submitInput`, `terminate`, `callProcess`, `watchEvents`       | the pid, whose process has its space, if any              |
-| the whole profile | `watchProcesses`, `watchTrace`, `answerConsent`, `syncPlugins` | nothing; a filter or a request id narrows it, not a check |
+| the whole profile | `watchProcesses`, `watchTrace`, `answerConsent`                | nothing; a filter or a request id narrows it, not a check |
 
 All tabs of a profile act as one identity, so where a call has a space the worker checks only that the
 space is open in this client, and fails the call with `SpaceNotOpen` when it is not.
@@ -134,7 +136,6 @@ service ComputeService
     ComputeService.watchEvents(pid: ProcessId, cursor: number) → Stream<ProcessEvent>   # one process: outputs, trace and exit, replayed from `cursor`; ends at exit
     ComputeService.watchTrace(filter: TraceFilter) → Stream<TraceMessage>           # many processes: trace as it happens, no replay
     ComputeService.answerConsent(requestId: string, optionId: string) → boolean     # false when nothing waits on the request [F-5.3]
-    ComputeService.syncPlugins(plugins: PluginSet) → void                           # what the worker may load [F-6]
   errors:
     ProcessNotFoundError: as in `@dxos/compute-runtime`; no live or stored process has this pid
     SpaceNotOpen: the space is not open in this client
@@ -147,8 +148,8 @@ service ComputeService
     Both watches carry trace because their readers differ. A process handle needs every message and then the end,
     which `Process.subscribeEphemeral` promises, so it reads `watchEvents`. `subscribeToTraceMessages` of
     `Process.Manager` follows processes it has not attached to, so it reads `watchTrace`.
-    Callers in a tab: `UnifiedProcessManager` for every op but two; `respond-to-request.ts` in `plugin-assistant`
-    for `answerConsent`; the app's plugin host for `syncPlugins`. `grant` does not cross: `Process.Manager.grant`
+    Callers in a tab: `UnifiedProcessManager` for every op but one; `respond-to-request.ts` in `plugin-assistant`
+    for `answerConsent`. `grant` does not cross: `Process.Manager.grant`
     acts only on processes of its own runtime, and only `ProcessManager` calls it.
 ```
 
@@ -230,17 +231,6 @@ type TabInvocation
     heads?: DocumentHeads
 ```
 
-```mdl
-type PluginSet
-  desc: |
-    What the worker cannot know from its own build. The manifests of the plugins built with the app are part of
-    that build [F-6.4], so they are not sent.
-  fields:
-    enabled: PluginKey[]
-    tabOnly: PluginCatalog             # `PluginProtocol.Catalog` records of what only a tab can run or load
-    settings: Record<PluginKey, Json>  # a worker cannot read `localStorage`, where settings are kept
-```
-
 ## Features
 
 ```mdl
@@ -298,7 +288,7 @@ feat F-3: Operations that need a tab
           never counts `Capability.Service` as provided, because the worker's capabilities are a subset of
           a tab's and a handler reading them would find some missing
   req F-3.2:
-    when: it cannot, and `PluginSet.tabOnly` lists the operation
+    when: it cannot, and an enabled plugin has the operation
     then: it starts a process whose body is one `TabOperations.invoke`; so the call has a pid, a parent
           and a trace, and consent and authority are checked in the worker before anything reaches a tab
   req F-3.3:
@@ -328,7 +318,7 @@ feat F-4: Agents
     then: the tool's operation runs in the worker, or in a tab by [F-3]
   req F-4.4:
     when: a plugin runs only in a tab
-    then: its skills are still offered to agents, from `PluginSet.tabOnly`, and its operations run by [F-3.2]
+    then: its skills are still offered to agents, from the catalog the plugin worker holds, and its operations run by [F-3.2]
   req F-4.5:
     when: an agent evaluates code
     then: the compute worker starts the sandbox worker and is its host; killing it on a timeout leaves the
@@ -350,44 +340,31 @@ feat F-5: What the user sees
 ```
 
 ```mdl
-feat F-6: Loading operation code
+feat F-6: Where operation code comes from
   req F-6.1:
-    when: a plugin is built
-    then: its manifest lists `webworker` among the environments of each module that can run without a page;
-          the shared makers for operation handlers, skills, service providers and settings list it by default,
-          and a surface never does
+    when: the compute worker runs an operation
+    then: it takes the handler from `OperationHandlerProvider` and the services from the worker's layer stack, as
+          `ProcessManager` does in a tab; it knows nothing of plugins
   req F-6.2:
-    when: the app's first tab has become idle after boot, or a plugin is enabled or disabled, or a setting changes
-    then: the tab calls `ComputeService.syncPlugins` with the full set; the worker loads what is new and
-          drops what is gone, without a restart
+    when: the worker's host is Composer
+    then: both come from plugins, as `org.dxos.app-framework.plugin-worker` defines
   req F-6.3:
-    when: the worker takes a plugin set
-    then: it loads the enabled plugins' `webworker` modules that define operations, and imports a handler's body only when the operation
-          first runs
-  req F-6.4:
-    when: the app is built
-    then: the modules' code and their manifests are part of the compute worker's own build, so the worker
-          holds one copy of `effect` and every other shared package; the page's boot graph gains no module code
-  req F-6.5:
-    when: a plugin is loaded by URL rather than built with the app
-    then: it goes in `PluginSet.tabOnly`, and its operations run in a tab
-  req F-6.6:
-    when: a module fails to load
-    then: that plugin's operations fail with the module's error; the worker and other plugins go on
+    when: an operation first runs
+    then: only then is its handler's body imported
 ```
 
 ```mdl
 feat F-7: Starting, stopping and recovering
   req F-7.1:
     when: the compute worker starts
-    then: it revives stored agent sessions and starts the trigger dispatchers of every open space; no tab
+    then: once its host has supplied the handlers, it revives stored agent sessions and starts the trigger dispatchers of every open space; no tab
           does either
   req F-7.2:
     when: no tab has called `ComputeService` yet
     then: the compute worker is not started; the first call starts it, and waits for it
   req F-7.3:
     when: the compute worker dies
-    then: the services worker starts another with the last plugin set. ECHO and the tabs' queries are not
+    then: another is started, with the same handlers. ECHO and the tabs' queries are not
           affected. Durable processes resume with the same pid; any other fails with `WorkerLost`
   req F-7.4:
     when: the leader tab closes and another tab is open
@@ -623,4 +600,21 @@ decision D-20: A tab is identified by a `TabId` that it states once, when it ope
   for: user:dmaretskyi
   affects: [TabId, F-3.3, F-7.6]
   why: Every call of one tab has the same value, `AgentService.sendEvent` needs it as much as `spawn` does, and the services worker already relays each call.
+```
+
+```mdl
+decision D-21: Loading plugins is a concern of the app framework, not of the compute service. The app framework owns the worker and syncs the plugin set.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [ComputeService, F-6]
+```
+
+```mdl
+decision D-22: `ComputeService.syncPlugins` and its types are removed, and the rules for loading modules move to `org.dxos.app-framework.plugin-worker`. The compute worker is a plugin worker of the framework, and so is the services worker, which [D-15] left as it was. Fills in [D-21].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ComputeService, F-3.2, F-4.4, F-6]
+  supersedes: D-15
+  why: `ProcessManager` already asks only for an `OperationHandlerProvider` and a `ServiceBroker`, so compute needs no word for a plugin. The CLI and tests can then host the same service without plugins.
 ```
