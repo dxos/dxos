@@ -203,6 +203,11 @@ export class InvitationsHandler {
           }
         },
 
+        onAttemptsExhausted: () => {
+          // The guest stays in the swarm for other hosts; dialed again, it would hold the one flow until it times out.
+          topology.retire(remotePeerId);
+        },
+
         onOpen: (connectionCtx: Context, extensionsCtx: ExtensionContext) => {
           let admitted = false;
           connectionCtx.onDispose(() => {
