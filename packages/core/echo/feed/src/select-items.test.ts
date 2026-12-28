@@ -19,25 +19,6 @@ const TestLayer = SqliteClient.layer({ filename: ':memory:' });
 
 const feedNamespace = FeedProtocol.WellKnownNamespaces.data;
 
-const setup = (cypher?: Cypher) =>
-  Effect.gen(function* () {
-    const spaceId = SpaceId.random();
-    const feedId = EntityId.random();
-    const store = new FeedStore({ localActorId: 'alice', assignPositions: true, ...(cypher ? { cypher } : {}) });
-    yield* store.migrate();
-    const append = (payload: Record<string, unknown>, options: { forkAt?: string; feedId?: EntityId } = {}) =>
-      store
-        .appendLocal([
-          { spaceId, feedId, feedNamespace, data: new TextEncoder().encode(JSON.stringify(payload)), ...options },
-        ])
-        .pipe(Effect.map(([block]) => FeedProtocol.formatBlockId(block.actorId, block.sequence)));
-    const read = (...itemIds: string[]) =>
-      store
-        .queryItems({ spaceId, feedNamespace, feedId, itemIds })
-        .pipe(Effect.map((blocks) => blocks.map(({ data }) => JSON.parse(new TextDecoder().decode(data)))));
-    return { append, read };
-  });
-
 describe('FeedStore.queryItems', () => {
   it.effect('gives every block of the named items, on every branch, and of no other item or feed', () =>
     Effect.gen(function* () {
@@ -107,3 +88,22 @@ describe('FeedStore.queryItems', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 });
+
+const setup = (cypher?: Cypher) =>
+  Effect.gen(function* () {
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const store = new FeedStore({ localActorId: 'alice', assignPositions: true, ...(cypher ? { cypher } : {}) });
+    yield* store.migrate();
+    const append = (payload: Record<string, unknown>, options: { forkAt?: string; feedId?: EntityId } = {}) =>
+      store
+        .appendLocal([
+          { spaceId, feedId, feedNamespace, data: new TextEncoder().encode(JSON.stringify(payload)), ...options },
+        ])
+        .pipe(Effect.map(([block]) => FeedProtocol.formatBlockId(block.actorId, block.sequence)));
+    const read = (...itemIds: string[]) =>
+      store
+        .queryItems({ spaceId, feedNamespace, feedId, itemIds })
+        .pipe(Effect.map((blocks) => blocks.map(({ data }) => JSON.parse(new TextDecoder().decode(data)))));
+    return { append, read };
+  });

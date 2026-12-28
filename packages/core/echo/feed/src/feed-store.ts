@@ -1426,7 +1426,7 @@ export class FeedStore {
 
   /**
    * The opened blocks of the items `itemIds` names in one feed, of every branch, in local order. A sealed block hides
-   * its item id, so each one is returned too and the caller matches the id.
+   * its item id, so each one is returned too and the caller matches the id; one that cannot be opened fails the read.
    *
    * @performance Finds each item by the index of item ids, so a read costs the blocks of the items, plus the sealed ones.
    */
