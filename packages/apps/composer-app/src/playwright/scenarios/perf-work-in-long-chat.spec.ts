@@ -68,14 +68,16 @@ const createSpace = (page: Page, name: string): Promise<SpaceId> =>
     return id;
   }, name);
 
+type SeededChat = { id: string; feedUri: string };
+
 /** Creates a chat, binds `bound` new objects to it, and appends `turns` answered prompts as the app's own events. */
-const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number, bound = 0): Promise<string> =>
+const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number, bound = 0): Promise<SeededChat> =>
   page.evaluate(
     async ({ spaceId, name, turns, bound, calls, inputChars, resultChars, batch }) => {
       const invoke = globalThis.composer?.invoke;
-      const { client, spaces, Obj, Type } = globalThis.dxos ?? {};
+      const { client, spaces, Feed, Obj, Type } = globalThis.dxos ?? {};
       const space = spaces?.().find((candidate) => candidate.id === spaceId);
-      if (!invoke || !Obj || !Type || !space) {
+      if (!invoke || !Feed || !Obj || !Type || !space) {
         throw new Error(`space ${spaceId} is not open in the page`);
       }
       const registered = (typename: string) => {
@@ -154,7 +156,7 @@ const seedChat = (page: Page, spaceId: SpaceId, name: string, turns: number, bou
         await space.db.appendToFeed(feed, events.slice(start, start + batch));
       }
       await space.db.flush();
-      return chat.id;
+      return { id: chat.id, feedUri: String(Feed.getFeedUri(feed)) };
     },
     {
       spaceId,
@@ -193,7 +195,57 @@ const waitForText = (page: Page, path: string, text: string | RegExp, budget: nu
     .first()
     .waitFor({ timeout: Math.max(budget, WORK_TIMEOUT) });
 
-let longChat: string | undefined;
+/**
+ * Fails unless the turns that answer `prompts` were all at work at one moment. Read from the chat's own record, since
+ * a list that shows only the rows in view can leave a running thread out.
+ */
+const expectAtWorkTogether = async (
+  page: Page,
+  { spaceId, feedUri, prompts, since }: { spaceId: SpaceId; feedUri: string; prompts: string[]; since: string },
+): Promise<void> => {
+  const turns = await page.evaluate(
+    async ({ spaceId, feedUri, prompts, since }) => {
+      const { client, spaces, Feed, Filter, Query, Type } = globalThis.dxos ?? {};
+      const space = spaces?.().find((candidate) => candidate.id === spaceId);
+      const eventType = client?.graph?.registry
+        .list()
+        .find((type) => Type?.getTypename(type) === 'org.dxos.type.trajectory.event');
+      if (!Feed || !Filter || !Query || !space || !eventType) {
+        throw new Error(`the events of ${feedUri} cannot be read in the page`);
+      }
+      const events = await space.db
+        .query(
+          // Every turn writes on a branch of its own.
+          Query.select(Filter.type(eventType, { created: Filter.gt(since) })).from({
+            _tag: 'feed',
+            feedUri,
+            branches: 'all',
+          }),
+        )
+        .run();
+      return prompts.map((prompt) => {
+        const sent = events.find(({ payload }) => payload.blocks?.some(({ text }) => text === prompt));
+        const taken = events.find(({ payload }) => payload._tag === 'promptConsume' && payload.message === sent?.id);
+        const turn = taken && Feed.getBranch(taken);
+        const ended = events.find((event) => event.payload._tag === 'turnEnd' && Feed.getBranch(event) === turn);
+        return { prompt, turn, begun: taken?.created, ended: ended?.created };
+      });
+    },
+    { spaceId, feedUri, prompts, since },
+  );
+  const record = JSON.stringify(turns);
+  expect(new Set(turns.map(({ turn }) => turn)).size, `each prompt has a turn of its own: ${record}`).toBe(
+    prompts.length,
+  );
+  const begun = turns.map((turn) => Date.parse(turn.begun ?? ''));
+  // A turn without an end is still at work.
+  const ended = turns.map((turn) => (turn.ended ? Date.parse(turn.ended) : Number.POSITIVE_INFINITY));
+  expect(Math.max(...begun), `the last turn began before the first one ended: ${record}`).toBeLessThan(
+    Math.min(...ended),
+  );
+};
+
+let longChat: { path: string; spaceId: SpaceId; feedUri: string } | undefined;
 
 // `pnpm perf run --scenario work-in-long-chat` runs it; `pnpm perf scenario check work-in-long-chat` proves it.
 defineScenario({
@@ -210,8 +262,9 @@ defineScenario({
     for (let index = 1; index <= OTHER_CHATS; index++) {
       await seedChat(page, spaceId, `Other chat ${index}`, 1);
     }
-    longChat = chatPath(spaceId, await seedChat(page, spaceId, 'Long chat', TURNS, BOUND_OBJECTS));
-    await openChat(page, longChat, TURNS, budget);
+    const { id, feedUri } = await seedChat(page, spaceId, 'Long chat', TURNS, BOUND_OBJECTS);
+    longChat = { path: chatPath(spaceId, id), spaceId, feedUri };
+    await openChat(page, longChat.path, TURNS, budget);
     // The first read of a chat folds all of it; the report is of a chat already open.
     await page.waitForTimeout(10 * 1_000);
   },
@@ -219,7 +272,7 @@ defineScenario({
     if (!longChat) {
       throw new Error('the fixture seeded no chat');
     }
-    const path = longChat;
+    const { path, spaceId, feedUri } = longChat;
     await stage('rest', () => page.waitForTimeout(REST_MS));
     await stage('work', async () => {
       await send(page, path, PROMPT, budget);
@@ -230,9 +283,14 @@ defineScenario({
       await waitForText(page, path, REPORT_DONE, budget);
     });
     await stage('threads', async () => {
+      const since = new Date().toISOString();
       for (const prompt of THREAD_PROMPTS) {
         await send(page, path, prompt, budget);
       }
+      // Prompts are taken in order, so the last answer means that every prompt has its turn. One turn that took them
+      // all answers only the last, so waiting for the others first would report a missing text instead.
+      await waitForText(page, path, `Finished: ${THREAD_PROMPTS.at(-1)}`, budget);
+      await expectAtWorkTogether(page, { spaceId, feedUri, prompts: THREAD_PROMPTS, since });
       await Promise.all(THREAD_PROMPTS.map((prompt) => waitForText(page, path, `Finished: ${prompt}`, budget)));
     });
   },

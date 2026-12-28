@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { type Attached, type TargetInfo, attachAll, closeBrowserSocket, detachAll, targetName } from '../cdp.ts';
 import { type ProfileSession, startProfiling } from '../collectors/profiler.ts';
+import { settlesWithin } from '../deadline.ts';
 import { ARMS_FILE, type ArmsRecord, CAPTURE_STAGE, summarize } from './summarize.ts';
 import { TARGETS } from './targets.ts';
 import { HarnessError, perfDir, workspaceRoot } from './workspace.ts';
@@ -34,6 +35,12 @@ type AttachedToTarget = {
 /** How long a worker gets to say its URL; one that is busy for longer keeps the name it was announced with. */
 const WORKER_URL_TIMEOUT_MS = 5_000;
 
+/** How long the workers still attaching when the capture ends get to finish; longer than one takes to say its URL. */
+const WORKER_DRAIN_TIMEOUT_MS = 2 * WORKER_URL_TIMEOUT_MS;
+
+/** How long a realm gets to hand over its profile, which a long capture of a busy page makes large. */
+const PROFILE_TIMEOUT_MS = 30 * 1_000;
+
 /** Names a worker after its script when the browser announced it without a URL. */
 const nameWorker = async (worker: Attached): Promise<void> => {
   const answer = await worker.cdp.trySend<{ result: { value?: string } }>(
@@ -48,17 +55,20 @@ const nameWorker = async (worker: Attached): Promise<void> => {
 };
 
 type SpawnedWorkers = {
+  /** Whether a worker that attaches is profiled; once the capture is over it is only let go. */
+  admitting: boolean;
   /** Workers whose profiler runs. */
   profiled: Attached[];
   /** Workers still being attached or named; awaited before the profiles are written, which are named after them. */
-  attaching: Set<Promise<void>>;
+  attaching: Map<Promise<void>, Attached>;
 };
 
-/** Waits for every worker being attached, those that attach meanwhile included. */
-const settleWorkers = async ({ attaching }: SpawnedWorkers): Promise<void> => {
-  while (attaching.size > 0) {
-    await Promise.all(attaching);
-  }
+/** Stops admitting workers and waits a limited time for those being attached. Returns the ones left without a profiler. */
+const settleWorkers = async (spawned: SpawnedWorkers): Promise<Attached[]> => {
+  // A page can start workers faster than they settle, so waiting for those that come meanwhile may never end.
+  spawned.admitting = false;
+  await settlesWithin(Promise.all(spawned.attaching.keys()), WORKER_DRAIN_TIMEOUT_MS);
+  return [...spawned.attaching.values()].filter((worker) => !spawned.profiled.includes(worker));
 };
 
 /**
@@ -74,17 +84,22 @@ const profileWorkersOf = async (
 ) => {
   owner.cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }: AttachedToTarget) => {
     const cdp = owner.cdp.session(sessionId);
+    if (!spawned.admitting) {
+      void cdp.trySend('Runtime.runIfWaitingForDebugger');
+      cdp.close();
+      return;
+    }
+    const info: TargetInfo = {
+      id: targetInfo.targetId,
+      type: targetInfo.type,
+      url: targetInfo.url,
+      title: targetInfo.title,
+    };
+    const child: Attached = { info, name: targetName(info), kind: 'worker', cdp, hasPerformanceDomain: false };
     const attach = async () => {
       let unnamed: Attached | undefined;
       try {
         if (targetInfo.type === 'worker') {
-          const info: TargetInfo = {
-            id: targetInfo.targetId,
-            type: targetInfo.type,
-            url: targetInfo.url,
-            title: targetInfo.title,
-          };
-          const child: Attached = { info, name: targetName(info), kind: 'worker', cdp, hasPerformanceDomain: false };
           // Before the name is asked for, which a busy worker answers late or not at all.
           if (!known.has(info.id) && (await profiler.add(child))) {
             spawned.profiled.push(child);
@@ -103,7 +118,7 @@ const profileWorkersOf = async (
       }
     };
     const attached = attach().finally(() => spawned.attaching.delete(attached));
-    spawned.attaching.add(attached);
+    spawned.attaching.set(attached, child);
   });
   await owner.cdp.trySend('Target.setAutoAttach', {
     autoAttach: true,
@@ -158,7 +173,7 @@ export const capture = async ({
     const profiler = startProfiling(artifacts);
     await profiler.beginStage(CAPTURE_STAGE, profiled);
     process.stderr.write(`profiling ${profiled.map(({ name: realm }) => realm).join(', ')} for ${seconds}s\n`);
-    const spawned: SpawnedWorkers = { profiled: [], attaching: new Set() };
+    const spawned: SpawnedWorkers = { admitting: true, profiled: [], attaching: new Map() };
     // Chrome's in-browser switch lists dedicated workers without a URL, so `url` cannot match them; a matched page's are
     // reached through the page, which also leaves other tabs' workers alone.
     const known = new Set(targets.map(({ info }) => info.id));
@@ -172,11 +187,18 @@ export const capture = async ({
       process.stderr.write('reloaded the page\n');
     }
     await sleep(seconds * 1000);
-    await settleWorkers(spawned);
-    const { files } = await profiler.endStage();
-    if (spawned.profiled.length > 0) {
+    const unattached = await settleWorkers(spawned);
+    const { files, unanswered } = await profiler.endStage({ timeoutMs: PROFILE_TIMEOUT_MS });
+    const leftOut = new Set([...unattached, ...unanswered]);
+    if (leftOut.size > 0) {
       process.stderr.write(
-        `also profiled ${spawned.profiled.map(({ name: realm }) => realm).join(', ')}, ${reload ? 'started by the load' : 'workers of the page'}\n`,
+        `left out ${[...leftOut].map(({ name: realm }) => realm).join(', ')}: no answer before the deadline\n`,
+      );
+    }
+    const alsoProfiled = spawned.profiled.filter((worker) => !leftOut.has(worker));
+    if (alsoProfiled.length > 0) {
+      process.stderr.write(
+        `also profiled ${alsoProfiled.map(({ name: realm }) => realm).join(', ')}, ${reload ? 'started by the load' : 'workers of the page'}\n`,
       );
     }
     process.stderr.write(`wrote ${files.length} profiles under ${path.relative(root, artifacts)}\n`);
