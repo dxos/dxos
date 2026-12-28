@@ -452,7 +452,8 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
       if (
         command.payload._tag === 'spawn' &&
         ended.has(command.localPid) &&
-        !hasCommand(commands, command.localPid, 'terminate')
+        // Read again: a terminate is queued before the end is recorded, so the first read can miss one that this cannot.
+        !hasCommand(yield* queue.list(), command.localPid, 'terminate')
       ) {
         // Withdrawn after this queue was read, or its purge failed.
         return yield* queue.complete(command.id);
@@ -557,8 +558,8 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
             );
             if (delivering === spawn.id || hasCommand(pending, localPid, 'terminate')) {
               // The host may have started it. Queued before the end is recorded, or the flusher would drop the spawn.
-              pendingInputs.delete(localPid);
               yield* queue.dropInputs(localPid);
+              pendingInputs.delete(localPid);
               return yield* queueTerminate(localPid, spaceId, pid).pipe(Effect.andThen(end));
             }
             // The host has never heard of this process, so there is nothing to terminate there —
