@@ -883,7 +883,7 @@ const PullRequestTag = ({
   const [{ state, number, verdicts, headSha }] = useObject(pullRequest);
   const { icon, classNames } = pullRequestStateIcon(state);
   return (
-    <Layout.Flex align='center' gap='xs'>
+    <>
       <Button.Root
         {...anchor}
         hue='neutral'
@@ -895,7 +895,7 @@ const PullRequestTag = ({
         tabIndex={-1}
       />
       <PullRequestApproval approval={PullRequest.getApproval({ verdicts, headSha })} iconOnly />
-    </Layout.Flex>
+    </>
   );
 };
 
