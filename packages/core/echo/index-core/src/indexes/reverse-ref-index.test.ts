@@ -7,7 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as SqlClient from 'effect/sql/SqlClient';
 
 import { ATTR_TYPE } from '@dxos/echo/internal';
-import { DXN, EID, EntityId, SpaceId } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, SpaceId, URI } from '@dxos/keys';
 
 import { TestSqliteLayer as TestLayer } from '../testing/index.ts';
 import { EntityMetaIndex } from './entity-meta-index.ts';
@@ -49,6 +49,38 @@ describe('ReverseRefIndex', () => {
       expect(results.length).toBe(1);
       expect(results[0].targetDXN).toBe(targetDXN);
       expect(results[0].propPath).toBe('contact');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('keeps a ref whose address is echo-fk, matching that spelling only', () =>
+    Effect.gen(function* () {
+      const reverseRefIndex = new ReverseRefIndex(yield* SqlClient.SqlClient);
+      yield* reverseRefIndex.migrate();
+
+      const spaceId = SpaceId.random();
+      const address = EFK.make({ spaceId, mount: 'crm', id: 'organizations/12' });
+      yield* reverseRefIndex.update([
+        {
+          spaceId,
+          queueId: null,
+          queueNamespace: null,
+          documentId: 'doc',
+          recordId: 1,
+          createdAt: null,
+          updatedAt: Date.now(),
+          data: {
+            id: EntityId.random(),
+            [ATTR_TYPE]: TYPE_PERSON,
+            contact: { '/': address },
+          },
+        },
+      ]);
+
+      const results = yield* reverseRefIndex.query({ targetDXN: address });
+      expect(results.map((_) => _.targetDXN)).toEqual([address]);
+
+      const otherSpelling = yield* reverseRefIndex.query({ targetDXN: URI.make(address.replace('%2F', '%2f')) });
+      expect(otherSpelling).toEqual([]);
     }).pipe(Effect.provide(TestLayer)),
   );
 

@@ -6,7 +6,7 @@ import type * as Schema from 'effect/Schema';
 
 import { type ForeignKey } from '@dxos/echo-protocol';
 import { invariant } from '@dxos/invariant';
-import { EID, EntityId, type URI } from '@dxos/keys';
+import { type EID, EntityId, type URI } from '@dxos/keys';
 import { assumeType } from '@dxos/util';
 
 import type * as Database from '../../Database.ts';
@@ -37,6 +37,7 @@ import {
 } from '../common/types/index.ts';
 import { type ATTR_META, type EntityMeta } from '../common/types/meta.ts';
 import { type MetaId } from '../common/types/model-symbols.ts';
+import { type EntityAddress, isEntityAddress } from './util.ts';
 
 export {
   ATTR_DELETED,
@@ -57,7 +58,7 @@ export {
 // NOTE: Each symbol has a jsdoc describing its purpose.
 export interface InternalObjectProps {
   readonly id: EntityId;
-  readonly [SelfURIId]: EID.EID;
+  readonly [SelfURIId]: EntityAddress;
   readonly [KindId]: EntityKind;
   readonly [SchemaId]: Schema.Codec<any, any>;
   readonly [TypeId]: URI.URI;
@@ -68,8 +69,8 @@ export interface InternalObjectProps {
   readonly [ObjectBranchId]?: string;
   readonly [ObjectDeletedId]?: boolean;
   readonly [ObjectVersionId]?: Version;
-  readonly [RelationSourceDXNId]?: EID.EID;
-  readonly [RelationTargetDXNId]?: EID.EID;
+  readonly [RelationSourceDXNId]?: EntityAddress;
+  readonly [RelationTargetDXNId]?: EntityAddress;
   readonly [RelationSourceId]?: InternalObjectProps;
   readonly [RelationTargetId]?: InternalObjectProps;
 }
@@ -91,12 +92,12 @@ export interface EntityMetaJSON {
 export interface ObjectJSON {
   id: EntityId;
   [ATTR_TYPE]?: URI.URI;
-  [ATTR_SELF_URI]?: EID.EID;
+  [ATTR_SELF_URI]?: EntityAddress;
   [ATTR_PARENT]?: EID.EID; // Encoded reference
   [ATTR_DELETED]?: boolean;
   [ATTR_META]?: EntityMetaJSON;
-  [ATTR_RELATION_SOURCE]?: EID.EID;
-  [ATTR_RELATION_TARGET]?: EID.EID;
+  [ATTR_RELATION_SOURCE]?: EntityAddress;
+  [ATTR_RELATION_TARGET]?: EntityAddress;
 
   /**
    * Application-specific properties.
@@ -118,9 +119,9 @@ export function assertObjectModel(obj: unknown): asserts obj is InternalObjectPr
   );
 
   if (obj[KindId] === EntityKind.Relation) {
-    invariant(EID.isEID(obj[RelationSourceDXNId]), 'Invalid object model: invalid relation source');
-    invariant(EID.isEID(obj[RelationTargetDXNId]), 'Invalid object model: invalid relation target');
-    invariant(!EID.isEID(obj[RelationSourceId]), 'Invalid object model: source pointer is a DXN');
-    invariant(!EID.isEID(obj[RelationTargetId]), 'Invalid object model: target pointer is a DXN');
+    invariant(isEntityAddress(obj[RelationSourceDXNId]), 'Invalid object model: invalid relation source');
+    invariant(isEntityAddress(obj[RelationTargetDXNId]), 'Invalid object model: invalid relation target');
+    invariant(!isEntityAddress(obj[RelationSourceId]), 'Invalid object model: source pointer is a DXN');
+    invariant(!isEntityAddress(obj[RelationTargetId]), 'Invalid object model: target pointer is a DXN');
   }
 }
