@@ -9,9 +9,10 @@ import { describe, test, vi } from 'vitest';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as Trajectory from '@dxos/compute/Trajectory';
-import { Database, DXN, Feed, Obj, Query, Ref, Type } from '@dxos/echo';
+import { Database, DXN, Feed, Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
+import { EID } from '@dxos/keys';
 import { Text } from '@dxos/schema';
 
 import * as AiContext from './AiContext.ts';
@@ -654,6 +655,196 @@ describe('AiContext.Binder', () => {
           objects: [ref],
         }),
       );
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
+  test('a skill unbound by another form of its URI stays unbound', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const skill = yield* Database.add(Skill.make({ key: 'org.dxos.skill.local', name: 'Local' }));
+      const local: Ref.Ref<Skill.Skill> = Ref.fromURI(EID.make({ entityId: skill.id }));
+      const absolute: Ref.Ref<Skill.Skill> = Ref.fromURI(Obj.getURI(skill, { prefer: 'absolute' }));
+      expect(local.uri).not.toBe(absolute.uri);
+
+      const binder = new AiContext.Binder({ feed, runtime });
+      yield* Effect.promise(() => binder.open());
+      yield* Effect.promise(() => binder.bind({ skills: [absolute] }));
+      yield* Effect.promise(() => binder.unbind({ skills: [local] }));
+      yield* Effect.promise(() => binder.sync());
+      const synced = binder.getSkills();
+      yield* Effect.promise(() => binder.close());
+
+      expect(synced).toEqual([]);
+      expect([...(yield* AiContext.readBindings(feed)).skills]).toEqual([]);
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
+  test('a binding made in a branch reaches an open binder, and main can remove it', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const object = yield* Database.add(Obj.make(TypeA, {}));
+      const sender: Trajectory.Sender = { role: 'assistant' };
+      yield* Feed.append(feed, [Trajectory.make({ payload: { _tag: 'message', blocks: [] }, sender })]);
+      const [root] = yield* Feed.walk(feed, Filter.type(Trajectory.Event)).run;
+
+      const binder = new AiContext.Binder({ feed, runtime });
+      yield* Effect.promise(() => binder.open());
+      const branch = yield* Feed.fork(feed, [Trajectory.make({ payload: { _tag: 'turnBegin' }, sender })], {
+        at: root,
+      });
+      yield* Feed.append(
+        feed,
+        [Trajectory.make({ payload: { _tag: 'contextBind', skills: [], objects: [Ref.make(object)] }, sender })],
+        { branch },
+      );
+      yield* Effect.promise(() =>
+        vi.waitFor(() => expect(binder.getObjects().map(({ id }) => id)).toEqual([object.id])),
+      );
+
+      yield* Effect.promise(() => binder.unbind({ objects: [Ref.make(object)] }));
+      yield* Effect.promise(() => binder.sync());
+      const removed = binder.getObjects();
+      yield* Effect.promise(() => binder.close());
+      expect(removed).toEqual([]);
+      expect([...(yield* AiContext.readBindings(feed)).objects]).toEqual([]);
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
+  test('a bound object that arrives after its binding appears once it does', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const { db } = yield* Database.Service;
+      const runtime = yield* Effect.context<Database.Service>();
+      const late = Obj.make(TypeA, {});
+
+      const binder = new AiContext.Binder({ feed, runtime });
+      yield* Effect.promise(() => binder.open());
+      yield* Effect.promise(() =>
+        binder.bind({ objects: [Ref.fromURI(EID.make({ spaceId: db.spaceId, entityId: late.id }))] }),
+      );
+      yield* Effect.promise(() => binder.sync());
+      expect(binder.getObjects()).toEqual([]);
+
+      yield* Database.add(late);
+      yield* Effect.promise(() => vi.waitFor(() => expect(binder.getObjects().map(({ id }) => id)).toEqual([late.id])));
+      yield* Effect.promise(() => binder.close());
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
+  test('a late reference does not bring back an object unbound while it loaded', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const { db } = yield* Database.Service;
+      const runtime = yield* Effect.context<Database.Service>();
+      const kept = yield* Database.add(Obj.make(TypeA, {}));
+      const late = Obj.make(TypeA, {});
+      const lateRef: Ref.Ref<Obj.Unknown> = Ref.fromURI(EID.make({ spaceId: db.spaceId, entityId: late.id }));
+
+      const binder = new AiContext.Binder({ feed, runtime });
+      yield* Effect.promise(() => binder.open());
+      yield* Effect.promise(() => binder.bind({ objects: [Ref.make(kept), lateRef] }));
+      const syncing = binder.sync();
+      yield* Effect.promise(() => binder.unbind({ objects: [lateRef, Ref.make(kept)] }));
+      yield* Database.add(late);
+      yield* Effect.promise(() => syncing);
+      yield* Effect.promise(() => binder.sync());
+      const objects = binder.getObjects();
+      yield* Effect.promise(() => binder.close());
+      expect(objects).toEqual([]);
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
+  for (const outcome of ['succeeds', 'fails'] as const) {
+    test(`a connection switched while the first read ${outcome} keeps the choices already saved`, async ({
+      expect,
+    }) => {
+      await Effect.gen(function* () {
+        const feed = yield* Database.add(Feed.make());
+        const runtime = yield* Effect.context<Database.Service>();
+        const [saved, during, after, untouched] = yield* Effect.forEach([0, 1, 2, 3], () =>
+          Database.add(Obj.make(TypeA, {})),
+        );
+        const writer = new AiContext.Binder({ feed, runtime });
+        yield* Effect.promise(() => writer.open());
+        yield* Effect.promise(() => writer.setConnection(Ref.make(saved), false));
+        yield* Effect.promise(() => writer.close());
+
+        // The binder's query is private; any query result shares its prototype, which is where `run` lives.
+        const probe = yield* Effect.promise(() =>
+          RuntimeProvider.runPromise(Effect.succeed(runtime))(Feed.query(feed, Query.type(Trajectory.Event))),
+        );
+        const run = vi.spyOn(Object.getPrototypeOf(probe), 'run');
+        if (outcome === 'fails') {
+          run.mockRejectedValueOnce(new Error('Timeout [30,000ms]: index query'));
+        }
+        const binder = new AiContext.Binder({ feed, runtime });
+        const opening = binder.open().then(
+          () => 'succeeds',
+          () => 'fails',
+        );
+        // `open` starts reading a microtask later.
+        yield* Effect.promise(() => Promise.resolve());
+        yield* Effect.promise(() => binder.setConnection(Ref.make(during), false));
+        expect(yield* Effect.promise(() => opening)).toBe(outcome);
+        run.mockRestore();
+        yield* Effect.promise(() => binder.setConnection(Ref.make(after), false));
+        yield* Effect.promise(() => binder.close());
+
+        const states = yield* AiContext.boundConnections(feed);
+        expect(
+          [saved, during, after, untouched].map((connection) => AiContext.isConnectionOn(states, connection)),
+        ).toEqual([false, false, false, true]);
+      })
+        .pipe(Effect.provide(TestLayer))
+        .pipe(Effect.runPromise);
+    });
+  }
+
+  test('a binder whose first read failed does not claim to know the saved connections until it opens', async ({
+    expect,
+  }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const connection = yield* Database.add(Obj.make(TypeA, {}));
+      const writer = new AiContext.Binder({ feed, runtime });
+      yield* Effect.promise(() => writer.open());
+      yield* Effect.promise(() => writer.setConnection(Ref.make(connection), false));
+      yield* Effect.promise(() => writer.close());
+
+      const probe = yield* Effect.promise(() =>
+        RuntimeProvider.runPromise(Effect.succeed(runtime))(Feed.query(feed, Query.type(Trajectory.Event))),
+      );
+      const run = vi
+        .spyOn(Object.getPrototypeOf(probe), 'run')
+        .mockRejectedValueOnce(new Error('Timeout [30,000ms]: index query'));
+      const binder = new AiContext.Binder({ feed, runtime });
+      const opened = yield* Effect.promise(() =>
+        binder.open().then(
+          () => true,
+          () => false,
+        ),
+      );
+      run.mockRestore();
+      expect(opened).toBe(false);
+      expect(binder.isKnown()).toBe(false);
+
+      yield* Effect.promise(() => binder.open());
+      expect(binder.isKnown()).toBe(true);
+      expect(AiContext.isConnectionOn(binder.getConnections(), connection)).toBe(false);
+      yield* Effect.promise(() => binder.close());
     })
       .pipe(Effect.provide(TestLayer))
       .pipe(Effect.runPromise);
