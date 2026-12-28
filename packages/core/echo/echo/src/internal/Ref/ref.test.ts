@@ -199,6 +199,15 @@ describe('Ref', () => {
       RefArray.removeById(refs, row.id);
       expect(refs.map((ref) => ref.uri)).toEqual([Ref.make(other).uri]);
     });
+
+    test('StaticRefResolver finds an added row by its address', async ({ expect }) => {
+      const row = await objectFromJSON(objectToJSON(createObject(Task, { title: 'Row' })), { uri: address });
+      const resolver = new StaticRefResolver().addObject(row);
+
+      expect(resolver.resolveSync(Ref.make(row).uri, false)).toBe(row);
+      expect(resolver.resolveSync(EID.make({ entityId: row.id }), false)).toBe(row);
+      expect(resolver.resolveSync(EFK.make({ spaceId, mount: 'crm', id: 'tasks/13' }), false)).toBeUndefined();
+    });
   });
 
   // A rejection message is what a remote caller gets back: `InvalidOperationInput` interpolates it

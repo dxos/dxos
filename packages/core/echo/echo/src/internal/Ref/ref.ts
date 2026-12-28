@@ -941,8 +941,15 @@ export class StaticRefResolver implements RefResolver {
   public objects = new Map<EntityId, AnyProperties>();
   public schemas = new Map<URI.URI, Schema.Codec<any, any>>();
 
+  /** Rows of mounted sources, whose address holds no entity id. */
+  readonly #rows = new Map<URI.URI, AnyProperties>();
+
   addObject(obj: AnyProperties): this {
     this.objects.set(obj.id, obj);
+    const address: unknown = Reflect.get(obj, SelfURIId);
+    if (EFK.isEFK(address)) {
+      this.#rows.set(address, obj);
+    }
     return this;
   }
 
@@ -973,6 +980,9 @@ export class StaticRefResolver implements RefResolver {
   }
 
   #lookup(uri: URI.URI): AnyProperties | undefined {
+    if (EFK.isEFK(uri)) {
+      return this.#rows.get(uri);
+    }
     const echoUri = EID.tryParse(uri);
     const id = echoUri ? EID.getEntityId(echoUri) : undefined;
     if (id == null) {
