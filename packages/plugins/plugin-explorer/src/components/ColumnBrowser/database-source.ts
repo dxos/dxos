@@ -292,6 +292,12 @@ type Answer = {
   failed: boolean;
 };
 
+/** How much larger each read of the hits of a search is than the one before it. */
+const SEARCH_WINDOW_GROWTH = 4;
+
+/** The most hits a search reads to fill a page, in pages. */
+const MAX_SEARCH_WINDOW = 64;
+
 const NO_ANSWER: Answer = { entities: [], cut: false, failed: false };
 
 /** A page of the objects of a type that pass a filter, in which each source searches by itself. */
@@ -309,28 +315,41 @@ const searchPage = (
   );
   const query = condition ? found.select(condition) : found;
   const words = wordsOf(filter);
-  // A hit may be dropped below, so a limit on the hits would leave a page short of objects that follow it.
-  const answers = live(db.query(words.length > 0 ? query : query.limit(limit + 1)));
+  if (words.length === 0) {
+    return Atom.map(live(db.query(query.limit(limit + 1))), (answer) => answer && toPage(answer, { limit }));
+  }
+
+  // A hit may be dropped below, so more hits are read while those kept leave the page short.
+  const windows = new Map<number, Atom.Atom<Answer | undefined>>();
+  const windowOf = (size: number) => {
+    const made = windows.get(size) ?? live(db.query(query.limit(size)));
+    windows.set(size, made);
+    return made;
+  };
   return Atom.make((get) => {
-    const answer = get(answers);
-    if (!answer || words.length === 0) {
-      return answer && toPage(answer, { limit });
-    }
-    // The index holds a password as it does any text, and a card that masks one must not be found by it.
-    const entities: Entity.Unknown[] = [];
-    for (const entity of answer.entities) {
-      // One past the page says that there are more.
-      if (entities.length > limit) {
-        break;
+    let page: BrowserPage | undefined;
+    for (let size = limit + 1; ; size *= SEARCH_WINDOW_GROWTH) {
+      const answer = get(windowOf(size));
+      if (!answer) {
+        // What the window before this one gave is shown while this one is read.
+        return page && { ...page, truncated: true };
       }
-      const type = Entity.getType(entity);
-      const snapshot = get(Entity.atom(entity));
-      const secrets = type ? readSecrets(type, snapshot) : NO_SECRETS;
-      if (secrets.size === 0 || matches(snapshot, words, secrets)) {
-        entities.push(entity);
+      // The index holds a password as it does any text, and a card that masks one must not be found by it.
+      const entities = answer.entities.filter((entity) => {
+        const type = Entity.getType(entity);
+        const snapshot = get(Entity.atom(entity));
+        const secrets = type ? readSecrets(type, snapshot) : NO_SECRETS;
+        return secrets.size === 0 || matches(snapshot, words, secrets);
+      });
+      const isFull = answer.entities.length >= size;
+      page = toPage({ ...answer, entities }, { limit });
+      if (entities.length > limit || !isFull) {
+        return page;
+      }
+      if (size * SEARCH_WINDOW_GROWTH > limit * MAX_SEARCH_WINDOW) {
+        return { ...page, truncated: true };
       }
     }
-    return toPage({ ...answer, entities }, { limit });
   });
 };
 
