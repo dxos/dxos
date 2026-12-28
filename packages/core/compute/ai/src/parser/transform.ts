@@ -222,9 +222,9 @@ export class StreamTransform {
       return undefined;
     }
     if (this.#code) {
-      const inCode = isInCode(this.#code, input.slice(length), { closing: tag.closing, final });
-      if (inCode !== false) {
-        return inCode === undefined ? 'incomplete' : undefined;
+      const place = placeOf(this.#code, input.slice(length), { closing: tag.closing, final });
+      if (place !== 'text') {
+        return place === 'incomplete' ? 'incomplete' : undefined;
       }
     }
 
@@ -291,30 +291,30 @@ const nextCodeSpan = (
 };
 
 /**
- * Whether a tag is in code: backticks that no equal run follows in the paragraph are text, and a closing tag ends a
- * fence that is never closed. Returns `undefined` if only more input can tell.
+ * Whether a tag is in code or in text: backticks that no equal run follows in the paragraph are text, and a closing tag
+ * ends a fence that is never closed. `incomplete` if only more input can tell.
  */
-const isInCode = (
+const placeOf = (
   code: CodeSpan,
   following: string,
   { closing = false, final }: { closing?: boolean; final: boolean },
-): boolean | undefined => {
+): 'code' | 'text' | 'incomplete' => {
   if (code.fence) {
-    return closing ? isFenceClosed(code, following, final) : true;
+    return !closing || isFenceClosed(code, following, final) ? 'code' : final ? 'text' : 'incomplete';
   }
   const end = following.search(PARAGRAPH_END);
   const paragraph = end === -1 ? following : following.slice(0, end);
   const ended = end !== -1 || final;
   for (const run of paragraph.matchAll(/`+/g)) {
     if (run[0] === code.marker && (ended || run.index + run[0].length < paragraph.length)) {
-      return true;
+      return 'code';
     }
   }
-  return ended ? false : undefined;
+  return ended ? 'text' : 'incomplete';
 };
 
-/** Whether the input closes a fence; `undefined` if only more input can tell. */
-const isFenceClosed = ({ marker, firstLine }: CodeSpan, following: string, final: boolean): boolean | undefined => {
+/** Whether the input so far closes a fence. */
+const isFenceClosed = ({ marker, firstLine }: CodeSpan, following: string, final: boolean): boolean => {
   const lines = following.split('\n');
   const isMarker = (run: string) => run[0] === marker[0] && run.length >= marker.length;
   // The rest of the current line cannot close a fence, unless it makes the fence an inline span.
@@ -327,9 +327,8 @@ const isFenceClosed = ({ marker, firstLine }: CodeSpan, following: string, final
   ) {
     return true;
   }
-  const closed = lines.some((line, index) => {
+  return lines.some((line, index) => {
     const run = /^[\s>]*(`+|~+)\s*$/.exec(line)?.[1];
     return index > 0 && run !== undefined && isMarker(run) && (final || index < lines.length - 1);
   });
-  return closed ? true : final ? false : undefined;
 };

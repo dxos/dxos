@@ -971,7 +971,10 @@ export const SpelledOutTags: Story = {
     const panel = canvasElement.querySelector<HTMLElement>('[data-testid="assistant.tool-call"]')!;
     const view = EditorView.findFromDOM(panel.closest<HTMLElement>('.cm-editor')!)!;
     view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+    // The editor takes a selection from the DOM once the browser reports it.
+    const selected = new Promise((resolve) => document.addEventListener('selectionchange', resolve, { once: true }));
     window.getSelection()?.selectAllChildren(view.contentDOM);
+    await selected;
     const clipboardData = new DataTransfer();
     view.contentDOM.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
     await expect(view.state.doc.toString()).toMatch(/^<toolkit-\w+>/);
