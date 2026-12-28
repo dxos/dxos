@@ -2,7 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Obj } from '@dxos/echo';
@@ -11,6 +11,7 @@ import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as Select from '@dxos/react-ui/Select';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { DxAnchorActivate } from '@dxos/ui-types';
@@ -72,6 +73,15 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
     }
   }, [variant]);
 
+  const views = useMemo(
+    () =>
+      VIEWS.map(({ value, icon, label }) => ({
+        value,
+        icon,
+        label: t(`view.${value}.label`, { defaultValue: label }),
+      })),
+    [t],
+  );
   const handleVariantChange = useCallback((value: string) => {
     if (isView(value)) {
       setSelected(value);
@@ -150,17 +160,6 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
               onMatchesChange={setMatches}
               onSelect={handleSearchSelect}
             />
-            <Toolbar.ToggleGroup type='single' value={selected} onValueChange={handleVariantChange}>
-              {VIEWS.map(({ value, icon, label }) => (
-                <ToggleGroup.Item
-                  key={value}
-                  value={value}
-                  icon={icon}
-                  iconOnly
-                  label={t(`view.${value}.label`, { defaultValue: label })}
-                />
-              ))}
-            </Toolbar.ToggleGroup>
             {(selected === 'schema' || selected === 'browser') && (
               <Toolbar.ToggleGroup type='single' value={scope} onValueChange={handleScopeChange}>
                 {TYPE_SCOPES.map((value) => (
@@ -175,6 +174,14 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
                 ))}
               </Toolbar.ToggleGroup>
             )}
+            <Select.Root items={views} value={[selected]} onValueChange={({ value }) => handleVariantChange(value[0])}>
+              <Select.Trigger aria-label={t('view.label')} data-testid='explorer.view' />
+              <Select.Content>
+                {views.map((item) => (
+                  <Select.Item key={item.value} item={item} />
+                ))}
+              </Select.Content>
+            </Select.Root>
           </Toolbar.Root>
         </Panel.Header>
       )}
