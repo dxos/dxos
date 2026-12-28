@@ -9,7 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
-import { expect } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 
 import { Provider } from '@dxos/ai';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
@@ -150,6 +150,8 @@ const waitFor = (feed: Feed.Feed, done: (state: Taken) => boolean) =>
   });
 
 describe('a chat open in two tabs', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it.live(
     'answers each prompt once, and the other tab goes on when the first is gone',
     Effect.fnUntraced(
@@ -309,40 +311,49 @@ describe('a chat open in two tabs', () => {
     { timeout: 40_000 },
   );
 
-  it.live(
-    'a turn that is alive in another tab is not ended, on main, in a fork or in a thread',
-    Effect.fnUntraced(
-      function* (_) {
-        started = yield* Deferred.make<void>();
-        release = yield* Deferred.make<void>();
-        const session = yield* AgentService.createSession({ skills: [GateSkill] });
-        yield* session.submitPrompt('Write a poem about the sea.');
-        // From here on the first tab holds the chat's lock.
-        yield* Deferred.await(started);
-        yield* beginMainAndForkTurns(session.feed);
-        const thread = yield* TrajectoryStore.openLightThread(session.feed, { purpose: 'Alive' });
-        yield* TrajectoryStore.beginTurn(session.feed, { thread });
-        const before = yield* taken(session.feed);
-        expect(before.openTurns).toBe(4);
+  for (const [title, locks] of [
+    ['with locks', true],
+    ['in a browser without them', false],
+  ] as const) {
+    it.live(
+      `a turn that is alive in another tab is not ended, on main, in a fork or in a thread (${title})`,
+      Effect.fnUntraced(
+        function* (_) {
+          if (!locks) {
+            vi.stubGlobal('location', { href: 'http://composer.example/' });
+            vi.stubGlobal('navigator', {});
+          }
+          started = yield* Deferred.make<void>();
+          release = yield* Deferred.make<void>();
+          const session = yield* AgentService.createSession({ skills: [GateSkill] });
+          yield* session.submitPrompt('Write a poem about the sea.');
+          // From here on the first tab holds the chat's lock, where there is one.
+          yield* Deferred.await(started);
+          yield* beginMainAndForkTurns(session.feed);
+          const thread = yield* TrajectoryStore.openLightThread(session.feed, { purpose: 'Alive' });
+          yield* TrajectoryStore.beginTurn(session.feed, { thread });
+          const before = yield* taken(session.feed);
+          expect(before.openTurns).toBe(4);
 
-        // Both reviving the process and opening the chat look for dead turns.
-        const other = yield* openTab;
-        yield* other.hydrate();
-        yield* other.open(session.chat);
-        // An absence has no event to wait for; without the lock the turns end well within this time.
-        yield* Effect.sleep(1_500);
-        expect(yield* taken(session.feed)).toEqual(before);
+          // Both reviving the process and opening the chat look for dead turns.
+          const other = yield* openTab;
+          yield* other.hydrate();
+          yield* other.open(session.chat);
+          // An absence has no event to wait for; without the lock the turns end well within this time.
+          yield* Effect.sleep(1_500);
+          expect(yield* taken(session.feed)).toEqual(before);
 
-        yield* Deferred.succeed(release, undefined);
-        yield* session.waitForCompletion();
-        expect((yield* taken(session.feed)).answers).toEqual(['A poem.']);
-      },
-      Effect.scoped,
-      Effect.provide(layer()),
-      TestHelpers.provideTestContext,
-    ),
-    { timeout: 40_000 },
-  );
+          yield* Deferred.succeed(release, undefined);
+          yield* session.waitForCompletion();
+          expect((yield* taken(session.feed)).answers).toEqual(['A poem.']);
+        },
+        Effect.scoped,
+        Effect.provide(layer()),
+        TestHelpers.provideTestContext,
+      ),
+      { timeout: 40_000 },
+    );
+  }
 
   for (const [title, options] of [
     ['with parallel threads', agent],

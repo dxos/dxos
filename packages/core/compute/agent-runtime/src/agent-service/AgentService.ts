@@ -616,9 +616,8 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
             const policy = { ...TrajectoryStore.DEFAULT_THREAD_POLICY, ...opts?.threading?.()?.policy };
             // Threads on EDGE are left to its next process, as what the last one wrote may not have reached this device.
             if (location !== 'edge') {
-              yield* ChatLock.ifFree(
-                ChatLock.idOf(feed),
-                TrajectoryStore.endAbandonedThreads(feed, { pending: [], policy }),
+              yield* ChatLock.ifFree(ChatLock.idOf(feed), ({ sole }) =>
+                sole ? TrajectoryStore.endAbandonedThreads(feed, { pending: [], policy }) : Effect.void,
               );
             }
           }).pipe(lockFor(chat.id).withPermits(1), Effect.provide(databaseContext));

@@ -381,6 +381,10 @@ feat F-12: One process runs a chat's threads
   req F-12.5:
     when: another tab runs the chat
     then: none of its turns or threads is ended by F-12.4
+
+  req F-12.6:
+    when: a process cannot tell whether another tab runs the chat, as the browser has no locks or refuses them
+    then: it ends no turn or thread it finds open and does not run its prompt again; a new prompt still gets its answer
 ```
 
 ## Scenarios
@@ -1335,4 +1339,16 @@ decision D-73: The title of the thread waited for is cut to a fixed width, and a
   for: user:dmaretskyi
   affects: [F-4.4]
   why: A long title took the room of the thread's own.
+```
+
+```mdl
+decision D-74: A process ends what looks abandoned only when it holds the chat's lock. A browser without locks counts as one where another tab may be at work, a server as one where none is.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.4, F-12.5, F-12.6]
+  why: Ending the turn of a live tab loses work, while a dead turn that stays open only reads as running. The lock has no lease that a throttled tab or a machine that sleeps could let run out.
+  rejected:
+    - Asking the other tabs for a sign of life, which a throttled tab gives too late.
+    - Treating a browser without locks as one tab, which ended turns that were alive.
 ```

@@ -66,6 +66,9 @@ describe('TrajectoryStore', () => {
 
       // The third is waited for through the second.
       expect(yield* TrajectoryStore.waitForThread(feed, { turn: third, on: first })).toContain('would never end');
+      // Refused before it is recorded, so no reader ever sees the circle.
+      const waits = (yield* TrajectoryStore.read(feed)).filter(({ payload }) => payload._tag === 'threadWait');
+      expect(waits).toHaveLength(2);
       yield* TrajectoryStore.closeThread(feed, third);
       yield* Fiber.join(secondWait);
       yield* TrajectoryStore.closeThread(feed, second);

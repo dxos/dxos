@@ -44,7 +44,15 @@ export class SessionStore {
   /**
    * Reconstructs {@link PendingState} from the cached session and thread reductions.
    */
-  loadPending(feed: Feed.Feed): Effect.Effect<PendingState, never, Database.Service> {
+  loadPending(
+    feed: Feed.Feed,
+    {
+      interrupted: withInterrupted = true,
+    }: {
+      /** Whether a prompt whose turn is still open counts; not so for a reader that cannot tell a dead turn from a live one. */
+      interrupted?: boolean;
+    } = {},
+  ): Effect.Effect<PendingState, never, Database.Service> {
     return Effect.gen(function* () {
       const { state: session } = yield* TrajectoryStore.load(feed, Reducer.session);
       const { state: thread } = yield* TrajectoryStore.load(feed, Reducer.thread);
@@ -55,7 +63,7 @@ export class SessionStore {
         (item) => item.status === 'consumed' && item.thread !== undefined && open.has(item.thread),
       );
       const pendingMessages = [
-        ...interrupted.map(toQueuedMessage),
+        ...(withInterrupted ? interrupted.map(toQueuedMessage) : []),
         ...session.queue.flatMap((id) => {
           const item = queued.get(id);
           return item ? [toQueuedMessage(item)] : [];
