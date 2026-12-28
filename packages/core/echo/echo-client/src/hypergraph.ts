@@ -510,7 +510,8 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
    * stays held, so a read of a missing row asks its backend once and a backend registered later answers it.
    */
   #resolveAddressSync(address: EFK.EFK, load: boolean, onLoad?: () => void): AnyProperties | undefined {
-    const source: RefSource = load ? 'disk' : 'working-set';
+    // The ceiling of `ref.load`, which a caller may start in the same tick and which then shares this load.
+    const source: RefSource = load ? 'network' : 'working-set';
     const request = new RequestImpl(this.#loadOpTable, this.#loadOpTable.acquire(address, source), source);
     const result = request.getResult();
     if (result || !load) {
@@ -545,7 +546,9 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   }
 
   async #resolveAddressAsync(address: EFK.EFK): Promise<AnyProperties | undefined> {
-    const request = new RequestImpl(this.#loadOpTable, this.#loadOpTable.acquire(address, 'network'), 'network');
+    // Held loads keep a failure, so an explicit load asks again.
+    const root = this.#loadOpTable.acquire(address, 'network', { retry: true });
+    const request = new RequestImpl(this.#loadOpTable, root, 'network');
     try {
       return await request.wait();
     } finally {

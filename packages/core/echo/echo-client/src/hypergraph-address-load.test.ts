@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 
 import { Filter, Obj, Relation } from '@dxos/echo';
@@ -49,6 +50,23 @@ describe('load by echo-fk address', () => {
     },
   });
 
+  /** Fails its first loads, as a source that is briefly down does. */
+  const failing = (backend: LoadBackend, { times }: { times: number }): LoadBackend => {
+    let failures = 0;
+    return {
+      probe: backend.probe,
+      load: (uri, source, set) => {
+        if (failures === times) {
+          return backend.load(uri, source, set);
+        }
+        failures++;
+        asked.push(uri);
+        queueMicrotask(() => set('unavailable', undefined));
+        return () => {};
+      },
+    };
+  };
+
   const resolve = (uri: URI.URI) =>
     db.graph.createRefResolver({ context: { space: db.spaceId } }).resolve(uri, { source: 'disk' });
 
@@ -86,6 +104,49 @@ describe('load by echo-fk address', () => {
     await Promise.resolve();
     expect(ref.target).toBeUndefined();
     expect(asked).toEqual([address]);
+  });
+
+  test('ref.load asks the backend again after it failed, though ref.target holds the load', async ({ expect }) => {
+    const row = await makeRow('Row', 'organizations/12');
+    const address = Obj.getURI(row);
+    const backend = failing(backendOf(new Map([[address, row]]), { cached: false }), { times: 1 });
+    db.graph.registerFallbackLoadBackend(db.spaceId, backend);
+    const ref = db.makeRef(address);
+
+    expect(ref.target).toBeUndefined();
+    expect(await ref.tryLoad()).toBeUndefined();
+    expect(asked).toEqual([address]);
+    expect(await ref.load()).toBe(row);
+    expect(asked).toEqual([address, address]);
+    expect(ref.target).toBe(row);
+  });
+
+  test('a row that comes into memory resolves a load held since it was missing', async ({ expect }) => {
+    const row = await makeRow('Row', 'organizations/12');
+    const address = Obj.getURI(row);
+    const rows = new Map<string, Obj.Unknown>();
+    db.graph.registerFallbackLoadBackend(db.spaceId, backendOf(rows, { cached: true }));
+    const request = resolve(address);
+    expect(await request.wait()).toBeUndefined();
+
+    rows.set(address, row);
+    expect(db.makeRef(address).target).toBe(row);
+    expect(request.getResult()).toBe(row);
+    expect(asked).toEqual([address]);
+    request.abort();
+  });
+
+  test('the atom of a ref sends one load', async ({ expect }) => {
+    const row = await makeRow('Row', 'organizations/12');
+    const address = Obj.getURI(row);
+    db.graph.registerFallbackLoadBackend(db.spaceId, backendOf(new Map([[address, row]]), { cached: false }));
+    const registry = AtomRegistry.make();
+    const { atom } = db.makeRef(address);
+    const unmount = registry.mount(atom);
+
+    await expect.poll(() => registry.get(atom)).toBe(row);
+    expect(asked).toEqual([address]);
+    unmount();
   });
 
   test('with no backend the ref dangles, and resolves when one is registered', async ({ expect }) => {
@@ -178,6 +239,17 @@ describe('load by echo-fk address', () => {
 
       db.graph.registerFallbackLoadBackend(db.spaceId, backend);
       await expect.poll(async () => (await db.query(Filter.type(TestSchema.HasManager)).run()).length).toBe(1);
+    });
+
+    test('is returned by the next query once ref.load brought the row after a failure', async ({ expect }) => {
+      db.graph.registerFallbackLoadBackend(db.spaceId, failing(backend, { times: 2 }));
+      expect(await db.query(Filter.type(TestSchema.HasManager)).run()).toEqual([]);
+
+      const ref = db.makeRef(Obj.getURI(row));
+      expect(await ref.tryLoad()).toBeUndefined();
+      expect(await ref.load()).toBe(row);
+      const [found] = await db.query(Filter.type(TestSchema.HasManager)).run();
+      expect(Relation.getTarget(found)).toBe(row);
     });
 
     test.for(['unregistered', 'replaced'] as const)(

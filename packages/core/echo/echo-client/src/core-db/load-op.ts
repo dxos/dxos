@@ -78,9 +78,10 @@ export class LoadOpTable {
 
   /**
    * Acquire (create-or-reuse) the op for `uri` at the given ceiling, incrementing its refcount.
-   * Escalates the ceiling (and re-invokes the backend) when a higher tier is requested.
+   * Escalates the ceiling (and re-invokes the backend) when a higher tier is requested. With `retry`, asks the
+   * backend again for a body it did not have before.
    */
-  acquire(uri: URI.URI, source: RefSource): LoadOp {
+  acquire(uri: URI.URI, source: RefSource, { retry = false }: { retry?: boolean } = {}): LoadOp {
     const existing = this.#ops.get(uri);
     if (existing) {
       existing.refcount++;
@@ -94,11 +95,17 @@ export class LoadOpTable {
           this.#startLoad(existing, existing.maxCeiling);
         }
       }
+      if (existing.state === 'unavailable') {
+        // The entity can have come into memory by another way than this op, which nothing told it of.
+        this.refreshFromWorkingSet(uri);
+      }
       if (isHigherCeiling(source, existing.maxCeiling)) {
         existing.maxCeiling = source;
         if (existing.state !== 'ready') {
           this.#startLoad(existing, source);
         }
+      } else if (retry && existing.state === 'unavailable') {
+        this.#startLoad(existing, existing.maxCeiling);
       }
       return existing;
     }
