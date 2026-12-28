@@ -10,6 +10,7 @@ import { safeParseJson } from '@dxos/util';
 import { countPayloadLines } from './payload.ts';
 import { estimateBlockTokens, estimateTokens } from './tokens.ts';
 import { type BlockInfo, type ChatView, type GetBlockInfo, LANE_TAG, isErrorRow, isHostRow } from './types.ts';
+import { toPlainTags } from './widget-tag.ts';
 
 export type CreateRendererOptions = {
   /** Resolves a reference's display label; the tag carries the DXN either way. */
@@ -203,7 +204,10 @@ export const createRenderer = (
       }, [])
       .join('\n\n');
 
-    return { kind: 'markdown', text, ...(runs.length ? { data: runs } : {}) };
+    // Debug shows a lane's tag as text, and a name that a reader sees can be written into a message. The tag of an
+    // error is still drawn there.
+    const shown = viewType === 'debug' && !isErrorRow(message) ? toPlainTags(text) : text;
+    return { kind: 'markdown', text: shown, ...(runs.length ? { data: runs } : {}) };
   };
 };
 

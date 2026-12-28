@@ -367,6 +367,7 @@ describe('parser', () => {
       'tags in a code fence': 'Example:\n\n```tsx\n<status>\n  `<Row>`\n</status>\n<select>\n```\n\nThat is all.',
       'a code fence in a list': '1. Example:\n   ```\n   <status>\n   ```\n2. Done.',
       'a model tag that is not one': 'The <select> element and the <object> element are HTML.',
+      'a select with prose beside its options': 'Use <select>HTML <option>example</option></select> here.',
     })) {
       it.effect(
         `text is preserved around ${name}`,

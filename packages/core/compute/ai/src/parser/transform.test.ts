@@ -75,6 +75,20 @@ describe('StreamTransform', () => {
       expect(recognized('A ` here. ' + DONE)).toEqual([DONE]);
     });
 
+    test('a span may open after an unmatched backtick', ({ expect }) => {
+      expect(
+        recognized('A ` unmatched ``<status>one</status>`` <status>two</status> ``<status>three</status>``'),
+      ).toEqual(['<status>two</status>']);
+      expect(recognized('A ``` and ` unmatched ``<status>one</status>`` <status>two</status>')).toEqual([
+        '<status>two</status>',
+      ]);
+    });
+
+    test('a span holds runs of another length', ({ expect }) => {
+      expect(recognized('A `` ` <status>one</status> ` `` <status>two</status>')).toEqual(['<status>two</status>']);
+      expect(recognized('A ` ``<status>one</status>`` <status>two</status> `')).toEqual([]);
+    });
+
     test('a fence ends the paragraph of an unmatched backtick', ({ expect }) => {
       expect(recognized('A ` here.\n' + DONE + '\n```\n`<status>x</status>\n```')).toEqual([DONE]);
     });

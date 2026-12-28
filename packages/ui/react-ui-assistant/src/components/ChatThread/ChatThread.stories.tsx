@@ -968,8 +968,16 @@ export const SpelledOutTags: Story = {
     ).toEqual(['assistant.tool-call']);
 
     // The names of the thread's own tags stay in the thread: one that a model reads, it can write.
-    const panel = canvasElement.querySelector<HTMLElement>('[data-testid="assistant.tool-call"]')!;
-    const view = EditorView.findFromDOM(panel.closest<HTMLElement>('.cm-editor')!)!;
+    const editor = canvasElement
+      .querySelector('[data-testid="assistant.tool-call"]')
+      ?.closest<HTMLElement>('.cm-editor');
+    if (!editor) {
+      throw new Error('The tool call is not in an editor.');
+    }
+    const view = EditorView.findFromDOM(editor);
+    if (!view) {
+      throw new Error('The editor has no view.');
+    }
     view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
     // The editor takes a selection from the DOM once the browser reports it.
     const selected = new Promise((resolve) => document.addEventListener('selectionchange', resolve, { once: true }));

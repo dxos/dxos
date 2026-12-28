@@ -585,6 +585,9 @@ const makeContentBlock = (
         }
 
         case ModelTags.SELECT: {
+          if (hasText(block)) {
+            return undefined;
+          }
           const options = block.content.flatMap((content) =>
             content.type === 'tag' && content.content.length === 1 && content.content[0].type === 'text'
               ? [content.content[0].content]
@@ -626,11 +629,15 @@ const isRuledOut = (block: StreamBlock): boolean => {
       return typeof block.attributes?.role !== 'string';
     case ModelTags.SELECT:
     case ModelTags.TOOLKIT:
-      return block.content.some((content) => content.type === 'text' && content.content.trim().length > 0);
+      return hasText(block);
     default:
       return false;
   }
 };
+
+/** Whether a tag holds text of its own, beside the tags in it. */
+const hasText = (block: TagBlock): boolean =>
+  block.content.some((content) => content.type === 'text' && content.content.trim().length > 0);
 
 /**
  * The text of the source that a block was parsed from.

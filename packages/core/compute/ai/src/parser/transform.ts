@@ -34,6 +34,8 @@ export type TagGrammar = Readonly<Record<string, readonly string[]>>;
 type CodeSpan = {
   /** The run of backticks or tildes that opened it. */
   marker: string;
+  /** The runs of backticks since then, of other lengths: one of them opens the span if nothing closes the first. */
+  runs: readonly string[];
   fence: boolean;
   /** Whether the scan position is still on the line that opened a fence. */
   firstLine: boolean;
@@ -279,16 +281,21 @@ const nextCodeSpan = (
   if (code?.fence) {
     // Backticks on the line that opens a fence of backticks make it an inline span.
     const inline = backticks && code.marker[0] === '`';
-    return inline ? (marker === code.marker ? undefined : { ...code, fence: false }) : code;
+    return inline ? (marker === code.marker ? undefined : { ...addRun(code, marker), fence: false }) : code;
   }
   if (marker.length >= 3 && FENCE_PREFIX.test(line)) {
-    return { marker, fence: true, firstLine: true };
+    return { marker, runs: [], fence: true, firstLine: true };
   }
   if (!backticks) {
     return code;
   }
-  return code ? (marker === code.marker ? undefined : code) : { marker, fence: false, firstLine: false };
+  if (!code) {
+    return { marker, runs: [], fence: false, firstLine: false };
+  }
+  return marker === code.marker ? undefined : addRun(code, marker);
 };
+
+const addRun = (code: CodeSpan, marker: string): CodeSpan => ({ ...code, runs: [...code.runs, marker] });
 
 /**
  * Whether a tag is in code or in text: backticks that no equal run follows in the paragraph are text, and a closing tag
@@ -305,12 +312,23 @@ const placeOf = (
   const end = following.search(PARAGRAPH_END);
   const paragraph = end === -1 ? following : following.slice(0, end);
   const ended = end !== -1 || final;
-  for (const run of paragraph.matchAll(/`+/g)) {
-    if (run[0] === code.marker && (ended || run.index + run[0].length < paragraph.length)) {
+  const before = [code.marker, ...code.runs];
+  const after = [...paragraph.matchAll(/`+/g)]
+    .filter((run) => ended || run.index + run[0].length < paragraph.length)
+    .map(([run]) => run);
+  const runs = [...before, ...after];
+  let opener = 0;
+  while (opener < before.length) {
+    const closer = runs.indexOf(runs[opener], opener + 1);
+    if (closer >= before.length) {
       return 'code';
     }
+    if (closer === -1 && !ended) {
+      return 'incomplete';
+    }
+    opener = (closer === -1 ? opener : closer) + 1;
   }
-  return ended ? 'text' : 'incomplete';
+  return 'text';
 };
 
 /** Whether the input so far closes a fence. */
