@@ -183,19 +183,45 @@ describe('load by echo-fk address', () => {
     expect(await ref.load()).toBe(row);
   });
 
-  test('an address of another space, or of another spelling, resolves to nothing and asks nothing', async ({
+  test('an address of another space resolves through the backend of that space, and to nothing without one', async ({
     expect,
   }) => {
-    const row = await makeRow('Row', 'organizations/12', SpaceId.random());
+    const otherSpaceId = SpaceId.random();
+    const row = await makeRow('Row', 'organizations/12', otherSpaceId);
     const address = Obj.getURI(row);
-    db.graph.registerFallbackLoadBackend(db.spaceId, backendOf(new Map([[address, row]]), { cached: true }));
+    const rows = new Map([[address, row]]);
+    const own: string[] = [];
+    const ownBackend: LoadBackend = {
+      probe: (uri) => {
+        own.push(uri);
+        return undefined;
+      },
+      load: (uri, _source, set) => {
+        own.push(uri);
+        set('unavailable', undefined);
+        return () => {};
+      },
+    };
+    db.graph.registerFallbackLoadBackend(db.spaceId, ownBackend);
+    const ref = db.makeRef(address);
+    expect(ref.target).toBeUndefined();
+    expect(await ref.tryLoad()).toBeUndefined();
+    expect(asked).toEqual([]);
 
-    for (const uri of [address, URI.make(`echo-fk:${db.spaceId}:crm:organizations/12`)]) {
-      const ref = db.makeRef(uri);
-      expect(ref.target).toBeUndefined();
-      expect(await ref.tryLoad()).toBeUndefined();
-      expect(await resolve(uri).wait()).toBeUndefined();
-    }
+    db.graph.registerFallbackLoadBackend(otherSpaceId, backendOf(rows, { cached: false }));
+    expect(await ref.load()).toBe(row);
+    expect(new Set(asked)).toEqual(new Set([address]));
+    expect(own).toEqual([]);
+  });
+
+  test('another spelling of an address resolves to nothing and asks nothing', async ({ expect }) => {
+    const row = await makeRow('Row', 'organizations/12');
+    db.graph.registerFallbackLoadBackend(db.spaceId, backendOf(new Map([[Obj.getURI(row), row]]), { cached: true }));
+    const uri = URI.make(`echo-fk:${db.spaceId}:crm:organizations/12`);
+    const ref = db.makeRef(uri);
+    expect(ref.target).toBeUndefined();
+    expect(await ref.tryLoad()).toBeUndefined();
+    expect(await resolve(uri).wait()).toBeUndefined();
     expect(asked).toEqual([]);
   });
 

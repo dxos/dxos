@@ -354,10 +354,11 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 
   /**
    * Route a URI to its resolution backend: registry for `dxn:` and a single-space backend for a
-   * space-qualified `echo:` EID. An `echo-fk:` address goes to the fallback backend of its space alone,
-   * as the space's own objects are never what it names. A space-less EID is unroutable here — callers
-   * qualify relative URIs to a space (via {@link #qualifyToContext} for request roots, or the owning
-   * space for discovered strong-dependency edges) before routing.
+   * space-qualified `echo:` EID. An `echo-fk:` address goes to the fallback backend of the space it
+   * names alone, whichever space the ref is in, as a space's own objects are never what it names. A
+   * space-less EID is unroutable here — callers qualify relative URIs to a space (via
+   * {@link #qualifyToContext} for request roots, or the owning space for discovered strong-dependency
+   * edges) before routing.
    */
   #routeBackend(uri: URI.URI): LoadBackend | undefined {
     if (DXN.isDXN(uri)) {
