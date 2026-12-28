@@ -47,7 +47,7 @@ Each worker has an environment, and runs the modules that list it:
 | Worker         | Environment      | Started by      | Modules it runs                                              |
 | -------------- | ---------------- | --------------- | ------------------------------------------------------------ |
 | main worker    | `plugin-worker`  | the leader tab  | what every tab needs before it can open: the client services |
-| compute worker | `compute-worker` | the main worker | operation handlers, skills, and the services they use        |
+| compute worker | `compute-worker` | the main worker | skills, and the services operations use; handlers are data [F-4] |
 
 ## Interface
 
@@ -113,8 +113,8 @@ feat F-3: Module code
           module code
   req F-3.2:
     when: a plugin is defined
-    then: a module says where it runs by its `environments`. The shared makers for operation handlers, skills,
-          service providers and settings list `compute-worker` by default, and a surface never does.
+    then: a module says where it runs by its `environments`. The shared makers for skills, service providers and
+          settings list `compute-worker` by default, and a surface never does.
           `Capability.workerModule` makes a module for the main worker alone
   req F-3.3:
     when: a plugin is loaded by URL rather than built with the app
@@ -125,6 +125,62 @@ feat F-3: Module code
   req F-3.5:
     when: a module fails to load in a child
     then: only what that module contributes is missing; other plugins go on
+```
+
+```mdl
+feat F-4: Capabilities as data
+  req F-4.1:
+    when: a plugin lists a contribution under `capabilities` in its `dx.config.ts`, made with `Capability.contribute` as in a module
+    then: the build evaluates it and writes it to the manifest as JSON; a host reads it without activating the
+          plugin or loading its code
+  req F-4.2:
+    when: a contribution holds code, such as the handler in `Operation.lazyHandler(() => import(...))`
+    then: the import carries the `module-url` attribute, as module bodies do, and the manifest holds the URL of its chunk
+  req F-4.3:
+    when: the capability's tag has no codec
+    then: the build fails and names the capability. Any capability may gain a codec; `Capabilities.OperationHandler` is the first
+  req F-4.4:
+    when: a worker needs a handler
+    then: it finds the operation by key in the manifests of the enabled plugins and imports that one chunk. The
+          definition with its live schemas comes from the chunk, so none is rebuilt from JSON
+  req F-4.5:
+    when: an operation declares `Capability.Service`
+    then: the compute worker's build leaves out its handler, which could not run there
+  req F-4.6:
+    when: a list of operations is read with their schemas, such as an agent's tools
+    then: the records come from `operations.json`, which is fetched on first need
+```
+
+```mdl
+type ManifestCapabilities
+  desc: The `capabilities` field of `manifest.json`. Small, since the page loads the manifest of every enabled plugin at boot.
+  fields:
+    operations: OperationEntry[]
+    records: string                    # URL of `operations.json`: `PersistentOperation[]`, as `Operation.serialize` makes them
+```
+
+```mdl
+type OperationEntry
+  desc: What a host needs to find an operation, decide whether it can run it, and import it.
+  fields:
+    key: OperationKey
+    services: string[]                 # keys of the services it declares
+    handler: string                    # URL of the chunk whose default export is the operation with its handler
+```
+
+A plugin's contribution then reads:
+
+```ts
+capabilities: [
+  Capability.contribute(
+    Capabilities.OperationHandler,
+    OperationHandlerSet.lazy([
+      QaOperation.CreatePlan.pipe(
+        Operation.lazyHandler(() => import('./src/operations/create-plan.ts', { with: { type: 'module-url' } })),
+      ),
+    ]),
+  ),
+],
 ```
 
 ## Scenarios
@@ -199,4 +255,36 @@ decision D-6: Running URL-loaded plugins in a worker is deferred; until then the
   for: user:dmaretskyi
   affects: [F-3.3]
   why: Such a plugin finds shared packages through the page's import map, which a worker does not have.
+```
+
+```mdl
+decision D-7: `dx.config.ts` gets a `capabilities` list that contributes with the same API as a module does, and the build serializes it to JSON. In theory any capability can be listed; operation handlers are the first.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-4]
+```
+
+```mdl
+decision D-8: The purpose of [D-7] is that a worker can discover and import operations directly.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-4.4]
+```
+
+```mdl
+decision D-9: The manifest holds a short entry per operation, and the full records with their schemas go in a separate `operations.json`. Fills in [D-7].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ManifestCapabilities, OperationEntry, F-4.6]
+  why: Serialized, 523 operations of 68 plugins take 1284 KB (164 KB with gzip), and their schemas are 82% of it. The median plugin has 8 KB, but the largest has 214 KB. The page loads the manifest of every enabled plugin at boot, while finding and importing a handler needs no schema.
+  rejected: One file per operation, which would turn listing an agent's tools into hundreds of requests.
+```
+
+```mdl
+decision D-10: `operations.json` has the shape of the `operations` of EDGE's plugin catalog (`org.dxos.app-framework.edge-plugins#PluginCatalog`), so the build can write that part of the catalog, which today comes from running the plugin when it is published. Fills in [D-7].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ManifestCapabilities]
 ```

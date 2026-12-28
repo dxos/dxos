@@ -18,7 +18,8 @@ A tab can run a process in three places, and names the place with the flag it al
 
 The public API stays as it is. `Operation.invoke`, `Process.Manager` and `Agent.Service` keep their members,
 and `on` and `location` gain the value `worker` [F-1]. The agent service always runs in the worker [F-4]. An
-operation that needs the UI runs in a tab, whoever invokes it [F-3].
+operation that needs the UI runs in a tab; how the worker reaches one is an open question that blocks moving the
+agents [Q-1].
 
 **Today** every tab builds its own `ProcessManager`, `AgentService` and `TriggerDispatcher`, and all of them
 share one IndexedDB store with no owner recorded. Each tab revives every stored agent, so two tabs run the
@@ -60,6 +61,7 @@ uses org.dxos.services: Defines providers, their lifecycles, and the pruning of 
 | `feat`     | `org.dxos.mdl.feat@1.0`     |
 | `scenario` | `org.dxos.mdl.scenario@1.0` |
 | `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
 
 ## Workers
 
@@ -176,20 +178,6 @@ service AgentService
     its `SessionAnnotation`. `hydrate` is not served: the worker revives its sessions when it starts [F-7.1].
 ```
 
-One interface goes the other way, from the worker to a tab, on the reverse port the session already has. It is
-declared as an rpc group in `@dxos/protocols`, beside `ComputeService`, and a tab serves exactly its two ops.
-
-```mdl
-service TabOperations
-  desc: Served by each tab. Runs an operation the worker cannot run itself [F-3.2].
-  ops:
-    TabOperations.invoke(request: TabInvocation) → Json                             # interrupting the call interrupts the handler
-    TabOperations.watchFocus() → Stream<boolean>                                    # the worker picks the last focused tab [F-3.3]
-  errors:
-    NoHandlerError: as in `@dxos/compute`; no enabled plugin of this tab handles the key
-  note: Today the reverse port carries only `RTCService`.
-```
-
 ### Types
 
 ```mdl
@@ -198,7 +186,7 @@ type SpawnRequest
     `Process.SpawnOptions` in wire form, with what to run. `ProcessProtocol.SpawnProcessRequest` is the
     form EDGE takes; this one adds what EDGE does not accept yet [D-19].
   fields:
-    run: Operation | Script
+    run: Ref<Operation.Operation> | Script   # `Operation.Operation` of `@dxos/compute`: an operation record or a stored script; or a script inline
     input?: Json                       # submitted at once, so an invocation is one call
     name?: string
     parentPid?: ProcessId
@@ -207,10 +195,7 @@ type SpawnRequest
     traceMeta?: TraceMeta
     origin?: DatabaseOrigin
     authority?: Authority
-    heads?: DocumentHeads              # what the caller wrote and the process must see [F-2.3]
-  variants:
-    Operation: { key: OperationKey }   # plain or durable; the worker finds the handler
-    Script: { definition: ScriptDefinition }   # a script is data, so it crosses whole
+    versions?: Record<URI, Obj.Version>   # the objects the caller wrote, at the versions the process must see [F-2.3]
 ```
 
 ```mdl
@@ -218,17 +203,6 @@ type TabId = string
   desc: |
     Names a tab across reloads. The `clientId` of `@dxos/worker-framework` names one connection and is new after
     each reload, so it cannot name the tab's stored processes [F-7.6].
-```
-
-```mdl
-type TabInvocation
-  fields:
-    key: OperationKey
-    input: Json
-    environment: { space?: SpaceId, conversation?: URI }
-    traceMeta: TraceMeta
-    origin?: DatabaseOrigin
-    heads?: DocumentHeads
 ```
 
 ## Features
@@ -268,7 +242,8 @@ feat F-2: A process in the worker behaves as a local one
   req F-2.3:
     when: a caller writes an object and then starts a process in the worker
     then: the process reads that write; and once its result arrives, the caller reads what the process
-          wrote. Each side saves its changes and sends the document heads; the other waits for them
+          wrote. Each side saves its changes and sends the version of each object it wrote (`Obj.Version`); the
+          other waits for them
   req F-2.4:
     when: any tab lists or attaches to a process in the worker
     then: it can, whichever tab started it; every tab sees one process with one pid
@@ -288,16 +263,8 @@ feat F-3: Operations that need a tab
           never counts `Capability.Service` as provided, because the worker's capabilities are a subset of
           a tab's and a handler reading them would find some missing
   req F-3.2:
-    when: it cannot, and an enabled plugin has the operation
-    then: it starts a process whose body is one `TabOperations.invoke`; so the call has a pid, a parent
-          and a trace, and consent and authority are checked in the worker before anything reaches a tab
-  req F-3.3:
-    when: the worker picks the tab
-    then: it takes the tab the process was started from, whose `TabId` the process keeps, if that is still open, else the one focused last;
-          a child process inherits the tab of its parent
-  req F-3.4:
-    when: the chosen tab closes before it answers
-    then: an idempotent operation is sent to another tab; any other fails, since it may have taken effect
+    when: it cannot provide a service the operation declares
+    then: the operation fails and names the service. How it reaches a tab instead is open, and blocks [F-4] [Q-1]
   req F-3.5:
     when: a tab-bound operation should run in the worker
     then: its author replaces `Capability.Service` with the narrower services it uses; nothing else marks
@@ -315,10 +282,10 @@ feat F-4: Agents
     then: one `AgentService`, in the worker, takes both in turn; the session has one process
   req F-4.3:
     when: an agent calls a tool
-    then: the tool's operation runs in the worker, or in a tab by [F-3]
+    then: the tool's operation runs in the worker; one that needs a tab waits on [Q-1]
   req F-4.4:
     when: a plugin runs only in a tab
-    then: its skills are still offered to agents, from the catalog the plugin worker holds, and its operations run by [F-3.2]
+    then: its skills are still offered to agents, from the catalog the plugin worker holds, and its operations wait on [Q-1]
   req F-4.5:
     when: an agent evaluates code
     then: the compute worker starts the sandbox worker and is its host; killing it on a timeout leaves the
@@ -332,7 +299,7 @@ feat F-5: What the user sees
     then: every tab showing the session shows it as it is written
   req F-5.2:
     when: a process with `notify` changes state
-    then: one tab shows the notification, picked as in [F-3.3]
+    then: one tab shows the notification; which one waits on [Q-1]
   req F-5.3:
     when: an agent asks for consent
     then: the request card shows in every tab that shows the session, and the first answer, from any tab,
@@ -397,7 +364,7 @@ scenario T-1: One agent turn with two tabs
 ```
 
 ```mdl
-scenario T-2: An agent opens a document
+scenario T-2: An agent opens a document (blocked on [Q-1])
   given: an agent running in the worker, asked from the second of two tabs
   when: it calls an operation that declares `Capability.Service` and changes the layout
   then:
@@ -617,4 +584,53 @@ decision D-22: `ComputeService.syncPlugins` and its types are removed, and the r
   affects: [ComputeService, F-3.2, F-4.4, F-6]
   supersedes: D-15
   why: `ProcessManager` already asks only for an `OperationHandlerProvider` and a `ServiceBroker`, so compute needs no word for a plugin. The CLI and tests can then host the same service without plugins.
+```
+
+```mdl
+decision D-23: The worker does not call back into a tab. How an operation in the worker reaches the UI is left open, and is to be settled before the work that depends on it. The direction to explore is events and effects.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-3]
+```
+
+```mdl
+question Q-1: How does an operation that runs in the worker act on the UI, such as an agent that opens a document?
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2, F-4.3, F-4.4, F-5.2]
+  options:
+    - Effects: the operation runs in the worker and returns or emits a description of the UI change (`open this object`); tabs watch for effects and one applies it. Nothing waits on a tab, so an operation cannot read an answer from the UI.
+    - Claiming: the call becomes a process marked as needing a tab; a tab that watches the process tree claims it, runs the handler and reports the result. The operation is unchanged and its caller gets the result, but waits for a tab.
+    - Both: effects for changes to the UI, claiming for the operations that return something only a tab knows.
+```
+
+```mdl
+decision D-24: `TabOperations` and its types are removed. [Q-1] blocks moving `AgentService` to the worker, since an agent calls operations that need a tab. It does not block `ComputeService`, `on: 'worker'`, triggers or the plugin worker, where an operation that needs a tab fails and names the service. The part of [D-12] that sends work to a tab waits too. Fills in [D-23].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2, F-4]
+```
+
+```mdl
+decision D-25: What the caller wrote is passed as ECHO object versions, not as document heads.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [SpawnRequest, F-2.3]
+```
+
+```mdl
+decision D-26: What to run is passed as a reference to an operation or a script, or as an inline script, with the common operation type.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [SpawnRequest]
+```
+
+```mdl
+decision D-27: The types are `Obj.Version`, one for each object written, and `Operation.Operation`. A plugin's operation is referenced by its registry key. Fills in [D-25] and [D-26].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SpawnRequest]
 ```
