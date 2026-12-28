@@ -15,14 +15,19 @@ import { Type } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { HttpAdapter, type Mount, OpenAlex, Projection, ProjectionMount, type SourceAdapter } from '@dxos/echo-orm';
 import { layerMemory } from '@dxos/sql-sqlite/Platform';
-import { Organization, Person } from '@dxos/types';
+import { Employer, Organization, Person } from '@dxos/types';
 
 import * as Publication from '../types/Publication.ts';
 
 export const BASE_URL = 'https://api.openalex.org';
 
 /** The types the catalog is mapped onto, which a database must know before the mount is attached. */
-export const types: Type.AnyEntity[] = [Organization.Organization, Person.Person, Publication.Publication];
+export const types: Type.AnyEntity[] = [
+  Organization.Organization,
+  Person.Person,
+  Publication.Publication,
+  Employer.Employer,
+];
 
 const mappedType = (type: Type.AnyEntity) => ({
   typename: Type.getTypename(type),
@@ -68,6 +73,16 @@ export const mount: Mount.Mount = {
           kind: 'ref',
           field: 'organization',
           columns: ['last_known_institutions.0.id'],
+          target: Type.getTypename(Organization.Organization),
+          filter: 'last_known_institutions.id',
+        },
+      ],
+      // An author has several institutions, and a person one `organization`, so all of them are employers.
+      relations: [
+        {
+          typename: Type.getTypename(Employer.Employer),
+          version: Type.getVersion(Employer.Employer),
+          columns: ['last_known_institutions.*.id'],
           target: Type.getTypename(Organization.Organization),
           filter: 'last_known_institutions.id',
         },

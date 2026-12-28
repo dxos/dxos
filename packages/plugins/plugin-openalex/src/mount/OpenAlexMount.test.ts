@@ -7,11 +7,11 @@ import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
 import { describe, onTestFinished, test } from 'vitest';
 
-import { Filter, Obj, Query, Type } from '@dxos/echo';
+import { Filter, Obj, Query, Ref, Relation, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { Person } from '@dxos/types';
+import { Employer, Organization, Person } from '@dxos/types';
 
 import { Publication } from '#types';
 
@@ -59,6 +59,38 @@ describe('OpenAlexMount', () => {
 
     await EffectEx.runPromise(Scope.close(scope, Exit.void));
     expect(await db.query(Filter.type(Publication.Publication)).run()).toHaveLength(0);
+  });
+
+  test('reads every institution of an author as an employer, from either end', async ({ expect }) => {
+    const db = await openDatabase();
+    const service = makeOpenAlexService(SIZE);
+    const scope = Scope.makeUnsafe();
+    onTestFinished(() => EffectEx.runPromise(Scope.close(scope, Exit.void)));
+    await EffectEx.runPromise(OpenAlexMount.attach(db, { fetch: service.fetch }).pipe(Scope.provide(scope)));
+
+    const [organization] = await db.query(Filter.type(Organization.Organization)).run();
+    const employed = await db.query(Query.select(Filter.id(organization.id)).targetOf(Employer.Employer)).run();
+    expect(employed.length).toBeGreaterThan(0);
+    expect(employed.every((relation) => Relation.getTarget(relation).id === organization.id)).toBe(true);
+
+    // Authors whose first institution is another one are employed here too, which the one ref of a person leaves out.
+    const first = await db.query(Filter.type(Person.Person, { organization: Ref.make(organization) })).run();
+    const people = employed.map((relation) => Relation.getSource(relation));
+    expect(people.every((person) => Obj.instanceOf(Person.Person, person))).toBe(true);
+    expect(people.length).toBeGreaterThan(first.length);
+    expect(people.map(({ id }) => id)).toEqual(expect.arrayContaining(first.map(({ id }) => id)));
+
+    const [{ id: personId }] = people;
+    const employers = await db.query(Query.select(Filter.id(personId)).sourceOf(Employer.Employer)).run();
+    expect(employers.map((relation) => Relation.getTarget(relation).id)).toContain(organization.id);
+    expect(employers.every((relation) => Relation.getSource(relation).id === personId)).toBe(true);
+    expect(employers.length).toBeGreaterThan(1);
+    expect(new Set(employers.map((relation) => Relation.getTarget(relation).id)).size).toBe(employers.length);
+    expect(new Set(employers.map((relation) => Relation.getTargetURI(relation))).size).toBe(employers.length);
+
+    // A relation that is shown is found again by its id, as a selection of it is.
+    const [again] = await db.query(Query.select(Filter.id(employed[0].id))).run();
+    expect(again).toBe(employed[0]);
   });
 
   test('keeps the key out of what a failed query reports', async ({ expect }) => {

@@ -12,6 +12,7 @@ import type * as SqlError from 'effect/sql/SqlError';
 
 import { Obj, type Ref } from '@dxos/echo';
 import { type QueryAST } from '@dxos/echo-protocol';
+import { ATTR_RELATION_SOURCE } from '@dxos/echo/internal';
 import { EFK, type SpaceId } from '@dxos/keys';
 
 import * as Federator from './Federator.ts';
@@ -102,6 +103,23 @@ const withErrors = (adapter: SourceAdapter.SourceAdapter): SourceAdapter.SourceA
   limits: () => adapter.limits(),
 });
 
+/** The ids a query selects by and by nothing else, below the clauses that scope and cut it. */
+const selectedIds = (query: QueryAST.Query): readonly string[] => {
+  switch (query.type) {
+    case 'limit':
+    case 'options':
+    case 'from':
+      return selectedIds(query.query);
+    case 'select': {
+      const { filter } = query;
+      const isById = filter.type === 'object' && filter.typename === null && Object.keys(filter.props).length === 0;
+      return isById ? (filter.id ?? []) : [];
+    }
+    default:
+      return [];
+  }
+};
+
 /**
  * Projects the rows of foreign databases and services as ECHO objects.
  * Rows stay in their source: only those a query returned become objects, and those are held weakly.
@@ -147,10 +165,20 @@ export const make = ({
     /** By address, or by id for a projection with no space. */
     const live = new Map<string, WeakRef<Obj.Unknown>>();
     const cached = (key: string) => live.get(key)?.deref();
+    /**
+     * The key in `live` of each relation, by id. A relation is made from the row of its source, which its id does not
+     * name, so one that a query asks for by id is found only while it is live.
+     */
+    const relations = new Map<string, string>();
     const registry = new FinalizationRegistry<string>((key) => {
       // The row may have become a new object since the old one was collected.
       if (!cached(key)) {
         live.delete(key);
+        for (const [id, relation] of relations) {
+          if (relation === key) {
+            relations.delete(id);
+          }
+        }
       }
     });
 
@@ -176,6 +204,9 @@ export const make = ({
       }
       live.set(key, new WeakRef(created));
       registry.register(created, key);
+      if (ATTR_RELATION_SOURCE in row) {
+        relations.set(row.id, key);
+      }
       return created;
     });
 
@@ -185,7 +216,8 @@ export const make = ({
         .query({ query, ...request })
         .pipe(Effect.provideService(SourceErrors, errors));
       const start = performance.now();
-      const objects = (yield* Effect.forEach(rows, materialize)).filter((object) => object !== undefined);
+      const read = (yield* Effect.forEach(rows, materialize)).filter((object) => object !== undefined);
+      const objects = [...read, ...selectedIds(query).flatMap((id) => cached(relations.get(id) ?? '') ?? [])];
       return {
         objects,
         next,

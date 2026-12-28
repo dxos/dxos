@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 
 import { DXN, Ref, Type } from '@dxos/echo';
 import { random } from '@dxos/random';
-import { Organization, Person } from '@dxos/types';
+import { Employer, Organization, Person } from '@dxos/types';
 
 import type * as Mount from '../Mount.ts';
 
@@ -87,6 +87,16 @@ export const openAlexMount: Mount.Mount = {
           kind: 'ref',
           field: 'organization',
           columns: ['last_known_institutions.0.id'],
+          target: Type.getTypename(Organization.Organization),
+          filter: 'last_known_institutions.id',
+        },
+      ],
+      // An author has several institutions, and a person one `organization`, so all of them are employers.
+      relations: [
+        {
+          typename: Type.getTypename(Employer.Employer),
+          version: Type.getVersion(Employer.Employer),
+          columns: ['last_known_institutions.*.id'],
           target: Type.getTypename(Organization.Organization),
           filter: 'last_known_institutions.id',
         },

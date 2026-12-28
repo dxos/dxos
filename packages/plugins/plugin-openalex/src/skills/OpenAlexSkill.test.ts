@@ -22,7 +22,8 @@ describe('OpenAlexSkill', () => {
   test('gives the query tool and names every type of the catalog', ({ expect }) => {
     const skill = OpenAlexSkill.make();
     expect(skill.tools).toEqual(Skill.toolDefinitions({ operations: [SpaceOperation.QueryObjects] }));
-    for (const type of OpenAlexMount.types) {
+    // The query tool asks by type, and a relation is found from one of its ends.
+    for (const type of OpenAlexMount.types.filter((type) => !Type.isRelation(type))) {
       expect(skill.instructions.source.target?.content).toContain(Type.getTypename(type));
     }
   });

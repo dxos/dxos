@@ -53,6 +53,7 @@ type Mount
   fields:
     institutions: Organization    # name, website
     authors: Person               # fullName, organization (the first last-known institution)
+    employers: Employer           # one relation from an author to each last-known institution
     works: Publication
 ```
 
@@ -294,6 +295,15 @@ decision D-13: Mounting into spaces and the shape of the skill moved to plugin-o
   for: user:richburdon
   why: The user asked for a base plugin after the skill of [D-12], so that a second source brings only its types, its
     connector and its adapter.
+```
+
+```mdl
+decision D-14: Each last-known institution of an author is an `Employer` relation from the person to the organization.
+  The `organization` ref of the person stays, and holds the first of them.
+  date: 2026-12-28
+  by: user:richburdon
+  why: An author has several institutions and a person one `organization`, so the ref alone lists an institution's
+    people short. The ref stays because echo-orm's own tests and spec read it.
 ```
 
 ## Appendix: Extension Definitions
