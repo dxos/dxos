@@ -37,10 +37,16 @@ describe('ChatLock', () => {
 
   it.live('a request withdrawn before it is granted leaves the chat free', () =>
     Effect.gen(function* () {
-      const request = yield* ChatLock.ifFree(CHAT, () => Effect.void).pipe(
-        Effect.forkChild({ startImmediately: true }),
-      );
-      yield* Fiber.interrupt(request);
+      const { locks } = navigator;
+      // Node grants within the call; a browser asks another process, and so grants later.
+      const request = (name: string, options: LockOptions, granted: LockGrantedCallback<void>) =>
+        locks.request(name, options, async (lock) => {
+          await new Promise((resolve) => setTimeout(resolve));
+          return granted(lock);
+        });
+      vi.stubGlobal('navigator', { locks: { request } });
+      const asked = yield* ChatLock.ifFree(CHAT, () => Effect.void).pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Fiber.interrupt(asked);
       expect(yield* ChatLock.exclusive(CHAT, (hold) => Effect.succeed(hold.sole), Effect.void)).toBe(true);
     }),
   );

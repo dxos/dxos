@@ -4,6 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
+import { expect } from 'storybook/test';
 
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
@@ -77,4 +78,13 @@ export const WaitingNarrow: Story = {
       </div>
     ),
   ],
+  play: async ({ canvas, canvasElement }) => {
+    const own = await canvas.findByText(/^Check whether/);
+    const other = canvas.getByText(/^Give the agent/);
+    // Both are cut short, the thread's own the least, and the other one not to a letter.
+    await expect(other.clientWidth).toBeGreaterThan(60);
+    await expect(own.clientWidth).toBeGreaterThan(other.clientWidth);
+    const row = canvasElement.querySelector('[data-lane-status]');
+    await expect(row?.scrollWidth).toBe(row?.clientWidth);
+  },
 };

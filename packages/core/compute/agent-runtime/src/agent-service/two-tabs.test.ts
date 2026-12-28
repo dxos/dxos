@@ -394,6 +394,28 @@ describe('a chat open in two tabs', () => {
   }
 
   it.live(
+    'a stop ends dead turns when no process is left to end them',
+    Effect.fnUntraced(
+      function* (_) {
+        started = undefined;
+        release = undefined;
+        const session = yield* AgentService.createSession({ skills: [GateSkill] });
+        yield* session.submitPrompt('What is 17 times 23?');
+        yield* session.waitForCompletion();
+        yield* beginMainAndForkTurns(session.feed);
+        expect(yield* taken(session.feed)).toMatchObject({ openTurns: 2 });
+
+        yield* session.terminate();
+        yield* waitFor(session.feed, ({ openTurns, running }) => openTurns === 0 && running === 0);
+      },
+      Effect.scoped,
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 40_000 },
+  );
+
+  it.live(
     'dead turns take no slot of the limit and hold up no wait',
     Effect.fnUntraced(
       function* (_) {

@@ -58,8 +58,8 @@ export const make = (
   db: Database.Database,
   { delegate = false }: ThreadToolkitOptions = {},
 ): OpaqueToolkit.OpaqueToolkit => {
-  // Waits a model calls side by side run one after another: the others see one wait of a thread, and a second one that
-  // did not show could close a circle.
+  // Code a model writes can call it several times at once; the others see one wait of a thread, and a second one that did
+  // not show could close a circle.
   const oneWait = Semaphore.makeUnsafe(1);
   // The model names the thread by the id it was given; one that is not a thread id names no thread.
   const wait = ({ thread }: { thread: string }) =>
