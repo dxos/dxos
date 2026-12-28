@@ -165,7 +165,7 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [x] **An in-process OpenAlex service for tests** — fixture rows; filter, order, cursor, key and count parameters; the read part of the contract suite runs on it (F-15.16, T-13 to T-16).
 - [x] **Recorded responses of the live service** — one per collection, to fix the record shapes.
 - [x] **Mount validation against the live service** (F-15.15).
-- [ ] **An `OpenAlex` story in `stories-orm`** — the service allows any origin, so the story can call it from the browser; paging past the first page needs a free API key, held in `.secrets/`.
+- [x] **An `OpenAlex` story in `stories-orm`** — the service allows any origin, so the story can call it from the browser; paging past the first page needs a free API key, held in `.secrets/`. Done: `OpenAlex` (live, no key) and `OpenAlex (fixture)`, with publications, stars, labels and a PDF view.
 - [ ] **A research demo: the assistant reads OpenAlex through the mount** — a story in which the assistant answers a research question ("who publishes on X at institution Y, and what are their most cited works?") by querying the mounted `Organization`, `Person` and `Work` types with the ECHO query tools it already has; no OpenAlex-specific tool. Needs the `OpenAlex` story's mount, and decisions on which assistant tools query a mounted type and how a truncated or limited answer is told to the model.
 - [ ] **An integer codec** — a `number` field cannot say it holds integers, so `year >= 2020` over a web API returns a cut answer (an inclusive bound is exact only for integers).
 - [ ] **Ask the fallback backend after an empty feed search** — when a space has a known feed, a cold mapped-row load starts feed polling and never reaches the fallback; a change to Hypergraph's load flow, for the echo-client maintainer (PR #14947 review thread).
@@ -182,8 +182,13 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [ ] **No `total` beside a text filter, against scenario T-13** — the adapter may drop rows the service counted; a profile could declare which parameters match exactly.
 - [ ] **A multi-source walk loses `total` once one source has ended** — keeping it needs a place in the page cursor.
 - [ ] **A reverse lookup of more than 100 keys resumes by batch number** — a key set that changes between pages can lose or repeat rows unmarked; put a fingerprint of the key set in the page token.
-- [ ] **A fallback backend registered from inside a listener** during a replacement or an unregister can leave loads waiting on, or skipped past, the wrong backend; a synchronous answer can also leave an entry in the fallback-load table (PR #14947 re-review, `hypergraph.ts`).
+- [x] **A fallback backend registered from inside a listener** during a replacement or an unregister can leave loads waiting on, or skipped past, the wrong backend; a synchronous answer can also leave an entry in the fallback-load table (PR #14947 re-review, `hypergraph.ts`). Fixed with the per-invocation token.
 - [ ] **A ref target is resolved to the first mount that maps its type** — another source's keys can be sent to a web API as filter values; decide whether a mount may name the source of a ref target.
 - [ ] **Hash ids changed with the composite-key encoding** — stars, notes and id-store rows saved for hash-id rows in an existing space are orphaned; no migration.
 - [ ] **Smaller gaps from the whole-branch review** — an id equal to its `strip` prefix reads as row 0; a SQL mount may declare `many` unchecked; a `*` path shared by a `many` ref and another field; text with a zero byte in a SQL column with no codec; `SPEC.mdl` cursor `missing` lacks `limited` and F-5.1 should cover bare ids only (spec owner).
+- [ ] **A mapped row is not checked against its ECHO type in `echo-orm`** — the stories drop a row that does not fit (a live `website` with `#`) and count it; decide whether the federator should do this for every caller.
+- [ ] **The OpenAlex test mount has no institution filter on works** — the stories list the works of the first 50 people of an organization instead; add the filter to list an organization's works exactly.
+- [ ] **A publication's PDF is a plain `iframe`** — `Media.Player` shows no PDF and plugin-file's `Preview` is not exported; most publishers refuse framing, so a link opens it in a new tab.
+- [ ] **A replicated person is missing from his organization's people list** in `Mounted` ("Aaron Replicated"); present before the latency change.
+- [ ] **A ref operand qualified with the mount's own space is cut** — a source does not know its space; pass the space to the federator to answer these exactly.
 
