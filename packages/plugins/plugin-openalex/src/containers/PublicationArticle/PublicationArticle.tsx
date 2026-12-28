@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -29,7 +29,7 @@ export type PublicationArticleProps = AppSurface.ObjectArticleProps<Publication.
 export const PublicationArticle = ({ role, subject, attendableId }: PublicationArticleProps) => {
   const { t } = Hooks.useTranslation(OpenAlexNamespace.key);
   const loaded = usePdf(subject.pdf);
-  const [reading, setReading] = useState(false);
+  const [reading, open, close] = useReading();
 
   return (
     // No `dx-document`: a PDF uses the full width of the plank.
@@ -38,12 +38,7 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
         <Preview.Root type={PDF} url={loaded.url} name={`${subject.title}.pdf`} attendableId={attendableId}>
           <Panel.Header>
             <Preview.Toolbar>
-              <Button.Root
-                iconOnly
-                icon='ph--arrow-left--regular'
-                label={t('pdf-close.label')}
-                onClick={() => setReading(false)}
-              />
+              <Button.Root iconOnly icon='ph--arrow-left--regular' label={t('pdf-close.label')} onClick={close} />
             </Preview.Toolbar>
           </Panel.Header>
           <Panel.Body asChild>
@@ -60,17 +55,18 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
                   <Surface.Surface type={AppSurface.CardContent} data={{ subject }} limit={1} />
                 </Card.Body>
               </ObjectCard.Root>
-              <Flex column gap='form' classNames='dx-card-max-width items-start'>
+              <Flex column gap='form' classNames='dx-card-max-width'>
                 <Field.Root>
                   <Field.Label>{t('pdf.label')}</Field.Label>
                 </Field.Root>
                 {loaded?.url ? (
-                  <Button.Root icon='ph--file-pdf--regular' onClick={() => setReading(true)}>
+                  <Button.Root classNames='self-start' icon='ph--file-pdf--regular' onClick={open}>
                     {t('pdf-read.label')}
                   </Button.Root>
                 ) : loaded ? (
                   // A publisher that answers only a reader's own browser.
                   <Button.Root
+                    classNames='self-start'
                     icon='ph--arrow-square-out--regular'
                     onClick={() => window.open(subject.pdf, '_blank', 'noopener,noreferrer')}
                   >
@@ -91,6 +87,28 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
 };
 
 PublicationArticle.displayName = 'PublicationArticle';
+
+/**
+ * Whether the PDF is shown, with the ways in and out of it. Showing it adds an entry to the browser's history, so that
+ * Back returns to the record.
+ */
+const useReading = (): [reading: boolean, open: () => void, close: () => void] => {
+  const [reading, setReading] = useState(false);
+  useEffect(() => {
+    if (!reading) {
+      return;
+    }
+    const onPopState = () => setReading(false);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [reading]);
+  const open = useCallback(() => {
+    window.history.pushState(window.history.state, '', window.location.href);
+    setReading(true);
+  }, []);
+  const close = useCallback(() => window.history.back(), []);
+  return [reading, open, close];
+};
 
 /** A local address of the PDF at `address`, or none where it could not be read; undefined while it is read. */
 const usePdf = (address: string | undefined): { url?: string } | undefined => {
