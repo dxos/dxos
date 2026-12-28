@@ -2,10 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { type ComponentPropsWithoutRef, type MouseEvent, forwardRef, useMemo } from 'react';
 
-import { Obj } from '@dxos/echo';
-import { useObject } from '@dxos/echo-react';
+import { Entity } from '@dxos/echo';
 import { Listbox } from '@dxos/react-ui-list';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -21,8 +21,9 @@ const DEFAULT_ICON = 'ph--cube--regular';
 /** The name of a field takes a fixed track, so that values line up down a card and from card to card. */
 const FIELD_COLUMNS = ['5.5rem', 'fill'] as const;
 
-const RefItem = ({ path, label, target, many, count, targetLabel }: CardRef) => {
+const RefItem = ({ path, label: name, target, many, count, targetLabel, end }: CardRef) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
+  const label = end ? t(`object-card.${end}.label`) : name;
   return (
     <Listbox.Item id={path} data-testid='object-card.ref' data-path={path}>
       <Listbox.ItemIcon icon={target?.icon ?? DEFAULT_ICON} hue={target?.hue} />
@@ -41,7 +42,7 @@ const RefItem = ({ path, label, target, many, count, targetLabel }: CardRef) => 
 export type ObjectCardProps = Util.ThemedClassName<
   Omit<ComponentPropsWithoutRef<'div'>, 'children' | 'onSelect'> &
     CardModelOptions & {
-      object: Obj.Unknown;
+      object: Entity.Unknown;
       /** The card is the chosen one of its list. */
       selected?: boolean;
       /** The card is on the path to what is selected elsewhere, so it is marked without the selection's colour. */
@@ -54,8 +55,8 @@ export type ObjectCardProps = Util.ThemedClassName<
 >;
 
 /**
- * An object drawn from its schema: its label and type, the fields that have a value, and a row for each field that
- * holds a ref or a collection of them, nested ones included, which is selected on its own.
+ * An object or a relation drawn from its schema: its label and type, the fields that have a value, and a row for each field that
+ * holds a ref or a collection of them, nested ones and the ends of a relation included, which is selected on its own.
  */
 export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
   (
@@ -63,13 +64,13 @@ export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
     forwardedRef,
   ) => {
     const { t } = Hooks.useTranslation(ExplorerNamespace.key);
-    const [snapshot] = useObject(object);
-    const type = Obj.getType(object);
+    const snapshot = useAtomValue(Entity.atom(object));
+    const type = Entity.getType(object);
     const model = useMemo(
       () =>
         type
           ? createCardModel(type, snapshot, { types, refLabels })
-          : createUntypedCardModel(Obj.getTypename(snapshot) ?? '', snapshot.id),
+          : createUntypedCardModel(Entity.getTypename(snapshot) ?? '', snapshot.id),
       [type, snapshot, types, refLabels],
     );
     const items = useMemo(
@@ -78,7 +79,7 @@ export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
     );
     const handleClick = (event: MouseEvent<HTMLDivElement>) => {
       onClick?.(event);
-      onSelect?.({ additive: event.shiftKey || event.metaKey });
+      onSelect?.({ additive: event.shiftKey || event.metaKey || event.ctrlKey });
     };
     const { icon, hue, name } = model.type;
     const marked = selected || current;
@@ -112,7 +113,9 @@ export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
                   <Card.Text variant='muted' truncate title={label}>
                     {label}
                   </Card.Text>
-                  <Card.Text lines={2}>{value}</Card.Text>
+                  <Card.Text lines={2} classNames='wrap-anywhere'>
+                    {value}
+                  </Card.Text>
                 </Grid>
               </Card.Row>
             ))}

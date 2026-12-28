@@ -4,7 +4,7 @@
 
 import * as Option from 'effect/Option';
 
-import { Annotation, DXN, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, DXN, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { FormatAnnotation, TypeFormat } from '@dxos/echo/Format';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
@@ -125,9 +125,36 @@ export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel
 export const getTypeFields = (type: Type.AnyEntity, types: readonly Type.AnyEntity[] = []): SchemaField[] =>
   readFields(Type.getSchema(type).ast, createResolver([type, ...types]));
 
-/** Every place in a type that holds refs, in schema order; `types` name the targets as for `getTypeFields`. */
-export const getTypeRefs = (type: Type.AnyEntity, types: readonly Type.AnyEntity[] = []): SchemaRef[] =>
-  readRefs(Type.getSchema(type).ast, createResolver([type, ...types]));
+/** No property of a schema can have these names, so the ends of a relation never hide one of its fields. */
+export const SOURCE_PATH = '@source';
+export const TARGET_PATH = '@target';
+
+/**
+ * Every place in a type that holds refs, in schema order, after the ends of a relation; `types` name the targets as
+ * for `getTypeFields`.
+ */
+export const getTypeRefs = (type: Type.AnyEntity, types: readonly Type.AnyEntity[] = []): SchemaRef[] => {
+  const refs = readRefs(Type.getSchema(type).ast, createResolver([type, ...types]));
+  if (!Type.isRelation(type)) {
+    return refs;
+  }
+  const { source, target } = getRelationEnds(type);
+  return [createEndRef('source', source), createEndRef('target', target), ...refs];
+};
+
+const createEndRef = (end: RelationEnd, target: string | undefined): SchemaRef => {
+  const path = end === 'source' ? SOURCE_PATH : TARGET_PATH;
+  return {
+    path,
+    properties: [{ name: path }],
+    targets: target ? [target] : [],
+    many: false,
+    keyed: false,
+    owned: false,
+    end,
+    routes: [[{ kind: 'end', end }]],
+  };
+};
 
 /** A ref found in an object, with the key of the map that holds it. */
 export type RefTarget = { ref: Ref.Unknown; key?: string };
@@ -144,6 +171,10 @@ const followRoute = (value: unknown, [step, ...rest]: RefRoute, key?: string): R
     return [];
   }
   switch (step.kind) {
+    case 'end':
+      return Relation.isRelation(value) || Relation.isSnapshot(value)
+        ? [{ ref: Ref.fromURI(step.end === 'source' ? Relation.getSourceURI(value) : Relation.getTargetURI(value)) }]
+        : [];
     case 'property':
       return followRoute(Reflect.get(value, step.name), rest, key);
     case 'items':
@@ -299,8 +330,11 @@ const kindOf = (ast: SchemaAST.AST): string => {
   }
 };
 
+export type RelationEnd = 'source' | 'target';
+
 /** One step from an object towards the refs in it; `entries` leaves out the properties the schema declares by name. */
 type RefStep =
+  | { kind: 'end'; end: RelationEnd }
   | { kind: 'property'; name: string }
   | { kind: 'items'; from: number }
   | { kind: 'entries'; except: string[] };
@@ -321,6 +355,8 @@ export type SchemaRef = {
   keyed: boolean;
   /** Whether the object is the parent of what it refers to. */
   owned: boolean;
+  /** Which end of a relation it is, rather than a property. */
+  end?: RelationEnd;
   /** The ways to read the refs from an object, of which a union may have several. */
   routes: RefRoute[];
 };

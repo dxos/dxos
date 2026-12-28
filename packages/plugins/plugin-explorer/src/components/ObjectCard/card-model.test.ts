@@ -5,13 +5,32 @@
 import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
-import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, DXN, Format, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { Order, OrderItem, Product, Work } from '@dxos/echo-orm/testing';
-import { Organization, Person, Task } from '@dxos/types';
+import { Employer, Organization, Person, Task } from '@dxos/types';
 
+import { SOURCE_PATH, TARGET_PATH } from '../SchemaDiagram/index.ts';
 import { MAX_CARD_FIELDS, createCardModel, createUntypedCardModel, readableName } from './card-model.ts';
 
 describe('createCardModel', () => {
+  test('gives a relation a row for each end, and a title from them', ({ expect }) => {
+    const employer = Employer.make({
+      [Relation.Source]: Person.make({ fullName: 'Ada Lovelace' }),
+      [Relation.Target]: Organization.make({ name: 'Acme' }),
+      role: 'Engineer',
+    });
+    const model = createCardModel(Employer.Employer, employer, {
+      types: [Organization.Organization, Person.Person],
+      refLabels: { [SOURCE_PATH]: 'Ada Lovelace', [TARGET_PATH]: 'Acme' },
+    });
+    expect(model.label).toBe('Ada Lovelace → Acme');
+    expect(model.fields).toEqual([{ property: 'role', label: 'Role', value: 'Engineer' }]);
+    expect(model.refs).toMatchObject([
+      { path: SOURCE_PATH, end: 'source', target: { name: 'Person' }, count: 1, targetLabel: 'Ada Lovelace' },
+      { path: TARGET_PATH, end: 'target', target: { name: 'Organization' }, count: 1, targetLabel: 'Acme' },
+    ]);
+  });
+
   test('names the object, its type and the fields that have a value', ({ expect }) => {
     const company = Obj.make(Company, {
       name: 'Acme',

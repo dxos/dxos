@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Annotation, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, Entity, Ref, Type } from '@dxos/echo';
 import { TypeEnum, TypeFormat } from '@dxos/echo/Format';
 import { formatForDisplay } from '@dxos/schema';
 import { getHashHue } from '@dxos/ui-theme';
@@ -10,7 +10,10 @@ import { type Hue } from '@dxos/ui-types';
 import { capitalize } from '@dxos/util';
 
 import {
+  type RelationEnd,
   type SchemaField,
+  SOURCE_PATH,
+  TARGET_PATH,
   findType,
   getTypeFields,
   getTypeRefs,
@@ -49,6 +52,8 @@ export type CardRef = {
   keys?: string[];
   /** The label of the object a to-one ref points at, when the caller knows it. */
   targetLabel?: string;
+  /** Which end of a relation it is, rather than a field. */
+  end?: RelationEnd;
 };
 
 export type CardModel = {
@@ -75,18 +80,18 @@ export const MAX_CARD_FIELDS = 6;
 /** What a card shows of an object of that type. Reads its refs but never resolves them. */
 export const createCardModel = (
   type: Type.AnyEntity,
-  object: Obj.Unknown | Obj.Snapshot,
+  object: Entity.Unknown | Entity.Snapshot,
   { types = [], refLabels = {} }: CardModelOptions = {},
 ): CardModel => {
   const known = [type, ...types];
   const schemaFields = getTypeFields(type, types);
-  const label = titleOf(type, schemaFields, object);
+  const label = titleOf(type, schemaFields, object, refLabels);
   const fields = schemaFields.flatMap((field): CardField[] => {
     const value = formatField(field, Reflect.get(object, field.name));
     return value && value !== label ? [{ property: field.name, label: labelOf(field), value }] : [];
   });
   const refs = getTypeRefs(type, types).flatMap((ref): CardRef[] => {
-    const { path, properties, targets, many, keyed } = ref;
+    const { path, properties, targets, many, keyed, end } = ref;
     const found = readRefTargets(ref, object);
     // Structs such as an actor hold refs that are rarely set, whose rows would crowd out the rest.
     if (found.length === 0 && properties.length > 1) {
@@ -96,12 +101,13 @@ export const createCardModel = (
     return [
       {
         path,
-        label: properties.map(labelOf).join(' › '),
+        label: end ? readableName(end) : properties.map(labelOf).join(' › '),
         ...(targets.length === 1 && { target: describeType(known, targets[0]) }),
         many,
         count: found.length,
         ...(keyed && { keys: found.map(({ key }) => key ?? '') }),
         ...(targetLabel && { targetLabel }),
+        ...(end && { end }),
       },
     ];
   });
@@ -124,11 +130,15 @@ export const createUntypedCardModel = (typename: string, id: string): CardModel 
   refs: [],
 });
 
-const describeType = (types: readonly Type.AnyEntity[], typename: string): CardType => {
+/** Few relations have an icon of their own. */
+const RELATION_ICON = 'ph--arrows-left-right--regular';
+
+export const describeType = (types: readonly Type.AnyEntity[], typename: string): CardType => {
   const type = findType(types, typename);
   return {
     typename,
     name: shortTypename(typename),
+    ...(type && Type.isRelation(type) && { icon: RELATION_ICON }),
     ...(type ? getTypeStyle(type) : { hue: getHashHue(typename) }),
   };
 };
@@ -143,7 +153,7 @@ export const readableName = (name: string): string =>
     .map(capitalize)
     .join(' ');
 
-const labelOf = ({ name, title }: Pick<SchemaField, 'name' | 'title'>): string => title ?? readableName(name);
+export const labelOf = ({ name, title }: Pick<SchemaField, 'name' | 'title'>): string => title ?? readableName(name);
 
 /** Fields that name an object whose type does not say which of its fields is the label. */
 const TITLE_FIELDS = ['name', 'title', 'label', 'fullName', 'displayName', 'subject', 'key'];
@@ -151,7 +161,21 @@ const TITLE_FIELDS = ['name', 'title', 'label', 'fullName', 'displayName', 'subj
 /** A longer text is prose rather than a name. */
 const MAX_TITLE_LENGTH = 60;
 
-const titleOf = (type: Type.AnyEntity, fields: readonly SchemaField[], object: Obj.Unknown | Obj.Snapshot): string => {
+/** The title a card gives the object. */
+export const getEntityTitle = (
+  type: Type.AnyEntity,
+  object: Entity.Unknown | Entity.Snapshot,
+  types: readonly Type.AnyEntity[] = [],
+): string => titleOf(type, getTypeFields(type, types), object);
+
+const titleOf = (
+  type: Type.AnyEntity,
+  fields: readonly SchemaField[],
+  object: Entity.Unknown | Entity.Snapshot,
+  refLabels: Readonly<Record<string, string | undefined>> = {},
+): string => {
+  // What a relation joins tells it from others better than its fields do.
+  const ends = Type.isRelation(type) ? [refLabels[SOURCE_PATH], refLabels[TARGET_PATH]] : [];
   const textOf = (name: string): string | undefined => {
     const value: unknown = Reflect.get(object, name);
     return (typeof value === 'string' && value.trim()) || undefined;
@@ -160,6 +184,7 @@ const titleOf = (type: Type.AnyEntity, fields: readonly SchemaField[], object: O
   return (
     Annotation.getLabelWithSchema(Type.getSchema(type), object) ??
     TITLE_FIELDS.map(textOf).find((text) => text !== undefined) ??
+    (ends.length > 0 && ends.every(Boolean) ? ends.join(' → ') : undefined) ??
     texts.find((text) => text !== undefined && text.length <= MAX_TITLE_LENGTH && !isTimestamp(text)) ??
     keyOf(object) ??
     shortId(object.id)
@@ -167,8 +192,8 @@ const titleOf = (type: Type.AnyEntity, fields: readonly SchemaField[], object: O
 };
 
 /** The key the object has in its source; that of a row a mount maps is `<table>/<key>`, with each part URI-encoded. */
-const keyOf = (object: Obj.Unknown | Obj.Snapshot): string | undefined => {
-  const key = Obj.getMeta(object).keys[0]?.id.split('/').at(-1);
+const keyOf = (object: Entity.Unknown | Entity.Snapshot): string | undefined => {
+  const key = Entity.getMeta(object).keys[0]?.id.split('/').at(-1);
   try {
     return key && decodeURIComponent(key);
   } catch {
