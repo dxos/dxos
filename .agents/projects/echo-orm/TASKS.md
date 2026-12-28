@@ -167,6 +167,15 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [x] **Mount validation against the live service** (F-15.15).
 - [x] **An `OpenAlex` story in `stories-orm`** — the service allows any origin, so the story can call it from the browser; paging past the first page needs a free API key, held in `.secrets/`. Done: `OpenAlex` (live, no key) and `OpenAlex (fixture)`, with publications, stars, labels and a PDF view.
 - [ ] **A research demo: the assistant reads OpenAlex through the mount** — a story in which the assistant answers a research question ("who publishes on X at institution Y, and what are their most cited works?") by querying the mounted `Organization`, `Person` and `Work` types with the ECHO query tools it already has; no OpenAlex-specific tool. Needs the `OpenAlex` story's mount, and decisions on which assistant tools query a mounted type and how a truncated or limited answer is told to the model.
+- [ ] **A generic source browser article** — design an article that reads the types and the refs between them from a
+  mount and presents the search and filter UI of the stories (lists, predicate search, stars, detail), adapted to
+  whatever source is mounted; nothing in it names OpenAlex or the sales fixture.
+- [ ] **An OpenAlex plugin** — a Composer plugin that mounts OpenAlex, with the browser article above and search, and
+  that the assistant can use (the research demo above is its story).
+- [ ] **A publication search story** — a predicate search box (`foo organization:google author:bob`, `has:star`) over
+  works, with a generic CodeMirror completion extension and a parser; in progress.
+- [ ] **Run the `echo-fk` plan** — `.agents/superpowers/plans/2026-12-28-echo-orm-echo-fk.md`, 14 tasks; nine spec gaps
+  are listed at its top with the assumption made for each.
 - [ ] **An integer codec** — a `number` field cannot say it holds integers, so `year >= 2020` over a web API returns a cut answer (an inclusive bound is exact only for integers).
 - [ ] **Ask the fallback backend after an empty feed search** — when a space has a known feed, a cold mapped-row load starts feed polling and never reaches the fallback; a change to Hypergraph's load flow, for the echo-client maintainer (PR #14947 review thread).
 - [ ] **A rebuilt story fixture needs a new identity** — it reuses numeric keys, so a saved note or label can attach to a different generated person; put the fixture's seed and size in the mount identity.
