@@ -26401,9 +26401,6 @@ importers:
       '@dxos/async':
         specifier: workspace:*
         version: link:../../common/async
-      '@dxos/context':
-        specifier: workspace:*
-        version: link:../../common/context
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
@@ -26416,9 +26413,6 @@ importers:
       '@dxos/echo-orm':
         specifier: workspace:*
         version: link:../../core/echo/echo-orm
-      '@dxos/echo-protocol':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-protocol
       '@dxos/edge-client':
         specifier: workspace:*
         version: link:../../core/mesh/edge-client
@@ -26428,9 +26422,6 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/plugin-orm':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-orm
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
@@ -26498,6 +26489,9 @@ importers:
       '@dxos/plugin-openalex':
         specifier: workspace:*
         version: link:../../plugins/plugin-openalex
+      '@dxos/plugin-orm':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-orm
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../../plugins/plugin-testing

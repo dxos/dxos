@@ -19,9 +19,6 @@
       "path": "../../common/async"
     },
     {
-      "path": "../../common/context"
-    },
-    {
       "path": "../../common/effect"
     },
     {
@@ -59,9 +56,6 @@
     },
     {
       "path": "../../core/echo/echo-orm"
-    },
-    {
-      "path": "../../core/echo/echo-protocol"
     },
     {
       "path": "../../core/mesh/edge-client"
