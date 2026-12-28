@@ -2,8 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Schema from 'effect/Schema';
-import React, { type MouseEvent, createContext, useContext, useMemo } from 'react';
+import React, { type MouseEvent, type RefObject, createContext, useContext, useEffect, useMemo, useRef } from 'react';
 
 import { type Type } from '@dxos/echo';
 import {
@@ -13,6 +14,7 @@ import {
   createNodeRegistry,
   defaultNodePrototypes,
   defaultNodeTypes,
+  useCanvasDocument,
   useCanvasNavigation,
 } from '@dxos/react-ui-canvas';
 import * as Button from '@dxos/react-ui/Button';
@@ -51,6 +53,8 @@ const EntityContext = createContext<{
   /** Whether boxes list their fields. */
   detailed: boolean;
   onOpen?: (typename: string) => void;
+  /** Called with the box that a click frames. */
+  onFocus?: (id: string) => void;
 }>({ entities: new Map(), badges: {}, detailed: true });
 
 const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
@@ -67,7 +71,7 @@ const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
 
 const EntityView = ({ node }: NodeViewProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
-  const { entities, badges, counts, detailed, onOpen } = useContext(EntityContext);
+  const { entities, badges, counts, detailed, onOpen, onFocus } = useContext(EntityContext);
   const { commands: navigation } = useCanvasNavigation('SchemaDiagram');
   const entity = entities.get(node.id);
   if (!entity) {
@@ -77,7 +81,10 @@ const EntityView = ({ node }: NodeViewProps) => {
   const { fields, hidden } = visibleFields(entity.fields);
   const badge = badges[typename];
   const count = counts?.[typename] ?? 0;
-  const handleFrame = () => navigation.fitNodes([node.id]);
+  const handleFrame = () => {
+    onFocus?.(node.id);
+    navigation.fitNodes([node.id]);
+  };
   const handleOpen = (event: MouseEvent) => {
     event.stopPropagation();
     onOpen?.(typename);
@@ -142,6 +149,54 @@ const EntityView = ({ node }: NodeViewProps) => {
   );
 };
 
+/** The box a click framed, and where the camera then held it: its zoom and the point of the view its centre is at. */
+type Focus = { id: string; zoom?: number; x?: number; y?: number };
+
+/**
+ * Holds the framed box where it is when the set of types changes, which is another drawing with another arrangement.
+ * Without one, or when the box is not in the new drawing, the canvas fits the drawing as it does at first.
+ */
+const FocusKeeper = ({ focusRef }: { focusRef: RefObject<Focus | undefined> }) => {
+  const { draw } = useCanvasDocument('SchemaDiagram');
+  const { atoms, commands } = useCanvasNavigation('SchemaDiagram');
+  const scene = useAtomValue(draw.scene);
+  const camera = useAtomValue(atoms.camera);
+  const restoredRef = useRef(false);
+
+  // The canvas places its camera once it is mounted, which is after this is; so the box is put back a frame later.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const focus = focusRef.current;
+      const node = focus && scene.nodes[focus.id];
+      if (!node) {
+        focusRef.current = undefined;
+      } else if (focus.zoom !== undefined && focus.x !== undefined && focus.y !== undefined) {
+        commands.moveTo(
+          { zoom: focus.zoom, x: focus.x - node.center.x * focus.zoom, y: focus.y - node.center.y * focus.zoom },
+          0,
+        );
+      }
+      restoredRef.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    const focus = focusRef.current;
+    const node = focus && scene.nodes[focus.id];
+    if (restoredRef.current && node) {
+      focusRef.current = {
+        id: focus.id,
+        zoom: camera.zoom,
+        x: node.center.x * camera.zoom + camera.x,
+        y: node.center.y * camera.zoom + camera.y,
+      };
+    }
+  }, [scene, camera]);
+
+  return null;
+};
+
 /** The canvas's node types with the box of a type among them. */
 export const schemaNodes = createNodeRegistry(
   {
@@ -186,6 +241,8 @@ export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES, counts, o
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const model = useMemo(() => createSchemaModel(types), [types]);
   const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
+  // Kept outside the canvas, which is made again for another set of types.
+  const focusRef = useRef<Focus>(undefined);
   const context = useMemo(
     () => ({
       entities: new Map(model.entities.map((entity) => [entity.id, entity])),
@@ -193,6 +250,9 @@ export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES, counts, o
       counts,
       detailed: isDetailed(model.entities),
       onOpen,
+      onFocus: (id: string) => {
+        focusRef.current = { id };
+      },
     }),
     [model, badges, counts, onOpen],
   );
@@ -222,6 +282,7 @@ export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES, counts, o
         readonly
       >
         <Canvas.Viewport />
+        <FocusKeeper focusRef={focusRef} />
       </Canvas.Root>
     </EntityContext.Provider>
   );

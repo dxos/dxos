@@ -92,19 +92,7 @@ export const createDatabaseSource = (
 
     stars: createStars(db),
 
-    counts: Atom.map(
-      db.query(Query.select(Filter.everything()).aggregate({ type: Aggregate.type(), count: Aggregate.count() })).atom,
-      (records) => {
-        const counts: Record<string, number> = {};
-        for (const { type, count } of records) {
-          const typename = type && DXN.isDXN(type) ? DXN.getName(type) : undefined;
-          if (typename) {
-            counts[typename] = (counts[typename] ?? 0) + count;
-          }
-        }
-        return counts;
-      },
-    ),
+    counts: countTypes(db),
 
     query: (typename, options) => {
       const type = findType(types, typename);
@@ -211,6 +199,22 @@ export const createDatabaseSource = (
       }),
   };
 };
+
+/** How many objects the space holds of each type, by typename; the rows a query source mounts are not among them. */
+export const countTypes = (db: Database.Database): Atom.Atom<Readonly<Record<string, number>>> =>
+  Atom.map(
+    db.query(Query.select(Filter.everything()).aggregate({ type: Aggregate.type(), count: Aggregate.count() })).atom,
+    (records) => {
+      const counts: Record<string, number> = {};
+      for (const { type, count } of records) {
+        const typename = type && DXN.isDXN(type) ? DXN.getName(type) : undefined;
+        if (typename) {
+          counts[typename] = (counts[typename] ?? 0) + count;
+        }
+      }
+      return counts;
+    },
+  );
 
 /** How many rows are read by their address at once. */
 const ADDRESS_CONCURRENCY = 8;

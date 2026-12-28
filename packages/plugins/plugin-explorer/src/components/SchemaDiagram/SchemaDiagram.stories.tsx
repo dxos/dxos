@@ -3,6 +3,8 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import React, { useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
@@ -14,7 +16,10 @@ import * as Spec from '@dxos/compute/Spec';
 import * as SpecReview from '@dxos/compute/SpecReview';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Blob, Collection, Tag, View } from '@dxos/echo';
+import * as Button from '@dxos/react-ui/Button';
+import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
+import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { Text } from '@dxos/schema';
 import * as Types from '@dxos/types';
 
@@ -94,5 +99,56 @@ export const Large: Story = {
       Types.Transcript.Transcript,
       Types.Video.Video,
     ],
+  },
+};
+
+const FEW = [Types.Organization.Organization, Types.Person.Person, Types.Task.Task];
+const MORE = [...FEW, Types.TaskSet.TaskSet, Types.Milestone.Milestone, Types.Message.Message, Types.File.File];
+
+/** The width of a box where the boxes list their fields, as `schema-layout` has it. */
+const BOX_WIDTH = 256;
+
+const ScopesStory = () => {
+  const [types, setTypes] = useState(FEW);
+  return (
+    <Panel.Root>
+      <Panel.Header>
+        <Toolbar.Root>
+          <Button.Root onClick={() => setTypes((current) => (current === FEW ? MORE : FEW))}>Toggle types</Button.Root>
+        </Toolbar.Root>
+      </Panel.Header>
+      <Panel.Body>
+        <SchemaDiagram classNames='h-full' types={types} />
+      </Panel.Body>
+    </Panel.Root>
+  );
+};
+
+/** Another set of types is another drawing, in which the box that was framed stays where it was, as large. */
+export const Scopes: Story = {
+  render: ScopesStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const findBox = async (typename: string) => {
+      const boxes = await canvas.findAllByTestId('schema-diagram.entity');
+      const [box] = boxes.filter((element) => element.dataset.typename === typename);
+      return box;
+    };
+    const rectOf = async (typename: string) => {
+      const { x, y, width } = (await findBox(typename)).getBoundingClientRect();
+      return [x, y, width].map(Math.round);
+    };
+
+    const person = 'org.dxos.type.person';
+    const fitted = await rectOf(person);
+    await userEvent.click(await findBox(person));
+    // A framed box is drawn at its true size, which the camera glides to.
+    await waitFor(async () => expect((await rectOf(person))[2]).toBe(BOX_WIDTH), { timeout: 5_000 });
+    const framed = await rectOf(person);
+    await expect(framed).not.toEqual(fitted);
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Toggle types' }));
+    await waitFor(async () => expect(await findBox('org.dxos.type.milestone')).toBeDefined());
+    await waitFor(async () => expect(await rectOf(person)).toEqual(framed));
   },
 };

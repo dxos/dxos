@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
 import { useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
@@ -10,12 +12,21 @@ import * as TypeOptions from '@dxos/app-toolkit/TypeOptions';
 import { Collection, type Database, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 
-import { getRelationEnds } from '#components';
+import { countTypes, getRelationEnds } from '#components';
+
+/**
+ * Which types of a space to list: those that have objects, those marked as user-facing, which are the ones the create
+ * dialog offers, or all of them.
+ */
+export type TypeScope = 'populated' | 'user' | 'all';
+
+export const TYPE_SCOPES: readonly TypeScope[] = ['populated', 'user', 'all'];
 
 export type UseSpaceTypesOptions = {
-  /** Also the types that are not marked as user-facing, which the create dialog leaves out. */
-  includeHidden?: boolean;
+  scope?: TypeScope;
 };
+
+const NO_COUNTS: Atom.Atom<Readonly<Record<string, number>>> = Atom.make({});
 
 /**
  * The user-facing types of a space: those the active plugins define and those stored in the space itself, with the
@@ -23,10 +34,12 @@ export type UseSpaceTypesOptions = {
  */
 export const useSpaceTypes = (
   db: Database.Database | undefined,
-  { includeHidden = false }: UseSpaceTypesOptions = {},
+  { scope = 'user' }: UseSpaceTypesOptions = {},
 ): Type.AnyEntity[] => {
   const types = useQuery(db, TypeOptions.allTypesQuery);
   const contributed = Hooks.useCapabilities(AppCapabilities.Schema);
+  // Counted only when asked for, so the other scopes do not follow every object that is added.
+  const counts = useAtomValue(useMemo(() => (db && scope === 'populated' ? countTypes(db) : NO_COUNTS), [db, scope]));
   return useMemo(() => {
     // The registry keeps the types of a plugin that is disabled.
     const active = new Set(contributed.flat().map((type) => Type.getURI(type).toString()));
@@ -35,8 +48,9 @@ export const useSpaceTypes = (
     );
     const objects = available.filter(
       (type) =>
-        TypeOptions.isUserType(type, { includeHidden }) &&
-        Type.getTypename(type) !== Type.getTypename(Collection.Collection),
+        TypeOptions.isUserType(type, { includeHidden: scope === 'all' }) &&
+        Type.getTypename(type) !== Type.getTypename(Collection.Collection) &&
+        (scope !== 'populated' || (counts[Type.getTypename(type)] ?? 0) > 0),
     );
     const typenames = new Set(objects.map((type) => Type.getTypename(type)));
     const relations = available.filter((type) => {
@@ -49,5 +63,5 @@ export const useSpaceTypes = (
     return [...objects, ...relations].toSorted((left, right) =>
       Type.getTypename(left).localeCompare(Type.getTypename(right)),
     );
-  }, [types, contributed, includeHidden]);
+  }, [types, contributed, scope, counts]);
 };

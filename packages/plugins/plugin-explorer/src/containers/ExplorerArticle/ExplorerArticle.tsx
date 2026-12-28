@@ -9,7 +9,6 @@ import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
-import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
@@ -25,7 +24,7 @@ import {
   Visualization,
   isVariant,
 } from '#components';
-import { useGraphModel } from '#hooks';
+import { TYPE_SCOPES, type TypeScope, useGraphModel } from '#hooks';
 import { type Graph } from '#types';
 
 import { ExplorerNamespace } from '../../namespace.ts';
@@ -43,6 +42,12 @@ const HYPERCUBE_VIEW = { value: 'hypercube', icon: 'ph--cube--regular', label: '
 const SCHEMA_VIEW = { value: 'schema', icon: 'ph--tree-structure--regular', label: 'ERD' } as const;
 
 const BROWSER_VIEW = { value: 'browser', icon: 'ph--columns--regular', label: 'Browser' } as const;
+
+const SCOPE_ICONS: Record<TypeScope, string> = {
+  populated: 'ph--funnel--regular',
+  user: 'ph--user--regular',
+  all: 'ph--asterisk--regular',
+};
 
 const VIEWS = [SCHEMA_VIEW, BROWSER_VIEW, ...VARIANTS, HYPERCUBE_VIEW];
 
@@ -73,7 +78,13 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
     }
   }, []);
 
-  const [showHidden, setShowHidden] = useState(false);
+  const [scope, setScope] = useState<TypeScope>('user');
+  const handleScopeChange = useCallback((value: string) => {
+    const next = TYPE_SCOPES.find((scope) => scope === value);
+    if (next) {
+      setScope(next);
+    }
+  }, []);
   const [browsed, setBrowsed] = useState<string>();
   const handleBrowse = useCallback((typename: string) => {
     setBrowsed(typename);
@@ -151,26 +162,29 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
               ))}
             </Toolbar.ToggleGroup>
             {(selected === 'schema' || selected === 'browser') && (
-              <Button.Root
-                variant='ghost'
-                iconOnly
-                icon={showHidden ? 'ph--eye--regular' : 'ph--eye-slash--regular'}
-                label={t('show-hidden-types.label')}
-                aria-pressed={showHidden}
-                onClick={() => setShowHidden((value) => !value)}
-                data-testid='explorer.show-hidden-types'
-              />
+              <Toolbar.ToggleGroup type='single' value={scope} onValueChange={handleScopeChange}>
+                {TYPE_SCOPES.map((value) => (
+                  <ToggleGroup.Item
+                    key={value}
+                    value={value}
+                    icon={SCOPE_ICONS[value]}
+                    iconOnly
+                    label={t(`type-scope.${value}.label`)}
+                    data-testid={`explorer.type-scope.${value}`}
+                  />
+                ))}
+              </Toolbar.ToggleGroup>
             )}
           </Toolbar.Root>
         </Panel.Header>
       )}
       {selected === 'schema' ? (
         <Panel.Body>
-          <SpaceSchema db={db} includeHidden={showHidden} classNames='dx-base-surface h-full' onOpen={handleBrowse} />
+          <SpaceSchema db={db} scope={scope} classNames='dx-base-surface h-full' onOpen={handleBrowse} />
         </Panel.Body>
       ) : selected === 'browser' ? (
         <Panel.Body>
-          <SpaceBrowser db={db} includeHidden={showHidden} typename={browsed} classNames='dx-base-surface h-full' />
+          <SpaceBrowser db={db} scope={scope} typename={browsed} classNames='dx-base-surface h-full' />
         </Panel.Body>
       ) : selected === 'hypercube' ? (
         <Panel.Body>
