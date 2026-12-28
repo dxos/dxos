@@ -18,6 +18,7 @@ import { Feed } from '@dxos/echo';
 import * as SpanAttributes from '@dxos/effect/SpanAttributes';
 import { assertArgument, invariant } from '@dxos/invariant';
 import { type SpaceId } from '@dxos/keys';
+import { log } from '@dxos/log';
 import { FeedProtocol } from '@dxos/protocols';
 
 import { type Cypher, CypherError } from './cypher.ts';
@@ -1425,10 +1426,13 @@ export class FeedStore {
     });
 
   /**
-   * The opened blocks of the items `itemIds` names in one feed, of every branch, in local order. A sealed block hides
-   * its item id, so each one is returned too and the caller matches the id; one that cannot be opened fails the read.
+   * The opened blocks of the items `itemIds` names in one feed, of every branch, in local order. Blocks whose item the
+   * index does not know come beside them, and the caller matches the id: every sealed block, and JSON nested too deep
+   * for SQLite to parse. A sealed block that cannot be opened fails the read. A plaintext block that is not JSON is
+   * left out, with one warning per block.
    *
-   * @performance Finds each item by the index of item ids, so a read costs the blocks of the items, plus the sealed ones.
+   * @performance Finds the blocks by the index of item ids, so a read costs the blocks of the items, plus the sealed
+   * ones and those that SQLite cannot parse.
    */
   queryItems = Effect.fn('FeedStore.queryItems')(
     { self: this },
@@ -1446,9 +1450,39 @@ export class FeedStore {
       }
       const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
       const rows = yield* selectItems(sql, { feedPrivateId: feed.feedPrivateId, itemIds: request.itemIds, notExpired });
-      return yield* this.#openRows(rows, request.spaceId, request.feedNamespace);
+      const damaged: Block[] = [];
+      const readable = rows.flatMap(({ isJson, ...block }) => {
+        // Checked before the blocks are opened, since an opened one no longer tells that it was sealed.
+        if (isJson || block.encryptionKeyId != null || isJsonPayload(block.data)) {
+          return [block];
+        }
+        damaged.push(block);
+        return [];
+      });
+      this.#warnDamaged(request, damaged);
+      return yield* this.#openRows(readable, request.spaceId, request.feedNamespace);
     },
   );
+
+  /** The damaged blocks already warned of, by `insertionId`, so repeated reads do not flood the log. */
+  readonly #warnedDamaged = new Set<number>();
+
+  #warnDamaged(feed: { spaceId: string; feedNamespace: string; feedId: string }, damaged: readonly Block[]): void {
+    const found = damaged.filter(({ insertionId }) => insertionId != null && !this.#warnedDamaged.has(insertionId));
+    if (found.length === 0) {
+      return;
+    }
+    found.forEach(({ insertionId }) => insertionId != null && this.#warnedDamaged.add(insertionId));
+    log.warn('skipped feed blocks that are not JSON', {
+      spaceId: feed.spaceId,
+      feedNamespace: feed.feedNamespace,
+      feedId: feed.feedId,
+      blocks: found.map(({ actorId, sequence, position }) => ({
+        blockId: FeedProtocol.formatBlockId(actorId, sequence),
+        position,
+      })),
+    });
+  }
 
   /**
    * Walks one feed along the path from the root branch to a target branch, in local order: each branch
@@ -2377,6 +2411,19 @@ export type WalkRequest = {
    * same, so a block that expires between them cannot move the place of an item the walk resumes after.
    */
   now?: number;
+};
+
+/** Whether `JSON.parse` accepts a plaintext payload, as a reader decodes it. */
+const isJsonPayload = (data: Uint8Array): boolean => {
+  try {
+    JSON.parse(new TextDecoder().decode(data));
+    return true;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return false;
+    }
+    throw error;
+  }
 };
 
 /** True when a block's `id` is a JSON string; `json_extract` returns an array or object id as JSON text too. */
