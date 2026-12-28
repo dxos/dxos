@@ -421,7 +421,9 @@ describe('Reducer', () => {
       expect(texts(Reducer.promptFor(state))).to.deep.eq(['earlier', 'reply']);
     });
 
-    test('of two compacts that only overlap the first stands, since neither read all the other covers', ({ expect }) => {
+    test('of two compacts that only overlap the first stands, since neither read all the other covers', ({
+      expect,
+    }) => {
       const first = message('one');
       const second = message('two');
       const third = message('three');

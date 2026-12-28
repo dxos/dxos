@@ -59,7 +59,7 @@ export type ChatThreadContextValue = {
   messages: Message.Message[];
   /** How many rows at the end of `messages` are prompts the agent has not taken up yet. */
   tail: number;
-  /** The lane of each row shown in a lane's gutter, when the chat ran several requests at once. */
+  /** The lane of each row, when the chat ran several requests at once. */
   lanes?: ReadonlyMap<string, ThreadLane>;
   /** The chat's forks, shown as markers at the messages they fork at. */
   forks?: readonly Reducer.Lane[];

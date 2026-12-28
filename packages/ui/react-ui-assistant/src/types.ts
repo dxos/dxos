@@ -130,7 +130,7 @@ export const isUnread = (status: DeliveryStatus | undefined): boolean =>
  */
 export type ThreadLane = {
   readonly id: string;
-  /** Gutter colour (a theme hue). */
+  /** Indicator colour (a theme hue). */
   readonly hue: string;
   readonly title?: string;
   /** Who runs the lane, when it is not the default agent. */

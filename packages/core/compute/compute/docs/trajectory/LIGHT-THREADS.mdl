@@ -199,8 +199,9 @@ feat F-4: Show threads in the chat
 
   req F-4.2:
     when: requests are shown as blocks
-    then: the newest one, which the reader is in, has no gutter; every older one, a turn on main included, has a
-      gutter in its colour under a header with the purpose and the status
+    then: the newest one, which the reader is in, has no header unless it is a background thread shown by its answer
+      alone; every older one, a turn on main included, has a header with its coloured dot, purpose and status, and no
+      block has a gutter
 
   req F-4.3:
     when: a newer request moves past a light thread
@@ -295,7 +296,8 @@ feat F-6: Compaction
 
   req F-6.5:
     when: two compactions overlap, such as two devices' of the same history
-    then: the one that covers more holds, in whichever order they were written
+    then: one that covers all of the other holds, in whichever order they were written; where neither does, the first
+      written holds, and what only the second covers stays as it is
 
   req F-6.6:
     when: a range reaches from main into a thread, or names an event that is in neither
@@ -434,7 +436,7 @@ test QA-1: Three prompts sent while the agent researches
       expect: the agent starts computing 5!, 6!, … one calculator call at a time
     - name: Ask a quick question
       do: While it computes, send "Meanwhile, what is 17 × 23?"
-      expect: the research stays in full, in a block with a coloured gutter; the new thread answers 391 in a block below it, without a gutter
+      expect: the research stays in full, in a block under a header with a coloured dot; the new thread answers 391 in a block below it, without a header
     - name: Ask another
       do: Send "And what is the capital of Australia?"
       expect: a third lane, in its own colour, answers Canberra
@@ -1241,14 +1243,23 @@ decision D-67: A thread's title in the chat is the agent's latest non-empty stat
   for: user:dmaretskyi
   affects: [F-4.5]
   why: A long request makes a poor title, and a static title set when the thread opens does not follow what the thread is doing.
-
 ```
 
 ```mdl
-decision D-68: Each thread measures and compacts its own prompt, and a summary holds for every thread that has its whole range. Supersedes [D-12].
+decision D-68: Threads are no longer told apart by a coloured left gutter; the lane header's dot carries the colour, and no block has a gutter. Revises the gutter in [D-3], [D-15] and [D-56].
+  date: 2026-12-26
+  by: agent:composer
+  for: user:dmaretskyi
+  affects: [F-4.2, QA-1]
+  why: The left-side colour bar added visual clutter without helping group a lane's rows once the lane header and thread card carry the dot.
+```
+
+```mdl
+decision D-69: Each thread measures and compacts its own prompt, and a summary holds for every thread that has its whole range.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
+  supersedes: D-12
   affects: [F-6.1, F-6.3, F-6.6, Compact]
   why: A thread that runs for long fills the window with its own steps, which a compaction of main alone cannot shorten.
   rejected:
@@ -1257,7 +1268,7 @@ decision D-68: Each thread measures and compacts its own prompt, and a summary h
 ```
 
 ```mdl
-decision D-69: The prompt state keeps compacted entries whole and puts the summaries in place when a prompt is read.
+decision D-70: The prompt state keeps compacted entries whole and puts the summaries in place when a prompt is read.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1266,7 +1277,7 @@ decision D-69: The prompt state keeps compacted entries whole and puts the summa
 ```
 
 ```mdl
-decision D-70: One compaction of a conversation runs at a time in a process. Fills in [D-68].
+decision D-71: One compaction of a conversation runs at a time in a process. Fills in [D-69].
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1277,7 +1288,7 @@ decision D-70: One compaction of a conversation runs at a time in a process. Fil
 ```
 
 ```mdl
-decision D-71: The summary is shown to the reader as an item of the turn that made it, and nothing else in the chat changes.
+decision D-72: The summary is shown to the reader as an item of the turn that made it, and nothing else in the chat changes.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
