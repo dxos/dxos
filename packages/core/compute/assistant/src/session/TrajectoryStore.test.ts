@@ -11,7 +11,6 @@ import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
-import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
@@ -49,23 +48,21 @@ describe('TrajectoryStore', () => {
         'cannot wait for itself',
       );
 
+      // No turn runs in these threads, which on its own would end the waits.
       const wait = (turn: Trajectory.ThreadId, on: Trajectory.ThreadId) =>
-        TrajectoryStore.waitForThread(feed, { turn, on }).pipe(Effect.forkChild({ startImmediately: true }));
-      const context = yield* Effect.context<Database.Service>();
-      const waitingOn = (thread: Trajectory.ThreadId) =>
-        Effect.map(
-          TrajectoryStore.load(feed, Reducer.thread),
-          ({ state }) => state.lanes.find(({ id }) => id === thread)?.waitingOn,
+        TrajectoryStore.waitForThread(feed, { turn, on, idle: Number.POSITIVE_INFINITY }).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+      const untilWaiting = (turn: Trajectory.ThreadId, on: Trajectory.ThreadId) =>
+        TrajectoryStore.load(feed, Reducer.thread).pipe(
+          Effect.repeat({
+            until: ({ state }) => state.lanes.some(({ id, waitingOn }) => id === turn && waitingOn === on),
+          }),
         );
       const firstWait = yield* wait(first, second);
       const secondWait = yield* wait(second, third);
-      yield* Effect.promise(() =>
-        expect
-          .poll(() =>
-            EffectEx.runPromise(Effect.all([waitingOn(first), waitingOn(second)]).pipe(Effect.provideContext(context))),
-          )
-          .toEqual([second, third]),
-      );
+      yield* untilWaiting(first, second);
+      yield* untilWaiting(second, third);
 
       // The third is waited for through the second.
       expect(yield* TrajectoryStore.waitForThread(feed, { turn: third, on: first })).toContain('would never end');
