@@ -287,7 +287,7 @@ describe('repository extensions', () => {
     'reads this repository',
     Effect.fnUntraced(
       function* (_) {
-        const { instructions, skills } = yield* run(join(import.meta.dirname, '../../../../..'), ['Hello.']);
+        const { instructions, skills } = yield* run(join(import.meta.dirname, '../../../..'), ['Hello.']);
         expect(instructions[0]).toContain('# Agent Guidelines for DXOS');
         expect(instructions[0]).not.toContain('(Cut here');
         expect(skills[0]).toMatch(/^- composer-ui: /m);
