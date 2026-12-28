@@ -116,12 +116,14 @@ export const compile = (
     const cut = where.unsent || where.anyElement || skip > profile.maxOffset;
     const { filters, checks, keys, firstKeyOf, truncated } = cut ? { ...NONE, truncated: true } : where;
     const limit = Math.max(0, Math.trunc(Math.min(request.limit, selection.limit ?? request.limit)));
+    // A row is checked and ordered here by these fields, so a partial read holds them too.
+    const read = new Set([...checks, ...order].flatMap(({ field }) => (field ? [field.field] : [])));
 
     return {
       mapping,
       plan: {
         collection: mapping.table,
-        select: selectOf(mapping, request.detail),
+        select: selectOf(mapping, request.detail, read),
         filters,
         order: order.map(({ param, direction }) => ({ param, direction })),
         page: { kind: 'first' },

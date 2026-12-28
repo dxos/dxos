@@ -110,6 +110,23 @@ describe('OpenAlexMount', () => {
     );
   });
 
+  test('an object held from before the source was attached again is given its abstract', async ({ expect }) => {
+    const db = await openDatabase();
+    const service = makeOpenAlexService(SIZE);
+    const first = Scope.makeUnsafe();
+    await EffectEx.runPromise(OpenAlexMount.attach(db, { fetch: service.fetch }).pipe(Scope.provide(first)));
+    const [work] = await db.query(Filter.type(Publication.Publication)).run();
+    await EffectEx.runPromise(Scope.close(first, Exit.void));
+
+    const scope = Scope.makeUnsafe();
+    onTestFinished(() => EffectEx.runPromise(Scope.close(scope, Exit.void)));
+    const { mounted } = await EffectEx.runPromise(
+      OpenAlexMount.attach(db, { fetch: service.fetch }).pipe(Scope.provide(scope)),
+    );
+    expect(await EffectEx.runPromise(mounted.complete(work))).toBe(work);
+    expect(work.abstract).toBe(abstractOf(work.title ?? ''));
+  });
+
   test('reads every institution of an author as an employer, from either end', async ({ expect }) => {
     const db = await openDatabase();
     const service = makeOpenAlexService(SIZE);

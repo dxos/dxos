@@ -12,13 +12,19 @@ const EACH = '*';
 
 /**
  * The first segment of every path the mapping reads, id columns first, each once; the paths of `detail` fields only
- * when `detail` is set.
+ * when `detail` is set, or for a field in `kept`.
  */
-export const selectOf = (mapping: Mount.TypeMapping, detail = false): string[] => [
+export const selectOf = (
+  mapping: Mount.TypeMapping,
+  detail = false,
+  kept: ReadonlySet<string> = new Set(),
+): string[] => [
   ...new Set(
     pathsOf({
       ...mapping,
-      fields: mapping.fields.filter((field) => detail || !(field.kind === 'column' && field.detail)),
+      fields: mapping.fields.filter(
+        (field) => detail || kept.has(field.field) || !(field.kind === 'column' && field.detail),
+      ),
     }).map((path) => path.split('.')[0]),
   ),
 ];

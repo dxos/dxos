@@ -70,9 +70,13 @@ export type Projection = {
   loadByAddress(address: EFK.EFK): Effect.Effect<Obj.Unknown | undefined, QueryError | SourceFailedError>;
   /**
    * Reads the whole row an address names, and gives its live object the fields a mapping marks `detail`, which a query
-   * leaves out. The object is the one queries return; undefined and failure are as for `loadByAddress`.
+   * leaves out. The object is the one queries return; undefined and failure are as for `loadByAddress`. An object of
+   * the same row that an earlier projection made is given as `into`, and is given the fields and returned.
    */
-  complete(address: EFK.EFK): Effect.Effect<Obj.Unknown | undefined, QueryError | SourceFailedError>;
+  complete(
+    address: EFK.EFK,
+    into?: Obj.Unknown,
+  ): Effect.Effect<Obj.Unknown | undefined, QueryError | SourceFailedError>;
   /** Live objects by typename; the other rows exist only in their database. */
   cachedCounts(): ReadonlyMap<string, number>;
 };
@@ -285,28 +289,32 @@ export const make = ({
         const row = yield* readRow(address, false);
         return row && (yield* materialize(row));
       }),
-      complete: Effect.fnUntraced(function* (address) {
+      complete: Effect.fnUntraced(function* (address, into) {
+        const fields = detailFields(address);
+        const give = (target: Obj.Unknown, source: Obj.Unknown) => {
+          if (target !== source && fields.length > 0) {
+            Obj.update(target, (target) => {
+              for (const path of fields.map((field) => field.split('.'))) {
+                Obj.setValue(target, path, Obj.getValue(source, path));
+              }
+            });
+          }
+          return target;
+        };
         const held = cached(address);
         if (held && whole.has(held)) {
-          return held;
+          return give(into ?? held, held);
         }
         const row = yield* readRow(address, true);
-        const object = row && (yield* materialize(row));
-        if (!row || !object) {
+        // A query may have made the object while the row was read, so the row is revived apart from it.
+        const fresh = row && (yield* revive(row, address));
+        const object = fresh && (yield* materialize(row));
+        if (!fresh || !object) {
           return undefined;
         }
-        // An object a query made holds no detail, and stays the one object of its row.
-        const fresh = object === held ? yield* revive(row, address) : object;
-        const fields = detailFields(address);
-        if (fresh && fresh !== object && fields.length > 0) {
-          Obj.update(object, (object) => {
-            for (const field of fields) {
-              Obj.setValue(object, [field], Obj.getValue(fresh, [field]));
-            }
-          });
-        }
+        give(object, fresh);
         whole.add(object);
-        return object;
+        return give(into ?? object, object);
       }),
       cachedCounts: () => {
         const counts = new Map<string, number>();

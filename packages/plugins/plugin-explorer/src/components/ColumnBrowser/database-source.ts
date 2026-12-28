@@ -405,21 +405,33 @@ const pageOf = (
 
 const STARRED_KEY = { source: Tag.CANONICAL_ORIGIN, id: 'starred' };
 
-const NOT_STARRED = Atom.make(false);
-
 /** Stars are memberships of the space's tag index, by the id of the object, so a mounted row can have one. */
 const createStars = (db: Database.Database): BrowserStars => {
   const indexes = db.query(Query.select(Filter.type(TagIndex.TagIndex))).atom;
   const tags = db.query(Query.select(Filter.foreignKeys(Tag.Tag, [STARRED_KEY]))).atom;
+  // Its subscriptions end with its last reader, so a card that leaves holds none.
   const starred = Atom.family((id: string) =>
-    Atom.make((get) => {
-      const [tag] = get(tags);
-      if (!tag || !Obj.ID.isValid(id)) {
-        return get(NOT_STARRED);
+    Atom.make<boolean>((get) => {
+      // Two members who each star first make a tag and an index each, so a star is in any of them.
+      const uris = get(tags).map((tag) => Obj.getURI(tag).toString());
+      const all = spaceIndexes(get(indexes));
+      if (!Obj.ID.isValid(id)) {
+        return false;
       }
-      // Two members who each star first make an index each, so a star is in any of them.
-      const uri = Obj.getURI(tag).toString();
-      return spaceIndexes(get(indexes)).some((index) => get(TagIndex.atom(index, id, uri)));
+      const read = () => all.some((index) => uris.some((uri) => TagIndex.bind(index).objects(uri).includes(id)));
+      let previous = read();
+      for (const index of all) {
+        get.addFinalizer(
+          Obj.subscribe(index, () => {
+            const next = read();
+            if (next !== previous) {
+              previous = next;
+              get.setSelf(next);
+            }
+          }),
+        );
+      }
+      return previous;
     }),
   );
 
@@ -428,21 +440,22 @@ const createStars = (db: Database.Database): BrowserStars => {
     if (!Obj.isObject(entity)) {
       return;
     }
-    const { all, tag } = await (preparing ??= prepare().finally(() => (preparing = undefined)));
-    const uri = Obj.getURI(tag).toString();
+    const { all, uris } = await (preparing ??= prepare().finally(() => (preparing = undefined)));
     if (value) {
-      Tagging.set(entity, uri, { index: all[0] });
+      Tagging.set(entity, uris[0], { index: all[0] });
     } else {
-      all.forEach((index) => Tagging.unset(entity, uri, { index }));
+      all.forEach((index) => uris.forEach((uri) => Tagging.unset(entity, uri, { index })));
     }
   };
 
   /** One for the stars set at the same time, so that the first of them makes one index and one tag. */
-  let preparing: Promise<{ all: TagIndex.TagIndex[]; tag: Tag.Tag }> | undefined;
+  let preparing: Promise<{ all: TagIndex.TagIndex[]; uris: string[] }> | undefined;
   const prepare = async () => {
     const found = spaceIndexes(await db.query(Query.select(Filter.type(TagIndex.TagIndex))).run());
     const all = found.length > 0 ? found : [db.add(TagIndex.make())];
-    return { all, tag: await Tag.findOrCreate(db, { key: STARRED_KEY, label: 'Starred', hue: 'amber' }) };
+    const made = await Tag.findOrCreate(db, { key: STARRED_KEY, label: 'Starred', hue: 'amber' });
+    const others = await db.query(Query.select(Filter.foreignKeys(Tag.Tag, [STARRED_KEY]))).run();
+    return { all, uris: [...new Set([made, ...others].map((tag) => Obj.getURI(tag).toString()))] };
   };
 
   return {

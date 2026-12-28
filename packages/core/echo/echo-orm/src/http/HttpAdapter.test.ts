@@ -1149,7 +1149,9 @@ describe('HttpAdapter', () => {
         expect(service.requests).toHaveLength(3);
         const params = service.requests.map(paramsOf);
         expect(params.every((entry) => entry.get('per-page') === '1')).toBe(true);
-        expect(params[2].get('select')).toBe('id,title,publication_year,cited_by_count,best_oa_location,authorships');
+        expect(params[2].get('select')).toBe(
+          'id,title,publication_year,cited_by_count,best_oa_location,abstract_inverted_index,authorships',
+        );
         const names = params[2]
           .get('filter')
           ?.split(',')

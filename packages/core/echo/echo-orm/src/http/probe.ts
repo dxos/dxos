@@ -37,7 +37,8 @@ export const makeProbe = (mount: Mount.Mount, mapping: Mount.TypeMapping): Probe
     }
   }
   return {
-    select: selectOf(mapping),
+    // A name that only a whole read selects is checked too.
+    select: selectOf(mapping, true),
     filters: [...filters.values(), ...searches.values()],
     order: [...sorts].map((param) => ({ param, direction: 'asc' })),
   };

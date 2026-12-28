@@ -128,6 +128,8 @@ type TypeMapping
 type FieldMapping
   desc: |
     How one ECHO field is read from, and written to, the row. `column` is one column through a codec.
+    A `column` marked `detail` is left out of a query for a list, so the objects a query returns may be partial;
+    `Projection.complete` reads the whole row of one object and sets those fields on that same object.
     `concat` joins several columns and is read-only. `enum` maps an integer code to a string literal.
     `ref` turns a foreign key into a ref to a typename in this or another mount of the space.
     `const` supplies a value the ECHO type requires and the table lacks.
@@ -146,6 +148,7 @@ type FieldMapping
     filter?: string             # http; the parameter that filters on this field, when the service has one
     search?: string             # http; the parameter that finds text within this field
     sort?: string               # http; the parameter that orders by this field
+    detail?: boolean            # column; read only with the whole row, or when a query filters or orders by it [D-101]
 ```
 
 ```mdl

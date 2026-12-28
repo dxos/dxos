@@ -280,7 +280,7 @@ export const mount = (
     return {
       complete: (object) => {
         const address = EFK.tryParse(Obj.getURI(object).toString());
-        return address ? projection.complete(address) : Effect.succeed(undefined);
+        return address ? projection.complete(address, object) : Effect.succeed(undefined);
       },
       runPage: (query, request) =>
         readPage(query, request).pipe(
