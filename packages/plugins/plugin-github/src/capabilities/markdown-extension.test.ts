@@ -84,8 +84,9 @@ describe('pull request pill', () => {
   test('a pill claims nothing once the last stored object is removed', async ({ expect }) => {
     const { db, store, mount } = await setup();
     const headSha = 'a'.repeat(40);
-    const verdicts = [{ login: 'ada', state: 'approved' as const, at: '2026-10-02T10:00:00Z', commit: headSha }];
-    const pullRequest = store({ headSha, verdicts });
+    const updatedAt = '2026-10-02T10:00:00Z';
+    const verdicts = [{ login: 'ada', state: 'approved' as const, at: updatedAt, commit: headSha }];
+    const pullRequest = store({ headSha, updatedAt, reviews: { headSha, updatedAt, complete: true, verdicts } });
     await db.flush();
     const { pill, stop } = mount();
     await vi.waitFor(() => expect(pill.current.badge).toBeTruthy());

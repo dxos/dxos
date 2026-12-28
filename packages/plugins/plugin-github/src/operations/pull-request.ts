@@ -113,11 +113,17 @@ export const fetchPullRequestWithFallback = (
     repo: string,
     number: number,
   ) => GitHubApi.GitHubEffect<GitHubApi.GitHubPull> = GitHubApi.fetchPullRequest,
+) => readWithFallback({ owner, repo, number }, { token, connected }, fetch(owner, repo, number));
+
+/** {@link fetchPullRequestWithFallback} for any read of a pull request: all of it runs with the token, or all without. */
+export const readWithFallback = <T>(
+  { owner, repo, number }: PullRequestReference,
+  { token, connected }: GitHubAccess,
+  read: GitHubApi.GitHubEffect<T>,
 ) =>
   // Suspended so each run starts with its own `tokenStatus`, which the fallback sets as it runs.
   Effect.suspend(() => {
-    const fetchAs = (token: string) =>
-      fetch(owner, repo, number).pipe(Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token })));
+    const fetchAs = (token: string) => read.pipe(Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token })));
 
     // What the authenticated attempt answered, kept so a rejected credential (401) can be told from a
     // repository the credential simply does not reach (403/404) once the retry has also failed.
@@ -250,13 +256,12 @@ export const summarizeCheckRuns = (
   return { ci, checks };
 };
 
-/** Where a pull request's reviews stand, from the verdicts {@link PullRequest.getApproval} weighs. */
+/** Where a pull request's reviews stand, as {@link PullRequest.getApproval} weighs them. */
 export const summarizeReviews = (
-  verdicts: readonly PullRequest.Verdict[],
-  headSha: string | undefined,
+  pullRequest: Parameters<typeof PullRequest.getApproval>[0],
 ): { review: GitHubOperation.ReviewState; approvals: number } => ({
-  review: PullRequest.getApproval({ verdicts, headSha })?.state ?? 'none',
-  approvals: verdicts.filter(({ state }) => state === 'approved').length,
+  review: PullRequest.getApproval(pullRequest)?.state ?? 'none',
+  approvals: (pullRequest.reviews?.verdicts ?? []).filter(({ state }) => state === 'approved').length,
 });
 
 /** The space's objects for one pull request: an import, a sync and a link may each have made one. */

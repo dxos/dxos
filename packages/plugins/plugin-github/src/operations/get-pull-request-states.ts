@@ -20,8 +20,8 @@ const handler: Operation.WithHandler<typeof GitHubOperation.GetPullRequestStates
         const found = yield* readConversations(references, yield* githubAccess());
         return {
           pullRequests: found.flatMap(({ reference, detail }) => {
-            const { state, headSha, verdicts } = detailFields(detail);
-            return state ? [{ ...reference, state, headSha, verdicts }] : [];
+            const { state, headSha, updatedAt, reviews } = detailFields(detail);
+            return state ? [{ ...reference, state, headSha, updatedAt, reviews }] : [];
           }),
         };
       }, Effect.provide(FetchHttpClient.layer)),

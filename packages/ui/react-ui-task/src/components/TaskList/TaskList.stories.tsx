@@ -306,7 +306,13 @@ const seedArtifacts = (): Task.Task[] => {
     additions: 214,
     deletions: 38,
     headSha: 'head',
-    verdicts: [{ login: 'riley', state: 'approved', at: '2026-12-27T20:03:35Z', commit: 'head' }],
+    updatedAt: '2026-12-27T20:03:35Z',
+    reviews: {
+      headSha: 'head',
+      updatedAt: '2026-12-27T20:03:35Z',
+      complete: true,
+      verdicts: [{ login: 'riley', state: 'approved', at: '2026-12-27T20:03:35Z', commit: 'head' }],
+    },
   });
 
   const imageBytes = makePngBytes();

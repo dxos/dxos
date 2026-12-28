@@ -31,14 +31,28 @@ export const Verdict = Schema.Struct({
   state: Schema.Literals(['approved', 'changes_requested']),
   /** When they gave it. */
   at: Format.DateTime,
-  /** Head commit it was given on; absent when it is known to predate the head commit seen since. */
+  /** Commit it was given for; absent when nothing proves which one that is. */
   commit: Schema.optional(Schema.String),
-  /** Set on an approval when nothing shows whether it covers the head commit; it then names no `commit`. */
-  unconfirmed: Schema.optional(Schema.Boolean),
   /** The review or comment on the host. */
   url: Schema.optional(Schema.String),
 });
 export interface Verdict extends Schema.Schema.Type<typeof Verdict> {}
+
+/**
+ * What people answered, from one read of the pull request. It is only ever replaced whole: a head commit
+ * from one read and verdicts from another could together show an approval nobody gave.
+ */
+export const Reviews = Schema.Struct({
+  /** Head commit when it was read. */
+  headSha: Schema.String,
+  /** `updatedAt` of the pull request when it was read; a later one means people may have answered since. */
+  updatedAt: Format.DateTime,
+  /** Whether the read got everything that could speak against an approval; without that none is confirmed. */
+  complete: Schema.Boolean,
+  /** Each person's newest approval or request for changes, reviews and approval comments alike. */
+  verdicts: Schema.Array(Verdict),
+});
+export interface Reviews extends Schema.Schema.Type<typeof Reviews> {}
 
 /**
  * A proposed change to a repository. Host-agnostic like `Repo` and `Issue`, and named by
@@ -103,11 +117,8 @@ export class PullRequest extends Type.makeObject<PullRequest>(DXN.make('org.dxos
 
     reviewDecision: Schema.optional(ReviewDecision.annotate({ title: 'Review' })),
 
-    /** Each person's newest approval or request for changes, reviews and approval comments alike; absent until read. */
-    verdicts: Schema.optional(Schema.Array(Verdict).annotate({ title: 'Verdicts' })),
-
-    /** `updatedAt` of the pull request when {@link verdicts} was read; a later `updatedAt` means they may have changed. */
-    verdictsAsOf: Schema.optional(Format.DateTime.annotate({ title: 'Verdicts as of' })),
+    /** What people answered, from one read; absent until read. {@link getApproval} says what it amounts to. */
+    reviews: Schema.optional(Reviews.annotate({ title: 'Reviews' })),
 
     /** Issues the host closes when it merges. */
     closes: Schema.optional(
@@ -133,9 +144,9 @@ export const reference = Issue.reference;
 /** Where a pull request stands with the people who answered it. */
 export type Approval = {
   /**
-   * `outdated` is approved, but with commits nobody who approved has seen: a reader who lands on an
-   * approval must not take it for `approved`. `unconfirmed` is approved, but nothing shows whether for
-   * the head commit. One standing request for changes outweighs every approval.
+   * Only `approved` is one to land on: a complete read shows that someone approved the head commit.
+   * `outdated` is approved, but for an older commit; `unconfirmed` is approved, but nothing proves for
+   * which commit. One standing request for changes outweighs every approval.
    */
   state: 'approved' | 'unconfirmed' | 'outdated' | 'changes_requested';
   /** The verdicts that make it so, newest first. */
@@ -144,12 +155,14 @@ export type Approval = {
 
 /** The pull request's {@link Approval}, or undefined when nobody has approved it or asked for changes. */
 export const getApproval = ({
-  verdicts = [],
+  state,
+  reviews,
   headSha,
-}: Pick<PullRequest, 'verdicts' | 'headSha'>): Approval | undefined => {
-  const standing = (state: Verdict['state']) =>
-    verdicts
-      .filter((verdict) => verdict.state === state)
+  updatedAt,
+}: Pick<PullRequest, 'state' | 'reviews' | 'headSha' | 'updatedAt'>): Approval | undefined => {
+  const standing = (verdict: Verdict['state']) =>
+    (reviews?.verdicts ?? [])
+      .filter(({ state }) => state === verdict)
       .sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
   const changes = standing('changes_requested');
   if (changes.length > 0) {
@@ -159,9 +172,14 @@ export const getApproval = ({
   if (approvals.length === 0) {
     return undefined;
   }
-  const current = approvals.some(({ commit }) => commit !== undefined && commit === headSha);
-  const unconfirmed = headSha === undefined || approvals.some((verdict) => verdict.unconfirmed);
-  return { state: current ? 'approved' : unconfirmed ? 'unconfirmed' : 'outdated', verdicts: approvals };
+  // The head and the reviews must come from one read. Remarks go on after a pull request is settled, and change nothing.
+  const settled = state === 'merged' || state === 'closed';
+  const whole = reviews?.complete && reviews.headSha === headSha && (settled || reviews.updatedAt === updatedAt);
+  if (whole && approvals.some(({ commit }) => commit === headSha)) {
+    return { state: 'approved', verdicts: approvals };
+  }
+  const older = headSha !== undefined && approvals.every(({ commit }) => commit !== undefined && commit !== headSha);
+  return { state: older ? 'outdated' : 'unconfirmed', verdicts: approvals };
 };
 
 const APPROVAL_LABEL: Record<Approval['state'], string> = {

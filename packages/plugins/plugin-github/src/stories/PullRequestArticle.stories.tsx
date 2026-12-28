@@ -19,7 +19,7 @@ import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Service from '@dxos/compute/Service';
-import { DXN, Obj } from '@dxos/echo';
+import { DXN } from '@dxos/echo';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useViewStateActions } from '@dxos/react-ui-attention';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -31,7 +31,13 @@ import { GitHubOperation } from '#types';
 
 import { PullRequestArticle } from '../containers/PullRequestArticle/PullRequestArticle.tsx';
 import { summarizeReviews } from '../operations/pull-request.ts';
-import { APPROVAL_FIXTURES, FIXTURE_HEAD, PULL_REQUEST_13348_BODY, PULL_REQUEST_13348_RUNS } from '../testing/index.ts';
+import {
+  APPROVAL_FIXTURES,
+  FIXTURE_HEAD,
+  FIXTURE_UPDATED_AT,
+  PULL_REQUEST_13348_BODY,
+  PULL_REQUEST_13348_RUNS,
+} from '../testing/index.ts';
 import PULL_REQUEST_13363_PATCH from '../testing/pull-request-13363.patch?raw';
 import * as PullRequestTarget from '../types/PullRequestTarget.ts';
 
@@ -50,6 +56,7 @@ const SCENARIOS = new Map<number, Scenario>([
   [3, { state: 'open', ci: 'success', approval: 'changesRequested' }],
   [4, { state: 'open', ci: 'failure', approval: 'approved' }],
   [5, { state: 'merged', ci: 'success', approval: 'approved' }],
+  [9, { state: 'open', ci: 'success', approval: 'approved' }],
 ]);
 
 /** The commit the {@link PushedWhileReading} story's diff was read at, which its head has left behind. */
@@ -57,30 +64,55 @@ const DIFF_COMMIT = 'c'.repeat(40);
 
 const PUSHED_WHILE_READING = 6;
 const READ_FAILS_AFTER_APPROVAL = 7;
+const SLOW_FIRST_READ = 8;
+const WITHDRAWN_SINCE = 9;
+
+/** Lets the reads the {@link SlowFirstRead} story holds back answer. */
+const heldReads: (() => void)[] = [];
+
+/** Called as a held read answers. */
+const answered = fn();
 
 /** Receives the commit of each approval a story submits. */
 const submitted = fn<(commit: string | undefined) => void>();
 
+/** What GitHub answers for a scenario. */
+const status = ({ ci, approval, state }: Scenario) => {
+  const total = PULL_REQUEST_13348_RUNS.length;
+  const reviews = APPROVAL_FIXTURES[approval];
+  const updatedAt = FIXTURE_UPDATED_AT;
+  return {
+    state,
+    title: 'plugin-preview: open a card for a link no resolver can preview',
+    body: PULL_REQUEST_13348_BODY,
+    commit: FIXTURE_HEAD,
+    ci,
+    checks: { total, passed: ci === 'failure' ? total - 1 : total, failed: ci === 'failure' ? 1 : 0, pending: 0 },
+    runs: PULL_REQUEST_13348_RUNS,
+    ...summarizeReviews({ state, headSha: FIXTURE_HEAD, updatedAt, reviews }),
+    updatedAt,
+    reviews,
+  };
+};
+
 /** Answers the article's GitHub reads from fixtures, so the story needs no connection or network. */
 const handlers = OperationHandlerSet.make(
   Operation.withHandler(GitHubOperation.GetPullRequestStatus, ({ pullRequest }) => {
+    if (pullRequest.target?.number === SLOW_FIRST_READ) {
+      // What GitHub said before the approval and what it says after a push that followed it.
+      return submitted.mock.calls.length > 0
+        ? Effect.succeed(status({ ...DEFAULT_SCENARIO, approval: 'outdated' }))
+        : Effect.promise(() => new Promise<void>((resolve) => heldReads.push(resolve))).pipe(
+            Effect.map(() => {
+              answered();
+              return status({ ...DEFAULT_SCENARIO, approval: 'approved' });
+            }),
+          );
+    }
     if (pullRequest.target?.number === READ_FAILS_AFTER_APPROVAL && submitted.mock.calls.length > 0) {
       return Effect.die(new Error('GitHub cannot be reached.'));
     }
-    const { ci, approval, state } = SCENARIOS.get(pullRequest.target?.number ?? 0) ?? DEFAULT_SCENARIO;
-    const total = PULL_REQUEST_13348_RUNS.length;
-    const verdicts = APPROVAL_FIXTURES[approval];
-    return Effect.succeed({
-      state,
-      title: 'plugin-preview: open a card for a link no resolver can preview',
-      body: PULL_REQUEST_13348_BODY,
-      commit: FIXTURE_HEAD,
-      ci,
-      checks: { total, passed: ci === 'failure' ? total - 1 : total, failed: ci === 'failure' ? 1 : 0, pending: 0 },
-      runs: PULL_REQUEST_13348_RUNS,
-      ...summarizeReviews(verdicts, FIXTURE_HEAD),
-      verdicts,
-    });
+    return Effect.succeed(status(SCENARIOS.get(pullRequest.target?.number ?? 0) ?? DEFAULT_SCENARIO));
   }),
   Operation.withHandler(GitHubOperation.SyncPullRequest, () => Effect.succeed({ updated: [] })),
   Operation.withHandler(GitHubOperation.GetPullRequestDiff, ({ pullRequest }) =>
@@ -89,14 +121,9 @@ const handlers = OperationHandlerSet.make(
       ...(pullRequest.target?.number === PUSHED_WHILE_READING ? { commit: DIFF_COMMIT } : {}),
     }),
   ),
-  Operation.withHandler(GitHubOperation.SubmitPullRequestApproval, ({ pullRequest, commit }) =>
+  Operation.withHandler(GitHubOperation.SubmitPullRequestApproval, ({ commit }) =>
     Effect.sync(() => {
       submitted(commit);
-      if (pullRequest.target) {
-        Obj.update(pullRequest.target, (pullRequest) => {
-          pullRequest.verdicts = [{ login: 'dmaretskyi', state: 'approved', at: '2026-12-28T00:00:00Z', commit }];
-        });
-      }
       return { reviewId: 1, commented: false };
     }),
   ),
@@ -151,6 +178,9 @@ const DefaultStory = ({ target, number = 13348 }: StoryArgs) => {
         state: 'open',
         baseBranch: 'main',
         headBranch: 'dm/wonderful-thompson-njcels',
+        ...(number === WITHDRAWN_SINCE
+          ? { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT, reviews: APPROVAL_FIXTURES.none }
+          : {}),
       }),
     [number],
   );
@@ -305,8 +335,8 @@ export const PushedWhileReading: Story = {
   },
 };
 
-/** An approval made here shows at once, though the page's next read of GitHub fails. */
-export const ApprovedHere: Story = {
+/** An approval sent from here is not shown as one while GitHub cannot be read back. */
+export const ApprovedUnread: Story = {
   args: { number: READ_FAILS_AFTER_APPROVAL },
   play: async ({ canvasElement }) => {
     submitted.mockClear();
@@ -314,6 +344,36 @@ export const ApprovedHere: Story = {
     // The page approves the commit it has read, so the read has to be there.
     await within(canvasElement).findByTestId('pull-request.body', {}, { timeout: 10_000 });
     await userEvent.click(approve);
-    await expectApproval(canvasElement, 'approved', { canApprove: false });
+    await waitFor(() => expect(submitted).toHaveBeenCalled());
+    await waitFor(() => expect(within(canvasElement).getByTestId('pull-request.toolbar.approve')).toBeEnabled());
+    await expect(within(canvasElement).queryByTestId('pull-request.approval')).toBeNull();
+  },
+};
+
+/** The poll no longer sees the approval this page read, though GitHub gives both answers the same time. */
+export const WithdrawnSince: Story = {
+  args: { number: WITHDRAWN_SINCE },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('pull-request.status.ci', {}, { timeout: 10_000 })).toHaveTextContent('CI');
+    await expect(canvas.queryByTestId('pull-request.approval')).toBeNull();
+    await expect(canvas.getByTestId('pull-request.toolbar.approve')).toBeInTheDocument();
+  },
+};
+
+/** A read that began before an approval was sent and answers after a later one changes nothing. */
+export const SlowFirstRead: Story = {
+  args: { number: SLOW_FIRST_READ },
+  play: async ({ canvasElement }) => {
+    submitted.mockClear();
+    answered.mockClear();
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTestId('pull-request.toolbar.approve', {}, { timeout: 10_000 }));
+    await expectApproval(canvasElement, 'outdated', { canApprove: true });
+    heldReads.splice(0).forEach((release) => release());
+    await waitFor(() => expect(answered).toHaveBeenCalled());
+    // Long enough for the late answer to render, were it taken.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await expectApproval(canvasElement, 'outdated', { canApprove: true });
   },
 };

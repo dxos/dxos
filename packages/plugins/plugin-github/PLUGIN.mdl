@@ -497,15 +497,15 @@ feat F-10: Pull Request Approval
 
   req F-10.2: Reviews and comments count only from people GitHub reports as OWNER, MEMBER or COLLABORATOR of the repository. An approval by a bot does not count, nor does a comment that someone other than its author edited last.
 
-  req F-10.3: Each person's newest approval or request for changes stands, reviews and comments together. A review that was dismissed does not count and takes back its author's earlier approval comments, and a review that only comments changes nothing.
+  req F-10.3: Each person's newest approval or request for changes stands, reviews and comments together. A review that was dismissed does not count, and leaves its author's approval comments unconfirmed, since GitHub does not date the dismissal. A review that only comments changes nothing.
 
   req F-10.4: One standing request for changes shows the pull request as "Changes requested", whoever else approved it.
 
   req F-10.5:
-    when: no standing approval is of the head commit, and none is unconfirmed [F-10.11]
+    when: every standing approval names a commit other than the head
     then: the pull request shows "Approved, new commits since" with its own icon, not "Approved"
 
-  req F-10.6: A review approves the commit it was submitted for. A comment approves the commit named in its marker; one that names none approves the head commit only when that was pushed before the comment, by its first check suite on the head branch and the last force-push. When the push time is unknown the approval is unconfirmed.
+  req F-10.6: A review approves the commit it was submitted for, and a comment the commit named in its marker. A comment that names none, or several, is unconfirmed whenever it was posted: no time GitHub gives shows what its author had seen.
 
   req F-10.7: The approval shows beside the state and the CI outcome, and replaces neither, wherever a pull request shows: the pull request page, its card, the list of pull requests, a task's pull request tag, and the chips of [F-8]. Hovering it says who approved and when, and the same text is its accessible label. Chips and tags show only the icon; the page, the card and the list also show the label.
 
@@ -513,19 +513,23 @@ feat F-10: Pull Request Approval
     when: the head commit is approved
     then: the pull request page has no Approve button, until a newer commit makes the approval outdated
 
-  req F-10.9: An approval made in Composer shows at once, without waiting for the next sync, and counts for the commit the approver was looking at: the diff's when the files were opened.
+  req F-10.9: An approval sent from Composer is for the commit the approver was looking at: the diff's when the files were opened. It is not taken as an approval by itself; the pull request is read back at once, and what that read shows is what every place shows.
 
   req F-10.10: The pull request page shows the number beside the title, as a link to the pull request on GitHub.
 
   req F-10.11:
-    when: nothing proves that an approval covers the head commit, the base branch changed after it, or GitHub's answer lacks something that could speak against it
+    when: the head commit and the reviews are not from one complete read, or the base branch changed after the approval, by a person or by GitHub
     then: the pull request shows "Approval unconfirmed" with its own icon, not "Approved", and the Approve button stays
 
   req F-10.12:
     when: GitHub reports a newer change of an open pull request, and the read does not answer for its approvals
-    then: the stored approvals are dropped until a read answers for them
+    then: the stored approvals are unconfirmed until a read answers for them
 
   req F-10.13: An approval or a comment is sent with the space's first GitHub connection. When that one has no usable token it fails and names that connection; it never uses another, which would act as someone else.
+
+  req F-10.14: An approval withdrawn on GitHub goes at the next read, also when GitHub reports no change of the pull request, as it may not for a deleted comment: the conversation of an open pull request with a stored approval is read every time, and while no read can see it the approval is unconfirmed.
+
+  req F-10.15: "Approved" needs one read of the pull request that has its head commit, every review, every comment and the last change of its base branch, with none missing or cut off, and that is as new as anything else GitHub said of it. Such a read is stored as one value and replaced whole, never merged with another. A read over REST takes several requests, so it confirms no approval.
 ```
 
 ## Acceptance
@@ -1022,13 +1026,15 @@ decision D-16: The pull request page shows the pull request's number.
 ```
 
 ```mdl
-decision D-17: An approval counts only where GitHub's answer proves it covers the head commit; a merge of `main` after it needs a new approval. Fills in [D-13].
+decision D-17: An approval counts only where one complete read of GitHub shows that it names the head commit; a merge of `main` after it needs a new approval. Fills in [D-13].
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-10.1, F-10.2, F-10.3, F-10.5, F-10.6, F-10.9, F-10.11, F-10.12, F-10.13]
-  why: A commit date is chosen by whoever commits, a force-push brings back a commit with old checks, and anyone who can write can edit another person's comment, so each could show "Approved" for code nobody approved.
+  affects: [F-10.1, F-10.2, F-10.3, F-10.5, F-10.6, F-10.9, F-10.11, F-10.12, F-10.13, F-10.14, F-10.15]
+  why: Pairing a head from one read with reviews from another, or dating a comment against a push, each showed "Approved" for code nobody approved. One rule for every place closes those cases together.
   rejected:
+    - "Take a comment that names no commit for the head it was posted after: a commit's date is chosen by whoever commits, a check suite is as old as the commit's first push, and the author may not have seen the push."
+    - Show an approval sent from Composer without reading back: a request for changes may be missing from what is stored.
     - Keep the approval over a merge of `main`: a merge commit can carry changes of its own, and telling a pure one takes a merge of the same parents to compare with.
     - "Refuse the pull request author's own approval comment: agents open pull requests as the person who approves them, and GitHub refuses that person's review."
 ```

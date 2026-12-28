@@ -13,6 +13,7 @@ import { SpaceMember_Role } from '@dxos/react-client/echo';
 import { PullRequest } from '@dxos/types';
 
 import { GITHUB_APP_PROVIDER_ID, GITHUB_PROVIDER_ID, GITHUB_SOURCE } from '../constants.ts';
+import { type GitHubApi } from '../services/index.ts';
 import { connectionTokens, resolvePullRequestPreview } from './link-resolver.ts';
 import { roleCanWrite } from './writable.ts';
 
@@ -73,34 +74,48 @@ describe('resolvePullRequestPreview', () => {
     const stored = db.add(PullRequest.make({ owner: 'dxos', repo: 'dxos', number: 1, title: 'One', state: 'open' }));
     await db.flush();
 
-    const preview = await EffectEx.runPromise(resolvePullRequestPreview(link, pull, undefined));
+    const preview = await EffectEx.runPromise(resolvePullRequestPreview(link, pull, { db, canWrite: false }));
     expect(preview.state).toBe('merged');
     expect(stored.state).toBe('open');
 
-    await EffectEx.runPromise(resolvePullRequestPreview(link, pull, db));
+    await EffectEx.runPromise(resolvePullRequestPreview(link, pull, { db, canWrite: true }));
     expect(stored.state).toBe('merged');
   });
 
-  test('the preview carries the stored approval until GitHub has seen something newer', async () => {
-    const { db, graph } = await builder.createDatabase();
-    graph.registry.add([PullRequest.PullRequest]);
-    const sha = 'a'.repeat(40);
-    const at = '2026-10-02T10:00:00Z';
-    db.add(
-      PullRequest.make({
-        ...{ owner: 'dxos', repo: 'dxos', number: 1, title: 'One', state: 'open', headSha: sha },
-        ...{ updatedAt: at, verdictsAsOf: at, verdicts: [{ login: 'ada', state: 'approved', at, commit: sha }] },
-      }),
-    );
-    await db.flush();
-    const open = { id: 1, number: 1, title: 'One', state: 'open', head: { ref: 'one', sha } };
+  test.for([true, false])(
+    'the preview carries the stored approval of the same head (writable: %s)',
+    async (canWrite) => {
+      const { db, graph } = await builder.createDatabase();
+      graph.registry.add([PullRequest.PullRequest]);
+      const sha = 'a'.repeat(40);
+      const at = '2026-10-02T10:00:00Z';
+      const stored = db.add(
+        PullRequest.make({
+          ...{ owner: 'dxos', repo: 'dxos', number: 1, title: 'One', state: 'open', headSha: sha },
+          updatedAt: at,
+          reviews: {
+            headSha: sha,
+            updatedAt: at,
+            complete: true,
+            verdicts: [{ login: 'ada', state: 'approved', at, commit: sha }],
+          },
+        }),
+      );
+      await db.flush();
+      const open = { id: 1, number: 1, title: 'One', state: 'open', head: { ref: 'one', sha } };
 
-    const same = await EffectEx.runPromise(resolvePullRequestPreview(link, { ...open, updated_at: at }, db));
-    expect(PullRequest.getApproval(same)?.state).toBe('approved');
-    const later = { ...open, updated_at: '2026-10-02T11:00:00Z' };
-    const newer = await EffectEx.runPromise(resolvePullRequestPreview(link, later, db));
-    expect(PullRequest.getApproval(newer)).toBeUndefined();
-  });
+      const approvalOf = async (pull: GitHubApi.GitHubPull) =>
+        PullRequest.getApproval(await EffectEx.runPromise(resolvePullRequestPreview(link, pull, { db, canWrite })))
+          ?.state;
+      const before = JSON.stringify(stored);
+
+      expect(await approvalOf({ ...open, updated_at: at })).toBe('approved');
+      expect(await approvalOf({ ...open, updated_at: '2026-10-02T11:00:00Z' })).toBe('unconfirmed');
+      const pushed = { ref: 'one', sha: 'b'.repeat(40) };
+      expect(await approvalOf({ ...open, title: 'Two', head: pushed, updated_at: at })).toBe('outdated');
+      expect(JSON.stringify(stored) === before).toBe(!canWrite);
+    },
+  );
 
   test('a reader may not write', () => {
     expect(roleCanWrite(SpaceMember_Role.READER)).toBe(false);

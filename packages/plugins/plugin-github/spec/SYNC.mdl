@@ -407,7 +407,7 @@ feat F-3: Scheduling
 
   req F-3.2: RefreshPullRequests and its five-minute trigger (backed by a five-minute browser poll while a space is open) read every open pull request, and up to 50 closed ones in turn since a closed one can be reopened, that no working binding covers. A binding covers its repository's pull requests when it syncs items, its last run did not fail, and it ran in the last 15 minutes.
 
-  req F-3.4: RefreshPullRequests reads each repository in GraphQL batches of at most 100, and the conversations that may have moved in further ones of at most 25, when the space has a usable GitHub connection, and one REST request per pull request, at most 20 a run with room kept for closed ones, when it has none or GitHub refuses its token.
+  req F-3.4: RefreshPullRequests reads each repository in GraphQL batches of at most 100, and the conversations that may have moved or that hold an approval in further ones of at most 25, when the space has a usable GitHub connection, and one REST request per pull request, at most 20 a run with room kept for closed ones, when it has none or GitHub refuses its token.
 
   req F-3.5: Of the Composer tabs open in one browser, one polls a space in each interval; a tab that comes back into view polls at once when the interval has passed. A space the app may not write is not polled.
 

@@ -42,7 +42,7 @@ export const withPollClaim = <A extends RefreshCounts, E, R>(
   refresh: Effect.Effect<A, E, R>,
 ): Effect.Effect<void, E, R> =>
   Effect.suspend(() => {
-    const release = Effect.sync(() => releasePoll(storage, spaceId));
+    const release = Effect.sync(() => releasePoll(storage, spaceId, now));
     return claimPoll(storage, spaceId, now)
       ? refresh.pipe(
           Effect.onError(() => release),
@@ -51,5 +51,12 @@ export const withPollClaim = <A extends RefreshCounts, E, R>(
       : Effect.void;
   });
 
-/** Gives the interval back after a refresh that failed, so the next tick of any tab retries it. */
-export const releasePoll = (storage: ClaimStorage, spaceId: SpaceId): void => storage.removeItem(claimKey(spaceId));
+/**
+ * Gives back the interval claimed at `claimedAt` after a refresh that failed, so the next tick of any tab
+ * retries it. A claim another tab has taken since, because the refresh outlasted the interval, stays.
+ */
+export const releasePoll = (storage: ClaimStorage, spaceId: SpaceId, claimedAt: number): void => {
+  if (storage.getItem(claimKey(spaceId)) === String(claimedAt)) {
+    storage.removeItem(claimKey(spaceId));
+  }
+};

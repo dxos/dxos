@@ -34,7 +34,8 @@ type Fields = {
   description?: string;
   url?: string;
   headSha?: string;
-  verdicts?: readonly PullRequest.Verdict[];
+  updatedAt?: string;
+  reviews?: PullRequest.Reviews;
 };
 
 const stateHue: Record<PullRequest.State, Tag.TagHue> = {
@@ -53,7 +54,7 @@ export const GitHubCard = ({ subject }: AppSurface.ObjectCardProps<Subject>) => 
   const [object] = useObject(subject);
   const fields: Fields = object;
   const { owner, name, repo, number, state, author, additions, deletions, defaultBranch, description, url } = fields;
-  const approval = PullRequest.getApproval(fields);
+  const approval = state && PullRequest.getApproval({ ...fields, state });
 
   return (
     <Card.Body>

@@ -106,19 +106,25 @@ describe('summarizeReviews', () => {
     commit,
   });
 
+  const reviewed = (...verdicts: PullRequest.Verdict[]) => {
+    const updatedAt = '2026-10-02T10:00:00Z';
+    const reviews = { headSha: 'head', updatedAt, complete: true, verdicts };
+    return summarizeReviews({ state: 'open', headSha: 'head', updatedAt, reviews });
+  };
+
   test('no verdict is none', () => {
-    expect(summarizeReviews([], 'head')).toEqual({ review: 'none', approvals: 0 });
+    expect(reviewed()).toEqual({ review: 'none', approvals: 0 });
   });
 
   test('an outstanding request for changes outweighs approvals', () => {
-    expect(summarizeReviews([verdict('alice', 'approved'), verdict('bob', 'changes_requested')], 'head')).toEqual({
+    expect(reviewed(verdict('alice', 'approved'), verdict('bob', 'changes_requested'))).toEqual({
       review: 'changes_requested',
       approvals: 1,
     });
   });
 
   test('an approval of an older head is not reported as one of this head', () => {
-    expect(summarizeReviews([verdict('alice', 'approved', 'older')], 'head')).toEqual({
+    expect(reviewed(verdict('alice', 'approved', 'older'))).toEqual({
       review: 'outdated',
       approvals: 1,
     });

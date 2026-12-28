@@ -32,13 +32,21 @@ const read = (
 ): Partial<Parameters<typeof PullRequest.make>[0]> => ({
   headSha: FIXTURE_HEAD,
   checks,
-  verdicts: [...APPROVAL_FIXTURES[approval]],
-  verdictsAsOf: daysAgo(0),
+  reviews: APPROVAL_FIXTURES[approval],
 });
 
 const seed = (space: Space) => {
   const make = (props: Partial<Parameters<typeof PullRequest.make>[0]> & { number: number; title: string }) =>
-    space.db.add(PullRequest.make({ owner: 'dxos', repo: 'dxos', state: 'open', ...props }));
+    space.db.add(
+      PullRequest.make({
+        owner: 'dxos',
+        repo: 'dxos',
+        state: 'open',
+        ...props,
+        // One read reports both, so they agree on when GitHub last changed it.
+        ...(props.reviews && props.updatedAt ? { reviews: { ...props.reviews, updatedAt: props.updatedAt } } : {}),
+      }),
+    );
 
   const failing = make({
     number: 13410,

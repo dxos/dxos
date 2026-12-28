@@ -353,9 +353,6 @@ const githubText = (build: () => HttpClientRequest.HttpClientRequest, accept: st
  */
 const MAX_PAGES = 10;
 
-/** Items at which a paged list may have been cut off, and so may lack its newest ones. */
-export const MAX_LIST_ITEMS = MAX_PAGES * 100;
-
 const getNextLink = (header: string | undefined): string | undefined => {
   if (!header) {
     return undefined;
@@ -791,34 +788,7 @@ const PullRequestDetailSchema = Schema.Struct({
       nodes: Schema.Array(Schema.NullOr(OpinionatedReviewSchema)),
     }),
   ).pipe(Schema.optional),
-  /** The head commit; its oldest check suite on the head branch dates the push, which git's own commit date does not. */
-  commits: Schema.Struct({
-    nodes: Schema.Array(
-      Schema.NullOr(
-        Schema.Struct({
-          commit: Schema.Struct({
-            oid: Schema.String,
-            committedDate: Schema.String,
-            checkSuites: Schema.NullOr(
-              Schema.Struct({
-                nodes: Schema.Array(
-                  Schema.NullOr(
-                    Schema.Struct({
-                      createdAt: Schema.String,
-                      branch: Schema.NullOr(Schema.Struct({ name: Schema.String })),
-                    }),
-                  ),
-                ),
-              }),
-            ).pipe(Schema.optional),
-          }),
-        }),
-      ),
-    ),
-  }).pipe(Schema.optional),
-  /** The newest force-push of the head branch, which can bring back a commit whose checks are old. */
-  forcePushes: TimelineEventsSchema.pipe(Schema.optional),
-  /** The newest change of the base branch, which changes what the same head commit merges. */
+  /** The newest change of the base branch, by a person or by GitHub when the old one is deleted, which changes what the same head commit merges. */
   baseChanges: TimelineEventsSchema.pipe(Schema.optional),
   /** The whole conversation, oldest first; absent unless the read asked for it. */
   comments: CommentPageSchema.pipe(Schema.optional),
@@ -846,19 +816,10 @@ const COMMENT_PAGE_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes {
   body createdAt authorAssociation author { __typename login } url lastEditedAt editor { __typename login }
 }`.replace(/\s+/g, ' ');
 
-/** Check suites of the head commit; every app opens one per push, and the same commit may be on several branches. */
-const CHECK_SUITES_LIMIT = 50;
-
-/** What dates an approval against the head commit and the base branch, read only beside the conversation. */
+/** The conversation, and when the base branch last changed, which an approval has to come after. */
 const CONVERSATION_FIELDS = `comments(last: ${COMMENTS_PAGE}) { ${COMMENT_PAGE_FIELDS} }
-  commits(last: 1) { nodes { commit {
-    oid committedDate checkSuites(first: ${CHECK_SUITES_LIMIT}) { nodes { createdAt branch { name } } }
-  } } }
-  forcePushes: timelineItems(last: 1, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) {
-    nodes { ... on HeadRefForcePushedEvent { createdAt } }
-  }
-  baseChanges: timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT]) {
-    nodes { ... on BaseRefChangedEvent { createdAt } }
+  baseChanges: timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+    nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } }
   }`.replace(/\s+/g, ' ');
 
 const PULL_REQUEST_FIELDS = `number title body url state isDraft merged author { login } createdAt updatedAt
@@ -1350,27 +1311,6 @@ export const fetchReviews = (
       ),
     Schema.Array(GitHubSubmittedReviewSchema),
     (page) => page,
-  );
-
-const GitHubIssueEventSchema = Schema.Struct({
-  /** What happened, e.g. `base_ref_changed`. */
-  event: Schema.String,
-  created_at: Schema.String,
-});
-export type GitHubIssueEvent = Schema.Schema.Type<typeof GitHubIssueEventSchema>;
-
-/** GET /repos/{owner}/{repo}/issues/{number}/events, oldest first — what happened to a pull request besides its conversation. */
-export const fetchIssueEvents = (
-  owner: string,
-  repo: string,
-  number: number,
-): GitHubEffect<readonly GitHubIssueEvent[]> =>
-  githubPaginated(
-    () =>
-      HttpClientRequest.get(
-        `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${number}/events`,
-      ),
-    GitHubIssueEventSchema,
   );
 
 /** POST /repos/{owner}/{repo}/issues/{number}/comments — a conversation comment, which a pull request shares with issues. */

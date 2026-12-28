@@ -40,7 +40,7 @@ import { trim } from '@dxos/util';
 import * as GitHubPlugin from '#meta';
 
 import { PULL_REQUEST_ICON, type PullRequestLinkWatcher, githubLinks } from '../extensions/index.ts';
-import { APPROVAL_FIXTURES, FIXTURE_HEAD, FixtureLinkSourcePlugin } from '../testing/index.ts';
+import { APPROVAL_FIXTURES, FIXTURE_HEAD, FIXTURE_UPDATED_AT, FixtureLinkSourcePlugin } from '../testing/index.ts';
 
 /** The popover's card is whatever `CardContent` surface the resolved object's type has — this plugin's, for a PR or issue. */
 const PreviewCard = () => {
@@ -74,13 +74,15 @@ const PreviewCard = () => {
   );
 };
 
+const REVIEWED = { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT };
+
 /** Pull request number → what the space stores of it; any other one is not stored, and claims no state. */
 const STORED = new Map<number, Parameters<typeof describePullRequest>[0]>([
   [1, { state: 'open' }],
-  [2, { state: 'open', headSha: FIXTURE_HEAD, verdicts: APPROVAL_FIXTURES.approved }],
-  [3, { state: 'open', headSha: FIXTURE_HEAD, verdicts: APPROVAL_FIXTURES.outdated }],
-  [4, { state: 'open', headSha: FIXTURE_HEAD, verdicts: APPROVAL_FIXTURES.changesRequested }],
-  [5, { state: 'merged', headSha: FIXTURE_HEAD, verdicts: APPROVAL_FIXTURES.approved }],
+  [2, { state: 'open', ...REVIEWED, reviews: APPROVAL_FIXTURES.approved }],
+  [3, { state: 'open', ...REVIEWED, reviews: APPROVAL_FIXTURES.outdated }],
+  [4, { state: 'open', ...REVIEWED, reviews: APPROVAL_FIXTURES.changesRequested }],
+  [5, { state: 'merged', ...REVIEWED, reviews: APPROVAL_FIXTURES.approved }],
   [6, { state: 'draft' }],
   [7, { state: 'closed' }],
 ]);

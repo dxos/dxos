@@ -93,14 +93,24 @@ const verdict = (login: string, state: PullRequest.Verdict['state'], commit = FI
   commit,
 });
 
-/** The verdicts behind each way a pull request can stand with the people who answered it. */
+/** When GitHub last changed a pull request of the {@link APPROVAL_FIXTURES}. */
+export const FIXTURE_UPDATED_AT = '2026-12-27T20:03:35Z';
+
+const reviews = (...verdicts: PullRequest.Verdict[]): PullRequest.Reviews => ({
+  headSha: FIXTURE_HEAD,
+  updatedAt: FIXTURE_UPDATED_AT,
+  complete: true,
+  verdicts,
+});
+
+/** The reviews behind each way a pull request can stand with the people who answered it. */
 export const APPROVAL_FIXTURES = {
-  none: [],
-  approved: [verdict('dmaretskyi', 'approved')],
-  outdated: [verdict('dmaretskyi', 'approved', 'b'.repeat(40))],
-  unconfirmed: [{ login: 'dmaretskyi', state: 'approved', at: '2026-12-27T20:03:35Z', unconfirmed: true }],
-  changesRequested: [verdict('dmaretskyi', 'approved'), verdict('wittjosiah', 'changes_requested')],
-} satisfies Record<string, readonly PullRequest.Verdict[]>;
+  none: reviews(),
+  approved: reviews(verdict('dmaretskyi', 'approved')),
+  outdated: reviews(verdict('dmaretskyi', 'approved', 'b'.repeat(40))),
+  unconfirmed: { ...reviews(verdict('dmaretskyi', 'approved')), complete: false },
+  changesRequested: reviews(verdict('dmaretskyi', 'approved'), verdict('wittjosiah', 'changes_requested')),
+} satisfies Record<string, PullRequest.Reviews>;
 
 /** A repository the fixture source cannot reach, standing in for a private one the space holds no token for. */
 export const UNREACHABLE_REPO = 'private';

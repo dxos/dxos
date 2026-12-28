@@ -34,9 +34,20 @@ describe('claimPoll', () => {
   test('a failed refresh, or a clock set back, does not hold the space', ({ expect }) => {
     const storage = makeStorage();
     claimPoll(storage, space, now);
-    releasePoll(storage, space);
+    releasePoll(storage, space, now);
     expect(claimPoll(storage, space, now + 1)).toBe(true);
     expect(claimPoll(storage, space, now - 60_000)).toBe(true);
+  });
+
+  test('a refresh that outlasts its claim leaves the one another tab took', async ({ expect }) => {
+    const storage = makeStorage();
+    const later = now + REFRESH_INTERVAL_MS;
+    const refresh = Effect.suspend(() => {
+      claimPoll(storage, space, later);
+      return Effect.fail('offline');
+    });
+    await Effect.runPromiseExit(withPollClaim(storage, space, now, refresh));
+    expect(claimPoll(storage, space, later + 1)).toBe(false);
   });
 
   test('a refresh that reached nothing gives its claim back, and one that reached something keeps it', async ({

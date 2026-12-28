@@ -32,7 +32,7 @@ export const APPROVAL_GLYPH: Record<PullRequest.Approval['state'], GlyphStyle & 
 
 /** What an inline chip says of a pull request: its state's glyph, and its approval's after the label. */
 export const describePullRequest = (
-  pullRequest: Pick<PullRequest.PullRequest, 'state' | 'verdicts' | 'headSha'>,
+  pullRequest: Pick<PullRequest.PullRequest, 'state' | 'reviews' | 'headSha' | 'updatedAt'>,
 ): AnchorTarget => {
   const { icon, classNames } = pullRequestStateIcon(pullRequest.state);
   const approval = PullRequest.getApproval(pullRequest);

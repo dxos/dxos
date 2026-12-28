@@ -18,7 +18,7 @@ import { GitHubOperation } from '#types';
 import { GitHubGraphQLError } from '../errors.ts';
 import { isFileBinding } from '../file-sync/sync-files.ts';
 import { type PullRequestReference } from '../github-link.ts';
-import { applyPullRequestFields, detailFields, isInFlight, pullFields } from '../pull-request.ts';
+import { applyPullRequestFields, detailFields, isInFlight, pullFields, unprovenReviews } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
 import {
   type GitHubAccess,
@@ -45,9 +45,14 @@ export const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 /** Conversations read in one request: comment bodies make an answer large. */
 const CONVERSATION_BATCH_SIZE = 25;
 
+/** Whether an approval is stored, whichever commit it is of. */
+export const hasApproval = ({ reviews }: PullRequest.PullRequest): boolean =>
+  reviews?.verdicts.some(({ state }) => state === 'approved') ?? false;
+
 /**
- * Whether the stored verdicts may be out of date as of `updatedAt`. A settled pull request is not asked
- * about: its verdicts were read when it settled, and one stored settled was never waiting on any.
+ * Whether the stored reviews may be out of date as of `updatedAt`. A settled pull request is not asked
+ * about: its reviews were read when it settled, and one stored settled was never waiting on any. An
+ * approved one always is, since GitHub does not say that deleting a comment moves `updatedAt`.
  */
 export const needsConversation = (
   pullRequests: readonly PullRequest.PullRequest[],
@@ -57,7 +62,7 @@ export const needsConversation = (
   pullRequests.some(
     (pullRequest) =>
       (open || isInFlight(pullRequest.state)) &&
-      (pullRequest.verdictsAsOf === undefined || pullRequest.verdictsAsOf !== updatedAt),
+      (!pullRequest.reviews?.complete || pullRequest.reviews.updatedAt !== updatedAt || hasApproval(pullRequest)),
   );
 
 /** GitHub's answer for a read the token cannot make, which an anonymous one may still get. */
@@ -109,9 +114,9 @@ export type RefreshOutcome =
 
 /**
  * Re-read stored pull requests from GitHub and write back the fields that changed: what {@link selectRefresh}
- * picks for `window`, in one GraphQL request per repository and a second only where a conversation moved. One the token cannot reach is read
- * alone and anonymously, which gives its state but not its checks or approvals; `fallbackLimit` bounds
- * those. One that fails leaves the others refreshed.
+ * picks for `window`, in one GraphQL request per repository and a second only where a conversation moved or
+ * holds an approval. One the token cannot reach is read alone and anonymously, which gives its state but not
+ * its checks or approvals; `fallbackLimit` bounds those. One that fails leaves the others refreshed.
  */
 export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(function* (
   pullRequests: readonly PullRequest.PullRequest[],
@@ -136,6 +141,13 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
         }),
       ),
     );
+    if (details?.size === 0) {
+      // The token does not reach this repository, so the fallback picks from all of it, as without a token.
+      unread.push(
+        ...pullRequests.filter((other) => repositoryKey(other.owner, other.repo) === repositoryKey(owner, repo)),
+      );
+      continue;
+    }
     for (const pullRequest of group) {
       const detail = details?.get(pullRequest.number);
       if (detail) {
@@ -154,7 +166,7 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
       fetchPullRequestWithFallback(pullRequest, access).pipe(
         Effect.map((pull): RefreshOutcome => ({
           status: 'read',
-          updated: applyPullRequestFields(pullRequest, pullFields(pull)),
+          updated: applyPullRequestFields(pullRequest, { ...pullFields(pull), ...unprovenReviews(pullRequest) }),
         })),
         Effect.catchDefect((cause) =>
           Effect.sync((): RefreshOutcome => {
@@ -181,9 +193,11 @@ export const refreshPullRequest = Effect.fn('refreshPullRequest')(function* (
 ) {
   const detail = yield* readPullRequestDetail(pullRequest, access);
   const fields = detail ? detailFields(detail) : pullFields(yield* fetchPullRequestWithFallback(pullRequest, access));
+  const apply = (target: PullRequest.PullRequest) =>
+    applyPullRequestFields(target, { ...fields, ...(detail ? {} : unprovenReviews(target)) });
   const stored = yield* findPullRequests(pullRequest).pipe(Effect.orDie);
-  stored.filter(({ id }) => id !== pullRequest.id).forEach((other) => applyPullRequestFields(other, fields));
-  return applyPullRequestFields(pullRequest, fields);
+  stored.filter(({ id }) => id !== pullRequest.id).forEach(apply);
+  return apply(pullRequest);
 });
 
 /** Pull requests with their conversations, in one request per repository and {@link CONVERSATION_BATCH_SIZE}; ones out of the token's reach are left out. */

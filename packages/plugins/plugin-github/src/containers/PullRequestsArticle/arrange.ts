@@ -32,9 +32,12 @@ export type PullRequestRowGroup = {
 /** The row for a stored pull request, which the poll keeps current, so the list asks GitHub nothing itself. */
 export const toRow = (pullRequest: PullRequest.PullRequest, tasks: readonly Task.Task[]): PullRequestRow => {
   const live = pullRequest.state === 'open' || pullRequest.state === 'draft';
-  // `verdictsAsOf` stands only after a read of this head that covers checks too, so none stored means it has none.
+  // Reviews of this head come from a read that covers its checks too, so none stored means it has none.
   const ci =
-    pullRequest.checks === 'neutral' || (!pullRequest.checks && pullRequest.verdictsAsOf) ? 'none' : pullRequest.checks;
+    pullRequest.checks === 'neutral' ||
+    (!pullRequest.checks && pullRequest.reviews && pullRequest.reviews.headSha === pullRequest.headSha)
+      ? 'none'
+      : pullRequest.checks;
   return {
     pullRequest,
     ...(live && ci ? { ci } : {}),

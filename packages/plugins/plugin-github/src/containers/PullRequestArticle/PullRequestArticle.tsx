@@ -62,9 +62,8 @@ type Status = {
   ci: GitHubOperation.CiState;
   checks: GitHubOperation.CheckCounts;
   runs: readonly GitHubOperation.CheckRun[];
-  /** Absent once an approval made here is newer than this read. */
-  verdicts?: readonly PullRequest.Verdict[];
-  commit?: string;
+  reviews?: PullRequest.Reviews;
+  headSha?: string;
   updatedAt?: string;
 };
 
@@ -105,12 +104,18 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
 
   const [status, setStatus] = useState<Status>();
   // The stored pull request moves on after the live read (a poll, an approval made here), so whichever is
-  // newer counts, and the article agrees with the lists and pills that show the stored one.
-  const live = status && isNewer(status.updatedAt, subject.updatedAt) ? status : undefined;
-  const state = live?.state ?? subject.state;
-  const verdicts = live?.verdicts ?? subject.verdicts;
-  const commit = live?.commit ?? subject.headSha;
-  const approval = PullRequest.getApproval({ verdicts, headSha: commit });
+  // newer counts, and the article agrees with the lists and pills that show the stored one. It counts whole:
+  // a head from one read and reviews from the other could show an approval nobody gave.
+  const current = status && isNewer(status.updatedAt, subject.updatedAt) ? status : subject;
+  const { state } = current;
+  const commit = current.headSha ?? subject.headSha;
+  const live = PullRequest.getApproval(current);
+  // GitHub need not report that an approval comment was deleted, so of two answers with one time either may
+  // be the later, and an approval must be in both.
+  const approval =
+    live?.state === 'approved' && subject.reviews && isNewer(subject.updatedAt, current.updatedAt)
+      ? PullRequest.getApproval(subject)
+      : live;
   const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -184,10 +189,10 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
   }, [file, files.reviewed, setReviewed, step]);
 
   const sync = useSyncPullRequest(pullRequest);
-  // Counts the approvals made here, since a read that started before one does not know of it.
-  const approvalsRef = useRef(0);
+  // Reads are numbered as they start, and one that ends after a later one has been shown is dropped.
+  const readsRef = useRef({ started: 0, shown: 0 });
   const refreshStatus = useCallback(async () => {
-    const approvals = approvalsRef.current;
+    const read = ++readsRef.current.started;
     const { data, error } = await invokePromise(
       GitHubOperation.GetPullRequestStatus,
       { pullRequest: pullRequestRef },
@@ -197,15 +202,16 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
       log.warn('pull request status failed', { error });
       return;
     }
-    if (data) {
+    if (data && read > readsRef.current.shown) {
+      readsRef.current.shown = read;
       setStatus({
         state: data.state,
         body: data.body,
         ci: data.ci,
         checks: data.checks,
         runs: data.runs,
-        verdicts: approvals === approvalsRef.current ? data.verdicts : undefined,
-        commit: data.commit,
+        reviews: data.reviews,
+        headSha: data.commit,
         updatedAt: data.updatedAt,
       });
       if (isNewer(data.updatedAt, pullRequest.updatedAt)) {
@@ -282,8 +288,8 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
       await failureToast('approve', 'approve-pull-request-error.title', error);
       return;
     }
-    approvalsRef.current++;
-    setStatus((status) => status && { ...status, verdicts: undefined });
+    // A read under way began before the approval, so it does not know of it.
+    readsRef.current.shown = readsRef.current.started;
     await toast(
       'approve',
       data?.commented ? 'approve-pull-request-commented.title' : 'approve-pull-request-success.title',
@@ -561,7 +567,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
               title={subject.title}
               state={state}
               approval={approval}
-              reviewed={verdicts !== undefined}
+              reviewed={current.reviews !== undefined}
               ci={status && { state: status.ci, checks: status.checks }}
             />
             {composing && !lineTarget && <CommentBand {...composerProps} />}

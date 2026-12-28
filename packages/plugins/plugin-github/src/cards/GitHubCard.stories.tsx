@@ -20,7 +20,15 @@ import { PullRequest as PullRequestType } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { APPROVAL_FIXTURES, FIXTURE_HEAD, createIssue, createPullRequest, createRepo } from '../testing/index.ts';
+import { copyReviews } from '../pull-request.ts';
+import {
+  APPROVAL_FIXTURES,
+  FIXTURE_HEAD,
+  FIXTURE_UPDATED_AT,
+  createIssue,
+  createPullRequest,
+  createRepo,
+} from '../testing/index.ts';
 import { GitHubCard } from './GitHubCard.tsx';
 import { PullRequestCardIcon } from './PullRequestCard.tsx';
 
@@ -181,7 +189,8 @@ const ApprovalsStory = () => {
         Obj.update(pullRequest, (pullRequest) => {
           pullRequest.state = approval === 'approved' ? 'merged' : 'open';
           pullRequest.headSha = FIXTURE_HEAD;
-          pullRequest.verdicts = [...APPROVAL_FIXTURES[approval]];
+          pullRequest.updatedAt = FIXTURE_UPDATED_AT;
+          pullRequest.reviews = copyReviews(APPROVAL_FIXTURES[approval]);
         });
         return pullRequest;
       }),

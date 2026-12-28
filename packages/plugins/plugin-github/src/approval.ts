@@ -29,11 +29,12 @@ const COMMIT_MARKER = /^<!-- dxos:approval commit=([0-9a-f]{40}) -->$/;
 const commitMarker = (commit: string) => `${COMMIT_MARKER_PREFIX}${commit} -->`;
 
 /**
- * Body of the fallback comment: the reviewer's own summary, the standing text, and the marker. `commit`
- * is the head the reviewer approved, which GitHub records for a review but not for a comment.
+ * Body of the fallback comment: the markers, the reviewer's own summary, and the standing text. The markers
+ * come first, so that no open code block in the summary takes them in. `commit` is the head the reviewer
+ * approved, which GitHub records for a review but not for a comment.
  */
 export const approvalCommentBody = (body?: string, commit?: string): string =>
-  [body?.trim(), APPROVAL_TEXT, commit && commitMarker(commit), APPROVAL_MARKER].filter(Boolean).join('\n\n');
+  [commit && commitMarker(commit), APPROVAL_MARKER, body?.trim(), APPROVAL_TEXT].filter(Boolean).join('\n\n');
 
 /**
  * The lines a comment says itself. A quoted or indented line keeps what precedes it, so it equals no
@@ -68,7 +69,7 @@ const WRITE_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const PERSON = 'User';
 
 /** The verdict a review states, or undefined when it states none, is dismissed, or its author cannot write or is a bot that approves. */
-export const reviewVerdict = (review: GitHubApi.OpinionatedReview): PullRequest.Verdict | undefined => {
+const reviewVerdict = (review: GitHubApi.OpinionatedReview): PullRequest.Verdict | undefined => {
   const state =
     review.state === 'APPROVED' ? 'approved' : review.state === 'CHANGES_REQUESTED' ? 'changes_requested' : undefined;
   if (!state || !review.author || !review.submittedAt || !WRITE_ASSOCIATIONS.has(review.authorAssociation)) {
@@ -131,75 +132,11 @@ const latestOpinionated = (reviews: readonly GitHubApi.OpinionatedReview[]): Git
 };
 
 /**
- * Whether someone asks for changes whom GitHub does not report as able to write. A token that cannot see
- * private members of the organization gets that for them, so the request may be one that counts.
+ * The approval a comment records, or undefined when it records none, its author is a bot or cannot write,
+ * or someone else edited it. It approves the commit it names; without one, or with several, no one can
+ * tell which commit it approves.
  */
-export const hasUnrecognizedRequest = (reviews: readonly GitHubApi.OpinionatedReview[]): boolean =>
-  latestOpinionated(reviews).some(
-    ({ state, authorAssociation }) => state === 'CHANGES_REQUESTED' && !WRITE_ASSOCIATIONS.has(authorAssociation),
-  );
-
-/**
- * Each person's standing verdict: their newest one, whether a review or an approval comment gave it. A
- * dismissed review takes back what its author said before it, comments included. An approval of the head
- * that something may speak against is unconfirmed.
- */
-export const standingVerdicts = (
-  reviews: readonly GitHubApi.OpinionatedReview[],
-  comments: readonly GitHubApi.ConversationComment[],
-  head?: Head,
-): PullRequest.Verdict[] => {
-  const latest = latestOpinionated(reviews);
-  const dismissedAt = new Map(
-    latest.flatMap(({ state, author, submittedAt }): [string, string][] =>
-      state === 'DISMISSED' && author && submittedAt ? [[author.login, submittedAt]] : [],
-    ),
-  );
-  const doubted = ({ state, at, commit }: PullRequest.Verdict): boolean =>
-    head !== undefined &&
-    state === 'approved' &&
-    commit === head.sha &&
-    (!head.complete || (head.baseChangedAt !== undefined && !isAfter(at, head.baseChangedAt)));
-  return latestVerdicts(
-    [
-      // Comments go first, so a request for changes in the same second outweighs one.
-      ...comments
-        .map((comment) => commentVerdict(comment, head))
-        .filter((verdict) => {
-          const dismissed = verdict && dismissedAt.get(verdict.login);
-          return !dismissed || isAfter(verdict.at, dismissed);
-        }),
-      ...latest.map(reviewVerdict),
-    ].filter((verdict) => verdict !== undefined),
-  ).map((verdict) => {
-    const { commit: _commit, ...rest } = verdict;
-    return doubted(verdict) ? { ...rest, unconfirmed: true } : verdict;
-  });
-};
-
-/** Whether `left` is later than `right`; a time that does not parse is not. */
-const isAfter = (left: string, right: string): boolean => Date.parse(left) > Date.parse(right);
-
-/** What an approval is measured against. */
-export type Head = {
-  sha: string;
-  /** When the commit became the head of the pull request; unknown when nothing proves it. */
-  pushedAt?: string;
-  /** When the pull request last got another base branch. */
-  baseChangedAt?: string;
-  /** Whether everything that could speak against an approval was read. */
-  complete: boolean;
-};
-
-/**
- * The approval a comment records, or undefined when it records none, its author is a bot or cannot
- * write, or someone else edited it. One that names no commit approves `head` when it was posted after the
- * push and an unknown older one otherwise; when the push is not dated, it is unconfirmed.
- */
-export const commentVerdict = (
-  comment: GitHubApi.ConversationComment,
-  head?: Head,
-): PullRequest.Verdict | undefined => {
+const commentVerdict = (comment: GitHubApi.ConversationComment): PullRequest.Verdict | undefined => {
   if (
     comment.author?.__typename !== PERSON ||
     !WRITE_ASSOCIATIONS.has(comment.authorAssociation) ||
@@ -211,22 +148,19 @@ export const commentVerdict = (
   if (comment.lastEditedAt && comment.editor?.login !== comment.author.login) {
     return undefined;
   }
-  // Markers that name no whole commit, or several, leave it unknown which one was approved.
   const [marker, ...others] = new Set(ownLines(comment.body).filter((line) => line.startsWith(COMMIT_MARKER_PREFIX)));
-  const named = marker && others.length === 0 ? COMMIT_MARKER.exec(marker)?.[1] : undefined;
-  const pushed = marker === undefined ? head?.pushedAt : undefined;
-  const commit = pushed && isAfter(comment.createdAt, pushed) ? head?.sha : named;
+  const commit = marker && others.length === 0 ? COMMIT_MARKER.exec(marker)?.[1] : undefined;
   return {
     login: comment.author.login,
     state: 'approved',
     at: comment.createdAt,
-    ...(commit ? { commit } : pushed ? {} : { unconfirmed: true }),
+    ...(commit ? { commit } : {}),
     url: comment.url,
   };
 };
 
 /** Each person's newest verdict, oldest first. */
-export const latestVerdicts = (verdicts: readonly PullRequest.Verdict[]): PullRequest.Verdict[] => {
+const latestVerdicts = (verdicts: readonly PullRequest.Verdict[]): PullRequest.Verdict[] => {
   const byLogin = new Map<string, PullRequest.Verdict>();
   for (const verdict of [...verdicts].sort((left, right) => Date.parse(left.at) - Date.parse(right.at))) {
     byLogin.delete(verdict.login);
@@ -235,59 +169,66 @@ export const latestVerdicts = (verdicts: readonly PullRequest.Verdict[]): PullRe
   return [...byLogin.values()];
 };
 
-/** The earliest or latest of some times. */
-const extreme = (times: readonly string[], order: 1 | -1): string | undefined =>
-  [...times].sort((left, right) => order * (Date.parse(left) - Date.parse(right))).at(0);
-
-/** The time of the newest of some timeline events, or undefined for either none or, with `known` false, no answer. */
-const newestEvent = (events: GitHubApi.PullRequestDetail['baseChanges']): { known: boolean; at?: string } => {
-  const event = events?.nodes.at(-1);
-  return { known: events !== undefined && event !== null, at: event?.createdAt };
+/**
+ * Each person's standing verdict: their newest one, whether a review or an approval comment gave it. An
+ * approval of the head loses its commit, and so is unconfirmed, where the base branch changed after it, or
+ * where its author's review was dismissed: GitHub does not date that, so it may have come after a comment.
+ */
+export const standingVerdicts = (
+  reviews: readonly GitHubApi.OpinionatedReview[],
+  comments: readonly GitHubApi.ConversationComment[],
+  { headSha, baseChangedAt }: { headSha?: string; baseChangedAt?: string } = {},
+): PullRequest.Verdict[] => {
+  const latest = latestOpinionated(reviews);
+  const dismissed = new Set(
+    latest.flatMap(({ state, author }) => (state === 'DISMISSED' && author ? [author.login] : [])),
+  );
+  // Comments go first, so a request for changes in the same second outweighs one.
+  const verdicts = [...comments.map(commentVerdict), ...latest.map(reviewVerdict)];
+  return latestVerdicts(verdicts.filter((verdict) => verdict !== undefined)).map((verdict) => {
+    const { commit, ...rest } = verdict;
+    const doubted =
+      dismissed.has(verdict.login) ||
+      (baseChangedAt !== undefined && !(Date.parse(verdict.at) > Date.parse(baseChangedAt)));
+    return verdict.state === 'approved' && commit === headSha && doubted ? rest : verdict;
+  });
 };
 
 /**
- * When the head commit became the head, or undefined where nothing proves it. Its first check suite on the
- * head branch dates a push; its commit date alone does not, since whoever commits chooses it. A force-push
- * can bring back a commit whose checks are old, so the newest one counts too.
+ * What people answered on a pull request, with the head commit it was read at, or undefined when its
+ * conversation was not read. It is complete when nothing that could speak against an approval is missing.
  */
-const pushedAt = (detail: GitHubApi.PullRequestDetail): string | undefined => {
-  const commit = detail.commits?.nodes.at(-1)?.commit;
-  const forcePush = newestEvent(detail.forcePushes);
-  if (!commit || commit.oid !== detail.headRefOid || !forcePush.known) {
+export const pullRequestReviews = (detail: GitHubApi.PullRequestDetail): PullRequest.Reviews | undefined => {
+  const { headRefOid: headSha, updatedAt, reviewDecision, latestOpinionatedReviews, comments, baseChanges } = detail;
+  if (!comments || !updatedAt) {
     return undefined;
   }
-  // GitHub forgets a suite's branch once that is deleted, as it is after a merge.
-  const settled = detail.merged || detail.state === 'CLOSED';
-  const suites = (commit.checkSuites?.nodes ?? []).flatMap((suite) =>
-    suite && (suite.branch ? suite.branch.name === detail.headRefName : settled) ? [suite.createdAt] : [],
+  const reviews = (latestOpinionatedReviews?.nodes ?? []).filter((review) => review !== null);
+  const posted = comments.nodes.filter((comment) => comment !== null);
+  const [baseChange] = baseChanges?.nodes ?? [];
+  // A token that cannot see private members reports them as outsiders, so their request may count. GitHub's own
+  // decision tells when there is one; a bot is no member.
+  const unplacedRequest = reviews.some(
+    ({ state, author, authorAssociation }) =>
+      state === 'CHANGES_REQUESTED' &&
+      !WRITE_ASSOCIATIONS.has(authorAssociation) &&
+      (reviewDecision ? reviewDecision === 'CHANGES_REQUESTED' : author?.__typename !== 'Bot'),
   );
-  const checked = extreme(suites, 1);
-  return checked && extreme([checked, commit.committedDate, ...(forcePush.at ? [forcePush.at] : [])], -1);
-};
-
-/** The standing verdicts of a pull request, and whether everything that could speak against them was read. */
-export type PullRequestVerdicts = { verdicts: PullRequest.Verdict[]; complete: boolean };
-
-/** Each person's standing verdict on a pull request, or undefined when its conversation was not read. */
-export const pullRequestVerdicts = (detail: GitHubApi.PullRequestDetail): PullRequestVerdicts | undefined => {
-  if (!detail.comments) {
-    return undefined;
-  }
-  const { nodes = [], pageInfo } = detail.latestOpinionatedReviews ?? {};
-  const reviews = nodes.filter((review) => review !== null);
-  const baseChange = newestEvent(detail.baseChanges);
-  const complete =
-    baseChange.known &&
-    // A review that is missing may be the one that asks for changes.
-    pageInfo?.hasNextPage === false &&
-    reviews.length === nodes.length &&
-    !(detail.reviewDecision === 'CHANGES_REQUESTED' && hasUnrecognizedRequest(reviews));
-  const verdicts = standingVerdicts(
-    reviews,
-    detail.comments.nodes.filter((comment) => comment !== null),
-    { sha: detail.headRefOid, pushedAt: pushedAt(detail), baseChangedAt: baseChange.at, complete },
-  );
-  return { verdicts, complete };
+  return {
+    headSha,
+    updatedAt,
+    complete:
+      latestOpinionatedReviews?.pageInfo?.hasNextPage === false &&
+      reviews.length === latestOpinionatedReviews.nodes.length &&
+      reviews.every(({ author, submittedAt }) => author && submittedAt) &&
+      !unplacedRequest &&
+      !comments.pageInfo.hasPreviousPage &&
+      posted.length === comments.nodes.length &&
+      posted.every(({ author, body }) => author || !isApprovalComment(body)) &&
+      baseChanges !== undefined &&
+      baseChange !== null,
+    verdicts: standingVerdicts(reviews, posted, { headSha, baseChangedAt: baseChange?.createdAt }),
+  };
 };
 
 /**
