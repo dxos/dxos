@@ -17,9 +17,12 @@ export const machineFor = Effect.fnUntraced(function* (session: Agent.Session, d
   return yield* path === undefined ? DevServerMachine.get : DevServerMachine.at(path);
 });
 
-/** {@link machineFor} the calling session; the dev server's own root for a call outside any session. */
+/**
+ * {@link machineFor} the calling session; the dev server's own root for a call outside any session. Fails when the
+ * session a call names cannot be read, since its folder is then unknown.
+ */
 export const workspaceMachine = Effect.gen(function* () {
-  const session = yield* Effect.option(Agent.currentSession);
+  const session = yield* Agent.findCurrentSession;
   if (Option.isNone(session)) {
     return yield* DevServerMachine.get;
   }

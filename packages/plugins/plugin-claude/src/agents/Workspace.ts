@@ -4,7 +4,9 @@
 
 // @import-as-namespace
 
-import type * as Agent from '@dxos/compute/Agent';
+import * as Effect from 'effect/Effect';
+
+import * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { Obj } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
@@ -16,7 +18,7 @@ import { AGENT_KEY_PREFIX } from '../constants.ts';
 const SEPARATOR = '_';
 const MAX_SLUG = 40;
 
-/** The project a chat was opened under, whose folder it works in. */
+/** The project a chat was opened under. */
 export const projectOf = (chat: Agent.Session): Project.Project | undefined => {
   const parent = Obj.getParent(chat);
   return parent && Obj.instanceOf(Project.Project, parent) ? parent : undefined;
@@ -24,24 +26,25 @@ export const projectOf = (chat: Agent.Session): Project.Project | undefined => {
 
 /**
  * The folder `chat` works in on `device`: its own, else its project's. `elsewhere` names whichever of the two has
- * folders on other devices only, so the work is refused rather than done in an unrelated folder.
+ * folders on other devices only, so the work is refused rather than done in an unrelated folder; for the same reason it
+ * fails when what the chat belongs to is not loaded.
  */
-export const sessionFolder = (
+export const sessionFolder = Effect.fnUntraced(function* (
   chat: Agent.Session,
   options: ProjectFolder.Options,
-): { folder?: string; elsewhere?: 'chat' | 'project' } => {
+): Effect.fn.Return<{ folder?: string; elsewhere?: 'chat' | 'project' }, Agent.SessionUnavailableError> {
   const own = Workspace.get(chat);
   if (own.length > 0) {
     const folder = Workspace.hostPath(own, options.device);
     return folder ? { folder } : { elsewhere: 'chat' };
   }
-  const project = projectOf(chat);
+  const project = yield* Agent.resolveProject(chat);
   const folder = project && ProjectFolder.get(project, options);
   if (folder) {
     return { folder };
   }
   return project && Workspace.get(project).length > 0 ? { elsewhere: 'project' } : {};
-};
+});
 
 /**
  * Whether `chat` works in a worktree of its folder: one delegated a task does, whichever folder it has, so its changes

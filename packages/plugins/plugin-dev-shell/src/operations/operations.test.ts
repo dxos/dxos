@@ -17,8 +17,10 @@ import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import * as Project from '@dxos/compute/Project';
 import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
+import { getObjectCore } from '@dxos/echo-client';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { Identity } from '@dxos/halo';
@@ -113,6 +115,10 @@ describe('dev shell operations', () => {
 
     const makeSession = () => Agent.makeSession({ feed: Ref.make(Feed.make()) });
 
+    /** Points `object` at a parent the database does not have, as on a device it has not reached yet. */
+    const loseParent = (object: Obj.Unknown, parent: Obj.Unknown) =>
+      getObjectCore(object).setParent({ '/': Obj.getURI(parent) });
+
     const run = <A, E>(effect: Effect.Effect<A, E, MachineService.MachineService>) =>
       EffectEx.runPromise(effect.pipe(Effect.provide(machines)));
 
@@ -148,16 +154,48 @@ describe('dev shell operations', () => {
     test('bash runs in the folder on this device', async ({ expect }) => {
       const session = makeSession();
       Workspace.setHostPath(session, DEVICE, folder);
-      const result = await invoke(DevShellOperation.Bash, { script: 'pwd' }, session);
+      const result = await invoke(DevShellOperation.Bash, { script: 'pwd' }, named(session));
       expect(result.stdout).to.eq(`${folder}\n`);
     });
 
     test('bash refuses to run when the folder is on another device', async ({ expect }) => {
       const session = makeSession();
       Workspace.setHostPath(session, 'another-device', folder);
-      await expect(invoke(DevShellOperation.Bash, { script: 'pwd' }, session)).rejects.toThrow(/another machine/);
+      await expect(invoke(DevShellOperation.Bash, { script: 'pwd' }, named(session))).rejects.toThrow(
+        /another machine/,
+      );
+    });
+
+    test("bash runs in the dev server's root for a feed that has no session", async ({ expect }) => {
+      const result = await invoke(DevShellOperation.Bash, { script: 'pwd' }, named(Feed.make()));
+      expect(result.stdout).to.eq(`${root}\n`);
+    });
+
+    test('bash refuses to run when the session it is called from cannot be read', async ({ expect }) => {
+      const missing = Effect.sync(() => Obj.getURI(makeSession()));
+      await expect(invoke(DevShellOperation.Bash, { script: 'pwd' }, missing)).rejects.toThrow(/cannot be read/);
+    });
+
+    test('bash refuses to run when the owner of the feed it is called from is not available', async ({ expect }) => {
+      const feed = Feed.make();
+      const orphaned = named(feed).pipe(Effect.tap(() => Effect.sync(() => loseParent(feed, makeSession()))));
+      await expect(invoke(DevShellOperation.Bash, { script: 'pwd' }, orphaned)).rejects.toThrow(/not available/);
+    });
+
+    test("bash refuses to run when the session's project is not available", async ({ expect }) => {
+      const session = makeSession();
+      const orphaned = named(session).pipe(
+        Effect.tap(() => Effect.sync(() => loseParent(session, Project.make({ name: 'Gone' })))),
+      );
+      await expect(invoke(DevShellOperation.Bash, { script: 'pwd' }, orphaned)).rejects.toThrow(/not available/);
     });
   });
+
+  type Conversation = Effect.Effect<ReturnType<typeof Obj.getURI>, never, Database.Service>;
+
+  /** Saves `object` and names it as the conversation of a call. */
+  const named = (object: Obj.Unknown): Conversation =>
+    Database.add(object).pipe(Effect.map((saved) => Obj.getURI(saved)));
 
   /**
    * Loads the handler through the set the plugin contributes and validates the result against the
@@ -171,15 +209,15 @@ describe('dev shell operations', () => {
       MachineService.MachineService | Process.ManagerService | Database.Service | Identity.Service
     >,
     input: I,
-    session?: Agent.Session,
+    conversation?: Conversation,
   ): Promise<O> =>
     EffectEx.runPromise(
       Effect.gen(function* () {
         const { handler } = yield* OperationHandlerSet.getHandler(DevShellOperationHandlerSet, definition);
-        const saved = session && (yield* Database.add(session));
+        const uri = conversation && (yield* conversation);
         const annotations = Annotation.buildDictionary((dictionary) => {
-          if (saved) {
-            Annotation.setDictionary(dictionary, Process.SessionAnnotation, Obj.getURI(saved));
+          if (uri) {
+            Annotation.setDictionary(dictionary, Process.SessionAnnotation, uri);
           }
         });
         const output = yield* handler(input).pipe(Effect.provide(layerCurrentProcess(annotations)));
@@ -188,7 +226,7 @@ describe('dev shell operations', () => {
         Effect.provide(
           Layer.mergeAll(
             machines,
-            TestDatabaseLayer({ types: [Agent.Session, Feed.Feed] }),
+            TestDatabaseLayer({ types: [Agent.Session, Feed.Feed, Project.Project] }),
             Layer.mock(Identity.Service, {
               getSnapshot: () => Option.none(),
               subscribe: () => () => {},

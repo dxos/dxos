@@ -10,8 +10,9 @@ that runs a shell script under a root. Nothing is mounted outside a vite server.
 
 The root of a call is the folder its session works in on this device, set by a person on the session or on its
 project (`@dxos/plugin-coding/Workspace`), else the dev server's configured root. A session whose folders are all on other
-devices gets an error, and so does one whose folder is gone; neither runs in the configured root instead. The model
-chooses only a `cwd` inside the root.
+devices gets an error, and so does one whose folder is gone, and a call whose session, or the project it is in, cannot
+be read; none runs in the configured root instead. A call outside any session, or from a feed that has none, does. The
+model chooses only a `cwd` inside the root.
 
 In a browser it also contributes the browser version of plugin-projects' **Composer Plugin** project template:
 a project whose agent uses these tools to build a TypeScript Composer plugin on this machine and offer it back
@@ -385,4 +386,13 @@ decision D-15: In a browser this plugin tells plugin-coding that the page reache
   by: agent:claude-code
   for: user:dmaretskyi
   why: The fields used to ask plugin-claude for an agent host, though this plugin's own tools work in the folder without one.
+```
+
+```mdl
+decision D-16: A call that names a session which cannot be read fails, as does one from a session whose project is not available. Only a call that names no session, or a feed that has none, uses the configured root.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op bash, op edits]
+  why: The folder of such a session is not known, and the configured root is another checkout.
 ```

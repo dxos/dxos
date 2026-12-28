@@ -228,7 +228,10 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
       },
       workspace: (chat) =>
         Effect.gen(function* () {
-          const { folder: chosen, elsewhere } = Workspace.sessionFolder(chat, { device: device(), state: state() });
+          const { folder: chosen, elsewhere } = yield* Workspace.sessionFolder(chat, {
+            device: device(),
+            state: state(),
+          }).pipe(Effect.mapError((cause) => new AgentError({ message: cause.message, cause })));
           if (elsewhere) {
             return yield* Effect.fail(
               new AgentError({

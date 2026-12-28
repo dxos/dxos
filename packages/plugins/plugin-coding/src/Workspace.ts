@@ -83,20 +83,24 @@ export const setHostPath = (object: Obj.Unknown, device: string, path: string | 
 
 /**
  * The directory `session` works in on `device`'s own machine: its own, else its project's; `undefined` when neither
- * names any. Fails when they name only directories elsewhere, or none by its full path, so work never runs in an
- * unrelated directory instead.
+ * names any. Fails when they name only directories elsewhere, or none by its full path, or when what the session
+ * belongs to is not loaded, so work never runs in an unrelated directory instead.
  */
-export const resolveHostPath = (
+export const resolveHostPath = Effect.fnUntraced(function* (
   session: Agent.Session,
   device: string | undefined,
-): Effect.Effect<string | undefined, UnavailableError> => {
-  const workspaces = aspect.get(session);
-  if (!workspaces) {
-    return Effect.succeed(undefined);
+): Effect.fn.Return<string | undefined, UnavailableError | Agent.SessionUnavailableError> {
+  let workspaces = get(session);
+  if (workspaces.length === 0) {
+    const project = yield* Agent.resolveProject(session);
+    workspaces = project ? get(project) : [];
+  }
+  if (workspaces.length === 0) {
+    return undefined;
   }
   const path = hostPath(workspaces, device);
   if (path === undefined) {
-    return Effect.fail(
+    return yield* Effect.fail(
       new UnavailableError({
         message: 'This session works in a folder on another machine. Choose its folder on this device first.',
       }),
@@ -104,11 +108,11 @@ export const resolveHostPath = (
   }
   // Providers read a relative path as the id of a machine, `host` being the one with no folder.
   return MachineService.isAbsolutePath(path)
-    ? Effect.succeed(path)
-    : Effect.fail(
+    ? path
+    : yield* Effect.fail(
         new UnavailableError({ message: `The working folder '${path}' must be a full path, such as /Users/me/code.` }),
       );
-};
+});
 
 /** A session's folder, and the machine that has it, working there. */
 export type Resolved = {
@@ -124,7 +128,7 @@ export const resolve = Effect.fnUntraced(function* (
   device: string | undefined,
 ): Effect.fn.Return<
   Resolved | undefined,
-  UnavailableError | MachineService.MachineError,
+  UnavailableError | Agent.SessionUnavailableError | MachineService.MachineError,
   MachineService.MachineService
 > {
   const path = yield* resolveHostPath(session, device);

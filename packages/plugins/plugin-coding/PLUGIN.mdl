@@ -62,6 +62,8 @@ feat F-1: Working folder
   req F-1.5: A session created in a project works in the project's folder, and follows it when it moves, until it is given a folder of its own.
   req F-1.6: A project's folder chosen before projects carried it, which this device kept to itself, is copied onto the project as its space loads, unless the project already names one for this device. The kept folder is used until the field is next set.
   req F-1.7: While the plugin is off, chats fork and delegate as usual without the folder, and the folders stored on projects and chats are kept as they are.
+  req F-1.8: A folder is part of the project or chat, so it syncs with it. In a shared space every member can see its absolute path and can change it, and with it where work on this device happens next.
+  req F-1.9: A chat without a folder of its own whose project is not available on this device is an error, not a chat without a folder.
 ```
 
 ## QA
@@ -144,4 +146,13 @@ decision D-6: Plugin-claude enables this plugin with itself, and Composer enable
   for: user:dmaretskyi
   affects: [F-1.1]
   why: Nobody who has the folder field today may lose it, and a core plugin's dependencies could not be turned off during development, projects among them.
+```
+
+```mdl
+decision D-7: That members of a shared space see and can change the folder of another member's device is stated, and nothing prevents it. It follows from storing the folder on the chat or project; before, this device kept it to itself.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, F-1.9]
+  why: It is a change in what is shared that a person has to weigh, and a mechanism would be a decision of its own.
 ```
