@@ -188,8 +188,7 @@ export const routeTurn = Effect.fnUntraced(function* (
     callMeetingId,
     agentName: Addressing.AGENT_NAME,
   });
-  yield* service.open(session);
-  yield* service.submitPrompt(session, prompt, { sender, annotations });
+  yield* service.sendEvent({ content: prompt, target: { kind: 'session', session }, sender, annotations });
   return { agent: target, session };
 });
 

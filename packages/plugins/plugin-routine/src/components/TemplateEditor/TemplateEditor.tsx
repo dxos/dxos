@@ -7,7 +7,7 @@ import React from 'react';
 
 import { type Ref } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { useObject } from '@dxos/echo-react';
+import { useResolveRef } from '@dxos/echo-react';
 import { composeRefs } from '@dxos/react-hooks';
 import { useTextEditor } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -37,10 +37,10 @@ export const TemplateEditor = Util.composable<HTMLDivElement, TemplateEditorProp
   ({ classNames, id, source, lineNumbers = true, readonly, ...props }, forwardedRef) => {
     const { t } = Hooks.useTranslation(RoutineNamespace.key);
     const themeMode = Hooks.useThemeMode();
-    const [resolved] = useObject(source);
+    // Bind the live target rather than a snapshot so content edits do not recreate the editor view.
+    const target = useResolveRef(source);
     const { parentRef } = useTextEditor(() => {
-      const target = source?.target;
-      if (!resolved || !target) {
+      if (!target) {
         return {};
       }
 
@@ -65,7 +65,7 @@ export const TemplateEditor = Util.composable<HTMLDivElement, TemplateEditorProp
           syntaxHighlighting(defaultHighlightStyle),
         ].filter(isNonNullable),
       };
-    }, [themeMode, resolved, lineNumbers, readonly]);
+    }, [id, target, themeMode, lineNumbers, readonly]);
 
     return (
       <div

@@ -9,6 +9,8 @@ import * as Layout from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
+import { type DashboardView, type Day } from '#model';
+
 import { QaNamespace } from '../../namespace.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { heatClasses } from './GridCell.tsx';
@@ -17,6 +19,9 @@ const SCALE = [-3, -2, -1, 0, 1, 2, 3] as const;
 
 export type GridFooterProps = {
   matrix: Matrix;
+  /** Given when a column is a day. */
+  days?: readonly Day[];
+  view: DashboardView;
   tests: number;
   statuses: boolean;
   /** The columns are metrics, and nothing shown has any of its own. */
@@ -24,12 +29,15 @@ export type GridFooterProps = {
 };
 
 /** What is shown and how to read it. */
-export const GridFooter = ({ matrix, tests, statuses, noMetrics }: GridFooterProps) => {
+export const GridFooter = ({ matrix, days, view, tests, statuses, noMetrics }: GridFooterProps) => {
   const { t } = useTranslation(QaNamespace.key);
+  const runs = days ? days.reduce((sum, day) => sum + day.runs.length, 0) : matrix.runs.length;
   return (
     <Layout.Flex align='center' gap='md' classNames='h-7 overflow-hidden px-3 text-xs whitespace-nowrap text-fg-muted'>
       <span className='tabular-nums'>
-        {t('table.tests.label', { count: tests })} · {t('table.runs.label', { count: matrix.runs.length })}
+        {t('table.tests.label', { count: tests })} · {t('table.runs.label', { count: runs })}
+        {days && ` · ${t('table.days.label', { count: days.length })}`}
+        {view.onlyMain && ` · ${t('table.only-main.label')}`}
       </span>
       {matrix.truncated && <span className='text-orange-text'>{t('table.truncated.message')}</span>}
       {noMetrics && <span className='truncate'>{t('table.no-metrics.message')}</span>}

@@ -92,7 +92,7 @@ verdict summarizeSubject: SummarizeSubject normalizes the subject, queries by en
 verdict FactsCompanion: The surface is a role-only facts panel for the active space, not a companion over a subject.
   status: diverged
   evidence: [github:dxos/dxos/packages/plugins/plugin-brain/src/containers/FactsCompanion/FactsCompanion.tsx#FactsCompanion, github:dxos/dxos/packages/plugins/plugin-brain/src/capabilities/react-surface.ts, github:dxos/dxos/packages/ui/react-ui-rdf/src/components/FactViewer/FactViewer.tsx#FactViewer]
-  tests: [github:dxos/dxos/packages/plugins/plugin-brain/src/containers/FactsCompanion/FactsCompanion.stories.tsx, github:dxos/dxos/packages/plugins/plugin-brain/src/containers/FactsCompanion/FactsCompanion.test.ts]
+  tests: [github:dxos/dxos/packages/plugins/plugin-brain/src/containers/FactsCompanion/FactsCompanion.stories.tsx, github:dxos/dxos/packages/plugins/plugin-brain/src/space-facts.test.ts]
   note: |
     `FactsCompanion` takes no `subject` prop; it reads `useActiveSpace()` and is dispatched on the
     `BrainSurface.Facts` role (used by `stories-inbox`'s FactsModule), not the companion role. `FactViewer`
@@ -164,7 +164,7 @@ verdict F-3.1: FactViewer renders the space's facts, but on a role-only panel, n
 verdict F-3.2: An empty store yields an empty list and FactViewer shows its "No facts." empty state.
   status: done
   evidence: [github:dxos/dxos/packages/plugins/plugin-brain/src/containers/FactsCompanion/use-facts.ts#queryFacts, github:dxos/dxos/packages/ui/react-ui-rdf/src/components/FactViewer/FactViewer.tsx#FactViewer]
-  tests: [github:dxos/dxos/packages/plugins/plugin-brain/src/containers/FactsCompanion/FactsCompanion.test.ts, github:dxos/dxos/packages/ui/react-ui-rdf/src/components/FactViewer/FactViewer.stories.tsx]
+  tests: [github:dxos/dxos/packages/plugins/plugin-brain/src/space-facts.test.ts, github:dxos/dxos/packages/ui/react-ui-rdf/src/components/FactViewer/FactViewer.stories.tsx]
 ```
 
 ```mdl

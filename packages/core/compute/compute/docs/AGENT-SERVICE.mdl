@@ -1,0 +1,547 @@
+---
+id: org.dxos.compute.agent-service
+name: AgentService
+version: 0.1.0
+---
+
+`AgentService` (`Agent.Service` in `@dxos/compute`) is how work reaches an agent **session**. A caller
+describes something that happened as an **event**: a payload, and where it goes. The service decides which
+session receives it, creates one when there is none, prepares it and starts a turn. Operations and UI do
+none of that work [F-1].
+
+Which sessions an event about an object reaches is decided by an `EventRouter`, injected into the
+service's implementation so that it can be replaced without touching the service [F-2]. What the app knows
+and the service must not (activation events, default skills, plugin context, settings) is injected the same
+way, as `ServiceOptions` [F-3].
+
+The interface holds only what needs the service's own state. Functions about the calling process or its
+session are statics of the `Agent` module over the process manager [F-4].
+
+![How an event reaches a session](diagrams/agent-service.dx.svg)
+
+```diagram
+diagram flow=down
+group callers "Callers" {
+  node Outliner "Assign to Kai" ref="packages/plugins/plugin-tasks/src/operations/assign-item.ts"
+  node ChatUI "Chat, runners" below Outliner ref="packages/plugins/plugin-assistant/src/capabilities"
+}
+group runtime "agent-runtime" {
+  node Service "AgentService" ref="packages/core/compute/agent-runtime/src/agent-service/AgentService.ts"
+  node Router "EventRouter"
+  node Process "SessionProcess" ref="packages/core/compute/agent-runtime/src/agent-service/session-process.ts"
+}
+group app "plugin-assistant" {
+  node Options "ServiceOptions" ref="packages/plugins/plugin-assistant/src/capabilities/agent-service.ts"
+}
+edge Outliner -> Service "about an object"
+edge ChatUI -> Service "to a session"
+edge Service -> Router "route"
+edge Service -> Process "submit a turn"
+edge Options -> Service "injected"
+```
+
+## Dependencies
+
+```mdl
+uses org.dxos.agent-delegation: Defines agents, sessions, threads and the tiers of delegation this service carries out.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## Types
+
+```mdl
+type Event
+  desc: Something that happened, for an agent to act on.
+  fields:
+    content: string | ContentBlock[]    # what the session receives as its next turn
+    target: EventTarget                 # where it goes
+    sender?: PromptSender               # who it is from, when not the session's own reader
+    annotations?: Dictionary            # typed metadata on where it came from; tools read it off the message
+```
+
+```mdl
+type EventTarget
+  desc: |
+    Where an event goes, by `kind`. Only an `object` target is routed; `session` and `new` never reach the
+    router.
+  fields:
+    kind: session | new | object
+    session?: Session                   # kind session: the session that receives it
+    thread?: Thread                     # kind session: one of its threads; the main one when absent
+    about?: Object                      # kind new: the object the new session is linked to
+    name?: string                       # kind new: the new session's name
+    object?: Object                     # kind object: what the event relates to
+```
+
+```mdl
+type SendEventOptions
+  fields:
+    wait?: boolean                      # return once the turns have settled, not once the event is queued
+```
+
+```mdl
+type SendEventResult
+  fields:
+    sessions: Session[]                 # the sessions that received it; empty when the router dropped it
+```
+
+```mdl
+type Destination
+  desc: One answer of the router, by `kind`.
+  fields:
+    kind: session | new
+    session?: Session                   # kind session
+    about?: Object                      # kind new: links the session, so the next event about it finds this one; kind session: what it is readied for, its companion subject when absent
+```
+
+```mdl
+type ServiceOptions
+  desc: |
+    What the app injects when it builds the service (`AgentService.layer`), next to its delegation strategy
+    and default authority. Every field is optional.
+  fields:
+    onStart?: Effect<void>                                      # [F-3.1]
+    router?: EventRouter                                        # `EventRouter.byObject` when absent
+    createSession?: (about?: Object, name?: string) => Session  # makes a session, not yet saved [F-3.2]
+    prepareSession?: (session: Session, about?: Object) => void # plugin context and model; safe to repeat [F-3.3]
+    sessionOptions?: (session: Session) => OpenSessionOptions   # provider and location the caller did not name
+```
+
+## Services
+
+```mdl
+service AgentService
+  desc: |
+    Declared as `Agent.ServiceApi`. An op's space is that of the session or object it is given.
+  ops:
+    AgentService.sendEvent(event: Event, options?: SendEventOptions) → SendEventResult       # [F-1]
+    AgentService.delegate(caller: Session, request: DelegateRequest) → DelegateResult        # hands work to another session or agent
+    AgentService.open(session: Session, options?: OpenSessionOptions) → void                 # only for options of the caller's own
+    AgentService.running(session: Session) → Atom<boolean>
+    AgentService.waitForCompletion(session: Session) → void
+    AgentService.subscribeEphemeral(session: Session, options?: SubscribeOptions) → Stream<TraceMessage>
+    AgentService.terminate(session: Session) → void
+    AgentService.hydrate() → void                                                             # host startup: revives a previous run's sessions
+```
+
+```mdl
+service EventRouter
+  desc: |
+    Decides which sessions an event about an object goes to. It creates and starts nothing. Injected as
+    `ServiceOptions.router`.
+  ops:
+    EventRouter.route(event: Event) → Destination[]      # none drops the event [F-2]
+```
+
+```mdl
+service CurrentSession
+  desc: |
+    Statics of the `Agent` module, not members of `AgentService`. Each finds the calling process with
+    `Process.ManagerService` and acts on the session its annotations name [F-4].
+  ops:
+    CurrentSession.currentSession() → Session
+    CurrentSession.currentFeed() → Feed
+    CurrentSession.currentAgent() → Agent | none
+    CurrentSession.currentThread() → Thread | none
+    CurrentSession.setAlarm(at: DateTime, message: string | null) → void      # RPC to the session's process
+    CurrentSession.delegateCurrent(request: DelegateRequest) → DelegateResult # `delegate` with the current session as caller
+    CurrentSession.spawn(definition: Operation, options?: SpawnOptions) → Process
+    CurrentSession.listSessions(options?: ListSessionsOptions) → URI[]
+    CurrentSession.listAgents() → URI[]
+  errors:
+    NoCurrentSessionError: the calling process works for no session
+```
+
+## Features
+
+```mdl
+feat F-1: Sending an event
+  req F-1.1:
+    when: a caller sends an event to a session
+    then: that session receives the content as its next turn, in the named thread, without the router
+  req F-1.2:
+    when: a caller sends an event to a new session
+    then: a session is created, linked to `about` when given, and receives the content
+  req F-1.3:
+    when: a caller sends an event about an object
+    then: every session the router names receives it, and a session is created for each `new` destination
+  req F-1.4:
+    when: a second event is sent about an object whose first event created a session
+    then: that session receives it, with two exceptions, in this order. A task on a session's task list goes to that session. After a `new` target about an object a project owns, later events about the object go to the project's session [F-2.4]
+  req F-1.5:
+    when: two events about one object are sent at the same time and no session works on it
+    then: they take turns, so one session is created and receives both. This holds within one instance of the service: two devices that each send the first event before they sync create a session each, and later events go to the newest
+  req F-1.6:
+    when: an event is sent with `wait`
+    then: the call returns once every turn it started has settled; without it, once the event is queued
+  req F-1.8:
+    when: a session sends an event with `wait` and the event reaches that same session
+    then: it is refused before it is queued, since the turn that waits is the one it would run after
+  req F-1.7:
+    when: the outliner's "Assign to Kai" menu item is chosen
+    then: it makes one `AgentService.sendEvent` call, about the outline
+```
+
+```mdl
+feat F-2: Default routing
+  desc: `EventRouter.byObject`. A session works on an object when it is the object's companion or has it on its task list.
+  req F-2.1:
+    when: one session works on the object
+    then: it receives the event
+  req F-2.2:
+    when: several sessions work on the object
+    then: one that has the object on its task list comes before its companions, and the most recently created comes first within each
+  req F-2.3:
+    when: no session works on the object
+    then: the destination is `new`, about that object
+  req F-2.4:
+    when: the object is owned by a project
+    then: unless it is a task on a session's task list [F-2.2], the event is routed as one about the project; a session of something the project owns does not match the project
+  req F-2.5:
+    when: an object is only bound to a session's context, such as an image dropped in the chat
+    then: the session does not match
+```
+
+```mdl
+feat F-3: What the app injects
+  req F-3.1:
+    when: the service handles its first event or `open`
+    then: `onStart` runs once before it; building the service does not run it. When `onStart` fails, the event fails with it and the next one runs it again
+  req F-3.2:
+    when: a session is created for an object whose companion panel shows an unsaved chat
+    then: that chat becomes the session, so the open panel shows the turn
+  req F-3.3:
+    when: a session is used for the first time in a run
+    then: `prepareSession` runs before its turn starts, and again for each object the session is first asked about, a task on its task list included
+  req F-3.5:
+    when: the location `sessionOptions` gives a session changes after it was opened
+    then: its next turn runs there, and its process is left alone until that turn. Changing the session's model does not move it
+  req F-3.6:
+    when: a call that names no options overlaps the `open` of the same session
+    then: the session keeps the options of that `open`, its authority included
+  req F-3.4:
+    when: an operation sends an event
+    then: it does not fire `AssistantEvents.Start`; plugin-assistant fires it from `onStart`
+```
+
+```mdl
+feat F-4: Current session
+  req F-4.1:
+    when: code in a process that works for a session calls a current-session function
+    then: it finds the session through `Process.ManagerService`, and `AgentService` has no such member
+  req F-4.2:
+    when: the calling process works for no session
+    then: the function fails with NoCurrentSessionError, or answers none where its result is optional
+  req F-4.3:
+    when: code sends a message to its own session
+    then: it sends an event whose target is the current session
+  req F-4.4:
+    when: code in a process that works for one session calls `delegate` with another as the caller
+    then: it is refused; code outside any session's process may name any caller
+```
+
+```mdl
+feat F-5: Operations over the service
+  req F-5.1:
+    when: `RunPromptInChat` runs
+    then: it turns its input into an event and sends it
+  req F-5.2:
+    when: `EnsureCompanionChat` runs
+    then: it only gives the companion panel a chat to show, unsaved until something is sent
+  req F-5.3:
+    when: `BindChatContext` runs
+    then: it fires `AssistantEvents.Start` and calls the function behind `prepareSession`
+  req F-5.4:
+    when: a mention in a comment or a channel reaches its runner
+    then: the runner behaves as before and submits through `AgentService.sendEvent`
+```
+
+```mdl
+feat F-6: Plugin bundles on EDGE
+  req F-6.1:
+    when: a bundle sends an event to a session
+    then: it travels over the existing `submitPrompt` call of the agent verbs
+  req F-6.2:
+    when: a bundle sends an event about an object or to a new session
+    then: it fails with an error that says a bundle reaches only a named session
+  req F-6.3:
+    when: a bundle opens a session with a provider, system prompt, location or authority
+    then: it is refused, since EDGE opens the session's process as it was created and would drop them
+```
+
+## Changelog
+
+```mdl
+decision D-1: What reaches an agent is an event: a payload plus routing metadata. `AgentService` has one verb, `sendEvent`, that accepts an event, routes it and executes it. The routing metadata names a specific session, a new session, or an object the event relates to, for which the service finds the related session or starts one. It also subsumes sending a message to a specific session.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [AgentService, Event, F-1]
+```
+
+```mdl
+decision D-2: The router is injected into the implementation of `AgentService`, so that it can be changed and improved later cleanly. It says which sessions receive an event, one or many. Plugins need not be able to extend it at first.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [EventRouter, F-2]
+```
+
+```mdl
+decision D-3: For an event about an object, one matching session receives it; with none, a new session is created and reused next time. A choice between several matches in the UI is not needed now.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-1.4, F-2.1, F-2.3]
+```
+
+```mdl
+decision D-4: An event does not route to a session merely because the session's context holds an incidental object, such as an image dropped in the chat.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-2.5]
+```
+
+```mdl
+decision D-5: A context stays the working set of one session, with no separate context entity. An object can be in the contexts of many sessions.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-2.5]
+```
+
+```mdl
+decision D-6: One session delegating work to another is a different verb from sending an event.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [AgentService]
+```
+
+```mdl
+decision D-7: `AgentService` does not know activation events. Its implementation gets a callback that runs when it is initiated, so operations no longer fire them.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [ServiceOptions, F-3.1, F-3.4]
+```
+
+```mdl
+decision D-8: `AgentService` has fewer verbs. Methods about the current session or current process are not on the interface; at best they are static functions that find the current session through the process manager.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [AgentService, CurrentSession, F-4]
+```
+
+```mdl
+decision D-9: Operations over the service, such as `EnsureCompanionChat` and `RunPromptInChat`, are very thin, and the work they do that belongs to the agent service moves into it.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-5]
+```
+
+```mdl
+decision D-10: The outliner assigns an item to Kai from its context menu instead of an `@kai` mention, as a single agent service call.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-1.7]
+```
+
+```mdl
+decision D-11: A session works on an object when it is the object's companion or has it on its task list. Fills in [D-3] and [D-4].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: Both links are deliberate, unlike bound context, so they tell the work apart from incidental objects.
+  rejected:
+    - Companions only: an event about a task would miss the session working on it.
+```
+
+```mdl
+decision D-12: With several matches, the most recently created session receives the event. Fills in [D-3].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2]
+  why: It is the one the companion panel shows, and it needs no choice from the user.
+  rejected:
+    - All of them: several sessions would do the same work.
+```
+
+```mdl
+decision D-13: An object owned by a project is routed as the project. Fills in [D-3].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.4]
+  why: An outline inside a project already shares the project's companion.
+```
+
+```mdl
+decision D-14: `onStart` runs before the first event or `open`, not when the service is built. Fills in [D-7].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1]
+  why: The host builds the service at startup to revive sessions, so running it there would load every assistant module at boot.
+  rejected:
+    - At layer build: slows every boot.
+```
+
+```mdl
+decision D-15: Events about one object take turns. Fills in [D-3].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.5]
+  why: Two at once would each find no session and create one.
+```
+
+```mdl
+decision D-16: Creating, preparing and configuring a session are injected as `createSession`, `prepareSession` and `sessionOptions`. Fills in [D-7] and [D-9].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ServiceOptions, F-3.2, F-3.3]
+  why: Default skills, plugin context and settings belong to the app, but the steps must run inside the service for operations to stay thin.
+```
+
+```mdl
+decision D-17: `submitPrompt` and `enqueueMessage` merge into `sendEvent`. `getContext` and `addContext` are removed, since they only read and write the feed. `waitForThread` is removed: its one caller is the `ThreadWait` tool, and it always fails. `delegate` takes its caller explicitly. Fills in [D-6] and [D-8].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AgentService, CurrentSession]
+  why: Each remaining member needs the service's own cache of live processes.
+```
+
+```mdl
+decision D-18: A plugin bundle on EDGE sends events only to a named session. Routing in a bundle waits until EDGE hosts the router.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6]
+  why: The agent verbs a bundle calls stay unchanged, so EDGE needs no release.
+```
+
+```mdl
+decision D-19: Approve [D-11] to [D-18].
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [AgentService, EventRouter, ServiceOptions, CurrentSession, F-1, F-2, F-3, F-4, F-5, F-6]
+```
+
+```mdl
+decision D-20: The app's `onStart` does not have to run before a chat is given its context: plugin-assistant loads its context providers and chat state when the app is idle, not on `AssistantEvents.Start`. Fills in [D-14] and [D-16].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ServiceOptions, F-3.4, F-5.3]
+  why: The comment and channel runners bind context to a chat before they send anything to it, and operations no longer fire the event.
+```
+
+```mdl
+decision D-21: `AnswerQuestion` still wakes the asking session through `RunPromptInChat` rather than calling `sendEvent` itself. Fills in [D-9].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1]
+  why: The answer must be recorded on a host that has no agent service, so the operation cannot declare one.
+```
+
+```mdl
+decision D-22: plugin-assistant's context providers and chat state load on `AssistantEvents.Start`, and `BindChatContext` fires it itself. Sending an event still does not.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-20
+  affects: [ServiceOptions, F-3.4, F-5.3]
+  why: Loaded when the app is idle, they could be missing for an early event or comment, and the session was then never given its context.
+```
+
+```mdl
+decision D-23: A failed `onStart` fails the event and is tried again for the next one. Fills in [D-14].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1]
+  why: A turn without the app's skills and tools looks like a working agent that cannot do its job.
+```
+
+```mdl
+decision D-24: `EventRouter.byObject` matches only the sessions the object itself parents, prefers a session with the object on its task list, and promises one session per object within one instance only. Fills in [D-3] and [D-15].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EventRouter, F-1.5, F-2.2, F-2.4]
+  why: A session about a document in a project is not the project's. Devices that are out of sync share nothing to take turns on.
+```
+
+```mdl
+decision D-25: A session is refused when it waits for an event to itself, and a bundle on EDGE when it opens a session with an authority.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, F-6.3]
+  why: The first would never return, and the second would run without the restriction its caller asked for.
+```
+
+```mdl
+decision D-26: A session that moves between this device and EDGE runs its next turn where it now is. Fills in [D-16].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ServiceOptions, F-3.5]
+  why: An event names no location, so it would otherwise keep running where the session was first opened.
+  rejected:
+    - Moving on any verb: watching a session would end the turn it is running.
+```
+
+```mdl
+decision D-27: Work done for a session delegates as that session only. Fills in [D-17].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CurrentSession, F-4.4]
+  why: The receiver is told who the work is from, so an operation could otherwise speak for a session it does not run in.
+```
+
+```mdl
+decision D-28: A `new` target about an object a project owns does not change where later events about that object go. Fills in [D-13].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EventTarget, F-1.4]
+  why: Work on a project's objects stays in one session, whichever call started another.
+```
+
+```mdl
+decision D-29: The session a task is assigned to comes before the session linked to the task or to its project, also after a `new` target about it. Corrects [D-28].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EventTarget, F-1.4, F-2.4]
+  why: An assignment names the session doing the work, which is more exact than who owns the task.
+```
+
+```mdl
+decision D-30: The router tells the service which task it found a session by, so the session is readied for that task. Fills in [D-16] and [D-24].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Destination, EventRouter, F-3.3]
+  why: The session is not the task's companion, so its turn would run without the task's context and skills.
+```
+
+```mdl
+decision D-31: What a session was opened with outlasts a change of its model and a call that overlaps the open. Only the provider follows the model. Fills in [D-26].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.6]
+  why: A session opened on this device would otherwise move to EDGE with a new model, and one opened with restrictions could lose them.
+```

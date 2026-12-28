@@ -199,7 +199,6 @@
     "@effect/atom-react": "catalog:",
     "micromark": "catalog:",
     "micromark-extension-gfm": "catalog:",
-    "react-dropzone": "catalog:",
     "typo-js": "catalog:",
     "wordgard": "catalog:"
   },

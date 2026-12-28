@@ -6,6 +6,7 @@ import { create } from '@bufbuild/protobuf';
 
 import { Trigger } from '@dxos/async';
 import { type Space } from '@dxos/client-protocol';
+import { type ServiceStack } from '@dxos/client-services';
 import type { Config } from '@dxos/config';
 import { type Context } from '@dxos/context';
 import { type PublicKey } from '@dxos/keys';
@@ -51,7 +52,7 @@ export const waitForSpace = async (
 export type CreateInitializedClientsOptions = {
   config?: Config;
   storage?: boolean;
-  serviceConfig?: { fastPeerPresenceUpdate?: boolean };
+  serviceConfig?: { fastPeerPresenceUpdate?: boolean; feedRelay?: ServiceStack.FeedRelay };
 };
 
 export const createInitializedClientsWithContext = async (

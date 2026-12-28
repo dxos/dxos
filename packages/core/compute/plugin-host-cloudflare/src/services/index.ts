@@ -4,11 +4,11 @@
 
 import type * as Service from '@dxos/compute/Service';
 
-import { agent } from './agent.ts';
+import { agent, processManager } from './agent.ts';
 import { cancellation } from './cancellation.ts';
 
 // A host that runs a process rather than a bundle (compute-service's meeting participant) provides the same `Agent.Service`.
-export { agent };
+export { agent, processManager };
 
 /** The services a plugin bundle's host provides beside the shared ones in `@dxos/compute-runtime`'s `EdgeServices`. */
 export const providers: readonly Service.AnyProvider[] = [cancellation, agent];

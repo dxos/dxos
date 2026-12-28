@@ -3,6 +3,7 @@
 //
 
 export * from './combine.ts';
+export * from './days.ts';
 export * from './design.ts';
 export * from './flows.ts';
 export * from './measure.ts';

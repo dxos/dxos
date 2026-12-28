@@ -476,6 +476,7 @@ const CanvasEngine = ({
     nodeRegistry,
     capabilities,
     cell,
+    grid,
     viewport,
     snap,
     createdNode,

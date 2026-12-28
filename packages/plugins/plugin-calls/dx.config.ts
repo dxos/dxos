@@ -43,8 +43,8 @@ const config: Plugin.PluginConfig = Plugin.config({
       plugin-calls. plugin-transcription uses this contract to start recording and
       transcription when a call begins and persist the
       artefacts when it ends. A display-name gate prevents users without a profile
-      from joining; the Lobby component prompts for a name and resumes the join
-      flow automatically on save.
+      from joining; a dialog prompts for a name and resumes the join flow
+      automatically on save.
 
       plugin-calls is fully independent of plugin-thread at runtime: the "Start
       video call" action is contributed to Channel articles via a graph
@@ -133,7 +133,12 @@ const config: Plugin.PluginConfig = Plugin.config({
       activatesOn: ClientEvents.Initialized,
     }),
     AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
-      roles: [AppSurface.Article, AppSurface.deckCompanion('activeCall'), AppSurface.DevtoolsOverview],
+      roles: [
+        AppSurface.Article,
+        AppSurface.deckCompanion('activeCall'),
+        AppSurface.DevtoolsOverview,
+        AppSurface.Dialog,
+      ],
     }),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } }), {
       environments: ['browser', 'node', 'tauri'],

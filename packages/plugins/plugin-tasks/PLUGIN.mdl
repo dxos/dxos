@@ -178,10 +178,10 @@ op updateOutlineItem
 ```
 
 ```mdl
-op answerOutlineMention
-  key: org.dxos.operation.tasks.answerOutlineMention
+op assignOutlineItem
+  key: org.dxos.operation.tasks.assignOutlineItem
   desc: |
-    Sends an item that mentions the assistant to the outline's companion chat, and returns once it is answered. Does
+    Sends an item to the outline's companion chat, and returns once the assistant is done with it. Does
     nothing where no assistant is installed. Not offered to agents.
   input:
     outline: Ref<Outline>
@@ -232,11 +232,11 @@ feat F-1: Outline Editor
     when: user chooses "Convert to view" in an item's menu
     then: the item becomes a view, listing every task until it is configured
   req F-1.8:
-    when: user presses Enter on an item that mentions the assistant by name, as `@Kai`, and says something more
+    when: user chooses "Assign to Kai" in an item's menu, offered where an assistant is installed
     then: |
       the item is sent to the outline's companion chat, which is started if there is none, with the item's place in
-      the outline as context; the caret moves to a new item, and the item shows as pending until it is answered
-  req F-1.9: The assistant answers in the item where the answer fits in one, as a link when it is an object. An answer of several things is nested under the item, which gets a short title in place of the request. Otherwise it does what the request needs.
+      the outline as context; the text does not change, and the item shows as pending until the assistant is done
+  req F-1.9: The assistant answers in the item where the answer fits in one, as a link when it is an object. An answer of several things is nested under the item, which gets a short title in place of the request. Otherwise it does what the item needs, and leaves its text.
 ```
 
 ```mdl
@@ -476,11 +476,11 @@ test QA-3: Showcase clip
 ```
 
 ```mdl
-test QA-4: Ask @Kai from an item
-  desc: An item asks the assistant a question with several answers, and the answers land under it.
+test QA-4: Assign an item to Kai
+  desc: An item with a question that has several answers is assigned to the assistant, and the answers land under it.
   actors: human
   covers: [F-1.8, F-1.9, F-4.1]
-  status: unverified        # driven by stories-assistant/autocue/outline-mention.mjs
+  status: unverified        # driven by stories-assistant/autocue/outline-assign.mjs
   given:
     - an identity exists
     - an outline with the item "Book the venue" is open beside the assistant, which has no session for it yet
@@ -489,9 +489,9 @@ test QA-4: Ask @Kai from an item
     - name: Add an item under "Book the venue"
       do: Put the caret at the end of "Book the venue", press Enter, then Tab.
       expect: an empty item is nested under "Book the venue"
-    - name: Mention @kai and ask for venues
-      do: Type "@kai what are some good venues in Florence" and press Enter.
-      expect: the item shows as pending, and the caret is in a new item below it
+    - name: Assign a question to Kai
+      do: Type "What are some good venues in Florence", open the item's menu and choose "Assign to Kai".
+      expect: the item shows as pending
     - name: Wait for the answer
       do: Wait for Kai to finish.
       expect: the item has a short title in place of the request, with the venues nested under it as references to new organizations
@@ -668,6 +668,30 @@ decision D-19: Creating objects for an answer is a skill the demo adds, not part
   for: user:dmaretskyi
   affects: [test:QA-4]
   why: Every question in an outline would otherwise add objects to the user's space.
+```
+
+```mdl
+decision D-20: An item goes to the agent from its menu, as "Assign to Kai". Mentioning `@Kai` and pressing Enter no longer does it. Supersedes [D-13] and the trigger of [D-15]; mentions in chats and comments are unchanged.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-1.8, op:assignOutlineItem]
+```
+
+```mdl
+decision D-21: An item that is a task to do keeps its text when the agent is done; only a question is replaced by its answer. Fills in [D-20].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.9]
+  why: Any item can now be assigned, not only one written as a question, and replacing a plan's own line would lose it.
+```
+
+```mdl
+decision D-22: Assigning an item is one `Agent.sendEvent` about the outline: the agent service finds or starts the session, the project's for an outline a project owns. The menu item shows where a plugin provides the agent service. Replaces the `CompanionAgentRunner` of [D-15].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8]
 ```
 
 ## Appendix: Extension Definitions

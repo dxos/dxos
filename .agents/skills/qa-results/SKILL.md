@@ -48,17 +48,12 @@ Options: `--branch <name>` (default `main`), `--all-branches`, `--days <n>` (30)
 
 ## Access
 
-The command reads `DX_QA_URL` and `DX_QA_TOKEN` from the environment, or from `.secrets/qa.env` in the checkout or the
-primary checkout:
+The command finds its token itself: in `DX_QA_TOKEN`, in `.secrets/qa.env`, or in `~/.config/dxos/qa.env`, where
+`pnpm qa login` keeps it for every checkout. Try the command before you call the token missing.
 
-```
-DX_QA_URL=https://qa-service.dxos.workers.dev
-DX_QA_TOKEN=
-```
-
-In the cloud sandbox, read the token with `op read op://eng-dev/network.dxos.qa/API_KEY` (`1password` skill). In a local
-session do not run `op`: create `.secrets/qa.env` with an empty token, ask the user to paste it, and go on with what
-`gh run view` can tell until they do. Never print the token.
+When it says that there is no token, in the cloud sandbox run `pnpm qa login`, which reads it from 1Password. In a local
+session ask the user to run `pnpm qa login` once, since it opens a 1Password prompt, and go on with what `gh run view` can
+tell until they do. Never print the token.
 
 The code is `packages/common/qa/src/node/{read,read-command,render}.ts`, the API is `QaService` in the same package,
 and its spec is `packages/common/qa/SPEC.mdl`. For a question that no command answers, use `--json`, or add a command.

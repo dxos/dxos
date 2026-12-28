@@ -2,10 +2,11 @@
 // Copyright 2024 DXOS.org
 //
 
+import { history, undo } from '@codemirror/commands';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorSelection, EditorState, type StateCommand } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
 import {
   type Formatting,
@@ -18,6 +19,8 @@ import {
   addStyle,
   convertList,
   getFormatting,
+  getImage,
+  getTrackedImage,
   insertTable,
   removeBlockquote,
   removeCodeblock,
@@ -25,7 +28,9 @@ import {
   removeList,
   removeStyle,
   setHeading,
+  setImage,
   toggleList,
+  trackImage,
 } from './formatting.ts';
 
 export const emptyFormatting: Formatting = {
@@ -502,6 +507,17 @@ describe('addCodeblock', () => {
 describe('removeCodeblock', () => {
   testCommand('removes fenced code blocks', '```\ncode{}\n```', removeCodeblock, 'code{}');
 
+  testCommand('removes code blocks fenced with tildes', '~~~\ncode{}\n~~~', removeCodeblock, 'code{}');
+
+  testCommand(
+    'keeps the last line of a block with no closing fence',
+    '~~~\ncode{}\n```',
+    removeCodeblock,
+    'code{}\n```',
+  );
+
+  testCommand('removes a fence that is the whole document', '{```}', removeCodeblock, '');
+
   testCommand('removes indented code blocks', '    code{}', removeCodeblock, 'code{}');
 
   testCommand('does nothing on regular text', 'not code{}', removeCodeblock, null);
@@ -528,6 +544,158 @@ describe('insertTable', () => {
     );
     // The cursor is in the first cell, where typing starts.
     expect(view.state.selection.main.head).to.equal('Above.\n\n| '.length);
+  });
+
+  const table = ['|  |  |  |', '| --- | --- | --- |', '|  |  |  |', '|  |  |  |'].join('\n');
+  const inserted = (doc: string, at: string) => {
+    const state = EditorState.create({ doc, selection: { anchor: doc.indexOf(at) + 1 }, extensions: markdownLanguage });
+    const view = new EditorView({ state });
+    try {
+      insertTable(view);
+      return view.state.doc.toString();
+    } finally {
+      view.destroy();
+    }
+  };
+
+  test('on a line with text, the table goes after its block, apart from the text around it', () => {
+    expect(inserted('One\ntwo.\n\nBelow.', 'One')).to.equal(`One\ntwo.\n\n${table}\n\nBelow.`);
+    expect(inserted('One.\n\n- a\n  - b\n- c\n\nBelow.', 'b')).to.equal(
+      `One.\n\n- a\n  - b\n- c\n\n${table}\n\nBelow.`,
+    );
+    expect(inserted('# Title\nText.', 'Title')).to.equal(`# Title\n\n${table}\n\nText.`);
+  });
+
+  test('after the last block, with or without a line break at the end of the document', () => {
+    expect(inserted('Last.', 'Last')).to.equal(`Last.\n\n${table}\n`);
+    expect(inserted('Last.\n', 'Last')).to.equal(`Last.\n\n${table}\n`);
+  });
+
+  test('at the start of the line, whatever the indentation of the lines around it', () => {
+    expect(inserted('- a\n  - b', 'b')).to.equal(`- a\n  - b\n\n${table}\n`);
+    expect(inserted('One.\n\n    code', 'code')).to.equal(`One.\n\n    code\n\n${table}\n`);
+    expect(inserted('One.\n    \nTwo.', 'One')).to.equal(`One.\n\n${table}\n\n    \nTwo.`);
+  });
+
+  test('is one step to undo, with the cursor in the first cell', () => {
+    const doc = '- a\n  - b';
+    const view = new EditorView({
+      state: EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [markdownLanguage, history()] }),
+    });
+    onTestFinished(() => view.destroy());
+    insertTable(view);
+    expect(view.state.selection.main.head).to.equal(`${doc}\n\n| `.length);
+    undo(view);
+    expect(view.state.doc.toString()).to.equal(doc);
+  });
+});
+
+describe('images', () => {
+  const at = (doc: string, anchor: number) =>
+    EditorState.create({ doc, selection: { anchor }, extensions: markdownLanguage });
+  const set = (state: EditorState, image: Parameters<typeof setImage>[0]) => {
+    let result = state;
+    setImage(image)({ state, dispatch: (transaction) => (result = transaction.state) });
+    return result;
+  };
+
+  test('an image is inserted at the caret and read back', () => {
+    const state = set(at('See .', 4), { url: 'https://example.com/a.png', alt: 'A [b]' });
+    expect(state.doc.toString()).to.equal('See ![A \\[b\\]](https://example.com/a.png).');
+    expect(getImage(state)).to.deep.equal({
+      from: 4,
+      to: state.doc.length - 1,
+      url: 'https://example.com/a.png',
+      alt: 'A [b]',
+    });
+  });
+
+  test('the image the caret is in is replaced', () => {
+    const state = set(at('![a](https://example.com/a.png) b', 3), { url: 'https://example.com/b.png' });
+    expect(state.doc.toString()).to.equal('![](https://example.com/b.png) b');
+  });
+
+  test('an address with a parenthesis or a space stays one address', () => {
+    const state = set(at('', 0), { url: 'https://example.com/a (1).png', alt: 'a' });
+    expect(state.doc.toString()).to.equal('![a](<https://example.com/a%20(1).png>)');
+    expect(getImage(state)?.url).to.equal('https://example.com/a%20(1).png');
+  });
+
+  test('a backslash in an address leaves the markup whole; one that escapes is not part of the address', () => {
+    const state = set(at('', 0), { url: 'https://example.com/a\\', alt: 'a' });
+    expect(state.doc.toString()).to.equal('![a](https://example.com/a%5C)');
+    expect(getImage(state)?.url).to.equal('https://example.com/a%5C');
+    const escaped = getImage(at('![a](https://example.com/a\\_\\(1\\).png)', 3));
+    expect(escaped?.url).to.equal('https://example.com/a_(1).png');
+  });
+
+  test('an image with no address yet is an image; one by reference is left alone', () => {
+    const state = at('![a]()', 3);
+    expect(getImage(state)).to.deep.equal({ from: 0, to: 6, url: '', alt: 'a' });
+    expect(set(state, { url: 'https://example.com/a.png', alt: 'a' }).doc.toString()).to.equal(
+      '![a](https://example.com/a.png)',
+    );
+    expect(getImage(at('![a][b]\n\n[b]: https://example.com/b.png', 3))).to.equal(undefined);
+  });
+
+  test('a new image goes beside an image by reference, never inside it', () => {
+    const reference = '![a][b]';
+    const doc = `x ${reference} y\n\n[b]: https://example.com/b.png`;
+    const start = 2;
+    const end = start + reference.length;
+    const insert = (anchor: number, head = anchor) => {
+      const state = EditorState.create({ doc, selection: { anchor, head }, extensions: markdownLanguage });
+      return set(state, { url: 'c.png' }).doc.line(1).text;
+    };
+    expect(insert(start + 3)).to.equal(`x ${reference}![](c.png) y`);
+    expect(insert(start + 2, start + 3)).to.equal(`x ${reference}![](c.png) y`);
+    expect(insert(start + 3, end + 2)).to.equal(`x ${reference}![](c.png)`);
+    expect(insert(0, start + 3)).to.equal(`![](c.png)${reference} y`);
+    expect(insert(start)).to.equal(`x ![](c.png)${reference} y`);
+    expect(insert(start, end)).to.equal('x ![](c.png) y');
+  });
+
+  test('an image goes in place of a given range, whatever the caret is in', () => {
+    const first = '![a](https://example.com/a.png)';
+    const state = at(first, first.length);
+    let result = state;
+    setImage(
+      { url: 'https://example.com/b.png' },
+      { from: first.length, to: first.length },
+    )({
+      state,
+      dispatch: (transaction) => (result = transaction.state),
+    });
+    expect(result.doc.toString()).to.equal(`${first}![](https://example.com/b.png)`);
+  });
+
+  test('an image is followed through changes, and not taken for a neighbour with the same address', () => {
+    const image = '![a](https://example.com/a.png)';
+    const { length } = image;
+    const track = (index: number, changes: { from: number; to?: number; insert?: string }) => {
+      const view = new EditorView({ state: at(image + image, 0) });
+      onTestFinished(() => view.destroy());
+      trackImage(view, { from: 0, to: length });
+      // The second call replaces what the first one follows.
+      trackImage(view, { from: index * length, to: (index + 1) * length });
+      view.dispatch({ changes });
+      const tracked = getTrackedImage(view.state);
+      return tracked && [tracked.from, tracked.to];
+    };
+    expect(track(0, { from: 0, to: length })).to.equal(undefined);
+    expect(track(1, { from: length, to: 2 * length })).to.equal(undefined);
+    expect(track(1, { from: 0, to: length })).to.deep.equal([0, length]);
+    expect(track(0, { from: 0, insert: image })).to.deep.equal([length, 2 * length]);
+    expect(track(0, { from: length, insert: image })).to.deep.equal([0, length]);
+    expect(track(0, { from: 3, insert: 'b' })).to.deep.equal([0, length + 1]);
+    expect(track(0, { from: 0, to: 2 * length, insert: image })).to.equal(undefined);
+    expect(getTrackedImage(at(image, 3))).to.equal(undefined);
+  });
+
+  test('no image at the caret, and none in read-only text', () => {
+    expect(getImage(at('text', 2))).to.equal(undefined);
+    const state = EditorState.create({ doc: 'text', extensions: [markdownLanguage, EditorState.readOnly.of(true)] });
+    expect(setImage({ url: 'https://example.com/a.png' })({ state, dispatch: () => {} })).to.equal(false);
   });
 });
 

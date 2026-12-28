@@ -838,7 +838,7 @@ const refKey = (uri: URI.URI): URI.URI => {
 };
 
 /** Services the current-session helpers below read the session through. */
-type CurrentSessionServices = Agent.Service | Process.ManagerService | Database.Service;
+type CurrentSessionServices = Process.ManagerService | Database.Service;
 
 /**
  * Runs `use` with a {@link Binder} open on the feed of the session the calling process works for.

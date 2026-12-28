@@ -11,4 +11,5 @@ export const DocumentCard: ComponentType<any> = lazy(() => import('./DocumentCar
 export const EditableDocumentCard: ComponentType<any> = lazy(() => import('./EditableDocumentCard/index.ts'));
 export const DocumentArticle: ComponentType<any> = lazy(() => import('./DocumentArticle/index.ts'));
 export const RichDocumentArticle: ComponentType<any> = lazy(() => import('./RichDocumentArticle/index.ts'));
+export const DocumentProperties: ComponentType<any> = lazy(() => import('./DocumentProperties/index.ts'));
 export const DocumentSettings: ComponentType<any> = lazy(() => import('./DocumentSettings/index.ts'));

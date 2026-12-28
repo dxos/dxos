@@ -24,7 +24,7 @@ const handler: Operation.WithHandler<typeof AgentDelegate> = AgentDelegate.pipe(
       if (matches.length > 1) {
         return `${matches.length} agents here are named "${name}", so the request was not handed off. Ask which one is meant.`;
       }
-      const { session } = yield* Agent.delegate({
+      const { session } = yield* Agent.delegateCurrent({
         target: { kind: 'agent', agent: Obj.getURI(receiver) },
         message: [{ _tag: 'text', text: message }],
       }).pipe(Effect.orDie);

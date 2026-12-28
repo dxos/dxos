@@ -14,6 +14,7 @@ import { chunk } from '../internal/stages/chunk.ts';
 import {
   DEFAULT_MODEL,
   type ExtractedFact,
+  type ExtractedName,
   type TranscriptFact,
   extractChunk,
   extractTranscript,
@@ -186,6 +187,43 @@ const toFact = (
   };
 };
 
+const NAMED_KINDS: ReadonlySet<string> = new Set(['person', 'org', 'place', 'event']);
+
+/** Graph label of the `mentions` facts, which no statement the model emits shares. */
+const MENTIONS_GRAPH = 'mentions';
+
+/** Part of a word in a script that puts spaces between words and seldom inflects names; others attach to a name. */
+const WORD_PART = String.raw`[\p{Script=Latin}\p{N}]`;
+
+/** Whether the text holds the name as a whole, so that "Ann" is not found in "Joanna". */
+const holdsName = (text: string, name: string): boolean =>
+  new RegExp(`(?<!${WORD_PART})${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!${WORD_PART})`, 'u').test(text);
+
+/** A `mentions` fact of the document's conversation for each name its text holds; a name it does not hold is dropped. */
+const toMentions = (
+  names: readonly ExtractedName[],
+  doc: ExtractDocument,
+  context: FactContext,
+): Array<readonly [Fact.Fact, string]> => {
+  const text = normalizeText(doc.text);
+  const seen = new Set<string>();
+  return names.flatMap(({ label, kind }) => {
+    const name = normalizeText(label);
+    if (!kind || !NAMED_KINDS.has(kind) || !name || seen.has(name) || !holdsName(text, name)) {
+      return [];
+    }
+    seen.add(name);
+    const about = doc.conversation ?? doc.source;
+    const fact = toFact(
+      { subject: about, predicate: Fact.MENTIONS, object: label, objectType: kind, factuality: 'CT+', polarity: '+' },
+      doc,
+      context,
+    );
+    const subject: Fact.EntityTerm = { kind: 'entity', entity: Fact.EntityKey.make(about) };
+    return fact ? [[{ ...fact, assertion: { ...fact.assertion, subject } }, MENTIONS_GRAPH] as const] : [];
+  });
+};
+
 /** Place one document's facts in their graphs: statements that share provenance and the model's graph label share one. */
 const placeFacts = (
   doc: ExtractDocument,
@@ -221,6 +259,7 @@ const extractLlmDocFacts = (
     const context = yield* factContext(options);
     // The graph label the model gave each statement.
     const labelled: Array<readonly [Fact.Fact, string]> = [];
+    const names: ExtractedName[] = [];
     for (const chunkText of chunk(doc.text)) {
       const payload = yield* extractChunk({ ...doc, text: chunkText }, options);
       for (const candidate of payload.facts) {
@@ -232,7 +271,9 @@ const extractLlmDocFacts = (
           labelled.push([fact, candidate.graph ?? '']);
         }
       }
+      names.push(...((options?.names && payload.names) || []));
     }
+    labelled.push(...toMentions(names, doc, context));
     return placeFacts(doc, labelled, context.ontology);
   });
 
@@ -398,6 +439,7 @@ const extractLlmTranscriptFacts = (
     const context = yield* factContext(options);
     const tagged = docs.map((doc, index): TaggedDoc => ({ tag: `m${index + 1}`, doc }));
     const labelled = new Map<TaggedDoc, Array<readonly [Fact.Fact, string]>>(tagged.map((entry) => [entry, []]));
+    const names: ExtractedName[] = [];
     // The first messages of a conversation have none before them, but a later request of the same batch does.
     const hasContext = docs.some((doc) => doc.context || doc.conversation);
     for (const transcript of packTranscripts(tagged, options?.maxTranscriptChars ?? DEFAULT_MAX_TRANSCRIPT_CHARS)) {
@@ -418,6 +460,10 @@ const extractLlmTranscriptFacts = (
           labelled.get(target)?.push([fact, candidate.graph ?? '']);
         }
       }
+      names.push(...((options?.names && payload.names) || []));
+    }
+    for (const [{ doc }, facts] of labelled) {
+      facts.push(...toMentions(names, doc, context));
     }
     return tagged.map((entry) => ({
       doc: entry.doc,

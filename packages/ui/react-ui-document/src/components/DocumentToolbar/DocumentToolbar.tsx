@@ -25,26 +25,41 @@ export const DocumentToolbar = memo(
     alwaysActive,
     state,
     getEditor,
+    showComment,
     showBlocks,
     showFormatting,
     showLists,
     showTables,
     showImage,
     showHistory,
+    showSearch,
   }: DocumentToolbarProps) => {
     const actions = useMemo(
       () =>
         createDocumentToolbarActions({
           state,
           getEditor,
+          showComment,
           showBlocks,
           showFormatting,
           showLists,
           showTables,
           showImage,
           showHistory,
+          showSearch,
         }),
-      [state, getEditor, showBlocks, showFormatting, showLists, showTables, showImage, showHistory],
+      [
+        state,
+        getEditor,
+        showComment,
+        showBlocks,
+        showFormatting,
+        showLists,
+        showTables,
+        showImage,
+        showHistory,
+        showSearch,
+      ],
     );
     const menuActions = useMenuActions(actions);
 

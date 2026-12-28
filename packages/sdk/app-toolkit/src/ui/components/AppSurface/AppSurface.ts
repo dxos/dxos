@@ -17,6 +17,7 @@ import type { MenuActions } from '@dxos/react-ui-menu';
 import type { ProjectionModel } from '@dxos/schema';
 import { type Actor, SpaceInvitationMessage } from '@dxos/types';
 
+import type * as Account from '../../../account/Account.ts';
 import { AppCapabilities } from '../../../app-framework/index.ts';
 
 //
@@ -742,6 +743,16 @@ export type ContactPickerData = {
 
 /** Slot for choosing known contacts to admit to a space; filled by the client plugin. */
 export const ContactPicker: Role.Role<ContactPickerData> = Role.make('org.dxos.role.contactPicker');
+
+/** Data for the email-invitation slot on a space's members article. */
+export type EmailInvitationData = {
+  space: Space;
+  /** Creates a link that lets one person join the space. */
+  createLink: () => Promise<Account.InvitationLink>;
+};
+
+/** Slot for inviting someone who may not have an account yet to a space; filled by the client plugin. */
+export const EmailInvitation: Role.Role<EmailInvitationData> = Role.make('org.dxos.role.emailInvitation');
 
 /** Data for the space-invitation slot: the invitation block's data plus who sent the message. */
 export type SpaceInvitationData = SpaceInvitationMessage.Data & { sender?: Actor.Actor };

@@ -3,6 +3,7 @@
 //
 
 import { readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 
@@ -17,20 +18,24 @@ export type CredentialSources = {
   url?: string;
   /** From VS Code's secret storage. */
   token?: string;
-  /** Places with `DX_QA_URL` and `DX_QA_TOKEN`, best first. */
-  variables: readonly Variables[];
+  /** What VS Code was started with. Its `DX_QA_URL` holds for a token from a file too, as in the command line. */
+  environment: Variables;
+  /** Files with `DX_QA_URL` and `DX_QA_TOKEN`, best first. */
+  files: readonly Variables[];
 };
 
 /**
- * The first token there is, with the address beside it. The two always come from one place, so that a file in a checkout
- * cannot send a token it does not hold to an address of its own.
+ * The first token there is, with the address beside it. A file's address is used only for its own token, so that a file in
+ * a checkout cannot send a token it does not hold to an address of its own.
  */
-export const resolveCredentials = ({ url, token, variables }: CredentialSources): Credentials | undefined => {
+export const resolveCredentials = ({ url, token, environment, files }: CredentialSources): Credentials | undefined => {
   if (token) {
     return { url: url || DEFAULT_URL, token };
   }
-  const source = variables.find(({ DX_QA_TOKEN }) => DX_QA_TOKEN);
-  return source?.DX_QA_TOKEN ? { url: url || source.DX_QA_URL || DEFAULT_URL, token: source.DX_QA_TOKEN } : undefined;
+  const source = [environment, ...files].find(({ DX_QA_TOKEN }) => DX_QA_TOKEN);
+  return source?.DX_QA_TOKEN
+    ? { url: url || environment.DX_QA_URL || source.DX_QA_URL || DEFAULT_URL, token: source.DX_QA_TOKEN }
+    : undefined;
 };
 
 const readText = (file: string): Promise<string | undefined> => readFile(file, 'utf8').catch(() => undefined);
@@ -56,11 +61,19 @@ const primaryCheckout = async (checkout: string): Promise<string | undefined> =>
   return common && path.dirname(path.resolve(absolute, common.trim()));
 };
 
-/** What `.secrets/qa.env` holds, of the checkout and then of the primary one, since a new worktree has no secrets. */
-export const readSecrets = async (checkout: string): Promise<Variables[]> => {
-  const primary = await primaryCheckout(checkout);
+/**
+ * What `.secrets/qa.env` holds, of each checkout and then of its primary one, since a new worktree has no secrets; after
+ * all of them, what `pnpm qa login` stored for every checkout.
+ */
+export const readSecrets = async (checkouts: readonly string[], home = homedir()): Promise<Variables[]> => {
+  const roots = await Promise.all(
+    checkouts.map(async (checkout) => [checkout, (await primaryCheckout(checkout)) ?? checkout]),
+  );
   const files = await Promise.all(
-    [checkout, ...(primary ? [primary] : [])].map((root) => readText(path.join(root, '.secrets', 'qa.env'))),
+    [
+      ...[...new Set(roots.flat())].map((root) => path.join(root, '.secrets', 'qa.env')),
+      path.join(home, '.config', 'dxos', 'qa.env'),
+    ].map(readText),
   );
   return files.flatMap((text) => (text === undefined ? [] : [{ ...parseEnv(text) }]));
 };

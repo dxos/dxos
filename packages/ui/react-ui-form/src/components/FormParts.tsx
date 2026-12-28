@@ -149,7 +149,7 @@ export const FormActions = ({ submitLabel, submitDisabled, iconOnly = false }: F
   }
 
   return (
-    <Button.Group justify='end'>
+    <Button.Group justify='end' compact={iconOnly}>
       {onCancel && (
         <SystemButton.Cancel
           iconOnly={iconOnly}

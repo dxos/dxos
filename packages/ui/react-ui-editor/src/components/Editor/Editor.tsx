@@ -28,11 +28,14 @@ import { createPortal } from 'react-dom';
 import { invariant } from '@dxos/invariant';
 import type * as Util from '@dxos/react-ui/Util';
 import {
-  type Formatting,
+  type SearchPanel,
+  canCreateComment,
   focusBlockField,
   formattingListener,
   getFormatting,
+  getHistoryStatus,
   handleBlockWidgetKey,
+  searchPanel,
 } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { isNonNullable } from '@dxos/util';
@@ -49,7 +52,10 @@ import {
   EditorToolbarMenu as NaturalEditorToolbarMenu,
   type EditorToolbarMenuProps as NaturalEditorToolbarMenuProps,
   type EditorToolbarProps as NaturalEditorToolbarProps,
+  SelectionToolbar as NaturalSelectionToolbar,
 } from '../EditorToolbar/index.ts';
+import { SearchPanelPortal } from '../SearchBar/index.ts';
+import { SelectionPopup } from '../SelectionPopup/index.ts';
 import { type EditorController, noopController } from './controller.ts';
 import { EditorContextProvider, type EditorContextValue, useEditorContext } from './EditorContext.ts';
 import {
@@ -84,9 +90,11 @@ const EditorRoot = forwardRef<EditorController | null, EditorRootProps>(
 
     // TODO(burdon): Consider lighter-weight approach if EditorMenuProvider is not needed.
     const { groupsRef, extension, ...menuProps } = useEditorMenu(props);
+    const [panel, setPanel] = useState<SearchPanel>();
+    const searchExtension = useMemo(() => searchPanel(setPanel), []);
     const extensions = useMemo(
-      () => [extension, extensionsProp].filter(isNonNullable).flat(),
-      [extension, extensionsProp],
+      () => [extension, searchExtension, extensionsProp].filter(isNonNullable).flat(),
+      [extension, searchExtension, extensionsProp],
     );
 
     // External controller.
@@ -110,6 +118,7 @@ const EditorRoot = forwardRef<EditorController | null, EditorRootProps>(
           {...menuProps}
         >
           {children}
+          <SearchPanelPortal panel={panel} />
         </EditorMenuProvider>
       </EditorContextProvider>
     );
@@ -152,12 +161,19 @@ const EditorView = ({ extensions: providedExtensions, ...props }: EditorViewProp
   const registry = useContext(RegistryContext);
   // The toolbars of this editor show the formatting at the selection.
   const formatting = useMemo(() => {
-    const publish = (formatting: Formatting) => registry.set(state, { ...registry.get(state), ...formatting });
+    const publish = (formatting: Partial<EditorToolbarState>) =>
+      registry.set(state, { ...registry.get(state), ...formatting });
     return [
       // The listener reports a change only, so the formatting the document opens with is published here.
       ViewPlugin.define((view) => {
-        publish(getFormatting(view.state));
-        return {};
+        publish({ ...getFormatting(view.state), ...getHistoryStatus(view.state), readOnly: view.state.readOnly });
+        return {
+          update: ({ state, startState }) => {
+            if (state.readOnly !== startState.readOnly) {
+              publish({ readOnly: state.readOnly });
+            }
+          },
+        };
       }),
       formattingListener(publish),
     ];
@@ -343,6 +359,56 @@ const EditorFloatingToolbar = ({ classNames, side = 'top', boundary, ...props }:
 };
 
 EditorFloatingToolbar.displayName = EDITOR_FLOATING_TOOLBAR_NAME;
+
+//
+// SelectionToolbar
+//
+
+const EDITOR_SELECTION_TOOLBAR_NAME = 'Editor.SelectionToolbar';
+
+type EditorSelectionToolbarProps = Util.ThemedClassName<{}>;
+
+/**
+ * The actions for selected text, in a popup beside it: comment (in an editor with `comments()`), bold, italic and link.
+ * Not shown while the editor is read-only.
+ */
+const EditorSelectionToolbar = ({ classNames }: EditorSelectionToolbarProps) => {
+  const { controller, state } = useEditorContext(EDITOR_SELECTION_TOOLBAR_NAME);
+  const view = controller?.view;
+  if (!view) {
+    return null;
+  }
+
+  return (
+    <SelectionPopup
+      content={view.contentDOM}
+      scroller={view.scrollDOM}
+      hasSelection={() => !view.state.readOnly && !view.state.selection.main.empty}
+      data-testid='editor.selection-toolbar'
+    >
+      <EditorSelectionActions classNames={classNames} view={view} state={state} />
+    </SelectionPopup>
+  );
+};
+
+EditorSelectionToolbar.displayName = EDITOR_SELECTION_TOOLBAR_NAME;
+
+/** Mounted as the popup opens, so it asks the editor then whether it takes comments. */
+const EditorSelectionActions = ({
+  classNames,
+  view,
+  state,
+}: EditorSelectionToolbarProps & { view: CodeMirrorView } & Pick<EditorContextValue, 'state'>) => {
+  const getView = useCallback(() => view, [view]);
+  return (
+    <NaturalSelectionToolbar
+      classNames={classNames}
+      state={state}
+      getView={getView}
+      showComment={canCreateComment(view.state)}
+    />
+  );
+};
 
 //
 // Blocks
@@ -566,6 +632,7 @@ export const Editor = {
   Root: EditorRoot,
   Toolbar: EditorToolbar,
   FloatingToolbar: EditorFloatingToolbar,
+  SelectionToolbar: EditorSelectionToolbar,
   ToolbarMenu: EditorToolbarMenu,
   Content: EditorContent,
   View: EditorView,
@@ -580,6 +647,7 @@ export type {
   EditorController,
   EditorFloatingToolbarProps,
   EditorRootProps,
+  EditorSelectionToolbarProps,
   EditorToolbarMenuProps,
   EditorToolbarProps,
   EditorToolbarState,

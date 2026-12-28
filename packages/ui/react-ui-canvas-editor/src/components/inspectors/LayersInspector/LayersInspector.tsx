@@ -118,7 +118,7 @@ export const LayersInspector = ({
           }}
         />
         {/* The rarer, destructive edits wait in a menu at the toolbar's end. */}
-        <Toolbar.Separator variant='gap' />
+        <Toolbar.Spacer />
         <InspectorMenu data-testid='layers-menu'>
           <Menu.Item
             item={{ value: 'merge', label: 'Merge layers', icon: 'ph--arrow-line-down--regular' }}

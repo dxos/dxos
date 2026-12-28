@@ -116,6 +116,19 @@ export const TranscriptPayload = Schema.Struct({
 });
 export interface TranscriptPayload extends Schema.Schema.Type<typeof TranscriptPayload> {}
 
+/** What {@link ExtractOptions.names} asks for beside the facts. */
+export const ExtractedName = Schema.Struct({ label: Schema.String, kind: Kind });
+export interface ExtractedName extends Schema.Schema.Type<typeof ExtractedName> {}
+
+type WithNames<P> = P & { readonly names?: readonly ExtractedName[] };
+
+const Names = Schema.Array(ExtractedName);
+const NamedPayload = Schema.Struct({ ...ExtractPayload.fields, names: Names });
+const NamedTranscriptPayload = Schema.Struct({ ...TranscriptPayload.fields, names: Names });
+
+const NAMES_RULE =
+  'Besides "facts", output "names": every person, organization, place and event the new input names, each once, as { label, kind } with the label spelled as in the text and kind one of person, org, place, event. List a name whether or not a proposition uses it. Leave out pronouns and common nouns.';
+
 const BASE_PROMPT = `You extract atomic propositions from a message as structured facts.
 For each proposition output: subject, predicate (a listed predicate's shorthand, or a new short verb phrase), object, optional validFrom/validTo (ISO dates), a FactBank factuality value (CT+ certain-positive, PR+ probable-positive, PS+ possible-positive, and their - and CTu/Uu variants), polarity (+/-/?), optional confidence 0..1, optional nature (epistemic/aleatory), the speech act as force (assertive|directive|commissive|expressive) and mood (declarative|interrogative|imperative), the source quote, optional subjectType/objectType (person|org|place|event|concept|thing), graph (a short name for the group of propositions it belongs to), and predicateDescription (only for a new predicate).`;
 
@@ -203,7 +216,7 @@ export type ExtractionInstructions = { readonly stable: string; readonly varying
 
 /** {@link ExtractionInstructions} for the options. */
 export const buildExtractionInstructions = (options?: ExtractOptions): ExtractionInstructions => {
-  const rules = [...DEFAULT_EXTRACTION_RULES, ...(options?.rules ?? [])];
+  const rules = [...DEFAULT_EXTRACTION_RULES, ...(options?.rules ?? []), ...(options?.names ? [NAMES_RULE] : [])];
   const ontology = options?.ontology ?? Vocabularies.DEFAULT;
   const varying = [
     learnedSection(ontology),
@@ -258,28 +271,54 @@ const jsonObjectSpans = (raw: string): string[] => {
  * `}` match would span across stray braces and fail to parse. Entries that don't decode against
  * {@link ExtractedFact} are dropped rather than failing the whole document.
  */
-export const parseExtractPayload = (raw: string): ExtractPayload => ({ facts: salvageFacts(raw, decodeFact) });
+export const parseExtractPayload = (raw: string): ExtractPayload => ({
+  facts: salvagePayload(raw, decodeFact)?.facts ?? [],
+});
 
 /** {@link parseExtractPayload} for a transcript request, keeping each fact's message tag. */
 export const parseTranscriptPayload = (raw: string): TranscriptPayload => ({
-  facts: salvageFacts(raw, decodeTranscriptFact),
+  facts: salvagePayload(raw, decodeTranscriptFact)?.facts ?? [],
 });
 
 /** A span that parses as JSON with a `facts` array; its entries stay unknown so each one is decoded on its own. */
 const decodeFactsSpan = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ facts: Schema.Array(Schema.Unknown) })),
+  Schema.fromJsonString(
+    // Names of any shape, so that malformed ones do not cost the facts.
+    Schema.Struct({ facts: Schema.Array(Schema.Unknown), names: Schema.optional(Schema.Unknown) }),
+  ),
 );
 
-const salvageFacts = <F>(raw: string, decode: (entry: unknown) => Option.Option<F>): F[] => {
+const decodeName = Schema.decodeUnknownOption(ExtractedName);
+
+/** The first payload in `raw`, with the entries that decode; undefined when it holds none. */
+const salvagePayload = <F>(
+  raw: string,
+  decode: (entry: unknown) => Option.Option<F>,
+): { readonly facts: F[]; readonly names: ExtractedName[] } | undefined => {
   for (const span of jsonObjectSpans(raw)) {
     const payload = decodeFactsSpan(span);
     if (Option.isSome(payload)) {
-      return payload.value.facts.flatMap((entry) =>
-        Option.match(decode(entry), { onNone: () => [], onSome: (fact) => [fact] }),
-      );
+      return {
+        facts: payload.value.facts.flatMap((entry) => Option.toArray(decode(entry))),
+        names: Array.isArray(payload.value.names)
+          ? payload.value.names.flatMap((entry) => Option.toArray(decodeName(entry)))
+          : [],
+      };
     }
   }
-  return [];
+  return undefined;
+};
+
+/** Reads a lenient reply; one with no payload is no facts, or a failure when the caller asks. */
+const readReply = <F>(
+  raw: string,
+  decode: (entry: unknown) => Option.Option<F>,
+  options: ExtractOptions | undefined,
+): Effect.Effect<WithNames<{ readonly facts: readonly F[] }>, SemanticIndexError> => {
+  const payload = salvagePayload(raw, decode);
+  return !payload && options?.failUnparsed
+    ? Effect.fail(new SemanticIndexError({ message: 'The reply holds no facts payload' }))
+    : Effect.succeed(payload ?? { facts: [] });
 };
 
 /**
@@ -293,18 +332,19 @@ const salvageFacts = <F>(raw: string, decode: (entry: unknown) => Option.Option<
 export const extractChunk = (
   doc: ExtractDocument,
   options?: ExtractOptions,
-): Effect.Effect<ExtractPayload, SemanticIndexError, AiService.AiService> => {
+): Effect.Effect<WithNames<ExtractPayload>, SemanticIndexError, AiService.AiService> => {
   const message = `Author: ${doc.author ?? 'unknown'}\nDate: ${doc.date ?? 'unknown'}\nMessage:\n${doc.text}`;
   const context = withEarlier(message, doc.context);
   const system = buildExtractionInstructions(options);
-  return generatePayload({
+  const prompt = extractionPrompt(system, context);
+  return generatePayload<WithNames<ExtractPayload>, unknown, unknown>({
     source: doc.source,
-    strict: LanguageModel.generateObject({ schema: ExtractPayload, prompt: extractionPrompt(system, context) }).pipe(
-      Effect.map((response) => response.value),
-    ),
+    strict: options?.names
+      ? LanguageModel.generateObject({ schema: NamedPayload, prompt }).pipe(Effect.map(({ value }) => value))
+      : LanguageModel.generateObject({ schema: ExtractPayload, prompt }).pipe(Effect.map(({ value }) => value)),
     lenient: LanguageModel.generateText({
-      prompt: extractionPrompt(system, `${context}\n\n${LENIENT_SUFFIX}`),
-    }).pipe(Effect.map((response) => parseExtractPayload(response.text))),
+      prompt: extractionPrompt(system, `${context}\n\n${lenientSuffix(options)}`),
+    }).pipe(Effect.flatMap((response) => readReply(response.text, decodeFact, options))),
     options,
   });
 };
@@ -323,19 +363,19 @@ export const extractTranscript = (
   transcript: string,
   label: string,
   options?: ExtractOptions & { readonly context?: string },
-): Effect.Effect<TranscriptPayload, SemanticIndexError, AiService.AiService> => {
+): Effect.Effect<WithNames<TranscriptPayload>, SemanticIndexError, AiService.AiService> => {
   const input = withEarlier(transcript, options?.context);
   const rules = [...(options?.rules ?? []), TRANSCRIPT_RULE];
   const system = buildExtractionInstructions({ ...options, rules });
-  return generatePayload({
+  const prompt = extractionPrompt(system, input);
+  return generatePayload<WithNames<TranscriptPayload>, unknown, unknown>({
     source: label,
-    strict: LanguageModel.generateObject({
-      schema: TranscriptPayload,
-      prompt: extractionPrompt(system, input),
-    }).pipe(Effect.map((response) => response.value)),
+    strict: options?.names
+      ? LanguageModel.generateObject({ schema: NamedTranscriptPayload, prompt }).pipe(Effect.map(({ value }) => value))
+      : LanguageModel.generateObject({ schema: TranscriptPayload, prompt }).pipe(Effect.map(({ value }) => value)),
     lenient: LanguageModel.generateText({
-      prompt: extractionPrompt(system, `${input}\n\n${LENIENT_SUFFIX}`),
-    }).pipe(Effect.map((response) => parseTranscriptPayload(response.text))),
+      prompt: extractionPrompt(system, `${input}\n\n${lenientSuffix(options)}`),
+    }).pipe(Effect.flatMap((response) => readReply(response.text, decodeTranscriptFact, options))),
     options,
   });
 };
@@ -355,6 +395,9 @@ export const extractionPrompt = (
 ];
 
 const LENIENT_SUFFIX = 'Respond with ONLY a JSON object of the form {"facts": [ ... ]} — no prose, no markdown fences.';
+
+const lenientSuffix = (options: ExtractOptions | undefined): string =>
+  options?.names ? LENIENT_SUFFIX.replace('[ ... ]}', '[ ... ], "names": [ ... ]}') : LENIENT_SUFFIX;
 
 /** The strict-then-lenient generation both request shapes share; `source` labels its logs. */
 const generatePayload = <P extends { readonly facts: ReadonlyArray<unknown> }, StrictError, LenientError>({

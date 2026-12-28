@@ -7,16 +7,15 @@ import React, { useMemo } from 'react';
 import { type Wordgard } from 'wordgard/editor';
 
 import { Form } from '@dxos/react-ui-form';
-import * as Popover from '@dxos/react-ui/Popover';
 
 import {
   type DialogRequest,
-  type ImageRequest,
   type LinkRequest,
   applyImage,
   applyLink,
   isAllowedLinkUrl,
 } from '../../extensions/index.ts';
+import { FormPopover, ImageForm, type ImageUpload } from '../ImagePicker/index.ts';
 
 /**
  * The request moved to the range it now covers, after the changes made since it opened; `undefined` when what it
@@ -37,6 +36,8 @@ const LinkSchema = Schema.Struct({
   ),
 });
 
+const linkFieldOverrides = { label: { autoFocus: true } };
+
 type LinkValues = Schema.Schema.Type<typeof LinkSchema>;
 
 type LinkFormProps = { editor: Wordgard; request: LinkRequest; latest: Latest; onClose: () => void };
@@ -47,59 +48,12 @@ const LinkForm = ({ editor, request, latest, onClose }: LinkFormProps) => {
     <Form.Root
       schema={LinkSchema}
       values={values}
-      autoFocus
+      fieldOverrides={linkFieldOverrides}
       testId='document.link-form'
       onSave={(values) => {
         const current = latest(request);
         if (current) {
           applyLink(editor, current, values);
-        }
-        onClose();
-      }}
-      onCancel={onClose}
-    >
-      <Form.Viewport>
-        <Form.Content>
-          <Form.Fields />
-          <Form.Actions iconOnly />
-        </Form.Content>
-      </Form.Viewport>
-    </Form.Root>
-  );
-};
-
-//
-// Image
-//
-
-const createImageSchema = (styles: ImageRequest['styles']) =>
-  Schema.Struct({
-    src: Schema.String.annotate({ title: 'Image source' }),
-    alt: Schema.optional(Schema.String.annotate({ title: 'Alternative text' })),
-    style: Schema.optional(Schema.Literals(styles).annotate({ title: 'Image style' })),
-    width: Schema.optional(Schema.Number.annotate({ title: 'Width in pixels' })),
-  });
-
-type ImageValues = Schema.Schema.Type<ReturnType<typeof createImageSchema>>;
-
-type ImageFormProps = { editor: Wordgard; request: ImageRequest; latest: Latest; onClose: () => void };
-
-const ImageForm = ({ editor, request, latest, onClose }: ImageFormProps) => {
-  const schema = useMemo(() => createImageSchema(request.styles), [request.styles]);
-  const values = useMemo<ImageValues>(
-    () => ({ src: request.src, alt: request.alt, style: request.style, width: request.width }),
-    [request],
-  );
-  return (
-    <Form.Root
-      schema={schema}
-      values={values}
-      autoFocus
-      testId='document.image-form'
-      onSave={(values) => {
-        const current = latest(request);
-        if (current) {
-          applyImage(editor, current, values);
         }
         onClose();
       }}
@@ -125,10 +79,12 @@ export type DialogPopoverProps = {
   /** The open request's range now; a form applies to it when saved. */
   getRange?: () => Pick<DialogRequest, 'from' | 'to'> | undefined;
   onClose: () => void;
+  /** Offers to upload an image; see `ImageForm`. */
+  onImageUpload?: ImageUpload;
 };
 
 /** The link and image forms that replace Wordgard's dialogs, anchored where the dialog would have opened. */
-export const DialogPopover = ({ editor, request, getRange, onClose }: DialogPopoverProps) => {
+export const DialogPopover = ({ editor, request, getRange, onClose, onImageUpload }: DialogPopoverProps) => {
   const latest: Latest = (request) => {
     const range = getRange?.();
     if (!range) {
@@ -138,30 +94,33 @@ export const DialogPopover = ({ editor, request, getRange, onClose }: DialogPopo
       ? undefined
       : { ...request, from: range.from, to: range.to };
   };
-  const positioning = useMemo(
-    () => ({ placement: 'bottom-start' as const, getAnchorRect: () => request?.anchor ?? null }),
-    [request],
-  );
   const handleClose = () => {
     onClose();
     editor?.focus();
   };
 
-  if (!editor || !request) {
+  if (!editor) {
     return null;
   }
 
   return (
-    <Popover.Root open onOpenChange={({ open }) => !open && handleClose()} positioning={positioning}>
-      <Popover.Content classNames='dx-card-popover-width dx-density-md' arrow={false}>
-        <Popover.Body>
-          {request.kind === 'link' ? (
-            <LinkForm editor={editor} request={request} latest={latest} onClose={onClose} />
-          ) : (
-            <ImageForm editor={editor} request={request} latest={latest} onClose={onClose} />
-          )}
-        </Popover.Body>
-      </Popover.Content>
-    </Popover.Root>
+    <FormPopover anchor={request?.anchor} onClose={handleClose}>
+      {request?.kind === 'link' && <LinkForm editor={editor} request={request} latest={latest} onClose={onClose} />}
+      {request?.kind === 'image' && (
+        <ImageForm
+          values={{ src: request.src, alt: request.alt, style: request.style, width: request.width }}
+          styles={request.styles}
+          onUpload={onImageUpload}
+          onSave={(values) => {
+            const current = latest(request);
+            if (current) {
+              applyImage(editor, current, values);
+            }
+            onClose();
+          }}
+          onCancel={onClose}
+        />
+      )}
+    </FormPopover>
   );
 };

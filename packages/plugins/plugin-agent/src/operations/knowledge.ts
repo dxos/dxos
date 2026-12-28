@@ -5,8 +5,9 @@
 import * as Effect from 'effect/Effect';
 
 import * as Agent from '@dxos/compute/Agent';
-import { Database, Filter, Obj, type Ref } from '@dxos/echo';
+import { Database, Filter, Obj, Query, type Ref } from '@dxos/echo';
 import { type Fact } from '@dxos/echo-memory';
+import { EID, type EntityId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import { AgentPresence, BrainService } from '#types';
@@ -76,14 +77,34 @@ export const knownIdentities = Effect.gen(function* () {
   return entities.map(strongEntityKeys);
 });
 
-/** Every fact in the brains of the space's agents, each once: two agents reading one document store the same facts. */
+/** The object that a fact's source is or is part of: a paragraph's source is its document's address and a fragment. */
+export const sourceObjectId = (source: string | undefined): EntityId | undefined => {
+  const uri = source === undefined ? undefined : EID.tryParse(source.split('#', 1)[0]);
+  return uri && EID.getEntityId(uri);
+};
+
+/** The object that a fact was read from as a whole, such as a document or a chat. */
+const readFrom = ({ attribution }: Fact.Fact) => sourceObjectId(attribution.conversation);
+
+/**
+ * Every fact in the brains of the space's agents, each once: two agents reading one document store the same facts. What
+ * was read from an object that is deleted is left out, as the memory keeps it until the next lookup or run.
+ */
 export const spaceFacts = Effect.gen(function* () {
   const brain = yield* BrainService.BrainService;
   const agents = yield* Database.query(Filter.type(Agent.Agent)).run;
   // An agent invited from another space reads its home's brain, which holds what it learned in every space.
   const brains = [...new Set(agents.map(AgentPresence.brainId))];
   const facts = yield* Effect.forEach(brains, (id) => brain.query(id, {}));
-  return [...new Map(facts.flat().map((fact) => [fact.id, fact])).values()];
+  const unique = [...new Map(facts.flat().map((fact) => [fact.id, fact])).values()];
+  const objects = [...new Set(unique.map(readFrom))].filter((id) => id !== undefined);
+  if (objects.length === 0) {
+    return unique;
+  }
+  const deleted = new Set<string>(
+    (yield* Database.query(Query.select(Filter.id(...objects)).options({ deleted: 'only' })).run).map(({ id }) => id),
+  );
+  return unique.filter((fact) => !deleted.has(readFrom(fact) ?? ''));
 });
 
 /** Whether the fact's subject or object is the entity, by any of the keys facts about it may use. */

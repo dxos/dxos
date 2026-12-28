@@ -79,6 +79,7 @@ export const ViewportOverlay = ({ camera, look }: ViewportOverlayProps) => {
                 canCreate: capabilities.create === true,
                 canDelete: capabilities.delete === true,
                 canOrder: capabilities.update === true && selection.size > 0,
+                canSnap: capabilities.move === true && selection.size > 0,
                 canGroup: capabilities.create === true && capabilities.delete === true && selection.size > 0,
                 canUngroup:
                   selectedInstance !== undefined && capabilities.create === true && capabilities.delete === true,
@@ -106,6 +107,8 @@ export const ViewportOverlay = ({ camera, look }: ViewportOverlayProps) => {
               return void intents.order(selection, 'front');
             case 'send-to-back':
               return void intents.order(selection, 'back');
+            case 'snap-to-grid':
+              return document.snapToGrid();
             case 'group':
               return void selectionAspect.commands.group();
             case 'ungroup':

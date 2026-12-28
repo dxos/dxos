@@ -753,9 +753,8 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
   answers before printing it, and prints the bucket's r2.dev URL instead only when dx.pub does not.
 - **The QA service gets the demo too.** After the upload, `pack.mjs` sends each demo's video, still and chapters to
   the QA service, as a test of kind `demo` that names the `.mdl` test it shows, so Composer's Testing › Flows has the
-  recording beside that flow's tests. Check that it printed `qa: pushed.`; when it says that `DX_QA_URL` or
-  `DX_QA_TOKEN` is not set, put both in `.secrets/qa.env` (the token is `op://eng-dev/network.dxos.qa/API_KEY`; see
-  `AGENTS.md` for who fills the file in) and send it without packing again:
+  recording beside that flow's tests. Check that it printed `qa: pushed.`; when it says that there is no
+  token, ask the user to run `pnpm qa login` once per machine, and send it without packing again:
   `node packages/common/qa/bin/qa.ts push --bundle <out> --url <dx.pub link>`. The service deletes a demo after 90
   days and the dx.pub page stays, so dx.pub is still the link to share. `--qa off` skips it.
 - **Update the index after every upload.** Run `node .agents/skills/autocue/scripts/index.mjs`: it lists the bucket

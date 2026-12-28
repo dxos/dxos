@@ -3,13 +3,13 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 import { describe, test } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import { Trigger } from '@dxos/async';
 import * as Agent from '@dxos/compute/Agent';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Skill from '@dxos/compute/Skill';
@@ -233,13 +233,13 @@ describe('ChatAgentRunner', () => {
   });
 
   test('stops the turn when the caller gives up on it', { timeout: 120_000 }, async ({ expect }) => {
-    let requests = 0;
+    const asked = new Trigger();
     await using harness = await Harness.createComposerTestApp({
       plugins: [
         ClientPlugin.make({ types }),
         AssistantPlugin.make({
           aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(() => {
-            requests++;
+            asked.wake();
             return { parts: [ScriptedLanguageModel.text('Too late.')], delay: 3_000 };
           }),
         }),
@@ -259,9 +259,11 @@ describe('ChatAgentRunner', () => {
 
     const runner = harness.get(AppCapabilities.ChatAgentRunner);
     const run = runner.run({ chat, feed, message, messages: [{ text: '@Kai hi' }], objects: [] });
-    const outcome = await harness.runPromise(run.pipe(Effect.timeoutOption(2_000), Effect.map(Option.isNone)));
-    expect(outcome).toBe(true);
-    expect(requests).toBe(1);
+    // Gives up while the model answers, however long the turn took to start.
+    const outcome = await harness.runPromise(
+      run.pipe(Effect.as('answered'), Effect.raceFirst(Effect.promise(() => asked.wait()).pipe(Effect.as('gave up')))),
+    );
+    expect(outcome).toBe('gave up');
 
     await new Promise((resolve) => setTimeout(resolve, 4_000));
     const written = await EffectEx.runPromise(TrajectoryStore.messages(feed).pipe(Effect.provide(Database.layer(db))));

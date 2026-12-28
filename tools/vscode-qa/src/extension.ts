@@ -65,13 +65,11 @@ const createMarks = () => ({
 const findCredentials = async (secrets: vscode.SecretStorage): Promise<Credentials | undefined> => {
   const folders = (vscode.workspace.workspaceFolders ?? []).filter(({ uri }) => uri.scheme === 'file');
   const checkouts = await Promise.all(folders.map(({ uri }) => findCheckout(uri.fsPath)));
-  const files = await Promise.all(
-    [...new Set(checkouts.flatMap((checkout) => checkout ?? []))].map((checkout) => readSecrets(checkout)),
-  );
   return resolveCredentials({
     url: settings().inspect<string>('url')?.globalValue?.trim(),
     token: await secrets.get(TOKEN_KEY),
-    variables: [process.env, ...files.flat()],
+    environment: process.env,
+    files: await readSecrets(checkouts.flatMap((checkout) => checkout ?? [])),
   });
 };
 

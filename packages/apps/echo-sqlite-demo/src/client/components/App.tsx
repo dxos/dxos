@@ -186,7 +186,7 @@ export const App = ({ db }: { db: SqliteDatabase }) => {
       {/* Not `asChild`: a Toolbar's root is its scroller, and the footer's own row would land on the scroller's child. */}
       <Panel.Footer>
         <Toolbar.Root>
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           {/* The whole status bar: one light, whose tooltip is the detail. */}
           <Button.Root
             icon='ph--circle--fill'

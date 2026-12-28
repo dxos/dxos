@@ -69,7 +69,7 @@ export const KnowledgePanel = ({
                 Ontology{ontology ? ` (${ontology.entries.length})` : ''}
               </Tabs.Trigger>
             </Tabs.List>
-            <Toolbar.Separator variant='gap' />
+            <Toolbar.Spacer />
             {view === 'entities' && (
               <Button.Root
                 icon='ph--x--regular'

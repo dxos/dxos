@@ -206,7 +206,7 @@ export const Readonly: Story = {
   args: { depth: 1, liveDepth: 1, readonly: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // 1. Read-only, the palette offers only select and pan, and the bottom bar has no actions.
+    // 1. Read-only, the palette offers only select and pan, and the toolbar has no actions.
     const toggle = await canvas.findByTestId('palette-readonly');
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(canvas.queryByTestId('scene-action-undo')).toBeNull();

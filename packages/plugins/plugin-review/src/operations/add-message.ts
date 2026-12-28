@@ -18,7 +18,7 @@ import { AnchoredTo, Message, Subscription, Thread } from '@dxos/types';
 
 import { AgentIdentity, CommentCapabilities, CommentOperation } from '#types';
 
-import { commentAgentConfig } from '../comment-agent-config.ts';
+import { commentsAgentConfig } from '../comments-agent-config.ts';
 import { shouldTriggerAgent } from '../should-trigger-agent.ts';
 
 const handler: Operation.WithHandler<typeof CommentOperation.AddMessage> = CommentOperation.AddMessage.pipe(
@@ -99,9 +99,9 @@ const handler: Operation.WithHandler<typeof CommentOperation.AddMessage> = Comme
       // user's message commit returns immediately and the agent runs out-of-band.
       const identities = yield* Capability.getAll(AgentIdentity.AgentIdentity);
       const identity = identities[0];
-      const runners = yield* Capability.getAll(AppCapabilities.CommentAgentRunner);
+      const runners = yield* Capability.getAll(AppCapabilities.CommentsAgentRunner);
       // A thread saved without an agent config (created before the setting was on) follows the current setting.
-      const agent = thread.agent ?? (yield* commentAgentConfig());
+      const agent = thread.agent ?? (yield* commentsAgentConfig());
       if (identity && runners.length > 0 && shouldTriggerAgent(thread, message, identity.name, agent)) {
         yield* Operation.schedule(CommentOperation.RespondToThread, {
           thread: Ref.make(thread),

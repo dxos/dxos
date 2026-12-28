@@ -242,6 +242,9 @@ export const recordTasks = Effect.fnUntraced(function* (
   const unwatch = Obj.subscribe(chat, notify);
   const recorded = new Map((yield* load(feed)).tasks.map(({ id, status }) => [id, status]));
 
+  // The date each task's log gave when it was last read, by task.
+  const logged = new Map<string, number | undefined>();
+
   const record = Effect.fnUntraced(function* (options: { catchUp: boolean }) {
     const tasks = yield* Agent.loadTasks(chat);
     for (const task of tasks) {
@@ -249,13 +252,17 @@ export const recordTasks = Effect.fnUntraced(function* (
         watched.set(task.id, Obj.subscribe(task, notify));
       }
       const status = task.status ?? 'todo';
+      const date = statusChangedAt(task);
+      // A status can be set with no entry in the log, whose last date is then of an earlier one.
+      const isLogged = options.catchUp || (logged.has(task.id) && logged.get(task.id) !== date);
+      logged.set(task.id, date);
       // A task nobody has worked on has no time to count.
       if (recorded.get(task.id) === status || (!recorded.has(task.id) && status !== 'started')) {
         continue;
       }
       recorded.set(task.id, status);
-      // What changed before this session ran is dated by the task's own log.
-      const at = options.catchUp ? statusChangedAt(task) : undefined;
+      // Dated by the task's own log, as in `withTasks`: with the later time of the write, a stopped clock would move.
+      const at = isLogged ? date : undefined;
       yield* write(feed, TASK_EVENT_TYPE, { id: task.id, status, ...(at !== undefined ? { at } : {}) });
     }
     const held = new Set(chat.tasks.map((ref) => Task.refEntityId(ref)));

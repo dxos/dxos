@@ -31,3 +31,13 @@ export const AccountCache = Schema.Struct({
   fetchedAt: Schema.optional(Schema.Number),
 });
 export type AccountCache = Schema.Schema.Type<typeof AccountCache>;
+
+/** Counts a newly issued invitation without waiting for the next refresh; Hub spends one of the quota at issue. */
+export const recordIssuedInvitation = (cache: AccountCache, code: string): AccountCache => ({
+  ...cache,
+  account: cache.account && {
+    ...cache.account,
+    invitationsRemaining: Math.max(0, cache.account.invitationsRemaining - 1),
+  },
+  invitations: [{ code, createdAt: new Date().toISOString() }, ...(cache.invitations ?? [])],
+});

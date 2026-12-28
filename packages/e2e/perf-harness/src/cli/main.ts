@@ -32,7 +32,8 @@ usage: pnpm perf <command> [options]
   capture --attach <port> profile every realm of an app someone is running (dev, preview, Electron
                           with a debugging port) for --seconds 20, and print the summary; your own
                           Chrome works once chrome://inspect/#remote-debugging is on (port 9222).
-                          --url <text> keeps realms whose URL contains it; --reload profiles a load
+                          --url <text> keeps realms whose URL contains it, and every worker of a page it
+                          keeps; --reload profiles a load
   relay [--attach 9222] [--port 9333]
                           hold one approved connection to your Chrome and share it, so captures
                           through --attach 9333 do not each ask you to click Allow

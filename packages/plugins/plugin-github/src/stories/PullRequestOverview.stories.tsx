@@ -2,21 +2,54 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React from 'react';
+import { RegistryContext } from '@effect/atom-react/RegistryContext';
+import { type Decorator, type Meta, type StoryObj } from '@storybook/react-vite';
+import * as Effect from 'effect/Effect';
+import React, { useMemo } from 'react';
 import { expect, userEvent, within } from 'storybook/test';
 
-import { withPluginManager } from '@dxos/app-framework/testing';
-import * as PreviewEvents from '@dxos/plugin-preview/PreviewEvents';
-import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
+import * as Capability from '@dxos/app-framework/Capability';
+import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
+import { setupPluginManager } from '@dxos/app-framework/testing';
+import * as PreviewCapabilities from '@dxos/plugin-preview/PreviewCapabilities';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
-import * as GitHubPlugin from '#meta';
 import { translations } from '#translations';
 
 import { PullRequestOverview, type PullRequestOverviewProps } from '../components/PullRequestOverview/index.ts';
-import { FixtureLinkSourcePlugin, PULL_REQUEST_13348_BODY, PULL_REQUEST_13348_RUNS } from '../testing/index.ts';
+import { githubLinkIcon, parseGitHubLink } from '../extensions/index.ts';
+import { PULL_REQUEST_13348_BODY, PULL_REQUEST_13348_RUNS } from '../testing/index.ts';
+
+/** Gives the overview the one capability it reads, as an app's start would delay the first render by an unbounded time. */
+const withLinkResolver: Decorator = (Story) => {
+  const manager = useMemo(
+    () =>
+      setupPluginManager({
+        capabilities: [
+          Capability.contribute(PreviewCapabilities.LinkResolver, [
+            {
+              match: (url) => parseGitHubLink(url) !== undefined,
+              label: (url) => {
+                const link = parseGitHubLink(url);
+                return link?.number !== undefined ? `#${link.number}` : undefined;
+              },
+              icon: githubLinkIcon,
+              resolve: () => Effect.succeed(undefined),
+            },
+          ]),
+        ],
+      }),
+    [],
+  );
+  return (
+    <PluginManagerProvider.Root value={manager}>
+      <RegistryContext.Provider value={manager.registry}>
+        <Story />
+      </RegistryContext.Provider>
+    </PluginManagerProvider.Root>
+  );
+};
 
 const meta = {
   title: 'plugins/plugin-github/stories/PullRequestOverview',
@@ -31,10 +64,7 @@ const meta = {
     ),
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
-    withPluginManager({
-      plugins: [...CorePlugins.make(), GitHubPlugin.make(), FixtureLinkSourcePlugin()],
-      setupEvents: [PreviewEvents.Start],
-    }),
+    withLinkResolver,
   ],
   parameters: { layout: 'fullscreen', translations },
 } satisfies Meta<typeof PullRequestOverview>;
@@ -59,12 +89,11 @@ export const Default: Story = {
   args: { ...REAL_PULL_REQUEST },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // The first story boots the plugin manager and the masonry reveals its tiles only once measured,
-    // so both waits are longer than the default second.
-    const body = await canvas.findByTestId('pull-request.body', {}, { timeout: 10_000 });
+    const body = await canvas.findByTestId('pull-request.body');
     await expect(body).not.toHaveTextContent('Generated with');
     await expect(body).not.toHaveTextContent('Composer preview');
     await expect(canvas.getAllByTestId('pull-request.artifact.pill')).toHaveLength(3);
+    // The masonry reveals its tiles only once measured.
     await expect(await canvas.findByTestId('pull-request.related.preview', {}, { timeout: 10_000 })).toHaveTextContent(
       'pr-13348-composer-dev',
     );
@@ -102,7 +131,7 @@ export const CheckNavigation: Story = {
   args: { ...REAL_PULL_REQUEST },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const list = await canvas.findByTestId('pull-request.checks', {}, { timeout: 10_000 });
+    const list = await canvas.findByTestId('pull-request.checks');
     // The tab's viewport scrolls, so the list must not trap wheel gestures in a scroller of its own.
     await expect(list.querySelector('.dx-scroll-viewport')).toBeNull();
     const [first, second] = canvas.getAllByTestId('pull-request.check');

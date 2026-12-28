@@ -13,6 +13,19 @@ export const detentOf = (value: number, snapped: number, detent: number): number
 export const snapTo = (value: number, step: number): number => (step > 0 ? Math.round(value / step) * step : value);
 
 /**
+ * `size` as the nearest whole number of steps, never under `min` nor over `max`. A limit off the grid is taken to the
+ * step inside it; with no whole step between the two, the size is only held within them.
+ */
+export const snapSize = (size: number, step: number, min: number, max = Infinity): number => {
+  if (step <= 0) {
+    return size;
+  }
+  const least = Math.max(1, Math.ceil(min / step)) * step;
+  const most = Math.floor(max / step) * step;
+  return least > most ? Math.min(Math.max(size, min), max) : Math.min(Math.max(snapTo(size, step), least), most);
+};
+
+/**
  * Where a dragged value shows while snapping is on: it follows the pointer, held on a whole `step` while within `detent`
  * of one, but never more than a quarter step, so on a fine grid the pointer still moves between lines; the release lands
  * it with {@link snapTo}.

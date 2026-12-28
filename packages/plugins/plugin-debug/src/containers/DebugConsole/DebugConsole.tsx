@@ -82,7 +82,7 @@ export const DebugConsole = ({ onClose, fit }: DebugConsoleProps) => {
             label={t('console.copy.label')}
             onCopy={() => lastResultRef.current}
           />
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           {onClose && <SystemButton.Close variant='ghost' iconOnly onClick={onClose} />}
         </Toolbar.Root>
       </Panel.Footer>

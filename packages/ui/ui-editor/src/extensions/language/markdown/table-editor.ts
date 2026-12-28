@@ -63,20 +63,31 @@ const tableRanges = (tree: Tree): TableRange[] => {
 
 /**
  * Names the tables of a parse. A table that holds text of a table `known` before keeps that table's name, each name
- * going to one table; any other is a new table and gets a name no table has had.
+ * going to one table; any other is a new table and gets a name no table has had. A parse stops at a time budget, which
+ * a loaded machine spends early: the tables it did not reach stay as they were `known`.
  */
-const trackTables = (tree: Tree, known: readonly TrackedTable[], first: number): TableTracking => {
+const trackTables = (
+  { doc }: EditorState,
+  tree: Tree,
+  known: readonly TrackedTable[],
+  first: number,
+): TableTracking => {
+  const parsed = tree.length < doc.length ? tree.length : Infinity;
   const left = [...known];
   const tables: TrackedTable[] = [];
   let next = first;
   for (const range of tableRanges(tree)) {
+    // The parse may have stopped within this table.
+    if (range.to >= parsed) {
+      break;
+    }
     while (left.length > 0 && left[0].to <= range.from) {
       left.shift();
     }
     const same = left.length > 0 && left[0].from < range.to ? left.shift() : undefined;
     tables.push({ ...range, id: same?.id ?? next++ });
   }
-  return { tree, next, tables };
+  return { tree, next, tables: [...tables, ...left.filter(({ to }) => to >= parsed)] };
 };
 
 /** Where a table's text is after a change; none where the change took all of it away. */
@@ -91,7 +102,7 @@ const mapTable = ({ id, from, to }: TrackedTable, { changes }: Transaction): Tra
  * the tables is no name for it: a table a peer puts over it takes that place.
  */
 const tableTracking = StateField.define<TableTracking>({
-  create: (state) => trackTables(syntaxTree(state), [], 0),
+  create: (state) => trackTables(state, syntaxTree(state), [], 0),
   update: (value, tr) => {
     const tree = syntaxTree(tr.state);
     const parsed = tr.docChanged || tree !== value.tree;
@@ -99,7 +110,7 @@ const tableTracking = StateField.define<TableTracking>({
       return value;
     }
     const tables = value.tables.flatMap((table) => mapTable(table, tr));
-    const next = parsed ? trackTables(tree, tables, value.next) : value;
+    const next = parsed ? trackTables(tr.state, tree, tables, value.next) : value;
     const { main } = tr.state.selection;
     const around = ({ from, to }: TableRange) => main.empty && from < main.head && main.head < to;
     const made = (id: number | undefined) => next.tables.find((table) => table.id === id && around(table))?.id;

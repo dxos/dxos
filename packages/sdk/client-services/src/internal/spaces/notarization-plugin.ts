@@ -14,7 +14,7 @@ import { invariant } from '@dxos/invariant';
 import { PublicKey } from '@dxos/keys';
 import { type SpaceId } from '@dxos/keys';
 import { log, logInfo } from '@dxos/log';
-import { EdgeCallFailedError } from '@dxos/protocols';
+import { EdgeCallFailedError, FeedProtocol } from '@dxos/protocols';
 import { requirePublicKey } from '@dxos/protocols/buf';
 import { type BufService, getBufService } from '@dxos/protocols/buf-service';
 import { type Runtime_Client_EdgeFeatures } from '@dxos/protocols/buf/dxos/config_pb';
@@ -100,6 +100,9 @@ export class NotarizationPlugin extends Resource implements CredentialProcessor 
   private readonly _activeEdgePollingInterval: number;
   private _activeEdgePollingEnabled = false;
 
+  /** Set once EDGE reports the space deleted, after which it refuses every request for it. */
+  #deletedOnEdge = false;
+
   @logInfo
   private readonly _spaceId: SpaceId;
 
@@ -118,7 +121,7 @@ export class NotarizationPlugin extends Resource implements CredentialProcessor 
     const client = this._edgeClient;
     invariant(client);
     this._activeEdgePollingEnabled = enabled;
-    if (this.isOpen) {
+    if (this.isOpen && !this.#deletedOnEdge) {
       if (enabled && !this._activeEdgePollingIntervalHandle) {
         this._startPeriodicEdgePolling(client);
       } else if (!enabled && this._activeEdgePollingIntervalHandle) {
@@ -132,6 +135,7 @@ export class NotarizationPlugin extends Resource implements CredentialProcessor 
   }
 
   protected override async _open(): Promise<void> {
+    this.#deletedOnEdge = false;
     if (this._edgeClient) {
       if (this._activeEdgePollingEnabled) {
         this._startPeriodicEdgePolling(this._edgeClient);
@@ -184,7 +188,7 @@ export class NotarizationPlugin extends Resource implements CredentialProcessor 
 
     this._tryNotarizeCredentialsWithPeers(ctx, credentials, { retryTimeout, successDelay });
 
-    if (this._edgeClient) {
+    if (this._edgeClient && !this.#deletedOnEdge) {
       this._tryNotarizeCredentialsWithEdge(ctx, this._edgeClient, credentials, {
         retryTimeout,
         successDelay,
@@ -268,7 +272,7 @@ export class NotarizationPlugin extends Resource implements CredentialProcessor 
 
         log('edge notarization success');
       } catch (error: any) {
-        handleEdgeError(error);
+        this.#handleEdgeError(error);
       }
     });
   }
@@ -289,7 +293,7 @@ export class NotarizationPlugin extends Resource implements CredentialProcessor 
   setWriter(writer: HypercoreWriter<Credential>): void {
     invariant(!this._writer, 'Writer already set.');
     this._writer = writer;
-    if (this._edgeClient && this.isOpen) {
+    if (this._edgeClient && this.isOpen && !this.#deletedOnEdge) {
       this._notarizePendingEdgeCredentials(this._edgeClient, writer);
     }
   }
@@ -339,7 +343,7 @@ export class NotarizationPlugin extends Resource implements CredentialProcessor 
 
         log.info('notarized edge credentials', { count: decodedCredentials.length });
       } catch (error: any) {
-        handleEdgeError(error);
+        this.#handleEdgeError(error);
       }
     });
   }
@@ -405,15 +409,21 @@ export class NotarizationPlugin extends Resource implements CredentialProcessor 
       timeout,
     );
   }
-}
 
-const handleEdgeError = (error: any) => {
-  if (!(error instanceof EdgeCallFailedError) || error.data) {
-    log.catch(error);
-  } else {
-    log.info('Edge notarization failure', { message: error.message });
+  #handleEdgeError(error: any): void {
+    if (error instanceof EdgeCallFailedError && error.data?.type === FeedProtocol.ErrorCode.SPACE_DELETED) {
+      if (!this.#deletedOnEdge) {
+        this.#deletedOnEdge = true;
+        this._stopPeriodicEdgePolling();
+        log.info('space deleted on edge; edge notarization stopped');
+      }
+    } else if (!(error instanceof EdgeCallFailedError) || error.data) {
+      log.catch(error);
+    } else {
+      log.info('Edge notarization failure', { message: error.message });
+    }
   }
-};
+}
 
 export type NotarizationTeleportExtensionProps = {
   onOpen: () => Promise<void>;

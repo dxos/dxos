@@ -226,7 +226,7 @@ const ArchiveModuleContainer = ({ space }: { space: Space }) => {
             disabled={!selected || busy}
             onClick={handleDownloadMessage}
           />
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root
             iconOnly
             icon='ph--trash--regular'

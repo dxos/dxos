@@ -13,6 +13,7 @@ import { GitHubOperation } from '#types';
 
 import { githubAccess } from './pull-request.ts';
 import {
+  REFRESH_INTERVAL_MS,
   ensureRefreshTrigger,
   queryUnboundInFlightPullRequests,
   refreshPullRequest,
@@ -21,9 +22,6 @@ import {
 
 /** Bounded so a space with many open pull requests does not burst GitHub's secondary rate limit. */
 const REFRESH_CONCURRENCY = 2;
-
-/** The hourly `REFRESH_CRON` period, so each scheduled run lands in its own batch window. */
-const REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 
 const handler: Operation.WithHandler<typeof GitHubOperation.RefreshPullRequests> =
   GitHubOperation.RefreshPullRequests.pipe(

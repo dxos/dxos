@@ -766,12 +766,12 @@ export class LiveChatModel implements ChatModel {
         yield* this.#forkEphemeralCollector(session, { replay: false });
 
         log('chat model submitting prompt', { length: requestProp.message.length });
-        yield* Agent.submitPrompt(session, createPromptContent(requestProp), this.#submitOptions);
+        yield* Agent.sendEvent(this.#promptEvent(session, requestProp));
         markWork('chat.prompt-submitted');
         attempt.submitted = true;
         this.#lastRequestSubmitted = true;
         submission?.resolve();
-        log('chat model submitPrompt returned, waiting for agent', {});
+        log('chat model prompt submitted, waiting for agent', {});
 
         // Scheduled now rather than after the turn, so the name lands while the agent works.
         yield* this.#nameAfter(requestProp);
@@ -845,7 +845,7 @@ export class LiveChatModel implements ChatModel {
     await this._runtime.runPromise(
       Effect.gen({ self: this }, function* () {
         const session = yield* this.#getSession();
-        yield* Agent.submitPrompt(session, createPromptContent(requestProp), this.#submitOptions);
+        yield* Agent.sendEvent(this.#promptEvent(session, requestProp));
         markWork('chat.prompt-submitted');
         // A chat whose first turn started elsewhere (a delegated agent) is first typed into here.
         yield* this.#nameAfter(requestProp);
@@ -954,17 +954,20 @@ export class LiveChatModel implements ChatModel {
     }
   }
 
+  /** A prompt as an event for the chat's session, or for the fork of it this model shows. */
+  #promptEvent(session: Agent.Session, request: ChatRequest): Agent.Event {
+    const { sender, thread } = this._options;
+    return {
+      content: createPromptContent(request),
+      target: { kind: 'session', session, ...(thread ? { thread } : {}) },
+      ...(sender ? { sender } : {}),
+    };
+  }
+
   /**
    * Resolves the agent session for this chat, reusing the process a previous mount left running and
    * spawning one only when there is none.
    */
-  /** Who a prompt is from, and the fork it goes into when this model shows one. */
-  get #submitOptions(): Agent.SubmitPromptOptions {
-    return {
-      ...(this._options.sender ? { sender: this._options.sender } : {}),
-      ...(this._options.thread ? { thread: this._options.thread } : {}),
-    };
-  }
 
   #getSession(): Effect.Effect<Agent.Session, never, Agent.Service | Database.Service> {
     return Effect.gen({ self: this }, function* () {

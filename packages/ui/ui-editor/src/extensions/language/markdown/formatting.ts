@@ -3,6 +3,7 @@
 //
 
 import { snippet } from '@codemirror/autocomplete';
+import { redoDepth, undoDepth } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import {
   type ChangeSpec,
@@ -11,6 +12,8 @@ import {
   type Extension,
   type Line,
   type StateCommand,
+  StateEffect,
+  StateField,
   type Text,
 } from '@codemirror/state';
 import { EditorView, type ViewUpdate, keymap } from '@codemirror/view';
@@ -57,6 +60,17 @@ export type Formatting = Partial<{
   // If all selected blocks have the same (innermost) list style, that is indicated here.
   listStyle: null | 'ordered' | 'bullet' | 'task';
 }>;
+
+/** Whether the editor has a change to undo or redo. */
+export type HistoryStatus = Partial<{
+  canUndo: boolean;
+  canRedo: boolean;
+}>;
+
+export const getHistoryStatus = (state: EditorState): HistoryStatus => ({
+  canUndo: undoDepth(state) > 0,
+  canRedo: redoDepth(state) > 0,
+});
 
 export const formattingEquals = (a: Formatting, b: Formatting) =>
   a.blockType === b.blockType &&
@@ -423,35 +437,70 @@ const skipMarkers = (pos: number, tree: SyntaxNode, dir: -1 | 1, limit?: number)
 // TODO(burdon): Define and trigger snippets for codeblock, table, etc.
 const snippets = {
   codeblock: snippet(['```#{}', '', '```'].join('\n')),
-  // Three columns by three rows, the header among them, with a field in each empty cell.
-  table: snippet(
-    trim`
-      | #{} | #{} | #{} |
-      | --- | --- | --- |
-      | #{} | #{} | #{} |
-      | #{} | #{} | #{} |
-    ` + '\n',
-  ),
 };
+
+// Three columns by three rows, the header among them, with a field in each empty cell.
+const tableTemplate =
+  trim`
+    | #{} | #{} | #{} |
+    | --- | --- | --- |
+    | #{} | #{} | #{} |
+    | #{} | #{} | #{} |
+  ` + '\n';
 
 //
 // Table
 //
 
 /**
- * Inserts the table snippet at the start of the line holding `at` (default: the cursor).
+ * Inserts the table snippet at the start of a line, between `before` and `after`. The text around it goes in first, since
+ * the snippet indents its lines as the line it starts on.
+ */
+const insertTableBetween = (view: EditorView, from: number, before: string, after = '') => {
+  const surround = view.state.update({ changes: { from, insert: before + after } });
+  const start = from + before.length;
+  snippet(tableTemplate)(
+    {
+      state: surround.state,
+      dispatch: ({ changes, newSelection, effects }) =>
+        view.dispatch({
+          changes: surround.changes.compose(changes),
+          selection: newSelection,
+          effects,
+          scrollIntoView: true,
+        }),
+    },
+    null,
+    start,
+    start,
+  );
+};
+
+/**
+ * Inserts the table snippet on the line holding `at` (default: the cursor), or after that line's block when it has text.
  * `at` is what lets the slash menu insert at the trigger it just consumed rather than wherever the
  * selection happens to sit, so both entry points produce the same table.
  */
 export const insertTable = (view: EditorView, at?: number) => {
-  const {
-    selection: { main },
-    doc,
-  } = view.state;
-  const { number } = doc.lineAt(at ?? main.anchor);
-  const { from } = doc.line(number);
+  const { selection, doc } = view.state;
+  const line = doc.lineAt(at ?? selection.main.head);
+  if (!/\S/.test(line.text)) {
+    snippet(tableTemplate)(view, null, line.from, line.from);
+    return;
+  }
 
-  snippets.table(view, null, from, from);
+  let block: SyntaxNode = syntaxTree(view.state).resolveInner(line.from + line.text.search(/\S/), 1);
+  while (block.parent?.parent) {
+    block = block.parent;
+  }
+  // A block may end with the line break of its last line.
+  const last = doc.lineAt(Math.max(line.to, Math.min(block.to, doc.length)));
+  if (last.number === doc.lines) {
+    insertTableBetween(view, last.to, '\n\n');
+    return;
+  }
+  const next = doc.line(last.number + 1);
+  insertTableBetween(view, next.from, '\n', next.text ? '\n' : '');
 };
 
 //
@@ -581,6 +630,123 @@ export const addLink = ({ url, image }: { url?: string; image?: boolean } = {}):
     dispatch(
       state.update(changes, {
         userEvent: 'format.link.add',
+        scrollIntoView: true,
+      }),
+    );
+    return true;
+  };
+};
+
+//
+// Images
+//
+
+export type ImageMarkup = { url: string; alt: string };
+
+export type ImageRange = { from: number; to: number };
+
+/** Punctuation with a backslash before it, which markdown reads as the character alone. */
+const ESCAPED = /\\([!-/:-@[-`{-~])/g;
+
+/** The image the text on one side of a position is in, if any. */
+const imageAt = (state: EditorState, pos: number, side: -1 | 1): (ImageMarkup & ImageRange) | undefined => {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+  while (node && node.name !== 'Image') {
+    node = node.parent;
+  }
+  const url = node?.getChild('URL');
+  // An image by reference (`![a][b]`) has no parentheses, and its address is elsewhere.
+  const [open, close, start, end] = node?.getChildren('LinkMark') ?? [];
+  return node && open && close && start && end
+    ? {
+        from: node.from,
+        to: node.to,
+        url: url
+          ? state
+              .sliceDoc(url.from, url.to)
+              .replace(/^<(.*)>$/, '$1')
+              .replace(ESCAPED, '$1')
+          : '',
+        alt: state.sliceDoc(open.to, close.from).replace(/\\([[\]\\])/g, '$1'),
+      }
+    : undefined;
+};
+
+/** The image the caret is in, if any. */
+export const getImage = (state: EditorState): (ImageMarkup & ImageRange) | undefined => {
+  const { head } = state.selection.main;
+  return imageAt(state, head, -1) ?? imageAt(state, head, 1);
+};
+
+/** The outermost image that a position is inside of, whether its address is in it or by reference. */
+const imageAround = (state: EditorState, pos: number): ImageRange | undefined => {
+  let image: ImageRange | undefined;
+  for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos); node; node = node.parent) {
+    if (node.name === 'Image' && node.from < pos && pos < node.to) {
+      image = { from: node.from, to: node.to };
+    }
+  }
+  return image;
+};
+
+/** Where a new image goes: the selection, less any part of an image it cuts through, whose markup would break. */
+export const getImageInsertion = (state: EditorState): ImageRange => {
+  const { from, to } = state.selection.main;
+  const start = imageAround(state, from)?.to ?? from;
+  const end = imageAround(state, to)?.from ?? to;
+  return { from: start, to: Math.max(start, end) };
+};
+
+const setTrackedImage = StateEffect.define<ImageRange>();
+
+/** The range of the image a form edits, moved through each change; text put at either end stays outside it. */
+const trackedImage = StateField.define<ImageRange>({
+  create: () => ({ from: 0, to: 0 }),
+  update: (range, tr) => {
+    const set = tr.effects.find((effect) => effect.is(setTrackedImage));
+    return set ? set.value : { from: tr.changes.mapPos(range.from, 1), to: tr.changes.mapPos(range.to, -1) };
+  },
+});
+
+/** Follows an image through later changes, in place of any image followed before; see {@link getTrackedImage}. */
+export const trackImage = (view: EditorView, { from, to }: ImageRange) => {
+  const range = { from, to };
+  view.dispatch({
+    effects: view.state.field(trackedImage, false)
+      ? setTrackedImage.of(range)
+      : StateEffect.appendConfig.of(trackedImage.init(() => range)),
+  });
+};
+
+/** The image given to {@link trackImage} as it is now, if it is still in the text. */
+export const getTrackedImage = (state: EditorState): (ImageMarkup & ImageRange) | undefined => {
+  const range = state.field(trackedImage, false);
+  const image = range && range.from < range.to ? imageAt(state, range.from, 1) : undefined;
+  return image?.from === range?.from && image?.to === range?.to ? image : undefined;
+};
+
+/** Puts an image in place of a range: by default the image the caret is in, or else {@link getImageInsertion}. */
+export const setImage = (
+  { url, alt = '' }: Partial<ImageMarkup> & Pick<ImageMarkup, 'url'>,
+  range?: ImageRange,
+): StateCommand => {
+  return ({ state, dispatch }) => {
+    if (state.readOnly) {
+      return false;
+    }
+    const { from, to } = range ?? getImage(state) ?? getImageInsertion(state);
+    const label = alt.replace(/\s*\n\s*/g, ' ').replace(/[[\]\\]/g, '\\$&');
+    // An address with a space or a parenthesis would end the markup early, and a backslash at its end would not end it.
+    const address = url.replace(/\\/g, '%5C');
+    const target = /[\s()<>]/.test(address)
+      ? `<${address.replace(/\s/g, '%20').replace(/</g, '%3C').replace(/>/g, '%3E')}>`
+      : address;
+    const insert = `![${label}](${target})`;
+    dispatch(
+      state.update({
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
+        userEvent: 'input.image',
         scrollIntoView: true,
       }),
     );
@@ -1116,9 +1282,13 @@ export const removeCodeblock: StateCommand = ({ state, dispatch }) => {
           lastBlock = node.from;
           const firstLine = state.doc.lineAt(node.from);
           if (node.name === 'FencedCode') {
-            changes.push({ from: node.from, to: firstLine.to + 1 + node.from - firstLine.from });
+            changes.push({
+              from: node.from,
+              to: Math.min(firstLine.to + 1 + node.from - firstLine.from, state.doc.length),
+            });
             const lastLine = state.doc.lineAt(node.to);
-            if (/^([\s>]|[-*+] |\d+[).])*`+$/.test(lastLine.text)) {
+            // The second mark is the closing fence; a block without one runs to the end of its container.
+            if (node.node.getChildren('CodeMark').length > 1) {
               changes.push({
                 from: lastLine.from - (lastLine.number === firstLine.number + 1 ? 0 : 1),
                 to: lastLine.to,
@@ -1363,16 +1533,21 @@ export const getFormatting = (state: EditorState): Formatting => {
 };
 
 /**
- * Extension to compute and publish the current formatting state.
- * @param onStateChange - Callback invoked with the current formatting state when the editor state changes.
+ * Extension to compute and publish the current formatting and history state, which toolbars reflect.
+ * @param onStateChange - Callback invoked with the current state when the editor state changes.
  * @param delay - Debounce/throttle delay in ms.
  */
-export const formattingListener = (onStateChange: (state: Formatting) => void, delay = 100): Extension => {
-  return EditorView.updateListener.of(
-    debounceAndThrottle((update: ViewUpdate) => {
-      if (update.docChanged || update.selectionSet) {
-        onStateChange(getFormatting(update.state));
-      }
-    }, delay),
-  );
+export const formattingListener = (
+  onStateChange: (state: Formatting & HistoryStatus) => void,
+  delay = 100,
+): Extension => {
+  const publish = debounceAndThrottle((state: EditorState) => {
+    onStateChange({ ...getFormatting(state), ...getHistoryStatus(state) });
+  }, delay);
+  return EditorView.updateListener.of((update: ViewUpdate) => {
+    // Checked before the debounce, which keeps only the last update: one that changes nothing would drop those before it.
+    if (update.docChanged || update.selectionSet) {
+      publish(update.state);
+    }
+  });
 };

@@ -9,6 +9,7 @@ import React, {
   type PropsWithChildren,
   type ReactNode,
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -37,6 +38,7 @@ import {
   useMenuBuilder,
 } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
+import * as Panel from '@dxos/react-ui/Panel';
 import * as Popover from '@dxos/react-ui/Popover';
 import { findLayout } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
@@ -164,23 +166,28 @@ const SceneEditorRoot = <C,>({
               useActions={useInspectorActions ?? useSelectionActions}
               onDockedChange={onDockedChange}
             >
-              {shortcuts && <EditorShortcuts />}
-              <Root Frame={InspectorPanel.Frame}>
-                <BottomBarProvider>{children}</BottomBarProvider>
-              </Root>
+              <EditorBarProvider>
+                <Panel.Root>
+                  {shortcuts && <EditorShortcuts />}
+                  <Panel.Header>
+                    <EditorBar />
+                  </Panel.Header>
+                  <Panel.Body>
+                    <Root Frame={InspectorPanel.Frame}>{children}</Root>
+                  </Panel.Body>
+                </Panel.Root>
+              </EditorBarProvider>
             </InspectorPanel.Root>
           ) : (
             <Root>
-              <BottomBarProvider>
-                <SceneEditorViewport>
-                  {navigable ? (
-                    <>
-                      <SceneEditorNavigation />
-                      <SceneEditorCamera />
-                    </>
-                  ) : null}
-                </SceneEditorViewport>
-              </BottomBarProvider>
+              <SceneEditorViewport>
+                {navigable ? (
+                  <>
+                    <SceneEditorNavigation />
+                    <SceneEditorCamera />
+                  </>
+                ) : null}
+              </SceneEditorViewport>
             </Root>
           )}
         </OverlayContext.Provider>
@@ -254,112 +261,100 @@ const EditorShortcuts = () => {
   return <span ref={setFrame} hidden />;
 };
 
-/** The bottom bar's parts, in order, spaced apart by gaps. */
-const BAR_PARTS = ['camera', 'actions', 'display'] as const;
+/** The editor bar's parts, in order, spaced apart by gaps. */
+const BAR_PARTS = ['actions', 'display'] as const;
 
 type BarPart = (typeof BAR_PARTS)[number];
 
-type BottomBarRegistry = {
-  /** Sets or, with no graph, removes a part's items. */
-  setPart: (part: BarPart, graph?: ActionGraphProps) => void;
-  /** Draws the bar in the caller until the returned release runs. */
-  claim: () => () => void;
-};
+type BarParts = Partial<Record<BarPart, ActionGraphProps>>;
 
-const BottomBarContext = createContext<BottomBarRegistry | undefined>(undefined);
+/** Sets or, with no graph, removes a part's items. */
+type SetBarPart = (part: BarPart, graph?: ActionGraphProps) => void;
 
-const BottomBarSlotContext = createContext<ReactNode>(null);
+const SetBarPartContext = createContext<SetBarPart | undefined>(undefined);
+
+const BarPartsContext = createContext<BarParts>({});
 
 /** The root's `overlay`, which whichever viewport the role draws puts under its children. */
 const OverlayContext = createContext<ReactNode>(null);
 
-/**
- * The editor's one bottom bar, which the camera, actions and display parts share, so a narrow editor collapses their
- * controls, by rank, into its ⋮ menu. A `SceneEditor.Viewport` draws it; a host that composes its parts beside a bare
- * viewport gets it from the root.
- */
-const BottomBarProvider = ({ children }: PropsWithChildren) => {
-  const [parts, setParts] = useState<Partial<Record<BarPart, ActionGraphProps>>>({});
-  const [claims, setClaims] = useState(0);
-  const registry = useMemo<BottomBarRegistry>(
-    () => ({
-      setPart: (part, graph) => setParts((previous) => ({ ...previous, [part]: graph })),
-      claim: () => {
-        setClaims((count) => count + 1);
-        return () => setClaims((count) => count - 1);
-      },
-    }),
+/** Holds the items that the actions and display parts put in the editor's one bar. */
+const EditorBarProvider = ({ children }: PropsWithChildren) => {
+  const [parts, setParts] = useState<BarParts>({});
+  const setPart = useCallback<SetBarPart>(
+    (part, graph) => setParts((previous) => ({ ...previous, [part]: graph })),
     [],
   );
+  return (
+    <SetBarPartContext.Provider value={setPart}>
+      <BarPartsContext.Provider value={parts}>{children}</BarPartsContext.Provider>
+    </SetBarPartContext.Provider>
+  );
+};
+
+/**
+ * The editor's one bar, docked above the canvas, which the actions and display parts share, so a narrow editor collapses
+ * their controls, by rank, into its ⋮ menu; nothing while no part has items.
+ */
+const EditorBar = () => {
+  const parts = useContext(BarPartsContext);
   const menu = useMenuBuilder(() => {
     const builder = MenuBuilder.make();
     for (const part of BAR_PARTS) {
-      builder.separator('gap').subgraph(parts[part]);
+      builder.spacer().subgraph(parts[part]);
     }
     return builder.build();
   }, [parts]);
-  // Memoized, so the root's own renders (a stored camera) do not re-render the viewport that draws the bar.
-  const bar = useMemo(
-    () =>
-      Object.values(parts).some(Boolean) && (
-        <FloatingBar classNames='inset-x-2 bottom-2'>
-          <ActionToolbar
-            {...menu}
-            alwaysActive
-            // Visible overflow, so the focused theme trigger's ring is not clipped by the bar's horizontal scroll.
-            classNames={mx(menuBarClasses, 'w-full overflow-visible')}
-            data-testid='scene-bar'
-          />
-        </FloatingBar>
-      ),
-    [menu, parts],
-  );
+  if (!Object.values(parts).some(Boolean)) {
+    return null;
+  }
   return (
-    <BottomBarContext.Provider value={registry}>
-      <BottomBarSlotContext.Provider value={bar}>{children}</BottomBarSlotContext.Provider>
-      {claims === 0 && bar}
-    </BottomBarContext.Provider>
+    <ActionToolbar
+      {...menu}
+      alwaysActive
+      // Visible overflow, so the focused theme trigger's ring is not clipped by the bar's horizontal scroll; and the
+      // display part stays at the end with no actions before it, as a gap that leads the bar is dropped.
+      classNames={mx('w-full overflow-visible', parts.display && 'justify-end-safe')}
+      data-testid='scene-bar'
+    />
   );
 };
 
 /** The dimension's viewport, framed with the inspector panel; its children are the floating panels drawn over it. */
 const SceneEditorViewport = ({ children }: PropsWithChildren) => {
   const { Viewport } = useSceneServices('SceneEditor.Viewport');
-  const registry = useContext(BottomBarContext);
-  const bar = useContext(BottomBarSlotContext);
   const overlay = useContext(OverlayContext);
-  useLayoutEffect(() => registry?.claim(), [registry]);
   return (
     <Viewport>
       {overlay}
       {children}
-      {bar}
     </Viewport>
   );
 };
 
 /**
- * Puts a part's items in the editor's bottom bar for as long as the part is mounted; false outside a
- * `SceneEditor.Root`, where the part draws a bar of its own.
+ * Puts a part's items in the editor's bar for as long as the part is mounted; false outside a `SceneEditor.Root`, where
+ * the part draws a bar of its own.
  */
-const useBottomBar = (part: BarPart, graph: ActionGraphProps | undefined): boolean => {
-  const registry = useContext(BottomBarContext);
-  useEffect(() => {
-    if (!registry || !graph) {
+const useEditorBar = (part: BarPart, graph: ActionGraphProps | undefined): boolean => {
+  const setPart = useContext(SetBarPartContext);
+  // Before paint, so the canvas is never laid out at the height it has without the docked bar.
+  useLayoutEffect(() => {
+    if (!setPart || !graph) {
       return;
     }
-    registry.setPart(part, graph);
-    return () => registry.setPart(part);
-  }, [registry, part, graph]);
-  return registry !== undefined;
+    setPart(part, graph);
+    return () => setPart(part);
+  }, [setPart, part, graph]);
+  return setPart !== undefined;
 };
 
-/** A part's items as a bar of its own, floated at `classNames`, outside a viewport's bottom bar. */
+/** A part's items as a bar of its own, floated at `classNames` and never wider than the view. */
 const OwnBar = ({ graph, classNames }: { graph: ActionGraphProps; classNames: string }) => {
   const menu = useMenuBuilder(() => graph, [graph]);
   return (
-    <FloatingBar classNames={mx('w-max', classNames)}>
-      <ActionToolbar {...menu} alwaysActive classNames={menuBarClasses} />
+    <FloatingBar classNames={mx('w-max max-w-[calc(100%-1rem)]', classNames)}>
+      <ActionToolbar {...menu} alwaysActive framed classNames={menuBarClasses} />
     </FloatingBar>
   );
 };
@@ -403,7 +398,7 @@ SceneEditorNavigation.displayName = 'SceneEditor.Navigation';
 
 const sameTool = (left: ActiveTool, right: ActiveTool): boolean => left.id === right.id && left.object === right.object;
 
-/** The tool rail, below the breadcrumbs: the config's tools by category; locked, only the select-category tools stay. */
+/** The tool rail, between the breadcrumbs and the camera bar: the config's tools by category; locked, only the select-category tools stay. */
 const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNames?: string }) => {
   const { config, atoms, commands } = useSceneDocument('SceneEditor.Tools');
   const tools = useSceneTools('SceneEditor.Tools');
@@ -531,11 +526,11 @@ const LibraryTool = ({ items, prefix }: { items: readonly LibraryItem[]; prefix:
   );
 };
 
-/** Collapse ranks by `ACTION_GROUPS` group: combining goes first, then putting together, then editing. */
-const GROUP_COLLAPSE: readonly number[] = [1, 3, 4];
+/** Collapse ranks by `ACTION_GROUPS` group: arranging goes first, then combining, then putting together, then editing. */
+const GROUP_COLLAPSE: readonly number[] = [1, 3, 4, 5];
 
-/** The dimension's own commands (2D: auto layout, debug) are the rarest, so they collapse before any group. */
-const OWN_COLLAPSE = 5;
+/** The dimension's own commands (2D: debug) are the rarest, so they collapse before any group. */
+const OWN_COLLAPSE = 6;
 
 /**
  * A command as a button, or a toggle when it has a pressed state; its node id is prefixed, as the bar shares one graph
@@ -598,12 +593,12 @@ const ActionsBar = ({ classNames, actions }: { classNames: string } & Pick<Edito
     ].filter((group) => group.commands.length > 0);
     const builder = MenuBuilder.make();
     groups.forEach((group, index) => {
-      index > 0 && builder.separator('line');
+      index > 0 && builder.gap();
       group.commands.forEach((command) => addCommand(builder, command, group.collapse));
     });
     return builder.build();
   }, [table]);
-  return useBottomBar('actions', graph) ? null : <OwnBar graph={graph} classNames={classNames} />;
+  return useEditorBar('actions', graph) ? null : <OwnBar graph={graph} classNames={classNames} />;
 };
 
 type SelectionAction = Pick<Command, 'id' | 'label' | 'icon' | 'run'>;
@@ -652,7 +647,10 @@ const useSelectionActions = (): ReactNode => {
 
 SceneEditorActions.displayName = 'SceneEditor.Actions';
 
-/** The camera bar: fit and zoom this viewer's view, beside the zoom as a percentage of the authored camera's. */
+/**
+ * The camera bar, floating over the view it moves: fit and zoom, beside the zoom as a percentage of the authored
+ * camera's.
+ */
 const SceneEditorCamera = ({ classNames = 'bottom-2 left-2' }: { classNames?: string }) => {
   const { atoms, commands } = useSceneNavigation('SceneEditor.Camera');
   const zoomable = useAtomValue(atoms.zoomable);
@@ -668,7 +666,7 @@ const SceneEditorCamera = ({ classNames = 'bottom-2 left-2' }: { classNames?: st
   );
   // The readout reads the zoom itself, so a zoom leaves the bar's graph as it is.
   const graph = useMemo(() => (zoomable ? cameraItems(actions, <ZoomReadout />) : undefined), [zoomable, actions]);
-  return useBottomBar('camera', graph) || !graph ? null : <OwnBar graph={graph} classNames={classNames} />;
+  return graph ? <OwnBar graph={graph} classNames={classNames} /> : null;
 };
 
 SceneEditorCamera.displayName = 'SceneEditor.Camera';
@@ -762,7 +760,7 @@ const SceneEditorDisplay = ({ classNames = 'bottom-2 right-2' }: { classNames?: 
     time,
     timeline,
   ]);
-  return useBottomBar('display', graph) ? null : <OwnBar graph={graph} classNames={classNames} />;
+  return useEditorBar('display', graph) ? null : <OwnBar graph={graph} classNames={classNames} />;
 };
 
 SceneEditorDisplay.displayName = 'SceneEditor.Display';
@@ -808,7 +806,8 @@ SceneEditorNotice.displayName = 'SceneEditor.Notice';
 /**
  * The Timeline panel (decision 16), shared by both dimensions and hidden until the display panel's toggle shows it: the
  * shots staging the open scene, played and scrubbed by sampling the shot into the viewport (never written), and keyed
- * from the selection's animatable fields into the shot's timeline; with no shot, the first key makes one.
+ * from the selection's animatable fields into the shot's timeline; with no shot, the first key makes one. It is above
+ * the camera bar, which a narrow view leaves no room beside.
  */
 const SceneEditorTimeline = ({ classNames = 'bottom-14' }: { classNames?: string }) => {
   const { registry } = useSceneServices('SceneEditor.Timeline');
@@ -876,7 +875,8 @@ const SceneEditorTimeline = ({ classNames = 'bottom-14' }: { classNames?: string
         {shotsBar && <ShotsBar shots={shots} current={shot?.id} onShotChange={commands.setShot} />}
       </div>
       <TimelineBar
-        classNames={mx(FLOATING_BAR, 'pointer-events-auto')}
+        framed
+        classNames='pointer-events-auto'
         time={time}
         duration={duration}
         playing={playing}
@@ -925,6 +925,7 @@ const ShotsBar = ({
     <ActionToolbar
       {...menu}
       alwaysActive
+      framed
       classNames={mx(menuBarClasses, 'ms-auto pointer-events-auto')}
       data-testid='timeline-shots'
     />
@@ -941,8 +942,8 @@ const SceneEditorProperties = ({
 }: { classNames?: string } & Pick<PropertyFormProps, 'group'>) => (
   <FloatingBar
     classNames={mx(
-      // As tall as the form, and never past the bottom toolbars, so they stay reachable.
-      'z-10 w-80 max-w-[calc(100%-1rem)] max-h-[calc(100%-4.25rem)] overflow-y-auto p-2 select-none empty:hidden',
+      // As tall as the form, and never past the view.
+      'z-10 w-80 max-w-[calc(100%-1rem)] max-h-[calc(100%-1rem)] overflow-y-auto p-2 select-none empty:hidden',
       FLOATING_PANEL,
       'bg-base-surface',
       classNames,
