@@ -151,6 +151,32 @@ describe('AiContext.Binder', () => {
       .pipe(Effect.runPromise);
   });
 
+  test('whenWritten waits for the edits asked for while the binder opens', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const object = yield* Database.add(Obj.make(TypeA, {}));
+      const ref = Ref.make(object);
+
+      const binder = new AiContext.Binder({ feed, runtime });
+      const opening = binder.open();
+      // `open` starts reading a microtask later.
+      yield* Effect.promise(() => Promise.resolve());
+      const edits = [
+        binder.bind({ objects: [ref] }),
+        binder.setConnection(ref, false),
+        binder.unbind({ objects: [ref] }),
+      ];
+      yield* Effect.promise(() => binder.whenWritten());
+      expect(yield* bindingEvents(feed)).toHaveLength(3);
+
+      yield* Effect.promise(() => Promise.all([opening, ...edits]));
+      yield* Effect.promise(() => binder.close());
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
   test('a holding binder writes its bindings only when flushed', async ({ expect }) => {
     await Effect.gen(function* () {
       const feed = Feed.make();

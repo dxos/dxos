@@ -706,6 +706,8 @@ export class LiveChatModel implements ChatModel {
       this.#registry.set(this.activity, { phase: 'starting' });
       this.#registry.set(this.active, true);
       await this.#ensureTurnReview();
+      // The agent reads what is bound from the feed, so a connector turned off just before the prompt must be there.
+      await this.context.whenWritten();
       if (attempt.cancelled) {
         // Cancelled before there was a fiber to interrupt.
         submission?.reject(new PromptCancelledError());
@@ -801,6 +803,7 @@ export class LiveChatModel implements ChatModel {
   }
 
   async #enqueue(requestProp: ChatRequest): Promise<void> {
+    await this.context.whenWritten();
     const error = this.#registry.get(this.error);
     await this._runtime.runPromise(
       Effect.gen({ self: this }, function* () {
