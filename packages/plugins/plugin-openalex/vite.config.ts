@@ -13,6 +13,8 @@ export default defineConfig({
     translations: 'src/translations.ts',
     types: 'src/types/index.ts',
     Publication: 'src/types/Publication.ts',
+    containers: 'src/containers/index.ts',
   },
+  jsx: 'react',
   test: { node: true },
 });

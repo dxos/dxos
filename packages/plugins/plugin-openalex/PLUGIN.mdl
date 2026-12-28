@@ -99,6 +99,18 @@ feat F-3: Connector
   req F-3.5: The key is read when the mount is attached; a key changed later is used from the next attachment.
 ```
 
+```mdl
+feat F-4: Publication article
+  uses: [Publication]
+
+  req F-4.1: A publication that names a PDF opens as an article that shows the PDF, with the page, fit, search and
+    download controls of plugin-file's preview.
+  req F-4.2: The PDF is read from its publisher, and through the EDGE proxy where the publisher does not let another
+    site read it. The OpenAlex key is not sent with either request.
+  req F-4.3: An answer that is not a PDF is not shown; the article then links to the address at the publisher.
+  req F-4.4: A publication that names no PDF opens as any other record.
+```
+
 ## Acceptance
 
 ```mdl
@@ -244,6 +256,16 @@ decision D-10: A connection with no key stores no access token, and the key of o
   for: user:richburdon
   why: Fills in [D-8]. OpenAlex answers without a key, and `Connection.accessToken` is absent for a service that
     needs no auth.
+```
+
+```mdl
+decision D-11: An opened publication shows its PDF, drawn by plugin-file's preview, and the PDF is read through the
+  EDGE proxy where its publisher refuses the page; `@dxos/edge-client` is one more entry of the baseline of [D-9].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: The user asked for the PDF when a publication is viewed. Few publishers answer a request of another site, and
+    no slice this package may use offers the proxy yet.
 ```
 
 ## Appendix: Extension Definitions

@@ -6,6 +6,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
@@ -46,6 +47,9 @@ const config: Plugin.PluginConfig<OpenAlexCapabilities.PluginOptions> =
         },
         () => import('./src/capabilities/space-mounts.ts', { with: { type: 'module-url' } }),
       ),
+      AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
+        roles: [AppSurface.Article],
+      }),
       AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
       AppCapability.pluginAsset({
         pluginId: OpenAlexNamespace.key,

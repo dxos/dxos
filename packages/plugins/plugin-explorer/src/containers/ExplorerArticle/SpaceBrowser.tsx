@@ -42,12 +42,10 @@ export const SpaceBrowser = ({ db, scope, ...props }: SpaceBrowserProps) => {
       } else if (canOpen(entity)) {
         // A row of a mount is no object of the database, so the database subtree is told to read it.
         const opened = SpaceCapabilities.openedObjects(db.spaceId);
-        registry.set(opened, { ids: [...new Set([...registry.get(opened).ids, entity.id])].slice(-MAX_OPENED) });
-        const path = GraphPath.getObjectPath(
-          db.spaceId,
-          GraphPath.getTypeSlugFromUri(Obj.getTypeURI(entity)),
-          entity.id,
-        );
+        const type = Obj.getTypeURI(entity);
+        const others = registry.get(opened).objects.filter(({ id }) => id !== entity.id);
+        registry.set(opened, { objects: [...others, { id: entity.id, type }].slice(-MAX_OPENED) });
+        const path = GraphPath.getObjectPath(db.spaceId, GraphPath.getTypeSlugFromUri(type), entity.id);
         void EffectEx.runPromise(invoke(LayoutOperation.Open, { subject: [path], disposition: 'add' }));
       }
     },

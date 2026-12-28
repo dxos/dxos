@@ -193,13 +193,13 @@ export type CreateObjectCustomPanelProps = {
 };
 
 /**
- * The ids of the objects a plank was opened on that the type of the object does not list, such as a row of a mount
+ * The ids and type URIs of the objects a plank was opened on that the type of the object does not list, such as a row of a mount
  * beyond its first page, by space; the database subtree reads each by its id, after a reload too.
  */
 export const openedObjects = Atom.family((spaceId: string) =>
   KvsStore.make({
-    key: `${SpaceNamespace.key}.opened-objects.${spaceId}`,
-    schema: Schema.Struct({ ids: Schema.Array(Schema.String) }),
-    defaultValue: () => ({ ids: [] }),
+    key: `${SpaceNamespace.key}.opened.${spaceId}`,
+    schema: Schema.Struct({ objects: Schema.Array(Schema.Struct({ id: Schema.String, type: Schema.String })) }),
+    defaultValue: () => ({ objects: [] }),
   }),
 );
