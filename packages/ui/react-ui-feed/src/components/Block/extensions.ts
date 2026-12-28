@@ -68,7 +68,7 @@ export const createBlockExtensions = ({
   // The one part that cannot be shared: the callback that hands this item's widgets back to it.
   ...(registry
     ? [
-        widgetHost({ setWidgets, bookmarks: ['prompt'] }),
+        widgetHost({ setWidgets, bookmarks: promptTags(registry) }),
         xmlTags({ registry }),
         objectLinks({ image: objectImage, resolve: resolveObjectLink }),
       ]
@@ -110,6 +110,10 @@ const sharedExtensions = (
   return extensions;
 };
 
+/** The registry's tag for a prompt: `prompt`, or `prompt-…` in a registry that makes its names hard to guess. */
+const promptTags = (registry: XmlWidgetRegistry | undefined): string[] =>
+  Object.keys(registry ?? {}).filter((name) => /^prompt(-|$)/.test(name));
+
 const build = (
   registry: XmlWidgetRegistry | undefined,
   markdown: BlockMarkdownOptions,
@@ -127,11 +131,11 @@ const build = (
       ? extendedMarkdown({ registry, fixedHeight: markdown.fixedHeight })
       : createMarkdownExtensions({ fixedHeight: markdown.fixedHeight }),
     // `prompt` is skipped only when its block decoration frames it; otherwise its tags are text like any other.
-    registry && xmlFormatting({ skip: registry.prompt ? ['prompt'] : [] }),
+    registry && xmlFormatting({ skip: promptTags(registry) }),
     decorateMarkdown(markdown),
     // The tags are hidden but the prompt is NOT framed here: the frame is chrome's, which also
     // owns the rewind toolbar under it. Styling it in both places drew the border twice.
-    registry?.prompt && xmlBlockDecoration({ tag: 'prompt', hideTags: true }),
+    promptTags(registry).map((tag) => xmlBlockDecoration({ tag, hideTags: true })),
     highlights,
     highlightTheme,
     blockScrollerTheme,

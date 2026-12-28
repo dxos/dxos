@@ -186,7 +186,9 @@ export const parseResponse =
         });
 
         const emitPartialBlock = Effect.fnUntraced(function* (streamBlock: StreamBlock, out: ContentBlock.Any[]) {
-          const parsed = makeContentBlock(streamBlock, { parseReasoningTags });
+          const parsed: Types.Mutable<ContentBlock.Any> | undefined =
+            makeContentBlock(streamBlock, { parseReasoningTags }) ??
+            (isRuledOut(streamBlock) ? { _tag: 'text', text: getSource(streamBlock) } : undefined);
           if (parsed) {
             parsed.pending = true;
             yield* emitPartialContentBlock(parsed, out);
@@ -607,6 +609,26 @@ const makeContentBlock = (
 
       return undefined;
     }
+  }
+};
+
+/**
+ * Whether an open tag that makes no block yet is taken for text: what it holds so far, or lacks, is not what makes one.
+ */
+const isRuledOut = (block: StreamBlock): boolean => {
+  if (block.type !== 'tag') {
+    return false;
+  }
+  switch (block.tag) {
+    case ModelTags.ARTIFACT:
+      return true;
+    case ModelTags.SURFACE:
+      return typeof block.attributes?.role !== 'string';
+    case ModelTags.SELECT:
+    case ModelTags.TOOLKIT:
+      return block.content.some((content) => content.type === 'text' && content.content.trim().length > 0);
+    default:
+      return false;
   }
 };
 

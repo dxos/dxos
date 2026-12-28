@@ -7,6 +7,7 @@ import { describe, test } from 'vitest';
 import type * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import { EntityId } from '@dxos/keys';
+import { LANE_TAG } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
 
 import { arrangeLanes, laneHues } from './lanes.ts';
@@ -43,7 +44,7 @@ const lane = (
 const texts = (messages: readonly Message.Message[]) =>
   messages.map((entry) => {
     const value = Message.extractText(entry);
-    return value.startsWith('<lane>')
+    return value.startsWith(`<${LANE_TAG}>`)
       ? `pinned:${[...value.matchAll(/"lane":\{"id":"(\w)"/g)].map((match) => match[1]).join('')}`
       : value;
   });

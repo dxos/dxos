@@ -587,6 +587,37 @@ describe('parser', () => {
     );
 
     it.effect(
+      'a tag that can no longer make a block shows as text while it is open',
+      Effect.fn(function* ({ expect }) {
+        const lastPending = Effect.fnUntraced(function* (chunks: string[]) {
+          const onBlock = vi.fn((_block: ContentBlock.Any) => Effect.void);
+          yield* makeInputStream([...text(chunks)])
+            .pipe(AiParser.parseResponse({ onBlock }))
+            .pipe(Stream.runCollect);
+          return onBlock.mock.calls.map(([block]) => block).filter((block) => block.pending);
+        });
+
+        expect(yield* lastPending(['<toolkit>', ' ', 'example', ' more'])).toEqual([
+          { _tag: 'toolkit', pending: true },
+          { _tag: 'toolkit', pending: true },
+          { _tag: 'text', text: '<toolkit> example', pending: true },
+          { _tag: 'text', text: '<toolkit> example more', pending: true },
+        ]);
+        expect(yield* lastPending(['A <select>', ' lets you', ' choose'])).toEqual([
+          { _tag: 'text', text: '<select> lets you', pending: true },
+          { _tag: 'text', text: '<select> lets you choose', pending: true },
+        ]);
+        expect(yield* lastPending(['<surface>', 'a']).pipe(Effect.map((blocks) => blocks.at(-1)))).toEqual({
+          _tag: 'text',
+          text: '<surface>a',
+          pending: true,
+        });
+        // One that still can keeps its source hidden.
+        expect(yield* lastPending(['<object>', 'echo'])).toEqual([]);
+      }),
+    );
+
+    it.effect(
       'tool call truncated by malformed parameters is finalized before the stats block',
       Effect.fn(function* ({ expect }) {
         const result = yield* makeInputStream([

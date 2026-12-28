@@ -5220,6 +5220,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      fast-check:
+        specifier: 'catalog:'
+        version: 3.23.2
       json-stable-stringify:
         specifier: 'catalog:'
         version: 1.3.0

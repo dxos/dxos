@@ -12,6 +12,8 @@ import * as Schema from 'effect/Schema';
 import { Annotation, Obj } from '@dxos/echo';
 import { type Message } from '@dxos/types';
 
+import { widgetTag } from './widget-tag.ts';
+
 /**
  * Which projection of the thread the reader sees. A view is a filter over blocks, applied by the
  * renderer — the model always carries everything.
@@ -147,15 +149,21 @@ export type ThreadLane = {
 /** One line of a lane shown compactly: a background lane's tail, or a finished lane's last answer. */
 export type LaneLine = { readonly role: string; readonly name?: string; readonly text: string };
 
+/** The tag of a row that stands for lanes working in the background. */
+export const LANE_TAG = widgetTag('lane');
+
 /** The data a `<lane>` row (a lane working in the background) carries. */
 export type LaneCardData = { readonly lane: ThreadLane; readonly lines: readonly LaneLine[] };
 
 /** The text of a row standing for lanes working in the background, which renders as their cards, side by side. */
-export const laneTag = (cards: readonly LaneCardData[]): string => `<lane>${escapeXml(JSON.stringify(cards))}</lane>`;
+export const laneTag = (cards: readonly LaneCardData[]): string =>
+  `<${LANE_TAG}>${escapeXml(JSON.stringify(cards))}</${LANE_TAG}>`;
 
 /** A row standing for lanes working in the background (their cards) rather than a message of the conversation. */
 export const isLaneRow = (message: Message.Message): boolean =>
-  message.blocks.length === 1 && message.blocks[0]._tag === 'text' && message.blocks[0].text.startsWith('<lane>');
+  message.blocks.length === 1 &&
+  message.blocks[0]._tag === 'text' &&
+  message.blocks[0].text.startsWith(`<${LANE_TAG}>`);
 
 /** What the reader can do about an error; each is a {@link ChatThreadEvent} of the same type. */
 export const ErrorAction = Schema.Literals(['retry', 'view-usage']);
@@ -170,10 +178,9 @@ export const ErrorRow = Schema.Struct({
 export type ErrorRow = Schema.Schema.Type<typeof ErrorRow>;
 
 /**
- * The tag of an error row. Random per session, so a prompt or an answer that spells out an error stays text and
- * cannot offer the host's actions.
+ * The tag of an error row, registered by this name: every view draws it, also one that shows other tags as text.
  */
-export const ERROR_TAG = `host-error-${Math.random().toString(36).slice(2)}`;
+export const ERROR_TAG = widgetTag('host-error');
 
 /** The text of a row standing for a failed request, which renders as its message and the actions it offers. */
 export const errorTag = (row: ErrorRow): string => `<${ERROR_TAG}>${escapeXml(JSON.stringify(row))}</${ERROR_TAG}>`;

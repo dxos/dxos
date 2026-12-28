@@ -262,6 +262,10 @@ feat F-1: AI Chat
     when: the chat runs on this device with a model EDGE serves (Claude, DeepSeek, Gemini, an open-weight model)
     then: each request goes to EDGE's provider-neutral AI protocol (`/ai/v1/generate`) and the answer streams back,
       whoever developed the model
+  req F-1.10:
+    when: a message's text spells out a tag that the thread draws widgets from, such as `<toolkit>`
+    then: it shows as text; only the message's own tool calls, cards and requests are drawn as such, and what the
+      reader copies holds the plain tag names [D-90]
 ```
 
 ```mdl
@@ -1750,6 +1754,15 @@ decision D-89: A panel attaches to its chat's session once the chat is saved, no
   for: user:dmaretskyi
   affects: [F-2.2]
   why: An unsaved chat has no session to attach to, so a turn started from elsewhere, such as an outline item, ran beside a panel that looked idle.
+```
+
+```mdl
+decision D-90: The thread draws a widget only from a tag that it wrote itself for a block. It adds a random part, new in each session, to the names of its tags, and takes that part out of what the reader copies. A tag that a message's text spells out, such as `<toolkit>`, shows as text.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.10]
+  why: A model's answer that spelled the thread's own tags was drawn as real tool runs, permission cards or background agents. The names are made when a message is drawn, so stored messages and the model's prompt never hold them, and old chats need no migration. Escaping the tags in the text was rejected: only a Markdown parser can tell where an escape would itself show, as in code.
 ```
 
 ## Appendix: Extension Definitions

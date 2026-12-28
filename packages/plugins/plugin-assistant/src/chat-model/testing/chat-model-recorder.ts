@@ -238,7 +238,7 @@ const laneName = (title: string | undefined): string => title?.split(/\s+/)[0] ?
 /** A row of background lanes' cards, each as `card<Name:status>`; undefined for any other row. */
 const formatCard = (message: Message.Message): string | undefined => {
   const [block] = message.blocks;
-  const card = block?._tag === 'text' ? /^<lane>(.*)<\/lane>$/s.exec(block.text)?.[1] : undefined;
+  const card = block?._tag === 'text' ? /^<lane-\w+>(.*)<\/lane-\w+>$/s.exec(block.text)?.[1] : undefined;
   if (card === undefined) {
     return undefined;
   }

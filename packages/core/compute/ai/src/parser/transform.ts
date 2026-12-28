@@ -30,8 +30,14 @@ type TagBlock = Extract<StreamBlock, { type: 'tag' }>;
  */
 export type TagGrammar = Readonly<Record<string, readonly string[]>>;
 
-/** Code that the scanner is inside of, as opened by a run of backticks. */
-type CodeSpan = { ticks: number; fence: boolean; firstLine: boolean };
+/** Code that the scanner is inside of. */
+type CodeSpan = {
+  /** The run of backticks or tildes that opened it. */
+  marker: string;
+  fence: boolean;
+  /** Whether the scan position is still on the line that opened a fence. */
+  firstLine: boolean;
+};
 
 const attribute: P.Parser<[string, string]> = P.seq(
   P.regexp(/[a-zA-Z_][a-zA-Z0-9_-]*/),
@@ -80,8 +86,14 @@ const leadingTag = P.seqMap(P.alt(openingTag, closingTag), P.index, P.all, (tag,
 const INCOMPLETE_TAG =
   /^<(?:\/?|\/?([a-zA-Z_][a-zA-Z0-9_-]*)(\s*[a-zA-Z_][a-zA-Z0-9_-]*\s*=\s*(?:"[^"]*"|'[^']*'))*(\s*\/|\s*(?:[a-zA-Z_][a-zA-Z0-9_-]*\s*(?:=\s*(?:"[^"]*|'[^']*)?)?)?))$/;
 
-/** What may precede a code fence on its line: indentation, quote markers and a list marker. */
+/** What may precede an opening fence on its line: indentation, quote markers and a list marker. */
 const FENCE_PREFIX = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?$/;
+
+/** A line without text, or what precedes a closing fence on its line: indentation and quote markers. */
+const BLANK = /^[\s>]*$/;
+
+/** The end of a paragraph, as far as code spans need it: a blank line, or a line that opens a fence. */
+const PARAGRAPH_END = /\n[ \t>]*(?:\r?\n|(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:`{3,}|~{3,}))/;
 
 /**
  * Permissive streaming transformer that processes mixed content (plain text and XML fragments) from the AI service.
@@ -128,16 +140,11 @@ export class StreamTransform {
     const pushText = (length: number) => {
       const content = this.#buffer.slice(position, position + length);
       position += length;
-      const newline = content.lastIndexOf('\n');
-      if (newline === -1) {
-        this.#line += content;
-      } else {
-        this.#line = content.slice(newline + 1);
-        if (this.#code?.fence) {
-          this.#code.firstLine = false;
-        } else {
-          this.#code = undefined;
-        }
+      const [first, ...lines] = content.split('\n');
+      this.#line += first;
+      for (const line of lines) {
+        this.#endLine();
+        this.#line = line;
       }
 
       const last = blocks.at(-1);
@@ -150,19 +157,21 @@ export class StreamTransform {
 
     while (position < this.#buffer.length) {
       const rest = this.#buffer.slice(position);
-      const plain = rest.search(/[<`]/);
+      const plain = rest.search(/[<`~]/);
       if (plain !== 0) {
         pushText(plain === -1 ? rest.length : plain);
         continue;
       }
 
-      if (rest[0] === '`') {
-        const ticks = countTicks(rest);
-        if (ticks === rest.length && !final) {
+      const marker = /^(?:`+|~+)/.exec(rest)?.[0];
+      if (marker) {
+        const following = rest.slice(marker.length);
+        const code = following || final ? nextCodeSpan(this.#code, marker, this.#line, following, final) : 'incomplete';
+        if (code === 'incomplete') {
           break;
         }
-        this.#code = nextCodeSpan(this.#code, ticks, this.#line);
-        pushText(ticks);
+        this.#code = code;
+        pushText(marker.length);
         continue;
       }
 
@@ -190,6 +199,15 @@ export class StreamTransform {
     return blocks;
   }
 
+  /** A fence outlives its lines, a code span only those of its paragraph. */
+  #endLine(): void {
+    if (this.#code?.fence) {
+      this.#code.firstLine = false;
+    } else if (BLANK.test(this.#line)) {
+      this.#code = undefined;
+    }
+  }
+
   /**
    * The tag of the grammar that the input starts with, or `incomplete` if only more input can tell.
    */
@@ -200,14 +218,11 @@ export class StreamTransform {
     }
 
     const { tag, length } = parsed.value;
-    if (tag.closing) {
-      if (tag.tag !== this.#open.at(-1)) {
-        return undefined;
-      }
-    } else if (!this.#allowed().includes(tag.tag)) {
+    if (tag.closing ? tag.tag !== this.#open.at(-1) : !this.#allowed().includes(tag.tag)) {
       return undefined;
-    } else if (this.#code) {
-      const inCode = isInCode(this.#code, input.slice(length), final);
+    }
+    if (this.#code) {
+      const inCode = isInCode(this.#code, input.slice(length), { closing: tag.closing, final });
       if (inCode !== false) {
         return inCode === undefined ? 'incomplete' : undefined;
       }
@@ -240,36 +255,81 @@ export class StreamTransform {
   }
 }
 
-const countTicks = (input: string): number => /^`*/.exec(input)?.[0].length ?? 0;
-
 /**
- * The code that the scanner is inside of after a run of backticks.
+ * The code that the scanner is inside of after a run of backticks or tildes, or `incomplete` if only more input can tell.
  */
-const nextCodeSpan = (code: CodeSpan | undefined, ticks: number, line: string): CodeSpan | undefined => {
-  if (!code) {
-    return { ticks, fence: ticks >= 3 && FENCE_PREFIX.test(line), firstLine: true };
+const nextCodeSpan = (
+  code: CodeSpan | undefined,
+  marker: string,
+  line: string,
+  following: string,
+  final: boolean,
+): CodeSpan | 'incomplete' | undefined => {
+  const backticks = marker[0] === '`';
+  if (code?.fence && !code.firstLine) {
+    if (marker[0] !== code.marker[0] || marker.length < code.marker.length || !BLANK.test(line)) {
+      return code;
+    }
+    const behind = following.replace(/^[ \t]*/, '');
+    if (!final && (behind === '' || behind === '\r')) {
+      return 'incomplete';
+    }
+    return /^(?:\r?\n|$)/.test(behind) ? undefined : code;
   }
-  if (code.fence && !code.firstLine) {
-    return ticks >= code.ticks && FENCE_PREFIX.test(line) ? undefined : code;
+  if (code?.fence) {
+    // Backticks on the line that opens a fence of backticks make it an inline span.
+    const inline = backticks && code.marker[0] === '`';
+    return inline ? (marker === code.marker ? undefined : { ...code, fence: false }) : code;
   }
-  // Backticks on the opening line of a fence make it an inline span.
-  return ticks === code.ticks ? undefined : { ...code, fence: false };
+  if (marker.length >= 3 && FENCE_PREFIX.test(line)) {
+    return { marker, fence: true, firstLine: true };
+  }
+  if (!backticks) {
+    return code;
+  }
+  return code ? (marker === code.marker ? undefined : code) : { marker, fence: false, firstLine: false };
 };
 
 /**
- * Whether the scan position is in code: an inline span needs a closing run on its line, or its backticks are text. Returns `undefined` if only more input can tell.
+ * Whether a tag is in code: backticks that no equal run follows in the paragraph are text, and a closing tag ends a
+ * fence that is never closed. Returns `undefined` if only more input can tell.
  */
-const isInCode = (code: CodeSpan, following: string, final: boolean): boolean | undefined => {
+const isInCode = (
+  code: CodeSpan,
+  following: string,
+  { closing = false, final }: { closing?: boolean; final: boolean },
+): boolean | undefined => {
   if (code.fence) {
-    return true;
+    return closing ? isFenceClosed(code, following, final) : true;
   }
-  const newline = following.indexOf('\n');
-  const line = newline === -1 ? following : following.slice(0, newline);
-  const lineEnded = newline !== -1 || final;
-  for (const run of line.matchAll(/`+/g)) {
-    if (run[0].length === code.ticks && (lineEnded || run.index + run[0].length < line.length)) {
+  const end = following.search(PARAGRAPH_END);
+  const paragraph = end === -1 ? following : following.slice(0, end);
+  const ended = end !== -1 || final;
+  for (const run of paragraph.matchAll(/`+/g)) {
+    if (run[0] === code.marker && (ended || run.index + run[0].length < paragraph.length)) {
       return true;
     }
   }
-  return lineEnded ? false : undefined;
+  return ended ? false : undefined;
+};
+
+/** Whether the input closes a fence; `undefined` if only more input can tell. */
+const isFenceClosed = ({ marker, firstLine }: CodeSpan, following: string, final: boolean): boolean | undefined => {
+  const lines = following.split('\n');
+  const isMarker = (run: string) => run[0] === marker[0] && run.length >= marker.length;
+  // The rest of the current line cannot close a fence, unless it makes the fence an inline span.
+  const [current] = lines;
+  if (
+    firstLine &&
+    marker[0] === '`' &&
+    [...current.matchAll(/`+/g)].some(([run]) => run === marker) &&
+    (final || lines.length > 1)
+  ) {
+    return true;
+  }
+  const closed = lines.some((line, index) => {
+    const run = /^[\s>]*(`+|~+)\s*$/.exec(line)?.[1];
+    return index > 0 && run !== undefined && isMarker(run) && (final || index < lines.length - 1);
+  });
+  return closed ? true : final ? false : undefined;
 };
