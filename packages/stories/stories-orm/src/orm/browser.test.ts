@@ -289,6 +289,7 @@ describe('column browser over a mount', () => {
       expect(await read(source.query(ORGANIZATION, { filter: '', limit: 10 }))).toMatchObject({
         entities: [],
         failed: true,
+        reason: expect.stringContaining('500'),
       });
     });
   });

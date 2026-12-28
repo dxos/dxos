@@ -77,6 +77,7 @@ class MountQuerySource implements RemoteQuerySource {
   #entries: SourceEntry[] = [];
   #answers = 0;
   #failed = false;
+  #failure?: string = undefined;
   #truncated = false;
   /** Discards the answer to a query the engine has since replaced. */
   #generation = 0;
@@ -93,6 +94,10 @@ class MountQuerySource implements RemoteQuerySource {
 
   isFailed(): boolean {
     return this.#failed;
+  }
+
+  failure(): string | undefined {
+    return this.#failure;
   }
 
   isTruncated(): boolean {
@@ -144,21 +149,25 @@ class MountQuerySource implements RemoteQuerySource {
     }
     const generation = this.#generation;
     void EffectEx.runPromise(this._mount.projection.run(query)).then(
-      ({ objects, sources }) => {
+      ({ objects, sources, errors }) => {
         if (generation !== this.#generation) {
           return;
         }
         this.#entries = toEntries(objects);
         this.#answers++;
-        this.#failed = sources.some(({ state }) => state !== 'ok');
+        const failed = sources.filter(({ state }) => state !== 'ok');
+        this.#failed = failed.length > 0;
+        this.#failure =
+          failed.map(({ mount, state }) => errors[mount] ?? `${mount} (${state})`).join('; ') || undefined;
         this.#truncated = sources.some(({ truncated }) => truncated);
         this.changed.emit();
       },
-      () => {
+      (error: unknown) => {
         if (generation !== this.#generation) {
           return;
         }
         this.#failed = true;
+        this.#failure = error instanceof Error ? error.message : undefined;
         this.changed.emit();
       },
     );
@@ -175,6 +184,7 @@ class MountQuerySource implements RemoteQuerySource {
     this.#entries = [];
     this.#answers = 0;
     this.#failed = false;
+    this.#failure = undefined;
     this.#truncated = false;
   }
 }

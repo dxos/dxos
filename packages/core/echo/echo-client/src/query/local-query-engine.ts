@@ -253,10 +253,12 @@ export class LocalQueryEngine implements QueryContext {
       states.push({ source: 'registry', state: 'answered', answers: 0 });
     }
     for (const source of this.#servingRemotes()) {
+      const message = source.isFailed() ? source.failure?.() : undefined;
       states.push({
         source: source.kind,
         state: source.isFailed() ? 'failed' : source.answers() > 0 ? 'answered' : 'pending',
         answers: source.answers(),
+        ...(message !== undefined && { message }),
       });
     }
     return states;

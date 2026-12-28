@@ -73,6 +73,8 @@ export const translations = [
         'column-browser.searched.message': 'Searched the first {{count}} only',
         'column-browser.missing.message': '{{count}} could not be read',
         'column-browser.partial.message': 'Some could not be read',
+        'column-browser.partial-reason.message': 'Some could not be read: {{reason}}',
+        'column-browser.failed-reason.message': 'This list cannot be read: {{reason}}',
         'column-browser.failed.message': 'This list cannot be read: its source does not support it, or did not answer.',
         'column-browser.loading.message': 'Loading…',
         'column-browser.empty.message': 'No objects',

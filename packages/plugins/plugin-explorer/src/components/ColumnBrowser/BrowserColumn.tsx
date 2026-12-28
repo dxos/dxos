@@ -147,7 +147,13 @@ export const BrowserColumn = ({
             ? [t('column-browser.truncated.message', { count: page.entities.length })]
             : []),
         ...(page.missing ? [t('column-browser.missing.message', { count: page.missing })] : []),
-        ...(page.failed && page.entities.length > 0 ? [t('column-browser.partial.message')] : []),
+        ...(page.failed && page.entities.length > 0
+          ? [
+              page.reason
+                ? t('column-browser.partial-reason.message', { reason: page.reason })
+                : t('column-browser.partial.message'),
+            ]
+          : []),
       ]
     : [];
   const count = page && `${page.entities.length}${page.truncated ? '+' : ''}`;
@@ -190,7 +196,9 @@ export const BrowserColumn = ({
               role={page?.failed ? 'alert' : 'status'}
               data-testid='column-browser.message'
             >
-              {t(getMessage(page))}
+              {page?.failed && page.reason
+                ? t('column-browser.failed-reason.message', { reason: page.reason })
+                : t(getMessage(page))}
             </Flex>
           ) : (
             <CardList
@@ -207,12 +215,12 @@ export const BrowserColumn = ({
       <Panel.Footer>
         <Toolbar.Root>
           {page && !page.truncated && (
-            <Toolbar.Text classNames='text-description' data-testid='column-browser.count'>
+            <Toolbar.Text classNames='text-fg-subtle' data-testid='column-browser.count'>
               {t('column-browser.count.label', { count: page.entities.length })}
             </Toolbar.Text>
           )}
           {notes.length > 0 && (
-            <Toolbar.Text classNames='text-description' data-testid='column-browser.note'>
+            <Toolbar.Text classNames='text-fg-subtle' data-testid='column-browser.note'>
               {notes.join(' · ')}
             </Toolbar.Text>
           )}

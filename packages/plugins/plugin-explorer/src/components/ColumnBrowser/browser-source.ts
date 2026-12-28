@@ -17,6 +17,8 @@ export type BrowserPage = {
   searchedFirst?: boolean;
   /** Whether a source refused the query or did not answer; what others answered with is listed still. */
   failed?: boolean;
+  /** What the source that failed said went wrong. */
+  reason?: string;
   /** How many objects that belong here could not be read. */
   missing?: number;
 };

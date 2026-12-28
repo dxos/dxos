@@ -4,12 +4,17 @@
 
 import React, { useEffect, useState } from 'react';
 
-import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as Surface from '@dxos/app-framework/Surface';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
 import { proxyFetchLegacy } from '@dxos/edge-client';
 import { Preview } from '@dxos/plugin-file/components';
+import * as Card from '@dxos/react-ui/Card';
+import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 
 import { type Publication } from '#types';
 
@@ -37,16 +42,32 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
           </Panel.Body>
         </Preview.Root>
       ) : (
+        // With no PDF to draw, the record is shown, and the PDF's state is one section of it.
         <Panel.Body asChild>
-          <Flex center classNames='p-4 text-center text-description' role={loaded ? 'alert' : 'status'}>
-            {loaded ? (
-              <a className='underline' href={subject.pdf} target='_blank' rel='noreferrer'>
-                {t('pdf-failed.message')}
-              </a>
-            ) : (
-              t('pdf-loading.message')
-            )}
-          </Flex>
+          <ScrollArea.Root orientation='vertical'>
+            <ScrollArea.Viewport classNames='p-4 space-y-4'>
+              <ObjectCard.Root>
+                <ObjectCard.Header subject={subject} />
+                <Card.Body>
+                  <Surface.Surface type={AppSurface.CardContent} data={{ subject }} limit={1} />
+                </Card.Body>
+              </ObjectCard.Root>
+              <Flex column gap='form' classNames='dx-card-max-width'>
+                <Field.Root>
+                  <Field.Label>{t('pdf.label')}</Field.Label>
+                </Field.Root>
+                <p className='text-description' role={loaded ? 'alert' : 'status'}>
+                  {loaded ? (
+                    <a className='underline' href={subject.pdf} target='_blank' rel='noreferrer'>
+                      {t('pdf-failed.message')}
+                    </a>
+                  ) : (
+                    t('pdf-loading.message')
+                  )}
+                </p>
+              </Flex>
+            </ScrollArea.Viewport>
+          </ScrollArea.Root>
         </Panel.Body>
       )}
     </Panel.Root>

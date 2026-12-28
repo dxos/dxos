@@ -117,7 +117,7 @@ export const createDatabaseSource = (
         });
         const unique = [...new Set(uris)];
         if (unique.length === 0) {
-          return owners.failed ? FAILED_PAGE : EMPTY_PAGE;
+          return owners.failed ? { ...FAILED_PAGE, ...(owners.reason && { reason: owners.reason }) } : EMPTY_PAGE;
         }
         // Each target is a row to fetch, so those past the page are not asked for.
         const wanted = unique.slice(0, options.limit);
@@ -138,6 +138,7 @@ export const createDatabaseSource = (
               entities: inOrder(found.entities, known),
               cut: unique.length > wanted.length || owners.entities.length < new Set(anchors.map(({ id }) => id)).size,
               failed: owners.failed || found.failed,
+              reason: owners.reason ?? found.reason,
             },
             options,
             get,
@@ -320,6 +321,8 @@ type Answer = {
   cut: boolean;
   /** A source refused the query or did not answer. */
   failed: boolean;
+  /** What the source that failed said went wrong. */
+  reason?: string;
 };
 
 /** How much larger each read of the hits of a search is than the one before it. */
@@ -454,6 +457,7 @@ const unionPages = (pages: BrowserPageAtom[], limit: number): BrowserPageAtom =>
       entities: [...byId.values()].slice(0, limit),
       truncated: byId.size > limit || known.some(({ truncated }) => truncated),
       ...(known.some(({ failed }) => failed) && { failed: true }),
+      ...reasonOf(known.find(({ reason }) => reason)?.reason),
     };
   });
 };
@@ -478,9 +482,18 @@ const live = (query: QueryResult.QueryResult<Entity.Unknown>): Atom.Atom<Answer 
               // Of a query whose sources have all answered, this says that one left rows out.
               cut: !pending && query.completeness === 'merged',
               failed: query.sources.some(({ state }) => state === 'failed'),
+              reason: query.sources.find(({ state, message }) => state === 'failed' && message)?.message,
             };
-      if (next?.entities === current?.entities && next?.cut === current?.cut && next?.failed === current?.failed) {
+      if (
+        next?.entities === current?.entities &&
+        next?.cut === current?.cut &&
+        next?.failed === current?.failed &&
+        next?.reason === current?.reason
+      ) {
         return;
+      }
+      if (next?.failed && !current?.failed) {
+        log.warn('a source did not answer a column', { reason: next.reason });
       }
       current = next;
       if (started) {
@@ -503,10 +516,16 @@ const live = (query: QueryResult.QueryResult<Entity.Unknown>): Atom.Atom<Answer 
     return current;
   });
 
-const toPage = ({ entities, cut, failed }: Answer, { limit }: Pick<BrowserPageOptions, 'limit'>): BrowserPage => ({
+const reasonOf = (reason: string | undefined): Pick<BrowserPage, 'reason'> => (reason ? { reason } : {});
+
+const toPage = (
+  { entities, cut, failed, reason }: Answer,
+  { limit }: Pick<BrowserPageOptions, 'limit'>,
+): BrowserPage => ({
   entities: entities.slice(0, limit),
   truncated: cut || entities.length > limit,
   ...(failed && { failed }),
+  ...reasonOf(reason),
 });
 
 /**
@@ -514,7 +533,7 @@ const toPage = ({ entities, cut, failed }: Answer, { limit }: Pick<BrowserPageOp
  * object through its atom, so that a change to its text is a change to the page.
  */
 const matchAnswer = (
-  { entities, cut, failed }: Answer,
+  { entities, cut, failed, reason }: Answer,
   { filter, limit }: BrowserPageOptions,
   get: Atom.AtomContext,
 ): BrowserPage => {
@@ -531,6 +550,7 @@ const matchAnswer = (
     truncated: cut || matching.length > limit,
     ...(cut && words.length > 0 && { searchedFirst: true }),
     ...(failed && { failed: true }),
+    ...reasonOf(reason),
   };
 };
 
