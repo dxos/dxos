@@ -164,9 +164,9 @@ export const Default: Story = {
 
     // A row of OpenAlex cannot be written to, and takes a star still.
     const [star] = await canvas.findAllByTestId('object-card.star');
-    await expect(star).toHaveAttribute('aria-pressed', 'false');
+    await expect(star).toHaveAttribute('data-starred', 'false');
     await userEvent.click(star);
-    await waitFor(() => expect(star).toHaveAttribute('aria-pressed', 'true'), { timeout: 30_000 });
+    await waitFor(() => expect(star).toHaveAttribute('data-starred', 'true'), { timeout: 30_000 });
 
     // An author's employer is a row of OpenAlex too, which the browser reads by its address.
     const columns = () => canvas.getAllByTestId('column-browser.column');

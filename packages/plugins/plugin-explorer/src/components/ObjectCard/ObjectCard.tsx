@@ -135,7 +135,8 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
               iconOnly
               icon={starred ? 'ph--star--fill' : 'ph--star--regular'}
               label={t(starred ? 'object-card.unstar.label' : 'object-card.star.label')}
-              aria-pressed={starred}
+              // The pressed state of a button paints it as the accent, which a mark on a card is not.
+              data-starred={starred}
               data-testid='object-card.star'
               // The star marks the card, and does not select it.
               onClick={(event) => {
