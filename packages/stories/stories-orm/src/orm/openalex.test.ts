@@ -10,6 +10,7 @@ import { HttpAdapter, type Mount, OpenAlex } from '@dxos/echo-orm';
 import { Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { EFK, SpaceId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import { authorsOf, openIds, worksOf } from '../testing/index.ts';
@@ -22,7 +23,11 @@ const refResolver = new StaticRefResolver()
 
 const organizations = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
 
-const connect = (fetch: HttpAdapter.HttpAdapterOptions['fetch'], mount: Mount.Mount = openAlexMount) =>
+const connect = (
+  fetch: HttpAdapter.HttpAdapterOptions['fetch'],
+  mount: Mount.Mount = openAlexMount,
+  spaceId?: SpaceId,
+) =>
   Effect.gen(function* () {
     const adapter = HttpAdapter.make({ baseUrl: 'https://api.openalex.org', profile: OpenAlex.profile, fetch });
     return yield* makeProjection({
@@ -30,6 +35,7 @@ const connect = (fetch: HttpAdapter.HttpAdapterOptions['fetch'], mount: Mount.Mo
       adapters: { [mount.source]: adapter },
       ids: yield* openIds,
       refResolver,
+      spaceId,
     });
   });
 
@@ -119,6 +125,27 @@ describe('OpenAlex projection', () => {
         );
         expect(error._tag).toBe('InvalidMountError');
         expect(error.message).toContain('types.0.fields.0');
+      }).pipe(Effect.scoped),
+    ));
+
+  test('loads nothing for a row that does not exist, and fails for one the service refused', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const spaceId = SpaceId.random();
+        const service = makeOpenAlexService({ institutions: 2, authors: 0, works: 0 });
+        const projection = yield* connect(service.fetch, openAlexMount, spaceId);
+        const { objects } = yield* projection.run(organizations.ast, { limit: 1 });
+        const address = EFK.parse(Obj.getURI(objects[0]));
+        expect(yield* projection.loadByAddress(address)).toBe(objects[0]);
+        const missing = EFK.make({ spaceId, mount: 'openalex', id: `${EFK.getId(address)}999` });
+        expect(yield* projection.loadByAddress(missing)).toBeUndefined();
+
+        service.refuse(429);
+        expect(yield* Effect.flip(projection.loadByAddress(address))).toMatchObject({
+          _tag: 'SourceFailedError',
+          mount: 'openalex',
+          state: 'limited',
+        });
       }).pipe(Effect.scoped),
     ));
 

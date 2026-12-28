@@ -41,6 +41,13 @@ export type QueryPage = {
   resident: number;
 };
 
+/** A source did not answer, so whether it has the row is not known. */
+export class SourceFailedError extends Data.TaggedError('SourceFailedError')<{
+  message: string;
+  mount: string;
+  state: SourceAdapter.SourceState['state'];
+}> {}
+
 export type QueryError = Federator.QueryRefusedError | Federator.IdStoreError;
 
 export type Projection = {
@@ -50,8 +57,11 @@ export type Projection = {
   serves(query: QueryAST.Query): boolean;
   /** The live object of the row an address names, if a query or a load has produced it. */
   cachedByAddress(address: EFK.EFK): Obj.Unknown | undefined;
-  /** Fetches the row an address names; undefined when the projection has no space or the row does not exist. */
-  loadByAddress(address: EFK.EFK): Effect.Effect<Obj.Unknown | undefined, QueryError>;
+  /**
+   * Fetches the row an address names; undefined when the projection has no space, or the row does not exist or fit its
+   * type. Fails when the source did not answer.
+   */
+  loadByAddress(address: EFK.EFK): Effect.Effect<Obj.Unknown | undefined, QueryError | SourceFailedError>;
   /** Live objects by typename; the other rows exist only in their database. */
   cachedCounts(): ReadonlyMap<string, number>;
 };
@@ -191,9 +201,16 @@ export const makeProjection = ({
       serves: federator.serves,
       cachedByAddress: cached,
       loadByAddress: Effect.fnUntraced(function* (address) {
+        const errors = new Map<string, string>();
         const {
           rows: [row],
-        } = yield* federator.read([address]);
+          sources,
+        } = yield* federator.read([address]).pipe(Effect.provideService(SourceErrors, errors));
+        const failed = sources.find(({ state }) => state !== 'ok');
+        if (failed) {
+          const { mount, state } = failed;
+          return yield* new SourceFailedError({ mount, state, message: errors.get(mount) ?? `${mount} (${state})` });
+        }
         return row && (yield* materialize(row));
       }),
       cachedCounts: () => {

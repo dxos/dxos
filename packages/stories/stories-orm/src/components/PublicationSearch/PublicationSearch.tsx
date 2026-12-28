@@ -125,12 +125,14 @@ export const PublicationSearch = ({
     [works.objects],
   );
 
-  const failed = search && search.errors.length > 0;
+  const problems = search ? [...search.errors, ...search.failures] : [];
   const empty = !search
     ? 'Looking up names…'
-    : failed
+    : search.errors.length > 0
       ? 'The search is in error, so it has no rows.'
-      : (search.empty ?? describeEmpty(works, 'No publications match.'));
+      : search.failures.length > 0
+        ? 'A name could not be looked up, so there are no rows.'
+        : (search.empty ?? describeEmpty(works, 'No publications match.'));
 
   return (
     <AnnotationsContext.Provider value={annotations}>
@@ -196,9 +198,9 @@ export const PublicationSearch = ({
             </Listbox.Root>
           </FadedBody>
           <Panel.Footer>
-            {failed ? (
+            {problems.length > 0 ? (
               <StatusRow role='alert' data-testid='search.errors'>
-                {search.errors.join(' · ')}
+                {problems.join(' · ')}
               </StatusRow>
             ) : !search?.query ? (
               <StatusRow role='status' data-testid='search.idle'>

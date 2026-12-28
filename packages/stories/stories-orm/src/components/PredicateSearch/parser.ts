@@ -46,7 +46,7 @@ export type SearchToken = SearchRange &
   );
 
 export type ParsedSearch = {
-  /** The words that name no predicate, each to be found as it is. */
+  /** The words that name no predicate, each to be found as it is; one in error is in `errors` alone. */
   text: string[];
   /** The predicates that are sound; one in error is in `errors` alone. */
   predicates: SearchPredicate[];
@@ -73,7 +73,12 @@ export const parseSearch = (text: string, definitions: readonly PredicateDefinit
     if (name === undefined) {
       const value = unquote(raw);
       if (value !== '') {
-        parsed.text.push(value);
+        // Taken as text, the minus would be searched for, and the word it is to exclude found.
+        if (raw.startsWith('-') && value !== '-') {
+          parsed.errors.push({ from, to, message: `${raw}: a word cannot be excluded` });
+        } else {
+          parsed.text.push(value);
+        }
         parsed.tokens.push({ kind: 'text', from, to, value });
       }
       continue;

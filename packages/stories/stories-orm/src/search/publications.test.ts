@@ -19,6 +19,7 @@ import { openIds } from '../testing/index.ts';
 import {
   MAX_AUTHORS,
   type PublicationSearch,
+  checkName,
   compilePublications,
   publicationPredicates,
   suggestNames,
@@ -180,6 +181,7 @@ describe('compilePublications', () => {
           ['has:pdf', 'has: takes star'],
           ['-has:star', 'has: cannot be excluded'],
           ['-title:deep', 'title: cannot be excluded'],
+          ['alloy -steel', '-steel: a word cannot be excluded'],
           ['-year:2010..2012', '-year:2010..2012: a range cannot be excluded'],
           ['a,b', '"a,b": cannot hold , | ! : \\ nor start with < or >'],
         ];
@@ -190,6 +192,28 @@ describe('compilePublications', () => {
           expect(search.errors, text).toEqual([message]);
           expect(fixture.requests, text).toHaveLength(asked);
         }
+      }),
+    ));
+
+  test('tells a source that did not answer from a search that is wrong', () =>
+    run((fixture) =>
+      Effect.gen(function* () {
+        fixture.refuse(429);
+        for (const [text, kind] of [
+          ['author:a', 'authors'],
+          ['organization:a', 'institutions'],
+        ]) {
+          const search = yield* fixture.compile(text);
+          expect(search.query).toBeUndefined();
+          expect(search.empty).toBeUndefined();
+          expect(search.errors).toEqual([]);
+          expect(search.failures).toHaveLength(1);
+          expect(search.failures[0]).toContain(`${text}: ${kind} not read: openalex (limited)`);
+        }
+        expect(yield* fixture.compile('author:a venue:nature')).toMatchObject({
+          errors: ['Unknown predicate: venue'],
+          failures: [],
+        });
       }),
     ));
 
@@ -221,12 +245,23 @@ describe('compilePublications', () => {
     ));
 });
 
+describe('checkName', () => {
+  test('refuses what the service cannot search a name for', () => {
+    expect(checkName("Conan O'Brien-Smith")).toBeUndefined();
+    for (const name of ['', '  ', 'a:b', 'Smith, John', '<x', 'foo" year:2020', '"foo"']) {
+      expect(checkName(name), name).toMatch(/^name: /);
+    }
+  });
+});
+
 const SIZE = { institutions: 12, authors: 60, works: 150 };
 
 type Fixture = {
   projection: Projection;
   /** Every request the service has received. */
   requests: string[];
+  /** Makes the service answer every request with an HTTP error. */
+  refuse: (status: number) => void;
   organizations: Organization.Organization[];
   authors: Person.Person[];
   works: Work[];
@@ -276,6 +311,7 @@ const open = Effect.gen(function* () {
   const fixture: Fixture = {
     projection,
     requests: service.requests,
+    refuse: service.refuse,
     organizations: yield* all(Filter.type(Organization.Organization), Obj.instanceOf(Organization.Organization)),
     authors: yield* all(Filter.type(Person.Person), Obj.instanceOf(Person.Person)),
     works: yield* all(Filter.type(Work), Obj.instanceOf(Work)),

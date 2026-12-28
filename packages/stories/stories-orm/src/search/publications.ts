@@ -35,6 +35,14 @@ const checkNumber = (name: string) => (value: string) =>
 const checkText = (name: string) => (value: string) =>
   RESERVED.test(value) ? `${name}: cannot hold , | ! : \\ nor start with < or >` : undefined;
 
+/** What is wrong with a name to look up, if anything, for a caller that has one outside a search. */
+export const checkName = (name: string): string | undefined => {
+  if (name.trim() === '') {
+    return 'name: needs a value';
+  }
+  return name.includes('"') ? 'name: cannot hold "' : checkText('name')(name);
+};
+
 /** A name search by which the box completes `author:` and `organization:`. */
 export type SuggestNames = (kind: 'author' | 'organization', prefix: string) => Promise<readonly string[]>;
 
@@ -60,10 +68,12 @@ export const publicationPredicates = (suggest?: SuggestNames): PredicateDefiniti
 ];
 
 export type PublicationSearch = {
-  /** Absent when the search is in error, or can match nothing. */
+  /** Absent when the search is in error, a source failed, or nothing can match. */
   query?: Query.Query<Work>;
-  /** Why there is no query to run; the rows of a search in error would not be its answer. */
+  /** What is wrong with the search as written; the rows of a search in error would not be its answer. */
   errors: string[];
+  /** Which names could not be looked up as a source did not answer; the same search may work later. */
+  failures: string[];
   /** Where the rows are fewer than those that match, as a name stood for more rows than are asked for. */
   cuts: string[];
   /** Why no row can match, where that is known before the works are asked for. */
@@ -76,9 +86,9 @@ export type PublicationSearchOptions = {
   starredIds: readonly string[];
 };
 
-type Resolved = { authors: Person.Person[]; cut?: string; error?: string };
+type Resolved = { authors: Person.Person[]; cut?: string; failure?: string };
 
-type Part = { filter?: Filter.Any; error?: string; cut?: string; empty?: string };
+type Part = { filter?: Filter.Any; error?: string; failure?: string; cut?: string; empty?: string };
 
 const isPerson = Obj.instanceOf(Person.Person);
 const isOrganization = Obj.instanceOf(Organization.Organization);
@@ -93,10 +103,11 @@ const readRows = (projection: Pick<Projection, 'run'>, query: Query.Any, limit: 
       return {
         objects: objects.slice(0, limit),
         more: objects.length > limit || sources.some(({ truncated }) => truncated),
-        error: failed && `${failed.mount} (${failed.state})${errors[failed.mount] ? `: ${errors[failed.mount]}` : ''}`,
+        failure:
+          failed && `${failed.mount} (${failed.state})${errors[failed.mount] ? `: ${errors[failed.mount]}` : ''}`,
       };
     }),
-    Effect.catch((error) => Effect.succeed({ objects: [], more: false, error: error.message })),
+    Effect.catch((error) => Effect.succeed({ objects: [], more: false, failure: error.message })),
   );
 
 const byName = <T extends Type.AnyEntity>(type: T, property: string, text: string) =>
@@ -124,27 +135,27 @@ const resolveAuthors = (
   Effect.gen(function* () {
     const label = `${name}:${value}`;
     if (name === 'author') {
-      const { objects, more, error } = yield* readRows(projection, authorsNamed(value), MAX_AUTHORS);
+      const { objects, more, failure } = yield* readRows(projection, authorsNamed(value), MAX_AUTHORS);
       return {
         authors: objects.filter(isPerson),
-        error: error && `${label}: authors not read: ${error}`,
+        failure: failure && `${label}: authors not read: ${failure}`,
         cut: more ? `${label}: the first ${MAX_AUTHORS} authors by name` : undefined,
       };
     }
 
     const found = yield* readRows(projection, organizationsNamed(value), MAX_ORGANIZATIONS);
     const organizations = found.objects.filter(isOrganization);
-    if (found.error || organizations.length === 0) {
-      return { authors: [], error: found.error && `${label}: institutions not read: ${found.error}` };
+    if (found.failure || organizations.length === 0) {
+      return { authors: [], failure: found.failure && `${label}: institutions not read: ${found.failure}` };
     }
-    const { objects, more, error } = yield* readRows(projection, authorsAt(organizations), MAX_AUTHORS);
+    const { objects, more, failure } = yield* readRows(projection, authorsAt(organizations), MAX_AUTHORS);
     const cuts = [
       found.more && `the first ${MAX_ORGANIZATIONS} institutions by name`,
       more && `their first ${MAX_AUTHORS} authors by name`,
     ].filter((cut) => cut !== false);
     return {
       authors: objects.filter(isPerson),
-      error: error && `${label}: authors not read: ${error}`,
+      failure: failure && `${label}: authors not read: ${failure}`,
       cut: cuts.length > 0 ? `${label}: ${cuts.join(', ')}` : undefined,
     };
   });
@@ -208,9 +219,9 @@ const compilePredicate = (
           : { filter: Filter.id(...starredIds.filter(Obj.ID.isValid)) };
       case 'author':
       case 'organization': {
-        const { authors, cut, error } = yield* resolveAuthors(projection, predicate);
-        if (error) {
-          return { error };
+        const { authors, cut, failure } = yield* resolveAuthors(projection, predicate);
+        if (failure) {
+          return { failure };
         }
         if (negated) {
           // Excluding some of the authors would show works of the others, which fail the search.
@@ -252,19 +263,20 @@ export const compilePublications = (
           ];
     errors.push(...parts.flatMap(({ error }) => (error ? [error] : [])));
     const cuts = parts.flatMap(({ cut }) => (cut ? [cut] : []));
-    if (errors.length > 0) {
-      return { errors, cuts: [] };
+    const failures = parts.flatMap(({ failure }) => (failure ? [failure] : []));
+    if (errors.length > 0 || failures.length > 0) {
+      return { errors, failures, cuts: [] };
     }
     const empty = parts.find((part) => part.empty)?.empty;
     if (empty) {
-      return { errors, cuts: [], empty };
+      return { errors, failures, cuts: [], empty };
     }
 
     const filtered = parts.reduce(
       (query, { filter }) => (filter ? query.select(filter) : query),
       Query.select(Filter.type(Work)),
     );
-    return { query: filtered.orderBy(Order.property('citations', 'desc')), errors, cuts };
+    return { query: filtered.orderBy(Order.property('citations', 'desc')), errors, failures, cuts };
   });
 
 /** The names that hold `prefix`, for the box to offer. */

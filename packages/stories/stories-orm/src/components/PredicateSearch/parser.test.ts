@@ -84,11 +84,22 @@ describe('parseSearch', () => {
   });
 
   test('takes a word that only looks like a predicate as text', ({ expect }) => {
-    const { text, predicates, errors } = parse('10:30 -foo :bar "author:bob"');
+    const { text, predicates, errors } = parse('10:30 :bar "author:bob"');
     // A quote before the name makes the word text, colon and all.
-    expect(text).toEqual(['10:30', '-foo', ':bar', 'author:bob']);
+    expect(text).toEqual(['10:30', ':bar', 'author:bob']);
     expect(predicates).toEqual([]);
     expect(errors).toEqual([]);
+  });
+
+  test('refuses to exclude a word, unless the minus is quoted or stands alone', ({ expect }) => {
+    for (const word of ['-foo', '-"deep learning"', '-10:30']) {
+      const { text, predicates, errors, tokens } = parse(`bar ${word}`);
+      expect(text).toEqual(['bar']);
+      expect(predicates).toEqual([]);
+      expect(errors).toEqual([{ from: 4, to: 4 + word.length, message: `${word}: a word cannot be excluded` }]);
+      expect(tokens).toHaveLength(2);
+    }
+    expect(parse('"-foo" - semi-final')).toMatchObject({ text: ['-foo', '-', 'semi-final'], errors: [] });
   });
 });
 
