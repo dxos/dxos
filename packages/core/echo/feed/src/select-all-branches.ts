@@ -12,6 +12,7 @@ import { type FeedProtocol } from '@dxos/protocols';
  *
  * @performance No index holds a feed's blocks in local order, so SQLite sorts them. With a `limit` the sort covers
  * only the block ids, which an index holds, and the payloads are read for the page alone.
+ * On a replica, a feed with `maxAge` also reads each row of the feed for its expiry, but not a payload that overflows.
  */
 export const selectAllBranches = (
   sql: SqlClient.SqlClient,
