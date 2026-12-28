@@ -113,6 +113,21 @@ describe('createSchemaModel', () => {
     });
   });
 
+  test('reads an array once when the field takes an array or a map', ({ expect }) => {
+    const [first, second] = ['A', 'B'].map((name) => Ref.make(makeCompany(name)));
+    const [ref] = getTypeRefs(Mixed).filter(({ path }) => path === 'either');
+    expect(readRefTargets(ref, { either: [first, second] })).toEqual([{ ref: first }, { ref: second }]);
+    expect(readRefTargets(ref, { either: { main: first } })).toEqual([{ key: 'main', ref: first }]);
+  });
+
+  test('makes an edge to each member of a ref to a union of types, and none for a ref to any object', ({ expect }) => {
+    expect(edgesOf(Company, Note, Mixed)).toEqual([
+      ['Mixed', 'either', 'Company', 'many-to-many'],
+      ['Mixed', 'subject', 'Company', 'many-to-one'],
+      ['Mixed', 'subject', 'Note', 'many-to-one'],
+    ]);
+  });
+
   test('ends a ref to a type that is not listed on a missing box', ({ expect }) => {
     const { entities } = createSchemaModel([Contact]);
     expect(entities.map(({ label, kind }) => [label, kind])).toEqual([
@@ -180,6 +195,16 @@ class Team extends Type.makeObject<Team>(DXN.make('com.example.type.team', '0.1.
 
 class Note extends Type.makeObject<Note>(DXN.make('com.example.type.note', '0.2.0'))(
   Schema.Struct({ text: Schema.String }),
+) {}
+
+class Mixed extends Type.makeObject<Mixed>(DXN.make('com.example.type.mixed', '0.1.0'))(
+  Schema.Struct({
+    either: Schema.optional(
+      Schema.Union([Schema.Array(Ref.Ref(Company)), Schema.Record(Schema.String, Ref.Ref(Company))]),
+    ),
+    subject: Schema.optional(Ref.Ref(Schema.Union([Type.getSchema(Company), Type.getSchema(Note)]))),
+    anything: Schema.optional(Ref.Ref(Obj.Unknown)),
+  }),
 ) {}
 
 class NoteV10 extends Type.makeObject<NoteV10>(DXN.make('com.example.type.note', '0.10.0'))(

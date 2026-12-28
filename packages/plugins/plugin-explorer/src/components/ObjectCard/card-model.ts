@@ -19,6 +19,7 @@ import {
   getTypeRefs,
   getTypeStyle,
   readRefTargets,
+  readSecrets,
 } from '../SchemaDiagram/index.ts';
 import { shortTypename } from '../Visualization/index.ts';
 
@@ -85,9 +86,10 @@ export const createCardModel = (
 ): CardModel => {
   const known = [type, ...types];
   const schemaFields = getTypeFields(type, types);
-  const label = titleOf(type, schemaFields, object, refLabels);
+  const secrets = readSecrets(type, object);
+  const label = titleOf(type, schemaFields, object, refLabels, secrets);
   const fields = schemaFields.flatMap((field): CardField[] => {
-    const value = formatField(field, Reflect.get(object, field.name));
+    const value = formatField(field, Reflect.get(object, field.name), secrets);
     return value && value !== label ? [{ property: field.name, label: labelOf(field), value }] : [];
   });
   const refs = getTypeRefs(type, types).flatMap((ref): CardRef[] => {
@@ -166,23 +168,26 @@ export const getEntityTitle = (
   type: Type.AnyEntity,
   object: Entity.Unknown | Entity.Snapshot,
   types: readonly Type.AnyEntity[] = [],
-): string => titleOf(type, getTypeFields(type, types), object);
+): string => titleOf(type, getTypeFields(type, types), object, {}, readSecrets(type, object));
 
 const titleOf = (
   type: Type.AnyEntity,
   fields: readonly SchemaField[],
   object: Entity.Unknown | Entity.Snapshot,
-  refLabels: Readonly<Record<string, string | undefined>> = {},
+  refLabels: Readonly<Record<string, string | undefined>>,
+  secrets: ReadonlySet<string>,
 ): string => {
   // What a relation joins tells it from others better than its fields do.
   const ends = Type.isRelation(type) ? [refLabels[SOURCE_PATH], refLabels[TARGET_PATH]] : [];
   const textOf = (name: string): string | undefined => {
     const value: unknown = Reflect.get(object, name);
-    return (typeof value === 'string' && value.trim()) || undefined;
+    return (typeof value === 'string' && !secrets.has(value) && value.trim()) || undefined;
   };
+  // A type may name a password field as its label.
+  const annotated = Annotation.getLabelWithSchema(Type.getSchema(type), object);
   const texts = fields.filter(({ kind, many }) => kind === 'string' && !many).map(({ name }) => textOf(name));
   return (
-    Annotation.getLabelWithSchema(Type.getSchema(type), object) ??
+    (annotated !== undefined && secrets.has(annotated) ? undefined : annotated) ??
     TITLE_FIELDS.map(textOf).find((text) => text !== undefined) ??
     (ends.length > 0 && ends.every(Boolean) ? ends.join(' → ') : undefined) ??
     texts.find((text) => text !== undefined && text.length <= MAX_TITLE_LENGTH && !isTimestamp(text)) ??
@@ -220,16 +225,19 @@ const DISPLAY_FORMATS: Readonly<Record<string, { type: TypeEnum; format: TypeFor
 
 const MASK = '••••••';
 
-/** A field's value as text, empty when it has none. */
-const formatField = ({ kind, many }: SchemaField, value: unknown): string => {
-  const text = summarize(value);
+/** A field's value as text, empty when it has none; `secrets` are the texts to mask wherever they are. */
+const formatField = ({ kind, many }: SchemaField, value: unknown, secrets: ReadonlySet<string>): string => {
+  const text = summarize(value, secrets);
   // A schema often keeps a time as a plain string.
   const display = DISPLAY_FORMATS[kind === 'string' && isTimestamp(text) ? TypeFormat.DateTime : kind];
-  if (!text || many) {
+  if (!text) {
     return text;
   }
   if (kind === TypeFormat.Password) {
     return MASK;
+  }
+  if (many) {
+    return text;
   }
   return display ? formatForDisplay({ ...display, value }) : text;
 };
@@ -240,9 +248,9 @@ const MAX_PARTS = 3;
 /** Two lines of a card hold less, and a document's text may be of any length. */
 const MAX_LENGTH = 200;
 
-const summarize = (value: unknown): string => {
+const summarize = (value: unknown, secrets: ReadonlySet<string>): string => {
   if (typeof value === 'string') {
-    return value.trim().slice(0, MAX_LENGTH);
+    return secrets.has(value) ? MASK : value.trim().slice(0, MAX_LENGTH);
   }
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
     return String(value);
@@ -251,10 +259,13 @@ const summarize = (value: unknown): string => {
     return '';
   }
   if (Array.isArray(value)) {
-    return joinParts(value.map(summarize), ', ');
+    return joinParts(
+      value.map((part) => summarize(part, secrets)),
+      ', ',
+    );
   }
   return joinParts(
-    Object.entries(value).map(([key, part]) => (key === 'id' ? '' : summarize(part))),
+    Object.entries(value).map(([key, part]) => (key === 'id' ? '' : summarize(part, secrets))),
     ' ',
   );
 };

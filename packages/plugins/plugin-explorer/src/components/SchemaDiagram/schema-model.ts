@@ -180,10 +180,61 @@ const followRoute = (value: unknown, [step, ...rest]: RefRoute, key?: string): R
     case 'items':
       return Array.isArray(value) ? value.slice(step.from).flatMap((item) => followRoute(item, rest, key)) : [];
     case 'entries':
-      return Object.entries(value)
-        .filter(([name]) => !step.except.includes(name))
-        .flatMap(([name, entry]) => followRoute(entry, rest, key === undefined ? name : `${key}/${name}`));
+      // An array has entries too, which the `items` route of a union of both already reads.
+      return Array.isArray(value)
+        ? []
+        : Object.entries(value)
+            .filter(([name]) => !step.except.includes(name))
+            .flatMap(([name, entry]) => followRoute(entry, rest, key === undefined ? name : `${key}/${name}`));
   }
+};
+
+/**
+ * The texts an object of the type holds in password fields, at any depth, so that no summary of it shows one.
+ */
+export const readSecrets = (type: Type.AnyEntity, object: object): Set<string> => {
+  const secrets = new Set<string>();
+  const collect = (value: unknown): void => {
+    if (typeof value === 'string') {
+      value && secrets.add(value);
+    } else if (typeof value === 'object' && value !== null && !Ref.isRef(value)) {
+      Object.values(value).forEach(collect);
+    }
+  };
+  const visit = (node: SchemaAST.AST, value: unknown): void => {
+    if (value === undefined || value === null || Ref.isRef(value)) {
+      return;
+    }
+    const ast = unwrap(node);
+    if ([node, ast].some((candidate) => kindOfFormat(candidate) === TypeFormat.Password)) {
+      collect(value);
+      return;
+    }
+    if (typeof value !== 'object') {
+      return;
+    }
+    switch (ast._tag) {
+      case 'Objects': {
+        const named = ast.propertySignatures.map(({ name }) => String(name));
+        ast.propertySignatures.forEach(({ name, type }) => visit(type, Reflect.get(value, name)));
+        Object.entries(value)
+          .filter(([name]) => !named.includes(name))
+          .forEach(([, entry]) => ast.indexSignatures.forEach(({ type }) => visit(type, entry)));
+        break;
+      }
+      case 'Arrays':
+        Array.isArray(value) &&
+          value.forEach((item, index) =>
+            (index < ast.elements.length ? [ast.elements[index]] : ast.rest).forEach((element) => visit(element, item)),
+          );
+        break;
+      case 'Union':
+        ast.types.forEach((member) => visit(member, value));
+        break;
+    }
+  };
+  visit(Type.getSchema(type).ast, object);
+  return secrets;
 };
 
 /** The typename a type's URI names, unless it stands for any object. */
@@ -366,14 +417,14 @@ type RefVisit = Pick<SchemaRef, 'properties' | 'owned'> & { route: RefRoute };
 /** Every ref in the schema, those inside nested structs, arrays, maps and unions included, once for each path. */
 const readRefs = (root: SchemaAST.AST, resolve: Resolve): SchemaRef[] => {
   const refs = new Map<string, SchemaRef>();
-  const addRef = ({ properties, owned, route }: RefVisit, target: string | undefined) => {
+  const addRef = ({ properties, owned, route }: RefVisit, targets: readonly string[]) => {
     const path = properties.map(({ name }) => name).join('.');
     const known = refs.get(path);
     const isKnown = known?.routes.some((other) => JSON.stringify(other) === JSON.stringify(route));
     refs.set(path, {
       path,
       properties,
-      targets: [...new Set([...(known?.targets ?? []), ...(target ? [target] : [])])],
+      targets: [...new Set([...(known?.targets ?? []), ...targets])],
       many: known?.many || route.some(({ kind }) => kind !== 'property'),
       keyed: known?.keyed || route.some(({ kind }) => kind === 'entries'),
       owned: known?.owned || owned,
@@ -385,9 +436,13 @@ const readRefs = (root: SchemaAST.AST, resolve: Resolve): SchemaRef[] => {
     if (ancestors.includes(ast)) {
       return;
     }
-    const uri = Ref.getReferenceTarget(ast);
-    if (uri) {
-      addRef(at, resolve(uri));
+    // A ref to a union of types names each member; one to any object names none.
+    const uris = Ref.getReferenceTargets(ast);
+    if (uris.length > 0) {
+      addRef(
+        at,
+        uris.flatMap((uri) => resolve(uri) ?? []),
+      );
       return;
     }
     const below = [...ancestors, ast];

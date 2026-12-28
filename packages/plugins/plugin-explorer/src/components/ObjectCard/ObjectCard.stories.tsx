@@ -130,7 +130,7 @@ const DefaultStory = ({ selectedRef: initialRef, onRefSelect, ...props }: Object
         {...props}
         selectedRef={selectedRef}
         onRefSelect={(path) => {
-          setSelectedRef(path);
+          setSelectedRef((current) => (current === path ? undefined : path));
           onRefSelect?.(path);
         }}
       />
@@ -153,7 +153,7 @@ const LIST: ObjectCardProps[] = [
 ];
 
 const TypesStory = () => {
-  const [current, setCurrent] = useState(organization.id);
+  const [current, setCurrent] = useState<string | undefined>(organization.id);
   const [ref, setRef] = useState<{ id: string; path: string }>();
   return (
     <ScrollArea.Root orientation='vertical' classNames='w-80 h-dvh'>
@@ -167,12 +167,13 @@ const TypesStory = () => {
             selected={object.id === current}
             selectedRef={ref?.id === object.id ? ref.path : undefined}
             onSelect={() => {
-              setCurrent(object.id);
+              setCurrent(object.id === current && ref === undefined ? undefined : object.id);
               setRef(undefined);
             }}
             onRefSelect={(path) => {
-              setCurrent(object.id);
-              setRef({ id: object.id, path });
+              const isSelected = ref?.id === object.id && ref.path === path;
+              setCurrent(isSelected ? undefined : object.id);
+              setRef(isSelected ? undefined : { id: object.id, path });
             }}
           />
         ))}

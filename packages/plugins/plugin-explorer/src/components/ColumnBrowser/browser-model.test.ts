@@ -17,6 +17,7 @@ import {
   getColumnTypenames,
   getSourceId,
   pickSource,
+  reconcileBrowser,
   selectCard,
   selectRef,
   setFilter,
@@ -213,6 +214,24 @@ describe('pickSource and setFilter', () => {
     const filtered = setFilter(state, 0, 'ini');
     expect(filtered.columns[0]).toEqual({ ...state.columns[0], filter: 'ini' });
     expect(filtered.columns[1]).toEqual(state.columns[1]);
+  });
+});
+
+describe('reconcileBrowser', () => {
+  const state = selectCard(createBrowser(ORGANIZATION), 0, cyberdyne, { types: TYPES });
+  const without = (typename: string) => TYPES.filter((type) => Type.getTypename(type) !== typename);
+
+  test('keeps a state whose types are all known', ({ expect }) => {
+    expect(reconcileBrowser(state, TYPES)).toBe(state);
+  });
+
+  test('closes the columns from the one whose type is gone, and clears the selection that led to it', ({ expect }) => {
+    expect(sourcesOf(state)).toEqual([`type:${ORGANIZATION}`, `incoming:${PERSON}#organization`]);
+    expect(reconcileBrowser(state, without(PERSON))).toEqual(createBrowser(ORGANIZATION));
+  });
+
+  test('has no state to keep when the type of the first column is gone', ({ expect }) => {
+    expect(reconcileBrowser(state, without(ORGANIZATION))).toBeUndefined();
   });
 });
 

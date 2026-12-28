@@ -62,10 +62,10 @@ export const createDatabaseSource = (
   /** The id each URI names, without those of nothing known; undefined until all are looked up. */
   const readIds = (get: Atom.AtomContext, uris: readonly string[]): ReadonlyMap<string, string> | undefined => {
     const local = uris.flatMap((uri): [string, string][] => {
-      const id = localIdOf(uri);
+      const id = localIdOf(db, uri);
       return id ? [[uri, id]] : [];
     });
-    const addresses = uris.filter((uri) => !localIdOf(uri));
+    const addresses = uris.filter((uri) => !localIdOf(db, uri));
     if (addresses.length === 0) {
       return new Map(local);
     }
@@ -135,13 +135,18 @@ export const createDatabaseSource = (
         if (!found) {
           return undefined;
         }
-        const truncated = unique.length > wanted.length;
         const missing = wanted.filter((uri) => !ids.has(uri)).length + known.length - found.entities.length;
         return {
-          ...matchPage(inOrder(found.entities, known), options),
-          truncated,
-          ...(truncated && options.filter.trim() && { searchedFirst: true }),
-          ...(found.failed && { failed: true }),
+          // An owner that was not read may hold targets too.
+          ...matchAnswer(
+            {
+              entities: inOrder(found.entities, known),
+              cut: unique.length > wanted.length || owners.cut || found.cut,
+              failed: owners.failed || found.failed,
+            },
+            options,
+            get,
+          ),
           ...(missing > 0 && { missing }),
         };
       }),
@@ -152,8 +157,8 @@ export const createDatabaseSource = (
       if (!type || !ref) {
         return Atom.make(EMPTY_PAGE);
       }
-      const local = anchors.filter(({ uri }) => localIdOf(uri));
-      const mounted = anchors.filter(({ uri }) => !localIdOf(uri));
+      const local = anchors.filter(({ uri }) => localIdOf(db, uri));
+      const mounted = anchors.filter(({ uri }) => !localIdOf(db, uri));
       return unionPages(
         [
           ...(local.length > 0 ? [localReferrers(db, type, ref, local, options)] : []),
@@ -200,8 +205,17 @@ export const createDatabaseSource = (
   };
 };
 
-/** The id of the object of a space that a URI names; undefined for one held elsewhere, such as a mounted row. */
-const localIdOf = (uri: string): string | undefined => (EID.isEID(uri) ? EID.getEntityId(uri) : undefined);
+/**
+ * The id of the object of the database's space that a URI names; undefined for one held elsewhere, such as a mounted
+ * row or an object of another space, which an object here with the same id must not stand in for.
+ */
+const localIdOf = (db: Database.Database, uri: string): string | undefined => {
+  if (!EID.isEID(uri)) {
+    return undefined;
+  }
+  const spaceId = EID.getSpaceId(uri);
+  return spaceId === undefined || spaceId === db.spaceId ? EID.getEntityId(uri) : undefined;
+};
 
 const selectAnchors = (anchors: readonly BrowserAnchor[]) =>
   Query.select(Filter.id(...anchors.map(({ id }) => id).filter((id) => Obj.ID.isValid(id))));
@@ -231,15 +245,17 @@ const localReferrers = (
   return Atom.make((get) => {
     const answer = get(referrers);
     return (
-      answer && {
-        ...toPage(answer, options),
-        ...matchPage(
-          answer.entities.filter((entity) =>
-            readRefTargets(ref, get(Entity.atom(entity))).some(({ ref }) => ids.has(localIdOf(ref.uri) ?? '')),
+      answer &&
+      matchAnswer(
+        {
+          ...answer,
+          entities: answer.entities.filter((entity) =>
+            readRefTargets(ref, get(Entity.atom(entity))).some(({ ref }) => ids.has(localIdOf(db, ref.uri) ?? '')),
           ),
-          options,
-        ),
-      }
+        },
+        options,
+        get,
+      )
     );
   });
 };
@@ -300,11 +316,13 @@ const pageOf = (
   db: Database.Database,
   query: Query.Query<Entity.Unknown>,
   options: BrowserPageOptions,
-): BrowserPageAtom =>
-  Atom.map(
-    live(db.query(options.filter.trim() ? query : query.limit(options.limit + 1))),
-    (answer) => answer && { ...toPage(answer, options), ...matchPage(answer.entities, options) },
-  );
+): BrowserPageAtom => {
+  const answers = live(db.query(options.filter.trim() ? query : query.limit(options.limit + 1)));
+  return Atom.make((get) => {
+    const answer = get(answers);
+    return answer && matchAnswer(answer, options, get);
+  });
+};
 
 const unionPages = (pages: BrowserPageAtom[], limit: number): BrowserPageAtom => {
   const [only] = pages;
@@ -377,14 +395,23 @@ const toPage = ({ entities, cut, failed }: Answer, { limit }: Pick<BrowserPageOp
   ...(failed && { failed }),
 });
 
-/** The part of a page that a search in memory decides. */
-const matchPage = (
-  entities: readonly Entity.Unknown[],
+/**
+ * The page of an answer whose text is searched in memory. It keeps what the answer says of its sources, and reads each
+ * object through its atom, so that a change to its text is a change to the page.
+ */
+const matchAnswer = (
+  { entities, cut, failed }: Answer,
   { filter, limit }: BrowserPageOptions,
-): Pick<BrowserPage, 'entities' | 'truncated'> => {
+  get: Atom.AtomContext,
+): BrowserPage => {
   const words = wordsOf(filter);
-  const matching = words.length > 0 ? entities.filter((entity) => matches(entity, words)) : entities;
-  return { entities: matching.slice(0, limit), truncated: matching.length > limit };
+  const matching = words.length > 0 ? entities.filter((entity) => matches(get(Entity.atom(entity)), words)) : entities;
+  return {
+    entities: matching.slice(0, limit),
+    truncated: cut || matching.length > limit,
+    ...(cut && words.length > 0 && { searchedFirst: true }),
+    ...(failed && { failed: true }),
+  };
 };
 
 const inOrder = (entities: readonly Entity.Unknown[], ids: readonly string[]): Entity.Unknown[] => {
@@ -395,7 +422,7 @@ const inOrder = (entities: readonly Entity.Unknown[], ids: readonly string[]): E
 const wordsOf = (text: string): string[] => text.toLowerCase().split(/\s+/).filter(Boolean);
 
 /** Whether each word is somewhere in the object's text, as the index has it. */
-const matches = (entity: Entity.Unknown, words: string[]): boolean => {
+const matches = (entity: Entity.Unknown | Entity.Snapshot, words: string[]): boolean => {
   const text = textsOf(entity).join('\n').toLowerCase();
   return words.every((word) => text.includes(word));
 };

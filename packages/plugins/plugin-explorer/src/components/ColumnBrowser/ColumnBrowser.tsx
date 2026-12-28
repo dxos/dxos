@@ -19,6 +19,7 @@ import {
   getSelectionKey,
   getSourceId,
   pickSource,
+  reconcileBrowser,
   selectCard,
   selectRef,
   setFilter,
@@ -54,8 +55,10 @@ export const ColumnBrowser = ({
 
   // Until something is chosen the first column follows the counts, which arrive after the first render.
   const [chosen, setChosen] = useState<BrowserState>();
-  const state = chosen ?? initial;
-  const update = (change: (state: BrowserState) => BrowserState) => setChosen((current) => change(current ?? initial));
+  // A plugin that is turned off takes its types with it, while the browser stays mounted.
+  const state = useMemo(() => (chosen && reconcileBrowser(chosen, types)) ?? initial, [chosen, types, initial]);
+  const update = (change: (state: BrowserState) => BrowserState) =>
+    setChosen((current) => change((current && reconcileBrowser(current, types)) ?? initial));
 
   return (
     <ScrollArea.Root orientation='horizontal' classNames={['w-full', classNames]}>

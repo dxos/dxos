@@ -161,6 +161,7 @@ describe('column browser over a mount', () => {
 
       const products = await read(source.targets(items.entities.map(anchorOf), 'product', all));
       expect(products.missing).toBeUndefined();
+      expect(products.entities.length).toBeGreaterThan(0);
       expect(products.entities.every(Obj.instanceOf(Product))).toBe(true);
       const contacts = await read(source.targets(orders.entities.map(anchorOf), 'contact', all));
       expect(contacts.entities.length).toBeGreaterThan(0);

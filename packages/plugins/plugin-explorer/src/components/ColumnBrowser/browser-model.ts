@@ -286,6 +286,18 @@ export const pickSource = ({ columns }: BrowserState, index: number, source: Col
   ],
 });
 
+/**
+ * The state without what a type that is no longer known left in it: the columns from the first that lists such a type
+ * are closed, and the one before it has nothing selected. Undefined when the first column lists one.
+ */
+export const reconcileBrowser = (state: BrowserState, types: readonly Type.AnyEntity[]): BrowserState | undefined => {
+  const known = new Set(types.map((type) => Type.getTypename(type)));
+  const stale = state.columns.findIndex(
+    ({ source }) => source !== undefined && source.kind !== 'ref' && !known.has(source.typename),
+  );
+  return stale < 0 ? state : stale === 0 ? undefined : clearSelection(state, stale - 1);
+};
+
 /** Narrows a column. A selected object that no longer matches stays selected, so the columns after it stay. */
 export const setFilter = ({ columns }: BrowserState, index: number, filter: string): BrowserState => ({
   columns: columns.map((column, at) => (at === index ? { ...column, filter } : column)),

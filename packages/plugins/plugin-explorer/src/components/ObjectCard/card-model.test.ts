@@ -79,6 +79,18 @@ describe('createCardModel', () => {
     });
   });
 
+  test('masks a secret in a list, in a struct and as a title', ({ expect }) => {
+    const vault = Obj.make(Vault, {
+      key: 'hunter2',
+      tokens: ['alpha', 'beta'],
+      login: { user: 'ada', password: 'hunter3' },
+    });
+    const model = createCardModel(Vault, vault);
+    expect(valuesOf(model)).toEqual({ key: '••••••', tokens: '••••••', login: 'ada ••••••' });
+    expect(JSON.stringify(model)).not.toMatch(/hunter|alpha|beta/);
+    expect(model.label).toBe(vault.id.slice(-8));
+  });
+
   test('summarizes lists and structs', ({ expect }) => {
     const nested = Obj.make(Nested, {
       tags: ['one', 'two', 'three', 'four', 'five'],
@@ -290,6 +302,16 @@ class Sample extends Type.makeObject<Sample>(DXN.make('com.example.type.sample',
     place: Format.GeoPoint,
     secret: Schema.String.pipe(Format.FormatAnnotation.set(Format.TypeFormat.Password)),
   }),
+) {}
+
+const Password = Schema.String.pipe(Format.FormatAnnotation.set(Format.TypeFormat.Password));
+
+class Vault extends Type.makeObject<Vault>(DXN.make('com.example.type.vault', '0.1.0'))(
+  Schema.Struct({
+    key: Password,
+    tokens: Schema.Array(Password),
+    login: Schema.Struct({ user: Schema.String, password: Password }),
+  }).pipe(Annotation.LabelAnnotation.set(['key'])),
 ) {}
 
 class Nested extends Type.makeObject<Nested>(DXN.make('com.example.type.nested', '0.1.0'))(
