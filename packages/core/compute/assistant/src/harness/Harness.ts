@@ -1121,8 +1121,6 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
               yield* SelfWakesCell.set(selfWakes);
             }
             yield* Trace.emitRequestPhase('preparing');
-            // No lane runs between two runs of the scheduler, so a thread still open now died with an earlier process.
-            yield* TrajectoryStore.endAbandonedThreads(feed, { pending: state.pendingMessages, policy: threadPolicy });
             yield* runLanes(
               {
                 pending: Effect.map(sessionStore.loadPending(feed), ({ pendingMessages }) =>
@@ -1530,9 +1528,6 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       yield* Effect.forEach(children, (child) => host.stopChild(child), { discard: true });
       toolResults = [];
       yield* ToolResultsCell.set(toolResults);
-      if (threading !== undefined) {
-        yield* TrajectoryStore.endAbandonedThreads(feed, { pending: [], policy: threadPolicy });
-      }
       wakeAt = undefined;
       settled = false;
       return withdrawn.map((message) => message.id);

@@ -22,13 +22,14 @@ import { log } from '@dxos/log';
 import { McpServer } from '@dxos/mcp-server';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+import * as CodingCapabilities from '@dxos/plugin-coding/CodingCapabilities';
+import type * as State from '@dxos/plugin-coding/State';
 import { toPublicKey } from '@dxos/protocols/buf';
 import { isTauri } from '@dxos/util';
 
 import { AgentError } from '../errors.ts';
 import * as ClaudeCapabilities from '../types/ClaudeCapabilities.ts';
 import * as Settings from '../types/Settings.ts';
-import * as State from '../types/State.ts';
 import * as AcpAgent from './AcpAgent.ts';
 import * as ComposerMcp from './ComposerMcp.ts';
 import * as McpProxy from './McpProxy.ts';
@@ -106,7 +107,7 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
       return atom && registry ? registry.get(atom) : undefined;
     };
     const state = (): State.State | undefined => {
-      const [atom] = manager.getAll(ClaudeCapabilities.State);
+      const [atom] = manager.getAll(CodingCapabilities.State);
       const [registry] = manager.getAll(Capabilities.AtomRegistry);
       return atom && registry ? registry.get(atom) : undefined;
     };

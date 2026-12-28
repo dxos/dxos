@@ -9,4 +9,3 @@ export * as ClaudeCodeOperation from './ClaudeCodeOperation.ts';
 export * as ClaudeEvents from './ClaudeEvents.ts';
 export * as ClaudeManagedAgent from './ClaudeManagedAgent.ts';
 export * as Settings from './Settings.ts';
-export * as State from './State.ts';

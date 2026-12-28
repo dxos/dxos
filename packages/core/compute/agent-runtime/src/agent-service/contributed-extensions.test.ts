@@ -17,8 +17,7 @@ import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { Alarm, type Extension, TrajectoryStore } from '@dxos/assistant';
 import * as NodeMachine from '@dxos/compute-runtime/node-machine';
 import * as MachineService from '@dxos/compute/MachineService';
-import * as Workspace from '@dxos/compute/Workspace';
-import { Database, type Feed } from '@dxos/echo';
+import { type Feed } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
 import { Message } from '@dxos/types';
@@ -31,8 +30,6 @@ const { text, scriptedAiService } = ScriptedLanguageModel;
 
 EntityId.dangerouslyDisableRandomness();
 
-const DEVICE = 'this-device';
-
 /** Past the size at which a session summarizes its history. */
 const LONG_PROMPT = 'word '.repeat(100_000);
 
@@ -44,10 +41,10 @@ const layer = (contributed: readonly Extension.Definition[], machines?: Layer.La
     ...(machines ? { extraServices: machines } : {}),
   });
 
-/** Keeps the text of the folder's `NOTES.md` in view with a service of the process, and says why when it cannot. */
-const notes: Extension.Definition = {
+/** Keeps the text of the file at `path` in view with a service of the process, and says why when it cannot. */
+const notes = (path: () => string): Extension.Definition => ({
   key: 'com.example.extension.notes',
-  make: Effect.fnUntraced(function* ({ chat }) {
+  make: Effect.fnUntraced(function* () {
     const machines = Option.getOrUndefined(yield* Effect.serviceOption(MachineService.MachineService));
     if (!machines) {
       return { name: 'notes', restate: () => Effect.succeed(['Notes: no machines.']) };
@@ -55,20 +52,15 @@ const notes: Extension.Definition = {
     return {
       name: 'notes',
       restate: () =>
-        Effect.gen(function* () {
-          const folder = yield* Workspace.resolve(chat, DEVICE);
-          if (!folder) {
-            return ['Notes: no folder.'];
-          }
-          const { bytes } = yield* folder.machine.readFile('NOTES.md');
-          return [`Notes: ${new TextDecoder().decode(bytes)}`];
-        }).pipe(
+        MachineService.host.pipe(
+          Effect.flatMap((host) => host.readFile(path())),
+          Effect.map(({ bytes }) => [`Notes: ${new TextDecoder().decode(bytes)}`]),
           Effect.provideService(MachineService.MachineService, machines),
           Effect.catch((error) => Effect.succeed([`Notes: ${error.name}.`])),
         ),
     };
   }),
-};
+});
 
 const readNotes = (feed: Feed.Feed) =>
   Effect.map(TrajectoryStore.history(feed), (messages) =>
@@ -84,30 +76,28 @@ const prompt = Effect.fnUntraced(function* (session: AgentService.SessionHandle,
 
 describe('contributed extensions (scripted)', () => {
   let folder: string;
+  const file = () => join(folder, 'NOTES.md');
   beforeEach(() => {
     folder = mkdtempSync(join(tmpdir(), 'dx-extension-'));
   });
   afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
   it.effect(
-    "a file of the session's folder is said once, again when it changes, and again after a summary",
+    'a text is said once, again when it changes, and again after a summary',
     Effect.fnUntraced(
       function* (_) {
-        writeFileSync(join(folder, 'NOTES.md'), 'one');
+        writeFileSync(file(), 'one');
         const session = yield* AgentService.createSession();
-        Workspace.setHostPath(session.chat, DEVICE, folder);
-        yield* Database.flush();
-
         yield* prompt(session, 'First.');
         yield* prompt(session, 'Second.');
         expect(yield* readNotes(session.feed)).toEqual(['Notes: one']);
 
-        writeFileSync(join(folder, 'NOTES.md'), 'two');
+        writeFileSync(file(), 'two');
         yield* prompt(session, 'Third.');
         expect(yield* readNotes(session.feed)).toEqual(['Notes: one', 'Notes: two']);
 
         // Put back as it was: the model last read the other text.
-        writeFileSync(join(folder, 'NOTES.md'), 'one');
+        writeFileSync(file(), 'one');
         yield* prompt(session, LONG_PROMPT);
         expect(yield* readNotes(session.feed)).toEqual(['Notes: one', 'Notes: two', 'Notes: one']);
 
@@ -122,30 +112,7 @@ describe('contributed extensions (scripted)', () => {
         yield* prompt(session, 'Sixth.');
         expect(yield* readNotes(session.feed)).toHaveLength(4);
       },
-      Effect.provide(layer([notes], NodeMachine.layer)),
-      TestHelpers.provideTestContext,
-    ),
-    { timeout: 30_000 },
-  );
-
-  it.effect(
-    'a folder on another device is an error to the extension, and setting one here takes effect at the next turn',
-    Effect.fnUntraced(
-      function* (_) {
-        writeFileSync(join(folder, 'NOTES.md'), 'here');
-        const session = yield* AgentService.createSession();
-        yield* prompt(session, 'First.');
-        Workspace.setHostPath(session.chat, 'another-device', folder);
-        yield* prompt(session, 'Second.');
-        Workspace.setHostPath(session.chat, DEVICE, folder);
-        yield* prompt(session, 'Third.');
-        expect(yield* readNotes(session.feed)).toEqual([
-          'Notes: no folder.',
-          'Notes: WorkspaceUnavailable.',
-          'Notes: here',
-        ]);
-      },
-      Effect.provide(layer([notes], NodeMachine.layer)),
+      Effect.provide(layer([notes(file)], NodeMachine.layer)),
       TestHelpers.provideTestContext,
     ),
     { timeout: 30_000 },
@@ -202,7 +169,7 @@ describe('contributed extensions (scripted)', () => {
               }),
           },
           { key: 'com.example.extension.absent', make: () => Effect.succeed(undefined) },
-          notes,
+          notes(file),
         ]),
       ),
       TestHelpers.provideTestContext,

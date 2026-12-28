@@ -16,6 +16,7 @@ import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
 import type * as ComputeAgent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';
 import type * as Process from '@dxos/compute/Process';
+import type * as Skill from '@dxos/compute/Skill';
 import { type Database, type Obj, type Ref, type Registry } from '@dxos/echo';
 import type { DXN } from '@dxos/keys';
 import { type Message } from '@dxos/types';
@@ -169,6 +170,16 @@ export const SessionProcess = Capability.make<SessionProcessDefinition>()(
  */
 export const HarnessExtension = Capability.make<Extension.Definition>()(
   `${AssistantNamespace.key}.capability.harnessExtension`,
+);
+
+/** An aspect of a chat that one made from it, by a fork or a delegation, takes over; see `Agent.SessionAspect`. */
+export const SessionAspect = Capability.make<ComputeAgent.SessionAspect>()(
+  `${AssistantNamespace.key}.capability.sessionAspect`,
+);
+
+/** A skill every chat has unless its reader turned it off, by its key in the registry; also contribute the skill itself. */
+export const DefaultSkill = Capability.make<Ref.Ref<Skill.Skill>>()(
+  `${AssistantNamespace.key}.capability.defaultSkill`,
 );
 
 /**

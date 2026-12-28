@@ -156,10 +156,10 @@
       "types": "./dist/types/src/skills/plugin-manager/PluginManagerSkill.d.ts",
       "import": "./dist/lib/PluginManagerSkill.mjs"
     },
-    "./RepositorySkill": {
-      "source": "./src/skills/repository/RepositorySkill.ts",
-      "types": "./dist/types/src/skills/repository/RepositorySkill.d.ts",
-      "import": "./dist/lib/RepositorySkill.mjs"
+    "./SessionAspects": {
+      "source": "./src/types/SessionAspects.ts",
+      "types": "./dist/types/src/types/SessionAspects.d.ts",
+      "import": "./dist/lib/SessionAspects.mjs"
     },
     "./Settings": {
       "source": "./src/types/Settings.ts",
@@ -258,7 +258,6 @@
     "@dxos/effect": "workspace:*",
     "@dxos/errors": "workspace:*",
     "@dxos/graph": "workspace:*",
-    "@dxos/halo": "workspace:*",
     "@dxos/halo-react": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
@@ -282,7 +281,6 @@
     "@dxos/plugin-status-bar": "workspace:*",
     "@dxos/plugin-tasks": "workspace:*",
     "@dxos/plugin-transcription": "workspace:*",
-    "@dxos/protocols": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
     "@dxos/react-list": "workspace:*",
@@ -309,8 +307,7 @@
     "@dxos/util": "workspace:*",
     "@effect/ai-openai": "catalog:",
     "@effect/atom-react": "catalog:",
-    "effect": "catalog:",
-    "yaml": "catalog:"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@dxos/assistant-toolkit": "workspace:*",
@@ -323,6 +320,7 @@
     "@dxos/plugin-preview": "workspace:*",
     "@dxos/plugin-table": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
+    "@dxos/protocols": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-syntax-highlighter": "workspace:*",

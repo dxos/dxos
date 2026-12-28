@@ -3,16 +3,18 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 
-import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { feedHeadCursorAtom, markFeedRead } from '@dxos/schema';
 
 import * as Agent from './Agent.ts';
+import * as Project from './types/Project.ts';
 
 class Note extends Type.makeObject<Note>(DXN.make('com.example.type.note', '0.1.0'))(
   Schema.Struct({ text: Schema.String }),
@@ -58,5 +60,47 @@ describe('Agent.unreadAtom', () => {
 
     read();
     await expect.poll(unread).toEqual([false, false]);
+  });
+});
+
+describe('Agent.makeSessionAspect', () => {
+  const ColorAnnotation = Annotation.make({ id: 'org.dxos.annotation.testColor', schema: Schema.String });
+  const paint = (object: Obj.Unknown, value: string) =>
+    Obj.update(object, (object) => {
+      Annotation.set(object, ColorAnnotation, value);
+    });
+  const color = Agent.makeSessionAspect<string>({
+    get: (object) => Option.getOrUndefined(Annotation.get(object, ColorAnnotation)),
+    set: paint,
+  });
+  const makeSession = (project?: Project.Project) =>
+    Agent.makeSession({ feed: Ref.make(Feed.make()), ...(project ? { [Obj.Parent]: project } : {}) });
+
+  test("a session has its own value, else its project's, else none", ({ expect }) => {
+    const project = Project.make({ name: 'Project' });
+    const session = makeSession(project);
+    expect(color.get(session)).toBeUndefined();
+    paint(project, 'red');
+    expect(color.get(session)).toBe('red');
+    paint(session, 'blue');
+    expect(color.get(session)).toBe('blue');
+  });
+
+  test('a session made from another takes its value, and the default of a project it is not in', ({ expect }) => {
+    const project = Project.make({ name: 'Project' });
+    paint(project, 'red');
+    const source = makeSession(project);
+    const [inside, outside, unrelated] = [makeSession(project), makeSession(), makeSession()];
+    color.inherit(inside, source);
+    color.inherit(outside, source);
+    color.inherit(unrelated, makeSession());
+
+    // The one in the project still follows it; the one outside keeps what it was made with.
+    paint(project, 'green');
+    expect([inside, outside, unrelated].map(color.get)).toEqual(['green', 'red', undefined]);
+
+    paint(source, 'blue');
+    color.inherit(inside, source);
+    expect(color.get(inside)).toBe('blue');
   });
 });

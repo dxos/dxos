@@ -244,6 +244,11 @@ export interface Options {
   /** Lifecycle hooks the agent process can run (see `SessionProcessOptions.hooks`). */
   hooks?: () => readonly Hook.Definition[];
   /**
+   * What a session that another one delegates to takes over from it, beside its skills, context and instructions. Read
+   * at each delegation.
+   */
+  aspects?: () => readonly Agent.SessionAspect[];
+  /**
    * The authority a local session's process is spawned with when the open names none, such as a session another agent
    * delegated to: it runs on its own agent's permissions, never the caller's.
    */
@@ -553,20 +558,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
               Effect.flatMap((next) => next.submitPrompt(prompt, submitOptions)),
               Effect.provide(databaseContext),
             );
-          // Under the session's lock, so no process that a next prompt starts runs threads beside this. Threads on
-          // EDGE are left to its next process, as what the last one wrote may not have reached this device.
-          const endThreads = Effect.gen(function* () {
-            // Threads may be switched off since this process opened some, so that does not decide whether to end them.
-            const policy = opts?.threading?.()?.policy;
-            const current = sessionCache.get(chat.id);
-            if (location !== 'edge' && current?.handle === handle) {
-              yield* TrajectoryStore.endAbandonedThreads(feed, {
-                pending: [],
-                policy: { ...TrajectoryStore.DEFAULT_THREAD_POLICY, ...policy },
-              });
-            }
-          }).pipe(lockFor(chat.id).withPermits(1), Effect.provide(databaseContext));
-          const session = makeSession(handle, chat, feed, releaseSession, endThreads, isFinished, resubmit);
+          const session = makeSession(handle, chat, feed, releaseSession, isFinished, resubmit);
           sessionCache.set(chat.id, {
             model,
             harness,
@@ -810,7 +802,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
                     yield* Database.resolve(target.agent, Agent.Agent).pipe(Effect.orDie),
                     request,
                   )
-                : yield* prepareSessionDelegation(caller, request, target.session);
+                : yield* prepareSessionDelegation(caller, request, target.session, opts?.aspects?.());
             yield* prepare(plan.receiver);
             const handle = yield* handleFor(plan.receiver, undefined, { turn: true });
             yield* handle.submitPrompt(plan.prompt, plan.sender ? { sender: plan.sender } : undefined);
@@ -956,7 +948,6 @@ const makeSession = (
   chat: Agent.Session,
   feed: Feed.Feed,
   releaseSession: () => void,
-  endThreads: Effect.Effect<void>,
   isFinished: Effect.Effect<boolean>,
   resubmit: (prompt: Agent.Event['content'], options?: PromptOptions) => Effect.Effect<void>,
 ): SessionHandle => ({
@@ -1001,6 +992,6 @@ const makeSession = (
   // The stopped turn's queue entry is NOT discarded here: `terminate` blocks while a tool holds the
   // turn open, so anything it did afterwards would land after the reader's next prompt. The next
   // process to spawn on this feed discards what it inherits instead (see `onSpawn` in agent-process).
-  terminate: () => process.terminate().pipe(Effect.andThen(endThreads), Effect.andThen(Effect.sync(releaseSession))),
+  terminate: () => process.terminate().pipe(Effect.tap(() => Effect.sync(releaseSession))),
   subscribeEphemeral: (options) => process.subscribeEphemeral(options),
 });

@@ -13,13 +13,12 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
-import * as Workspace from '@dxos/compute/Workspace';
 import { Database, Obj, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
-import { AssistantOperation } from '#types';
+import { AssistantOperation, SessionAspects } from '#types';
 
 const handler: Operation.WithHandler<typeof AssistantOperation.ForkChat> = AssistantOperation.ForkChat.pipe(
   Operation.withHandler(
@@ -67,8 +66,8 @@ const handler: Operation.WithHandler<typeof AssistantOperation.ForkChat> = Assis
         // Wire the forked chat as a companion and switch to it without navigating away.
         Agent.linkCompanion({ session: newChat, subject: companionTo });
       }
-      // After the fork is filed, which decides whether it can read its project's folder there.
-      Workspace.inherit(newChat, chat);
+      // After the fork is filed, which decides whether it can read its project's defaults there.
+      (yield* SessionAspects.Service).inherit(newChat, chat);
 
       if (companionTo) {
         yield* Database.flush();

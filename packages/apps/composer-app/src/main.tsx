@@ -244,10 +244,11 @@ const createAssetCache = async (isPwa: boolean, isTauri: boolean): Promise<Plugi
 };
 
 /**
- * Drawings are stored as this plugin's canvases, which nothing else draws, and it became a default after many profiles
- * had saved their list. By key, since not every plugin set holds it.
+ * Plugins that became a default after many profiles had saved their list: canvas, as drawings are stored as its
+ * canvases, which nothing else draws, and coding, as a page of a dev server has the dev shell, whose tools work in its
+ * folders. By key, since not every plugin set holds them.
  */
-const RECENT_DEFAULTS = ['org.dxos.plugin.canvas'];
+const RECENT_DEFAULTS = ['org.dxos.plugin.canvas', 'org.dxos.plugin.coding'];
 
 const createDedicatedWorker = () =>
   new Worker(new URL('./workers/dedicated-worker.ts', import.meta.url), {

@@ -329,6 +329,46 @@ export const peekProject = (session: Session): Project.Project | undefined => {
   return undefined;
 };
 
+/**
+ * A part of a session that is defined outside this module, such as where its work happens. It is stored on the session,
+ * or on its project as the default of the project's sessions.
+ */
+export type SessionAspect<T = unknown> = {
+  /** The session's own value, else its project's; `undefined` when neither has one. */
+  readonly get: (session: Session) => T | undefined;
+  /**
+   * Gives `session`, made from `source` by a delegation or a fork, the value `source` has of its own; else its
+   * project's, when `session` is not in that project and so cannot read it there. Called once `session` is filed.
+   */
+  readonly inherit: (session: Session, source: Session) => void;
+};
+
+/** A {@link SessionAspect} over how its value is stored. */
+export const makeSessionAspect = <T>({
+  get,
+  set,
+}: {
+  /** The value stored on `object` itself, a session or a project; `undefined` when it has none. */
+  readonly get: (object: Obj.Unknown) => T | undefined;
+  /** Stores `value`, which another object may hold, on `session`. */
+  readonly set: (session: Session, value: T) => void;
+}): SessionAspect<T> => {
+  const defaultOf = (session: Session): T | undefined => {
+    const project = peekProject(session);
+    return project && get(project);
+  };
+  return {
+    get: (session) => get(session) ?? defaultOf(session),
+    inherit: (session, source) => {
+      const value =
+        get(source) ?? (peekProject(session)?.id !== peekProject(source)?.id ? defaultOf(source) : undefined);
+      if (value !== undefined) {
+        set(session, value);
+      }
+    },
+  };
+};
+
 /** Loads the checklist in order, de-duplicated: a concurrent merge can land the same ref twice. */
 export const loadTasks = (session: Session): Effect.Effect<Task.Task[], never, Database.Service> =>
   Effect.gen(function* () {

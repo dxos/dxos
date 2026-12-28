@@ -114,6 +114,18 @@ type ServiceOptions
     createSession?: (about?: Object, name?: string) => Session  # makes a session, not yet saved [F-3.2]
     prepareSession?: (session: Session, about?: Object) => void # plugin context and model; safe to repeat [F-3.3]
     sessionOptions?: (session: Session) => OpenSessionOptions   # provider and location the caller did not name
+    aspects?: () => SessionAspect[]                             # what a delegated session takes over, read at each delegation [F-3.7]
+```
+
+```mdl
+type SessionAspect
+  desc: |
+    A part of a session that is defined outside `@dxos/compute`, such as the folder its work happens in. It is stored
+    on the session, or on a project as the default of its sessions. `Agent.makeSessionAspect` makes one from how its
+    value is read and stored.
+  fields:
+    get: (session: Session) => T | none                 # the session's own value, else its project's
+    inherit: (session: Session, source: Session) => void # gives a session made from `source` what it had there [F-3.7]
 ```
 
 ## Services
@@ -231,6 +243,12 @@ feat F-3: What the app injects
   req F-3.4:
     when: an operation sends an event
     then: it does not fire `AssistantEvents.Start`; plugin-assistant fires it from `onStart`
+  req F-3.7:
+    when: a session is made by a delegation or a fork, and the host names aspects
+    then: it takes over the source's own value of each; with none, that of the source's project, unless the new session is in that project and so reads it there
+  req F-3.8:
+    when: a session delegates in a host that names no aspects, such as EDGE
+    then: the new session is made and works as usual, without the caller's aspects
 ```
 
 ```mdl
@@ -544,4 +562,33 @@ decision D-31: What a session was opened with outlasts a change of its model and
   for: user:dmaretskyi
   affects: [F-3.5, F-3.6]
   why: A session opened on this device would otherwise move to EDGE with a new model, and one opened with restrictions could lose them.
+```
+
+```mdl
+decision D-32: `@dxos/compute` stays independent of coding. The workspace a session codes in is an aspect of the session.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [SessionAspect]
+```
+
+```mdl
+decision D-33: The core knows only that a session has aspects, each with a value of its own or its project's, which a session made from another takes over. The host gives the service a function that lists them. The workspace is one, defined in `@dxos/plugin-coding`. Fills in [D-32].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SessionAspect, ServiceOptions, F-3.7]
+  why: Delegating and forking have to copy a part of the session that they cannot name.
+  rejected:
+    - A registry that an annotation adds itself to, which knows only the modules that are loaded, so a value would silently not be taken over.
+    - Copying every annotation, which would also copy what belongs to one object, such as its companions.
+    - Making the aspect the annotation itself, as a cleared workspace is stored as an empty list, which has to read as none.
+```
+
+```mdl
+decision D-34: A host that names no aspects still delegates, and the new session has none of the caller's. EDGE is such a host today. Follows from [D-33].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.8]
+  why: The one aspect there is names a folder on a person's device, which EDGE cannot reach. A session that EDGE delegates to and that later runs on the device uses its project's folder, or has to be given one.
 ```

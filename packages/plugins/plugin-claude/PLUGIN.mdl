@@ -485,7 +485,7 @@ test QA-2: Assign a project task to Claude Code
   steps:
     - name: Enable the Claude plugin
       do: Open Plugins, filter for "Claude" and switch it on.
-      expect: Claude is enabled, and the Code plugin with it
+      expect: Claude is enabled, and the Code and Coding plugins with it
     - name: Create a project
       do: Click + on the space, choose Project, name it "Greeter" and save.
       expect: the project opens on its Overview, whose Config section has a Software group
@@ -526,7 +526,7 @@ test QA-3: Claude Code asks before every edit and command
   steps:
     - name: Enable the Claude plugin
       do: As QA-2.
-      expect: Claude is enabled, and the Code plugin with it
+      expect: Claude is enabled, and the Code and Coding plugins with it
     - name: Set coding agents to default permissions
       do: Open the Code plugin's settings and set "Coding agent permissions" to default.
       expect: the setting reads default
@@ -854,6 +854,15 @@ decision D-22: Folders in this plugin's device-local state (`State.repositories`
   rejected:
     - Teaching `Workspace.resolve` to fall back to `State.repositories`, which would couple shared workspace resolution to this plugin's legacy state.
     - Removing the stored folder once it is copied, which loses it when the copy is not saved, or when another device writes the project's first folder at the same time.
+```
+
+```mdl
+decision D-23: The code folder field, the folders this device kept before projects carried them, and their migration move to plugin-coding, which this plugin enables with itself. This plugin still works in the folder. Replaces where [D-17], [D-20] and [D-22] put them.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.6]
+  why: Composer's own agent and the dev shell work in the folder too, so it is not Claude's. The requirement of F-9.6 is F-1.1 of plugin-coding's spec.
 ```
 
 ## Appendix: Extension Definitions

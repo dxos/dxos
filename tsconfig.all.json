@@ -496,6 +496,9 @@
       "path": "packages/plugins/plugin-code-graph/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-coding/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-commerce/tsconfig.json"
     },
     {

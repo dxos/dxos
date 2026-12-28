@@ -196,6 +196,7 @@ describe('AiProtocolClient', () => {
         [
           [call('call_1'), call('call_2')],
           [call('call_3', signature), call('call_4')],
+          [call('call_5', { google: { other: 'kept' } })],
         ].flatMap((calls) => [
           Obj.make(Message.Message, { created: EPOCH, sender: { role: 'assistant' }, blocks: calls }),
           Obj.make(Message.Message, {
@@ -230,8 +231,14 @@ describe('AiProtocolClient', () => {
           );
         });
       const unsigned = { thoughtSignature: 'skip_thought_signature_validator' };
-      expect(yield* sentTo(GEMINI)).toEqual([unsigned, undefined, signature.google, undefined]);
-      expect(yield* sentTo()).toEqual([undefined, undefined, signature.google, undefined]);
+      expect(yield* sentTo(GEMINI)).toEqual([
+        unsigned,
+        undefined,
+        signature.google,
+        undefined,
+        { other: 'kept', ...unsigned },
+      ]);
+      expect(yield* sentTo()).toEqual([undefined, undefined, signature.google, undefined, { other: 'kept' }]);
     }),
   );
 

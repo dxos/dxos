@@ -10,12 +10,6 @@ export class ChatNotSpecifiedError extends BaseError.extend('ChatNotSpecifiedErr
 /** `sendToSession` was given an id that no chat in the space has. */
 export class ChatNotFoundError extends BaseError.extend('ChatNotFoundError', 'No such chat in the space.') {}
 
-/** `readRepositorySkill` found no such skill, or no repository to look in. */
-export class RepositorySkillNotFoundError extends BaseError.extend(
-  'RepositorySkillNotFoundError',
-  'No such skill in the repository.',
-) {}
-
 /** A comment-thread agent turn was asked for on a thread that is not yet saved. */
 export class CommentThreadNotPersistedError extends BaseError.extend(
   'CommentThreadNotPersistedError',

@@ -9,7 +9,7 @@ multi-string-replace edit tool, carried by a single vite server route (`vite dev
 that runs a shell script under a root. Nothing is mounted outside a vite server.
 
 The root of a call is the folder its session works in on this device, set by a person on the session or on its
-project (`@dxos/compute/Workspace`), else the dev server's configured root. A session whose folders are all on other
+project (`@dxos/plugin-coding/Workspace`), else the dev server's configured root. A session whose folders are all on other
 devices gets an error, and so does one whose folder is gone; neither runs in the configured root instead. The model
 chooses only a `cwd` inside the root.
 
@@ -377,4 +377,12 @@ decision D-14: The shell's tools learn which device they run on from the identit
   for: user:dmaretskyi
   affects: [op bash, op edits]
   why: An operation that needs the app's capabilities runs only in the app, and never on EDGE.
+```
+
+```mdl
+decision D-15: In a browser this plugin tells plugin-coding that the page reaches this machine's folders (`CodingCapabilities.LocalFolders`), which is what shows the folder fields. Builds on [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: The fields used to ask plugin-claude for an agent host, though this plugin's own tools work in the folder without one.
 ```

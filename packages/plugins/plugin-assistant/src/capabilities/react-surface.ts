@@ -31,7 +31,6 @@ import {
   PluginPrompt,
   PluginUrlPrompt,
   QuestionSurface,
-  SessionProperties,
   SpaceAssistantSettings,
   SpaceHomePrompt,
   ThreadCard,
@@ -111,12 +110,6 @@ export default Capability.makeModule(() =>
         id: 'objectProperties',
         filter: AppSurface.object(AppSurface.ObjectProperties, Agent.Agent),
         component: ToolkitHooks.unlessReadOnly(AgentProperties),
-        props: ({ data: { subject } }) => ({ subject }),
-      }),
-      Surface.create({
-        id: 'sessionProperties',
-        filter: AppSurface.object(AppSurface.ObjectProperties, Agent.Session),
-        component: ToolkitHooks.unlessReadOnly(SessionProperties),
         props: ({ data: { subject } }) => ({ subject }),
       }),
       Surface.create({

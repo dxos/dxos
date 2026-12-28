@@ -14,15 +14,9 @@ import type * as Protocol from '../agents/Protocol.ts';
 import type { AgentError } from '../errors.ts';
 import { ClaudeNamespace } from '../namespace.ts';
 import type * as SettingsModule from './Settings.ts';
-import type * as StateModule from './State.ts';
 
 export const Settings = Capability.makeSingleton<Atom.Writable<SettingsModule.Settings>>()(
   `${ClaudeNamespace.key}.capability.settings`,
-);
-
-/** What the plugin keeps on this device only. */
-export const State = Capability.makeSingleton<Atom.Writable<StateModule.State>>()(
-  `${ClaudeNamespace.key}.capability.state`,
 );
 
 /**

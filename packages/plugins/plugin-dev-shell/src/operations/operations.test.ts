@@ -18,11 +18,11 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
-import * as Workspace from '@dxos/compute/Workspace';
 import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { Identity } from '@dxos/halo';
+import * as Workspace from '@dxos/plugin-coding/Workspace';
 
 import { DevShellOperationHandlerSet } from '#operations';
 import { DevServerMachine } from '#shell';

@@ -22,7 +22,7 @@ import * as Hook from '@dxos/compute/Hook';
 import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
 import * as DatabaseSkill from '@dxos/plugin-space/DatabaseSkill';
 
-import { AssistantSkill, PluginManagerSkill, RepositorySkill, TurnReviewSkill } from '#skills';
+import { AssistantSkill, PluginManagerSkill, TurnReviewSkill } from '#skills';
 
 import { AssistantNamespace } from '../namespace.ts';
 
@@ -50,7 +50,6 @@ const skillDefinition = Effect.fnUntraced(function* () {
       SkillManagerSkill,
       DelegationSkill,
       AlarmSkill,
-      RepositorySkill,
       TurnReviewSkill,
     ]),
     Capability.contributeAll(

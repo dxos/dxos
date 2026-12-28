@@ -101,6 +101,7 @@
     "@dxos/halo": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/plugin-claude": "workspace:*",
+    "@dxos/plugin-coding": "workspace:*",
     "@dxos/plugin-projects": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
     "@dxos/types": "workspace:*",

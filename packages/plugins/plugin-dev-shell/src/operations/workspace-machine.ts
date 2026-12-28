@@ -6,8 +6,8 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 
 import * as Agent from '@dxos/compute/Agent';
-import * as Workspace from '@dxos/compute/Workspace';
 import { Identity } from '@dxos/halo';
+import * as Workspace from '@dxos/plugin-coding/Workspace';
 
 import { DevServerMachine } from '#shell';
 

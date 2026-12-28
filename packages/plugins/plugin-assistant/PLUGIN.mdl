@@ -223,18 +223,6 @@ op OnCreateSpace
 ```
 
 ```mdl
-op ReadRepositorySkill
-  key: org.dxos.operation.assistant.readRepositorySkill
-  desc: Returns the text of a skill of the repository in the calling chat's working folder, and the directory its files are in. The Repository skill, which every session has unless its reader turned it off, offers it.
-  input:
-    name: string            # as listed, or the name of the skill's folder
-  output: string
-  effects: [http:post]
-  errors:
-    - RepositorySkillNotFoundError   # the chat has no folder, or the repository has no such skill; names those it has
-```
-
-```mdl
 op ToggleTracePanelDebug
   key: org.dxos.operation.assistant.setTracePanelDebug
   desc: Toggles the trace panel between commit-graph and raw JSON debug view.
@@ -440,19 +428,6 @@ feat F-12: Tasks and steps
   req F-12.4: The panel opens by itself when the agent first has a step to do, and stays closed once the reader closes it.
   req F-12.5: A step's row uses the status icons and surface of a task's row, shows its note, and is read-only; a task's row keeps its controls.
   req F-12.6: Each task and step that was worked on shows the time spent on it (`org.dxos.assistant.harness#Timing`). The time counts up every second while the item runs, and holds still once the item is finished or waits.
-```
-
-```mdl
-feat F-13: Working Folder
-  uses: [Chat]
-
-  req F-13.1: Where the app can open this device's folder dialog, a chat's properties hold its working folder on this device: where the agent's shell and file tools run.
-  req F-13.2: A chat with no folder on any device uses the project's code folder, which the field shows as its placeholder.
-  req F-13.3: A fork of a chat, and a session it delegates to, start with the chat's working folders, or with its project's when the chat has none and the new session is not in that project.
-  req F-13.4: A session created in a project works in the project's folder, and follows it when it moves, until it is given a folder of its own.
-  req F-13.5: A chat with a working folder has the text of the folder's `AGENTS.md` and `CLAUDE.md` in view, one of them when they are the same, each cut at 60,000 bytes with a note that says so. A file that links out of the folder is not read.
-  req F-13.6: It also has the name and description of each skill in the folder's `.agents/skills` and `.claude/skills`, and the agent reads one with [op ReadRepositorySkill], by that name or its folder's. A skill its author keeps from the model (`disable-model-invocation`) is not listed, nor is one that links out of the folder.
-  req F-13.7: Both are read again as each turn begins, so an edit reaches the next turn, and a folder that cannot be read changes nothing. When the chat has no folder any more, or the folder has no such files, the agent is told once that the earlier text no longer applies.
 ```
 
 ## Acceptance
@@ -1778,55 +1753,30 @@ decision D-89: A panel attaches to its chat's session once the chat is saved, no
 ```
 
 ```mdl
-decision D-90: A chat's working folder is a field in its properties, shown only where the app can open a folder dialog, and only a person sets it.
+decision D-90: A plugin adds behaviour around the turns of every chat with the `HarnessExtension` capability, whose definitions the agent process builds for each chat. Not a setting: enabling the plugin is the choice.
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-13]
-  why: A browser page off the machine cannot run anything in a folder, and the folder is what holds the agent's tools to one directory.
-  rejected:
-    - A control in the prompt, which is for what changes from turn to turn.
-```
-
-```mdl
-decision D-91: Sessions created from a project that has a working folder inherit it.
-  date: 2026-12-26
-  by: user:dmaretskyi
-  affects: [F-13.3, F-13.4]
-  why: The folder is configured once, on the project.
-```
-
-```mdl
-decision D-92: A plugin adds behaviour around the turns of every chat with the `HarnessExtension` capability, whose definitions the agent process builds for each chat. Not a setting: enabling the plugin is the choice.
-  date: 2026-12-26
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-13]
   why: Steps and the supervisor were the only extensions, and were named in the agent process.
 ```
 
 ```mdl
-decision D-93: A chat reads the agent instructions and lists the skills of the repository in its folder, through two harness extensions the plugin contributes. Only the top of the folder is read. Uses [D-92].
-  date: 2026-12-26
+decision D-91: A plugin names the parts of a chat that a fork or a delegation takes over with the `SessionAspect` capability. The agent service reads the contributions where it is built, and the fork operation gets them from a service it declares. Fills in D-33 of the agent service's spec.
+  date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-13.5, F-13.6, F-13.7]
-  why: An agent that codes in a repository has to follow what the repository tells every other agent.
+  why: This plugin must not know that a chat can have a folder to code in, which is an aspect defined in plugin-coding.
   rejected:
-    - Turning the repository's skills into Composer skills, which are objects of a space and would sync to devices without the folder.
-    - Putting the text in the system prompt, where each edit of a file would discard the prompt cache.
-    - One extension for both, which would say the skills again whenever the instructions change.
+    - Reading the capability inside the fork operation, which ties the operation to the app.
+    - A fixed list in this plugin, which would name the packages that define the aspects.
 ```
 
 ```mdl
-decision D-94: A chat that no longer has the repository is told once that its instructions no longer apply, only files inside the folder are read, and each is bounded. Corrects [D-93].
-  date: 2026-12-26
+decision D-92: A plugin gives every chat a skill with the `DefaultSkill` capability, beside the Skill Manager. The reader can turn it off as any other.
+  date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-13.2, F-13.5, F-13.6, F-13.7]
-  why: The old text stayed in the conversation and was followed, a link could put a file from elsewhere on the machine in front of the model, and one long file could cut off the next without a word.
-  rejected:
-    - Treating an unreadable folder as one with nothing, which would withdraw the instructions over a passing fault.
+  why: What a harness extension tells the agent can name an operation, which the agent has only through a skill.
 ```
 
 ## Appendix: Extension Definitions
@@ -1894,21 +1844,4 @@ ext op
     effects?: EffectList
     requires?: ServiceList
     note?: Prose
-```
-
-```mdl
-decision D-95: The two repository extensions find the chat's machine and folder themselves, from the process's machine service and this device's key. Follows D-70 of the harness's spec; fills in [D-93].
-  date: 2026-12-27
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-13.5, F-13.6]
-  why: The harness and the agent service no longer know of machines, folders or devices.
-```
-
-```mdl
-decision D-96: The agent reads a repository's skill with an operation, offered by a skill every session has, instead of a tool of the harness extension; the extension only lists the skills.
-  date: 2026-12-27
-  by: user:dmaretskyi
-  affects: [F-13.6, op ReadRepositorySkill]
-  why: Operations and their services are more general than tools an extension brings: code mode, routines and other operations can call them, and any host that has the services can run them. Threads and steps stay tools, as they are internals of the harness.
 ```

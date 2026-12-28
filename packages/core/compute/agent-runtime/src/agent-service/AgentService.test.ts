@@ -33,7 +33,6 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trajectory from '@dxos/compute/Trajectory';
-import * as Workspace from '@dxos/compute/Workspace';
 import { Annotation, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -333,7 +332,8 @@ const ScriptedTestLayer = (
   {
     enableToolBackgrounding = false,
     defaultAuthority,
-  }: { enableToolBackgrounding?: boolean; defaultAuthority?: AgentService.Options['defaultAuthority'] } = {},
+    aspects,
+  }: { enableToolBackgrounding?: boolean } & Pick<AgentService.Options, 'defaultAuthority' | 'aspects'> = {},
 ) =>
   AssistantTestLayer({
     ...assistantTestLayerOptions,
@@ -341,7 +341,7 @@ const ScriptedTestLayer = (
     operationHandlers: [handlers, delegateHandlers],
     skills: [...assistantTestLayerOptions.skills, StallSkill, DelegateSkill],
     aiService: scriptedAiService(script),
-    agent: { enableToolBackgrounding, ...(defaultAuthority ? { defaultAuthority } : {}) },
+    agent: { enableToolBackgrounding, ...(defaultAuthority ? { defaultAuthority } : {}), aspects },
   });
 
 const RESEARCH_PROMPT = `Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`;
@@ -1634,6 +1634,46 @@ describe('Agent Service', () => {
         },
       ];
 
+      const ColorAnnotation = Annotation.make({ id: 'org.dxos.annotation.testColor', schema: Schema.String });
+
+      const color = Agent.makeSessionAspect<string>({
+        get: (object) => Option.getOrUndefined(Annotation.get(object, ColorAnnotation)),
+        set: (session, value) =>
+          Obj.update(session, (session) => {
+            Annotation.set(session, ColorAnnotation, value);
+          }),
+      });
+
+      for (const [title, aspects, expected] of [
+        ['a new session takes over the aspects the host names', () => [color], 'red'],
+        ['a host that names no aspects delegates the work without them', undefined, undefined],
+      ] as const) {
+        it.effect(
+          title,
+          Effect.fnUntraced(
+            function* (_) {
+              const task = yield* Database.add(Task.make({ title: 'Write a poem', status: 'todo' }));
+              const caller = yield* AgentService.createSession({ skills: [DelegateSkill] });
+              Obj.update(caller.chat, (chat) => {
+                Annotation.set(chat, ColorAnnotation, 'red');
+              });
+              yield* Database.flush();
+
+              yield* caller.submitPrompt(`Hand off ${Obj.getURI(task)}`);
+              yield* caller.waitForCompletion();
+              expect(yield* replyTexts(caller.feed)).toContain('Handed off.');
+
+              const [receiver] = yield* otherSessions(caller.chat);
+              expect(color.get(receiver)).toBe(expected);
+              const feed = yield* Database.load(receiver.feed).pipe(Effect.orDie);
+              yield* waitForMessage(feed, (message) => Message.extractText(message) === 'Roses are red.');
+            },
+            Effect.provide(ScriptedTestLayer(makeScriptedModel(handOffReplies).script, { aspects })),
+            TestHelpers.provideTestContext,
+          ),
+        );
+      }
+
       it.effect(
         'delegates a task to a new session, which becomes its delegate and works it',
         Effect.fnUntraced(
@@ -1647,19 +1687,17 @@ describe('Agent Service', () => {
             Obj.update(caller.chat, (chat) => {
               chat.session = { model: DXN.make('com.example.model.poet') };
             });
-            Workspace.setHostPath(caller.chat, 'device', '/code');
             yield* Database.flush();
 
             yield* caller.submitPrompt(`Hand off ${Obj.getURI(task)}`);
             yield* caller.waitForCompletion();
             expect(yield* replyTexts(caller.feed)).toContain('Handed off.');
 
-            // A new session, named for the work, runs on the caller's model with the caller's skills, context and folder.
+            // A new session, named for the work, runs on the caller's model with the caller's skills and context.
             const [receiver] = yield* otherSessions(caller.chat);
             expect(receiver).toBeDefined();
             expect(receiver.name).toBe('Poem');
             expect(receiver.session?.model).toBe(caller.chat.session?.model);
-            expect(Workspace.hostPath(Workspace.get(receiver), 'device')).toBe('/code');
             expect(yield* boundSkills(receiver)).toEqual(expect.arrayContaining(['Delegate', 'Ping']));
             expect(
               (yield* AiContext.boundObjects(yield* Database.load(receiver.feed))).map((ref) => Task.refEntityId(ref)),
