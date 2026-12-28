@@ -167,6 +167,25 @@ describe('makeCachedTrajectoryView', () => {
     expect(cursors).toEqual([undefined]);
     unmount();
   });
+
+  test('shows legacy records when its checkpoints do not load', async ({ expect }) => {
+    const registry = AtomRegistry.make();
+    const alarm = Alarm.make({ wakeAt: 5_000 });
+    const items = [Message.make({ sender: 'user', blocks: [{ _tag: 'text', text: 'legacy' }] }), alarm, say('new')];
+    let loads = 0;
+    const view = makeCachedTrajectoryView({
+      load: () => {
+        loads++;
+        return Promise.reject(new Error('Checkpoints are not readable.'));
+      },
+      follow: () => Atom.make<readonly Obj.Unknown[]>(items),
+    });
+    const unmount = registry.mount(view);
+    await vi.waitFor(() => expect(texts(registry.get(view).messages)).toEqual(['legacy', 'new']));
+    expect(registry.get(view).alarms.map((entry) => entry.id)).toEqual([alarm.id]);
+    expect(loads).toBe(1);
+    unmount();
+  });
 });
 
 describe('selectThread', () => {

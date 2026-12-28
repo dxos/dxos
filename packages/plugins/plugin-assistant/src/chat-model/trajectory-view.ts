@@ -160,8 +160,8 @@ export type CachedViewProps = {
 /**
  * A {@link TrajectoryView} that starts from cached checkpoints and folds only the items after them, so opening a long
  * chat reads what is new since the device last folded it rather than the whole feed. Until the checkpoints load it is
- * empty; if they do not load, it folds the whole feed. A legacy record after them (whose conversion needs the whole
- * feed) loads them again.
+ * empty; if they do not load, it folds the whole feed, legacy records included. A legacy record after them (whose
+ * conversion needs the whole feed) loads them again.
  */
 export const makeCachedTrajectoryView = ({ load, follow }: CachedViewProps): Atom.Atom<TrajectoryView> => {
   const base = Atom.make((get): Loaded | undefined => {
@@ -188,6 +188,10 @@ export const makeCachedTrajectoryView = ({ load, follow }: CachedViewProps): Ato
       return undefined;
     }
     const tail = get(current.tail);
+    // From the empty base the tail is the whole feed, which is what converting a legacy record needs.
+    if (current.base === EMPTY_BASE) {
+      return { base: current.base, items: tail.filter(isItem) };
+    }
     if (tail.some(Legacy.isRecord)) {
       get.refresh(base);
     }
