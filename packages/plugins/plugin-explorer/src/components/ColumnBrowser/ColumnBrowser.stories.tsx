@@ -3,13 +3,15 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Ref, Relation, Type } from '@dxos/echo';
 import { random } from '@dxos/random';
 import { type Space } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
+import * as Button from '@dxos/react-ui/Button';
+import { Flex } from '@dxos/react-ui/Layout';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Employer, HasRelationship, Milestone, Organization, Person, Task } from '@dxos/types';
 
@@ -93,6 +95,23 @@ const DefaultStory = () => {
       source={source}
       typename={Type.getTypename(Organization.Organization)}
     />
+  ) : (
+    <Loading data={{ space: !!space }} />
+  );
+};
+
+/** A browser whose types come after it is shown, as those of a plugin that is turned on later do. */
+const LateTypesStory = () => {
+  const { space } = useClientStory();
+  const [types, setTypes] = useState<Type.AnyEntity[]>([]);
+  const source = useMemo(() => space && createDatabaseSource(space.db, types), [space, types]);
+  return source ? (
+    <Flex column classNames='h-full'>
+      <Button.Root data-testid='late-types.add' onClick={() => setTypes(TYPES)}>
+        Add types
+      </Button.Root>
+      <ColumnBrowser classNames='dx-base-surface grow' source={source} />
+    </Flex>
   ) : (
     <Loading data={{ space: !!space }} />
   );
@@ -211,5 +230,21 @@ export const Navigated: Story = {
       await userEvent.click(row);
       await expectColumns(3);
     }
+  },
+};
+
+/** The search of a column takes no text until the column has a type, since what was typed would go when it gets one. */
+export const LateTypes: Story = {
+  render: LateTypesStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The test id is on the frame of the input.
+    const findSearch = async () =>
+      within(await canvas.findByTestId('column-browser.search', undefined, TIMEOUT)).getByRole('textbox', {
+        hidden: true,
+      });
+    await expect(await findSearch()).toBeDisabled();
+    await userEvent.click(canvas.getByTestId('late-types.add'));
+    await waitFor(async () => expect(await findSearch()).toBeEnabled(), TIMEOUT);
   },
 };
