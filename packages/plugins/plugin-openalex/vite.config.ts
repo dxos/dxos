@@ -14,6 +14,7 @@ export default defineConfig({
     types: 'src/types/index.ts',
     Publication: 'src/types/Publication.ts',
     containers: 'src/containers/index.ts',
+    skills: 'src/skills/index.ts',
   },
   jsx: 'react',
   test: { node: true },

@@ -47,6 +47,9 @@ const config: Plugin.PluginConfig<OpenAlexCapabilities.PluginOptions> =
         },
         () => import('./src/capabilities/space-mounts.ts', { with: { type: 'module-url' } }),
       ),
+      AppCapability.skillDefinition(
+        () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
+      ),
       AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
         roles: [AppSurface.Article],
       }),

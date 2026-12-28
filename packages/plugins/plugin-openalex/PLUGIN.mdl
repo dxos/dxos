@@ -111,6 +111,16 @@ feat F-4: Publication article
   req F-4.4: A publication that names no PDF opens as any other record.
 ```
 
+```mdl
+feat F-5: Assistant skill
+  uses: [Publication]
+
+  req F-5.1: The plugin gives the assistant a skill, `org.dxos.skill.openalex`, that the assistant may enable itself.
+  req F-5.2: The skill adds no operation. Its one tool is the space's object query, which reaches the catalog when it
+    is given a typename.
+  req F-5.3: The instructions name the three types, and say to query the catalog before a web search.
+```
+
 ## Acceptance
 
 ```mdl
@@ -266,6 +276,16 @@ decision D-11: An opened publication shows its PDF, drawn by plugin-file's previ
   for: user:richburdon
   why: The user asked for the PDF when a publication is viewed. Few publishers answer a request of another site, and
     no slice this package may use offers the proxy yet.
+```
+
+```mdl
+decision D-12: The assistant reads the catalog with the space's own object query, and the plugin's skill only tells it
+  how: the three typenames, that a typename is needed, and to ask the catalog before the web.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: The user asked the assistant for publications and it searched the web. The query tool already reaches a mount,
+    so a second tool would be a second way to do one thing.
 ```
 
 ## Appendix: Extension Definitions

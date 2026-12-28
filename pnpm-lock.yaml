@@ -17840,6 +17840,9 @@ importers:
       '@dxos/client':
         specifier: workspace:*
         version: link:../../sdk/client
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../../core/compute/compute
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
@@ -17873,6 +17876,9 @@ importers:
       '@dxos/plugin-file':
         specifier: workspace:*
         version: link:../plugin-file
+      '@dxos/plugin-space':
+        specifier: workspace:*
+        version: link:../plugin-space
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
@@ -17882,6 +17888,9 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      '@dxos/util':
+        specifier: workspace:*
+        version: link:../../common/util
       effect:
         specifier: 4.1.5
         version: 4.1.5
