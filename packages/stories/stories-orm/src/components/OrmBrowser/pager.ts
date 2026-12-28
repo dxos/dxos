@@ -3,8 +3,7 @@
 //
 
 import { type Obj } from '@dxos/echo';
-
-import { type PageRequest, type QueryPage } from '../../orm/index.ts';
+import { type Projection } from '@dxos/echo-orm';
 
 const PAGE_SIZE = 50;
 
@@ -13,7 +12,7 @@ export type PagerState<T extends Obj.Unknown> = {
   /** The objects of the first page, one array for as long as more pages arrive. */
   first: T[];
   /** The page fetched last. */
-  page?: QueryPage;
+  page?: Projection.QueryPage;
   /** Rows of all pages that were left out, as they do not fit their type. */
   unfit: number;
   error?: string;
@@ -35,7 +34,7 @@ export type Pager<T extends Obj.Unknown> = {
 };
 
 /** Names the sources that did not answer, whose rows are missing from the list, and why where they said so. */
-const describeFailures = ({ sources, errors }: QueryPage): string | undefined => {
+const describeFailures = ({ sources, errors }: Projection.QueryPage): string | undefined => {
   const failed = sources.filter(({ state }) => state !== 'ok');
   return failed.length > 0
     ? `Source did not answer: ${failed
@@ -46,7 +45,7 @@ const describeFailures = ({ sources, errors }: QueryPage): string | undefined =>
 
 /** Reads one query a page at a time. */
 export const makePager = <T extends Obj.Unknown>(
-  runPage: (request: PageRequest, signal: AbortSignal) => Promise<QueryPage>,
+  runPage: (request: Projection.PageRequest, signal: AbortSignal) => Promise<Projection.QueryPage>,
   isResult: (object: Obj.Unknown) => object is T,
 ): Pager<T> => {
   // Loading before the first request, so that a list never says it is empty before it has asked.

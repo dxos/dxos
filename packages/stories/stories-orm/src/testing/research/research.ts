@@ -10,9 +10,9 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Database, Filter, Obj, Query, Ref, Type } from '@dxos/echo';
-import { Work } from '@dxos/echo-orm/testing';
 import { BaseError } from '@dxos/errors';
 import { DXN, EFK } from '@dxos/keys';
+import * as Work from '@dxos/plugin-openalex/Work';
 import { Organization, Person } from '@dxos/types';
 import { trim } from '@dxos/util';
 
@@ -155,7 +155,9 @@ export const GetPublication = Operation.make({
     icon: 'ph--book-open--regular',
   },
   input: Schema.Struct({
-    work: Ref.Ref(Work).annotate({ description: 'The uri of a publication, exactly as searchPublications gave it.' }),
+    work: Ref.Ref(Work.Work).annotate({
+      description: 'The uri of a publication, exactly as searchPublications gave it.',
+    }),
   }),
   output: Schema.Struct({
     ...Publication.fields,
@@ -217,7 +219,7 @@ export const makeResearchHandlers = (
             return { publications: [], truncated: false, notes: empty ? [empty] : [] };
           }
           const { objects, more, unfit } = yield* readPage(mount, query, limit);
-          const publications = objects.filter(Obj.instanceOf(Work)).map(describeWork);
+          const publications = objects.filter(Obj.instanceOf(Work.Work)).map(describeWork);
           return {
             publications,
             truncated: more || unfit > 0 || cuts.length > 0,
@@ -263,7 +265,7 @@ export const makeResearchHandlers = (
         Effect.fnUntraced(function* ({ work: ref }) {
           const mount = yield* getMount;
           const work = yield* loadRow(mount, ref);
-          if (!Obj.instanceOf(Work, work)) {
+          if (!Obj.instanceOf(Work.Work, work)) {
             return yield* Effect.fail(
               new InvalidSearchError({
                 message: `No publication can be read at ${ref.uri}. Pass a uri as it was given`,
@@ -402,7 +404,7 @@ const loadRow = (
     : projection.loadByAddress(address).pipe(Effect.mapError(toUnavailable));
 };
 
-const describeWork = (work: Work) => ({
+const describeWork = (work: Work.Work) => ({
   uri: Obj.getURI(work),
   title: work.title,
   year: work.year,

@@ -1,0 +1,102 @@
+{
+  "name": "@dxos/plugin-openalex",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Shows the OpenAlex catalog of research in a space: institutions, authors and works as ECHO objects.",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "DXOS.org",
+  "sideEffects": false,
+  "type": "module",
+  "imports": {
+    "#meta": {
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "default": "./dist/lib/OpenAlexPlugin.mjs"
+    },
+    "#translations": {
+      "source": "./src/translations.ts",
+      "types": "./dist/types/src/translations.d.ts",
+      "default": "./dist/lib/translations.mjs"
+    },
+    "#types": {
+      "source": "./src/types/index.ts",
+      "types": "./dist/types/src/types/index.d.ts",
+      "default": "./dist/lib/types.mjs"
+    }
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/types/src/index.d.ts",
+      "import": "./dist/lib/index.mjs"
+    },
+    "./assets/PLUGIN.mdl": "./PLUGIN.mdl",
+    "./OpenAlexCapabilities": {
+      "source": "./src/types/OpenAlexCapabilities.ts",
+      "types": "./dist/types/src/types/OpenAlexCapabilities.d.ts",
+      "import": "./dist/lib/OpenAlexCapabilities.mjs"
+    },
+    "./OpenAlexMount": {
+      "source": "./src/mount/OpenAlexMount.ts",
+      "types": "./dist/types/src/mount/OpenAlexMount.d.ts",
+      "import": "./dist/lib/OpenAlexMount.mjs"
+    },
+    "./OpenAlexPlugin": {
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "import": "./dist/lib/OpenAlexPlugin.mjs"
+    },
+    "./package.json": "./package.json",
+    "./Settings": {
+      "source": "./src/types/Settings.ts",
+      "types": "./dist/types/src/types/Settings.d.ts",
+      "import": "./dist/lib/Settings.mjs"
+    },
+    "./translations": {
+      "source": "./src/translations.ts",
+      "types": "./dist/types/src/translations.d.ts",
+      "import": "./dist/lib/translations.mjs"
+    },
+    "./Work": {
+      "source": "./src/types/Work.ts",
+      "types": "./dist/types/src/types/Work.d.ts",
+      "import": "./dist/lib/Work.mjs"
+    }
+  },
+  "types": "dist/types/src/index.d.ts",
+  "files": [
+    "PLUGIN.mdl",
+    "dist",
+    "dx.config.ts",
+    "src"
+  ],
+  "dependencies": {
+    "@dxos/app-framework": "workspace:*",
+    "@dxos/app-toolkit": "workspace:*",
+    "@dxos/client": "workspace:*",
+    "@dxos/echo": "workspace:*",
+    "@dxos/echo-client": "workspace:*",
+    "@dxos/echo-orm": "workspace:*",
+    "@dxos/effect": "workspace:*",
+    "@dxos/keys": "workspace:*",
+    "@dxos/log": "workspace:*",
+    "@dxos/plugin-client": "workspace:*",
+    "@dxos/react-ui": "workspace:*",
+    "@dxos/sql-sqlite": "workspace:*",
+    "@dxos/types": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "vitest": "catalog:"
+  },
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "slice": "plugin-host"
+}

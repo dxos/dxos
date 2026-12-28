@@ -12,31 +12,30 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { Entity, Obj, Ref, Type } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
-import { HttpAdapter, type Mount, OpenAlex, type SourceAdapter } from '@dxos/echo-orm';
+import { HttpAdapter, type Mount, OpenAlex, Projection, ProjectionMount, type SourceAdapter } from '@dxos/echo-orm';
 import {
   type OpenAlexService,
   OrderItem,
   Product,
   Order as SalesOrder,
-  Work,
   makeOpenAlexService,
-  openAlexMount,
 } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
+import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
+import * as Work from '@dxos/plugin-openalex/Work';
 import { Organization, Person } from '@dxos/types';
 
 import { mounts, openIds, openSources } from '../testing/index.ts';
 import { makeAddressResolver } from './addresses.ts';
-import { mountProjection } from './mount.ts';
-import { makeProjection } from './projection.ts';
+import { withLatencies } from './latency.ts';
 
-const TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem, Work];
+const TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem, Work.Work];
 const ORGANIZATION = Type.getTypename(Organization.Organization);
 const PERSON = Type.getTypename(Person.Person);
 const ORDER = Type.getTypename(SalesOrder);
 const ITEM = Type.getTypename(OrderItem);
-const WORK = Type.getTypename(Work);
+const WORK = Type.getTypename(Work.Work);
 
 /** The column browser over a mounted source, which is what its stories show. */
 describe('column browser over a mount', () => {
@@ -79,15 +78,14 @@ describe('column browser over a mount', () => {
     latency = 0,
   ) =>
     Effect.gen(function* () {
-      const projection = yield* makeProjection({
+      const projection = yield* Projection.make({
         mounts: mounted,
-        adapters,
+        adapters: withLatencies(adapters, latency),
         ids: yield* openIds,
         refResolver: db.graph.createRefResolver({ context: { space: db.spaceId } }),
         spaceId: db.spaceId,
-        latency,
       });
-      yield* mountProjection(db, projection);
+      yield* ProjectionMount.mount(db, projection);
       return ColumnBrowser.createDatabaseSource(db, TYPES, {
         resolveAddresses: makeAddressResolver(mounted, db.spaceId),
       });
@@ -207,8 +205,8 @@ describe('column browser over a mount', () => {
     const open = () => {
       service = makeOpenAlexService({ institutions: 33, authors: 1_000, works: 1_000 });
       return EffectEx.runPromise(
-        openSource([openAlexMount], {
-          [openAlexMount.source]: HttpAdapter.make({
+        openSource([OpenAlexMount.mount], {
+          [OpenAlexMount.mount.source]: HttpAdapter.make({
             baseUrl: 'https://api.openalex.org',
             profile: OpenAlex.profile,
             fetch: service.fetch,

@@ -1,0 +1,251 @@
+---
+id: org.dxos.plugin.openalex
+name: OpenAlexPlugin
+version: 0.1.0
+---
+
+Shows the OpenAlex catalog of research (https://openalex.org) in a space. While the plugin's setting is on,
+institutions, authors and works are among the objects every query of an open space returns, as `Organization`,
+`Person` and `Work`. The rows stay in the service: `@dxos/echo-orm` reads them as queries ask for them, through a
+mount that maps each collection onto a type. The plugin has no view of its own; any view that queries a space shows
+the rows, and plugin-explorer's schema diagram and column browser are the ones meant for it.
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term        | URI                            |
+|-------------|--------------------------------|
+| `type`      | `org.dxos.mdl.type@1.0`       |
+| `feat`      | `org.dxos.mdl.feat@1.0`       |
+| `scenario`  | `org.dxos.mdl.scenario@1.0`   |
+| `component` | `org.dxos.mdl.component@1.0`  |
+| `test`      | `org.dxos.mdl.test@1.0`       |
+| `step`      | `org.dxos.mdl.step@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
+
+## Types
+
+```mdl
+type Work
+  desc: A publication. ECHO type `org.dxos.type.work`; every instance is a row of the OpenAlex `works` collection.
+  fields:
+    title: string
+    year: number
+    citations: number
+    pdf?: string                  # where to read it for free
+    authors?: Ref<Person>[]
+```
+
+```mdl
+type Settings
+  desc: Kept in the browser's local storage, so per user and per device.
+  fields:
+    enabled?: boolean             # off by default
+    apiKey?: string               # optional; shown masked
+```
+
+```mdl
+type Mount
+  desc: The mapping, an `@dxos/echo-orm` mount named `openalex`. It is read-only.
+  fields:
+    institutions: Organization    # name, website
+    authors: Person               # fullName, organization (the first last-known institution)
+    works: Work
+```
+
+## Components
+
+The plugin has no component of its own. Its settings are drawn by plugin-settings from the `Settings` schema.
+
+## Features
+
+```mdl
+feat F-1: Types
+
+  req F-1.1: The plugin contributes `Work`, and `Person` and `Organization` from `@dxos/types`, as schemas.
+  req F-1.2: The types are registered with the client before a mount is attached, because a row whose type the
+    database does not know cannot be read.
+```
+
+```mdl
+feat F-2: Mounting
+  uses: [Settings, Mount]
+
+  req F-2.1: While `enabled` is on, the mount is attached to every space that is ready.
+  req F-2.2: The mount is taken out of a space when `enabled` goes off, when the space closes, and when the plugin
+    is deactivated. The mapped rows leave the results of the queries that are open.
+  req F-2.3: A change of the API key replaces the mount of every space; the old one is gone before the new one
+    answers, so no row comes twice.
+  req F-2.4: A space that becomes ready while `enabled` is on gets the mount then.
+  req F-2.5: A mount that cannot be attached is logged, and the other spaces keep theirs.
+  req F-2.6: The spaces that hold the mount are published as a capability.
+  req F-2.7: Nothing is requested from OpenAlex until a query asks for a mapped type or a mapped row.
+```
+
+```mdl
+feat F-3: API key
+  uses: [Settings]
+
+  req F-3.1: The key is optional. Without one OpenAlex serves the first page of a list.
+  req F-3.2: The key is stored on the device alone, with the other settings, and is not replicated.
+  req F-3.3: The key is sent to `api.openalex.org` over https and nowhere else, and never appears in a log line or
+    in the message of an error.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: The mount answers a typed query
+  given: a space whose database knows the three types, and OpenAlex attached to it
+  then: a query for `Work` filtered by year returns works of that year alone, and each names its authors
+```
+
+```mdl
+scenario T-2: The mount detaches
+  given: a space with OpenAlex attached and a query for `Work` that returned rows
+  then: after the mount is taken out the same query returns nothing
+```
+
+```mdl
+scenario T-3: The key stays out of errors
+  given: a key, and a service that refuses a request and quotes the request's address
+  then: the error the query reports does not hold the key
+```
+
+```mdl
+scenario T-4: The switch mounts and unmounts
+  given: the plugin in a story with one space and a recorded OpenAlex in the page
+  then: turning the setting on lists institutions in plugin-explorer's column browser, and turning it off empties it
+```
+
+## QA
+
+```mdl
+test QA-1: Turn OpenAlex on and browse it
+  desc: The one journey the plugin has, from the setting to rows in a view of another plugin.
+  actors: human
+  covers: [F-2.1, F-2.2]
+  status: unverified
+  given:
+    - an identity and a space exist
+    - plugin-openalex and plugin-explorer are enabled
+  steps:
+    - name: Turn the setting on
+      do: Open Settings -> OpenAlex and turn on "Show OpenAlex in spaces".
+      expect: the switch is on
+      note: NO `invoke`; the plugin has no operation, and the setting is a form over local storage.
+    - name: Browse institutions
+      do: Open an Explorer graph in the space, choose the Browser view and the Organization type.
+      expect: the first column lists institutions of OpenAlex
+    - name: See the type
+      do: Choose the Schema view.
+      expect: the diagram shows Work with a reference to Person
+  after:
+    - name: Turn the setting off
+      do: Open Settings -> OpenAlex and turn the switch off.
+      expect: the Browser view lists no institution of OpenAlex
+```
+
+---
+
+## Changelog
+
+```mdl
+decision D-1: A plugin defines the types and the mount of OpenAlex, and the mount is enabled from the plugin's settings.
+  date: 2026-12-28
+  by: user:richburdon
+  why: Composer had no way to create a mount from its UI, and this is the first one.
+```
+
+```mdl
+decision D-2: The setting is one switch for the device, and the mount goes into every open space.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: Fills in [D-1]. Plugin settings are kept per device and have no space of their own, so a per-space choice
+    would need a stored object, which other members would then see without the rows.
+```
+
+```mdl
+decision D-3: `Work` is `org.dxos.type.work`, a type of this plugin, and institutions and authors map onto
+  `Organization` and `Person` of `@dxos/types`.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: Fills in [D-1]. Views already know how to show organizations and people; nothing in `@dxos/types` stands
+    for a publication.
+```
+
+```mdl
+decision D-4: The API key is a plugin setting, stored on the device and sent from the browser.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: Fills in [D-1]. The EDGE worker that would hold a secret for a source is not built (echo-orm Q-5, Q-8), and
+    OpenAlex is a public source that works without a key (Q-9).
+```
+
+```mdl
+decision D-5: The mount module registers the three types with the client itself, as well as contributing them.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: Fills in [D-1]. Contributed schemas are registered in the idle wave, which can come after the spaces are
+    available, and a row of an unknown type is dropped.
+```
+
+```mdl
+decision D-6: The plugin has no surface. plugin-settings draws the form, and plugin-explorer shows the rows.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: Fills in [D-1]. A mounted row is an object of the space like any other, so every view that queries the
+    space already shows it.
+```
+
+## Appendix: Extension Definitions
+
+Extension block types used in this document are defined below using
+the core `ext` primitive — the only construct the base language provides.
+
+```mdl
+ext type
+  uri: org.dxos.mdl.type@1.0
+  desc: A named data structure with typed fields and optional literals.
+  fields:
+    desc?: Prose
+    fields?: FieldMap        # name[?]: TypeExpr  (# inline comment)
+    literals?: UnionList     # a | b | c
+    extends?: TypeRef[]
+```
+
+```mdl
+ext feat
+  uri: org.dxos.mdl.feat@1.0
+  desc: A named feature grouping one or more requirements.
+  fields:
+    desc?: Prose
+    req: RequirementList
+  nesting: self              # feat blocks may contain feat blocks
+```
+
+```mdl
+ext scenario
+  uri: org.dxos.mdl.scenario@1.0
+  desc: An acceptance scenario expressed as given / when / then steps.
+  fields:
+    given?: Step | Step[]
+    when?: Step | Step[]
+    then: Step | Step[]
+    tags?: TagList
+```
+
+```mdl
+ext component
+  uri: org.dxos.mdl.component@1.0
+  desc: A UI component with a described purpose.
+  fields:
+    desc?: Prose
+```

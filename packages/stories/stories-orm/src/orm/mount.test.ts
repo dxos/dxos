@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { Filter, Obj, Order, Query, Ref, Relation, Tag } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder, type EchoTestPeer } from '@dxos/echo-client/testing';
+import { Projection, ProjectionMount } from '@dxos/echo-orm';
 import { OrderItem, Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
@@ -17,13 +18,12 @@ import { Tagging, TagIndex, Text } from '@dxos/schema';
 import { HasSubject, Organization, Person } from '@dxos/types';
 
 import { type Sources, mounts, openSources, seedSpace } from '../testing/index.ts';
-import { type MountedProjection, mountProjection } from './mount.ts';
-import { type QueryPage, makeProjection } from './projection.ts';
+import { withLatencies } from './latency.ts';
 import { isRelationTo } from './relation.ts';
 
 const organizationsByName = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
 
-const idsOf = (pages: readonly QueryPage[]) => pages.flatMap(({ objects }) => objects.map(({ id }) => id));
+const idsOf = (pages: readonly Projection.QueryPage[]) => pages.flatMap(({ objects }) => objects.map(({ id }) => id));
 
 describe('mount', () => {
   let builder: EchoTestBuilder;
@@ -59,24 +59,23 @@ describe('mount', () => {
   });
 
   /** Mounts the databases for as long as `within` is open. */
-  const mount = (within: Scope.Scope = scope, latency = 0): Promise<MountedProjection> =>
+  const mount = (within: Scope.Scope = scope, latency = 0): Promise<ProjectionMount.Mounted> =>
     EffectEx.runPromise(
       Effect.gen(function* () {
         const refResolver = db.graph.createRefResolver({ context: { space: db.spaceId } });
-        const projection = yield* makeProjection({
+        const projection = yield* Projection.make({
           mounts,
-          adapters: opened.adapters,
+          adapters: withLatencies(opened.adapters, latency),
           ids: opened.ids,
           refResolver,
           spaceId: db.spaceId,
-          latency,
         });
-        return yield* mountProjection(db, projection);
+        return yield* ProjectionMount.mount(db, projection);
       }).pipe(Scope.provide(within)),
     );
 
-  const walk = async (mounted: MountedProjection, query: Query.Query<Obj.Unknown>, limit: number) => {
-    const pages: QueryPage[] = [];
+  const walk = async (mounted: ProjectionMount.Mounted, query: Query.Query<Obj.Unknown>, limit: number) => {
+    const pages: Projection.QueryPage[] = [];
     let cursor: string | undefined;
     do {
       const page = await EffectEx.runPromise(mounted.runPage(query, { cursor, limit }));

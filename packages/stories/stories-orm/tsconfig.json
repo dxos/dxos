@@ -73,6 +73,12 @@
       "path": "../../plugins/plugin-explorer"
     },
     {
+      "path": "../../plugins/plugin-openalex"
+    },
+    {
+      "path": "../../plugins/plugin-testing"
+    },
+    {
       "path": "../../sdk/app-framework"
     },
     {

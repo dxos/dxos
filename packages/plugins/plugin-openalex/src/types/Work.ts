@@ -1,0 +1,25 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import * as Schema from 'effect/Schema';
+
+import { Annotation, DXN, Ref, Type } from '@dxos/echo';
+import { Person } from '@dxos/types';
+
+/** A publication; its authors are rows of the same catalog. */
+export class Work extends Type.makeObject<Work>(DXN.make('org.dxos.type.work', '0.1.0'))(
+  Schema.Struct({
+    title: Schema.String,
+    year: Schema.Number,
+    citations: Schema.Number,
+    /** Where to read it for free; a plain string, as many real addresses do not fit `Format.URL`. */
+    pdf: Schema.String.pipe(Schema.optional),
+    authors: Schema.Array(Ref.Ref(Person.Person)).pipe(Schema.optional),
+  }).pipe(
+    Annotation.LabelAnnotation.set(['title']),
+    Annotation.IconAnnotation.set({ icon: 'ph--article--regular', hue: 'teal' }),
+  ),
+) {}

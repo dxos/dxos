@@ -367,6 +367,9 @@
       "path": "../../plugins/plugin-onboarding"
     },
     {
+      "path": "../../plugins/plugin-openalex"
+    },
+    {
       "path": "../../plugins/plugin-osrm"
     },
     {

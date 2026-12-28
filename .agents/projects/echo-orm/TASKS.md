@@ -227,3 +227,6 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [ ] **A replicated person is missing from his organization's people list** in `Mounted` ("Aaron Replicated"); present before the latency change.
 - [x] **A ref operand qualified with the mount's own space is cut** — done: with a `spaceId` such an operand is an address, and any other form matches no row and is not cut.
 
+- [ ] **plugin-openalex mounts by a device setting** — the mount shows in every space on that device and no other member sees the rows; a stored ref to a mapped row does not resolve for a member without the plugin. A mount stored in the space needs the EDGE worker (Q-5).
+- [ ] **The OpenAlex mapping exists twice** — `OpenAlexMount.mount` in plugin-openalex and `openAlexMount` in `@dxos/echo-orm/testing`, which the adapter's tests use and which cannot import a plugin; a test in the plugin keeps them equal but for the typename of `Work`.
+- [ ] **The projection and mount tests are still in `stories-orm`** — `Projection` and `ProjectionMount` moved to `@dxos/echo-orm`, and their tests stayed with the fixtures they use.

@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+// @import-as-namespace
+
 import * as Context from 'effect/Context';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
@@ -9,11 +11,13 @@ import type * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
 import { Obj, type Ref } from '@dxos/echo';
-import { Federator, Mount, MountIdStore, type SourceAdapter } from '@dxos/echo-orm';
 import { type QueryAST } from '@dxos/echo-protocol';
 import { EFK, type SpaceId } from '@dxos/keys';
 
-import { withLatency } from './latency.ts';
+import * as Federator from './Federator.ts';
+import * as Mount from './Mount.ts';
+import * as MountIdStore from './MountIdStore.ts';
+import type * as SourceAdapter from './SourceAdapter.ts';
 
 /** A mount does not fit the database it maps. */
 export class InvalidMountError extends Data.TaggedError('InvalidMountError')<{ message: string }> {}
@@ -66,7 +70,7 @@ export type Projection = {
   cachedCounts(): ReadonlyMap<string, number>;
 };
 
-export type ProjectionOptions = {
+export type Options = {
   mounts: readonly Mount.Mount[];
   /** The foreign databases and services, by `Mount.source`. */
   adapters: Readonly<Record<string, SourceAdapter.SourceAdapter>>;
@@ -76,12 +80,10 @@ export type ProjectionOptions = {
   refResolver: Ref.Resolver;
   /** The space the rows are mounted into; with it each object carries its address, so a relation can end on it. */
   spaceId?: SpaceId;
-  /** Milliseconds each request to a source is delayed by, as if over a network; none by default. */
-  latency?: number;
 };
 
 /** Collects the errors of the query being run: the federator reports only that a source failed. */
-const SourceErrors = Context.Reference<Map<string, string> | undefined>('@dxos/stories-orm/SourceErrors', {
+const SourceErrors = Context.Reference<Map<string, string> | undefined>('@dxos/echo-orm/SourceErrors', {
   defaultValue: () => undefined,
 });
 
@@ -104,17 +106,16 @@ const withErrors = (adapter: SourceAdapter.SourceAdapter): SourceAdapter.SourceA
  * Projects the rows of foreign databases and services as ECHO objects.
  * Rows stay in their source: only those a query returned become objects, and those are held weakly.
  */
-export const makeProjection = ({
+export const make = ({
   mounts,
   adapters: given,
   ids,
   refResolver,
   spaceId,
-  latency = 0,
-}: ProjectionOptions): Effect.Effect<Projection, InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError> =>
+}: Options): Effect.Effect<Projection, InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError> =>
   Effect.gen(function* () {
     const adapters = Object.fromEntries(
-      Object.entries(given).map(([source, adapter]) => [source, withErrors(withLatency(adapter, latency))] as const),
+      Object.entries(given).map(([source, adapter]) => [source, withErrors(adapter)] as const),
     );
     // The federator throws for these, and trusts its mounts in all else.
     const conflicts = Mount.validateSet(mounts);

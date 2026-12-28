@@ -6,31 +6,32 @@ import * as Effect from 'effect/Effect';
 import { describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
-import { HttpAdapter, type Mount, OpenAlex } from '@dxos/echo-orm';
-import { Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
+import { HttpAdapter, type Mount, OpenAlex, Projection } from '@dxos/echo-orm';
+import { makeOpenAlexService } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EFK, SpaceId } from '@dxos/keys';
+import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
+import * as Work from '@dxos/plugin-openalex/Work';
 import { Organization, Person } from '@dxos/types';
 
 import { authorsOf, openIds, worksOf } from '../testing/index.ts';
-import { makeProjection } from './projection.ts';
 
 const refResolver = new StaticRefResolver()
   .addSchema(Organization.Organization)
   .addSchema(Person.Person)
-  .addSchema(Work);
+  .addSchema(Work.Work);
 
 const organizations = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
 
 const connect = (
   fetch: HttpAdapter.HttpAdapterOptions['fetch'],
-  mount: Mount.Mount = openAlexMount,
+  mount: Mount.Mount = OpenAlexMount.mount,
   spaceId?: SpaceId,
 ) =>
   Effect.gen(function* () {
     const adapter = HttpAdapter.make({ baseUrl: 'https://api.openalex.org', profile: OpenAlex.profile, fetch });
-    return yield* makeProjection({
+    return yield* Projection.make({
       mounts: [mount],
       adapters: { [mount.source]: adapter },
       ids: yield* openIds,
@@ -82,7 +83,7 @@ describe('OpenAlex projection', () => {
           const { objects, sources } = yield* projection.run(worksOf(some).ast, { limit: 50 });
           expect(service.requests).toHaveLength(asked + 1);
           expect(sources).toMatchObject([{ state: 'ok', truncated: false }]);
-          const works = objects.filter(Obj.instanceOf(Work));
+          const works = objects.filter(Obj.instanceOf(Work.Work));
           expect(works.length).toBeGreaterThan(0);
           expect(
             works.every((work) =>
@@ -116,10 +117,10 @@ describe('OpenAlex projection', () => {
   test('refuses a mapping onto the id of an object', () =>
     EffectEx.runPromise(
       Effect.gen(function* () {
-        const [institutions] = openAlexMount.types;
+        const [institutions] = OpenAlexMount.mount.types;
         const error = yield* Effect.flip(
           connect(makeOpenAlexService({ institutions: 1, authors: 0, works: 0 }).fetch, {
-            ...openAlexMount,
+            ...OpenAlexMount.mount,
             types: [{ ...institutions, fields: [{ kind: 'column', field: 'id', column: 'display_name' }] }],
           }),
         );
@@ -133,7 +134,7 @@ describe('OpenAlex projection', () => {
       Effect.gen(function* () {
         const spaceId = SpaceId.random();
         const service = makeOpenAlexService({ institutions: 2, authors: 0, works: 0 });
-        const projection = yield* connect(service.fetch, openAlexMount, spaceId);
+        const projection = yield* connect(service.fetch, OpenAlexMount.mount, spaceId);
         const { objects } = yield* projection.run(organizations.ast, { limit: 1 });
         const address = EFK.parse(Obj.getURI(objects[0]));
         expect(yield* projection.loadByAddress(address)).toBe(objects[0]);

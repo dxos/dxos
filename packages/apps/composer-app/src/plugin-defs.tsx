@@ -78,6 +78,7 @@ import * as MeetingRecorderPlugin from '@dxos/plugin-meeting-recorder/MeetingRec
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
 import * as ModelContextProtocolPlugin from '@dxos/plugin-modelcontextprotocol/ModelContextProtocolPlugin';
+import * as OpenAlexPlugin from '@dxos/plugin-openalex/OpenAlexPlugin';
 import * as OsrmPlugin from '@dxos/plugin-osrm/OsrmPlugin';
 import * as PaymentsPlugin from '@dxos/plugin-payments/PaymentsPlugin';
 import * as PipelinePlugin from '@dxos/plugin-pipeline/PipelinePlugin';
@@ -201,6 +202,7 @@ export const getDefaults = ({ isDev, isLocal, isMobile, isPreview, scriptedModel
       AgentPlugin.meta.profile.key,
       IrohBeaconPlugin.meta.profile.key,
       LaMetricPlugin.meta.profile.key,
+      OpenAlexPlugin.meta.profile.key,
       TypeSafePlugin.meta.profile.key,
       LibraryPlugin.meta.profile.key,
       LingoPlugin.meta.profile.key,
@@ -414,6 +416,7 @@ const experimental: Plugin.Plugin[] = [
   AgentPlugin.make(),
   IrohBeaconPlugin.make(),
   LaMetricPlugin.make(),
+  OpenAlexPlugin.make(),
   LinearPlugin.make(),
   LingoPlugin.make(),
   OsrmPlugin.make(),

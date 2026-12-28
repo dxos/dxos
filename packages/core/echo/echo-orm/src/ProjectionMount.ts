@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+// @import-as-namespace
+
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
@@ -15,22 +17,25 @@ import { QueryAST } from '@dxos/echo-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EFK, type SpaceId } from '@dxos/keys';
 
-import { type PageRequest, type Projection, type QueryPage } from './projection.ts';
+import * as Projection from './Projection.ts';
 
 /** A mounted projection. */
-export type MountedProjection = {
+export type Mounted = {
   /**
    * Reads one page of a query with no limit through `db.query`, which itself has no cursor.
    * Replicated objects all come with the first page, before the mapped rows.
    */
-  runPage(query: Query.Query<Obj.Unknown>, request: PageRequest): Effect.Effect<QueryPage, PageError>;
+  runPage(
+    query: Query.Query<Obj.Unknown>,
+    request: Projection.PageRequest,
+  ): Effect.Effect<Projection.QueryPage, PageError>;
 };
 
 /** `db.query` failed while it read a page. */
 export class PageError extends Data.TaggedError('PageError')<{ message: string; cause?: unknown }> {}
 
 /** The page `runPage` waits for: what the source is to ask, and then its answer. */
-type PendingPage = { key: string; request: PageRequest; answer?: QueryPage };
+type PendingPage = { key: string; request: Projection.PageRequest; answer?: Projection.QueryPage };
 
 /** Identifies a query across the scope `db.query` wraps it in. */
 const keyOf = (query: QueryAST.Query): string => (query.type === 'from' ? keyOf(query.query) : JSON.stringify(query));
@@ -54,7 +59,7 @@ const readsSpace = (query: QueryAST.Query, spaceId: SpaceId): boolean => {
 
 /** What the query sources of one mount share. */
 type MountState = {
-  readonly projection: Projection;
+  readonly projection: Projection.Projection;
   readonly spaceId: SpaceId;
   /** The sources of the live queries, which outlast the mount. */
   readonly live: Set<MountQuerySource>;
@@ -175,7 +180,7 @@ class MountQuerySource implements RemoteQuerySource {
 }
 
 /** Resolves the `echo-fk` address of a mapped row, and no other URI; `db.query` still finds a row by its ECHO id. */
-const makeLoadBackend = (projection: Projection): LoadBackend => {
+const makeLoadBackend = (projection: Projection.Projection): LoadBackend => {
   return {
     probe: (uri) => {
       const address = EFK.tryParse(uri);
@@ -213,10 +218,10 @@ const makeLoadBackend = (projection: Projection): LoadBackend => {
  * Mounts a projection into a space's database for as long as the scope is open, so `db.query` returns mapped
  * rows beside replicated objects and a ref to a mapped row resolves.
  */
-export const mountProjection = (
+export const mount = (
   db: EchoDatabase,
-  projection: Projection,
-): Effect.Effect<MountedProjection, never, Scope.Scope> =>
+  projection: Projection.Projection,
+): Effect.Effect<Mounted, never, Scope.Scope> =>
   Effect.gen(function* () {
     const state: MountState = { projection, spaceId: db.spaceId, live: new Set(), closed: false };
     // One page at a time, so the pending page belongs to the query being run.
@@ -240,7 +245,7 @@ export const mountProjection = (
         }),
     );
 
-    const readPage = Effect.fnUntraced(function* (query: Query.Query<Obj.Unknown>, request: PageRequest) {
+    const readPage = Effect.fnUntraced(function* (query: Query.Query<Obj.Unknown>, request: Projection.PageRequest) {
       const page: PendingPage = { key: keyOf(query.ast), request };
       state.pending = page;
       const objects = yield* Effect.tryPromise({
