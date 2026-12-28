@@ -3,6 +3,7 @@
 //
 
 export * as DXN from './DXN.ts';
+export * as EFK from './EFK.ts';
 export * as EID from './EID.ts';
 export * as URI from './URI.ts';
 

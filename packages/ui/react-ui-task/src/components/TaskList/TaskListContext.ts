@@ -9,8 +9,9 @@
 import type { ReactNode } from 'react';
 
 import type { MenuItem } from '@dxos/react-ui-menu';
+import type * as Avatar from '@dxos/react-ui/Avatar';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import { type Person, type Task } from '@dxos/types';
+import { type Actor, type Person, type Task } from '@dxos/types';
 
 import { type TaskMember } from '../../util/property-menus.ts';
 import { type TaskPlacement } from './hierarchy.ts';
@@ -65,6 +66,7 @@ export type TaskListContextValue = {
   onTaskCreate?: TaskCreateHandler;
   onTaskUpdate?: (task: Task.Task, patch: Task.Edit) => void;
   getTaskActions?: (task: Task.Task) => MenuItem[];
+  getAssigneeHue?: (actor: Actor.Actor) => Avatar.Hue | undefined;
   getDelegateActions?: (task: Task.Task) => MenuItem[];
   /** Selects a task, or clears the selection with `undefined`; defined only when the list is selectable. */
   onTaskSelect?: (task: Task.Task | undefined, modifiers?: TaskSelectModifiers) => void;

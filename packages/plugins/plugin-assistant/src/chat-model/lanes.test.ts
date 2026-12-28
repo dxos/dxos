@@ -27,13 +27,24 @@ const lane = (
     backgrounded = false,
     kind = id === 'a' ? 'turn' : 'light',
     beside,
-  }: { overlapped?: boolean; backgrounded?: boolean; kind?: Reducer.Lane['kind']; beside?: string[] } = {},
+    purpose,
+    waitingOn,
+  }: {
+    overlapped?: boolean;
+    backgrounded?: boolean;
+    kind?: Reducer.Lane['kind'];
+    beside?: string[];
+    purpose?: string;
+    waitingOn?: string;
+  } = {},
 ): Reducer.Lane => ({
   id: Trajectory.ThreadId.make(id),
   kind,
   status,
   owner: { role: 'assistant' },
   created: '2026-10-21T00:00:00.000Z',
+  ...(purpose !== undefined ? { purpose } : {}),
+  ...(waitingOn !== undefined ? { waitingOn: Trajectory.ThreadId.make(waitingOn) } : {}),
   ...(overlapped ? { overlapped } : {}),
   ...(backgrounded ? { backgrounded } : {}),
   ...(beside ? { beside: beside.map((other) => Trajectory.ThreadId.make(other)) } : {}),
@@ -216,5 +227,78 @@ describe('arrangeLanes', () => {
   test('different agents answering at once are blocks too', ({ expect }) => {
     const arranged = arrangeLanes({ messages, tail: 1, lanes: [lane('a', 'running'), lane('b', 'running')], laneOf });
     expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', '17 x 23', '391', 'translate', 'queued']);
+  });
+
+  test('titles a thread from its latest status block, starts with the request, and keeps the last title when done', ({
+    expect,
+  }) => {
+    const statusMessage = (name: string, statusText: string) =>
+      Message.make({ id: idOf(name), sender: { role: 'assistant' }, blocks: [{ _tag: 'status', statusText }] });
+    const callMessage = (name: string) =>
+      Message.make({
+        id: idOf(name),
+        sender: { role: 'assistant' },
+        blocks: [{ _tag: 'toolCall', toolCallId: name, name: 'eval', input: '{}', providerExecuted: false }],
+      });
+
+    const mapLanes = new Map([
+      [idOf('s_m1'), 'a'],
+      [idOf('s_b1'), 'b'],
+      [idOf('s_b2'), 'b'],
+      [idOf('s_b3'), 'b'],
+      [idOf('s_b4'), 'b'],
+      [idOf('s_b5'), 'b'],
+      [idOf('s_b6'), 'b'],
+      [idOf('s_c1'), 'c'],
+    ]);
+    const arrange = (feedMessages: Message.Message[], lanes: Reducer.Lane[]) => {
+      const projection = projectThread({ feedMessages, laneOf: mapLanes });
+      return arrangeLanes({ ...projection, lanes });
+    };
+
+    const m1 = message('s_m1', 'user', 'Main request');
+    const b1 = message(
+      's_b1',
+      'user',
+      'Please write a very long report on ocean currents and thermohaline circulation',
+    );
+    const c1 = message('s_c1', 'user', 'Translate once ready');
+    const purpose = 'Please write a very long report on ocean currents and thermohaline circulation';
+
+    // Before the first status arrives, the title is the opening request.
+    const initial = arrange(
+      [m1, b1, c1],
+      [lane('a', 'running'), lane('b', 'running', { purpose }), lane('c', 'running')],
+    );
+    expect(initial.lanes.get(idOf('s_b1'))?.title).to.eq(purpose);
+
+    // First status folded into a tool run updates both the thread's title and a lane waiting on it.
+    const afterFirst = arrange(
+      [m1, b1, statusMessage('s_b2', 'Reading ocean data'), callMessage('s_b3'), c1],
+      [
+        lane('a', 'waiting', { waitingOn: 'b' }),
+        lane('b', 'running', { purpose, backgrounded: true }),
+        lane('c', 'running'),
+      ],
+    );
+    expect(afterFirst.lanes.get(idOf('s_m1'))?.waitingOn?.title).to.eq('Reading ocean data');
+    const card = afterFirst.messages.at(-1);
+    expect(card && Message.extractText(card)).to.include('"title":"Reading ocean data"');
+
+    // Later status replaces earlier ones; blank status is ignored; finished background thread keeps its last status.
+    const finished = arrange(
+      [
+        m1,
+        b1,
+        statusMessage('s_b2', 'Reading ocean data'),
+        callMessage('s_b3'),
+        statusMessage('s_b4', 'Drafting the summary'),
+        statusMessage('s_b5', '   '),
+        message('s_b6', 'assistant', 'Here is the report.'),
+        c1,
+      ],
+      [lane('a', 'done'), lane('b', 'done', { purpose, backgrounded: true }), lane('c', 'running')],
+    );
+    expect(finished.lanes.get(idOf('s_b6'))?.title).to.eq('Drafting the summary');
   });
 });
