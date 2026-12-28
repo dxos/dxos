@@ -75,14 +75,11 @@ feat F-1: Types
 feat F-2: Mounting
   uses: [OpenAlexConnection, Mount]
 
-  req F-2.1: A space that is ready and holds an OpenAlex connection has the mount attached.
-  req F-2.2: The mount is taken out of a space when its connection is deleted, when the space closes, and when the
-    plugin is deactivated. The mapped rows leave the results of the queries that are open.
-  req F-2.3: A space has at most one mount; a second connection adds no rows.
-  req F-2.4: A space with no OpenAlex connection has no mount, whatever the other spaces hold.
-  req F-2.5: A mount that cannot be attached is logged, and the other spaces keep theirs.
-  req F-2.6: The spaces that hold the mount are published as a capability.
-  req F-2.7: Nothing is requested from OpenAlex until a query asks for a mapped type or a mapped row.
+  req F-2.1: The plugin describes OpenAlex to plugin-orm as a source: its id, the OpenAlex connector, the three types
+    and how to attach the mount. plugin-orm attaches it to each space that holds an OpenAlex connection, and takes
+    it out again (plugin-orm F-1).
+  req F-2.2: The key that plugin-orm hands over is the one the mount reads with.
+  req F-2.3: Nothing is requested from OpenAlex until a query asks for a mapped type or a mapped row.
 ```
 
 ```mdl
@@ -116,6 +113,7 @@ feat F-5: Assistant skill
   uses: [Publication]
 
   req F-5.1: The plugin gives the assistant a skill, `org.dxos.skill.openalex`, that the assistant may enable itself.
+    It is built by plugin-orm's `MountSkill` (plugin-orm F-2).
   req F-5.2: The skill adds no operation. Its one tool is the space's object query, which reaches the catalog when it
     is given a typename.
   req F-5.3: The instructions name the three types, and say to query the catalog before a web search.
@@ -286,6 +284,16 @@ decision D-12: The assistant reads the catalog with the space's own object query
   for: user:richburdon
   why: The user asked the assistant for publications and it searched the web. The query tool already reaches a mount,
     so a second tool would be a second way to do one thing.
+```
+
+```mdl
+decision D-13: Mounting into spaces and the shape of the skill moved to plugin-orm, which this plugin depends on. It
+  replaces the mounting of [D-8] and the registering of types of [D-5]; the list of mounts is plugin-orm's capability.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: The user asked for a base plugin after the skill of [D-12], so that a second source brings only its types, its
+    connector and its adapter.
 ```
 
 ## Appendix: Extension Definitions

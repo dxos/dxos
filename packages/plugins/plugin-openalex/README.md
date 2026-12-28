@@ -19,4 +19,6 @@ Delete the connection to take the catalog out of the space.
 - The API key is stored in the space, so every member of the space reads with it. It is sent to `api.openalex.org`
   from the page.
 
+The plugin needs `@dxos/plugin-orm`, which mounts the catalog into each space that holds the connection.
+
 The spec is [`PLUGIN.mdl`](./PLUGIN.mdl).

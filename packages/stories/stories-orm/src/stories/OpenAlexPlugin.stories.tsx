@@ -16,11 +16,12 @@ import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
 import * as SchemaDiagram from '@dxos/plugin-explorer/SchemaDiagram';
 import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
-import * as OpenAlexCapabilities from '@dxos/plugin-openalex/OpenAlexCapabilities';
 import * as OpenAlexConnection from '@dxos/plugin-openalex/OpenAlexConnection';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
 import * as OpenAlexPlugin from '@dxos/plugin-openalex/OpenAlexPlugin';
 import { translations } from '@dxos/plugin-openalex/translations';
+import * as OrmCapabilities from '@dxos/plugin-orm/OrmCapabilities';
+import * as OrmPlugin from '@dxos/plugin-orm/OrmPlugin';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useQuery, useSpaces } from '@dxos/react-client/echo';
@@ -45,14 +46,14 @@ const CONNECTIONS = Filter.type(Connection.Connection, { connectorId: OpenAlexCo
  */
 const DefaultStory = () => {
   const [space] = useSpaces();
-  const mounted = Hooks.useOptionalAtomCapability(OpenAlexCapabilities.Mounted) ?? [];
+  const mounted = Hooks.useOptionalAtomCapability(OrmCapabilities.Mounted) ?? [];
   if (!space) {
     return <Loading data={{ space: !!space }} />;
   }
 
   return (
     <Layout.Grid cols={3} classNames='size-full divide-x divide-separator'>
-      <Connections db={space.db} mounted={mounted.includes(space.id)} />
+      <Connections db={space.db} mounted={mounted.some(({ spaceId }) => spaceId === space.id)} />
       <SpaceViews db={space.db} />
     </Layout.Grid>
   );
@@ -136,6 +137,7 @@ const meta: Meta = {
           onClientInitialized: ({ client }) => initializeIdentity(client),
         }),
         OpenAlexPlugin.make({ fetch: makeOpenAlexService(FIXTURE).fetch }),
+        OrmPlugin.make(),
       ],
     }),
   ],
