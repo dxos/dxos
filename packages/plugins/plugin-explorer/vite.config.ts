@@ -8,6 +8,7 @@ export default defineConfig({
   entry: {
     'ns/Hooks': 'src/Hooks.ts',
     'ns/ForceGraph': 'src/ForceGraph.ts',
+    'ns/SchemaDiagram': 'src/SchemaDiagram.ts',
     'ForceGraph': 'src/components/Graph/index.ts',
     'index': 'src/index.ts',
     'components': 'src/components/index.ts',

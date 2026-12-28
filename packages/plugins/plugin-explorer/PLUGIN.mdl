@@ -47,6 +47,20 @@ type ExplorerVariant
   literals: force | cluster | bundle | lattice
 ```
 
+```mdl
+type SchemaModel
+  desc: The entity-relationship model of a set of types, derived without a database.
+  fields:
+    entities: SchemaEntity[]   # a box per type, with its icon, hue and fields
+    edges: SchemaEdge[]        # one per ref property, and one per relation that has no fields
+```
+
+```mdl
+type SchemaCardinality
+  desc: How many objects may be at each end of an edge, from the owner of the ref to its target.
+  literals: many-to-one | one-to-many | many-to-many
+```
+
 ## Components
 
 ```mdl
@@ -54,6 +68,7 @@ component ExplorerArticle
   desc: |
     Top-level article / section surface for a Graph object.
     Renders one of four SVG layout variants and a toolbar for switching between them.
+    Its Schema view draws the types of the space, in a SchemaDiagram, rather than its objects.
   props:
     role: article | section
     subject: Ref<Graph>
@@ -93,6 +108,17 @@ component Visualization
   actions:
     createProjector(variant: ExplorerVariant, prev?: GraphLayout) → GraphProjector
     createRenderNode(variant: ExplorerVariant) → RenderNode
+```
+
+```mdl
+component SchemaDiagram
+  desc: |
+    An entity-relationship diagram of a set of types, on a read-only canvas that pans and zooms.
+    Laid out in memory by the canvas's lattice mode whenever the types change; nothing is stored.
+    Exported as `@dxos/plugin-explorer/SchemaDiagram`; needs no plugin manager.
+  props:
+    types: Type.AnyEntity[]
+    badges?: Record<string, string>   # typename to a short label shown on the type's box
 ```
 
 ## Operations
@@ -210,6 +236,28 @@ feat F-4: Node Interaction
     then: no preview dispatched; node rendered in neutral colour
 ```
 
+```mdl
+feat F-5: Schema Diagram
+  uses: [SchemaDiagram, ExplorerArticle, SchemaModel, SchemaCardinality]
+
+  req F-5.1:
+    when: the Schema view of ExplorerArticle is selected
+    then: SchemaDiagram draws the user-facing types that active plugins contribute and those stored in the space, with the relations that join two of them
+
+  req F-5.2:
+    when: a plugin that contributes types is enabled or disabled
+    then: the diagram is laid out again with the types that are then available
+
+  req F-5.3: Each type is a box that shows its icon, name, badge and fields; a field shows its kind, or the type its ref points at.
+  req F-5.4: A ref property is an edge to its target, labelled with the property, whose crow's foot marks each "many" end; a ref to any object has no edge.
+  req F-5.5: Refs that join the same types with the same cardinality share one line, which names each property.
+  req F-5.6: A relation without fields is an edge labelled with its name; one with fields, or from a type to itself, is a box joined to its source and target.
+  req F-5.7: A ref to a type that is not in the set ends on a dashed box that names the type.
+  req F-5.8: A box lists at most 10 fields, refs before others, and counts the rest; past 24 boxes each is its header alone.
+  req F-5.9: A ref from a type to itself is a field of its box, without an edge.
+  req F-5.10: Each type takes one cell of the canvas's lattice, and edges run through the gutters between the cells; types with no edges fill the last rows.
+```
+
 ## Acceptance
 
 ```mdl
@@ -277,6 +325,16 @@ scenario T-7: Model closed on unmount
   then:
     - SpaceGraphModel.close() is called
     - no lingering ECHO subscriptions remain
+```
+
+```mdl
+scenario T-8: Schema view
+  given: a Graph is open in a space whose plugins contribute Person, Organization and HasRelationship
+  when: user selects the Schema view
+  then:
+    - a box is shown for each of the three
+    - the `organization` edge has its "one" end at Organization and its crow's foot at Person
+    - no object is added to the space
 ```
 
 ---
@@ -364,6 +422,99 @@ decision D-1: ExplorerArticle opens a Graph on its saved raw query, shown in the
   why: A Graph stores a query, but the article ignored it and drew the whole space. The `/echo` graph demo shares its space with other demos' objects and needs its graph kept to companies and people.
   rejected:
     - Applying the saved query's AST when there is no raw string: graphs created in Composer store a match-nothing AST and no raw string, so they would open empty.
+```
+
+```mdl
+decision D-2: A component in plugin-explorer shows the ERD of all types defined by plugins active in the space. It uses the canvas to create a dynamic drawing, which is not saved as an ECHO object. It has a story.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [SchemaDiagram, F-5]
+```
+
+```mdl
+decision D-3: The diagram is a Schema view of ExplorerArticle. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ExplorerArticle, F-5.1]
+  why: The article already switches between views of one space, and its database is at hand.
+```
+
+```mdl
+decision D-4: The types of a space are the user-facing ones that active plugins contribute and those stored in the space, as in the Database section of the navigator. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.1, F-5.2]
+  why: The registry keeps the types of a disabled plugin, so it alone does not say which are active.
+  rejected:
+    - Every registered type: most are internal to ECHO and Composer, and hide the ones a user works with.
+```
+
+```mdl
+decision D-5: The ERD uses the canvas layout mechanism, with lattice mode. Fills in [D-2].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [SchemaDiagram, F-5.10]
+```
+
+```mdl
+decision D-6: A relation with no fields is an edge, and one with fields is a box joined to both ends. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.6]
+  why: An edge has no room for fields, and a box for a relation without any adds nothing.
+```
+
+```mdl
+decision D-7: A ref to a type outside the set ends on a dashed box. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.7]
+  why: Without it a type would look unconnected when its target is only hidden.
+  rejected:
+    - Omitting the edge with a count: the reader could not tell which type is absent.
+```
+
+```mdl
+decision D-8: A set of more than 24 types draws headers without fields. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.8]
+  why: With fields, 37 real types fit a screen only at a zoom where neither names nor fields can be read.
+```
+
+```mdl
+decision D-9: Refs with the same ends and cardinality share one line. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.5]
+  why: Three parallel lines between two boxes left no room for a label beside each.
+```
+
+```mdl
+decision D-10: The lattice is arranged by the canvas's force layout, and types with no edges go in rows under it. Fills in [D-5].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.10]
+  why: It fills both dimensions of a screen, and it takes milliseconds for the types of a space.
+  rejected:
+    - The crossings arrangement: it set 28 types in 17 columns and 4 rows, which fits a screen only when tiny.
+    - The routed arrangement: it took 2.5 seconds for 28 types.
+```
+
+```mdl
+decision D-11: A crow's foot marks a "many" end, and a plain end is "one". Fills in [D-5].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.4]
+  why: The canvas has no marker for "one", and its links are what the lattice routes.
 ```
 
 ## Appendix: Extension Definitions

@@ -6,7 +6,9 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React from 'react';
 
+import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Filter, Query, Type, View } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
@@ -30,6 +32,16 @@ const generator = random as any as ValueGenerator;
 
 random.seed(7);
 
+const TYPES = [
+  Graph.Graph,
+  HasConnection.HasConnection,
+  HasRelationship.HasRelationship,
+  Organization.Organization,
+  Person.Person,
+  Pipeline.Pipeline,
+  View.View,
+];
+
 type StoryArgs = { variant: ExplorerArticleView };
 
 const DefaultStory = ({ variant }: StoryArgs) => {
@@ -51,19 +63,13 @@ const meta: Meta<StoryArgs> = {
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
     withPluginManager({
+      // The schema view shows the types that plugins contribute, which those given to the client alone are not.
+      capabilities: [Capability.contribute(AppCapabilities.Schema, TYPES)],
       plugins: [
         ...CorePlugins.make(),
         StorybookPlugin.make({}),
         ClientPlugin.make({
-          types: [
-            Graph.Graph,
-            HasConnection.HasConnection,
-            HasRelationship.HasRelationship,
-            Organization.Organization,
-            Person.Person,
-            Pipeline.Pipeline,
-            View.View,
-          ],
+          types: TYPES,
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               const { defaultSpace } = yield* initializeIdentity(client);
@@ -163,5 +169,11 @@ export const Swarm: Story = {
 export const Hypercube: Story = {
   args: {
     variant: 'hypercube',
+  },
+};
+
+export const Schema: Story = {
+  args: {
+    variant: 'schema',
   },
 };
