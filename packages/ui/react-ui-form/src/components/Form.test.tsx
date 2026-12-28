@@ -52,4 +52,18 @@ describe('Form.Root', () => {
     expect(await screen.findByText('Ada')).toBeInTheDocument();
     expect(screen.getByText('Grace')).toBeInTheDocument();
   });
+
+  test('a held ref outside the candidates follows its target', async ({ expect }) => {
+    const author = Obj.make(Author, { name: 'Ada' });
+    render(
+      <Form.Root schema={Paper} values={{ authors: [Ref.make(author)] }} layout='static'>
+        <DispatchedFields />
+      </Form.Root>,
+    );
+    expect(await screen.findByText('Ada')).toBeInTheDocument();
+    Obj.update(author, (author) => {
+      author.name = 'Grace';
+    });
+    expect(await screen.findByText('Grace')).toBeInTheDocument();
+  });
 });

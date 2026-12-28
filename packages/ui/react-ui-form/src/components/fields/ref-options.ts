@@ -79,37 +79,38 @@ export const useRefOptions = (value: unknown, options: RefOption[]): RefOption[]
   );
   // Refs are made anew on each read of the values, so the effect runs by the addresses they hold.
   const key = missing.map((ref) => ref.uri).join(' ');
-  const [loaded, setLoaded] = useState<RefOption[]>([]);
+  const [targets, setTargets] = useState<{ id: string; target: Entity.Unknown }[]>([]);
   useEffect(() => {
     let current = true;
     // A ref that cannot be loaded, as one bound to no database, has no label, and the others keep theirs.
     const load = async (ref: Ref.Unknown) => ({
-      ref,
+      id: ref.uri,
       target: ref.peek() ?? (await ref.tryLoad().catch(() => undefined)),
     });
-    void Promise.all(missing.map(load)).then((targets) => {
+    void Promise.all(missing.map(load)).then((loaded) => {
       if (current) {
-        setLoaded(
-          targets.flatMap(({ ref, target }) => {
-            if (!Entity.isEntity(target)) {
-              return [];
-            }
-            const icon = Entity.getIcon(target);
-            return [
-              {
-                id: ref.uri,
-                label: Entity.getLabel(target) ?? ref.uri,
-                ...(icon && { icon: icon.icon, iconHue: icon.hue }),
-              },
-            ];
-          }),
-        );
+        setTargets(loaded.flatMap(({ id, target }) => (Entity.isEntity(target) ? [{ id, target }] : [])));
       }
     });
     return () => {
       current = false;
     };
   }, [key]);
+
+  // A target's label is read again when the target changes, as a candidate's is by its query.
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const subscriptions = targets.map(({ target }) => Entity.subscribe(target, () => setVersion((count) => count + 1)));
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe());
+  }, [targets]);
+  const loaded = useMemo(
+    () =>
+      targets.map(({ id, target }): RefOption => {
+        const icon = Entity.getIcon(target);
+        return { id, label: Entity.getLabel(target) ?? id, ...(icon && { icon: icon.icon, iconHue: icon.hue }) };
+      }),
+    [targets, version],
+  );
   return useMemo(() => (loaded.length > 0 ? [...options, ...loaded] : options), [options, loaded]);
 };
 

@@ -24,6 +24,7 @@ describe('getLabelField', () => {
   test('is the first label field that holds a value', ({ expect }) => {
     expect(getLabelField(Paper, Obj.make(Paper, { title: 'Folding', doi: '10.1/x' }))).toBe('title');
     expect(getLabelField(Paper, Obj.make(Paper, { doi: '10.1/x' }))).toBe('doi');
+    expect(getLabelField(Paper, Obj.make(Paper, { title: ' ', doi: '10.1/x' }))).toBe('doi');
   });
 
   test('is undefined when no label field holds a value, the type names none, or there is no type', ({ expect }) => {
