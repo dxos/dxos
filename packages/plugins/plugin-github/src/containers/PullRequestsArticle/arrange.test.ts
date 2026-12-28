@@ -7,11 +7,17 @@ import { describe, test } from 'vitest';
 import { QueryBuilder } from '@dxos/echo-query';
 import { PullRequest, Task } from '@dxos/types';
 
+import { applyPullRequestFields } from '../../pull-request.ts';
 import { type PullRequestRow, filterRows, groupRows, relevance, sortRows, toRow } from './arrange.ts';
 
 const make = (
   number: number,
-  props: Partial<Pick<PullRequest.PullRequest, 'state' | 'repo' | 'author' | 'title' | 'updatedAt' | 'createdAt'>> = {},
+  props: Partial<
+    Pick<
+      PullRequest.PullRequest,
+      'state' | 'repo' | 'author' | 'title' | 'updatedAt' | 'createdAt' | 'headSha' | 'verdictsAsOf'
+    >
+  > = {},
 ): PullRequest.PullRequest =>
   PullRequest.make({ owner: 'dxos', repo: 'dxos', number, title: `Change ${number}`, state: 'open', ...props });
 
@@ -53,6 +59,18 @@ describe('toRow', () => {
 
   test('a pull request never read with a connection does not claim to have no CI', ({ expect }) => {
     expect(toRow(make(1), []).ci).toBeUndefined();
+  });
+
+  test('nor does one whose new head was read without its checks', ({ expect }) => {
+    const pullRequest = make(1, {
+      headSha: 'old',
+      updatedAt: '2026-10-02T10:00:00Z',
+      verdictsAsOf: '2026-10-02T10:00:00Z',
+    });
+    expect(toRow(pullRequest, []).ci).toBe('none');
+    // As a pull request that lost its connection is read.
+    applyPullRequestFields(pullRequest, { headSha: 'new', updatedAt: '2026-10-02T11:00:00Z' });
+    expect(toRow(pullRequest, []).ci).toBeUndefined();
   });
 });
 

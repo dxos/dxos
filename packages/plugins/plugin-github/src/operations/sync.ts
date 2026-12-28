@@ -1006,7 +1006,8 @@ export const syncRepoBinding = Effect.fn('syncRepoBinding')(function* (binding: 
             targets.push({ number: item.number, item, stored: yield* findStored(repo, item.number, item.id) });
           }
           for (const number of new Set(pending.map((pullRequest) => pullRequest.number))) {
-            targets.push({ number, stored: pending.filter((pullRequest) => pullRequest.number === number) });
+            // All of them, not only those that wait: another object of the pull request may have settled checks.
+            targets.push({ number, stored: yield* findPullRequests({ owner: repo.owner, repo: repo.name, number }) });
           }
           // The delta already says which conversations moved, so they are read in the same request.
           const conversations = new Set(

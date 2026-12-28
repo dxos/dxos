@@ -33,6 +33,8 @@ export const Verdict = Schema.Struct({
   at: Format.DateTime,
   /** Head commit it was given on; absent when it is known to predate the head commit seen since. */
   commit: Schema.optional(Schema.String),
+  /** Set on an approval when nothing shows whether it covers the head commit; it then names no `commit`. */
+  unconfirmed: Schema.optional(Schema.Boolean),
   /** The review or comment on the host. */
   url: Schema.optional(Schema.String),
 });
@@ -132,9 +134,10 @@ export const reference = Issue.reference;
 export type Approval = {
   /**
    * `outdated` is approved, but with commits nobody who approved has seen: a reader who lands on an
-   * approval must not take it for `approved`. One standing request for changes outweighs every approval.
+   * approval must not take it for `approved`. `unconfirmed` is approved, but nothing shows whether for
+   * the head commit. One standing request for changes outweighs every approval.
    */
-  state: 'approved' | 'outdated' | 'changes_requested';
+  state: 'approved' | 'unconfirmed' | 'outdated' | 'changes_requested';
   /** The verdicts that make it so, newest first. */
   verdicts: readonly Verdict[];
 };
@@ -157,11 +160,13 @@ export const getApproval = ({
     return undefined;
   }
   const current = approvals.some(({ commit }) => commit !== undefined && commit === headSha);
-  return { state: current ? 'approved' : 'outdated', verdicts: approvals };
+  const unconfirmed = headSha === undefined || approvals.some((verdict) => verdict.unconfirmed);
+  return { state: current ? 'approved' : unconfirmed ? 'unconfirmed' : 'outdated', verdicts: approvals };
 };
 
 const APPROVAL_LABEL: Record<Approval['state'], string> = {
   approved: 'Approved',
+  unconfirmed: 'Approval unconfirmed',
   outdated: 'Approved, new commits since',
   changes_requested: 'Changes requested',
 };

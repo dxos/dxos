@@ -10,7 +10,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Credential from '@dxos/compute/Credential';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import { Database, Filter } from '@dxos/echo';
+import { Database, Filter, Obj } from '@dxos/echo';
 import { Connection } from '@dxos/link';
 import { log } from '@dxos/log';
 import * as PreviewCapabilities from '@dxos/plugin-preview/PreviewCapabilities';
@@ -21,7 +21,7 @@ import { GitHubCapabilities } from '#types';
 import { GITHUB_CONNECTOR_IDS } from '../constants.ts';
 import { type GitHubLink, githubLinkIcon, parseGitHubLink } from '../extensions/index.ts';
 import { findPullRequests } from '../operations/pull-request.ts';
-import { applyPullRequestFields, pullFields, toPullRequestProps } from '../pull-request.ts';
+import { applyPullRequestFields, newestPullRequest, pullFields, toPullRequestProps } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
 import { canWriteSpace, writeContext } from './writable.ts';
 
@@ -178,6 +178,13 @@ export const resolvePullRequestPreview = (
         Effect.catch(() => Effect.succeed([])),
       );
       stored.forEach((pullRequest) => applyPullRequestFields(pullRequest, pullFields(pull)));
+      // This read says nothing of approvals; the stored ones hold while GitHub has seen no newer activity.
+      const { verdicts, verdictsAsOf } = newestPullRequest(stored) ?? {};
+      if (verdicts && verdictsAsOf && pull.updated_at && Date.parse(verdictsAsOf) >= Date.parse(pull.updated_at)) {
+        Obj.update(preview, (preview) => {
+          preview.verdicts = verdicts.map((verdict) => ({ ...verdict }));
+        });
+      }
     }
     return preview;
   });

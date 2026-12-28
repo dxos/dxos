@@ -2,10 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Predicate from 'effect/Predicate';
+
 import { Obj } from '@dxos/echo';
 import { type PullRequest } from '@dxos/types';
 
-import { pullRequestVerdicts } from './approval.ts';
+import { latestVerdicts, pullRequestVerdicts } from './approval.ts';
 import { type PullRequestReference } from './github-link.ts';
 import { type GitHubApi } from './services/index.ts';
 
@@ -67,8 +69,8 @@ const SYNCED_FIELDS = [
 
 type SyncedField = (typeof SYNCED_FIELDS)[number];
 
-/** Fields GitHub can empty, so `undefined` under one of these keys clears what is stored. */
-const CLEARABLE_FIELDS: ReadonlySet<SyncedField> = new Set(['description', 'checks', 'reviewDecision']);
+/** Fields an answer can empty, so `undefined` under one of these keys clears what is stored. */
+const CLEARABLE_FIELDS: ReadonlySet<SyncedField> = new Set(['description', 'checks', 'reviewDecision', 'verdictsAsOf']);
 
 /**
  * What one answer from GitHub says of a pull request. A key left out was not asked for or not answered,
@@ -125,7 +127,7 @@ const toReviewDecision = (detail: GitHubApi.PullRequestDetail): PullRequest.Revi
 
 /** The fields a GraphQL detail answers for; the verdicts only when its conversation was read. */
 export const detailFields = (detail: GitHubApi.PullRequestDetail): PullRequestFields => {
-  const verdicts = pullRequestVerdicts(detail);
+  const read = pullRequestVerdicts(detail);
   const state: PullRequest.State | undefined = detail.merged
     ? 'merged'
     : detail.state === 'CLOSED'
@@ -148,7 +150,8 @@ export const detailFields = (detail: GitHubApi.PullRequestDetail): PullRequestFi
     deletions: detail.deletions,
     checks: toCheckState(detail),
     reviewDecision: toReviewDecision(detail),
-    ...(verdicts ? { verdicts, verdictsAsOf: detail.updatedAt } : {}),
+    // Verdicts read in part are shown but not dated, so the next refresh reads them again.
+    ...(read ? { verdicts: read.verdicts, verdictsAsOf: read.complete ? detail.updatedAt : undefined } : {}),
     createdAt: detail.createdAt,
     updatedAt: detail.updatedAt,
   };
@@ -166,12 +169,34 @@ export const mergePullRequestFields = (base: PullRequestFields, over: PullReques
   return merged;
 };
 
+/** Whether a pull request is worked on, so whoever lands it goes by its approval. */
+export const isInFlight = (state: PullRequest.State): boolean => state === 'open' || state === 'draft';
+
 const isOlder = (left: string | undefined, right: string | undefined): boolean =>
   left !== undefined && right !== undefined && Date.parse(left) < Date.parse(right);
 
+/** JSON with the keys of every record in order, since Automerge hands them back in another one than they were written. */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, nested) =>
+    Predicate.isObject(nested) && !Array.isArray(nested)
+      ? Object.fromEntries(Object.entries(nested).sort(([left], [right]) => (left < right ? -1 : 1)))
+      : nested,
+  );
+
 /** Automerge hands lists back as proxies, so a list is compared by its content. */
 const sameValue = (left: unknown, right: unknown): boolean =>
-  left === right || (Array.isArray(left) && Array.isArray(right) && JSON.stringify(left) === JSON.stringify(right));
+  left === right || (Array.isArray(left) && Array.isArray(right) && canonical(left) === canonical(right));
+
+/** An answer's verdicts with the stored ones given after it, e.g. by an approval made here while it was under way. */
+const withLaterVerdicts = (
+  fields: PullRequestFields,
+  stored: readonly PullRequest.Verdict[] = [],
+): PullRequestFields => {
+  const later = stored.filter(({ at }) => isOlder(fields.updatedAt, at));
+  return fields.verdicts && later.length > 0
+    ? { ...fields, verdicts: latestVerdicts([...later, ...fields.verdicts]) }
+    : fields;
+};
 
 /**
  * The fields where GitHub's answer differs from the stored pull request, so a re-sync writes only what
@@ -180,11 +205,12 @@ const sameValue = (left: unknown, right: unknown): boolean =>
  */
 export const pullRequestChanges = (
   pullRequest: PullRequest.PullRequest,
-  fields: PullRequestFields,
+  answer: PullRequestFields,
 ): PullRequestFields => {
-  if (isOlder(fields.updatedAt, pullRequest.updatedAt)) {
+  if (isOlder(answer.updatedAt, pullRequest.updatedAt)) {
     return {};
   }
+  const fields = withLaterVerdicts(answer, pullRequest.verdicts);
   const changes: MutableFields = {};
   const copy = <Field extends SyncedField>(field: Field) => {
     // REST and GraphQL spell a bot's login differently, and an author never changes.
@@ -198,8 +224,27 @@ export const pullRequestChanges = (
   };
   SYNCED_FIELDS.forEach(copy);
   // Checks belong to a commit: an answer that moves the head without its checks leaves none known.
-  if (changes.headSha !== undefined && !('checks' in fields) && pullRequest.checks !== undefined) {
-    changes.checks = undefined;
+  if (changes.headSha !== undefined && !('checks' in fields)) {
+    if (pullRequest.checks !== undefined) {
+      changes.checks = undefined;
+    }
+    // It dates the read of the checks too, and without it none stored means none known.
+    if (pullRequest.verdictsAsOf !== undefined) {
+      changes.verdictsAsOf = undefined;
+    }
+  }
+  // GitHub changed something since the verdicts were read, and it may be an approval taken back.
+  const verdictsUnread = !('verdicts' in fields) && fields.updatedAt !== undefined;
+  if (
+    verdictsUnread &&
+    isInFlight(fields.state ?? pullRequest.state) &&
+    pullRequest.verdicts !== undefined &&
+    isOlder(pullRequest.verdictsAsOf ?? pullRequest.updatedAt, fields.updatedAt)
+  ) {
+    changes.verdicts = undefined;
+    if (pullRequest.verdictsAsOf !== undefined) {
+      changes.verdictsAsOf = undefined;
+    }
   }
   return changes;
 };

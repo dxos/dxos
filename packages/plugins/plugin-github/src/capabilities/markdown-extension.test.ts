@@ -80,4 +80,18 @@ describe('pull request pill', () => {
     expect(pill.current.iconClassNames).not.toMatch(OPEN_COLOUR);
     stop();
   });
+
+  test('a pill claims nothing once the last stored object is removed', async ({ expect }) => {
+    const { db, store, mount } = await setup();
+    const headSha = 'a'.repeat(40);
+    const verdicts = [{ login: 'ada', state: 'approved' as const, at: '2026-10-02T10:00:00Z', commit: headSha }];
+    const pullRequest = store({ headSha, verdicts });
+    await db.flush();
+    const { pill, stop } = mount();
+    await vi.waitFor(() => expect(pill.current.badge).toBeTruthy());
+    db.remove(pullRequest);
+    await vi.waitFor(() => expect(pill.current.badge).toBeNull());
+    expect(pill.current.iconClassNames).not.toMatch(OPEN_COLOUR);
+    stop();
+  });
 });

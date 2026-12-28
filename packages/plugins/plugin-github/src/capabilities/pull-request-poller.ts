@@ -18,7 +18,7 @@ import { type Space, SpaceState } from '@dxos/react-client/echo';
 import { GitHubOperation } from '#types';
 
 import { REFRESH_INTERVAL_MS, queryUnpolledPullRequests } from '../operations/refresh.ts';
-import { claimPoll, releasePoll } from './poll-claim.ts';
+import { withPollClaim } from './poll-claim.ts';
 import { canWriteSpace, writeContext } from './writable.ts';
 
 /** Delay before the first client-side refresh after a space opens, so startup work settles first. */
@@ -49,15 +49,13 @@ export default Capability.makeModule(
           return;
         }
         const unpolled = yield* queryUnpolledPullRequests().pipe(Effect.provide(Database.layer(space.db)));
-        if (unpolled.length === 0 || !claimPoll(localStorage, space.id, Date.now())) {
+        if (unpolled.length === 0) {
           return;
         }
-        yield* invoker.invoke(GitHubOperation.RefreshPullRequests, {}, { spaceId: space.id }).pipe(
+        const refresh = invoker.invoke(GitHubOperation.RefreshPullRequests, {}, { spaceId: space.id });
+        yield* withPollClaim(localStorage, space.id, Date.now(), refresh).pipe(
           Effect.catch((error) =>
-            Effect.sync(() => {
-              releasePoll(localStorage, space.id);
-              log.info('periodic pull request refresh skipped', { spaceId: space.id, error });
-            }),
+            Effect.sync(() => log.info('periodic pull request refresh skipped', { spaceId: space.id, error })),
           ),
         );
       }).pipe(

@@ -16,7 +16,6 @@ import {
   ensureRefreshTrigger,
   queryUnpolledPullRequests,
   refreshStoredPullRequests,
-  selectRefresh,
 } from './refresh.ts';
 
 const handler: Operation.WithHandler<typeof GitHubOperation.RefreshPullRequests> =
@@ -31,9 +30,7 @@ const handler: Operation.WithHandler<typeof GitHubOperation.RefreshPullRequests>
         }
 
         const window = Math.floor((yield* Clock.currentTimeMillis) / REFRESH_INTERVAL_MS);
-        const outcomes = yield* refreshStoredPullRequests(selectRefresh(unpolled, window), yield* githubAccess(), {
-          window,
-        });
+        const outcomes = yield* refreshStoredPullRequests(unpolled, yield* githubAccess(), { window });
         return {
           checked: outcomes.length,
           updated: outcomes.filter((outcome) => outcome.status === 'read' && outcome.updated.length > 0).length,

@@ -22,8 +22,8 @@ export type PullRequestApprovalProps = {
 };
 
 /**
- * Whether people approved a pull request, asked for changes, or approved commits that newer ones came
- * after. Hovering, or a screen reader, says who and when. It sits beside the state and the checks, which
+ * Whether people approved a pull request, asked for changes, or approved commits that newer ones came or
+ * may have come after. Hovering, or a screen reader, says who and when. It sits beside the state and the checks, which
  * it does not stand for: an approved pull request may be closed or failing.
  */
 export const PullRequestApproval = ({ approval, iconOnly, inline }: PullRequestApprovalProps) => {

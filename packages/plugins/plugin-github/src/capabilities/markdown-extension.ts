@@ -191,7 +191,9 @@ const watchMirroredRepos = (db: Database.Database) => {
 export const createPullRequestLinkWatcher =
   (db: Database.Database, lookup?: PullRequestLookup): PullRequestLinkWatcher =>
   (reference, onChange) => {
-    onChange({ icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames });
+    const showUnknown = () =>
+      onChange({ icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames, badge: null });
+    showUnknown();
     let unsubscribe: (() => void)[] = [];
     let stopLookup: (() => void) | undefined;
     const release = () => {
@@ -205,7 +207,13 @@ export const createPullRequestLinkWatcher =
           release();
           const stored = results.filter((pullRequest) => samePullRequest(pullRequest, reference));
           if (stored.length === 0) {
-            stopLookup ??= lookup?.(reference, (found) => onChange(describePullRequest(found)));
+            // The object it followed may just have been removed, and the lookup may never answer.
+            if (!stopLookup) {
+              showUnknown();
+              stopLookup = lookup?.(reference, (found) =>
+                found ? onChange(describePullRequest(found)) : showUnknown(),
+              );
+            }
             return;
           }
           stopLookup?.();

@@ -28,7 +28,7 @@ describe('createPullRequestLookup', () => {
     const { lookup, reads } = setup();
     const seen: string[] = [];
     const stops = [reference(1), reference(2), reference(1, 'DXOS')].map((reference) =>
-      lookup(reference, ({ state }) => seen.push(state)),
+      lookup(reference, (found) => found && seen.push(found.state)),
     );
     await vi.waitFor(() => expect(seen).toHaveLength(3));
     expect(reads).toEqual([[1, 2]]);
@@ -38,7 +38,7 @@ describe('createPullRequestLookup', () => {
   test('a mounted link follows a merge, and an unmounted one is no longer read', async ({ expect }) => {
     const { lookup, reads, merge } = setup(20);
     const seen: string[] = [];
-    const stop = lookup(reference(1), ({ state }) => seen.push(state));
+    const stop = lookup(reference(1), (found) => found && seen.push(found.state));
     await vi.waitFor(() => expect(seen).toContain('open'));
     merge();
     await vi.waitFor(() => expect(seen).toContain('merged'));
@@ -50,5 +50,36 @@ describe('createPullRequestLookup', () => {
     await vi.waitFor(() => expect(reads.slice(later + 1).length).toBeGreaterThan(1));
     expect(reads.slice(later + 1).flat()).not.toContain(1);
     stopOther();
+  });
+
+  test('an answer is withdrawn once a read no longer gives it', async ({ expect }) => {
+    let reachable = true;
+    const lookup = createPullRequestLookup({
+      collectMs: 5,
+      intervalMs: 20,
+      read: async (references) => (reachable ? references.map((reference) => ({ ...reference, state: 'open' })) : []),
+    });
+    const seen: (string | undefined)[] = [];
+    const stop = lookup(reference(1), (found) => seen.push(found?.state));
+    await vi.waitFor(() => expect(seen).toContain('open'));
+    reachable = false;
+    await vi.waitFor(() => expect(seen.at(-1)).toBeUndefined());
+    stop();
+  });
+
+  test('a link that mounts on a fresh answer is read again when it expires', async ({ expect }) => {
+    const { lookup, reads } = setup(100);
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    // Unmounted by its own answer, so the read ends with nothing mounted and nothing scheduled.
+    const stop = lookup(reference(1), () => {
+      stop();
+      answer();
+    });
+    await answered;
+    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    const stopAgain = lookup(reference(1), () => {});
+    await vi.waitFor(() => expect(reads.length).toBeGreaterThan(1));
+    stopAgain();
   });
 });

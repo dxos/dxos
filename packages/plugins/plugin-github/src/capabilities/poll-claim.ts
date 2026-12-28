@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
+
 import { type SpaceId } from '@dxos/keys';
 
 import { GitHubNamespace } from '../namespace.ts';
@@ -25,6 +27,29 @@ export const claimPoll = (storage: ClaimStorage, spaceId: SpaceId, now: number):
   storage.setItem(claimKey(spaceId), String(now));
   return true;
 };
+
+/** What a refresh reports: how many pull requests it asked GitHub for, and how many got no answer. */
+export type RefreshCounts = { readonly checked: number; readonly failed: number };
+
+/**
+ * Runs `refresh` if this tab gets the space's claim, and gives the claim back when the refresh reached
+ * nothing: it failed, died, or got no answer for any pull request.
+ */
+export const withPollClaim = <A extends RefreshCounts, E, R>(
+  storage: ClaimStorage,
+  spaceId: SpaceId,
+  now: number,
+  refresh: Effect.Effect<A, E, R>,
+): Effect.Effect<void, E, R> =>
+  Effect.suspend(() => {
+    const release = Effect.sync(() => releasePoll(storage, spaceId));
+    return claimPoll(storage, spaceId, now)
+      ? refresh.pipe(
+          Effect.onError(() => release),
+          Effect.flatMap(({ checked, failed }) => (checked > 0 && failed === checked ? release : Effect.void)),
+        )
+      : Effect.void;
+  });
 
 /** Gives the interval back after a refresh that failed, so the next tick of any tab retries it. */
 export const releasePoll = (storage: ClaimStorage, spaceId: SpaceId): void => storage.removeItem(claimKey(spaceId));

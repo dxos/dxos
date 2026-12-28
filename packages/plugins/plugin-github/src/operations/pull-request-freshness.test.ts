@@ -22,8 +22,10 @@ import { Milestone, Organization, Person, PullRequest, Repo, Task, TaskSet } fro
 import { approvalCommentBody } from '../approval.ts';
 import { GITHUB_PROVIDER_ID, GITHUB_SOURCE } from '../constants.ts';
 import getPullRequestStates from './get-pull-request-states.ts';
+import getPullRequestStatus from './get-pull-request-status.ts';
+import importPullRequest from './import-pull-request.ts';
 import refreshPullRequests from './refresh-pull-requests.ts';
-import { queryUnpolledPullRequests, refreshPullRequest } from './refresh.ts';
+import { queryUnpolledPullRequests, refreshPullRequest, selectFallback } from './refresh.ts';
 import submitApproval from './submit-pull-request-approval.ts';
 import { syncRepoBinding } from './sync.ts';
 
@@ -32,7 +34,7 @@ import { syncRepoBinding } from './sync.ts';
 //
 
 type Verdict = { login: string; state: string; at: string; commit?: string; association?: string };
-type Comment = { login: string; body: string; at: string; association?: string };
+type Comment = { login: string; body: string; at: string; association?: string; editedAt?: string };
 
 type GitHubState = {
   number: number;
@@ -46,6 +48,8 @@ type GitHubState = {
   checks: 'SUCCESS' | 'FAILURE' | 'PENDING' | null;
   reviews: Verdict[];
   comments: Comment[];
+  checkRuns?: Record<string, unknown>[];
+  events?: { event: string; created_at: string }[];
 };
 
 /** What the handlers under test may ask for. */
@@ -104,27 +108,40 @@ const toDetail = (pull: GitHubState, comments: boolean) => ({
   statusCheckRollup: pull.checks && { state: pull.checks },
   closingIssuesReferences: { nodes: [] },
   latestOpinionatedReviews: {
+    pageInfo: { hasNextPage: false },
     nodes: pull.reviews.map(({ login, state, at, commit, association = 'MEMBER' }) => ({
       state,
       submittedAt: at,
       authorAssociation: association,
-      author: { login },
+      author: { login, __typename: 'User' },
       commit: { oid: commit ?? pull.headSha },
       url: 'https://github.com/review',
     })),
   },
-  commits: {
-    nodes: [{ commit: { committedDate: pull.pushedAt, checkSuites: { nodes: [{ createdAt: pull.pushedAt }] } } }],
-  },
   ...(comments
     ? {
+        commits: {
+          nodes: [
+            {
+              commit: {
+                oid: pull.headSha,
+                committedDate: pull.pushedAt,
+                checkSuites: {
+                  nodes: [{ createdAt: pull.pushedAt, branch: { name: `branch-${pull.number}` } }],
+                },
+              },
+            },
+          ],
+        },
+        forcePushes: { nodes: [] },
+        baseChanges: { nodes: [] },
         comments: {
           pageInfo: { hasPreviousPage: false, startCursor: null },
           nodes: pull.comments.map(({ login, body, at, association = 'MEMBER' }) => ({
             body,
             createdAt: at,
             authorAssociation: association,
-            author: { login },
+            author: { login, __typename: 'User' },
             url: 'https://github.com/comment',
           })),
         },
@@ -199,10 +216,42 @@ const fakeFetch =
       return Response.json({
         id: 1,
         body,
-        user: { id: 1, login: 'author' },
+        user: { id: 1, login: 'author', type: 'User' },
         created_at: at,
         author_association: 'MEMBER',
       });
+    }
+    const checked = path.match(/\/commits\/(\w+)\/check-runs$/);
+    if (checked) {
+      const runs = [...server.pulls.values()].find(({ headSha }) => headSha === checked[1])?.checkRuns ?? [];
+      return Response.json({ total_count: runs.length, check_runs: runs });
+    }
+    const listed = path.match(/\/(?:issues|pulls)\/(\d+)\/(reviews|comments|events)$/);
+    const listing = listed && server.pulls.get(Number(listed[1]));
+    if (listing) {
+      const authored = ({ login, association = 'MEMBER' }: { login: string; association?: string }) => ({
+        user: { id: 1, login, type: 'User' },
+        author_association: association,
+      });
+      return Response.json(
+        listed[2] === 'reviews'
+          ? listing.reviews.map((review) => ({
+              id: 1,
+              state: review.state,
+              submitted_at: review.at,
+              commit_id: review.commit ?? listing.headSha,
+              ...authored(review),
+            }))
+          : listed[2] === 'comments'
+            ? listing.comments.map((comment) => ({
+                id: 1,
+                body: comment.body,
+                created_at: comment.at,
+                updated_at: comment.editedAt ?? comment.at,
+                ...authored(comment),
+              }))
+            : (listing.events ?? []),
+      );
     }
     const rest = path.match(/\/pulls\/(\d+)$/);
     const pull = rest && server.pulls.get(Number(rest[1]));
@@ -217,6 +266,15 @@ const fakeFetch =
         merged: pull.state === 'merged',
         updated_at: pull.updatedAt,
         head: { ref: `branch-${pull.number}`, sha: pull.headSha },
+        base: {
+          ref: 'main',
+          repo: {
+            id: 1234,
+            name: server.repo,
+            full_name: `${server.owner}/${server.repo}`,
+            owner: { id: 1, login: server.owner },
+          },
+        },
       });
     }
     return new Response('Not Found', { status: 404 });
@@ -440,6 +498,161 @@ describe('stored pull requests follow GitHub', () => {
     const { pullRequests: found } = await run(getPullRequestStates.handler({ pullRequests: [reference] }));
     expect(found).toMatchObject([{ ...reference, state: 'merged' }]);
     expect(await pullRequests()).toHaveLength(0);
+  });
+
+  test('a read that cannot see approvals drops the stored ones once GitHub has moved on', async ({ expect }) => {
+    const { github, store, refresh, run } = await setup();
+    const pullRequest = store(1);
+    const pull = pullState(1, { reviews: [{ login: 'ada', state: 'APPROVED', at: '2026-10-02T09:30:00Z' }] });
+    github.pulls.set(1, pull);
+    await refresh();
+    const anonymously = () => run(refreshPullRequest(pullRequest, { token: '', connected: true }));
+    await anonymously();
+    expect(PullRequest.getApproval(pullRequest)?.state).toBe('approved');
+
+    pull.reviews = [{ login: 'ada', state: 'DISMISSED', at: '2026-10-02T09:30:00Z' }];
+    pull.updatedAt = '2026-10-02T11:00:00Z';
+    await anonymously();
+    expect(PullRequest.getApproval(pullRequest)).toBeUndefined();
+  });
+
+  describe('an anonymous status read', () => {
+    const at = '2026-10-02T10:00:00Z';
+    const readReview = async (overrides: Partial<GitHubState>) => {
+      const { github, store, run } = await setup({ connected: false });
+      const pullRequest = store(1);
+      github.pulls.set(1, pullState(1, overrides));
+      return (await run(getPullRequestStatus.handler({ pullRequest: Ref.make(pullRequest) }))).review;
+    };
+    const named = { login: 'ada', body: approvalCommentBody(undefined, 'a'.repeat(40)), at };
+
+    test('counts an approval of the head commit', async ({ expect }) => {
+      expect(await readReview({ comments: [named] })).toBe('approved');
+      expect(await readReview({ reviews: [{ login: 'ada', state: 'APPROVED', at }] })).toBe('approved');
+    });
+
+    test('leaves a comment that names no commit unconfirmed, whatever its checks say', async ({ expect }) => {
+      const checkRuns = [
+        { name: 'check', status: 'completed', conclusion: 'success', started_at: '2026-10-02T09:00:00Z' },
+      ];
+      expect(await readReview({ comments: [{ ...named, body: approvalCommentBody() }], checkRuns })).toBe(
+        'unconfirmed',
+      );
+    });
+
+    test('takes no approval from an edited comment, whose editor REST does not name', async ({ expect }) => {
+      expect(await readReview({ comments: [{ ...named, editedAt: '2026-10-02T11:00:00Z' }] })).toBe('none');
+    });
+
+    test('does not say approved after the base branch changed', async ({ expect }) => {
+      const events = [{ event: 'base_ref_changed', created_at: '2026-10-02T11:00:00Z' }];
+      expect(await readReview({ comments: [named], events })).toBe('unconfirmed');
+    });
+
+    test("does not say approved when a request for changes may be a hidden member's", async ({ expect }) => {
+      const reviews = [{ login: 'bob', state: 'CHANGES_REQUESTED', at, association: 'CONTRIBUTOR' }];
+      expect(await readReview({ comments: [named], reviews })).toBe('unconfirmed');
+    });
+  });
+
+  test('an approval made here reaches every stored object, and an answer from before it does not undo it', async ({
+    expect,
+  }) => {
+    const { github, run, store } = await setup();
+    const headSha = 'a'.repeat(40);
+    const both = [store(1, { headSha }), store(1, { headSha })];
+    const before = pullState(1);
+    github.pulls.set(1, before);
+    await run(refreshPullRequest(both[0], { token: 'tok', connected: true }));
+    await run(submitApproval.handler({ pullRequest: Ref.make(both[0]), commit: headSha }));
+    const states = () => both.map((pullRequest) => PullRequest.getApproval(pullRequest)?.state);
+    expect(states()).toEqual(['approved', 'approved']);
+
+    // The answer of a refresh that GitHub served before it accepted the approval.
+    before.comments = [];
+    await run(refreshPullRequest(both[0], { token: 'tok', connected: true }));
+    expect(states()).toEqual(['approved', 'approved']);
+    // Nor does the approval hide what that answer says of others.
+    before.reviews = [{ login: 'ada', state: 'CHANGES_REQUESTED', at: '2026-10-02T09:30:00Z' }];
+    await run(refreshPullRequest(both[0], { token: 'tok', connected: true }));
+    expect(states()).toEqual(['changes_requested', 'changes_requested']);
+    before.reviews = [];
+    before.updatedAt = '2026-10-02T12:00:00Z';
+    await run(refreshPullRequest(both[0], { token: 'tok', connected: true }));
+    expect(states()).toEqual([undefined, undefined]);
+  });
+
+  test('reading unchanged verdicts again writes nothing', async ({ expect }) => {
+    const { github, run, store } = await setup();
+    const pullRequest = store(1);
+    github.pulls.set(1, pullState(1, { reviews: [{ login: 'ada', state: 'APPROVED', at: '2026-10-02T09:30:00Z' }] }));
+    const read = () => run(refreshPullRequest(pullRequest, { token: 'tok', connected: true }));
+    expect(await read()).toContain('verdicts');
+    expect(await read()).toEqual([]);
+  });
+
+  test('a public pull request is read anonymously when GraphQL refuses the token', async ({ expect }) => {
+    const graphqlErrors = [{ type: 'FORBIDDEN', message: 'SAML enforcement', path: ['repository'] }];
+    const { github, store, refresh, run } = await setup({ graphqlErrors });
+    const pullRequest = store(1);
+    github.pulls.set(1, pullState(1, { state: 'closed' }));
+    expect(await refresh()).toMatchObject({ failed: 0 });
+    expect(pullRequest.state).toBe('closed');
+    github.pulls.set(1, pullState(1));
+    await run(refreshPullRequest(pullRequest, { token: 'tok', connected: true }));
+    expect(pullRequest.state).toBe('open');
+  });
+
+  test('a page sync updates every object a space holds for one pull request', async ({ expect }) => {
+    const { github, run, store } = await setup();
+    const both = [store(1), store(1)];
+    github.pulls.set(1, pullState(1, { state: 'merged' }));
+    await run(refreshPullRequest(both[0], { token: 'tok', connected: true }));
+    expect(both.map(({ state }) => state)).toEqual(['merged', 'merged']);
+  });
+
+  test('checks that settle reach an object whose own had settled before', async ({ expect }) => {
+    const { github, store, bind, run } = await setup();
+    const both = [store(1), store(1)];
+    github.pulls.set(1, pullState(1, { checks: 'PENDING' }));
+    const binding = bind();
+    await run(syncRepoBinding(binding));
+    Obj.update(both[1], (pullRequest) => {
+      pullRequest.checks = 'failure';
+    });
+    github.pulls.set(1, pullState(1, { checks: 'SUCCESS' }));
+    github.delta = [];
+    await run(syncRepoBinding(binding));
+    expect(both.map(({ checks }) => checks)).toEqual(['success', 'success']);
+  });
+
+  test('without a connection every closed pull request gets its turn', async ({ expect }) => {
+    const { store, run } = await setup({ connected: false });
+    const stored = [
+      ...Array.from({ length: 30 }, (_, number) => store(number)),
+      ...Array.from({ length: 100 }, (_, number) => store(100 + number, { state: 'closed' })),
+    ];
+    const seen = new Set<string>();
+    for (let window = 0; window < 20; window++) {
+      const batch = selectFallback(stored, window);
+      expect(batch).toHaveLength(20);
+      batch.forEach(({ id }) => seen.add(id));
+    }
+    expect(seen.size).toBe(stored.length);
+    expect(await run(queryUnpolledPullRequests())).toHaveLength(stored.length);
+  });
+
+  test('an import finds what is stored under another letter case or a new name', async ({ expect }) => {
+    const { db, github, run, store } = await setup();
+    const stored = store(1);
+    const repo = db.add(Repo.make({ owner: 'dxos', name: 'dxos' }));
+    github.pulls.set(1, pullState(1));
+    for (const reference of ['DXOS/dxos#1', 'renamed/dxos#1']) {
+      const result = await run(importPullRequest.handler({ reference }));
+      expect(result.imported).toBe(false);
+      expect(result.pullRequest.target?.id).toBe(stored.id);
+      expect(result.repo?.target?.id).toBe(repo.id);
+    }
   });
 
   test('approving in Composer shows at once, for the commit the approver saw', async ({ expect }) => {

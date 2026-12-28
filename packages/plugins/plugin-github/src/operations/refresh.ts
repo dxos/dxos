@@ -15,11 +15,17 @@ import { PullRequest, Repo } from '@dxos/types';
 
 import { GitHubOperation } from '#types';
 
+import { GitHubGraphQLError } from '../errors.ts';
 import { isFileBinding } from '../file-sync/sync-files.ts';
 import { type PullRequestReference } from '../github-link.ts';
-import { applyPullRequestFields, detailFields, pullFields } from '../pull-request.ts';
+import { applyPullRequestFields, detailFields, isInFlight, pullFields } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
-import { type GitHubAccess, MAY_REFLECT_TOKEN_SCOPE, fetchPullRequestWithFallback } from './pull-request.ts';
+import {
+  type GitHubAccess,
+  MAY_REFLECT_TOKEN_SCOPE,
+  fetchPullRequestWithFallback,
+  findPullRequests,
+} from './pull-request.ts';
 
 /** Single reads in flight at once, so a space with many does not burst GitHub's secondary rate limit. */
 const FALLBACK_CONCURRENCY = 2;
@@ -36,11 +42,6 @@ const LEGACY_REFRESH_CRON = '17 * * * *';
 /** Period of {@link REFRESH_CRON} in milliseconds, shared by batch windowing and client-side polling. */
 export const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
-/** States a pull request is worked on in. */
-const IN_FLIGHT_STATES: readonly PullRequest.State[] = ['open', 'draft'];
-
-const isInFlight = ({ state }: PullRequest.PullRequest): boolean => IN_FLIGHT_STATES.includes(state);
-
 /** Conversations read in one request: comment bodies make an answer large. */
 const CONVERSATION_BATCH_SIZE = 25;
 
@@ -55,12 +56,16 @@ export const needsConversation = (
 ): boolean =>
   pullRequests.some(
     (pullRequest) =>
-      (open || isInFlight(pullRequest)) &&
+      (open || isInFlight(pullRequest.state)) &&
       (pullRequest.verdictsAsOf === undefined || pullRequest.verdictsAsOf !== updatedAt),
   );
 
 /** GitHub's answer for a read the token cannot make, which an anonymous one may still get. */
 const mayReflectTokenScope = (error: unknown): boolean => {
+  // GraphQL refuses with status 200, e.g. a token the organization's single sign-on does not accept.
+  if (GitHubGraphQLError.is(error)) {
+    return error.context.type === 'FORBIDDEN';
+  }
   const status = GitHubApi.responseStatus(error);
   return status !== undefined && MAY_REFLECT_TOKEN_SCOPE.has(status);
 };
@@ -103,8 +108,8 @@ export type RefreshOutcome =
   | { readonly status: 'failed' };
 
 /**
- * Re-read stored pull requests from GitHub and write back the fields that changed: one GraphQL request
- * per repository, and a second only where a conversation moved. One the token cannot reach is read
+ * Re-read stored pull requests from GitHub and write back the fields that changed: what {@link selectRefresh}
+ * picks for `window`, in one GraphQL request per repository and a second only where a conversation moved. One the token cannot reach is read
  * alone and anonymously, which gives its state but not its checks or approvals; `fallbackLimit` bounds
  * those. One that fails leaves the others refreshed.
  */
@@ -115,11 +120,11 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
 ) {
   const outcomes: RefreshOutcome[] = [];
   const unread: PullRequest.PullRequest[] = [];
-  for (const group of byRepository(pullRequests)) {
-    if (access.token === '') {
-      unread.push(...group);
-      continue;
-    }
+  // Without a token the fallback picks from all of them: from an already picked slice it would never reach some.
+  if (access.token === '') {
+    unread.push(...pullRequests);
+  }
+  for (const group of access.token === '' ? [] : byRepository(selectRefresh(pullRequests, window))) {
     const [{ owner, repo }] = group;
     const details = yield* readDetails(owner, repo, group).pipe(
       Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token: access.token })),
@@ -144,7 +149,7 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
   }
 
   const alone = yield* Effect.forEach(
-    selectRefreshBatch(unread, window, fallbackLimit),
+    selectFallback(unread, window, fallbackLimit),
     (pullRequest) =>
       fetchPullRequestWithFallback(pullRequest, access).pipe(
         Effect.map((pull): RefreshOutcome => ({
@@ -167,7 +172,8 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
 /**
  * Re-read one stored pull request from GitHub, its conversation included, and write back the fields that
  * changed. Falls back to an anonymous read, so a public pull request still refreshes behind a revoked
- * token. Returns the names of the changed fields.
+ * token. Every stored object of the pull request gets the answer; returns the names of the fields that
+ * changed on the one given.
  */
 export const refreshPullRequest = Effect.fn('refreshPullRequest')(function* (
   pullRequest: PullRequest.PullRequest,
@@ -175,6 +181,8 @@ export const refreshPullRequest = Effect.fn('refreshPullRequest')(function* (
 ) {
   const detail = yield* readPullRequestDetail(pullRequest, access);
   const fields = detail ? detailFields(detail) : pullFields(yield* fetchPullRequestWithFallback(pullRequest, access));
+  const stored = yield* findPullRequests(pullRequest).pipe(Effect.orDie);
+  stored.filter(({ id }) => id !== pullRequest.id).forEach((other) => applyPullRequestFields(other, fields));
   return applyPullRequestFields(pullRequest, fields);
 });
 
@@ -313,13 +321,28 @@ export const selectRefresh = (
   pullRequests: readonly PullRequest.PullRequest[],
   window: number,
 ): PullRequest.PullRequest[] => [
-  ...pullRequests.filter(isInFlight),
+  ...pullRequests.filter(({ state }) => isInFlight(state)),
   ...selectRefreshBatch(
-    pullRequests.filter((pullRequest) => !isInFlight(pullRequest)),
+    pullRequests.filter(({ state }) => !isInFlight(state)),
     window,
     CLOSED_BATCH_SIZE,
   ),
 ];
+
+/** Closed pull requests a run that reads one by one keeps room for, so that open ones never crowd them out. */
+const CLOSED_FALLBACK_SIZE = 5;
+
+/** What a run that reads one by one takes: at most `limit`, open and closed ones each in their own turn. */
+export const selectFallback = (
+  pullRequests: readonly PullRequest.PullRequest[],
+  window: number,
+  limit = REFRESH_BATCH_SIZE,
+): PullRequest.PullRequest[] => {
+  const open = pullRequests.filter(({ state }) => isInFlight(state));
+  const closed = pullRequests.filter(({ state }) => !isInFlight(state));
+  const closedSize = Math.min(closed.length, Math.max(limit - open.length, CLOSED_FALLBACK_SIZE));
+  return [...selectRefreshBatch(open, window, limit - closedSize), ...selectRefreshBatch(closed, window, closedSize)];
+};
 
 const isRefreshTrigger = (trigger: Trigger.Trigger): boolean =>
   trigger.runnable?.uri === GitHubOperation.RefreshPullRequests.meta.key.toString();

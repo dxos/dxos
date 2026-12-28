@@ -14,37 +14,47 @@ import { PullRequest } from '@dxos/types';
 import { type GitHubOperation } from '#types';
 
 import { GITHUB_CONNECTOR_IDS } from '../constants.ts';
-import { GitHubPullRequestUnstoredError, GitHubRepoInaccessibleError } from '../errors.ts';
+import { GitHubPullRequestUnstoredError, GitHubRepoInaccessibleError, connectionUnavailable } from '../errors.ts';
 import { type PullRequestReference } from '../github-link.ts';
 import { samePullRequest } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
 
-/**
- * The GitHub connection whose token requests are sent with: the first one holding a token. Shared by
- * the handlers and by the UI that sends the user to reconnect, so both name the same connection.
- */
+/** The space's GitHub connections with their tokens, in query order; one whose token object is gone has none. */
+const githubConnections = () =>
+  Effect.gen(function* () {
+    const connections = yield* Database.query(Filter.type(Connection.Connection)).run;
+    return yield* Effect.forEach(
+      connections.filter(({ connectorId }) => connectorId && GITHUB_CONNECTOR_IDS.includes(connectorId)),
+      (connection) =>
+        Database.load(Connection.getAccessToken(connection)).pipe(
+          Effect.orElseSucceed(() => undefined),
+          Effect.map((accessToken) => ({ connection, accessToken })),
+        ),
+    );
+  });
+
+/** The GitHub connection reads are sent with: the first one holding a token. */
 export const githubConnection = (): Effect.Effect<
   { connection: Connection.Connection; accessToken: AccessToken.AccessToken } | undefined,
   never,
   Database.Service
 > =>
-  Effect.gen(function* () {
-    const connections = yield* Database.query(Filter.type(Connection.Connection)).run;
-    for (const connection of connections) {
-      if (!connection.connectorId || !GITHUB_CONNECTOR_IDS.includes(connection.connectorId)) {
-        continue;
-      }
-      // A connection left behind by a deleted token must not cost the space its other connections.
-      const accessToken = yield* Database.load(Connection.getAccessToken(connection)).pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
+  Effect.map(githubConnections(), (connections) => {
+    // A connection left behind by a deleted token must not cost the space its other connections.
+    for (const { connection, accessToken } of connections) {
       if (accessToken?.token) {
         return { connection, accessToken };
       }
     }
-
     return undefined;
   });
+
+/**
+ * The GitHub connection writes are sent with: the first one, whether or not its token can be used, since
+ * another one would act as someone else. Shared by the handlers and by the UI that sends the user to
+ * reconnect after a failed write, so both name the same connection.
+ */
+export const githubWriteConnection = () => Effect.map(githubConnections(), (connections) => connections.at(0));
 
 /**
  * How a read reaches GitHub for the space: the token of {@link githubConnection}, empty for anonymous
@@ -156,14 +166,17 @@ export const githubReadCredentials = () =>
   Effect.map(githubAccess(), ({ token }) => Layer.succeed(GitHubApi.GitHubCredentials, { token }));
 
 /**
- * The token of {@link githubConnection} as credentials for a write, which has no anonymous fallback:
- * one that cannot be resolved fails it, in a way the UI names as the connection to fix.
+ * The token of {@link githubWriteConnection} as credentials for a write, which has no anonymous fallback:
+ * one that is gone or cannot be resolved fails it, in a way the UI names as the connection to fix.
  */
 export const githubWriteCredentials = () =>
-  Effect.flatMap(githubConnection(), (selected) =>
-    (selected ? GitHubApi.resolveToken(selected.accessToken) : Effect.succeed('')).pipe(
-      Effect.map((token) => Layer.succeed(GitHubApi.GitHubCredentials, { token })),
-    ),
+  Effect.flatMap(githubWriteConnection(), (selected) =>
+    (!selected
+      ? Effect.succeed('')
+      : selected.accessToken?.token
+        ? GitHubApi.resolveToken(selected.accessToken)
+        : Effect.fail(connectionUnavailable())
+    ).pipe(Effect.map((token) => Layer.succeed(GitHubApi.GitHubCredentials, { token }))),
   );
 
 /**

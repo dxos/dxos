@@ -44,7 +44,7 @@ import {
   useSyncPullRequest,
 } from '../../hooks/index.ts';
 import { GitHubNamespace } from '../../namespace.ts';
-import { githubConnection } from '../../operations/pull-request.ts';
+import { githubWriteConnection } from '../../operations/pull-request.ts';
 import { pullRequestUrl } from '../../pull-request.ts';
 import { newestWalkthrough } from '../../walkthrough/index.ts';
 import { pullRequestFailureKey } from './failure.ts';
@@ -62,7 +62,8 @@ type Status = {
   ci: GitHubOperation.CiState;
   checks: GitHubOperation.CheckCounts;
   runs: readonly GitHubOperation.CheckRun[];
-  verdicts: readonly PullRequest.Verdict[];
+  /** Absent once an approval made here is newer than this read. */
+  verdicts?: readonly PullRequest.Verdict[];
   commit?: string;
   updatedAt?: string;
 };
@@ -107,7 +108,8 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
   // newer counts, and the article agrees with the lists and pills that show the stored one.
   const live = status && isNewer(status.updatedAt, subject.updatedAt) ? status : undefined;
   const state = live?.state ?? subject.state;
-  const { verdicts, commit = subject.headSha } = live ?? { verdicts: subject.verdicts };
+  const verdicts = live?.verdicts ?? subject.verdicts;
+  const commit = live?.commit ?? subject.headSha;
   const approval = PullRequest.getApproval({ verdicts, headSha: commit });
   const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState(false);
@@ -182,7 +184,10 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
   }, [file, files.reviewed, setReviewed, step]);
 
   const sync = useSyncPullRequest(pullRequest);
+  // Counts the approvals made here, since a read that started before one does not know of it.
+  const approvalsRef = useRef(0);
   const refreshStatus = useCallback(async () => {
+    const approvals = approvalsRef.current;
     const { data, error } = await invokePromise(
       GitHubOperation.GetPullRequestStatus,
       { pullRequest: pullRequestRef },
@@ -199,7 +204,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
         ci: data.ci,
         checks: data.checks,
         runs: data.runs,
-        verdicts: data.verdicts,
+        verdicts: approvals === approvalsRef.current ? data.verdicts : undefined,
         commit: data.commit,
         updatedAt: data.updatedAt,
       });
@@ -237,7 +242,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
 
       const connection = (
         await EffectEx.runPromise(
-          githubConnection().pipe(
+          githubWriteConnection().pipe(
             Effect.provide(Database.layer(db)),
             Effect.orElseSucceed(() => undefined),
           ),
@@ -267,7 +272,8 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
     setBusy(true);
     const { data, error } = await invokePromise(
       GitHubOperation.SubmitPullRequestApproval,
-      { pullRequest: pullRequestRef, commit },
+      // A push can come after the diff was loaded, and the approver has seen only the diff's commit.
+      { pullRequest: pullRequestRef, commit: diff.commit ?? commit },
       { spaceId },
     );
     setBusy(false);
@@ -276,13 +282,15 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
       await failureToast('approve', 'approve-pull-request-error.title', error);
       return;
     }
+    approvalsRef.current++;
+    setStatus((status) => status && { ...status, verdicts: undefined });
     await toast(
       'approve',
       data?.commented ? 'approve-pull-request-commented.title' : 'approve-pull-request-success.title',
       true,
     );
     void refreshStatus();
-  }, [invokePromise, pullRequestRef, commit, spaceId, toast, failureToast, refreshStatus]);
+  }, [invokePromise, pullRequestRef, diff.commit, commit, spaceId, toast, failureToast, refreshStatus]);
 
   /** `force` is what makes the toolbar's entry a REgeneration: the same head would otherwise no-op. */
   const handleGenerate = useCallback(async () => {

@@ -81,6 +81,27 @@ describe('resolvePullRequestPreview', () => {
     expect(stored.state).toBe('merged');
   });
 
+  test('the preview carries the stored approval until GitHub has seen something newer', async () => {
+    const { db, graph } = await builder.createDatabase();
+    graph.registry.add([PullRequest.PullRequest]);
+    const sha = 'a'.repeat(40);
+    const at = '2026-10-02T10:00:00Z';
+    db.add(
+      PullRequest.make({
+        ...{ owner: 'dxos', repo: 'dxos', number: 1, title: 'One', state: 'open', headSha: sha },
+        ...{ updatedAt: at, verdictsAsOf: at, verdicts: [{ login: 'ada', state: 'approved', at, commit: sha }] },
+      }),
+    );
+    await db.flush();
+    const open = { id: 1, number: 1, title: 'One', state: 'open', head: { ref: 'one', sha } };
+
+    const same = await EffectEx.runPromise(resolvePullRequestPreview(link, { ...open, updated_at: at }, db));
+    expect(PullRequest.getApproval(same)?.state).toBe('approved');
+    const later = { ...open, updated_at: '2026-10-02T11:00:00Z' };
+    const newer = await EffectEx.runPromise(resolvePullRequestPreview(link, later, db));
+    expect(PullRequest.getApproval(newer)).toBeUndefined();
+  });
+
   test('a reader may not write', () => {
     expect(roleCanWrite(SpaceMember_Role.READER)).toBe(false);
     expect(roleCanWrite(SpaceMember_Role.EDITOR)).toBe(true);

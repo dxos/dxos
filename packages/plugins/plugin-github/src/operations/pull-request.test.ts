@@ -7,7 +7,7 @@ import * as Layer from 'effect/Layer';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import * as Credential from '@dxos/compute/Credential';
-import { Database, Obj, Ref } from '@dxos/echo';
+import { Database, Filter, Obj, Ref } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { AccessToken, Connection } from '@dxos/link';
@@ -226,6 +226,29 @@ describe('GitHub access', () => {
     );
 
     expect(GitHubConnectionUnavailableError.is(error)).toBe(true);
+  });
+
+  // Another connection would write as someone else.
+  test('fails a write when the token of the first connection is gone, and does not use the next', async () => {
+    for (const lose of ['object', 'value'] as const) {
+      const db = await withConnections(['gho_first', GITHUB_PROVIDER_ID], ['gho_second', GITHUB_PROVIDER_ID]);
+      const [first] = await db.query(Filter.type(Connection.Connection)).run();
+      const token = await Connection.getAccessToken(first).load();
+      if (lose === 'object') {
+        db.remove(token);
+      } else {
+        Obj.update(token, (token) => {
+          token.token = '';
+        });
+      }
+      await db.flush();
+
+      const result = await EffectEx.runPromise(
+        githubWriteCredentials().pipe(Effect.result, Effect.provide(Layer.merge(Database.layer(db), unresolvable))),
+      );
+
+      expect(result._tag === 'Failure' && GitHubConnectionUnavailableError.is(result.failure)).toBe(true);
+    }
   });
 
   // A read goes anonymous, which reaches a public pull request as it would with no connection.

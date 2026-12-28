@@ -6,7 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import React, { useEffect, useMemo } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -19,7 +19,7 @@ import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Service from '@dxos/compute/Service';
-import { DXN } from '@dxos/echo';
+import { DXN, Obj } from '@dxos/echo';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useViewStateActions } from '@dxos/react-ui-attention';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -52,9 +52,21 @@ const SCENARIOS = new Map<number, Scenario>([
   [5, { state: 'merged', ci: 'success', approval: 'approved' }],
 ]);
 
+/** The commit the {@link PushedWhileReading} story's diff was read at, which its head has left behind. */
+const DIFF_COMMIT = 'c'.repeat(40);
+
+const PUSHED_WHILE_READING = 6;
+const READ_FAILS_AFTER_APPROVAL = 7;
+
+/** Receives the commit of each approval a story submits. */
+const submitted = fn<(commit: string | undefined) => void>();
+
 /** Answers the article's GitHub reads from fixtures, so the story needs no connection or network. */
 const handlers = OperationHandlerSet.make(
   Operation.withHandler(GitHubOperation.GetPullRequestStatus, ({ pullRequest }) => {
+    if (pullRequest.target?.number === READ_FAILS_AFTER_APPROVAL && submitted.mock.calls.length > 0) {
+      return Effect.die(new Error('GitHub cannot be reached.'));
+    }
     const { ci, approval, state } = SCENARIOS.get(pullRequest.target?.number ?? 0) ?? DEFAULT_SCENARIO;
     const total = PULL_REQUEST_13348_RUNS.length;
     const verdicts = APPROVAL_FIXTURES[approval];
@@ -71,7 +83,23 @@ const handlers = OperationHandlerSet.make(
     });
   }),
   Operation.withHandler(GitHubOperation.SyncPullRequest, () => Effect.succeed({ updated: [] })),
-  Operation.withHandler(GitHubOperation.GetPullRequestDiff, () => Effect.succeed({ diff: PULL_REQUEST_13363_PATCH })),
+  Operation.withHandler(GitHubOperation.GetPullRequestDiff, ({ pullRequest }) =>
+    Effect.succeed({
+      diff: PULL_REQUEST_13363_PATCH,
+      ...(pullRequest.target?.number === PUSHED_WHILE_READING ? { commit: DIFF_COMMIT } : {}),
+    }),
+  ),
+  Operation.withHandler(GitHubOperation.SubmitPullRequestApproval, ({ pullRequest, commit }) =>
+    Effect.sync(() => {
+      submitted(commit);
+      if (pullRequest.target) {
+        Obj.update(pullRequest.target, (pullRequest) => {
+          pullRequest.verdicts = [{ login: 'dmaretskyi', state: 'approved', at: '2026-12-28T00:00:00Z', commit }];
+        });
+      }
+      return { reviewId: 1, commented: false };
+    }),
+  ),
   Operation.withHandler(LayoutOperation.AddToast, () => Effect.void),
 );
 
@@ -260,5 +288,32 @@ export const ApprovedMerged: Story = {
   play: async ({ canvasElement }) => {
     await expectApproval(canvasElement, 'approved', { canApprove: false });
     await expect(within(canvasElement).getByTestId('pull-request.status.state').textContent).toBe('Merged');
+  },
+};
+
+/** A push came after the files were opened: approving approves the commit whose diff is on screen. */
+export const PushedWhileReading: Story = {
+  args: { number: PUSHED_WHILE_READING },
+  play: async ({ canvasElement }) => {
+    submitted.mockClear();
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTestId('pull-request.tab.files', {}, { timeout: 10_000 }));
+    const files = await canvas.findByTestId('pull-request.files', {}, { timeout: 10_000 });
+    await waitFor(() => expect(files.querySelector('.cm-editor')).not.toBeNull(), { timeout: 10_000 });
+    await userEvent.click(canvas.getByTestId('pull-request.toolbar.approve'));
+    await waitFor(() => expect(submitted).toHaveBeenCalledWith(DIFF_COMMIT));
+  },
+};
+
+/** An approval made here shows at once, though the page's next read of GitHub fails. */
+export const ApprovedHere: Story = {
+  args: { number: READ_FAILS_AFTER_APPROVAL },
+  play: async ({ canvasElement }) => {
+    submitted.mockClear();
+    const approve = await within(canvasElement).findByTestId('pull-request.toolbar.approve', {}, { timeout: 10_000 });
+    // The page approves the commit it has read, so the read has to be there.
+    await within(canvasElement).findByTestId('pull-request.body', {}, { timeout: 10_000 });
+    await userEvent.click(approve);
+    await expectApproval(canvasElement, 'approved', { canApprove: false });
   },
 };

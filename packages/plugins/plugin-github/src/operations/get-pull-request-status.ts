@@ -11,7 +11,7 @@ import { Database } from '@dxos/echo';
 
 import { GitHubOperation } from '#types';
 
-import { fromIssueComment, fromSubmittedReview, standingVerdicts } from '../approval.ts';
+import { fromIssueComment, fromSubmittedReview, hasUnrecognizedRequest, standingVerdicts } from '../approval.ts';
 import { type PullRequestReference } from '../github-link.ts';
 import { detailFields, pullFields } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
@@ -26,7 +26,7 @@ import {
 } from './pull-request.ts';
 import { readPullRequestDetail } from './refresh.ts';
 
-/** An anonymous or out-of-reach read: REST gives the same facts as the GraphQL detail, in three requests. */
+/** An anonymous or out-of-reach read: REST gives the same facts as the GraphQL detail, in four requests. */
 const readOverRest = Effect.fn('readOverRest')(function* (reference: PullRequestReference, access: GitHubAccess) {
   const { owner, repo, number } = reference;
   const pull = yield* fetchPullRequestWithFallback(reference, access);
@@ -34,16 +34,19 @@ const readOverRest = Effect.fn('readOverRest')(function* (reference: PullRequest
   const runs = commit ? yield* GitHubApi.fetchCheckRuns(owner, repo, commit) : [];
   const reviews = yield* GitHubApi.fetchReviews(owner, repo, number);
   const comments = yield* GitHubApi.fetchIssueComments(owner, repo, number);
-  // REST does not say when the head was pushed; its first check run started right after.
-  const pushedAt = runs
-    .flatMap(({ started_at }) => (started_at ? [started_at] : []))
-    .sort((left, right) => Date.parse(left) - Date.parse(right))
-    .at(0);
-  const verdicts = standingVerdicts(
-    reviews.map(fromSubmittedReview),
-    comments.map(fromIssueComment),
-    commit ? { sha: commit, pushedAt } : undefined,
-  );
+  const events = yield* GitHubApi.fetchIssueEvents(owner, repo, number);
+  const opinions = reviews.map(fromSubmittedReview);
+  const verdicts = commit
+    ? standingVerdicts(opinions, comments.map(fromIssueComment), {
+        sha: commit,
+        // `pushedAt` is left out: REST does not say on which branch a check ran, so nothing dates the push.
+        baseChangedAt: events.findLast(({ event }) => event === 'base_ref_changed')?.created_at,
+        complete:
+          reviews.length < GitHubApi.MAX_LIST_ITEMS &&
+          events.length < GitHubApi.MAX_LIST_ITEMS &&
+          !hasUnrecognizedRequest(opinions),
+      })
+    : [];
   return { fields: { ...pullFields(pull), verdicts }, runs };
 });
 

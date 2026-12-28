@@ -19,7 +19,8 @@ export type LookedUpPullRequest = PullRequestReference &
 /** Follows a pull request the space does not store until the returned function is called. */
 export type PullRequestLookup = (
   reference: PullRequestReference,
-  onChange: (found: LookedUpPullRequest) => void,
+  /** Called with undefined when a later read no longer answers for it, so nothing old stays on screen. */
+  onChange: (found: LookedUpPullRequest | undefined) => void,
 ) => () => void;
 
 export type PullRequestLookupOptions = {
@@ -35,7 +36,7 @@ export type PullRequestLookupOptions = {
 
 type Entry = {
   reference: PullRequestReference;
-  listeners: Set<(found: LookedUpPullRequest) => void>;
+  listeners: Set<(found: LookedUpPullRequest | undefined) => void>;
   readAt?: number;
   found?: LookedUpPullRequest;
 };
@@ -81,11 +82,12 @@ export const createPullRequestLookup = ({
         }),
       ),
     );
-    for (const found of answers) {
-      const entry = entries.get(keyOf(found));
-      if (entry) {
-        entry.found = found;
-        entry.listeners.forEach((listener) => listener(found));
+    const found = new Map(answers.map((answer) => [keyOf(answer), answer]));
+    for (const entry of due) {
+      const answer = found.get(keyOf(entry.reference));
+      if (answer || entry.found) {
+        entry.found = answer;
+        entry.listeners.forEach((listener) => listener(answer));
       }
     }
   });
@@ -135,9 +137,8 @@ export const createPullRequestLookup = ({
     if (entry.found) {
       onChange(entry.found);
     }
-    if (isStale(entry)) {
-      schedule(collectMs);
-    }
+    // A fresh answer still expires, and the last read may have ended while nothing was mounted.
+    schedule(isStale(entry) ? collectMs : (entry.readAt ?? 0) + intervalMs - Date.now());
     return () => {
       entry.listeners.delete(onChange);
     };

@@ -14,7 +14,7 @@ import { translations } from '#translations';
 
 import { PullRequestApproval } from './PullRequestApproval.tsx';
 
-const APPROVALS: PullRequest.Approval['state'][] = ['approved', 'outdated', 'changes_requested'];
+const APPROVALS: PullRequest.Approval['state'][] = ['approved', 'unconfirmed', 'outdated', 'changes_requested'];
 
 const make = (state: PullRequest.Approval['state']): PullRequest.Approval => ({
   state,
@@ -55,7 +55,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const marks = await within(canvasElement).findAllByRole('img');
-    await expect(marks).toHaveLength(9);
+    await expect(marks).toHaveLength(APPROVALS.length * 3);
     await expect(marks.map((mark) => mark.dataset.approval)).toEqual(
       APPROVALS.flatMap((state) => [state, state, state]),
     );

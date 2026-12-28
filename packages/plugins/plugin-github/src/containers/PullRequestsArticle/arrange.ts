@@ -32,7 +32,7 @@ export type PullRequestRowGroup = {
 /** The row for a stored pull request, which the poll keeps current, so the list asks GitHub nothing itself. */
 export const toRow = (pullRequest: PullRequest.PullRequest, tasks: readonly Task.Task[]): PullRequestRow => {
   const live = pullRequest.state === 'open' || pullRequest.state === 'draft';
-  // A read with the space's connection covers checks too, so none stored after one means the commit has none.
+  // `verdictsAsOf` stands only after a read of this head that covers checks too, so none stored means it has none.
   const ci =
     pullRequest.checks === 'neutral' || (!pullRequest.checks && pullRequest.verdictsAsOf) ? 'none' : pullRequest.checks;
   return {

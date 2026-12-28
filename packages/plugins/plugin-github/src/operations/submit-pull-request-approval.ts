@@ -22,7 +22,7 @@ import {
   reviewVerdict,
 } from '../approval.ts';
 import { GitHubApi } from '../services/index.ts';
-import { githubWriteCredentials, resolvePullRequest } from './pull-request.ts';
+import { findPullRequests, githubWriteCredentials, resolvePullRequest } from './pull-request.ts';
 
 const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApproval> =
   GitHubOperation.SubmitPullRequestApproval.pipe(
@@ -32,12 +32,15 @@ const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApp
         const credentials = yield* githubWriteCredentials().pipe(Effect.provide(Database.layer(db)));
         const { owner, repo, number } = pullRequest;
         const commit = seen ?? pullRequest.headSha;
+        const stored = yield* findPullRequests(pullRequest).pipe(Effect.provide(Database.layer(db)), Effect.orDie);
         /** Shows the approval at once wherever the pull request is shown, rather than at the next poll. */
         const record = (verdict: PullRequest.Verdict | undefined) => {
           if (verdict) {
-            Obj.update(pullRequest, (pullRequest) => {
-              pullRequest.verdicts = latestVerdicts([...(pullRequest.verdicts ?? []), verdict]);
-            });
+            for (const pullRequest of stored) {
+              Obj.update(pullRequest, (pullRequest) => {
+                pullRequest.verdicts = latestVerdicts([...(pullRequest.verdicts ?? []), verdict]);
+              });
+            }
           }
         };
         const review = yield* GitHubApi.approvePullRequest(owner, repo, number, { body, commit }).pipe(

@@ -25,6 +25,7 @@ export const pullRequestStateIcon = (state: PullRequest.State | undefined): Glyp
 /** The approval's own glyph, shown beside the state's and never in its place. */
 export const APPROVAL_GLYPH: Record<PullRequest.Approval['state'], GlyphStyle & { hue: 'green' | 'amber' | 'red' }> = {
   approved: { icon: 'ph--seal-check--fill', classNames: 'text-green-text', hue: 'green' },
+  unconfirmed: { icon: 'ph--seal--regular', classNames: 'text-amber-text', hue: 'amber' },
   outdated: { icon: 'ph--seal-question--regular', classNames: 'text-amber-text', hue: 'amber' },
   changes_requested: { icon: 'ph--seal-warning--fill', classNames: 'text-red-text', hue: 'red' },
 };

@@ -2,12 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 
 import { SpaceId } from '@dxos/keys';
 
 import { REFRESH_INTERVAL_MS } from '../operations/refresh.ts';
-import { type ClaimStorage, claimPoll, releasePoll } from './poll-claim.ts';
+import { type ClaimStorage, type RefreshCounts, claimPoll, releasePoll, withPollClaim } from './poll-claim.ts';
 
 const makeStorage = (): ClaimStorage => {
   const values = new Map<string, string>();
@@ -36,5 +37,20 @@ describe('claimPoll', () => {
     releasePoll(storage, space);
     expect(claimPoll(storage, space, now + 1)).toBe(true);
     expect(claimPoll(storage, space, now - 60_000)).toBe(true);
+  });
+
+  test('a refresh that reached nothing gives its claim back, and one that reached something keeps it', async ({
+    expect,
+  }) => {
+    const isFree = async (refresh: Effect.Effect<RefreshCounts, string>) => {
+      const storage = makeStorage();
+      await Effect.runPromiseExit(withPollClaim(storage, space, now, refresh));
+      return claimPoll(storage, space, now + 1);
+    };
+    expect(await isFree(Effect.fail('offline'))).toBe(true);
+    expect(await isFree(Effect.die(new Error('defect')))).toBe(true);
+    expect(await isFree(Effect.succeed({ checked: 2, failed: 2 }))).toBe(true);
+    expect(await isFree(Effect.succeed({ checked: 2, failed: 1 }))).toBe(false);
+    expect(await isFree(Effect.succeed({ checked: 0, failed: 0 }))).toBe(false);
   });
 });

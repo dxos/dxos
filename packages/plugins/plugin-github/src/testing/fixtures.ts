@@ -98,6 +98,7 @@ export const APPROVAL_FIXTURES = {
   none: [],
   approved: [verdict('dmaretskyi', 'approved')],
   outdated: [verdict('dmaretskyi', 'approved', 'b'.repeat(40))],
+  unconfirmed: [{ login: 'dmaretskyi', state: 'approved', at: '2026-12-27T20:03:35Z', unconfirmed: true }],
   changesRequested: [verdict('dmaretskyi', 'approved'), verdict('wittjosiah', 'changes_requested')],
 } satisfies Record<string, readonly PullRequest.Verdict[]>;
 

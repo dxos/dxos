@@ -30,11 +30,14 @@ describe('describePullRequest', () => {
     }
   });
 
-  test('approved, outdated and changes requested look and read differently', ({ expect }) => {
-    const badges = [verdict('approved', 'head'), verdict('approved', 'old'), verdict('changes_requested', 'head')].map(
-      (verdict) => describePullRequest({ state: 'open', headSha: 'head', verdicts: [verdict] }).badge,
-    );
-    expect(new Set(badges.map((badge) => badge?.icon)).size).toBe(3);
-    expect(new Set(badges.map((badge) => badge?.label.split(':')[0])).size).toBe(3);
+  test('approved, unconfirmed, outdated and changes requested look and read differently', ({ expect }) => {
+    const badges = [
+      verdict('approved', 'head'),
+      { ...verdict('approved'), unconfirmed: true },
+      verdict('approved', 'old'),
+      verdict('changes_requested', 'head'),
+    ].map((verdict) => describePullRequest({ state: 'open', headSha: 'head', verdicts: [verdict] }).badge);
+    expect(new Set(badges.map((badge) => badge?.icon)).size).toBe(4);
+    expect(new Set(badges.map((badge) => badge?.label.split(':')[0])).size).toBe(4);
   });
 });

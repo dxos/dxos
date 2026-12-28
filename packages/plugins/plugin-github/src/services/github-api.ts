@@ -353,6 +353,9 @@ const githubText = (build: () => HttpClientRequest.HttpClientRequest, accept: st
  */
 const MAX_PAGES = 10;
 
+/** Items at which a paged list may have been cut off, and so may lack its newest ones. */
+export const MAX_LIST_ITEMS = MAX_PAGES * 100;
+
 const getNextLink = (header: string | undefined): string | undefined => {
   if (!header) {
     return undefined;
@@ -714,7 +717,15 @@ export const fetchRepoConditional = (
       : { status: 'ok' as const, value: result.value, etag: result.etag, requests: 1 };
   });
 
-const ActorSchema = Schema.NullOr(Schema.Struct({ login: Schema.String }));
+/** An account; `__typename` is `User` for a person, and `Bot` or another kind for anything else. */
+const ActorSchema = Schema.NullOr(
+  Schema.Struct({ login: Schema.String, __typename: Schema.String.pipe(Schema.optional) }),
+);
+
+/** An account over REST; `type` is `User` for a person, and `Bot` or another kind for anything else. */
+const RestActorSchema = Schema.NullOr(
+  Schema.Struct({ login: Schema.String, type: Schema.NullOr(Schema.String).pipe(Schema.optional) }),
+);
 
 /** A review that approves, asks for changes, or was one of those and is dismissed. */
 const OpinionatedReviewSchema = Schema.Struct({
@@ -733,12 +744,20 @@ const ConversationCommentSchema = Schema.Struct({
   authorAssociation: Schema.String,
   author: ActorSchema,
   url: Schema.String,
+  /** When the body was last edited; null when it is as posted. */
+  lastEditedAt: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  /** Who edited it last, which can be anyone who can write to the repository. */
+  editor: ActorSchema.pipe(Schema.optional),
 });
 export type ConversationComment = Schema.Schema.Type<typeof ConversationCommentSchema>;
 
 const CommentPageSchema = Schema.Struct({
   pageInfo: Schema.Struct({ hasPreviousPage: Schema.Boolean, startCursor: Schema.NullOr(Schema.String) }),
   nodes: Schema.Array(Schema.NullOr(ConversationCommentSchema)),
+});
+
+const TimelineEventsSchema = Schema.Struct({
+  nodes: Schema.Array(Schema.NullOr(Schema.Struct({ createdAt: Schema.String }))),
 });
 
 const PullRequestDetailSchema = Schema.Struct({
@@ -767,23 +786,40 @@ const PullRequestDetailSchema = Schema.Struct({
     nodes: Schema.Array(Schema.NullOr(Schema.Struct({ databaseId: Schema.NullOr(Schema.Number) }))),
   }).pipe(Schema.optional),
   latestOpinionatedReviews: Schema.NullOr(
-    Schema.Struct({ nodes: Schema.Array(Schema.NullOr(OpinionatedReviewSchema)) }),
+    Schema.Struct({
+      pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean }).pipe(Schema.optional),
+      nodes: Schema.Array(Schema.NullOr(OpinionatedReviewSchema)),
+    }),
   ).pipe(Schema.optional),
-  /** The head commit; its oldest check suite dates the push, which git's own commit date does not. */
+  /** The head commit; its oldest check suite on the head branch dates the push, which git's own commit date does not. */
   commits: Schema.Struct({
     nodes: Schema.Array(
       Schema.NullOr(
         Schema.Struct({
           commit: Schema.Struct({
+            oid: Schema.String,
             committedDate: Schema.String,
             checkSuites: Schema.NullOr(
-              Schema.Struct({ nodes: Schema.Array(Schema.NullOr(Schema.Struct({ createdAt: Schema.String }))) }),
+              Schema.Struct({
+                nodes: Schema.Array(
+                  Schema.NullOr(
+                    Schema.Struct({
+                      createdAt: Schema.String,
+                      branch: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+                    }),
+                  ),
+                ),
+              }),
             ).pipe(Schema.optional),
           }),
         }),
       ),
     ),
   }).pipe(Schema.optional),
+  /** The newest force-push of the head branch, which can bring back a commit whose checks are old. */
+  forcePushes: TimelineEventsSchema.pipe(Schema.optional),
+  /** The newest change of the base branch, which changes what the same head commit merges. */
+  baseChanges: TimelineEventsSchema.pipe(Schema.optional),
   /** The whole conversation, oldest first; absent unless the read asked for it. */
   comments: CommentPageSchema.pipe(Schema.optional),
 });
@@ -806,18 +842,31 @@ const COMMENTS_PAGE = 100;
 /** Older comment pages one pull request may cost, so a very long conversation stays bounded. */
 const MAX_COMMENT_PAGES = 10;
 
-const COMMENT_PAGE_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes { body createdAt authorAssociation author { login } url }`;
+const COMMENT_PAGE_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes {
+  body createdAt authorAssociation author { __typename login } url lastEditedAt editor { __typename login }
+}`.replace(/\s+/g, ' ');
+
+/** Check suites of the head commit; every app opens one per push, and the same commit may be on several branches. */
+const CHECK_SUITES_LIMIT = 50;
+
+/** What dates an approval against the head commit and the base branch, read only beside the conversation. */
+const CONVERSATION_FIELDS = `comments(last: ${COMMENTS_PAGE}) { ${COMMENT_PAGE_FIELDS} }
+  commits(last: 1) { nodes { commit {
+    oid committedDate checkSuites(first: ${CHECK_SUITES_LIMIT}) { nodes { createdAt branch { name } } }
+  } } }
+  forcePushes: timelineItems(last: 1, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) {
+    nodes { ... on HeadRefForcePushedEvent { createdAt } }
+  }
+  baseChanges: timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT]) {
+    nodes { ... on BaseRefChangedEvent { createdAt } }
+  }`.replace(/\s+/g, ' ');
 
 const PULL_REQUEST_FIELDS = `number title body url state isDraft merged author { login } createdAt updatedAt
   baseRefName headRefName headRefOid additions deletions reviewDecision
   statusCheckRollup { state } closingIssuesReferences(first: ${CLOSING_ISSUES_LIMIT}) { nodes { databaseId } }
   latestOpinionatedReviews(first: ${REVIEWS_LIMIT}) {
-    nodes { state submittedAt authorAssociation author { login } commit { oid } url }
-  }
-  commits(last: 1) { nodes { commit { committedDate checkSuites(first: 1) { nodes { createdAt } } } } }`.replace(
-  /\s+/g,
-  ' ',
-);
+    pageInfo { hasNextPage } nodes { state submittedAt authorAssociation author { __typename login } commit { oid } url }
+  }`.replace(/\s+/g, ' ');
 
 const GraphQLErrorsSchema = Schema.Array(
   Schema.Struct({
@@ -903,9 +952,7 @@ export const fetchPullRequestDetails = (
     // Numbers are integers from GitHub's own payload, so interpolating them cannot inject query text.
     const selections = numbers
       .map((number, index) => {
-        const conversation = comments?.has(number)
-          ? ` comments(last: ${COMMENTS_PAGE}) { ${COMMENT_PAGE_FIELDS} }`
-          : '';
+        const conversation = comments?.has(number) ? ` ${CONVERSATION_FIELDS}` : '';
         return `pr${index}: pullRequest(number: ${Math.trunc(number)}) { ${PULL_REQUEST_FIELDS}${conversation} }`;
       })
       .join('\n');
@@ -1252,7 +1299,7 @@ const GitHubReviewSchema = Schema.Struct({
   id: Schema.Number,
   state: Schema.String,
   html_url: Schema.NullOr(Schema.String).pipe(Schema.optional),
-  user: ActorSchema.pipe(Schema.optional),
+  user: RestActorSchema.pipe(Schema.optional),
   submitted_at: Schema.NullOr(Schema.String).pipe(Schema.optional),
   commit_id: Schema.NullOr(Schema.String).pipe(Schema.optional),
   author_association: Schema.String.pipe(Schema.optional),
@@ -1279,7 +1326,7 @@ const GitHubSubmittedReviewSchema = Schema.Struct({
   id: Schema.Number,
   /** `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED` or `PENDING`. */
   state: Schema.String,
-  user: Schema.NullOr(Schema.Struct({ login: Schema.String })).pipe(Schema.optional),
+  user: RestActorSchema.pipe(Schema.optional),
   submitted_at: Schema.NullOr(Schema.String).pipe(Schema.optional),
   commit_id: Schema.NullOr(Schema.String).pipe(Schema.optional),
   html_url: Schema.NullOr(Schema.String).pipe(Schema.optional),
@@ -1303,6 +1350,27 @@ export const fetchReviews = (
       ),
     Schema.Array(GitHubSubmittedReviewSchema),
     (page) => page,
+  );
+
+const GitHubIssueEventSchema = Schema.Struct({
+  /** What happened, e.g. `base_ref_changed`. */
+  event: Schema.String,
+  created_at: Schema.String,
+});
+export type GitHubIssueEvent = Schema.Schema.Type<typeof GitHubIssueEventSchema>;
+
+/** GET /repos/{owner}/{repo}/issues/{number}/events, oldest first — what happened to a pull request besides its conversation. */
+export const fetchIssueEvents = (
+  owner: string,
+  repo: string,
+  number: number,
+): GitHubEffect<readonly GitHubIssueEvent[]> =>
+  githubPaginated(
+    () =>
+      HttpClientRequest.get(
+        `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${number}/events`,
+      ),
+    GitHubIssueEventSchema,
   );
 
 /** POST /repos/{owner}/{repo}/issues/{number}/comments — a conversation comment, which a pull request shares with issues. */

@@ -14,7 +14,7 @@ import { PullRequest } from '@dxos/types';
 import { GitHubOperation } from '#types';
 
 import { GitHubPullRequestReferenceError } from '../errors.ts';
-import { parsePullRequestReference } from '../github-link.ts';
+import { type PullRequestReference, parsePullRequestReference } from '../github-link.ts';
 import { newestPullRequest, toPullRequestProps } from '../pull-request.ts';
 import { fetchPullRequestWithFallback, findPullRequests, githubAccess } from './pull-request.ts';
 import { ensureRefreshTrigger } from './refresh.ts';
@@ -34,23 +34,32 @@ const handler: Operation.WithHandler<typeof GitHubOperation.ImportPullRequest> =
         return yield* Effect.die(new GitHubPullRequestReferenceError({ context: { reference } }));
       }
 
-      const { owner, repo } = parsed;
-      const existing = newestPullRequest(yield* findPullRequests(parsed).pipe(Effect.orDie));
+      const findExisting = (reference: PullRequestReference) =>
+        Effect.gen(function* () {
+          const existing = newestPullRequest(yield* findPullRequests(reference));
+          const known = existing && (yield* findRepo(existing.owner, existing.repo));
+          return (
+            existing && { pullRequest: Ref.make(existing), ...(known && { repo: Ref.make(known) }), imported: false }
+          );
+        }).pipe(Effect.orDie);
+      const existing = yield* findExisting(parsed);
       if (existing) {
-        const known = yield* findRepo(owner, repo).pipe(Effect.orDie);
-        return { pullRequest: Ref.make(existing), ...(known && { repo: Ref.make(known) }), imported: false };
+        return existing;
       }
 
       const pull = yield* fetchPullRequestWithFallback(parsed, yield* githubAccess());
 
+      // GitHub's own names, whatever case or former name the user typed.
+      const canonical = pull.base?.repo
+        ? { ...parsed, owner: pull.base.repo.owner.login, repo: pull.base.repo.name }
+        : parsed;
+      const renamed = yield* findExisting(canonical);
+      if (renamed) {
+        return renamed;
+      }
+
       const { object } = yield* Operation.invoke(SpaceOperation.AddObject, {
-        // GitHub's own spelling of the names, whatever case the user typed them in.
-        object: PullRequest.make(
-          toPullRequestProps(
-            pull.base?.repo ? { ...parsed, owner: pull.base.repo.owner.login, repo: pull.base.repo.name } : parsed,
-            pull,
-          ),
-        ),
+        object: PullRequest.make(toPullRequestProps(canonical, pull)),
       });
       // `AddObject` answers with what it filed, typed as any object; the narrowing is what makes the
       // returned ref a pull request's rather than a cast.
