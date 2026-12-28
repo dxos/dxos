@@ -221,7 +221,13 @@ const signsToolCalls = (model: string): boolean => {
 };
 
 /** What Google documents for a call it has no signature for (Vertex AI, "Thought signatures"). */
-const UNSIGNED_CALL = { google: { thoughtSignature: 'skip_thought_signature_validator' } };
+const UNSIGNED_CALL = { thoughtSignature: 'skip_thought_signature_validator' };
+
+const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+
+/** What a part carries for Google; empty when it carries nothing. */
+const googleOptions = (options: AiProtocol.ProviderOptions | undefined): Readonly<Record<string, Schema.Json>> =>
+  isJsonObject(options?.google) ? options.google : {};
 
 /**
  * Marks the first tool call of each assistant message that has no signature. Gemini refuses the whole conversation
@@ -233,13 +239,15 @@ const signFirstCalls = (prompt: AiProtocol.GenerateRequest['prompt']): AiProtoco
       return message;
     }
     const first = message.content.find((part) => part.type === 'tool-call');
-    if (first === undefined || first.options?.google !== undefined) {
+    if (first === undefined || googleOptions(first.options).thoughtSignature) {
       return message;
     }
     return {
       ...message,
       content: message.content.map((part) =>
-        part === first ? { ...part, options: { ...part.options, ...UNSIGNED_CALL } } : part,
+        part === first
+          ? { ...part, options: { ...part.options, google: { ...googleOptions(part.options), ...UNSIGNED_CALL } } }
+          : part,
       ),
     };
   });
