@@ -9,6 +9,7 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
 import { proxyFetchLegacy } from '@dxos/edge-client';
 import { Preview } from '@dxos/plugin-file/components';
+import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -24,25 +25,32 @@ const PDF = 'application/pdf';
 
 export type PublicationArticleProps = AppSurface.ObjectArticleProps<Publication.Publication>;
 
-/** The PDF of a publication that can be read for free. */
+/** A publication's record, with a way to its PDF: in place where it can be read here, else at its publisher. */
 export const PublicationArticle = ({ role, subject, attendableId }: PublicationArticleProps) => {
   const { t } = Hooks.useTranslation(OpenAlexNamespace.key);
   const loaded = usePdf(subject.pdf);
+  const [reading, setReading] = useState(false);
 
   return (
     // No `dx-document`: a PDF uses the full width of the plank.
     <Panel.Root role={role}>
-      {loaded?.url ? (
+      {reading && loaded?.url ? (
         <Preview.Root type={PDF} url={loaded.url} name={`${subject.title}.pdf`} attendableId={attendableId}>
           <Panel.Header>
-            <Preview.Toolbar />
+            <Preview.Toolbar>
+              <Button.Root
+                iconOnly
+                icon='ph--arrow-left--regular'
+                label={t('pdf-close.label')}
+                onClick={() => setReading(false)}
+              />
+            </Preview.Toolbar>
           </Panel.Header>
           <Panel.Body asChild>
             <Preview.Content />
           </Panel.Body>
         </Preview.Root>
       ) : (
-        // With no PDF to draw, the record is shown, and the PDF's state is one section of it.
         <Panel.Body asChild>
           <ScrollArea.Root orientation='vertical'>
             <ScrollArea.Viewport classNames='p-4 space-y-4'>
@@ -52,19 +60,27 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
                   <Surface.Surface type={AppSurface.CardContent} data={{ subject }} limit={1} />
                 </Card.Body>
               </ObjectCard.Root>
-              <Flex column gap='form' classNames='dx-card-max-width'>
+              <Flex column gap='form' classNames='dx-card-max-width items-start'>
                 <Field.Root>
                   <Field.Label>{t('pdf.label')}</Field.Label>
                 </Field.Root>
-                <p className='text-description' role={loaded ? 'alert' : 'status'}>
-                  {loaded ? (
-                    <a className='underline' href={subject.pdf} target='_blank' rel='noreferrer'>
-                      {t('pdf-failed.message')}
-                    </a>
-                  ) : (
-                    t('pdf-loading.message')
-                  )}
-                </p>
+                {loaded?.url ? (
+                  <Button.Root icon='ph--file-pdf--regular' onClick={() => setReading(true)}>
+                    {t('pdf-read.label')}
+                  </Button.Root>
+                ) : loaded ? (
+                  // A publisher that answers only a reader's own browser.
+                  <Button.Root
+                    icon='ph--arrow-square-out--regular'
+                    onClick={() => window.open(subject.pdf, '_blank', 'noopener,noreferrer')}
+                  >
+                    {t('pdf-open.label')}
+                  </Button.Root>
+                ) : (
+                  <p className='text-description' role='status'>
+                    {t('pdf-loading.message')}
+                  </p>
+                )}
               </Flex>
             </ScrollArea.Viewport>
           </ScrollArea.Root>
