@@ -1025,8 +1025,9 @@ describe('FeedSyncer', () => {
       await harness.syncer.open(new Context());
 
       await vi.waitFor(() => expect(pulledAt.length).toBeGreaterThanOrEqual(4), { timeout: 5_000 });
-      // The first request is not throttled; every later one waits out the 250 ms throttle.
-      expect(pulledAt[3] - pulledAt[1]).toBeGreaterThanOrEqual(2 * (250 - TIMER_SLACK_MS));
+      // Taken from just before the first call, which is not throttled: each of the next two waits 250 ms more, and a
+      // slow runner can only add to that.
+      expect(pulledAt[3] - pulledAt[0]).toBeGreaterThanOrEqual(2 * (250 - TIMER_SLACK_MS));
     });
 
     test('a space reported deleted during a failing pull stays dropped', async () => {

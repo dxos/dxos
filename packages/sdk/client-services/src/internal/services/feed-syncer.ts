@@ -797,7 +797,7 @@ export class FeedSyncer extends Resource {
                 doneForAllNamespaces = false;
               }
             }
-            if (!doneForAllNamespaces) {
+            if (!doneForAllNamespaces && !this.#deletedSpaces.has(spaceId)) {
               this.#spacesToPoll.add(spaceId);
             }
           }),
