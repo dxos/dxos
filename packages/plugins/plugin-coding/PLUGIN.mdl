@@ -122,11 +122,11 @@ decision D-1: `@dxos/compute` stays independent of coding, and the folder a sess
 ```
 
 ```mdl
-decision D-2: All that is about coding is this private plugin: the folder's model, its fields on projects and chats, the session aspect, the repository extensions, and the Repository skill with its operation. It reaches the assistant and projects only through capabilities they offer to any plugin. Fills in [D-1].
+decision D-2: All that is about coding is this private plugin: the folder's model, its fields on projects and chats, and the session aspect. It reaches the assistant and projects only through capabilities they offer to any plugin. Fills in [D-1].
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-1, F-2]
+  affects: [F-1]
   why: The assistant and projects plugins are published, and a published package may not depend on a private one; the names of folders in them would also tie them to coding.
   rejected:
     - A private `@dxos/coding` package that the assistant imports, which the check of public dependencies refuses.
