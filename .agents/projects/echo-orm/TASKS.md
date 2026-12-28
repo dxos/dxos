@@ -166,7 +166,7 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [x] **Recorded responses of the live service** — one per collection, to fix the record shapes.
 - [x] **Mount validation against the live service** (F-15.15).
 - [x] **An `OpenAlex` story in `stories-orm`** — the service allows any origin, so the story can call it from the browser; paging past the first page needs a free API key, held in `.secrets/`. Done: `OpenAlex` (live, no key) and `OpenAlex (fixture)`, with publications, stars, labels and a PDF view.
-- [ ] **A research demo: the assistant reads OpenAlex through the mount** — a story in which the assistant answers a research question ("who publishes on X at institution Y, and what are their most cited works?") by querying the mounted `Organization`, `Person` and `Work` types with the ECHO query tools it already has; no OpenAlex-specific tool. Needs the `OpenAlex` story's mount, and decisions on which assistant tools query a mounted type and how a truncated or limited answer is told to the model.
+- [x] **A research demo: the assistant reads OpenAlex through the mount** — done as the `Research` (scripted model, fixture) and `Research (live)` stories in `stories-assistant`. OpenAlex is mounted into the story's space and the assistant uses a research skill with four tools (`searchPublications`, `findAuthors`, `findInstitutions`, `getPublication`); the generic database tool has no year, citation or order filters, so the skill is specific to the dataset, where this item first asked for none. A truncated or limited answer reaches the model as `truncated` with notes, and a source that does not answer as a typed failure.
 - [ ] **A generic source browser article** — design an article that reads the types and the refs between them from a
   mount and presents the search and filter UI of the stories (lists, predicate search, stars, detail), adapted to
   whatever source is mounted; nothing in it names OpenAlex or the sales fixture.
@@ -182,7 +182,11 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [ ] **Two plugins read only `echo:` ids** — `plugin-code` `operations/spec/util.ts:27` throws for a mapped Task;
       `plugin-preview` `link-resolver.ts:21` matches `EID` only.
 - [ ] **An explicit load of the earlier `echo:` form still reaches the row** — by a query for its id.
-- [ ] **The assistant's `RefFromLLM` throws on an `echo-fk` address** — `assistant/src/util/artifact.ts:50-56`; blocks the OpenAlex assistant demo.
+- [x] **The assistant's `RefFromLLM` throws on an `echo-fk` address** — done: a tool's ref parameter takes the address. The text that tells the model the accepted forms is unchanged, because recorded LLM fixtures match on it; it also lists `dxn:`, which the parser has never accepted.
+- [ ] **Tell the model that a ref parameter takes an `echo-fk` address** — one line in the shared description in `assistant/src/util/artifact.ts`, with the recorded fixtures of `agent-runtime`, `assistant-toolkit` and `plugin-agent` regenerated.
+- [ ] **Research skill: an `organization:` search whose only matching institution cannot be read says "no author found"** with no `truncated`; `findAuthors` and `findInstitutions` report unreadable rows as `truncated` with no note.
+- [ ] **Research stories under `test-storybook`** — not run yet.
+- [ ] **`VITE_OPENALEX_API_KEY` must not be set for a published Storybook build** — Vite inlines it into the bundle.
 - [ ] **Two callers throw for a mapped object** — `app-toolkit` `GraphPath.getObjectPathFromObject` and `plugin-code/capabilities/migrations.ts:309`.
 - [ ] **Editor object links, assistant mentions and navigation resolvers skip mapped objects.**
 - [ ] **A mapped member cannot be removed** — `ContainerModel` and `Task.refEntityId`.
