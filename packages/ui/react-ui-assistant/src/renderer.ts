@@ -38,9 +38,9 @@ export type ToolkitBlock = ContentBlock.Any & { readonly info?: BlockInfo };
  * the model always carries everything, so switching views is a re-render, not a re-fetch.
  *
  * Consecutive tool blocks (`toolCall`/`toolResult`/`stats`) — along with the `status` and `reasoning`
- * blocks that narrate them — render as ONE `<toolkit>` tag carrying the run as JSON: the panel
- * widget shows a run of calls as tabs, and the item is rebuilt from its message alone — there is no
- * side channel accumulating widget state (the old `MessageSyncer` machinery this package retires).
+ * blocks that narrate them — render as ONE `<toolkit>` tag naming the run in the content's `data`: the
+ * panel widget shows a run of calls as tabs, and the item, text and data alike, is rebuilt from its
+ * message alone — there is no side channel accumulating widget state.
  *
  * Narration opens a run of its own where no call follows, so a turn the model spends only saying
  * what it is doing reads as one panel rather than a widget per block — and a call arriving later
@@ -65,13 +65,15 @@ export const createRenderer = (
       isBlockVisible(viewType, block) ? [{ block, index }] : [],
     );
     const segments: string[] = [];
+    const runs: ToolkitBlock[][] = [];
     let run: ToolkitBlock[] = [];
 
     // Debug shows the raw tags, verbose a line of its own above each block, and a prompt's count is the
     // chrome's: its document sits inside the bubble, away from the gutter.
     const labelTokens = showTokens && viewType !== 'debug' && !verbose && !isPrompt(message) && !isErrorRow(message);
-    const pushTokens = (count: number) => {
-      if (labelTokens && count > 0) {
+    const pushTokens = (blocks: readonly ContentBlock.Any[]) => {
+      const count = labelTokens ? estimateTokens(blocks) : 0;
+      if (count > 0) {
         segments.push(`<${toTag('tokens')}>${count}</${toTag('tokens')}>`);
       }
     };
@@ -95,8 +97,13 @@ export const createRenderer = (
 
     const flushRun = () => {
       if (run.length) {
-        pushTokens(estimateTokens(run));
-        segments.push(toolkitTag(toTag('toolkit'), run, { pretty: viewType === 'debug', expanded: verbose }));
+        pushTokens(run);
+        if (viewType === 'debug') {
+          segments.push(toolkitSource(toTag('toolkit'), run));
+        } else {
+          segments.push(toolkitTag(toTag('toolkit'), runs.length, { expanded: verbose }));
+          runs.push(run);
+        }
         run = [];
       }
       if (deferred.length) {
@@ -108,7 +115,7 @@ export const createRenderer = (
         if (!rendered) {
           continue;
         }
-        pushTokens(estimateBlockTokens(block));
+        pushTokens([block]);
         if (verbose && !isPrompt(message) && !isHostRow(message)) {
           segments.push(blockInfoTag(toTag('blockinfo'), block, infoOf(index)));
         }
@@ -171,7 +178,7 @@ export const createRenderer = (
       flushRun();
       // Chips flow on one line, so a label between them would break the row.
       if (block._tag !== 'suggestion') {
-        pushTokens(estimateBlockTokens(block));
+        pushTokens([block]);
         if (verbose && !isPrompt(message) && !isHostRow(message)) {
           segments.push(blockInfoTag(toTag('blockinfo'), block, infoOf(index)));
         }
@@ -196,7 +203,7 @@ export const createRenderer = (
       }, [])
       .join('\n\n');
 
-    return { kind: 'markdown', text };
+    return { kind: 'markdown', text, ...(runs.length ? { data: runs } : {}) };
   };
 };
 
@@ -342,24 +349,18 @@ const blockInfoTag = (name: string, block: ContentBlock.Any, { created, duration
   return `<${name} ${attributes.join(' ')}/>`;
 };
 
-/** A run of tool blocks as one tag; the widget parses the payload back out. */
 /**
- * Debug shows the tag as text, so its JSON is indented, with JSON-string payloads expanded in place;
- * the widget parses either form.
+ * A run of tool blocks as one tag that names the run by its index in the content's `data`: a run's payloads reach
+ * megabytes, and in the document the markdown parser would read every character of them.
  */
-const toolkitTag = (
-  name: string,
-  blocks: ToolkitBlock[],
-  { pretty = false, expanded = false }: { pretty?: boolean; expanded?: boolean } = {},
-): string => {
+const toolkitTag = (name: string, run: number, { expanded = false }: { expanded?: boolean } = {}): string =>
+  `<${name} data="${run}"${expanded ? EXPANDED : ''}></${name}>`;
+
+/** The run as text for the debug view, in one fenced block so the markdown parser renders it as code. */
+const toolkitSource = (name: string, blocks: readonly ToolkitBlock[]): string => {
   const pending = blocks.some((block) => block.pending);
-  const open = `<${name}${pending ? ' pending="true"' : ''}${expanded ? EXPANDED : ''}>`;
-  if (pretty) {
-    // One fenced block holding the tags and the run, so the markdown parser renders it as code.
-    const json = JSON.stringify(blocks, expandJsonStrings, 2);
-    return `\`\`\`json\n${open}\n${json}\n</${name}>\n\`\`\``;
-  }
-  return `${open}${escapeXml(JSON.stringify(blocks))}</${name}>`;
+  const json = JSON.stringify(blocks, expandJsonStrings, 2);
+  return `\`\`\`json\n<${name}${pending ? ' pending="true"' : ''}>\n${json}\n</${name}>\n\`\`\``;
 };
 
 const expandJsonStrings = (key: string, value: unknown): unknown => {

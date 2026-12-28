@@ -874,8 +874,8 @@ const HierarchicalStory = ({ viewType = 'normal' }: StoryArgs) => {
 };
 
 /**
- * A main thread with its branches: lanes in full wear a colored gutter, a background lane is a card, forks are markers.
- * The pricing lane converges: its gutter ends, and the main thread answers from its result.
+ * A main thread with its branches: lanes in full carry a lane header, a background lane is a card, forks are markers.
+ * The pricing lane converges, and the main thread answers from its result.
  */
 export const Hierarchical: Story = {
   render: (args) => <HierarchicalStory {...args} />,
@@ -977,7 +977,7 @@ export const SpelledOutTags: Story = {
     await selected;
     const clipboardData = new DataTransfer();
     view.contentDOM.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
-    await expect(view.state.doc.toString()).toMatch(/^<toolkit-\w+>/);
-    await expect(clipboardData.getData('text/plain')).toMatch(/^<toolkit>.*<\/toolkit>$/);
+    await expect(view.state.doc.toString()).toMatch(/^<toolkit-\w+ data="0">/);
+    await expect(clipboardData.getData('text/plain')).toBe('<toolkit data="0"></toolkit>');
   },
 };

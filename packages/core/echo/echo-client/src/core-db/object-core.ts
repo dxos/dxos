@@ -849,14 +849,14 @@ export class ObjectCore {
 
   /**
    * Resolve a linked object held in the local link cache, keyed by entity id. Used to dereference
-   * endpoint/parent references before the object is bound to a database.
+   * endpoint/parent references before the object is bound to a database. Undefined for a ref that names
+   * its target otherwise, such as the address of a row of a mounted source.
    */
   lookupInLinkCache(ref: EncodedReference): Entity.Unknown | undefined {
     invariant(this.linkCache);
     const echoUri = EID.tryParse(EncodedReference.toURI(ref));
     const entityId = echoUri ? EID.getEntityId(echoUri) : undefined;
-    invariant(entityId, 'Invalid DXN');
-    return this.linkCache.get(entityId);
+    return entityId ? this.linkCache.get(entityId) : undefined;
   }
 
   /**

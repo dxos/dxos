@@ -276,16 +276,21 @@ ConversationStackRoot.displayName = CONVERSATION_STACK_ROOT_NAME;
 
 const CONVERSATION_STACK_CONTENT_NAME = 'ConversationStack.Content';
 
-export type ConversationStackContentProps = Util.ThemedClassName<{ testId?: string }>;
+export type ConversationStackContentProps = Util.ThemedClassName<
+  PropsWithChildren<{
+    testId?: string;
+  }>
+>;
 
 /**
  * Renders the opened conversation (email thread) as a vertical Mosaic stack: one tile per message, each
  * with its own toolbar so reply/forward/delete act on that specific message. Reordering is disabled
  * (conversation order is chronological); view controls apply to the whole thread from the
  * {@link ConversationStackToolbar}. This is the thread-detail counterpart to the mailbox list `InboxStack`.
+ * Children follow the last message and scroll with it, for what a host has to say about the conversation.
  */
 const ConversationStackContent = Util.composable<HTMLDivElement, ConversationStackContentProps>(
-  ({ testId, ...props }, forwardedRef) => {
+  ({ testId, children, ...props }, forwardedRef) => {
     const { items, conversationSummary, jumpTo, onJumped } = useConversationStackContext(
       CONVERSATION_STACK_CONTENT_NAME,
     );
@@ -371,6 +376,11 @@ const ConversationStackContent = Util.composable<HTMLDivElement, ConversationSta
               getId={getId}
               draggable={false}
             />
+            {children && (
+              <Layout.Flex column gap='sm' classNames='dx-document pb-2'>
+                {children}
+              </Layout.Flex>
+            )}
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       </Mosaic.Container>

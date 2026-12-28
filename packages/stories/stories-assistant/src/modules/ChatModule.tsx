@@ -76,7 +76,8 @@ const ChatModuleContainer = ({
     () => (agent ? allChats.filter((chat) => agentName(chat) === agent) : allChats),
     [allChats, agent],
   );
-  const people = useQuery(space.db, Filter.type(Person.Person));
+  // A mounted source answers this query over the network, so it is asked only for a panel that names a person.
+  const people = useQuery(participant ? space.db : undefined, Filter.type(Person.Person));
   const person = participant
     ? people.find(({ preferredName, fullName }) => preferredName === participant || fullName === participant)
     : undefined;

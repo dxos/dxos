@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "count": 152413,
+    "page": 1,
+    "per_page": 2
+  },
+  "results": [
+    {
+      "id": "https://openalex.org/I1294671590",
+      "display_name": "Centre National de la Recherche Scientifique",
+      "country_code": "FR",
+      "type": "government",
+      "homepage_url": "https://www.cnrs.fr",
+      "works_count": 1603346,
+      "cited_by_count": 59372429
+    },
+    {
+      "id": "https://openalex.org/I142606810",
+      "display_name": "Pacific Northwest National Laboratory",
+      "country_code": "US",
+      "type": "facility",
+      "homepage_url": "https://www.pnnl.gov/",
+      "works_count": 1600694,
+      "cited_by_count": 2897678
+    }
+  ],
+  "group_by": []
+}

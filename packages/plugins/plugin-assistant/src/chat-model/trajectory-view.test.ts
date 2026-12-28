@@ -151,6 +151,46 @@ describe('makeCachedTrajectoryView', () => {
     expect(followed).toBe(1);
     unmount();
   });
+
+  test('folds the whole feed when its checkpoints do not load', async ({ expect }) => {
+    const registry = AtomRegistry.make();
+    const cursors: unknown[] = [];
+    const view = makeCachedTrajectoryView({
+      load: () => Promise.reject(new Error('Checkpoints are not readable.')),
+      follow: (cursor) => {
+        cursors.push(cursor);
+        return Atom.make<readonly Obj.Unknown[]>([say('question', 'user'), say('answer')]);
+      },
+    });
+    const unmount = registry.mount(view);
+    await vi.waitFor(() => expect(texts(registry.get(view).messages)).toEqual(['question', 'answer']));
+    expect(cursors).toEqual([undefined]);
+    unmount();
+  });
+
+  test('shows legacy records when its checkpoints do not load', async ({ expect }) => {
+    const registry = AtomRegistry.make();
+    const alarm = Alarm.make({ wakeAt: 5_000 });
+    const legacy = (text: string) => Message.make({ sender: 'user', blocks: [{ _tag: 'text', text }] });
+    const items = [legacy('legacy'), alarm, say('new')];
+    const tail = Atom.make<readonly Obj.Unknown[]>(items);
+    let loads = 0;
+    const view = makeCachedTrajectoryView({
+      load: () => {
+        loads++;
+        return Promise.reject(new Error('Checkpoints are not readable.'));
+      },
+      follow: () => tail,
+    });
+    const unmount = registry.mount(view);
+    await vi.waitFor(() => expect(texts(registry.get(view).messages)).toEqual(['legacy', 'new']));
+    expect(registry.get(view).alarms.map((entry) => entry.id)).toEqual([alarm.id]);
+
+    registry.set(tail, [...items, legacy('later')]);
+    expect(texts(registry.get(view).messages)).toEqual(['legacy', 'new', 'later']);
+    expect(loads).toBe(1);
+    unmount();
+  });
 });
 
 describe('selectThread', () => {
