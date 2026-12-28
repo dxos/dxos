@@ -6,6 +6,7 @@ import {
   type GraphLayoutOptions,
   type GraphModel,
   type LatticeSpec,
+  type NodeRegistry,
   graphDocument,
   graphLayout,
 } from '@dxos/react-ui-canvas';
@@ -21,6 +22,12 @@ export const MAX_FIELDS = 10;
 
 /** Past this many boxes a drawing that fits its view is too small to read fields in, so a box is its header alone. */
 const MAX_DETAILED = 24;
+
+/**
+ * The most joined types arranged by the route of every edge: it keeps links straight, but its search grows with the
+ * types times the edges, to 0.15 seconds for nine real types and seconds for thirty.
+ */
+export const MAX_ROUTED = 9;
 
 export const HEADER_HEIGHT = 40;
 export const ROW_HEIGHT = 20;
@@ -91,9 +98,10 @@ const placeLoose = (
 
 /**
  * The model as a scene held in memory: the canvas places each type on a cell of a lattice, arranged by its edges, and
- * routes the edges through the gutters between the cells. A type's ref to itself is a field of its box alone.
+ * routes the edges through the gutters between the cells. A type's ref to itself is a field of its box alone. `nodes`
+ * has the box's node type, whose ports the edges are routed between.
  */
-export const layoutSchema = ({ entities, edges }: SchemaModel): Scene.SceneDocument => {
+export const layoutSchema = ({ entities, edges }: SchemaModel, nodes: NodeRegistry): Scene.SceneDocument => {
   const graph: GraphModel = {
     nodes: entities.map(({ id, label }) => ({ id, label })),
     edges: bundleEdges(edges.filter(({ from, to }) => from !== to)).map(({ id, from, to, label, cardinality }) => ({
@@ -120,13 +128,19 @@ export const layoutSchema = ({ entities, edges }: SchemaModel): Scene.SceneDocum
   // The arrangement pushes types with no edges away on their own, so only the joined ones are arranged by it.
   const joined = new Set(graph.edges.flatMap(({ from, to }) => [from, to]));
   const loose = graph.nodes.filter(({ id }) => !joined.has(id)).map(({ id }) => id);
-  const arranged = graphLayout({ ...graph, nodes: graph.nodes.filter(({ id }) => joined.has(id)) }, options);
+  const arranged = graphLayout(
+    { ...graph, nodes: graph.nodes.filter(({ id }) => joined.has(id)) },
+    joined.size > MAX_ROUTED ? options : { ...options, arrange: 'routed', nodes },
+  );
   const centers = Object.fromEntries(
     Object.values(arranged.elements).flatMap(({ id, center }) => (center ? [[id, center]] : [])),
   );
-  const layout =
-    joined.size > 0 && loose.length > 0
-      ? graphLayout(graph, options, { ...centers, ...placeLoose(loose, Object.values(centers), lattice) })
-      : graphLayout(graph, options);
-  return graphDocument(layout);
+  if (joined.size === 0) {
+    return graphDocument(graphLayout(graph, options));
+  }
+  return graphDocument(
+    loose.length === 0
+      ? arranged
+      : graphLayout(graph, options, { ...centers, ...placeLoose(loose, Object.values(centers), lattice) }),
+  );
 };

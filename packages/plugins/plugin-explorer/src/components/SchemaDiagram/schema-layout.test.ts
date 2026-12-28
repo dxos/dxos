@@ -5,10 +5,11 @@
 import { describe, test } from 'vitest';
 
 import { type Type } from '@dxos/echo';
-import { Channel, File, Message, Organization, Person, Task, TaskSet, Video } from '@dxos/types';
+import { Channel, Event, File, Message, Organization, Person, Repo, Task, TaskSet, Video } from '@dxos/types';
 
-import { MAX_FIELDS, bundleEdges, layoutSchema, visibleFields } from './schema-layout.ts';
+import { MAX_FIELDS, MAX_ROUTED, bundleEdges, layoutSchema, visibleFields } from './schema-layout.ts';
 import { type SchemaField, createSchemaModel } from './schema-model.ts';
+import { schemaNodes } from './SchemaDiagram.tsx';
 
 const TYPES = [
   Organization.Organization,
@@ -19,6 +20,9 @@ const TYPES = [
   File.File,
   Video.Video,
 ];
+
+/** Types whose links can all run straight. */
+const SMALL = [Person.Person, Organization.Organization, Event.Event, Repo.Repo];
 
 describe('layoutSchema', () => {
   test('places a box for every type, none over another', ({ expect }) => {
@@ -73,6 +77,20 @@ describe('layoutSchema', () => {
     expect(lowest.map(({ id }) => id)).toEqual(['org.dxos.type.channel']);
   });
 
+  test('puts joined types of a small set in one row or column, so their links run straight', ({ expect }) => {
+    const { boxes, links } = layout(SMALL);
+    expect(links).toHaveLength(4);
+    expect(bent({ boxes, links })).toEqual([]);
+  });
+
+  test('puts types with no edges under a small set', ({ expect }) => {
+    const { boxes, links } = layout([...SMALL, Channel.Channel]);
+    expect(boxes.size).toBeLessThanOrEqual(MAX_ROUTED);
+    expect(bent({ boxes, links })).toEqual([]);
+    const rows = [...boxes.values()].flatMap(({ id, center }) => (id === 'org.dxos.type.channel' ? [] : [center.y]));
+    expect(boxes.get('org.dxos.type.channel')?.center.y).toBeGreaterThan(Math.max(...rows));
+  });
+
   test('draws no edge for a ref to its own type', ({ expect }) => {
     const { linkOf } = layout([Task.Task]);
     expect(linkOf('org.dxos.type.task#dependsOn>org.dxos.type.task')).toBeUndefined();
@@ -111,7 +129,7 @@ describe('visibleFields', () => {
 });
 
 const layout = (types: readonly Type.AnyEntity[]) => {
-  const [scene] = layoutSchema(createSchemaModel(types)).layouts;
+  const [scene] = layoutSchema(createSchemaModel(types), schemaNodes).layouts;
   if (scene.dim !== '2d' || !scene.lattice) {
     throw new Error('Expected a 2D layout on a lattice.');
   }
@@ -126,3 +144,12 @@ const layout = (types: readonly Type.AnyEntity[]) => {
     linkOf: (id: string) => links.find((link) => link.id === id),
   };
 };
+
+/** The links whose boxes share neither a row nor a column, which therefore need a bend. */
+const bent = ({ boxes, links }: Pick<ReturnType<typeof layout>, 'boxes' | 'links'>): string[] =>
+  links.flatMap(({ id, source, target }) => {
+    const [from, to] = [source, target].map((end) =>
+      end && 'node' in end && end.node !== undefined ? boxes.get(end.node)?.center : undefined,
+    );
+    return from && to && (from.x === to.x || from.y === to.y) ? [] : [id];
+  });

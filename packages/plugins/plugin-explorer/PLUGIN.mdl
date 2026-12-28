@@ -256,6 +256,8 @@ feat F-5: Schema Diagram
   req F-5.8: A box lists at most 10 fields, refs before others, and counts the rest; past 24 boxes each is its header alone.
   req F-5.9: A ref from a type to itself is a field of its box, without an edge.
   req F-5.10: Each type takes one cell of the canvas's lattice, and edges run through the gutters between the cells; types with no edges fill the last rows.
+  req F-5.11: Up to 9 joined types are arranged so that links between them run straight where they can.
+  req F-5.12: A box has the surface of a card, and a dashed box has the surface of the canvas.
 ```
 
 ## Acceptance
@@ -515,6 +517,29 @@ decision D-11: A crow's foot marks a "many" end, and a plain end is "one". Fills
   for: user:richburdon
   affects: [F-5.4]
   why: The canvas has no marker for "one", and its links are what the lattice routes.
+```
+
+```mdl
+decision D-12: A small diagram arranges its types so that links between them run straight where they can. Amends [D-10].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [F-5.10, F-5.11]
+```
+
+```mdl
+decision D-13: A diagram is small up to 9 joined types, which the canvas's routed arrangement places; the force layout places more. Fills in [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.11]
+  why: The routed search took about 0.15 seconds for 9 real types, 0.26 for 10, 0.3 for 11 and 5 for 28, on the thread that draws; the force layout took at most 5 milliseconds for 12.
+```
+
+```mdl
+decision D-14: The box of a type uses the card background.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [SchemaDiagram, F-5.12]
 ```
 
 ## Appendix: Extension Definitions

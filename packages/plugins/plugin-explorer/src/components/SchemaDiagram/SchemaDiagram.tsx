@@ -72,7 +72,11 @@ const EntityView = ({ node }: NodeViewProps) => {
   const badge = badges[typename];
   return (
     <Card.Root
-      classNames={mx('dx-cover gap-0 overflow-hidden border-separator p-0', kind === 'missing' && 'border-dashed')}
+      classNames={mx(
+        'dx-cover gap-0 overflow-hidden border-separator p-0',
+        // The canvas is no surface level of its own, so the card's relative level alone paints it as the canvas.
+        kind === 'missing' ? 'border-dashed' : 'bg-card-surface',
+      )}
       title={[typename, ...entity.fields.map(({ name }) => name)].join('\n')}
       data-testid='schema-diagram.entity'
       data-typename={typename}
@@ -109,7 +113,8 @@ const EntityView = ({ node }: NodeViewProps) => {
   );
 };
 
-const nodes = createNodeRegistry(
+/** The canvas's node types with the box of a type among them. */
+export const schemaNodes = createNodeRegistry(
   {
     ...defaultNodeTypes,
     [ENTITY_KIND]: {
@@ -144,7 +149,7 @@ export type SchemaDiagramProps = Util.ThemedClassName<{
 export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES }: SchemaDiagramProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const model = useMemo(() => createSchemaModel(types), [types]);
-  const document = useMemo(() => layoutSchema(model), [model]);
+  const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
   const context = useMemo(
     () => ({
       entities: new Map(model.entities.map((entity) => [entity.id, entity])),
@@ -169,7 +174,7 @@ export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES }: SchemaD
         key={model.entities.map(({ id }) => id).join()}
         classNames={classNames}
         document={document}
-        nodes={nodes}
+        nodes={schemaNodes}
         grid={LANE}
         margin={0.5}
         theme='flat'
