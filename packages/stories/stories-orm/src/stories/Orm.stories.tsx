@@ -204,7 +204,10 @@ const PUBLICATIONS: RecordList = {
   pdfOf: (object) => (Obj.instanceOf(Publication.Publication, object) ? object.pdf : undefined),
   describe: (object) =>
     Obj.instanceOf(Publication.Publication, object)
-      ? { label: object.title, details: [String(object.year), `${formatCount(object.citations)} citations`] }
+      ? {
+          label: object.title ?? object.id,
+          details: [String(object.year), `${formatCount(object.citations)} citations`],
+        }
       : undefined,
 };
 

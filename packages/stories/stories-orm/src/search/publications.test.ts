@@ -30,18 +30,18 @@ describe('compilePublications', () => {
   test('finds the words and title: in the title', () =>
     run((fixture) =>
       Effect.gen(function* () {
-        const word = wordOf(fixture.works[0].title);
-        const expected = fixture.works.filter(({ title }) => title.toLowerCase().includes(word.toLowerCase()));
+        const word = wordOf(fixture.works[0].title ?? '');
+        const expected = fixture.works.filter(({ title = '' }) => title.toLowerCase().includes(word.toLowerCase()));
         expect(expected.length).toBeGreaterThan(0);
         expect(expected.length).toBeLessThan(fixture.works.length);
         for (const text of [word, `title:${word}`, `  ${word}   title:${word} `]) {
           expect(yield* fixture.find(text)).toEqual(idsOf(expected));
         }
 
-        const [first, second] = fixture.works[0].title.split(' ');
-        const both = fixture.works.filter(({ title }) => title.includes(first) && title.includes(second));
+        const [first, second] = (fixture.works[0].title ?? '').split(' ');
+        const both = fixture.works.filter(({ title = '' }) => title.includes(first) && title.includes(second));
         expect(yield* fixture.find(`${first} ${second}`)).toEqual(idsOf(both));
-        const phrase = fixture.works.filter(({ title }) => title.includes(`${first} ${second}`));
+        const phrase = fixture.works.filter(({ title = '' }) => title.includes(`${first} ${second}`));
         expect(yield* fixture.find(`"${first} ${second}"`)).toEqual(idsOf(phrase));
       }),
     ));

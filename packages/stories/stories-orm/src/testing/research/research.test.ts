@@ -107,7 +107,7 @@ describe('research', () => {
     });
     const works = await db.query(Filter.type(Publication.Publication)).run();
     const expected = works.filter(
-      ({ title, year, citations }) => /steel/i.test(title) && year >= 2015 && year <= 2020 && citations > 50,
+      ({ title = '', year, citations }) => /steel/i.test(title) && year >= 2015 && year <= 2020 && citations > 50,
     );
     expect(expected.length).toBeGreaterThan(1);
     expect(publications.map(({ uri }) => uri).sort()).toEqual(expected.map((work) => Obj.getURI(work)).sort());
