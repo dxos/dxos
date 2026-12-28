@@ -51,7 +51,11 @@ node .agents/skills/app-runner/scripts/runner.mjs start composer \
 - **`--config` keeps the page open when the connection drops.** Vite's page reloads after any lost connection, which
   ends the turn of an agent in the app. `pinned.vite.mjs` wraps the app's own Vite config and lets the page reload only
   when the served commit has changed. The path is relative to the app's package. A runner started without it takes it
-  with `stop`, then `start <name> -- <the whole command>`; its other options stay.
+  with `stop`, then `start <name> --ref <commit> -- <the whole command>`; its other options stay. The pinned commit must
+  contain `pinned.vite.mjs`, so pass a `--ref` that does (`HEAD` after a merge of `main`), and to go back to an older
+  commit, `stop`, then `start` with that `--ref` and the command without `--config`.
+- **After a restart, reload the page or start the debug port again before you use the port** (`composer-debug` skill).
+  A page that stayed open keeps its old session id, while the server advertises a new one.
 - **Keep the URL.** Browser storage belongs to the origin, so another host or port opens an empty profile.
 - Check it in Chrome. Claude's built-in browser pane blocks scripts from `local.composer.space` and cannot start the
   app's shared worker over HTTPS, so a loader that never finishes there says nothing about the app.

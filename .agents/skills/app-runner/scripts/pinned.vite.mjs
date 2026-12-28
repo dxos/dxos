@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { COMMIT_PATH } from './pinned-client.mjs';
+import { COMMIT_META, COMMIT_PATH } from './pinned-client.mjs';
 
 /** Served by the plugin, since the app's `server.fs.allow` may not reach this folder. */
 const CLIENT_PATH = '/@app-runner/client.mjs';
@@ -28,7 +28,10 @@ export const pinnedPage = (commit) => ({
   resolveId: (id) => (id === CLIENT_PATH ? id : undefined),
   load: (id) =>
     id === CLIENT_PATH ? readFileSync(path.join(import.meta.dirname, 'pinned-client.mjs'), 'utf8') : undefined,
-  transformIndexHtml: () => [{ tag: 'script', attrs: { type: 'module', src: CLIENT_PATH }, injectTo: 'head-prepend' }],
+  transformIndexHtml: () => [
+    { tag: 'meta', attrs: { name: COMMIT_META, content: commit }, injectTo: 'head-prepend' },
+    { tag: 'script', attrs: { type: 'module', src: CLIENT_PATH }, injectTo: 'head-prepend' },
+  ],
 });
 
 export default async (env) => {

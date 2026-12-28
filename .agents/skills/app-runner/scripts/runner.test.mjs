@@ -315,6 +315,7 @@ void test('a page learns of a bump, and of nothing else', async (context) => {
   assert.equal(client.status, 200);
   assert.match(await client.text(), /import\.meta\.hot = /, 'without a hot context the page gets no disconnect event');
   assert.equal(await servedCommit(url), commit);
+  assert.match(html, new RegExp(`<meta name="app-runner-commit" content="${commit}">`));
 
   let changed = false;
   const waiting = commitChanged(url, commit, 50).then(() => (changed = true));
@@ -329,4 +330,44 @@ void test('a page learns of a bump, and of nothing else', async (context) => {
   ok('bump', 'page');
   await waiting;
   assert.equal(await servedCommit(url), git('rev-parse', 'HEAD'));
+});
+
+void test('a page compares with the commit it was served from, whatever its first requests answer', async (context) => {
+  const { fetch, document } = globalThis;
+  context.after(() => Object.assign(globalThis, { fetch, document }));
+  globalThis.document = { querySelector: () => ({ content: 'first' }) };
+  let served;
+  globalThis.fetch = async () => {
+    if (served === undefined) {
+      throw new TypeError('fetch failed');
+    }
+    return new Response(served);
+  };
+
+  /** Loads the page's script in a page of the first commit, and returns what Vite waits for before a reload. */
+  const loadPage = async (id) => {
+    const source = readFileSync(path.join(import.meta.dirname, 'pinned-client.mjs'), 'utf8');
+    let listener;
+    globalThis.hot = { on: (_event, handler) => (listener = handler) };
+    const script = `import.meta.hot = globalThis.hot; // ${id}\n${source}`;
+    await import(`data:text/javascript,${encodeURIComponent(script)}`);
+    await sleep(50);
+    return listener;
+  };
+
+  const offline = await loadPage('offline');
+  served = 'first';
+  let reloads = false;
+  const waiting = offline().then(() => (reloads = true));
+  await sleep(200);
+  assert.equal(reloads, false, 'the same commit is no change, though the server did not answer at first');
+
+  served = 'second';
+  await waiting;
+  const late = await loadPage('late');
+  assert.equal(
+    await Promise.race([late().then(() => 'reloads'), sleep(200).then(() => 'waits')]),
+    'reloads',
+    'a bump before the first request is a change',
+  );
 });

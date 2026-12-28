@@ -7,6 +7,9 @@
 /** Where the server answers with the commit it serves. */
 export const COMMIT_PATH = '/@app-runner/commit';
 
+/** The meta tag that names the commit a page was served from. */
+export const COMMIT_META = 'app-runner-commit';
+
 /** The served commit, or undefined while the server does not answer. */
 export const servedCommit = async (url) => {
   try {
@@ -29,7 +32,8 @@ export const commitChanged = async (url, current, interval = 1_000) => {
 };
 
 if (import.meta.hot) {
-  const loaded = servedCommit(COMMIT_PATH);
+  // From the page itself: a request could fail, or reach the server only after a bump.
+  const { content } = document.querySelector(`meta[name="${COMMIT_META}"]`);
   // Vite reloads the page after a lost connection as soon as the listeners of this event are done.
-  import.meta.hot.on('vite:ws:disconnect', async () => commitChanged(COMMIT_PATH, await loaded));
+  import.meta.hot.on('vite:ws:disconnect', () => commitChanged(COMMIT_PATH, content));
 }
