@@ -7,6 +7,7 @@ import React, { type MouseEvent, useMemo } from 'react';
 
 import { Entity } from '@dxos/echo';
 import { Listbox } from '@dxos/react-ui-list';
+import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -52,6 +53,11 @@ export type ObjectCardProps = Util.ThemedClassName<
     onSelect?: (event: { additive: boolean }) => void;
     /** Also called for the selected row when it is clicked again, so that the owner can clear it. */
     onRefSelect?: (path: string) => void;
+    /** Leaves the name of the type out, where the list says it already. */
+    hideType?: boolean;
+    starred?: boolean;
+    /** Puts a star in the header that the card's owner sets and clears. */
+    onStarredChange?: (starred: boolean) => void;
   }
 >;
 
@@ -61,7 +67,22 @@ export type ObjectCardProps = Util.ThemedClassName<
  */
 export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 'classNames'>>(
   (
-    { object, types, refLabels, selected, current, selectedRef, onSelect, onRefSelect, onClick, children: _, ...props },
+    {
+      object,
+      types,
+      refLabels,
+      selected,
+      current,
+      selectedRef,
+      hideType,
+      starred = false,
+      onSelect,
+      onRefSelect,
+      onStarredChange,
+      onClick,
+      children: _,
+      ...props
+    },
     forwardedRef,
   ) => {
     const { t } = Hooks.useTranslation(ExplorerNamespace.key);
@@ -103,9 +124,26 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
             <Icon.Icon icon={icon ?? DEFAULT_ICON} hue={hue} />
           </Block>
           <Card.Title truncate>{model.label}</Card.Title>
-          <Card.Text variant='muted' classNames='shrink-0 px-2'>
-            {name}
-          </Card.Text>
+          {!hideType && (
+            <Card.Text variant='muted' classNames='shrink-0 px-2'>
+              {name}
+            </Card.Text>
+          )}
+          {onStarredChange && (
+            <Button.Root
+              variant='ghost'
+              iconOnly
+              icon={starred ? 'ph--star--fill' : 'ph--star--regular'}
+              label={t(starred ? 'object-card.unstar.label' : 'object-card.star.label')}
+              aria-pressed={starred}
+              data-testid='object-card.star'
+              // The star marks the card, and does not select it.
+              onClick={(event) => {
+                event.stopPropagation();
+                onStarredChange(!starred);
+              }}
+            />
+          )}
         </Card.Header>
         {model.fields.length > 0 && (
           <Card.Body>

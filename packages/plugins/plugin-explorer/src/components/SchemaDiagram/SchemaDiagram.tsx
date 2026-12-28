@@ -3,7 +3,7 @@
 //
 
 import * as Schema from 'effect/Schema';
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { type MouseEvent, createContext, useContext, useMemo } from 'react';
 
 import { type Type } from '@dxos/echo';
 import {
@@ -13,7 +13,9 @@ import {
   createNodeRegistry,
   defaultNodePrototypes,
   defaultNodeTypes,
+  useCanvasNavigation,
 } from '@dxos/react-ui-canvas';
+import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -44,8 +46,11 @@ const createEntityNode = (props: CreateProps): Node => ({ kind: ENTITY_KIND, ...
 const EntityContext = createContext<{
   entities: ReadonlyMap<string, SchemaEntity>;
   badges: Readonly<Record<string, string>>;
+  /** Absent where the objects are not counted, so no box says how many it has. */
+  counts?: Readonly<Record<string, number>>;
   /** Whether boxes list their fields. */
   detailed: boolean;
+  onOpen?: (typename: string) => void;
 }>({ entities: new Map(), badges: {}, detailed: true });
 
 const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
@@ -62,7 +67,8 @@ const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
 
 const EntityView = ({ node }: NodeViewProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
-  const { entities, badges, detailed } = useContext(EntityContext);
+  const { entities, badges, counts, detailed, onOpen } = useContext(EntityContext);
+  const { commands: navigation } = useCanvasNavigation('SchemaDiagram');
   const entity = entities.get(node.id);
   if (!entity) {
     return null;
@@ -70,6 +76,12 @@ const EntityView = ({ node }: NodeViewProps) => {
   const { kind, typename, label, icon, hue } = entity;
   const { fields, hidden } = visibleFields(entity.fields);
   const badge = badges[typename];
+  const count = counts?.[typename] ?? 0;
+  const handleFrame = () => navigation.fitNodes([node.id]);
+  const handleOpen = (event: MouseEvent) => {
+    event.stopPropagation();
+    onOpen?.(typename);
+  };
   return (
     <Card.Root
       classNames={mx(
@@ -81,13 +93,9 @@ const EntityView = ({ node }: NodeViewProps) => {
       data-testid='schema-diagram.entity'
       data-typename={typename}
       data-kind={kind}
+      onClick={handleFrame}
     >
-      <Flex
-        gap='xs'
-        align='center'
-        classNames={mx('shrink-0 px-2', detailed ? 'border-b border-separator' : 'grow')}
-        style={{ height: HEADER_HEIGHT }}
-      >
+      <Flex gap='xs' align='center' classNames='shrink-0 px-2' style={{ height: HEADER_HEIGHT }}>
         <Icon.Icon icon={icon ?? (kind === 'relation' ? 'ph--link--regular' : 'ph--cube--regular')} hue={hue} />
         <Card.Title truncate classNames='grow text-sm'>
           {label}
@@ -97,7 +105,28 @@ const EntityView = ({ node }: NodeViewProps) => {
             {badge}
           </Tag.Tag>
         )}
+        {onOpen && kind === 'object' && (
+          <Button.Root
+            variant='ghost'
+            iconOnly
+            icon='ph--columns--regular'
+            label={t('schema.browse.label')}
+            data-testid='schema-diagram.browse'
+            onClick={handleOpen}
+          />
+        )}
       </Flex>
+      {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
+      {count > 0 && (
+        <Flex
+          align='center'
+          classNames={mx('shrink-0 px-2 text-xs text-description', detailed && 'border-b border-separator')}
+          style={{ height: ROW_HEIGHT }}
+          data-testid='schema-diagram.count'
+        >
+          {t('schema.object-count.label', { count })}
+        </Flex>
+      )}
       {detailed && (
         <ul>
           {fields.map((field) => (
@@ -143,13 +172,17 @@ export type SchemaDiagramProps = Util.ThemedClassName<{
   types: readonly Type.AnyEntity[];
   /** A short label shown on a type's box, by typename. */
   badges?: Readonly<Record<string, string>>;
+  /** How many objects there are of each type, by typename. */
+  counts?: Readonly<Record<string, number>>;
+  /** Puts a button on each object type's box. */
+  onOpen?: (typename: string) => void;
 }>;
 
 /**
  * An entity-relationship diagram of a set of types, laid out in memory whenever they change and drawn read-only on a
  * canvas that pans and zooms.
  */
-export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES }: SchemaDiagramProps) => {
+export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES, counts, onOpen }: SchemaDiagramProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const model = useMemo(() => createSchemaModel(types), [types]);
   const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
@@ -157,9 +190,11 @@ export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES }: SchemaD
     () => ({
       entities: new Map(model.entities.map((entity) => [entity.id, entity])),
       badges,
+      counts,
       detailed: isDetailed(model.entities),
+      onOpen,
     }),
-    [model, badges],
+    [model, badges, counts, onOpen],
   );
 
   if (model.entities.length === 0) {

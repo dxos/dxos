@@ -21,5 +21,6 @@ export class Publication extends Type.makeObject<Publication>(DXN.make('org.dxos
   }).pipe(
     Annotation.LabelAnnotation.set(['title']),
     Annotation.IconAnnotation.set({ icon: 'ph--article--regular', hue: 'teal' }),
+    Annotation.UserType.set(),
   ),
 ) {}

@@ -18,8 +18,11 @@ import {
   Query,
   type QueryResult,
   Ref,
+  Tag,
   Type,
 } from '@dxos/echo';
+import { log } from '@dxos/log';
+import { Tagging, TagIndex } from '@dxos/schema';
 
 import { getEntityTitle } from '../ObjectCard/index.ts';
 import { type SchemaRef, findType, getTypeRefs, readRefTargets, readSecrets } from '../SchemaDiagram/index.ts';
@@ -29,6 +32,7 @@ import {
   type BrowserPageAtom,
   type BrowserPageOptions,
   type BrowserSource,
+  type BrowserStars,
 } from './browser-source.ts';
 
 const EMPTY_PAGE: BrowserPage = { entities: [], truncated: false };
@@ -84,6 +88,8 @@ export const createDatabaseSource = (
 
   return {
     types,
+
+    stars: createStars(db),
 
     counts: Atom.map(
       db.query(Query.select(Filter.everything()).aggregate({ type: Aggregate.type(), count: Aggregate.count() })).atom,
@@ -364,6 +370,48 @@ const pageOf = (
     const answer = get(answers);
     return answer && matchAnswer(answer, options, get);
   });
+};
+
+const STARRED_KEY = { source: Tag.CANONICAL_ORIGIN, id: 'starred' };
+
+const NOT_STARRED = Atom.make(false);
+
+/** Stars are memberships of the space's tag index, by the id of the object, so a mounted row can have one. */
+const createStars = (db: Database.Database): BrowserStars => {
+  const indexes = db.query(Query.select(Filter.type(TagIndex.TagIndex))).atom;
+  const tags = db.query(Query.select(Filter.foreignKeys(Tag.Tag, [STARRED_KEY]))).atom;
+  const starred = Atom.family((id: string) =>
+    Atom.make((get) => {
+      const [index] = get(indexes);
+      const [tag] = get(tags);
+      return index && tag && Obj.ID.isValid(id)
+        ? get(TagIndex.atom(index, id, Obj.getURI(tag).toString()))
+        : get(NOT_STARRED);
+    }),
+  );
+
+  // The index and the tag are made by the first star, so a space that is only read gets neither.
+  const set = async (entity: Entity.Unknown, value: boolean) => {
+    if (!Obj.isObject(entity)) {
+      return;
+    }
+    const [existing] = await db.query(Query.select(Filter.type(TagIndex.TagIndex))).run();
+    const index = existing ?? db.add(TagIndex.make());
+    const tag = await Tag.findOrCreate(db, { key: STARRED_KEY, label: 'Starred', hue: 'amber' });
+    const uri = Obj.getURI(tag).toString();
+    if (value) {
+      Tagging.set(entity, uri, { index });
+    } else {
+      Tagging.unset(entity, uri, { index });
+    }
+  };
+
+  return {
+    starred,
+    set: (entity, value) => {
+      set(entity, value).catch((error) => log.catch(error));
+    },
+  };
 };
 
 const unionPages = (pages: BrowserPageAtom[], limit: number): BrowserPageAtom => {

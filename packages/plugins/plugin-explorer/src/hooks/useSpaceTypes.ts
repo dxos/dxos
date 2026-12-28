@@ -12,11 +12,19 @@ import { useQuery } from '@dxos/echo-react';
 
 import { getRelationEnds } from '#components';
 
+export type UseSpaceTypesOptions = {
+  /** Also the types that are not marked as user-facing, which the create dialog leaves out. */
+  includeHidden?: boolean;
+};
+
 /**
  * The user-facing types of a space: those the active plugins define and those stored in the space itself, with the
  * relations that join two of them.
  */
-export const useSpaceTypes = (db: Database.Database | undefined): Type.AnyEntity[] => {
+export const useSpaceTypes = (
+  db: Database.Database | undefined,
+  { includeHidden = false }: UseSpaceTypesOptions = {},
+): Type.AnyEntity[] => {
   const types = useQuery(db, TypeOptions.allTypesQuery);
   const contributed = Hooks.useCapabilities(AppCapabilities.Schema);
   return useMemo(() => {
@@ -26,7 +34,9 @@ export const useSpaceTypes = (db: Database.Database | undefined): Type.AnyEntity
       (type) => Type.getDatabase(type) !== undefined || active.has(Type.getURI(type).toString()),
     );
     const objects = available.filter(
-      (type) => TypeOptions.isUserType(type) && Type.getTypename(type) !== Type.getTypename(Collection.Collection),
+      (type) =>
+        TypeOptions.isUserType(type, { includeHidden }) &&
+        Type.getTypename(type) !== Type.getTypename(Collection.Collection),
     );
     const typenames = new Set(objects.map((type) => Type.getTypename(type)));
     const relations = available.filter((type) => {
@@ -39,5 +49,5 @@ export const useSpaceTypes = (db: Database.Database | undefined): Type.AnyEntity
     return [...objects, ...relations].toSorted((left, right) =>
       Type.getTypename(left).localeCompare(Type.getTypename(right)),
     );
-  }, [types, contributed]);
+  }, [types, contributed, includeHidden]);
 };

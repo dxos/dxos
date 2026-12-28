@@ -9,6 +9,7 @@ import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
+import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
@@ -59,7 +60,7 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
   const model = useGraphModel(db, saved);
   const [matches, setMatches] = useState<ReadonlySet<string>>();
 
-  const [selected, setSelected] = useState<ExplorerArticleView>(isView(variant) ? variant : 'force');
+  const [selected, setSelected] = useState<ExplorerArticleView>(isView(variant) ? variant : 'schema');
   useEffect(() => {
     if (isView(variant)) {
       setSelected(variant);
@@ -70,6 +71,13 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
     if (isView(value)) {
       setSelected(value);
     }
+  }, []);
+
+  const [showHidden, setShowHidden] = useState(false);
+  const [browsed, setBrowsed] = useState<string>();
+  const handleBrowse = useCallback((typename: string) => {
+    setBrowsed(typename);
+    setSelected('browser');
   }, []);
 
   // A searched object opens in the hypercube, the one view that centers on a single object.
@@ -142,16 +150,27 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
                 />
               ))}
             </Toolbar.ToggleGroup>
+            {(selected === 'schema' || selected === 'browser') && (
+              <Button.Root
+                variant='ghost'
+                iconOnly
+                icon={showHidden ? 'ph--eye--regular' : 'ph--eye-slash--regular'}
+                label={t('show-hidden-types.label')}
+                aria-pressed={showHidden}
+                onClick={() => setShowHidden((value) => !value)}
+                data-testid='explorer.show-hidden-types'
+              />
+            )}
           </Toolbar.Root>
         </Panel.Header>
       )}
       {selected === 'schema' ? (
         <Panel.Body>
-          <SpaceSchema db={db} classNames='dx-base-surface h-full' />
+          <SpaceSchema db={db} includeHidden={showHidden} classNames='dx-base-surface h-full' onOpen={handleBrowse} />
         </Panel.Body>
       ) : selected === 'browser' ? (
         <Panel.Body>
-          <SpaceBrowser db={db} classNames='dx-base-surface h-full' />
+          <SpaceBrowser db={db} includeHidden={showHidden} typename={browsed} classNames='dx-base-surface h-full' />
         </Panel.Body>
       ) : selected === 'hypercube' ? (
         <Panel.Body>

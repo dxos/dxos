@@ -2,13 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { withPluginManager } from '@dxos/app-framework/testing';
-import { type Database, Filter, Type } from '@dxos/echo';
+import { type Database, Filter, Tag, Type } from '@dxos/echo';
 import { makeOpenAlexService } from '@dxos/echo-orm/testing';
 import { AccessToken, Connection } from '@dxos/link';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -28,6 +29,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
+import { TagIndex } from '@dxos/schema';
 import { Organization } from '@dxos/types';
 
 /** Rows of the OpenAlex in the page, which takes the requests of the public service and uses no network. */
@@ -51,12 +53,7 @@ const DefaultStory = () => {
   return (
     <Layout.Grid cols={3} classNames='size-full divide-x divide-separator'>
       <Connections db={space.db} mounted={mounted.includes(space.id)} />
-      <Panel.Root>
-        <Panel.Body>
-          <SchemaDiagram.Root classNames='h-full' types={OpenAlexMount.types} />
-        </Panel.Body>
-      </Panel.Root>
-      <SpaceBrowser db={space.db} />
+      <SpaceViews db={space.db} />
     </Layout.Grid>
   );
 };
@@ -101,17 +98,26 @@ const Connections = ({ db, mounted }: ConnectionsProps) => {
   );
 };
 
-type SpaceBrowserProps = { db: Database.Database };
+type SpaceViewsProps = { db: Database.Database };
 
-/** As plugin-explorer's Browser view reads a space. */
-const SpaceBrowser = ({ db }: SpaceBrowserProps) => {
+/** The schema and the browser as plugin-explorer's article has them, side by side. */
+const SpaceViews = ({ db }: SpaceViewsProps) => {
   const source = useMemo(() => ColumnBrowser.createDatabaseSource(db, OpenAlexMount.types), [db]);
+  const counts = useAtomValue(source.counts);
+  const [typename, setTypename] = useState(ORGANIZATION);
   return (
-    <Panel.Root>
-      <Panel.Body>
-        <ColumnBrowser.Root classNames='h-full' source={source} typename={ORGANIZATION} />
-      </Panel.Body>
-    </Panel.Root>
+    <>
+      <Panel.Root>
+        <Panel.Body>
+          <SchemaDiagram.Root classNames='h-full' types={OpenAlexMount.types} counts={counts} onOpen={setTypename} />
+        </Panel.Body>
+      </Panel.Root>
+      <Panel.Root>
+        <Panel.Body>
+          <ColumnBrowser.Root classNames='h-full' source={source} typename={typename} />
+        </Panel.Body>
+      </Panel.Root>
+    </>
   );
 };
 
@@ -126,7 +132,7 @@ const meta: Meta = {
         ...CorePlugins.make(),
         StorybookPlugin.make({}),
         ClientPlugin.make({
-          types: [...OpenAlexMount.types, Connection.Connection, AccessToken.AccessToken],
+          types: [...OpenAlexMount.types, Connection.Connection, AccessToken.AccessToken, Tag.Tag, TagIndex.TagIndex],
           onClientInitialized: ({ client }) => initializeIdentity(client),
         }),
         OpenAlexPlugin.make({ fetch: makeOpenAlexService(FIXTURE).fetch }),
@@ -155,6 +161,30 @@ export const Default: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Add connection' }));
     await waitFor(() => expect(status).toHaveTextContent('Mounted into the space'), { timeout: 30_000 });
     await waitFor(() => expect(cards().length).toBeGreaterThan(0), { timeout: 30_000 });
+
+    // A row of OpenAlex cannot be written to, and takes a star still.
+    const [star] = await canvas.findAllByTestId('object-card.star');
+    await expect(star).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(star);
+    await waitFor(() => expect(star).toHaveAttribute('aria-pressed', 'true'), { timeout: 30_000 });
+
+    // A click on a type's box frames it.
+    const boxes = await canvas.findAllByTestId('schema-diagram.entity');
+    const [box] = boxes.filter((element) => element.dataset.typename === ORGANIZATION);
+    const { width } = box.getBoundingClientRect();
+    await userEvent.click(box);
+    await waitFor(() => expect(box.getBoundingClientRect().width).toBeGreaterThan(width));
+
+    // A type's box opens the browser at that type.
+    const buttons = await canvas.findAllByTestId('schema-diagram.browse');
+    const [person] = buttons.filter((button) => button.closest('[data-typename="org.dxos.type.person"]'));
+    await userEvent.click(person);
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-testid="column-browser.column"]')).toHaveAttribute(
+        'data-source',
+        'type:org.dxos.type.person',
+      ),
+    );
 
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete connection' }));
     await waitFor(() => expect(status).toHaveTextContent('Not mounted'), { timeout: 30_000 });

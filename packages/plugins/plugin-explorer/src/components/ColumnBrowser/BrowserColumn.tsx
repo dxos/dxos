@@ -37,6 +37,7 @@ import {
   type BrowserPageAtom,
   type BrowserPageOptions,
   type BrowserSource,
+  type BrowserStars,
 } from './browser-source.ts';
 
 /** Fixed, so that the columns line up however long their cards' texts are. */
@@ -128,6 +129,7 @@ export const BrowserColumn = ({
     types,
     titles,
     column,
+    stars: source.stars,
     onSelect: (entity, options) => onSelect(toItem(entity), options),
     onRefSelect: (entity, path) => onRefSelect(toItem(entity), path),
   };
@@ -392,9 +394,12 @@ type ColumnContextValue = {
   /** The titles of what the cards refer to, by the URI of the ref. */
   titles: Readonly<Record<string, string>>;
   column: BrowserColumnState;
+  stars?: BrowserStars;
   onSelect: (entity: Entity.Unknown, options: { additive: boolean }) => void;
   onRefSelect: (entity: Entity.Unknown, path: string) => void;
 };
+
+const NOT_STARRED = Atom.make(false);
 
 const ColumnContext = createContext<ColumnContextValue | undefined>(undefined);
 
@@ -403,6 +408,7 @@ type EntityTileProps = { entity: Entity.Unknown };
 const EntityTile = ({ entity }: EntityTileProps) => {
   const context = useContext(ColumnContext);
   const snapshot = useAtomValue(Entity.atom(entity));
+  const starred = useAtomValue(context?.stars?.starred(entity.id) ?? NOT_STARRED);
   const type = Entity.getType(entity);
   const refLabels = useMemo(() => {
     const refs = type && context ? getTypeRefs(type, context.types) : [];
@@ -417,7 +423,7 @@ const EntityTile = ({ entity }: EntityTileProps) => {
     return null;
   }
 
-  const { types, column, onSelect, onRefSelect } = context;
+  const { types, column, stars, onSelect, onRefSelect } = context;
   const selected = column.selection.some(({ id }) => id === entity.id);
   const selectedRef = column.selectedRef?.id === entity.id ? column.selectedRef.path : undefined;
   return (
@@ -429,6 +435,10 @@ const EntityTile = ({ entity }: EntityTileProps) => {
         refLabels={refLabels}
         selected={selected}
         selectedRef={selectedRef}
+        // Every card of a column of one type would say the same.
+        hideType={column.source !== undefined && column.source.kind !== 'ref'}
+        starred={starred}
+        onStarredChange={stars && ((value) => stars.set(entity, value))}
         onSelect={(options) => onSelect(entity, options)}
         onRefSelect={(path) => onRefSelect(entity, path)}
         classNames='select-none'

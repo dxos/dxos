@@ -37,9 +37,9 @@ export const LANE = 20;
 
 type Arranged = Required<Pick<GraphLayoutOptions, 'lattice' | 'force'>>;
 
-/** A cell holds a header and `MAX_FIELDS` rows; types stand well apart, so few links cross at their labels. */
+/** A cell holds a header, the row of its count and `MAX_FIELDS` rows; types stand well apart, so few links cross at their labels. */
 const DETAILED: Arranged = {
-  lattice: { width: 256, height: 256, gutterX: 192, gutterY: 128 },
+  lattice: { width: 256, height: 280, gutterX: 192, gutterY: 128 },
   force: { repulsion: 0.5 },
 };
 

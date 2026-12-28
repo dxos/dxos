@@ -168,6 +168,8 @@ export type NavigationCommands = {
   fit: () => void;
   /** Frames the selected nodes, leaving fit mode. */
   fitSelection: () => void;
+  /** Frames the given nodes of the open scene, leaving fit mode; a drawing that is only read has no selection to frame. */
+  fitNodes: (ids: Iterable<ElementId>) => void;
   /** Zooms about the view's centre from where the camera is headed, so quick clicks compound rather than jump. */
   zoomTo: (zoom: number) => void;
   zoomBy: (factor: number) => void;
@@ -720,6 +722,16 @@ export const createCanvasController = ({
     return true;
   };
 
+  const fitNodes = (ids: Iterable<ElementId>) => {
+    const scene = currentScene();
+    const nodes = [...ids].flatMap((id) => scene.nodes[id] ?? []);
+    const union = unionBounds(nodes.map(nodeBounds));
+    if (union) {
+      fitMode().exitFit();
+      camera().animateTo(fitBounds(union, viewport(), inset(), NOMINAL_ZOOM));
+    }
+  };
+
   const openView: NavigationCommands['openView'] = (target, { animate = true, select: ids } = {}) => {
     if (registry.get(atoms.isolation)) {
       exitIsolation();
@@ -787,15 +799,8 @@ export const createCanvasController = ({
       fitMode().enterFit();
       camera().animateTo(fitBounds(frame?.() ?? fitFrame(currentScene()), viewport(), inset(), NOMINAL_ZOOM));
     },
-    fitSelection: () => {
-      const scene = currentScene();
-      const nodes = [...registry.get(atoms.selection)].flatMap((id) => scene.nodes[id] ?? []);
-      const union = unionBounds(nodes.map(nodeBounds));
-      if (union) {
-        fitMode().exitFit();
-        camera().animateTo(fitBounds(union, viewport(), inset(), NOMINAL_ZOOM));
-      }
-    },
+    fitSelection: () => fitNodes(registry.get(atoms.selection)),
+    fitNodes,
     zoomTo,
     // Steps from the in-flight target: clicks in quick succession compound into one move instead of several jumps.
     zoomBy: (factor) => zoomTo(camera().target().zoom * factor),
