@@ -332,4 +332,21 @@ describe('Mount', () => {
   test('the schema round-trips through JSON', ({ expect }) => {
     expect(Schema.decodeUnknownSync(Mount.Mount)(JSON.parse(JSON.stringify(mount)))).toEqual(mount);
   });
+
+  test.for(['', 'crm:eu', 'crm/eu', 'crm eu', 'crmé'])(
+    'a name that does not fit an address: %s',
+    (name, { expect }) => {
+      expect(Mount.validateStructure({ ...mount, name })).toContainEqual(
+        expect.objectContaining({ severity: 'error', path: 'name' }),
+      );
+    },
+  );
+
+  test.for(['crm', 'crm-2.eu_~'])('a name that fits an address: %s', (name, { expect }) => {
+    expect(Mount.validateStructure({ ...mount, name })).toEqual([]);
+  });
+
+  test('a mount has a label', ({ expect }) => {
+    expect(Schema.decodeUnknownSync(Mount.Mount)({ ...mount, label: 'CRM (EU)' }).label).toBe('CRM (EU)');
+  });
 });

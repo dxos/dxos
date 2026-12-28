@@ -92,7 +92,9 @@ export type TypeMapping = Schema.Schema.Type<typeof TypeMapping>;
 
 /** The mapping of one source into one space. */
 export const Mount = Schema.Struct({
+  /** The mount segment of a row's address, so it must not change. */
   name: Schema.String,
+  label: Schema.optional(Schema.String),
   source: Schema.String,
   tag: Schema.Number,
   refetchSeconds: Schema.optional(Schema.Number),
@@ -120,6 +122,8 @@ export const Issue = Schema.Struct({
 export type Issue = Schema.Schema.Type<typeof Issue>;
 
 const MAX_TAG = 0xffff;
+
+const NAME_REGEXP = /^[A-Za-z0-9._~-]+$/;
 
 /** The highest array index a field path may name, since an array is as long as its highest index. */
 export const MAX_ARRAY_INDEX = 1_000;
@@ -149,6 +153,9 @@ const collectIssues = (mount: Mount, catalog: Catalog | undefined, options: Vali
   const error = (path: string, message: string) => issues.push({ severity: 'error', path, message });
   const typenames = new Set([...mount.types.map((type) => type.typename), ...(options.typenames ?? [])]);
 
+  if (!NAME_REGEXP.test(mount.name)) {
+    error('name', 'Name must be one or more letters, digits or -._~');
+  }
   if (!Number.isInteger(mount.tag) || mount.tag < 0 || mount.tag > MAX_TAG) {
     error('tag', `Tag must be an integer from 0 to ${MAX_TAG}`);
   }
