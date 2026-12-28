@@ -26146,6 +26146,15 @@ importers:
 
   packages/stories/stories-orm:
     dependencies:
+      '@codemirror/autocomplete':
+        specifier: 'catalog:'
+        version: 6.20.3
+      '@codemirror/state':
+        specifier: 'catalog:'
+        version: 6.7.6
+      '@codemirror/view':
+        specifier: 'catalog:'
+        version: 6.43.13
       '@dxos/async':
         specifier: workspace:*
         version: link:../../common/async

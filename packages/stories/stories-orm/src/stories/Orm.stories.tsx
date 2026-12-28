@@ -43,7 +43,9 @@ import {
   type SpaceTypeStats,
   StatusRow,
 } from '../components/OrmBrowser/index.ts';
+import { PublicationSearch } from '../components/PublicationSearch/index.ts';
 import { type MountedProjection, type Projection, makeProjection, mountProjection } from '../orm/index.ts';
+import { MAX_AUTHORS, MAX_ORGANIZATIONS } from '../search/index.ts';
 import {
   type Sources,
   authorsOf,
@@ -259,6 +261,69 @@ const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
       </Panel.Footer>
     </Panel.Root>
   );
+};
+
+const FIXTURE_EXAMPLES = ['steel year:>2015', 'citations:>90 year:2000..2010', 'author:an', 'org:group', 'has:star'];
+const LIVE_EXAMPLES = [
+  'attention author:"Ashish Vaswani"',
+  'organization:deepmind year:>2022',
+  'citations:>10000 year:2017..2020',
+  'has:star',
+];
+
+/**
+ * Searches the works of the same web API from one box of words and predicates. The space holds the stars alone, which
+ * `has:star` reads.
+ */
+const PublicationsStory = ({ fixture, latency }: OpenAlexStoryProps) => {
+  const [space] = useSpaces();
+  const open = useMemo(
+    () =>
+      space &&
+      Effect.gen(function* () {
+        yield* Effect.promise(() => space.waitUntilReady());
+        const { adapters, ids } = yield* openAlex(fixture);
+        const refResolver = new StaticRefResolver()
+          .addSchema(Organization.Organization)
+          .addSchema(Person.Person)
+          .addSchema(Work);
+        const projection = yield* makeProjection({ mounts: [openAlexMount], adapters, ids, refResolver, latency });
+        return { projection, annotations: yield* Effect.promise(() => createAnnotations(space)) };
+      }),
+    [space, fixture, latency],
+  );
+  const { value: session, error } = useScoped(open);
+  if (!session) {
+    return <Status error={error} progress='Opening OpenAlex…' />;
+  }
+
+  return (
+    <Panel.Root>
+      <Panel.Body>
+        <PublicationSearch
+          projection={session.projection}
+          annotations={session.annotations}
+          examples={fixture ? FIXTURE_EXAMPLES : LIVE_EXAMPLES}
+          debounceMs={fixture ? undefined : LIVE_DEBOUNCE_MS}
+        />
+      </Panel.Body>
+      <Panel.Footer classNames='border-t border-separator'>
+        <StatusRow data-testid='orm.fixture'>
+          <LatencyStatus latency={latency} /> ·{' '}
+          {fixture
+            ? `A web API with the query syntax of OpenAlex, answered in this page: ${formatCount(fixture.institutions)} institutions, ${formatCount(fixture.authors)} authors and ${formatCount(fixture.works)} works.`
+            : 'api.openalex.org, read from this page with no API key: up to 200 rows of a search.'}{' '}
+          author: and organization: stand for at most {MAX_AUTHORS} authors; organization: reads an author's first
+          institution, of at most {MAX_ORGANIZATIONS}.
+        </StatusRow>
+      </Panel.Footer>
+    </Panel.Root>
+  );
+};
+
+const PublicationsFixtureStory = ({ institutions, authors, works, latency }: OpenAlexSize & LatencyArgs) => {
+  const fixture = useMemo(() => ({ institutions, authors, works }), [institutions, authors, works]);
+  return <PublicationsStory fixture={fixture} latency={latency} />;
 };
 
 const OpenAlexFixtureStory = ({ institutions, authors, works, latency }: OpenAlexSize & LatencyArgs) => {
@@ -565,5 +630,21 @@ export const OpenAlexFixture: StoryObj<OpenAlexSize & LatencyArgs> = {
   render: OpenAlexFixtureStory,
   // Every tenth author has no institution, so a count that ten divides would leave some without people.
   args: { institutions: 333, authors: 10_000, works: 10_000, latency: 250 },
+  decorators: [withAnnotationsSpace],
+};
+
+/** One box of words and predicates over the works of the service in the page; a star set here is found by `has:star`. */
+export const Publications: StoryObj<OpenAlexSize & LatencyArgs> = {
+  render: PublicationsFixtureStory,
+  args: { institutions: 333, authors: 10_000, works: 10_000, latency: 100 },
+  decorators: [withAnnotationsSpace],
+};
+
+/** The same search over the public OpenAlex; out of the test runs, as the OpenAlex story is. */
+export const PublicationsLive: StoryObj<LatencyArgs> = {
+  name: 'Publications (live)',
+  tags: ['!test'],
+  render: (args) => <PublicationsStory {...args} />,
+  args: { latency: 0 },
   decorators: [withAnnotationsSpace],
 };
