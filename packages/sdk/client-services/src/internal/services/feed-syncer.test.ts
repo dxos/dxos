@@ -61,6 +61,7 @@ const createEdgeConnection = ({
   messageListeners,
   sentMessages,
   interceptRequest,
+  beforeRequest,
   answerSubscribe,
 }: {
   syncServer: SyncServer;
@@ -69,6 +70,8 @@ const createEdgeConnection = ({
   sentMessages: ProtocolMessage[];
   /** Answers a request in place of the server when it returns a message. */
   interceptRequest?: (message: ProtocolMessage) => ProtocolMessage | undefined;
+  /** Runs before the server handles a request, so a test can act while that request is in flight. */
+  beforeRequest?: (message: ProtocolMessage) => Promise<void>;
   answerSubscribe?: AnswerSubscribe;
 }): EdgeConnection & { reconnect: () => void; disconnect: () => void } => {
   const reconnectListeners = new Set<ReconnectListener>();
@@ -129,6 +132,7 @@ const createEdgeConnection = ({
         deliver(intercepted);
         return;
       }
+      await beforeRequest?.(decoded);
       await syncServer.handleMessage(ctx, decoded).pipe(RuntimeProvider.runPromise(serverRuntime.contextEffect));
     },
     onMessage: (listener: (message: RouterMessage) => void) => {
@@ -162,6 +166,7 @@ const createFeedSyncHarness = async ({
   syncNamespaces: namespaces = [syncNamespace],
   reconcilePollingInterval,
   interceptRequest,
+  beforeRequest,
   answerSubscribe,
 }: {
   spaceId: SpaceId;
@@ -171,6 +176,7 @@ const createFeedSyncHarness = async ({
   syncNamespaces?: string[];
   reconcilePollingInterval?: number;
   interceptRequest?: (message: ProtocolMessage) => ProtocolMessage | undefined;
+  beforeRequest?: (message: ProtocolMessage) => Promise<void>;
   answerSubscribe?: AnswerSubscribe;
 }) => {
   const trackedSpaceIds = new Set(spaceIds);
@@ -211,6 +217,7 @@ const createFeedSyncHarness = async ({
     messageListeners,
     sentMessages,
     interceptRequest,
+    beforeRequest,
     answerSubscribe,
   });
 
@@ -616,6 +623,58 @@ describe('FeedSyncer', () => {
       const { blocks } = await queryClient();
       expect(blocks).toHaveLength(2);
       expect(blocks[1].data).toEqual(new Uint8Array([7, 8, 9]));
+    });
+  });
+
+  test('a hint that arrives while its space is being pulled is not lost', async () => {
+    const spaceId = SpaceId.random();
+    const serverFeedId = EntityId.random();
+    let onTracePull: (() => Promise<void>) | undefined;
+    const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer, pushToClient } =
+      await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 60_000,
+        syncNamespaces,
+        beforeRequest: async (message) => {
+          if (message._tag === 'QueryRequest' && message.feedNamespace === FeedProtocol.WellKnownNamespaces.trace) {
+            const action = onTracePull;
+            onTracePull = undefined;
+            await action?.();
+          }
+        },
+      });
+
+    const queryClient = () =>
+      clientFeedStore
+        .query({ spaceId, feedNamespace: syncNamespace, position: -1, query: { feedIds: [serverFeedId] } })
+        .pipe(RuntimeProvider.runPromise(clientRuntime.contextEffect));
+    const hint = (position: number) =>
+      pushToClient({
+        _tag: 'FeedAdvanced',
+        spaceId,
+        feedNamespace: syncNamespace,
+        position,
+        senderPeerId: 'server',
+        recipientPeerId: 'client',
+      });
+
+    await syncer.open(new Context());
+    // Lets the initial round finish, so the next one starts from the hint below.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    // The `data` namespace has already been read when the block lands and its hint arrives: only a
+    // pull after this run can deliver it, and the next full poll is a minute away.
+    onTracePull = async () => {
+      await serverFeedStore
+        .appendLocal([{ spaceId, feedId: serverFeedId, feedNamespace: syncNamespace, data: new Uint8Array([1]) }])
+        .pipe(RuntimeProvider.runPromise(serverRuntime.contextEffect));
+      hint(1);
+    };
+    hint(0);
+
+    await vi.waitFor(async () => {
+      expect(onTracePull).toBeUndefined();
+      expect((await queryClient()).blocks).toHaveLength(1);
     });
   });
 
