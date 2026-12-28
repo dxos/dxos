@@ -52,6 +52,9 @@
       "path": "../../core/protocols"
     },
     {
+      "path": "../../plugins/plugin-explorer"
+    },
+    {
       "path": "../../sdk/react-client"
     },
     {

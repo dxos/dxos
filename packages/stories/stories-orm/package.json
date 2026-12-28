@@ -48,6 +48,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@dxos/plugin-explorer": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/sql-sqlite": "workspace:*",

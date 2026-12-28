@@ -6,10 +6,12 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { Filter, Obj, Query, Ref, Relation, Tag } from '@dxos/echo';
+import { Annotation, Scope as EchoScope, Filter, Obj, Query, Ref, Relation, Tag, Type } from '@dxos/echo';
+import { type Mount } from '@dxos/echo-orm';
 import {
   type FixtureSize,
   type OpenAlexSize,
@@ -21,6 +23,8 @@ import {
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type SpaceId } from '@dxos/keys';
+import * as SchemaDiagram from '@dxos/plugin-explorer/SchemaDiagram';
+import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
 import { requirePublicKey } from '@dxos/protocols/buf';
 import { type Space, useSpace, useSpaces } from '@dxos/react-client/echo';
 import { useIdentity } from '@dxos/react-client/halo';
@@ -30,8 +34,9 @@ import { translations as searchTranslations } from '@dxos/react-ui-search/transl
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
+import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { TagIndex, Text } from '@dxos/schema';
-import { HasSubject, Organization, Person } from '@dxos/types';
+import { Event, HasSubject, Organization, Person, Repo } from '@dxos/types';
 
 import {
   type Annotations,
@@ -541,13 +546,113 @@ const SpaceBrowser = ({ space, seed, organizations, contacts, orders, products, 
   );
 };
 
+type SchemaArgs = {
+  /** What is mounted: the two databases of the other stories, or the web API. */
+  source: 'databases' | 'openalex';
+};
+
+/** The types the fixture mounts feed, which a space need not have registered before. */
+const MOUNTABLE_TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, Work];
+
+const ALL_TYPES = Query.select(Filter.type(Type.Type)).from(EchoScope.space(), EchoScope.registry());
+
+type SchemaSession = {
+  before: Type.AnyEntity[];
+  after: Type.AnyEntity[];
+  mounts: Mount.Mount[];
+};
+
+/** Reads the types of a space, mounts the source with the types it brings, and reads them again. */
+const openSchemaSession = (space: Space, source: SchemaArgs['source']) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => space.waitUntilReady());
+    const readTypes = Effect.promise(() => space.db.query(ALL_TYPES).run());
+    const before = yield* readTypes;
+
+    const mounted = source === 'openalex' ? [openAlexMount] : mounts;
+    const { adapters, ids } =
+      source === 'openalex'
+        ? yield* openAlex({ institutions: 10, authors: 100, works: 100 })
+        : yield* openSources({ organizations: 10, contacts: 100, orders: 100, products: 10 });
+    const known = new Set(before.map((type) => Type.getTypename(type)));
+    const fed = badgesOf(mounted);
+    const brought = MOUNTABLE_TYPES.filter((type) => {
+      const typename = Type.getTypename(type);
+      return typename in fed && !known.has(typename);
+    });
+    // A mount registers no types itself, and a row whose type is unknown cannot be read.
+    const { registry } = space.db.graph;
+    yield* Effect.acquireRelease(
+      Effect.sync(() => registry.add(brought)),
+      () => Effect.sync(() => brought.forEach((type) => registry.remove(type.id))),
+    );
+    const refResolver = space.db.graph.createRefResolver({ context: { space: space.id } });
+    const projection = yield* makeProjection({ mounts: mounted, adapters, ids, refResolver, spaceId: space.id });
+    yield* mountProjection(space.db, projection);
+
+    return { before, after: yield* readTypes, mounts: mounted } satisfies SchemaSession;
+  });
+
+/** The names of the mounts that feed each type, by typename. */
+const badgesOf = (mounted: readonly Mount.Mount[]): Record<string, string> => {
+  const badges: Record<string, string> = {};
+  for (const { name, label = name, types } of mounted) {
+    for (const { typename } of types) {
+      badges[typename] = typename in badges ? `${badges[typename]}, ${label}` : label;
+    }
+  }
+  return badges;
+};
+
+/** Leaves out the types ECHO keeps for itself; a mounted type need not be marked as the user's own. */
+const isShown = (type: Type.AnyEntity, badges: Record<string, string>) =>
+  Type.getTypename(type) in badges || Annotation.UserType.get(Type.getSchema(type)).pipe(Option.isSome);
+
+/** The types of one space, before and after foreign sources are mounted into it. */
+const SchemaStory = ({ source }: SchemaArgs) => {
+  const [space] = useSpaces();
+  const open = useMemo(() => space && openSchemaSession(space, source), [space, source]);
+  const { value: session, error } = useScoped(open);
+  const columns = useMemo(() => {
+    if (!session) {
+      return undefined;
+    }
+    const badges = badgesOf(session.mounts);
+    return [
+      { title: 'Before', types: session.before.filter((type) => isShown(type, badges)) },
+      { title: 'After', types: session.after.filter((type) => isShown(type, badges)), badges },
+    ];
+  }, [session]);
+
+  if (!columns) {
+    return <Status error={error} progress='Creating a space and mounting the source…' />;
+  }
+
+  return (
+    <Layout.Grid cols={2} classNames='size-full divide-x divide-separator'>
+      {columns.map(({ title, types, badges }) => (
+        <Panel.Root key={title} data-testid={`orm.schema.${title.toLowerCase()}`}>
+          <Panel.Header>
+            <Toolbar.Root>
+              <Toolbar.Text>{title}</Toolbar.Text>
+            </Toolbar.Root>
+          </Panel.Header>
+          <Panel.Body>
+            <SchemaDiagram.Root classNames='h-full' types={types} badges={badges} />
+          </Panel.Body>
+        </Panel.Root>
+      ))}
+    </Layout.Grid>
+  );
+};
+
 const meta = {
   title: 'stories/stories-orm/Orm',
   render: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' }), withRegistry],
   parameters: {
     layout: 'fullscreen',
-    translations: [...searchTranslations, ...formTranslations],
+    translations: [...searchTranslations, ...formTranslations, ...explorerTranslations],
   },
   argTypes: {
     latency: { control: { type: 'range', min: 0, max: 2_000, step: 50 } },
@@ -656,4 +761,23 @@ export const PublicationsLive: StoryObj<LatencyArgs> = {
   render: (args) => <PublicationsStory {...args} />,
   args: { latency: 0 },
   decorators: [withAnnotationsSpace],
+};
+
+/**
+ * The types of a space as a diagram, before and after foreign sources are mounted into it. A badge names the mount that
+ * feeds a type, whether the space had the type already or the mount brought it.
+ */
+export const Schema: StoryObj<SchemaArgs> = {
+  render: SchemaStory,
+  args: { source: 'databases' },
+  argTypes: {
+    source: { control: { type: 'inline-radio' }, options: ['databases', 'openalex'] },
+  },
+  decorators: [
+    withClientProvider({
+      types: [Organization.Organization, Person.Person, Event.Event, Repo.Repo],
+      createIdentity: true,
+      createSpace: true,
+    }),
+  ],
 };
