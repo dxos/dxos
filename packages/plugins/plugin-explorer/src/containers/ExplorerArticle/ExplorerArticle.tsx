@@ -87,7 +87,7 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
     }
   }, []);
 
-  const [scope, setScope] = useState<TypeScope>('user');
+  const [scope, setScope] = useState<TypeScope>('populated');
   const scopes = useMemo(
     () => TYPE_SCOPES.map((value) => ({ value, icon: SCOPE_ICONS[value], label: t(`type-scope.${value}.label`) })),
     [t],
@@ -190,7 +190,7 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
         </Panel.Body>
       ) : selected === 'browser' ? (
         <Panel.Body>
-          <SpaceBrowser db={db} scope={scope} typename={browsed} classNames='dx-base-surface h-full' />
+          <SpaceBrowser db={db} typename={browsed} classNames='dx-base-surface h-full' />
         </Panel.Body>
       ) : selected === 'hypercube' ? (
         <Panel.Body>
