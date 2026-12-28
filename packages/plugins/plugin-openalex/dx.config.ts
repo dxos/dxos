@@ -8,6 +8,8 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
+import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
+import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 
 import { OpenAlexNamespace } from './src/namespace.ts';
 import * as OpenAlexCapabilities from './src/types/OpenAlexCapabilities.ts';
@@ -20,7 +22,7 @@ const config: Plugin.PluginConfig<OpenAlexCapabilities.PluginOptions> =
       name: 'OpenAlex',
       author: 'DXOS',
       description:
-        'Shows the OpenAlex catalog of research in your spaces: institutions, authors and works appear as organizations, people and publications, read from the service as you browse.',
+        'Shows the OpenAlex catalog of research in a space that has an OpenAlex connection: institutions, authors and works appear as organizations, people and publications, read from the service as you browse.',
       source: 'https://github.com/dxos/dxos/tree/main/packages/plugins/plugin-openalex',
       icon: { key: 'ph--books--regular', hue: 'teal' },
       spec: 'PLUGIN.mdl',
@@ -28,14 +30,16 @@ const config: Plugin.PluginConfig<OpenAlexCapabilities.PluginOptions> =
     },
     modules: [
       AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
-      AppCapability.settings(() => import('./src/capabilities/settings.ts', { with: { type: 'module-url' } }), {
-        provides: [OpenAlexCapabilities.SettingsAtom],
-      }),
+      Capability.lazyModule(
+        'Connector',
+        { provides: [ConnectorSpec.Connector], activatesOn: ConnectorEvents.Start },
+        () => import('./src/capabilities/connector.ts', { with: { type: 'module-url' } }),
+      ),
       // Headless: the rows are read by other plugins' views, so this waits for spaces and not for a surface of its own.
       Capability.lazyModule(
         'SpaceMounts',
         {
-          requires: [Capabilities.AtomRegistry, ClientCapabilities.Client, OpenAlexCapabilities.SettingsAtom],
+          requires: [Capabilities.AtomRegistry, ClientCapabilities.Client],
           provides: [OpenAlexCapabilities.Mounted],
           activatesOn: ClientEvents.SpacesAvailable,
           environments: ['browser', 'tauri'],

@@ -20,8 +20,6 @@ export const translations = [
       },
       [OpenAlexNamespace.key]: {
         'plugin.name': 'OpenAlex',
-        'settings-enabled.label': 'Show OpenAlex in spaces',
-        'settings-apiKey.label': 'API key',
       },
     },
   },

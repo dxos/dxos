@@ -4,8 +4,8 @@ name: OpenAlexPlugin
 version: 0.1.0
 ---
 
-Shows the OpenAlex catalog of research (https://openalex.org) in a space. While the plugin's setting is on,
-institutions, authors and works are among the objects every query of an open space returns, as `Organization`,
+Shows the OpenAlex catalog of research (https://openalex.org) in a space. While the space holds an OpenAlex
+connection, institutions, authors and works are among the objects every query of that space returns, as `Organization`,
 `Person` and `Publication`. The rows stay in the service: `@dxos/echo-orm` reads them as queries ask for them, through a
 mount that maps each collection onto a type. The plugin has no view of its own; any view that queries a space shows
 the rows, and plugin-explorer's schema diagram and column browser are the ones meant for it.
@@ -39,11 +39,12 @@ type Publication
 ```
 
 ```mdl
-type Settings
-  desc: Kept in the browser's local storage, so per user and per device.
+type OpenAlexConnection
+  desc: A `Connection` (`@dxos/link`) of the space whose `connectorId` is `org.dxos.plugin.openalex.connector`.
+    Made in the space's Settings -> Connections, and replicated with the space.
   fields:
-    enabled?: boolean             # off by default
-    apiKey?: string               # optional; shown masked
+    name?: string
+    accessToken?: Ref<AccessToken>   # holds the API key; absent when none was given
 ```
 
 ```mdl
@@ -57,7 +58,8 @@ type Mount
 
 ## Components
 
-The plugin has no component of its own. Its settings are drawn by plugin-settings from the `Settings` schema.
+The plugin has no component of its own. plugin-connector draws the form that makes a connection, from the
+connector the plugin contributes.
 
 ## Features
 
@@ -71,27 +73,30 @@ feat F-1: Types
 
 ```mdl
 feat F-2: Mounting
-  uses: [Settings, Mount]
+  uses: [OpenAlexConnection, Mount]
 
-  req F-2.1: While `enabled` is on, the mount is attached to every space that is ready.
-  req F-2.2: The mount is taken out of a space when `enabled` goes off, when the space closes, and when the plugin
-    is deactivated. The mapped rows leave the results of the queries that are open.
-  req F-2.3: A change of the API key replaces the mount of every space; the old one is gone before the new one
-    answers, so no row comes twice.
-  req F-2.4: A space that becomes ready while `enabled` is on gets the mount then.
+  req F-2.1: A space that is ready and holds an OpenAlex connection has the mount attached.
+  req F-2.2: The mount is taken out of a space when its connection is deleted, when the space closes, and when the
+    plugin is deactivated. The mapped rows leave the results of the queries that are open.
+  req F-2.3: A space has at most one mount; a second connection adds no rows.
+  req F-2.4: A space with no OpenAlex connection has no mount, whatever the other spaces hold.
   req F-2.5: A mount that cannot be attached is logged, and the other spaces keep theirs.
   req F-2.6: The spaces that hold the mount are published as a capability.
   req F-2.7: Nothing is requested from OpenAlex until a query asks for a mapped type or a mapped row.
 ```
 
 ```mdl
-feat F-3: API key
-  uses: [Settings]
+feat F-3: Connector
+  uses: [OpenAlexConnection]
 
-  req F-3.1: The key is optional. Without one OpenAlex serves the first page of a list.
-  req F-3.2: The key is stored on the device alone, with the other settings, and is not replicated.
-  req F-3.3: The key is sent to `api.openalex.org` over https and nowhere else, and never appears in a log line or
+  req F-3.1: The plugin contributes a connector named OpenAlex to plugin-connector, so it is offered where a space's
+    connections are added.
+  req F-3.2: Its form has one field, the API key, which is optional. Without one OpenAlex answers within a smaller
+    daily limit.
+  req F-3.3: The key is stored in the space as an `AccessToken`, so every member of the space reads with it.
+  req F-3.4: The key is sent to `api.openalex.org` over https and nowhere else, and never appears in a log line or
     in the message of an error.
+  req F-3.5: The key is read when the mount is attached; a key changed later is used from the next attachment.
 ```
 
 ## Acceptance
@@ -115,27 +120,28 @@ scenario T-3: The key stays out of errors
 ```
 
 ```mdl
-scenario T-4: The switch mounts and unmounts
+scenario T-4: A connection mounts and unmounts
   given: the plugin in a story with one space and a recorded OpenAlex in the page
-  then: turning the setting on lists institutions in plugin-explorer's column browser, and turning it off empties it
+  then: adding an OpenAlex connection to the space lists institutions in plugin-explorer's column browser, and
+    deleting it empties the browser
 ```
 
 ## QA
 
 ```mdl
-test QA-1: Turn OpenAlex on and browse it
-  desc: The one journey the plugin has, from the setting to rows in a view of another plugin.
+test QA-1: Connect a space to OpenAlex and browse it
+  desc: The one journey the plugin has, from a connection to rows in a view of another plugin.
   actors: human
   covers: [F-2.1, F-2.2]
   status: unverified
   given:
     - an identity and a space exist
-    - plugin-openalex and plugin-explorer are enabled
+    - plugin-openalex, plugin-connector and plugin-explorer are enabled
   steps:
-    - name: Turn the setting on
-      do: Open Settings -> OpenAlex and turn on "Show OpenAlex in spaces".
-      expect: the switch is on
-      note: NO `invoke`; the plugin has no operation, and the setting is a form over local storage.
+    - name: Add the connection
+      do: Open the space's Settings -> Connections, add a connection, choose OpenAlex and save with no key.
+      expect: the space's connections list OpenAlex
+      note: NO `invoke`; the plugin has no operation of its own.
     - name: Browse institutions
       do: Open an Explorer graph in the space, choose the Browser view and the Organization type.
       expect: the first column lists institutions of OpenAlex
@@ -143,8 +149,8 @@ test QA-1: Turn OpenAlex on and browse it
       do: Choose the Schema view.
       expect: the diagram shows Publication with a reference to Person
   after:
-    - name: Turn the setting off
-      do: Open Settings -> OpenAlex and turn the switch off.
+    - name: Delete the connection
+      do: Open the space's Settings -> Connections and delete the OpenAlex connection.
       expect: the Browser view lists no institution of OpenAlex
 ```
 
@@ -210,6 +216,34 @@ decision D-7: The type of an OpenAlex work is named `Publication`, not `Work`.
   date: 2026-12-28
   by: user:richburdon
   why: Changes the name [D-3] gave. `Work` reads as a task or a job beside the other types of a space.
+```
+
+```mdl
+decision D-8: The mount belongs to a space, and is made by adding an OpenAlex connection in the space's
+  Settings -> Connections. The plugin has no setting of its own.
+  date: 2026-12-28
+  by: user:richburdon
+  why: Replaces [D-2] and [D-4], and the settings part of [D-1]. A switch for the device put the catalog into every
+    space and showed it to one member alone.
+```
+
+```mdl
+decision D-9: The package's slice is `plugin-integrations`, and its dependencies on `@dxos/echo-orm`,
+  `@dxos/echo-client` and `@dxos/client` are entries of `.config/dependency-baseline.json`.
+  date: 2026-12-28
+  by: user:richburdon
+  why: Follows from [D-8]. The connector registry is above the slice that may see the ORM, so no slice allows both;
+    the other choice was a second package for the connector alone.
+```
+
+```mdl
+decision D-10: A connection with no key stores no access token, and the key of one that has it is read when the
+  mount is attached.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: Fills in [D-8]. OpenAlex answers without a key, and `Connection.accessToken` is absent for a service that
+    needs no auth.
 ```
 
 ## Appendix: Extension Definitions

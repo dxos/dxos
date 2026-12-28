@@ -9,7 +9,7 @@ export default defineConfig({
     index: 'src/index.ts',
     OpenAlexCapabilities: 'src/types/OpenAlexCapabilities.ts',
     OpenAlexMount: 'src/mount/OpenAlexMount.ts',
-    Settings: 'src/types/Settings.ts',
+    OpenAlexConnection: 'src/types/OpenAlexConnection.ts',
     translations: 'src/translations.ts',
     types: 'src/types/index.ts',
     Publication: 'src/types/Publication.ts',

@@ -43,7 +43,7 @@ const SCHEMA_VIEW = { value: 'schema', icon: 'ph--tree-structure--regular', labe
 
 const BROWSER_VIEW = { value: 'browser', icon: 'ph--columns--regular', label: 'Browser' } as const;
 
-const VIEWS = [...VARIANTS, HYPERCUBE_VIEW, SCHEMA_VIEW, BROWSER_VIEW];
+const VIEWS = [SCHEMA_VIEW, BROWSER_VIEW, ...VARIANTS, HYPERCUBE_VIEW];
 
 const isView = (value: unknown): value is ExplorerArticleView =>
   value === HYPERCUBE_VIEW.value || value === SCHEMA_VIEW.value || value === BROWSER_VIEW.value || isVariant(value);
