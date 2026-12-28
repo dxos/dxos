@@ -6,7 +6,7 @@ import React, { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
 import { Order as SalesOrder } from '@dxos/echo-orm/testing';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Listbox } from '@dxos/react-ui-list';
 import { Masonry } from '@dxos/react-ui-masonry';
 import { SearchList } from '@dxos/react-ui-search';
@@ -115,7 +115,7 @@ const referencing = (organization: Organization.Organization): Query.Query<Perso
 
 const isOrganization = Obj.instanceOf(Organization.Organization);
 const isPerson = Obj.instanceOf(Person.Person);
-const isWork = Obj.instanceOf(Work.Work);
+const isWork = Obj.instanceOf(Publication.Publication);
 const isRecord = (object: Obj.Unknown): object is Obj.Unknown => true;
 
 type SpaceMetadataProps = {
@@ -435,7 +435,7 @@ export const OrmBrowser = ({
   const [view, setView] = useState('search');
   const [detail, setDetail] = useState<Detail>();
   // Apart from `detail`, which says whose records are listed and must outlast a press on one of them.
-  const [work, setWork] = useState<Work.Work>();
+  const [work, setWork] = useState<Publication.Publication>();
   const starredIds = useStarredIds(annotations);
   // Undefined while the filter is off, so a star set then does not rebuild the query and reload the list.
   const filterIds = starredOnly ? starredIds : undefined;

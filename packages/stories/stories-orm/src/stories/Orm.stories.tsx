@@ -21,7 +21,7 @@ import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
 import * as SchemaDiagram from '@dxos/plugin-explorer/SchemaDiagram';
 import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { requirePublicKey } from '@dxos/protocols/buf';
 import { type Space, useSpace, useSpaces } from '@dxos/react-client/echo';
 import { useIdentity } from '@dxos/react-client/halo';
@@ -201,9 +201,9 @@ const PUBLICATIONS: RecordList = {
   none: 'No publications.',
   query: { by: 'people', of: worksOf },
   starrable: true,
-  pdfOf: (object) => (Obj.instanceOf(Work.Work, object) ? object.pdf : undefined),
+  pdfOf: (object) => (Obj.instanceOf(Publication.Publication, object) ? object.pdf : undefined),
   describe: (object) =>
-    Obj.instanceOf(Work.Work, object)
+    Obj.instanceOf(Publication.Publication, object)
       ? { label: object.title, details: [String(object.year), `${formatCount(object.citations)} citations`] }
       : undefined,
 };
@@ -223,7 +223,7 @@ const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
         const refResolver = new StaticRefResolver()
           .addSchema(Organization.Organization)
           .addSchema(Person.Person)
-          .addSchema(Work.Work);
+          .addSchema(Publication.Publication);
         const projection = yield* Projection.make({
           mounts: [OpenAlexMount.mount],
           adapters: withLatencies(adapters, latency),
@@ -296,7 +296,7 @@ const PublicationsStory = ({ fixture, latency }: OpenAlexStoryProps) => {
         const refResolver = new StaticRefResolver()
           .addSchema(Organization.Organization)
           .addSchema(Person.Person)
-          .addSchema(Work.Work);
+          .addSchema(Publication.Publication);
         const projection = yield* Projection.make({
           mounts: [OpenAlexMount.mount],
           adapters: withLatencies(adapters, latency),
@@ -553,7 +553,14 @@ type SchemaArgs = {
 };
 
 /** The types the fixture mounts feed, which a space need not have registered before. */
-const MOUNTABLE_TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem, Work.Work];
+const MOUNTABLE_TYPES = [
+  Organization.Organization,
+  Person.Person,
+  SalesOrder,
+  Product,
+  OrderItem,
+  Publication.Publication,
+];
 
 const ALL_TYPES = Query.select(Filter.type(Type.Type)).from(EchoScope.space(), EchoScope.registry());
 
@@ -969,8 +976,11 @@ export const BrowserOpenAlex: StoryObj<OpenAlexSize & LatencyArgs> = {
     const { findCard, pick, clickRef } = drive(canvasElement);
     await userEvent.click(await findCard(0, `type:${ORGANIZATION}`, 'Organization'));
     await userEvent.click(await findCard(1, `incoming:${PERSON}#organization`, 'Person'));
-    await pick(2, /Work via Authors/);
-    await clickRef(await findCard(2, `incoming:${Type.getTypename(Work.Work)}#authors`, 'Work'), 'authors');
+    await pick(2, /Publication via Authors/);
+    await clickRef(
+      await findCard(2, `incoming:${Type.getTypename(Publication.Publication)}#authors`, 'Publication'),
+      'authors',
+    );
     await findCard(3, 'ref:authors', 'Person');
   },
 };

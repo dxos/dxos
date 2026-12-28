@@ -63,10 +63,10 @@
       "types": "./dist/types/src/translations.d.ts",
       "import": "./dist/lib/translations.mjs"
     },
-    "./Work": {
-      "source": "./src/types/Work.ts",
-      "types": "./dist/types/src/types/Work.d.ts",
-      "import": "./dist/lib/Work.mjs"
+    "./Publication": {
+      "source": "./src/types/Publication.ts",
+      "types": "./dist/types/src/types/Publication.d.ts",
+      "import": "./dist/lib/Publication.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",

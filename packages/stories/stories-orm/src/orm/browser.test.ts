@@ -23,19 +23,19 @@ import {
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Organization, Person } from '@dxos/types';
 
 import { mounts, openIds, openSources } from '../testing/index.ts';
 import { makeAddressResolver } from './addresses.ts';
 import { withLatencies } from './latency.ts';
 
-const TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem, Work.Work];
+const TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem, Publication.Publication];
 const ORGANIZATION = Type.getTypename(Organization.Organization);
 const PERSON = Type.getTypename(Person.Person);
 const ORDER = Type.getTypename(SalesOrder);
 const ITEM = Type.getTypename(OrderItem);
-const WORK = Type.getTypename(Work.Work);
+const WORK = Type.getTypename(Publication.Publication);
 
 /** The column browser over a mounted source, which is what its stories show. */
 describe('column browser over a mount', () => {

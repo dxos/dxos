@@ -1,7 +1,7 @@
 # @dxos/plugin-openalex
 
 Shows the [OpenAlex](https://openalex.org) catalog of research in a space. While the setting is on,
-institutions, authors and works appear in every open space as `Organization`, `Person` and `Work`
+institutions, authors and works appear in every open space as `Organization`, `Person` and `Publication`
 objects. The rows stay in OpenAlex: `@dxos/echo-orm` reads them as queries ask for them.
 
 ## Use

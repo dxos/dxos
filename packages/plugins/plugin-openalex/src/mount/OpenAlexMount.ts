@@ -17,12 +17,12 @@ import { HttpAdapter, type Mount, OpenAlex, Projection, ProjectionMount, type So
 import { layerMemory } from '@dxos/sql-sqlite/Platform';
 import { Organization, Person } from '@dxos/types';
 
-import * as Work from '../types/Work.ts';
+import * as Publication from '../types/Publication.ts';
 
 export const BASE_URL = 'https://api.openalex.org';
 
 /** The types the catalog is mapped onto, which a database must know before the mount is attached. */
-export const types: Type.AnyEntity[] = [Organization.Organization, Person.Person, Work.Work];
+export const types: Type.AnyEntity[] = [Organization.Organization, Person.Person, Publication.Publication];
 
 const mappedType = (type: Type.AnyEntity) => ({
   typename: Type.getTypename(type),
@@ -72,7 +72,7 @@ export const mount: Mount.Mount = {
       ],
     },
     {
-      ...mappedType(Work.Work),
+      ...mappedType(Publication.Publication),
       table: 'works',
       id: idOf('W'),
       fields: [

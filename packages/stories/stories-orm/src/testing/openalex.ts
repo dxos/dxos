@@ -9,7 +9,7 @@ import type * as SqlError from 'effect/sql/SqlError';
 import { Filter, Obj, Order, Query, Ref, Type } from '@dxos/echo';
 import { type OpenAlexSize, makeOpenAlexService } from '@dxos/echo-orm/testing';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { type Organization, Person } from '@dxos/types';
 
 /**
@@ -27,12 +27,12 @@ export const authorsOf = (organization: Organization.Organization): Query.Query<
   Query.select(Filter.type(Person.Person, { organization: Ref.fromURI(Obj.getURI(organization)) }));
 
 /** The works that any of `authors` wrote, the most cited first; a work names its authors, not their institution. */
-export const worksOf = (authors: readonly Person.Person[]): Query.Query<Work.Work> =>
-  Query.select(Filter.type(Work.Work))
+export const worksOf = (authors: readonly Person.Person[]): Query.Query<Publication.Publication> =>
+  Query.select(Filter.type(Publication.Publication))
     .select(
       Filter.or(
         ...authors.map((author) =>
-          Filter.type(Type.getURI(Work.Work), {
+          Filter.type(Type.getURI(Publication.Publication), {
             authors: Filter.contains(Ref.fromURI(Obj.getURI(author)).noInline().encode()),
           }),
         ),

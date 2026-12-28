@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Obj, Type } from '@dxos/echo';
 import { type Projection } from '@dxos/echo-orm';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Listbox } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
@@ -42,11 +42,11 @@ import {
 } from '../OrmBrowser/index.ts';
 import { PredicateSearch, parseSearch } from '../PredicateSearch/index.ts';
 
-const WORK_STYLE = styleOf(Type.getTypename(Work.Work));
+const WORK_STYLE = styleOf(Type.getTypename(Publication.Publication));
 
 const NO_IDS: readonly string[] = [];
 
-const isWork = Obj.instanceOf(Work.Work);
+const isWork = Obj.instanceOf(Publication.Publication);
 
 export type PublicationSearchProps = {
   /** Answers the queries: the works, and the authors and institutions a name stands for. */
@@ -112,7 +112,7 @@ export const PublicationSearch = ({
   const works = usePagedQuery(runQuery, search?.query, isWork);
 
   // The object is held, not its id: another search can drop it from the list while its detail stays open.
-  const [selected, setSelected] = useState<Work.Work>();
+  const [selected, setSelected] = useState<Publication.Publication>();
   const items = useMemo(
     () =>
       works.objects.map((work) => ({

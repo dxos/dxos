@@ -17,7 +17,7 @@ import { HttpAdapter, OpenAlex } from '@dxos/echo-orm';
 import { type OpenAlexService, makeOpenAlexService } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 
 import { openAlex } from '../index.ts';
 import { OPENALEX_FIXTURE, type OpenAlexMounted, mountConnection } from './openalex.ts';
@@ -105,7 +105,7 @@ describe('research', () => {
       query: 'steel year:2015..2020 citations:>50',
       limit: 50,
     });
-    const works = await db.query(Filter.type(Work.Work)).run();
+    const works = await db.query(Filter.type(Publication.Publication)).run();
     const expected = works.filter(
       ({ title, year, citations }) => /steel/i.test(title) && year >= 2015 && year <= 2020 && citations > 50,
     );
@@ -219,7 +219,7 @@ describe('research', () => {
   test('says the source did not answer, wherever it refuses, and works once it answers', async () => {
     const { publications } = await call(SearchPublications, { query: 'steel', limit: 1 });
     const [{ uri }] = publications;
-    const works = await db.query(Filter.type(Work.Work)).run();
+    const works = await db.query(Filter.type(Publication.Publication)).run();
     const author = works.find((work) => Obj.getURI(work) === uri)?.authors?.[0];
     expect(author).toBeDefined();
     service.refuse(429);

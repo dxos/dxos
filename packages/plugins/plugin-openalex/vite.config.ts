@@ -12,7 +12,7 @@ export default defineConfig({
     Settings: 'src/types/Settings.ts',
     translations: 'src/translations.ts',
     types: 'src/types/index.ts',
-    Work: 'src/types/Work.ts',
+    Publication: 'src/types/Publication.ts',
   },
   test: { node: true },
 });

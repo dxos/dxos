@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import { Filter, Obj, Order, Query, Ref, Type } from '@dxos/echo';
 import { type Projection } from '@dxos/echo-orm';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Organization, Person } from '@dxos/types';
 
 import {
@@ -69,7 +69,7 @@ export const publicationPredicates = (suggest?: SuggestNames): PredicateDefiniti
 
 export type PublicationSearch = {
   /** Absent when the search is in error, a source failed, or nothing can match. */
-  query?: Query.Query<Work.Work>;
+  query?: Query.Query<Publication.Publication>;
   /** What is wrong with the search as written; the rows of a search in error would not be its answer. */
   errors: string[];
   /** Which names could not be looked up as a source did not answer; the same search may work later. */
@@ -164,7 +164,9 @@ const resolveAuthors = (
 const writtenBy = (authors: readonly Person.Person[]): Filter.Any =>
   Filter.or(
     ...authors.map((author) =>
-      Filter.type(Type.getURI(Work.Work), { authors: Filter.contains(refOf(author).noInline().encode()) }),
+      Filter.type(Type.getURI(Publication.Publication), {
+        authors: Filter.contains(refOf(author).noInline().encode()),
+      }),
     ),
   );
 
@@ -190,7 +192,8 @@ const numberFilter = (value: string, negated: boolean): Filter.Any | undefined =
   }
 };
 
-const titleFilter = (text: string): Filter.Any => Filter.type(Type.getURI(Work.Work), { title: Filter.text(text) });
+const titleFilter = (text: string): Filter.Any =>
+  Filter.type(Type.getURI(Publication.Publication), { title: Filter.text(text) });
 
 const compilePredicate = (
   predicate: SearchPredicate,
@@ -206,7 +209,7 @@ const compilePredicate = (
       case 'citations': {
         const filter = numberFilter(value, negated);
         return filter
-          ? { filter: Filter.type(Type.getURI(Work.Work), { [name]: filter }) }
+          ? { filter: Filter.type(Type.getURI(Publication.Publication), { [name]: filter }) }
           : { error: `${label}: a range cannot be excluded` };
       }
       case 'has':
@@ -274,7 +277,7 @@ export const compilePublications = (
 
     const filtered = parts.reduce(
       (query, { filter }) => (filter ? query.select(filter) : query),
-      Query.select(Filter.type(Work.Work)),
+      Query.select(Filter.type(Publication.Publication)),
     );
     return { query: filtered.orderBy(Order.property('citations', 'desc')), errors, failures, cuts };
   });

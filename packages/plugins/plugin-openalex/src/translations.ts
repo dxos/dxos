@@ -6,15 +6,15 @@ import { Type } from '@dxos/echo';
 import type * as Theme from '@dxos/react-ui/Theme';
 
 import { OpenAlexNamespace } from './namespace.ts';
-import * as Work from './types/Work.ts';
+import * as Publication from './types/Publication.ts';
 
 export const translations = [
   {
     'en-US': {
-      [Type.getTypename(Work.Work)]: {
-        'typename.label': 'Work',
+      [Type.getTypename(Publication.Publication)]: {
+        'typename.label': 'Publication',
         'typename.label_zero': 'Works',
-        'typename.label_one': 'Work',
+        'typename.label_one': 'Publication',
         'typename.label_other': 'Works',
         'object-name.placeholder': 'New work',
       },

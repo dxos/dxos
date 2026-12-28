@@ -4,7 +4,7 @@
 
 import { Obj, Type } from '@dxos/echo';
 import { OrderItem, Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import type * as Icon from '@dxos/react-ui/Icon';
 import { Organization, Person } from '@dxos/types';
 
@@ -17,7 +17,7 @@ const TYPE_STYLES: Record<string, TypeStyle> = {
   [Type.getTypename(SalesOrder)]: { icon: 'ph--receipt--regular', hue: 'amber' },
   [Type.getTypename(Product)]: { icon: 'ph--package--regular', hue: 'violet' },
   [Type.getTypename(OrderItem)]: { icon: 'ph--list-numbers--regular', hue: 'rose' },
-  [Type.getTypename(Work.Work)]: { icon: 'ph--article--regular', hue: 'amber' },
+  [Type.getTypename(Publication.Publication)]: { icon: 'ph--article--regular', hue: 'amber' },
 };
 
 /** The ring of a selected row that is no card. */

@@ -13,7 +13,7 @@ import { makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { Person } from '@dxos/types';
 
-import { Work } from '#types';
+import { Publication } from '#types';
 
 import * as OpenAlexMount from './OpenAlexMount.ts';
 
@@ -37,19 +37,19 @@ describe('OpenAlexMount', () => {
     const scope = Scope.makeUnsafe();
     onTestFinished(() => EffectEx.runPromise(Scope.close(scope, Exit.void)));
 
-    expect(await db.query(Filter.type(Work.Work)).run()).toHaveLength(0);
+    expect(await db.query(Filter.type(Publication.Publication)).run()).toHaveLength(0);
     expect(service.requests).toHaveLength(0);
 
     await EffectEx.runPromise(OpenAlexMount.attach(db, { fetch: service.fetch }).pipe(Scope.provide(scope)));
     // Attaching asks the service nothing.
     expect(service.requests).toHaveLength(0);
 
-    const works = await db.query(Filter.type(Work.Work)).run();
+    const works = await db.query(Filter.type(Publication.Publication)).run();
     expect(works.length).toBeGreaterThan(0);
-    expect(works.every((work) => Obj.instanceOf(Work.Work, work))).toBe(true);
+    expect(works.every((work) => Obj.instanceOf(Publication.Publication, work))).toBe(true);
 
     const [{ year }] = works;
-    const ofYear = await db.query(Query.select(Filter.type(Work.Work, { year }))).run();
+    const ofYear = await db.query(Query.select(Filter.type(Publication.Publication, { year }))).run();
     expect(ofYear.length).toBeGreaterThan(0);
     expect(ofYear.every((work) => work.year === year && work.title.length > 0)).toBe(true);
 
@@ -58,7 +58,7 @@ describe('OpenAlexMount', () => {
     expect(author && Obj.instanceOf(Person.Person, author)).toBe(true);
 
     await EffectEx.runPromise(Scope.close(scope, Exit.void));
-    expect(await db.query(Filter.type(Work.Work)).run()).toHaveLength(0);
+    expect(await db.query(Filter.type(Publication.Publication)).run()).toHaveLength(0);
   });
 
   test('keeps the key out of what a failed query reports', async ({ expect }) => {
@@ -72,7 +72,7 @@ describe('OpenAlexMount', () => {
     await EffectEx.runPromise(
       Effect.gen(function* () {
         const { projection } = yield* OpenAlexMount.attach(db, { fetch, key: KEY });
-        const page = yield* projection.run(Query.select(Filter.type(Work.Work)).ast, { limit: 10 });
+        const page = yield* projection.run(Query.select(Filter.type(Publication.Publication)).ast, { limit: 10 });
         expect(seen.some((url) => url.includes(KEY))).toBe(true);
         expect(page.sources).toMatchObject([{ mount: 'openalex', state: 'failed' }]);
         expect(Object.keys(page.errors)).toEqual(['openalex']);
@@ -83,7 +83,7 @@ describe('OpenAlexMount', () => {
 
   test('maps the collections as the recorded service of echo-orm expects', ({ expect }) => {
     const typenameOf = ({ typename }: { typename: string }) =>
-      typename === 'com.example.type.work' ? Type.getTypename(Work.Work) : typename;
+      typename === 'com.example.type.work' ? Type.getTypename(Publication.Publication) : typename;
     expect(OpenAlexMount.mount).toEqual({
       ...openAlexMount,
       types: openAlexMount.types.map((type) => ({

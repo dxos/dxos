@@ -12,7 +12,7 @@ import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EFK, SpaceId } from '@dxos/keys';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Organization, Person } from '@dxos/types';
 
 import { authorsOf, openIds, worksOf } from '../testing/index.ts';
@@ -20,7 +20,7 @@ import { authorsOf, openIds, worksOf } from '../testing/index.ts';
 const refResolver = new StaticRefResolver()
   .addSchema(Organization.Organization)
   .addSchema(Person.Person)
-  .addSchema(Work.Work);
+  .addSchema(Publication.Publication);
 
 const organizations = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
 
@@ -83,7 +83,7 @@ describe('OpenAlex projection', () => {
           const { objects, sources } = yield* projection.run(worksOf(some).ast, { limit: 50 });
           expect(service.requests).toHaveLength(asked + 1);
           expect(sources).toMatchObject([{ state: 'ok', truncated: false }]);
-          const works = objects.filter(Obj.instanceOf(Work.Work));
+          const works = objects.filter(Obj.instanceOf(Publication.Publication));
           expect(works.length).toBeGreaterThan(0);
           expect(
             works.every((work) =>

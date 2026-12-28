@@ -6,7 +6,7 @@ version: 0.1.0
 
 Shows the OpenAlex catalog of research (https://openalex.org) in a space. While the plugin's setting is on,
 institutions, authors and works are among the objects every query of an open space returns, as `Organization`,
-`Person` and `Work`. The rows stay in the service: `@dxos/echo-orm` reads them as queries ask for them, through a
+`Person` and `Publication`. The rows stay in the service: `@dxos/echo-orm` reads them as queries ask for them, through a
 mount that maps each collection onto a type. The plugin has no view of its own; any view that queries a space shows
 the rows, and plugin-explorer's schema diagram and column browser are the ones meant for it.
 
@@ -28,8 +28,8 @@ Each extension is defined in the Appendix or resolved via its URI.
 ## Types
 
 ```mdl
-type Work
-  desc: A publication. ECHO type `org.dxos.type.work`; every instance is a row of the OpenAlex `works` collection.
+type Publication
+  desc: A publication. ECHO type `org.dxos.type.publication`; every instance is a row of the OpenAlex `works` collection.
   fields:
     title: string
     year: number
@@ -52,7 +52,7 @@ type Mount
   fields:
     institutions: Organization    # name, website
     authors: Person               # fullName, organization (the first last-known institution)
-    works: Work
+    works: Publication
 ```
 
 ## Components
@@ -64,7 +64,7 @@ The plugin has no component of its own. Its settings are drawn by plugin-setting
 ```mdl
 feat F-1: Types
 
-  req F-1.1: The plugin contributes `Work`, and `Person` and `Organization` from `@dxos/types`, as schemas.
+  req F-1.1: The plugin contributes `Publication`, and `Person` and `Organization` from `@dxos/types`, as schemas.
   req F-1.2: The types are registered with the client before a mount is attached, because a row whose type the
     database does not know cannot be read.
 ```
@@ -99,12 +99,12 @@ feat F-3: API key
 ```mdl
 scenario T-1: The mount answers a typed query
   given: a space whose database knows the three types, and OpenAlex attached to it
-  then: a query for `Work` filtered by year returns works of that year alone, and each names its authors
+  then: a query for `Publication` filtered by year returns works of that year alone, and each names its authors
 ```
 
 ```mdl
 scenario T-2: The mount detaches
-  given: a space with OpenAlex attached and a query for `Work` that returned rows
+  given: a space with OpenAlex attached and a query for `Publication` that returned rows
   then: after the mount is taken out the same query returns nothing
 ```
 
@@ -141,7 +141,7 @@ test QA-1: Turn OpenAlex on and browse it
       expect: the first column lists institutions of OpenAlex
     - name: See the type
       do: Choose the Schema view.
-      expect: the diagram shows Work with a reference to Person
+      expect: the diagram shows Publication with a reference to Person
   after:
     - name: Turn the setting off
       do: Open Settings -> OpenAlex and turn the switch off.
@@ -169,7 +169,7 @@ decision D-2: The setting is one switch for the device, and the mount goes into 
 ```
 
 ```mdl
-decision D-3: `Work` is `org.dxos.type.work`, a type of this plugin, and institutions and authors map onto
+decision D-3: `Publication` is `org.dxos.type.publication`, a type of this plugin, and institutions and authors map onto
   `Organization` and `Person` of `@dxos/types`.
   date: 2026-12-28
   by: agent:claude-code
@@ -203,6 +203,13 @@ decision D-6: The plugin has no surface. plugin-settings draws the form, and plu
   for: user:richburdon
   why: Fills in [D-1]. A mounted row is an object of the space like any other, so every view that queries the
     space already shows it.
+```
+
+```mdl
+decision D-7: The type of an OpenAlex work is named `Publication`, not `Work`.
+  date: 2026-12-28
+  by: user:richburdon
+  why: Changes the name [D-3] gave. `Work` reads as a task or a job beside the other types of a space.
 ```
 
 ## Appendix: Extension Definitions

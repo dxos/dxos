@@ -12,7 +12,7 @@ import * as Template from '@dxos/compute/Template';
 import { Database, Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 import { DXN, EFK } from '@dxos/keys';
-import * as Work from '@dxos/plugin-openalex/Work';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Organization, Person } from '@dxos/types';
 import { trim } from '@dxos/util';
 
@@ -59,7 +59,7 @@ const Notes = Schema.Array(Schema.String).annotate({
   description: 'Why the result is incomplete or empty; tell the user what they say.',
 });
 
-const Publication = Schema.Struct({
+const PublicationSummary = Schema.Struct({
   uri: Uri,
   title: Schema.String,
   year: Schema.Number,
@@ -96,7 +96,7 @@ export const SearchPublications = Operation.make({
     limit: Limit,
   }),
   output: Schema.Struct({
-    publications: Schema.Array(Publication),
+    publications: Schema.Array(PublicationSummary),
     truncated: Truncated,
     notes: Notes,
   }),
@@ -155,12 +155,12 @@ export const GetPublication = Operation.make({
     icon: 'ph--book-open--regular',
   },
   input: Schema.Struct({
-    work: Ref.Ref(Work.Work).annotate({
+    work: Ref.Ref(Publication.Publication).annotate({
       description: 'The uri of a publication, exactly as searchPublications gave it.',
     }),
   }),
   output: Schema.Struct({
-    ...Publication.fields,
+    ...PublicationSummary.fields,
     authors: Schema.Array(Author).annotate({ description: `The first ${MAX_LISTED_AUTHORS} authors.` }),
     authorCount: Schema.Number,
     notes: Notes,
@@ -219,7 +219,7 @@ export const makeResearchHandlers = (
             return { publications: [], truncated: false, notes: empty ? [empty] : [] };
           }
           const { objects, more, unfit } = yield* readPage(mount, query, limit);
-          const publications = objects.filter(Obj.instanceOf(Work.Work)).map(describeWork);
+          const publications = objects.filter(Obj.instanceOf(Publication.Publication)).map(describeWork);
           return {
             publications,
             truncated: more || unfit > 0 || cuts.length > 0,
@@ -265,7 +265,7 @@ export const makeResearchHandlers = (
         Effect.fnUntraced(function* ({ work: ref }) {
           const mount = yield* getMount;
           const work = yield* loadRow(mount, ref);
-          if (!Obj.instanceOf(Work.Work, work)) {
+          if (!Obj.instanceOf(Publication.Publication, work)) {
             return yield* Effect.fail(
               new InvalidSearchError({
                 message: `No publication can be read at ${ref.uri}. Pass a uri as it was given`,
@@ -404,7 +404,7 @@ const loadRow = (
     : projection.loadByAddress(address).pipe(Effect.mapError(toUnavailable));
 };
 
-const describeWork = (work: Work.Work) => ({
+const describeWork = (work: Publication.Publication) => ({
   uri: Obj.getURI(work),
   title: work.title,
   year: work.year,

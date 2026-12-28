@@ -10,7 +10,7 @@ import { Annotation, DXN, Ref, Type } from '@dxos/echo';
 import { Person } from '@dxos/types';
 
 /** A publication; its authors are rows of the same catalog. */
-export class Work extends Type.makeObject<Work>(DXN.make('org.dxos.type.work', '0.1.0'))(
+export class Publication extends Type.makeObject<Publication>(DXN.make('org.dxos.type.publication', '0.1.0'))(
   Schema.Struct({
     title: Schema.String,
     year: Schema.Number,

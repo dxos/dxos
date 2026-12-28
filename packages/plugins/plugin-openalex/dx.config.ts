@@ -20,7 +20,7 @@ const config: Plugin.PluginConfig<OpenAlexCapabilities.PluginOptions> =
       name: 'OpenAlex',
       author: 'DXOS',
       description:
-        'Shows the OpenAlex catalog of research in your spaces: institutions, authors and works appear as organizations, people and works, read from the service as you browse.',
+        'Shows the OpenAlex catalog of research in your spaces: institutions, authors and works appear as organizations, people and publications, read from the service as you browse.',
       source: 'https://github.com/dxos/dxos/tree/main/packages/plugins/plugin-openalex',
       icon: { key: 'ph--books--regular', hue: 'teal' },
       spec: 'PLUGIN.mdl',
