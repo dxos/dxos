@@ -177,7 +177,7 @@ type QueryItem = {
 
   /**
    * The place of the item on a walk, which the natural order of a walk scope sorts by: the index of its
-   * first block on the path read forward, so a descending order gives the backward walk.
+   * first block on the path read forward (of its last one by position), so a descending order gives the backward walk.
    */
   walkIndex?: number;
 
@@ -1403,7 +1403,8 @@ export class QueryExecutor extends Resource {
    * page costs the blocks it reads rather than the feed. Each item comes once, at the first of its blocks the page
    * holds, with the content of its latest; an item changed after the cursor comes again, since whether it started
    * before the cursor is only known by reading the blocks there [D-75]. A backward walk with a limit reads pages from
-   * the end until the selector keeps enough. An `edge` cursor reads only positioned blocks, in position order.
+   * the end until the selector keeps enough. An `edge` cursor reads only positioned blocks and places each item at the
+   * last of its blocks, so its cursor is its place on the walk and does not depend on where a page starts.
    */
   async #walkAll(
     scope: QueryAST.FeedScope,
@@ -1427,8 +1428,9 @@ export class QueryExecutor extends Resource {
       : range?.begin
         ? { after: parseLocalCursor(range.begin).block }
         : {};
-    // What places a block in the walk: its position, or its place in local order.
-    const placeOf = (block: FeedProtocol.Block): number => (byPosition ? block.position : block.insertionId) ?? 0;
+    // An edge cursor is the position of an item's last block, a local one resumes after its first.
+    const placeOf = ({ first, last }: { first: FeedProtocol.Block; last: FeedProtocol.Block }): number =>
+      (byPosition ? last.position : first.insertionId) ?? 0;
     const read = (pageLimit: number | undefined) =>
       this._runInRuntime(
         feedStore.walk({
@@ -1457,7 +1459,7 @@ export class QueryExecutor extends Resource {
       // In the walk's direction: the step cuts its limit before any ordering, so the first items must be the ones
       // the walk reaches first.
       const ordered = [...items.entries()].sort(
-        ([, left], [, right]) => (direction === 'desc' ? -1 : 1) * (placeOf(left.first) - placeOf(right.first)),
+        ([, left], [, right]) => (direction === 'desc' ? -1 : 1) * (placeOf(left) - placeOf(right)),
       );
       return ordered.flatMap(([objectId, { first, last, data }]): QueryItem[] =>
         data === null || !EntityId.isValid(objectId)
@@ -1475,7 +1477,7 @@ export class QueryExecutor extends Resource {
                 createdAt: first.timestamp,
                 updatedAt: last.timestamp,
                 position: last.position,
-                walkIndex: placeOf(first),
+                walkIndex: placeOf({ first, last }),
               },
             ],
       );

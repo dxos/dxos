@@ -54,9 +54,15 @@ export const FeedReadAnnotation = Annotation.make({
   schema: Feed.Cursor,
 });
 
+/** The later of two cursors in append order. */
+const laterCursor = (left: Feed.Cursor, right: Feed.Cursor): Feed.Cursor =>
+  Feed.compareCursors(left, right) >= 0 ? left : right;
+
 /**
- * The cursor of the feed's newest positioned item on any branch, or {@link Feed.START} while it has none. Local writes
- * wait for EDGE to give them a position, so this asks only for positioned items: however many are pending, it reads one.
+ * The greatest position any item of the feed holds, on any branch, or {@link Feed.START} while none has one. An edit
+ * moves its item to the position the edit gets, and a deletion takes its item out, each once it has a position. Local
+ * writes wait for EDGE to give them one, so this asks only for positioned items: however many are pending, it reads the
+ * same few blocks.
  */
 export const feedHeadCursorAtom = Atom.family((feed: Feed.Feed): Atom.Atom<Feed.Cursor> => {
   const db = Obj.getDatabase(feed);
@@ -70,8 +76,16 @@ export const feedHeadCursorAtom = Atom.family((feed: Feed.Feed): Atom.Atom<Feed.
       .limit(1),
   );
   return Atom.make((get) => {
-    const [item] = get(newest.atom);
-    return (item && Feed.getCursor(get(Entity.atom(item)))) ?? Feed.START;
+    const items = get(newest.atom);
+    // The object can hold a newer block than the query read, one still without a position, so both are asked.
+    const read = newest.entries.flatMap(({ resolution }) =>
+      resolution?.version?.kind === 'feed' ? [Feed.Cursor.make(String(resolution.version.insertionId))] : [],
+    );
+    const held = items.flatMap((item) => Feed.getCursor(get(Entity.atom(item))) ?? []);
+    const cursors = [...read, ...held];
+    return cursors.length > 0
+      ? cursors.reduce(laterCursor)
+      : Option.getOrElse(get.self<Feed.Cursor>(), () => Feed.START);
   });
 });
 
