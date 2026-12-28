@@ -18,7 +18,6 @@ import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { random } from '@dxos/random';
 import { useSpaces } from '@dxos/react-client/echo';
-import { withMosaic } from '@dxos/react-ui-mosaic/testing';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { ViewModel } from '@dxos/schema';
 import { type ValueGenerator, createObjectFactory, createRelationFactory } from '@dxos/schema/testing';
@@ -63,7 +62,6 @@ const meta: Meta<StoryArgs> = {
   decorators: [
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
-    withMosaic(),
     withPluginManager({
       // The schema view shows the types that plugins contribute, which those given to the client alone are not.
       capabilities: [Capability.contribute(AppCapabilities.Schema, TYPES)],

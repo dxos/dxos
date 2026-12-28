@@ -24,19 +24,29 @@ import {
   setFilter,
 } from './browser-model.ts';
 import { type BrowserSource } from './browser-source.ts';
-import { BrowserColumn, COLUMN_WIDTH } from './BrowserColumn.tsx';
+import { BrowserColumn, COLUMN_WIDTH, DEFAULT_LIMIT, DEFAULT_SEARCH_DEBOUNCE_MS } from './BrowserColumn.tsx';
 
 export type ColumnBrowserProps = Util.ThemedClassName<{
   source: BrowserSource;
   /** The type the first column opens on; the one with the most objects when absent. */
   typename?: string;
+  /** How many cards a column lists, at most. */
+  limit?: number;
+  /** How long typing must pause before a search is made. */
+  searchDebounceMs?: number;
 }>;
 
 /**
  * Columns of cards, each of which shows what the objects selected in the one before it lead to: what they refer to,
  * what refers to them, or their relations.
  */
-export const ColumnBrowser = ({ classNames, source, typename }: ColumnBrowserProps) => {
+export const ColumnBrowser = ({
+  classNames,
+  source,
+  typename,
+  limit = DEFAULT_LIMIT,
+  searchDebounceMs = DEFAULT_SEARCH_DEBOUNCE_MS,
+}: ColumnBrowserProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const { types } = source;
   const counts = useAtomValue(source.counts);
@@ -63,7 +73,9 @@ export const ColumnBrowser = ({ classNames, source, typename }: ColumnBrowserPro
             index={index}
             source={source}
             column={column}
-            contextIds={state.columns[index - 1]?.selection.map(({ id }) => id)}
+            limit={limit}
+            searchDebounceMs={searchDebounceMs}
+            context={state.columns[index - 1]?.selection}
             contextTypenames={getColumnTypenames(state, index)}
             onSourceChange={(next) => update((state) => pickSource(state, index, next))}
             onFilterChange={(filter) => update((state) => setFilter(state, index, filter))}

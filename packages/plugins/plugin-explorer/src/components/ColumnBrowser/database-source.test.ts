@@ -7,7 +7,7 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 
-import { DXN, Obj, Ref, Relation, Type } from '@dxos/echo';
+import { DXN, Entity, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { Employer, Organization, Person } from '@dxos/types';
@@ -77,6 +77,7 @@ describe('createDatabaseSource', () => {
     return { cyberdyne, initech, ada, grace, alan, play, job };
   };
 
+  const anchorOf = (entity: Entity.Unknown) => ({ id: entity.id, uri: Entity.getURI(entity) });
   const idsOf = (page: BrowserPage | undefined) => page?.entities.map(({ id }) => id);
   const sorted = (page: BrowserPage | undefined) => idsOf(page)?.toSorted();
 
@@ -119,10 +120,10 @@ describe('createDatabaseSource', () => {
 
   test('follows refs in every collection, each target once, in the order of the refs', async ({ expect }) => {
     const { ada, grace, alan, play, cyberdyne, initech } = await seed();
-    const cast = watch(source.targets([play.id], 'cast', ALL));
-    const crew = watch(source.targets([play.id], 'crew.person', ALL));
-    const understudies = watch(source.targets([play.id], 'understudies', ALL));
-    const employers = watch(source.targets([alan.id, ada.id, grace.id], 'organization', ALL));
+    const cast = watch(source.targets([anchorOf(play)], 'cast', ALL));
+    const crew = watch(source.targets([anchorOf(play)], 'crew.person', ALL));
+    const understudies = watch(source.targets([anchorOf(play)], 'understudies', ALL));
+    const employers = watch(source.targets([anchorOf(alan), anchorOf(ada), anchorOf(grace)], 'organization', ALL));
     await vi.waitFor(() => expect(idsOf(cast())).toEqual([grace.id, ada.id]));
     await vi.waitFor(() => expect(idsOf(crew())).toEqual([alan.id]));
     await vi.waitFor(() => expect(idsOf(understudies())).toEqual([alan.id]));
@@ -131,7 +132,7 @@ describe('createDatabaseSource', () => {
 
   test('follows a ref that changes', async ({ expect }) => {
     const { ada, cyberdyne, initech } = await seed();
-    const employer = watch(source.targets([ada.id], 'organization', ALL));
+    const employer = watch(source.targets([anchorOf(ada)], 'organization', ALL));
     await vi.waitFor(() => expect(idsOf(employer())).toEqual([cyberdyne.id]));
     Obj.update(ada, (ada) => {
       ada.organization = Ref.make(initech);
@@ -141,12 +142,12 @@ describe('createDatabaseSource', () => {
 
   test('finds what refers to any of the objects, through every collection', async ({ expect }) => {
     const { cyberdyne, initech, ada, grace, alan, play } = await seed();
-    const people = watch(source.incoming([cyberdyne.id], PERSON, 'organization', ALL));
-    const either = watch(source.incoming([cyberdyne.id, initech.id], PERSON, 'organization', ALL));
-    const cast = watch(source.incoming([ada.id, grace.id], PRODUCTION, 'cast', ALL));
-    const crew = watch(source.incoming([alan.id], PRODUCTION, 'crew.person', ALL));
-    const understudies = watch(source.incoming([alan.id], PRODUCTION, 'understudies', ALL));
-    const none = watch(source.incoming([ada.id], PRODUCTION, 'understudies', ALL));
+    const people = watch(source.incoming([anchorOf(cyberdyne)], PERSON, 'organization', ALL));
+    const either = watch(source.incoming([anchorOf(cyberdyne), anchorOf(initech)], PERSON, 'organization', ALL));
+    const cast = watch(source.incoming([anchorOf(ada), anchorOf(grace)], PRODUCTION, 'cast', ALL));
+    const crew = watch(source.incoming([anchorOf(alan)], PRODUCTION, 'crew.person', ALL));
+    const understudies = watch(source.incoming([anchorOf(alan)], PRODUCTION, 'understudies', ALL));
+    const none = watch(source.incoming([anchorOf(ada)], PRODUCTION, 'understudies', ALL));
     await vi.waitFor(() => expect(sorted(people())).toEqual([ada.id, grace.id].toSorted()));
     await vi.waitFor(() => expect(sorted(either())).toEqual([ada.id, grace.id, alan.id].toSorted()));
     await vi.waitFor(() => expect(idsOf(cast())).toEqual([play.id]));
@@ -157,7 +158,7 @@ describe('createDatabaseSource', () => {
 
   test('finds a new object that refers to the selection', async ({ expect }) => {
     const { initech, alan } = await seed();
-    const people = watch(source.incoming([initech.id], PERSON, 'organization', ALL));
+    const people = watch(source.incoming([anchorOf(initech)], PERSON, 'organization', ALL));
     await vi.waitFor(() => expect(idsOf(people())).toEqual([alan.id]));
     const joan = db.add(Person.make({ fullName: 'Joan Clarke', organization: Ref.make(initech) }));
     await db.flush({ indexes: true, secondaryIndexes: true });
@@ -166,17 +167,19 @@ describe('createDatabaseSource', () => {
 
   test('narrows what refers to the selection, and says when there are more', async ({ expect }) => {
     const { cyberdyne, ada } = await seed();
-    const filtered = watch(source.incoming([cyberdyne.id], PERSON, 'organization', { filter: 'ADA ve', limit: 1 }));
-    const some = watch(source.incoming([cyberdyne.id], PERSON, 'organization', { filter: '', limit: 1 }));
+    const filtered = watch(
+      source.incoming([anchorOf(cyberdyne)], PERSON, 'organization', { filter: 'ADA ve', limit: 1 }),
+    );
+    const some = watch(source.incoming([anchorOf(cyberdyne)], PERSON, 'organization', { filter: '', limit: 1 }));
     await vi.waitFor(() => expect(filtered()).toMatchObject({ entities: [{ id: ada.id }], truncated: false }));
     await vi.waitFor(() => expect(some()).toMatchObject({ entities: { length: 1 }, truncated: true }));
   });
 
   test('finds relations by either end, and leads from them to the other', async ({ expect }) => {
     const { ada, initech, job } = await seed();
-    const ofPerson = watch(source.relations([ada.id], EMPLOYER, 'source', ALL));
-    const ofOrganization = watch(source.relations([initech.id], EMPLOYER, 'target', ALL));
-    const person = watch(source.targets([job.id], SOURCE_PATH, ALL));
+    const ofPerson = watch(source.relations([anchorOf(ada)], EMPLOYER, 'source', ALL));
+    const ofOrganization = watch(source.relations([anchorOf(initech)], EMPLOYER, 'target', ALL));
+    const person = watch(source.targets([anchorOf(job)], SOURCE_PATH, ALL));
     await vi.waitFor(() => expect(idsOf(ofPerson())).toEqual([job.id]));
     await vi.waitFor(() => expect(idsOf(ofOrganization())).toEqual([job.id]));
     await vi.waitFor(() => expect(idsOf(person())).toEqual([ada.id]));
@@ -187,9 +190,9 @@ describe('createDatabaseSource', () => {
     const titles = watch(source.titles([ada, alan, job]));
     await vi.waitFor(() =>
       expect(titles()).toEqual({
-        [cyberdyne.id]: 'Cyberdyne Systems',
-        [initech.id]: 'Initech',
-        [ada.id]: 'Ada Lovelace',
+        [Ref.make(cyberdyne).uri]: 'Cyberdyne Systems',
+        [Ref.make(initech).uri]: 'Initech',
+        [Relation.getSourceURI(job)]: 'Ada Lovelace',
       }),
     );
   });

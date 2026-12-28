@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { Type } from '@dxos/echo';
+import { Type, URI } from '@dxos/echo';
 import { Employer, HasRelationship, Milestone, Organization, Person, Task } from '@dxos/types';
 
 import { SOURCE_PATH, TARGET_PATH } from '../SchemaDiagram/index.ts';
@@ -37,7 +37,12 @@ const TASK = Type.getTypename(Task.Task);
 const EMPLOYER = Type.getTypename(Employer.Employer);
 const RELATIONSHIP = Type.getTypename(HasRelationship.HasRelationship);
 
-const item = (id: string, typename: string, refs: string[] = []): BrowserItem => ({ id, typename, refs });
+const item = (id: string, typename: string, refs: string[] = []): BrowserItem => ({
+  id,
+  uri: URI.make(`echo:///${id}`),
+  typename,
+  refs,
+});
 
 const cyberdyne = item('cyberdyne', ORGANIZATION);
 const initech = item('initech', ORGANIZATION);

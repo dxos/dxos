@@ -2,7 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
+import * as AsyncResult from 'effect/reactivity/AsyncResult';
 import * as Atom from 'effect/reactivity/Atom';
+import * as Schedule from 'effect/Schedule';
 
 import {
   Aggregate,
@@ -21,6 +24,7 @@ import {
 import { getEntityTitle } from '../ObjectCard/index.ts';
 import { type SchemaRef, findType, getTypeRefs, readRefTargets } from '../SchemaDiagram/index.ts';
 import {
+  type BrowserAnchor,
   type BrowserPage,
   type BrowserPageAtom,
   type BrowserPageOptions,
@@ -28,14 +32,50 @@ import {
 } from './browser-source.ts';
 
 const EMPTY_PAGE: BrowserPage = { entities: [], truncated: false };
+const FAILED_PAGE: BrowserPage = { ...EMPTY_PAGE, failed: true };
 
-/** Reads the objects of a space from its database. Every page is a live query. */
-export const createDatabaseSource = (db: Database.Database, types: readonly Type.AnyEntity[]): BrowserSource => {
+/** How often a query that has yet to be answered is asked whether it is; asking costs no request. */
+const SETTLE_INTERVAL = '50 millis';
+
+export type DatabaseSourceOptions = {
+  /**
+   * Finds the ids of the rows that addresses of a mounted source name, by address. The database reads a row by its
+   * address alone, one request each, but many by their ids in one.
+   */
+  resolveAddresses?: (addresses: readonly string[]) => Effect.Effect<ReadonlyMap<string, string>>;
+};
+
+/** Reads the objects of a space, and the rows mounted into it, from its database. Every page is a live query. */
+export const createDatabaseSource = (
+  db: Database.Database,
+  types: readonly Type.AnyEntity[],
+  { resolveAddresses = () => Effect.succeed(new Map()) }: DatabaseSourceOptions = {},
+): BrowserSource => {
   // A query made inside an atom that recomputes must be the same one each time, or each run leaks a subscription.
-  const byIds = Atom.family((key: string): Atom.Atom<Entity.Unknown[] | undefined> =>
+  const byIds = Atom.family((key: string): Atom.Atom<Answer | undefined> =>
     live(db.query(Query.select(Filter.id(...key.split(',').filter((id) => Obj.ID.isValid(id)))))),
   );
   const resolve = (ids: readonly string[]) => byIds(ids.join(','));
+
+  const byAddresses = Atom.family((key: string) => Atom.make(resolveAddresses(key.split(' '))));
+
+  /** The id each URI names, without those of nothing known; undefined until all are looked up. */
+  const readIds = (get: Atom.AtomContext, uris: readonly string[]): ReadonlyMap<string, string> | undefined => {
+    const local = uris.flatMap((uri): [string, string][] => {
+      const id = localIdOf(uri);
+      return id ? [[uri, id]] : [];
+    });
+    const addresses = uris.filter((uri) => !localIdOf(uri));
+    if (addresses.length === 0) {
+      return new Map(local);
+    }
+    const result = get(byAddresses(addresses.join(' ')));
+    return AsyncResult.isSuccess(result)
+      ? new Map([...local, ...result.value])
+      : AsyncResult.isFailure(result)
+        ? new Map(local)
+        : undefined;
+  };
 
   const refsOf = (entity: Entity.Unknown): SchemaRef[] => {
     const type = Entity.getType(entity);
@@ -59,104 +99,203 @@ export const createDatabaseSource = (db: Database.Database, types: readonly Type
       },
     ),
 
-    query: (typename, { filter, limit }) => {
+    query: (typename, options) => {
       const type = findType(types, typename);
-      if (!type) {
-        return Atom.make(EMPTY_PAGE);
-      }
-      const words = wordsOf(filter);
-      const selection = words.length
-        ? Filter.and(Filter.type(type), Filter.text(filter, { type: 'full-text' }))
-        : Filter.type(type);
-      return Atom.map(
-        live(db.query(Query.select(selection).limit(limit + 1))),
-        (entities) => entities && toPage(entities, limit),
-      );
+      return type ? searchPage(db, type, options) : Atom.make(EMPTY_PAGE);
     },
 
-    targets: (ids, path, options) =>
+    targets: (anchors, path, options) =>
       Atom.make((get) => {
-        const owners = get(resolve(ids));
+        const owners = get(resolve(anchors.map(({ id }) => id)));
         if (!owners) {
           return undefined;
         }
-        const targets = inOrder(owners, ids).flatMap((entity) => {
+        const uris = inOrder(
+          owners.entities,
+          anchors.map(({ id }) => id),
+        ).flatMap((entity) => {
           const snapshot = get(Entity.atom(entity));
           return refsOf(entity)
             .filter((ref) => ref.path === path)
             .flatMap((ref) => readRefTargets(ref, snapshot))
-            .flatMap(({ ref }) => entityIdOf(ref) ?? []);
+            .map(({ ref }): string => ref.uri);
         });
-        const unique = [...new Set(targets)];
+        const unique = [...new Set(uris)];
         if (unique.length === 0) {
-          return EMPTY_PAGE;
+          return owners.failed ? FAILED_PAGE : EMPTY_PAGE;
         }
-        const found = get(resolve(unique));
-        return found && filterPage(inOrder(found, unique), options);
+        // Each target is a row to fetch, so those past the page are not asked for.
+        const wanted = unique.slice(0, options.limit);
+        const ids = readIds(get, wanted);
+        if (!ids) {
+          return undefined;
+        }
+        const known = [...new Set(wanted.flatMap((uri) => ids.get(uri) ?? []))];
+        const found = known.length > 0 ? get(resolve(known)) : NO_ANSWER;
+        if (!found) {
+          return undefined;
+        }
+        const truncated = unique.length > wanted.length;
+        const missing = wanted.filter((uri) => !ids.has(uri)).length + known.length - found.entities.length;
+        return {
+          ...matchPage(inOrder(found.entities, known), options),
+          truncated,
+          ...(truncated && options.filter.trim() && { searchedFirst: true }),
+          ...(found.failed && { failed: true }),
+          ...(missing > 0 && { missing }),
+        };
       }),
 
-    incoming: (ids, typename, path, options) => {
+    incoming: (anchors, typename, path, options) => {
       const type = findType(types, typename);
       const ref = type && getTypeRefs(type, types).find((ref) => ref.path === path);
       if (!type || !ref) {
         return Atom.make(EMPTY_PAGE);
       }
-      const anchors = Query.select(Filter.id(...ids.filter((id) => Obj.ID.isValid(id))));
-      if (!ref.keyed) {
-        // By AST, since `referencedBy` types the path by the properties of a type known when compiling.
-        const query = Query.fromAst({
-          type: 'incoming-references',
-          anchor: anchors.ast,
-          property: path,
-          typename: Type.getURI(type),
-        });
-        return pageOf(db, query, options);
-      }
-      // The path of a ref in a map has its key in it, which a query on the path does not match.
-      const referrers = live(db.query(anchors.referencedBy(Type.getURI(type))));
-      return Atom.make((get) => {
-        const entities = get(referrers)?.filter((entity) =>
-          readRefTargets(ref, get(Entity.atom(entity))).some(({ ref }) => ids.includes(entityIdOf(ref) ?? '')),
-        );
-        return entities && filterPage(entities, options);
-      });
+      const local = anchors.filter(({ uri }) => localIdOf(uri));
+      const mounted = anchors.filter(({ uri }) => !localIdOf(uri));
+      return unionPages(
+        [
+          ...(local.length > 0 ? [localReferrers(db, type, ref, local, options)] : []),
+          ...(mounted.length > 0 ? [mountedReferrers(db, type, ref, mounted, options)] : []),
+        ],
+        options.limit,
+      );
     },
 
-    relations: (ids, typename, end, options) => {
+    relations: (anchors, typename, end, options) => {
       const type = findType(types, typename);
       if (!type) {
         return Atom.make(EMPTY_PAGE);
       }
-      const anchors = Query.select(Filter.id(...ids.filter((id) => Obj.ID.isValid(id))));
+      const selection = selectAnchors(anchors);
       const uri = Type.getURI(type);
-      return pageOf(db, end === 'source' ? anchors.sourceOf(uri) : anchors.targetOf(uri), options);
+      return pageOf(db, end === 'source' ? selection.sourceOf(uri) : selection.targetOf(uri), options);
     },
 
     titles: (entities) =>
       Atom.make((get) => {
-        const ids = entities.flatMap((entity) => {
+        const uris = entities.flatMap((entity) => {
           const snapshot = get(Entity.atom(entity));
           return refsOf(entity)
             .filter(({ many }) => !many)
             .flatMap((ref) => readRefTargets(ref, snapshot))
-            .flatMap(({ ref }) => entityIdOf(ref) ?? []);
+            .map(({ ref }): string => ref.uri);
         });
-        const targets = (ids.length > 0 && get(resolve([...new Set(ids)].toSorted()))) || [];
+        const unique = [...new Set(uris)].toSorted();
+        const ids = unique.length > 0 ? readIds(get, unique) : undefined;
+        if (!ids || ids.size === 0) {
+          return {};
+        }
+        const targets = get(resolve([...new Set(ids.values())]))?.entities ?? [];
+        const byId = new Map(targets.map((target) => [target.id, target]));
         return Object.fromEntries(
-          targets.map((target) => {
-            const type = Entity.getType(target);
-            return [target.id, type ? getEntityTitle(type, get(Entity.atom(target)), types) : ''];
+          [...ids].flatMap(([uri, id]) => {
+            const target = byId.get(id);
+            const type = target && Entity.getType(target);
+            return type ? [[uri, getEntityTitle(type, get(Entity.atom(target)), types)]] : [];
           }),
         );
       }),
   };
 };
 
-/** The id of the object a ref points at, unless something other than an object of a space. */
-export const entityIdOf = (ref: Ref.Unknown): string | undefined =>
-  EID.isEID(ref.uri) ? EID.getEntityId(ref.uri) : undefined;
+/** The id of the object of a space that a URI names; undefined for one held elsewhere, such as a mounted row. */
+const localIdOf = (uri: string): string | undefined => (EID.isEID(uri) ? EID.getEntityId(uri) : undefined);
 
-/** A page of what leads on from a selection. The index matches text over all objects, so here it is matched in memory. */
+const selectAnchors = (anchors: readonly BrowserAnchor[]) =>
+  Query.select(Filter.id(...anchors.map(({ id }) => id).filter((id) => Obj.ID.isValid(id))));
+
+/** What refers to objects of the space, which its index finds at any path. */
+const localReferrers = (
+  db: Database.Database,
+  type: Type.AnyEntity,
+  ref: SchemaRef,
+  anchors: readonly BrowserAnchor[],
+  options: BrowserPageOptions,
+): BrowserPageAtom => {
+  const selection = selectAnchors(anchors);
+  if (!ref.keyed) {
+    // By AST, since `referencedBy` types the path by the properties of a type known when compiling.
+    const query = Query.fromAst({
+      type: 'incoming-references',
+      anchor: selection.ast,
+      property: ref.path,
+      typename: Type.getURI(type),
+    });
+    return pageOf(db, query, options);
+  }
+  // The path of a ref in a map has its key in it, which a query on the path does not match.
+  const ids = new Set(anchors.map(({ id }) => id));
+  const referrers = live(db.query(selection.referencedBy(Type.getURI(type))));
+  return Atom.make((get) => {
+    const answer = get(referrers);
+    return (
+      answer && {
+        ...toPage(answer, options),
+        ...matchPage(
+          answer.entities.filter((entity) =>
+            readRefTargets(ref, get(Entity.atom(entity))).some(({ ref }) => ids.has(localIdOf(ref.uri) ?? '')),
+          ),
+          options,
+        ),
+      }
+    );
+  });
+};
+
+/**
+ * What refers to rows of a mounted source. A filter on the ref names a row by its address, which a web API also takes,
+ * while no web API follows a ref back; and it reads no row of the anchor's source.
+ */
+const mountedReferrers = (
+  db: Database.Database,
+  type: Type.AnyEntity,
+  ref: SchemaRef,
+  anchors: readonly BrowserAnchor[],
+  options: BrowserPageOptions,
+): BrowserPageAtom => {
+  // A filter names properties of the object itself, so it cannot say this of a ref inside a struct.
+  if (ref.properties.length !== 1 || ref.keyed) {
+    return Atom.make(FAILED_PAGE);
+  }
+  const typeUri = Type.getURI(type);
+  const filters = anchors.map(({ uri }) => {
+    const target = Ref.fromURI(uri);
+    return Filter.type(typeUri, { [ref.path]: ref.many ? Filter.contains(target.noInline().encode()) : target });
+  });
+  return searchPage(db, type, options, filters.length === 1 ? filters[0] : Filter.or(...filters));
+};
+
+/** What a query has answered with so far. */
+type Answer = {
+  entities: Entity.Unknown[];
+  /** A source cut its answer. */
+  cut: boolean;
+  /** A source refused the query or did not answer. */
+  failed: boolean;
+};
+
+const NO_ANSWER: Answer = { entities: [], cut: false, failed: false };
+
+/** A page of the objects of a type that pass a filter, in which each source searches by itself. */
+const searchPage = (
+  db: Database.Database,
+  type: Type.AnyEntity,
+  { filter, limit }: BrowserPageOptions,
+  condition?: Filter.Any,
+): BrowserPageAtom => {
+  // The index looks for each word of a text and a mounted source for the text as it is, but the index takes only one text.
+  const text = wordsOf(filter).join(' ');
+  // The index finds a text only beside the type, and takes alternatives only after them.
+  const found = Query.select(
+    text ? Filter.and(Filter.type(type), Filter.text(text, { type: 'full-text' })) : Filter.type(type),
+  );
+  const query = condition ? found.select(condition) : found;
+  return Atom.map(live(db.query(query.limit(limit + 1))), (answer) => answer && toPage(answer, { limit }));
+};
+
+/** A page of what leads on from objects of the space. The index matches text over all objects, so here it is matched in memory. */
 const pageOf = (
   db: Database.Database,
   query: Query.Query<Entity.Unknown>,
@@ -164,37 +303,89 @@ const pageOf = (
 ): BrowserPageAtom =>
   Atom.map(
     live(db.query(options.filter.trim() ? query : query.limit(options.limit + 1))),
-    (entities) => entities && filterPage(entities, options),
+    (answer) => answer && { ...toPage(answer, options), ...matchPage(answer.entities, options) },
   );
 
-/** The results of a query, undefined until it has some or is known to have none, which its own atom does not tell. */
-const live = <T>(query: QueryResult.QueryResult<T>): Atom.Atom<T[] | undefined> =>
-  Atom.make((get) => {
-    let results: T[] | undefined;
-    let started = false;
-    const unsubscribe = query.subscribe(
-      () => {
-        results = query.runSync();
-        if (started) {
-          get.setSelf(results);
-        }
-      },
-      { fire: true },
-    );
-    get.addFinalizer(unsubscribe);
-    started = true;
-    return results;
+const unionPages = (pages: BrowserPageAtom[], limit: number): BrowserPageAtom => {
+  const [only] = pages;
+  if (pages.length === 1) {
+    return only;
+  }
+  return Atom.make((get) => {
+    const read = pages.map((page) => get(page));
+    const known = read.filter((page) => page !== undefined);
+    if (known.length < read.length) {
+      return undefined;
+    }
+    const byId = new Map(known.flatMap(({ entities }) => entities).map((entity) => [entity.id, entity]));
+    return {
+      entities: [...byId.values()].slice(0, limit),
+      truncated: byId.size > limit || known.some(({ truncated }) => truncated),
+      ...(known.some(({ failed }) => failed) && { failed: true }),
+    };
   });
-
-const filterPage = (entities: readonly Entity.Unknown[], { filter, limit }: BrowserPageOptions): BrowserPage => {
-  const words = wordsOf(filter);
-  return toPage(words.length ? entities.filter((entity) => matches(entity, words)) : entities, limit);
 };
 
-const toPage = (entities: readonly Entity.Unknown[], limit: number): BrowserPage => ({
+/**
+ * What a query answers with; undefined until it has some results, or every source is known to have none. The query's
+ * own atom tells neither that a source is still being asked nor that one failed.
+ */
+const live = (query: QueryResult.QueryResult<Entity.Unknown>): Atom.Atom<Answer | undefined> =>
+  Atom.make((get) => {
+    let started = false;
+    let current: Answer | undefined;
+    const isPending = () => query.sources.some(({ state }) => state === 'pending');
+    const read = () => {
+      const entities = query.runSync();
+      const pending = isPending();
+      const next: Answer | undefined =
+        pending && entities.length === 0
+          ? undefined
+          : {
+              entities,
+              // Of a query whose sources have all answered, this says that one left rows out.
+              cut: !pending && query.completeness === 'merged',
+              failed: query.sources.some(({ state }) => state === 'failed'),
+            };
+      if (next?.entities === current?.entities && next?.cut === current?.cut && next?.failed === current?.failed) {
+        return;
+      }
+      current = next;
+      if (started) {
+        get.setSelf(current);
+      }
+    };
+    get.addFinalizer(query.subscribe(read, { fire: true }));
+    // Subscribers hear of new results alone, and not of a source that answers with none or fails.
+    const cancel = Effect.runCallback(
+      Effect.sync(() => {
+        read();
+        return isPending();
+      }).pipe(
+        Effect.delay(SETTLE_INTERVAL),
+        Effect.repeat({ while: (pending) => pending, schedule: Schedule.forever }),
+      ),
+    );
+    get.addFinalizer(() => cancel());
+    started = true;
+    return current;
+  });
+
+const toPage = ({ entities, cut, failed }: Answer, { limit }: Pick<BrowserPageOptions, 'limit'>): BrowserPage => ({
   entities: entities.slice(0, limit),
-  truncated: entities.length > limit,
+  truncated: cut || entities.length > limit,
+  ...(failed && { failed }),
 });
+
+/** The part of a page that a search in memory decides. */
+const matchPage = (
+  entities: readonly Entity.Unknown[],
+  { filter, limit }: BrowserPageOptions,
+): Pick<BrowserPage, 'entities' | 'truncated'> => {
+  const words = wordsOf(filter);
+  const matching = words.length > 0 ? entities.filter((entity) => matches(entity, words)) : entities;
+  return { entities: matching.slice(0, limit), truncated: matching.length > limit };
+};
 
 const inOrder = (entities: readonly Entity.Unknown[], ids: readonly string[]): Entity.Unknown[] => {
   const byId = new Map(entities.map((entity) => [entity.id, entity]));

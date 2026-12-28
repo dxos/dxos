@@ -148,6 +148,8 @@ component ColumnBrowser
   props:
     source: BrowserSource
     typename?: string                   # the type the first column opens on
+    limit?: number                      # objects in a column, 200 unless given
+    searchDebounceMs?: number           # pause in typing before a search is sent, 200 unless given
 ```
 
 ## Operations
@@ -323,10 +325,12 @@ feat F-7: Column Browser
     then: the next column lists the objects that ref points at, in the order of the refs, each once
 
   req F-7.6: A click with Shift, Command or Control adds a card to the selection or takes it out, and the next column lists the union for all the selected objects without repeats.
-  req F-7.7: The search of a column finds each of its words anywhere in the text of the object, in any case. The first column asks the full-text index; a later one matches its own objects in memory.
-  req F-7.8: A column lists at most 200 objects, and says so in its footer when there are more.
+  req F-7.7: The search of a column finds each of its words anywhere in the text of the object, in any case. A list of a type, or of what refers to the selection, asks the source; any other column matches its own objects in memory, and says so when it holds only some of them.
+  req F-7.8: A column lists at most `limit` objects, 200 unless set, and says so in its footer when there are more.
   req F-7.9: The up and down arrows move between cards, Enter selects, the left and right arrows move between columns, and Tab moves into the refs of a card.
   req F-7.10: A column that is still reading says so, and is told from one that has no objects.
+  req F-7.11: A column whose source refuses the query or does not answer says that it cannot be read, and is told from one that has no objects.
+  req F-7.12: Rows of a database or web API that is mounted into the space are browsed as its objects are. A ref to a row that cannot be read is left out, and the footer counts those.
 ```
 
 ## Acceptance
@@ -836,6 +840,28 @@ decision D-39: A column lists at most 200 objects and mounts only the cards in v
   why: A type may have any number of objects.
   rejected:
     - loading more on scroll
+```
+
+```mdl
+decision D-40: What refers to a mounted row is found by a filter on the ref field, not by an index traversal. Fills in [D-37].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.12]
+  why: A web API refuses a traversal but takes a filter, and a database compiles the filter to one statement.
+  rejected:
+    - a traversal for every object, which OpenAlex refuses
+```
+
+```mdl
+decision D-41: The one who mounts a source tells the browser how the address of a row becomes its id, through `resolveAddresses`. Fills in [D-20].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.12]
+  why: A database reads many rows by id in one request, but by address only one at a time.
+  rejected:
+    - loading each ref on its own
 ```
 
 ## Appendix: Extension Definitions

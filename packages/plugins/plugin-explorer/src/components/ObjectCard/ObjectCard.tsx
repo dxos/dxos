@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { type ComponentPropsWithoutRef, type MouseEvent, forwardRef, useMemo } from 'react';
+import React, { type MouseEvent, useMemo } from 'react';
 
 import { Entity } from '@dxos/echo';
 import { Listbox } from '@dxos/react-ui-list';
@@ -11,12 +11,13 @@ import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Block, Grid } from '@dxos/react-ui/Layout';
-import type * as Util from '@dxos/react-ui/Util';
+import * as Util from '@dxos/react-ui/Util';
 
 import { ExplorerNamespace } from '../../namespace.ts';
 import { type CardModelOptions, type CardRef, createCardModel, createUntypedCardModel } from './card-model.ts';
 
-const DEFAULT_ICON = 'ph--cube--regular';
+/** Marks an object whose type has no icon. */
+export const DEFAULT_ICON = 'ph--cube--regular';
 
 /** The name of a field takes a fixed track, so that values line up down a card and from card to card. */
 const FIELD_COLUMNS = ['5.5rem', 'fill'] as const;
@@ -40,27 +41,26 @@ const RefItem = ({ path, label: name, target, many, count, targetLabel, end }: C
 };
 
 export type ObjectCardProps = Util.ThemedClassName<
-  Omit<ComponentPropsWithoutRef<'div'>, 'children' | 'onSelect'> &
-    CardModelOptions & {
-      object: Entity.Unknown;
-      /** The card is the chosen one of its list. */
-      selected?: boolean;
-      /** The card is on the path to what is selected elsewhere, so it is marked without the selection's colour. */
-      current?: boolean;
-      /** The path of the selected ref row, which then carries the selection in place of the card. */
-      selectedRef?: string;
-      onSelect?: (event: { additive: boolean }) => void;
-      onRefSelect?: (path: string) => void;
-    }
+  CardModelOptions & {
+    object: Entity.Unknown;
+    /** The card is the chosen one of its list. */
+    selected?: boolean;
+    /** The card is on the path to what is selected elsewhere, so it is marked without the selection's colour. */
+    current?: boolean;
+    /** The path of the selected ref row, which then carries the selection in place of the card. */
+    selectedRef?: string;
+    onSelect?: (event: { additive: boolean }) => void;
+    onRefSelect?: (path: string) => void;
+  }
 >;
 
 /**
  * An object or a relation drawn from its schema: its label and type, the fields that have a value, and a row for each field that
  * holds a ref or a collection of them, nested ones and the ends of a relation included, which is selected on its own.
  */
-export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
+export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 'classNames'>>(
   (
-    { classNames, object, types, refLabels, selected, current, selectedRef, onSelect, onRefSelect, onClick, ...props },
+    { object, types, refLabels, selected, current, selectedRef, onSelect, onRefSelect, onClick, children: _, ...props },
     forwardedRef,
   ) => {
     const { t } = Hooks.useTranslation(ExplorerNamespace.key);
@@ -87,8 +87,9 @@ export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
 
     return (
       <Card.Root
-        {...props}
-        classNames={[neutral && 'border-separator bg-current-surface', classNames]}
+        {...Util.composableProps(props, {
+          classNames: neutral ? 'border-separator bg-current-surface' : undefined,
+        })}
         grid
         size='sm'
         selected={marked}

@@ -53,6 +53,11 @@
       "import": "./dist/lib/index.mjs"
     },
     "./assets/PLUGIN.mdl": "./PLUGIN.mdl",
+    "./ColumnBrowser": {
+      "source": "./src/ColumnBrowser.ts",
+      "types": "./dist/types/src/ColumnBrowser.d.ts",
+      "import": "./dist/lib/ns/ColumnBrowser.mjs"
+    },
     "./ExplorerAction": {
       "source": "./src/types/ExplorerAction.ts",
       "types": "./dist/types/src/types/ExplorerAction.d.ts",
@@ -140,7 +145,6 @@
     "@dxos/react-ui-explorer": "workspace:*",
     "@dxos/react-ui-graph": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
-    "@dxos/react-ui-mosaic": "workspace:*",
     "@dxos/react-ui-query": "workspace:*",
     "@dxos/scene": "workspace:*",
     "@dxos/schema": "workspace:*",
@@ -149,6 +153,7 @@
     "@dxos/util": "workspace:*",
     "@effect/atom-react": "catalog:",
     "@observablehq/plot": "catalog:",
+    "@tanstack/react-virtual": "catalog:",
     "d3": "catalog:",
     "effect": "catalog:",
     "force-graph": "catalog:",

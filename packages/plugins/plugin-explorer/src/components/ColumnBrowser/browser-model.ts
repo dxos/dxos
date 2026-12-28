@@ -15,6 +15,7 @@ import {
   getTypeRefs,
 } from '../SchemaDiagram/index.ts';
 import { shortTypename } from '../Visualization/index.ts';
+import { type BrowserAnchor } from './browser-source.ts';
 
 /** Where a column's objects come from; all but `type` start from the objects selected in the column before it. */
 export type ColumnSource =
@@ -27,8 +28,7 @@ export type ColumnSource =
   | { kind: 'relation'; typename: string; end: RelationEnd };
 
 /** What the browser must know of a selected object to say where it leads, so that the model reads no data. */
-export type BrowserItem = {
-  id: string;
+export type BrowserItem = BrowserAnchor & {
   typename: string;
   /** The paths of its refs that are set. */
   refs: string[];

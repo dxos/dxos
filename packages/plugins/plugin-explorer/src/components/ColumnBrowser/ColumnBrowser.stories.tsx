@@ -10,7 +10,6 @@ import { Ref, Relation, Type } from '@dxos/echo';
 import { random } from '@dxos/random';
 import { type Space } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
-import { withMosaic } from '@dxos/react-ui-mosaic/testing';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Employer, HasRelationship, Milestone, Organization, Person, Task } from '@dxos/types';
 
@@ -105,7 +104,6 @@ const meta = {
   decorators: [
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
-    withMosaic(),
     withClientProvider({
       types: TYPES,
       createIdentity: true,

@@ -3,20 +3,11 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import * as Atom from 'effect/reactivity/Atom';
-import React, {
-  type KeyboardEvent,
-  createContext,
-  forwardRef,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { type KeyboardEvent, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Entity, type Type } from '@dxos/echo';
-import { Mosaic, type MosaicTileProps } from '@dxos/react-ui-mosaic';
 import * as Focus from '@dxos/react-ui/Focus';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -26,9 +17,10 @@ import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Select from '@dxos/react-ui/Select';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
+import * as Util from '@dxos/react-ui/Util';
 
 import { ExplorerNamespace } from '../../namespace.ts';
-import { ObjectCard } from '../ObjectCard/index.ts';
+import { DEFAULT_ICON, ObjectCard } from '../ObjectCard/index.ts';
 import { getTypeRefs, readRefTargets } from '../SchemaDiagram/index.ts';
 import {
   type BrowserColumn as BrowserColumnState,
@@ -39,16 +31,21 @@ import {
   getColumnOptions,
   getSourceId,
 } from './browser-model.ts';
-import { type BrowserPageAtom, type BrowserPageOptions, type BrowserSource } from './browser-source.ts';
-import { entityIdOf } from './database-source.ts';
+import {
+  type BrowserAnchor,
+  type BrowserPage,
+  type BrowserPageAtom,
+  type BrowserPageOptions,
+  type BrowserSource,
+} from './browser-source.ts';
 
 /** Fixed, so that the columns line up however long their cards' texts are. */
 export const COLUMN_WIDTH = 'w-80 shrink-0';
 
-/** How many cards a column lists, at most. */
-export const COLUMN_LIMIT = 200;
+/** How many cards a column lists at most, unless told otherwise. */
+export const DEFAULT_LIMIT = 200;
 
-const SEARCH_DEBOUNCE_MS = 200;
+export const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
 
 /** About the height of a card with three fields and two refs; each is measured once it is shown. */
 const ESTIMATED_CARD_HEIGHT = 200;
@@ -63,8 +60,12 @@ export type BrowserColumnProps = {
   index: number;
   source: BrowserSource;
   column: BrowserColumnState;
-  /** The ids of the objects the column starts from; none for the first. */
-  contextIds?: string[];
+  /** How many cards the column lists, at most. */
+  limit: number;
+  /** How long typing must pause before a search is made. */
+  searchDebounceMs: number;
+  /** The objects the column starts from; none for the first. */
+  context?: readonly BrowserAnchor[];
   /** The types of those objects. */
   contextTypenames?: string[];
   onSourceChange: (source: ColumnSource) => void;
@@ -80,7 +81,9 @@ export const BrowserColumn = ({
   index,
   source,
   column,
-  contextIds,
+  limit,
+  searchDebounceMs,
+  context,
   contextTypenames,
   onSourceChange,
   onFilterChange,
@@ -97,15 +100,13 @@ export const BrowserColumn = ({
     }
   }, [index]);
 
-  const contextKey = contextIds?.join();
+  const contextKey = context?.map(({ uri }) => uri).join(' ');
   const sourceId = column.source && getSourceId(column.source);
   // Keyed by what the ids and the source say, since both are new objects whenever the browser changes.
   const pageAtom = useMemo(
     () =>
-      column.source
-        ? readPage(source, column.source, contextIds ?? [], { filter: column.filter, limit: COLUMN_LIMIT })
-        : EMPTY_PAGE,
-    [source, sourceId, contextKey, column.filter],
+      column.source ? readPage(source, column.source, context ?? [], { filter: column.filter, limit }) : EMPTY_PAGE,
+    [source, sourceId, contextKey, column.filter, limit],
   );
   const page = useAtomValue(pageAtom);
   const titlesAtom = useMemo(() => source.titles(page?.entities ?? []), [source, page]);
@@ -115,6 +116,7 @@ export const BrowserColumn = ({
     const type = Entity.getType(entity);
     return {
       id: entity.id,
+      uri: Entity.getURI(entity),
       typename: Entity.getTypename(entity) ?? '',
       refs: type
         ? getTypeRefs(type, types).flatMap((ref) => (readRefTargets(ref, entity).length > 0 ? [ref.path] : []))
@@ -122,7 +124,7 @@ export const BrowserColumn = ({
     };
   };
 
-  const context: ColumnContextValue = {
+  const tileContext: ColumnContextValue = {
     types,
     titles,
     column,
@@ -130,7 +132,17 @@ export const BrowserColumn = ({
     onRefSelect: (entity, path) => onRefSelect(toItem(entity), path),
   };
 
-  const [viewport, setViewport] = useState<HTMLElement | null>(null);
+  const notes = page
+    ? [
+        ...(page.searchedFirst
+          ? [t('column-browser.searched.message', { count: limit })]
+          : page.truncated
+            ? [t('column-browser.truncated.message', { count: page.entities.length })]
+            : []),
+        ...(page.missing ? [t('column-browser.missing.message', { count: page.missing })] : []),
+        ...(page.failed && page.entities.length > 0 ? [t('column-browser.partial.message')] : []),
+      ]
+    : [];
   const count = page && `${page.entities.length}${page.truncated ? '+' : ''}`;
 
   return (
@@ -153,41 +165,30 @@ export const BrowserColumn = ({
           </Toolbar.Text>
         </Toolbar.Root>
         <Toolbar.Root>
-          <SearchInput value={column.filter} onValueChange={onFilterChange} />
+          <SearchInput value={column.filter} debounceMs={searchDebounceMs} onValueChange={onFilterChange} />
         </Toolbar.Root>
       </Panel.Header>
-      <ColumnContext.Provider value={context}>
+      <ColumnContext.Provider value={tileContext}>
         <Panel.Body asChild>
           {!page || page.entities.length === 0 ? (
-            <Flex center classNames='text-description' role='status'>
-              {t(page ? 'column-browser.empty.message' : 'column-browser.loading.message')}
+            <Flex
+              center
+              classNames='p-4 text-center text-description'
+              role={page?.failed ? 'alert' : 'status'}
+              data-testid='column-browser.message'
+            >
+              {t(getMessage(page))}
             </Flex>
           ) : (
-            <Focus.Group asChild onKeyDown={onListKeyDown} data-browser-list>
-              <Mosaic.Container asChild withFocus>
-                <ScrollArea.Root orientation='vertical'>
-                  <ScrollArea.Viewport classNames='px-2' ref={setViewport}>
-                    <Mosaic.VirtualStack
-                      Tile={EntityTile}
-                      items={page.entities}
-                      getId={getEntityId}
-                      gap={CARD_GAP}
-                      draggable={false}
-                      getScrollElement={() => viewport}
-                      estimateSize={() => ESTIMATED_CARD_HEIGHT}
-                    />
-                  </ScrollArea.Viewport>
-                </ScrollArea.Root>
-              </Mosaic.Container>
-            </Focus.Group>
+            <CardList entities={page.entities} onListKeyDown={onListKeyDown} />
           )}
         </Panel.Body>
       </ColumnContext.Provider>
-      {page?.truncated && (
+      {notes.length > 0 && (
         <Panel.Footer>
           <Toolbar.Root>
-            <Toolbar.Text classNames='text-description'>
-              {t('column-browser.truncated.message', { count: COLUMN_LIMIT })}
+            <Toolbar.Text classNames='text-description' data-testid='column-browser.note'>
+              {notes.join(' · ')}
             </Toolbar.Text>
           </Toolbar.Root>
         </Panel.Footer>
@@ -198,23 +199,29 @@ export const BrowserColumn = ({
 
 BrowserColumn.displayName = 'BrowserColumn';
 
-const getEntityId = (entity: Entity.Unknown) => entity.id;
+/** What a column without cards says. */
+const getMessage = (page: BrowserPage | undefined) =>
+  !page
+    ? 'column-browser.loading.message'
+    : page.failed
+      ? 'column-browser.failed.message'
+      : 'column-browser.empty.message';
 
 const readPage = (
   browser: BrowserSource,
   source: ColumnSource,
-  ids: string[],
+  anchors: readonly BrowserAnchor[],
   options: BrowserPageOptions,
 ): BrowserPageAtom => {
   switch (source.kind) {
     case 'type':
       return browser.query(source.typename, options);
     case 'ref':
-      return browser.targets(ids, source.path, options);
+      return browser.targets(anchors, source.path, options);
     case 'incoming':
-      return browser.incoming(ids, source.typename, source.path, options);
+      return browser.incoming(anchors, source.typename, source.path, options);
     case 'relation':
-      return browser.relations(ids, source.typename, source.end, options);
+      return browser.relations(anchors, source.typename, source.end, options);
   }
 };
 
@@ -243,7 +250,12 @@ const SourcePicker = ({ types, contextTypenames, value, onValueChange }: SourceP
     group,
     items: options
       .filter((option) => option.group === group)
-      .map((option) => ({ value: option.id, label: labelOf(option), icon: option.icon, iconHue: option.hue })),
+      .map((option) => ({
+        value: option.id,
+        label: labelOf(option),
+        icon: option.icon ?? DEFAULT_ICON,
+        iconHue: option.hue,
+      })),
   })).filter(({ items }) => items.length > 0);
 
   return (
@@ -278,11 +290,12 @@ const SourcePicker = ({ types, contextTypenames, value, onValueChange }: SourceP
 
 type SearchInputProps = {
   value: string;
+  debounceMs: number;
   onValueChange: (value: string) => void;
 };
 
 /** Reports the text once typing pauses, since each text is another query. */
-const SearchInput = ({ value, onValueChange }: SearchInputProps) => {
+const SearchInput = ({ value, debounceMs, onValueChange }: SearchInputProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [text, setText] = useState(value);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -296,7 +309,7 @@ const SearchInput = ({ value, onValueChange }: SearchInputProps) => {
       onChange={({ target }) => {
         setText(target.value);
         clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => onValueChange(target.value), SEARCH_DEBOUNCE_MS);
+        timerRef.current = setTimeout(() => onValueChange(target.value), debounceMs);
       }}
       end={<Icon.Icon icon='ph--magnifying-glass--regular' />}
       data-testid='column-browser.search'
@@ -305,12 +318,70 @@ const SearchInput = ({ value, onValueChange }: SearchInputProps) => {
 };
 
 //
+// List
+//
+
+type CardListProps = {
+  entities: Entity.Unknown[];
+  onListKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+};
+
+/** Mounts only the cards near those in view. */
+const CardList = Util.composable<HTMLDivElement, CardListProps>(
+  ({ entities, onListKeyDown, children: _, ...props }, forwardedRef) => {
+    const [viewport, setViewport] = useState<HTMLElement | null>(null);
+    const virtualizer = useVirtualizer({
+      count: entities.length,
+      getScrollElement: () => viewport,
+      // Of a source whose rows have a key of several columns, only the id tells one object from another.
+      getItemKey: (index) => entities[index].id,
+      estimateSize: () => ESTIMATED_CARD_HEIGHT,
+      gap: CARD_GAP,
+      paddingStart: CARD_GAP,
+      paddingEnd: CARD_GAP,
+      overscan: 8,
+    });
+
+    return (
+      <Focus.Group
+        {...Util.composableProps(props)}
+        asChild
+        onKeyDown={onListKeyDown}
+        data-browser-list
+        ref={forwardedRef}
+      >
+        <ScrollArea.Root orientation='vertical'>
+          <ScrollArea.Viewport classNames='px-2' ref={setViewport}>
+            <div role='none' className='relative w-full' style={{ height: virtualizer.getTotalSize() }}>
+              {virtualizer.getVirtualItems().map(({ key, index, start }) => (
+                <div
+                  key={key}
+                  role='none'
+                  className='absolute inset-x-0 top-0'
+                  style={{ transform: `translateY(${start}px)` }}
+                  data-index={index}
+                  ref={virtualizer.measureElement}
+                >
+                  <EntityTile entity={entities[index]} />
+                </div>
+              ))}
+            </div>
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      </Focus.Group>
+    );
+  },
+);
+
+CardList.displayName = 'CardList';
+
+//
 // Tile
 //
 
 type ColumnContextValue = {
   types: readonly Type.AnyEntity[];
-  /** The titles of what the cards refer to, by id. */
+  /** The titles of what the cards refer to, by the URI of the ref. */
   titles: Readonly<Record<string, string>>;
   column: BrowserColumnState;
   onSelect: (entity: Entity.Unknown, options: { additive: boolean }) => void;
@@ -319,9 +390,9 @@ type ColumnContextValue = {
 
 const ColumnContext = createContext<ColumnContextValue | undefined>(undefined);
 
-type EntityTileProps = Pick<MosaicTileProps<Entity.Unknown>, 'data' | 'location'>;
+type EntityTileProps = { entity: Entity.Unknown };
 
-const EntityTile = forwardRef<HTMLDivElement, EntityTileProps>(({ data: entity, location }, forwardedRef) => {
+const EntityTile = ({ entity }: EntityTileProps) => {
   const context = useContext(ColumnContext);
   const snapshot = useAtomValue(Entity.atom(entity));
   const type = Entity.getType(entity);
@@ -330,8 +401,7 @@ const EntityTile = forwardRef<HTMLDivElement, EntityTileProps>(({ data: entity, 
     return Object.fromEntries(
       refs.flatMap((ref) => {
         const [target] = ref.many ? [] : readRefTargets(ref, snapshot);
-        const id = target && entityIdOf(target.ref);
-        return id ? [[ref.path, context?.titles[id]]] : [];
+        return target ? [[ref.path, context?.titles[target.ref.uri]]] : [];
       }),
     );
   }, [type, snapshot, context?.types, context?.titles]);
@@ -343,23 +413,20 @@ const EntityTile = forwardRef<HTMLDivElement, EntityTileProps>(({ data: entity, 
   const selected = column.selection.some(({ id }) => id === entity.id);
   const selectedRef = column.selectedRef?.id === entity.id ? column.selectedRef.path : undefined;
   return (
-    <Mosaic.Tile asChild id={entity.id} data={entity} location={location}>
-      {/* A selected ref row carries the selection in place of its card. */}
-      <Focus.Item asChild selected={selected && selectedRef === undefined}>
-        <ObjectCard
-          object={entity}
-          types={types}
-          refLabels={refLabels}
-          selected={selected}
-          selectedRef={selectedRef}
-          onSelect={(options) => onSelect(entity, options)}
-          onRefSelect={(path) => onRefSelect(entity, path)}
-          classNames='select-none'
-          ref={forwardedRef}
-        />
-      </Focus.Item>
-    </Mosaic.Tile>
+    // A selected ref row carries the selection in place of its card.
+    <Focus.Item asChild selected={selected && selectedRef === undefined}>
+      <ObjectCard
+        object={entity}
+        types={types}
+        refLabels={refLabels}
+        selected={selected}
+        selectedRef={selectedRef}
+        onSelect={(options) => onSelect(entity, options)}
+        onRefSelect={(path) => onRefSelect(entity, path)}
+        classNames='select-none'
+      />
+    </Focus.Item>
   );
-});
+};
 
 EntityTile.displayName = 'EntityTile';
