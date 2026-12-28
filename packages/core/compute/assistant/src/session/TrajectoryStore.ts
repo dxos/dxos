@@ -890,7 +890,10 @@ export const endAbandonedThreads = Effect.fnUntraced(function* (
     log.info('ending a thread its process abandoned', { thread: lane.id, started: lane.created });
     yield* mergeThread(feed, lane.id, undefined, { policy });
   }
-  yield* Origins.prune(feed, [...open, ...session.queue]);
+  // One not read yet is not over: it was recorded a moment ago.
+  const seen = new Set<string>([...view.items.map(({ id }) => id), ...Object.keys(view.laneOf)]);
+  const kept = new Set<string>([...open, ...session.queue]);
+  yield* Origins.prune(feed, (id) => seen.has(id) && !kept.has(id));
 });
 
 /**

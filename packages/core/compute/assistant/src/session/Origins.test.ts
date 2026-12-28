@@ -57,19 +57,19 @@ describe('Origins', () => {
     }).pipe(Effect.provide(WithStore)),
   );
 
-  it.effect('keeps only what is open of the feed it prunes', () =>
+  it.effect('drops only what is over of the feed it prunes', () =>
     Effect.gen(function* () {
       const { db, feed } = yield* makeFeed;
       const other = db.add(Feed.make());
       yield* Origins.record(feed, [one]);
       yield* Origins.record(feed, [two]);
       yield* Origins.record(other, [three]);
-      yield* Origins.prune(feed, [one]);
+      yield* Origins.prune(feed, (id) => id !== one);
       Origins.forget(db);
       expect([...(yield* Origins.locate(feed, [one, two])).here]).toEqual([one]);
       expect([...(yield* Origins.locate(other, [three])).here]).toEqual([three]);
 
-      yield* Origins.prune(feed, []);
+      yield* Origins.prune(feed, () => true);
       expect([...(yield* Origins.locate(feed, [one])).here]).toEqual([]);
       expect([...(yield* Origins.locate(other, [three])).here]).toEqual([three]);
     }).pipe(Effect.provide(WithStore)),

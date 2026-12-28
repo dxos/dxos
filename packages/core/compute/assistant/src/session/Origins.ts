@@ -86,16 +86,20 @@ export const locate = Effect.fnUntraced(function* (
   });
 });
 
-/** Drops the record of everything in `feed` but the `open` prompts and threads, as nobody asks about one that is over. */
+/** Drops the record of the prompts and threads of `feed` that are `over`, as nobody asks about them again. */
 export const prune = Effect.fnUntraced(function* (
   feed: Feed.Feed,
-  open: readonly (Trajectory.EventId | Trajectory.ThreadId)[],
+  over: (id: string) => boolean,
 ): Effect.fn.Return<void, never, Database.Service> {
   yield* withStore(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const over = open.length > 0 ? sql`NOT ${sql.in('id', open)}` : sql`TRUE`;
-      yield* sql`DELETE FROM own_event WHERE trajectory = ${TrajectoryCache.trajectoryId(feed)} AND ${over}`;
+      const trajectory = TrajectoryCache.trajectoryId(feed);
+      const rows = yield* sql<{ readonly id: string }>`SELECT id FROM own_event WHERE trajectory = ${trajectory}`;
+      const ids = rows.map(({ id }) => id).filter(over);
+      if (ids.length > 0) {
+        yield* sql`DELETE FROM own_event WHERE trajectory = ${trajectory} AND ${sql.in('id', ids)}`;
+      }
     }),
   );
 });
