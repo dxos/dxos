@@ -121,6 +121,23 @@ component SchemaDiagram
     badges?: Record<string, string>   # typename to a short label shown on the type's box
 ```
 
+```mdl
+component ObjectCard
+  desc: |
+    An object drawn from the schema of its type: a header, the fields that have a value, and a row for each ref field.
+    Subscribes to its own object and loads nothing else. A column of the object browser is to be a list of these.
+  props:
+    object: Obj.Unknown
+    types?: Type.AnyEntity[]            # give a ref the icon and hue of its target
+    refLabels?: Record<string, string>  # property to the label of the object a to-one ref points at
+    selected?: boolean
+    current?: boolean                   # on the path to what is selected elsewhere
+    selectedRef?: string                # the property of the selected ref row
+  emits:
+    onSelect: { additive: boolean }
+    onRefSelect: string                 # the property of the ref row
+```
+
 ## Operations
 
 ```mdl
@@ -258,6 +275,21 @@ feat F-5: Schema Diagram
   req F-5.10: Each type takes one cell of the canvas's lattice, and edges run through the gutters between the cells; types with no edges fill the last rows.
   req F-5.11: Up to 9 joined types are arranged so that links between them run straight where they can.
   req F-5.12: A box has the surface of a card, and a dashed box has the surface of the canvas.
+```
+
+```mdl
+feat F-6: Object Card
+  uses: [ObjectCard]
+
+  req F-6.1: The header shows the icon and hue of the object's type, the object's label and the type's short name; an object without a label shows the type's name in its place.
+  req F-6.2: Each field that has a value and is no ref is a row of its title, or its property name, and its value as text of at most two lines; at most 6 are shown, and the rest are counted.
+  req F-6.3: Each ref field is a separate row that shows the icon and short name of its target type, the label of a to-one target when the caller gives it, and the count of a to-many ref.
+  req F-6.4: A ref field that is not set is a dimmed row that cannot be selected.
+  req F-6.5:
+    when: a ref row is clicked, or Enter or Space is pressed on it
+    then: onRefSelect is called with the property, and onSelect is not called
+
+  req F-6.6: The selection's outline is on the card, or on its selected ref row, never on both.
 ```
 
 ## Acceptance
@@ -547,6 +579,105 @@ decision D-15: The view that shows the types of a space is labelled ERD. Amends 
   date: 2026-12-28
   by: user:richburdon
   affects: [ExplorerArticle, F-5]
+```
+
+```mdl
+decision D-16: The object browser, which is not built yet, is an interface like the macOS Finder, whose columns show cards with separate rows for refs.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ObjectCard, F-6.3]
+```
+
+```mdl
+decision D-17: A column of the object browser has a header with a type picker and a search filter. Not built yet.
+  date: 2026-12-28
+  by: user:richburdon
+```
+
+```mdl
+decision D-18: Selecting one or more items in a column of the object browser makes them the context for the next column. Not built yet.
+  date: 2026-12-28
+  by: user:richburdon
+```
+
+```mdl
+decision D-19: Selecting a ref field in the object browser shows the object or objects it refers to in the next column. Not built yet.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ObjectCard, F-6.5]
+```
+
+```mdl
+decision D-20: The type picker of a column shows the types of relations for which the column to its left is a source or a target. Not built yet.
+  date: 2026-12-28
+  by: user:richburdon
+```
+
+```mdl
+decision D-21: The card takes the live object and subscribes to it itself. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard]
+  why: A column then subscribes only to which objects it holds, so a change to one object redraws one card.
+  rejected:
+    - A schema with a snapshot of values: the column would subscribe for every card in it.
+```
+
+```mdl
+decision D-22: The label of a ref's target is given to the card, which shows the type alone without it. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard, F-6.3]
+  why: A card that resolved its refs would load an object for each ref of each card in a column.
+```
+
+```mdl
+decision D-23: A ref that is not set keeps its row, dimmed and not selectable. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.4]
+  why: Cards of one type then have the same rows, and the reader sees which refs the type has.
+  rejected:
+    - Omitting the row: a missing row does not say whether the type lacks the ref or the object does.
+```
+
+```mdl
+decision D-24: Only refs that are fields of the type have rows; one inside a struct or a list of structs has none. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.3]
+  why: A row is named by one property, and a nested ref may occur any number of times.
+```
+
+```mdl
+decision D-25: A selected ref row takes the selection's outline from its card, which is then marked as current. Fills in [D-19].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard, F-6.6]
+  why: One outline says which column the next one follows from.
+```
+
+```mdl
+decision D-26: The card shows no relations. Fills in [D-20].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard]
+  why: A relation is an object of its own rather than a field, and the type picker is where the browser offers them.
+```
+
+```mdl
+decision D-27: A card shows at most 6 fields, and every ref. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.2]
+  why: Several cards then fit a column, and a ref left out could not be followed.
 ```
 
 ## Appendix: Extension Definitions

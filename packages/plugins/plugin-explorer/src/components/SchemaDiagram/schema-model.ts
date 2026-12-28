@@ -15,6 +15,8 @@ import { shortTypename } from '../Visualization/index.ts';
 
 export type SchemaField = {
   name: string;
+  /** What the schema calls the property, unless that is only the name of its format. */
+  title?: string;
   /** `string`, `number`, `boolean`, `enum`, `object`, `record`, `union`, `any`, `ref`, or the name of the format. */
   kind: string;
   /** Whether the field holds an array of the kind. */
@@ -64,9 +66,7 @@ export const getRelationEnds = (type: Type.AnyRelation): { source?: string; targ
  */
 export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel => {
   const listed = latestVersions(types);
-  // A ref to a type stored in a space names the stored object, not the typename.
-  const typenames = new Map(listed.map((type) => [Type.getURI(type).toString(), Type.getTypename(type)]));
-  const resolve = (uri: string) => typenames.get(uri) ?? typenameOf(uri);
+  const resolve = createResolver(listed);
 
   const entities = new Map<string, SchemaEntity>();
   const edges: SchemaEdge[] = [];
@@ -94,7 +94,7 @@ export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel
       kind: Type.isRelation(type) ? 'relation' : 'object',
       typename,
       label: shortTypename(typename),
-      ...styleOf(type),
+      ...getTypeStyle(type),
       fields,
     });
     for (const { path, target, many, owned } of readRefs(ast, resolve)) {
@@ -118,6 +118,10 @@ export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel
   return { entities: [...entities.values()], edges };
 };
 
+/** The fields of a type in schema order, but its id; `types` name the targets of refs to types stored in a space. */
+export const getTypeFields = (type: Type.AnyEntity, types: readonly Type.AnyEntity[] = []): SchemaField[] =>
+  readFields(Type.getSchema(type).ast, createResolver([type, ...types]));
+
 /** The typename a type's URI names, unless it stands for any object. */
 const typenameOf = (uri: string | undefined): string | undefined => {
   const name = uri !== undefined && DXN.isDXN(uri) ? DXN.getName(uri) : uri;
@@ -138,10 +142,14 @@ const latestVersions = (types: readonly Type.AnyEntity[]): Type.AnyEntity[] => {
   return [...latest.values()];
 };
 
+/** The newest version of the type of that name. */
+export const findType = (types: readonly Type.AnyEntity[], typename: string): Type.AnyEntity | undefined =>
+  latestVersions(types.filter((type) => Type.getTypename(type) === typename))[0];
+
 const isChromatic = (value: string | undefined): value is ChromaticPalette => hues.some((hue) => hue === value);
 
 /** The type's icon, and its hue unless that is neutral, which would make every type look alike. */
-const styleOf = (type: Type.AnyEntity): Pick<SchemaEntity, 'icon' | 'hue'> => {
+export const getTypeStyle = (type: Type.AnyEntity): Pick<SchemaEntity, 'icon' | 'hue'> => {
   const annotation = Annotation.IconAnnotation.get(Type.getSchema(type)).pipe(Option.getOrUndefined);
   return {
     ...(annotation && { icon: annotation.icon }),
@@ -150,6 +158,12 @@ const styleOf = (type: Type.AnyEntity): Pick<SchemaEntity, 'icon' | 'hue'> => {
 };
 
 type Resolve = (uri: string) => string | undefined;
+
+/** Names the target of a ref; one to a type stored in a space names the stored object, not the typename. */
+const createResolver = (types: readonly Type.AnyEntity[]): Resolve => {
+  const typenames = new Map(types.map((type) => [Type.getURI(type).toString(), Type.getTypename(type)]));
+  return (uri) => typenames.get(uri) ?? typenameOf(uri);
+};
 
 /** The type of a property without what wraps it: an optional marker, and the thunk of a type that refers to itself. */
 const unwrap = (ast: SchemaAST.AST): SchemaAST.AST => {
@@ -169,13 +183,23 @@ const readFields = (ast: SchemaAST.AST, resolve: Resolve): SchemaField[] =>
     const inner = element ? unwrap(element) : type;
     const uri = Ref.getReferenceTarget(inner);
     const target = uri && resolve(uri);
+    const title = titleOf(property.type);
     return {
       name: String(property.name),
+      ...(title && { title }),
       kind: uri ? 'ref' : (format ?? kindOf(inner)),
       many: element !== undefined,
       ...(target && { target }),
     };
   });
+
+/** Titles the shared format schemas carry, which a property that uses one as it is inherits. */
+const FORMAT_TITLES = ['Currency', 'Email', 'GeoPoint', 'Integer', 'Percent', 'Timestamp', 'URL'];
+
+const titleOf = (ast: SchemaAST.AST): string | undefined =>
+  [ast, SchemaEx.unwrapOptional(ast)]
+    .map(SchemaAST.getTitleAnnotation)
+    .find((title): title is string => typeof title === 'string' && !FORMAT_TITLES.includes(title));
 
 /** Formats that say how a value is edited rather than what it is. */
 const PLAIN_FORMATS: readonly TypeFormat[] = [

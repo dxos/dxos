@@ -14273,6 +14273,9 @@ importers:
         specifier: 'catalog:'
         version: 3.1.0
     devDependencies:
+      '@dxos/echo-orm':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-orm
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview

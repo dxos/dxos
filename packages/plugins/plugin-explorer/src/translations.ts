@@ -42,6 +42,8 @@ export const translations = [
         'schema.empty.message': 'No types',
         'schema.missing-type.label': 'Not in this set of types',
         'schema.more-fields.label': '+{{count}} more',
+        'object-card.refs.label': 'References',
+        'object-card.any-type.label': 'Any type',
       },
     },
   },

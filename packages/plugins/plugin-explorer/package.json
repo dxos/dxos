@@ -155,6 +155,7 @@
     "topojson-client": "catalog:"
   },
   "devDependencies": {
+    "@dxos/echo-orm": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
