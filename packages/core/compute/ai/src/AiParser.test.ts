@@ -608,6 +608,13 @@ describe('parser', () => {
           { _tag: 'text', text: '<select> lets you', pending: true },
           { _tag: 'text', text: '<select> lets you choose', pending: true },
         ]);
+        expect(yield* lastPending(['<select>HTML ', '<option>', 'example', ' more'])).toEqual([
+          { _tag: 'text', text: '<select>HTML ', pending: true },
+          { _tag: 'text', text: '<select>HTML <option>', pending: true },
+          { _tag: 'text', text: '<select>HTML <option>example', pending: true },
+          { _tag: 'text', text: '<select>HTML <option>example more', pending: true },
+        ]);
+        expect(yield* lastPending(['<select>', '<option>', 'example'])).toEqual([]);
         expect(yield* lastPending(['<surface>', 'a']).pipe(Effect.map((blocks) => blocks.at(-1)))).toEqual({
           _tag: 'text',
           text: '<surface>a',

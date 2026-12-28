@@ -35,7 +35,7 @@ type CodeSpan = {
   /** The run of backticks or tildes that opened it. */
   marker: string;
   /** The runs of backticks since then, of other lengths: one of them opens the span if nothing closes the first. */
-  runs: readonly string[];
+  runs: string[];
   fence: boolean;
   /** Whether the scan position is still on the line that opened a fence. */
   firstLine: boolean;
@@ -216,7 +216,8 @@ export class StreamTransform {
   #matchTag(input: string, final: boolean): TagBlock | 'incomplete' | undefined {
     const parsed = leadingTag.parse(input);
     if (!parsed.status) {
-      return !final && INCOMPLETE_TAG.test(input) && this.#isTagPrefix(input) ? 'incomplete' : undefined;
+      // The name is checked first: the pattern takes quadratic time on a long name that is no tag's.
+      return !final && this.#isTagPrefix(input) && INCOMPLETE_TAG.test(input) ? 'incomplete' : undefined;
     }
 
     const { tag, length } = parsed.value;
@@ -281,7 +282,10 @@ const nextCodeSpan = (
   if (code?.fence) {
     // Backticks on the line that opens a fence of backticks make it an inline span.
     const inline = backticks && code.marker[0] === '`';
-    return inline ? (marker === code.marker ? undefined : { ...addRun(code, marker), fence: false }) : code;
+    if (!inline) {
+      return code;
+    }
+    return marker === code.marker ? undefined : { ...code, runs: [marker], fence: false };
   }
   if (marker.length >= 3 && FENCE_PREFIX.test(line)) {
     return { marker, runs: [], fence: true, firstLine: true };
@@ -292,10 +296,13 @@ const nextCodeSpan = (
   if (!code) {
     return { marker, runs: [], fence: false, firstLine: false };
   }
-  return marker === code.marker ? undefined : addRun(code, marker);
+  if (marker === code.marker) {
+    return undefined;
+  }
+  // In place: a copy per run would make a long paragraph take quadratic time.
+  code.runs.push(marker);
+  return code;
 };
-
-const addRun = (code: CodeSpan, marker: string): CodeSpan => ({ ...code, runs: [...code.runs, marker] });
 
 /**
  * Whether a tag is in code or in text: backticks that no equal run follows in the paragraph are text, and a closing tag

@@ -293,9 +293,14 @@ export const parseResponse =
                 yield* handleChunk(chunk, out);
               }
 
-              // The outermost block has no partial form while a tag inside of it is open.
-              if (current && tagStack.length === 0) {
+              const [outermost] = tagStack;
+              if (current && !outermost) {
                 yield* emitPartialBlock(current, out);
+              } else if (current && isRuledOut(outermost)) {
+                // Its source is text, so what a tag inside of it holds shows too; any other block has no partial form
+                // while such a tag is open.
+                const text = [...tagStack, current].map(getSource).join('');
+                yield* emitPartialContentBlock({ _tag: 'text', text, pending: true }, out);
               }
               break;
             }
