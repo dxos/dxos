@@ -16,7 +16,11 @@ import * as RowId from './RowId.ts';
 
 export type SqlRow = Record<string, unknown>;
 
-export type EchoJson = Record<string, unknown> & { id: string };
+export type EchoJson = Record<string, unknown> & {
+  'id': string;
+  /** The first key is the row's own: the mount, and its `RowId.foreignId`. */
+  '@meta': { keys: [{ source: string; id: string }] };
+};
 
 export type RowVersion = { kind: 'row'; mount: string; version: string };
 
