@@ -2,13 +2,21 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Annotation, Ref, Type } from '@dxos/echo';
+import { Annotation, Obj, Ref, Type } from '@dxos/echo';
 import { TypeEnum, TypeFormat } from '@dxos/echo/Format';
 import { formatForDisplay } from '@dxos/schema';
 import { getHashHue } from '@dxos/ui-theme';
 import { type Hue } from '@dxos/ui-types';
+import { capitalize } from '@dxos/util';
 
-import { type SchemaField, findType, getTypeFields, getTypeStyle } from '../SchemaDiagram/index.ts';
+import {
+  type SchemaField,
+  findType,
+  getTypeFields,
+  getTypeRefs,
+  getTypeStyle,
+  readRefTargets,
+} from '../SchemaDiagram/index.ts';
 import { shortTypename } from '../Visualization/index.ts';
 
 /** How a card names a type. */
@@ -27,22 +35,26 @@ export type CardField = {
   value: string;
 };
 
+/** A place in the object that holds refs: a field, or a field of a struct, alone or in a list or map. */
 export type CardRef = {
-  property: string;
+  /** The names of the properties that lead to it, joined by dots. */
+  path: string;
   label: string;
   /** Absent when the ref may point at any object. */
   target?: CardType;
   many: boolean;
-  /** How many objects the field refers to; 0 when it is unset. */
+  /** How many refs there are; 0 when it is unset or empty. */
   count: number;
+  /** The key of each ref, in order, when a map holds them. */
+  keys?: string[];
   /** The label of the object a to-one ref points at, when the caller knows it. */
   targetLabel?: string;
 };
 
 export type CardModel = {
   type: CardType;
-  /** Absent when no field names the object. */
-  label?: string;
+  /** What tells the object from others of its type. */
+  label: string;
   fields: CardField[];
   /** How many fields that have a value are left out. */
   hidden: number;
@@ -52,50 +64,44 @@ export type CardModel = {
 export type CardModelOptions = {
   /** Types that refs may point at, which give a ref the icon and hue of its target. */
   types?: readonly Type.AnyEntity[];
-  /** Labels of the objects that to-one refs point at, by property. */
+  /** Labels of the objects that to-one refs point at, by path. */
   refLabels?: Readonly<Record<string, string | undefined>>;
 };
 
 /** Fields a card lists, at most. */
 export const MAX_CARD_FIELDS = 6;
 
-/** Fields that name an object whose type does not say which of its fields is the label. */
-const LABEL_FIELDS = ['name', 'title', 'label'];
-
-/** What a card shows of an object: `values` read through the schema of `type`. Reads refs but never resolves them. */
+/** What a card shows of an object of that type. Reads its refs but never resolves them. */
 export const createCardModel = (
   type: Type.AnyEntity,
-  values: object,
+  object: Obj.Unknown | Obj.Snapshot,
   { types = [], refLabels = {} }: CardModelOptions = {},
 ): CardModel => {
   const known = [type, ...types];
-  const label = labelOf(type, values);
-  const fields: CardField[] = [];
-  const refs: CardRef[] = [];
-  for (const field of getTypeFields(type, types)) {
-    const value: unknown = Reflect.get(values, field.name);
-    const named = { property: field.name, label: field.title ?? field.name };
-    if (field.kind === 'ref') {
-      const count = (Array.isArray(value) ? value : [value]).filter(Ref.isRef).length;
-      const targetLabel = !field.many && count > 0 ? refLabels[field.name] : undefined;
-      refs.push({
-        ...named,
-        ...(field.target && { target: describeType(known, field.target) }),
-        many: field.many,
-        count,
-        ...(targetLabel && { targetLabel }),
-      });
-    } else {
-      const text = formatField(field, value);
-      if (text && text !== label) {
-        fields.push({ ...named, value: text });
-      }
-    }
-  }
+  const schemaFields = getTypeFields(type, types);
+  const label = titleOf(type, schemaFields, object);
+  const fields = schemaFields.flatMap((field): CardField[] => {
+    const value = formatField(field, Reflect.get(object, field.name));
+    return value && value !== label ? [{ property: field.name, label: labelOf(field), value }] : [];
+  });
+  const refs = getTypeRefs(type, types).map((ref): CardRef => {
+    const { path, properties, targets, many, keyed } = ref;
+    const found = readRefTargets(ref, object);
+    const targetLabel = !many && found.length > 0 ? refLabels[path] : undefined;
+    return {
+      path,
+      label: properties.map(labelOf).join(' › '),
+      ...(targets.length === 1 && { target: describeType(known, targets[0]) }),
+      many,
+      count: found.length,
+      ...(keyed && { keys: found.map(({ key }) => key ?? '') }),
+      ...(targetLabel && { targetLabel }),
+    };
+  });
 
   return {
     type: describeType(known, Type.getTypename(type)),
-    ...(label && { label }),
+    label,
     fields: fields.slice(0, MAX_CARD_FIELDS),
     hidden: Math.max(0, fields.length - MAX_CARD_FIELDS),
     refs,
@@ -103,8 +109,9 @@ export const createCardModel = (
 };
 
 /** The card of an object whose type is not registered: all that is known is what the type is called. */
-export const createUntypedCardModel = (typename: string): CardModel => ({
+export const createUntypedCardModel = (typename: string, id: string): CardModel => ({
   type: describeType([], typename),
+  label: shortId(id),
   fields: [],
   hidden: 0,
   refs: [],
@@ -119,11 +126,56 @@ const describeType = (types: readonly Type.AnyEntity[], typename: string): CardT
   };
 };
 
-const labelOf = (type: Type.AnyEntity, values: object): string | undefined =>
-  Annotation.getLabelWithSchema(Type.getSchema(type), values) ??
-  LABEL_FIELDS.map((name): unknown => Reflect.get(values, name)).find(
-    (value): value is string => typeof value === 'string' && value.trim().length > 0,
+/** `placedAt` as `Placed At`. */
+export const readableName = (name: string): string =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map(capitalize)
+    .join(' ');
+
+const labelOf = ({ name, title }: Pick<SchemaField, 'name' | 'title'>): string => title ?? readableName(name);
+
+/** Fields that name an object whose type does not say which of its fields is the label. */
+const TITLE_FIELDS = ['name', 'title', 'label', 'fullName', 'displayName', 'subject', 'key'];
+
+/** A longer text is prose rather than a name. */
+const MAX_TITLE_LENGTH = 60;
+
+const titleOf = (type: Type.AnyEntity, fields: readonly SchemaField[], object: Obj.Unknown | Obj.Snapshot): string => {
+  const textOf = (name: string): string | undefined => {
+    const value: unknown = Reflect.get(object, name);
+    return (typeof value === 'string' && value.trim()) || undefined;
+  };
+  const texts = fields.filter(({ kind, many }) => kind === 'string' && !many).map(({ name }) => textOf(name));
+  return (
+    Annotation.getLabelWithSchema(Type.getSchema(type), object) ??
+    TITLE_FIELDS.map(textOf).find((text) => text !== undefined) ??
+    texts.find((text) => text !== undefined && text.length <= MAX_TITLE_LENGTH && !isTimestamp(text)) ??
+    keyOf(object) ??
+    shortId(object.id)
   );
+};
+
+/** The key the object has in its source; that of a row a mount maps is `<table>/<key>`, with each part URI-encoded. */
+const keyOf = (object: Obj.Unknown | Obj.Snapshot): string | undefined => {
+  const key = Obj.getMeta(object).keys[0]?.id.split('/').at(-1);
+  try {
+    return key && decodeURIComponent(key);
+  } catch {
+    return key;
+  }
+};
+
+/** An id starts with the time it was made, so its end is what differs between objects made together. */
+const shortId = (id: string): string => id.slice(-8);
+
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.,]\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)?$/;
+
+/** Whether a text is a full ISO 8601 date and time. */
+const isTimestamp = (text: string): boolean => ISO_TIMESTAMP.test(text) && !Number.isNaN(Date.parse(text));
 
 /** Formats whose stored value does not read as text. */
 const DISPLAY_FORMATS: Readonly<Record<string, { type: TypeEnum; format: TypeFormat }>> = {
@@ -139,7 +191,8 @@ const MASK = '••••••';
 /** A field's value as text, empty when it has none. */
 const formatField = ({ kind, many }: SchemaField, value: unknown): string => {
   const text = summarize(value);
-  const display = DISPLAY_FORMATS[kind];
+  // A schema often keeps a time as a plain string.
+  const display = DISPLAY_FORMATS[kind === 'string' && isTimestamp(text) ? TypeFormat.DateTime : kind];
   if (!text || many) {
     return text;
   }

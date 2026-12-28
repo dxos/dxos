@@ -19,8 +19,10 @@ export type SchemaField = {
   title?: string;
   /** `string`, `number`, `boolean`, `enum`, `object`, `record`, `union`, `any`, `ref`, or the name of the format. */
   kind: string;
-  /** Whether the field holds an array of the kind. */
+  /** Whether the field holds several of the kind. */
   many: boolean;
+  /** Whether those are held in a map, by key, rather than in an array. */
+  keyed?: boolean;
   /** The typename a `ref` points at; absent when it may point at any object. */
   target?: string;
 };
@@ -97,8 +99,9 @@ export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel
       ...getTypeStyle(type),
       fields,
     });
-    for (const { path, target, many, owned } of readRefs(ast, resolve)) {
-      addEdge(typename, target, path, !many ? 'many-to-one' : owned ? 'one-to-many' : 'many-to-many');
+    for (const { path, targets, many, owned } of readRefs(ast, resolve)) {
+      const cardinality = !many ? 'many-to-one' : owned ? 'one-to-many' : 'many-to-many';
+      targets.forEach((target) => addEdge(typename, target, path, cardinality));
     }
   }
 
@@ -121,6 +124,36 @@ export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel
 /** The fields of a type in schema order, but its id; `types` name the targets of refs to types stored in a space. */
 export const getTypeFields = (type: Type.AnyEntity, types: readonly Type.AnyEntity[] = []): SchemaField[] =>
   readFields(Type.getSchema(type).ast, createResolver([type, ...types]));
+
+/** Every place in a type that holds refs, in schema order; `types` name the targets as for `getTypeFields`. */
+export const getTypeRefs = (type: Type.AnyEntity, types: readonly Type.AnyEntity[] = []): SchemaRef[] =>
+  readRefs(Type.getSchema(type).ast, createResolver([type, ...types]));
+
+/** A ref found in an object, with the key of the map that holds it. */
+export type RefTarget = { ref: Ref.Unknown; key?: string };
+
+/** The refs that `value`, an object of the type, holds at that place. */
+export const readRefTargets = ({ routes }: Pick<SchemaRef, 'routes'>, value: object): RefTarget[] =>
+  routes.flatMap((route) => followRoute(value, route));
+
+const followRoute = (value: unknown, [step, ...rest]: RefRoute, key?: string): RefTarget[] => {
+  if (!step) {
+    return Ref.isRef(value) ? [{ ref: value, ...(key !== undefined && { key }) }] : [];
+  }
+  if (typeof value !== 'object' || value === null || Ref.isRef(value)) {
+    return [];
+  }
+  switch (step.kind) {
+    case 'property':
+      return followRoute(Reflect.get(value, step.name), rest, key);
+    case 'items':
+      return Array.isArray(value) ? value.slice(step.from).flatMap((item) => followRoute(item, rest, key)) : [];
+    case 'entries':
+      return Object.entries(value)
+        .filter(([name]) => !step.except.includes(name))
+        .flatMap(([name, entry]) => followRoute(entry, rest, key === undefined ? name : `${key}/${name}`));
+  }
+};
 
 /** The typename a type's URI names, unless it stands for any object. */
 const typenameOf = (uri: string | undefined): string | undefined => {
@@ -165,10 +198,25 @@ const createResolver = (types: readonly Type.AnyEntity[]): Resolve => {
   return (uri) => typenames.get(uri) ?? typenameOf(uri);
 };
 
-/** The type of a property without what wraps it: an optional marker, and the thunk of a type that refers to itself. */
+/** The type of a property without what wraps it: a union with nothing, and the thunk of a type that refers to itself. */
 const unwrap = (ast: SchemaAST.AST): SchemaAST.AST => {
-  const inner = SchemaEx.unwrapOptional(ast);
-  return SchemaAST.isSuspend(inner) ? unwrap(inner.thunk()) : inner;
+  if (SchemaAST.isSuspend(ast)) {
+    return unwrap(ast.thunk());
+  }
+  const present = SchemaAST.isUnion(ast) ? ast.types.filter(({ _tag }) => _tag !== 'Undefined' && _tag !== 'Null') : [];
+  return SchemaAST.isUnion(ast) && present.length === 1 && ast.types.length > 1 ? unwrap(present[0]) : ast;
+};
+
+/** What an array or a map holds, through any depth of them; a type that is neither holds itself. */
+const contentOf = (ast: SchemaAST.AST): { inner: SchemaAST.AST; many: boolean; keyed: boolean } => {
+  const element = SchemaEx.getArrayElementType(ast);
+  if (element) {
+    return { ...contentOf(unwrap(element)), many: true };
+  }
+  if (SchemaAST.isObjects(ast) && ast.propertySignatures.length === 0 && ast.indexSignatures.length === 1) {
+    return { ...contentOf(unwrap(ast.indexSignatures[0].type)), many: true, keyed: true };
+  }
+  return { inner: ast, many: false, keyed: false };
 };
 
 /** Every object has an id, so it says nothing about the type. */
@@ -181,16 +229,21 @@ const readFields = (ast: SchemaAST.AST, resolve: Resolve): SchemaField[] =>
     const format = kindOfFormat(type) ?? kindOfFormat(property.type);
     const element = format ? undefined : SchemaEx.getArrayElementType(type);
     const inner = element ? unwrap(element) : type;
-    const uri = Ref.getReferenceTarget(inner);
-    const target = uri && resolve(uri);
     const title = titleOf(property.type);
-    return {
-      name: String(property.name),
-      ...(title && { title }),
-      kind: uri ? 'ref' : (format ?? kindOf(inner)),
-      many: element !== undefined,
-      ...(target && { target }),
-    };
+    const named = { name: String(property.name), ...(title && { title }) };
+    const content = contentOf(type);
+    const uri = Ref.getReferenceTarget(content.inner);
+    if (uri) {
+      const target = resolve(uri);
+      return {
+        ...named,
+        kind: 'ref',
+        many: content.many,
+        ...(content.keyed && { keyed: true }),
+        ...(target && { target }),
+      };
+    }
+    return { ...named, kind: format ?? kindOf(inner), many: element !== undefined };
   });
 
 /** Titles the shared format schemas carry, which a property that uses one as it is inherits. */
@@ -246,45 +299,89 @@ const kindOf = (ast: SchemaAST.AST): string => {
   }
 };
 
-type SchemaRef = { path: string; target: string; many: boolean; owned: boolean };
+/** One step from an object towards the refs in it; `entries` leaves out the properties the schema declares by name. */
+type RefStep =
+  | { kind: 'property'; name: string }
+  | { kind: 'items'; from: number }
+  | { kind: 'entries'; except: string[] };
 
-/** Every typed ref in the schema, those inside nested structs, arrays and unions included, once for each path. */
+type RefRoute = readonly RefStep[];
+
+/** A place in a type that holds refs. */
+export type SchemaRef = {
+  /** The names of the properties that lead to it, joined by dots. */
+  path: string;
+  /** Those properties, with the titles the schema gives them. */
+  properties: Pick<SchemaField, 'name' | 'title'>[];
+  /** The typenames the refs point at; none when they may point at any object. */
+  targets: string[];
+  /** Whether an array or a map on the way makes several refs possible. */
+  many: boolean;
+  /** Whether a map on the way gives each ref a key. */
+  keyed: boolean;
+  /** Whether the object is the parent of what it refers to. */
+  owned: boolean;
+  /** The ways to read the refs from an object, of which a union may have several. */
+  routes: RefRoute[];
+};
+
+type RefVisit = Pick<SchemaRef, 'properties' | 'owned'> & { route: RefRoute };
+
+/** Every ref in the schema, those inside nested structs, arrays, maps and unions included, once for each path. */
 const readRefs = (root: SchemaAST.AST, resolve: Resolve): SchemaRef[] => {
   const refs = new Map<string, SchemaRef>();
-  const visit = (node: SchemaAST.AST, at: Omit<SchemaRef, 'target'>, ancestors: readonly SchemaAST.AST[]): void => {
+  const addRef = ({ properties, owned, route }: RefVisit, target: string | undefined) => {
+    const path = properties.map(({ name }) => name).join('.');
+    const known = refs.get(path);
+    const isKnown = known?.routes.some((other) => JSON.stringify(other) === JSON.stringify(route));
+    refs.set(path, {
+      path,
+      properties,
+      targets: [...new Set([...(known?.targets ?? []), ...(target ? [target] : [])])],
+      many: known?.many || route.some(({ kind }) => kind !== 'property'),
+      keyed: known?.keyed || route.some(({ kind }) => kind === 'entries'),
+      owned: known?.owned || owned,
+      routes: [...(known?.routes ?? []), ...(isKnown ? [] : [route])],
+    });
+  };
+  const visit = (node: SchemaAST.AST, at: RefVisit, ancestors: readonly SchemaAST.AST[]): void => {
     const ast = unwrap(node);
     if (ancestors.includes(ast)) {
       return;
     }
     const uri = Ref.getReferenceTarget(ast);
     if (uri) {
-      const target = resolve(uri);
-      target && refs.set(`${at.path}>${target}`, { ...at, target });
+      addRef(at, resolve(uri));
       return;
     }
     const below = [...ancestors, ast];
+    const follow = (type: SchemaAST.AST, step: RefStep, next: Partial<RefVisit> = {}) =>
+      visit(type, { ...at, ...next, route: [...at.route, step] }, below);
     switch (ast._tag) {
       case 'Objects':
-        propertiesOf(ast).forEach((property) => {
-          const name = String(property.name);
-          visit(
-            property.type,
-            { ...at, path: at.path ? `${at.path}.${name}` : name, owned: isOwner(property.type) },
-            below,
+        propertiesOf(ast).forEach(({ name: key, type }) => {
+          const name = String(key);
+          const title = titleOf(type);
+          follow(
+            type,
+            { kind: 'property', name },
+            { properties: [...at.properties, { name, ...(title && { title }) }], owned: isOwner(type) },
           );
         });
-        ast.indexSignatures.forEach(({ type }) => visit(type, { ...at, many: true }, below));
+        ast.indexSignatures.forEach(({ type }) =>
+          follow(type, { kind: 'entries', except: ast.propertySignatures.map(({ name }) => String(name)) }),
+        );
         break;
       case 'Arrays':
-        ast.elements.forEach((element) => visit(element, at, below));
-        ast.rest.forEach((element) => visit(element, { ...at, many: true }, below));
+        ast.elements.forEach((element, index) => follow(element, { kind: 'property', name: String(index) }));
+        ast.rest.forEach((element) => follow(element, { kind: 'items', from: ast.elements.length }));
         break;
       case 'Union':
         ast.types.forEach((type) => visit(type, at, below));
         break;
     }
   };
-  visit(root, { path: '', many: false, owned: false }, []);
+  visit(root, { properties: [], owned: false, route: [] }, []);
   return [...refs.values()];
 };
 

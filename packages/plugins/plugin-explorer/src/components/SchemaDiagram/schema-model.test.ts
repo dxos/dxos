@@ -7,7 +7,7 @@ import { describe, test } from 'vitest';
 
 import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 
-import { createSchemaModel } from './schema-model.ts';
+import { createSchemaModel, getTypeRefs, readRefTargets } from './schema-model.ts';
 
 describe('createSchemaModel', () => {
   test('makes a box per type, with the name and kind of each field but its id', ({ expect }) => {
@@ -52,6 +52,65 @@ describe('createSchemaModel', () => {
       { name: 'history', kind: 'object', many: true },
       { name: 'subject', kind: 'ref', many: false },
     ]);
+  });
+
+  test('reads lists and maps of refs, however they are wrapped', ({ expect }) => {
+    const { entities } = createSchemaModel([Team, Company]);
+    const target = 'com.example.type.company';
+    expect(entities[0].fields).toEqual([
+      { name: 'clients', kind: 'ref', many: true, target },
+      { name: 'partners', kind: 'ref', many: true, target },
+      { name: 'rivals', kind: 'ref', many: true, target },
+      { name: 'former', kind: 'ref', many: false, target },
+      { name: 'byRole', kind: 'ref', many: true, keyed: true, target },
+      { name: 'byRegion', kind: 'ref', many: true, keyed: true, target },
+      { name: 'members', kind: 'object', many: true },
+      { name: 'lead', kind: 'object', many: false },
+      { name: 'offices', kind: 'record', many: false },
+      { name: 'labels', kind: 'record', many: false },
+    ]);
+    expect(edgesOf(Team, Company).map(([, label, , cardinality]) => [label, cardinality])).toEqual([
+      ['clients', 'many-to-many'],
+      ['partners', 'many-to-many'],
+      ['rivals', 'many-to-many'],
+      ['former', 'many-to-one'],
+      ['byRole', 'many-to-many'],
+      ['byRegion', 'many-to-many'],
+      ['members.company', 'many-to-many'],
+      ['lead.company', 'many-to-one'],
+      ['offices.company', 'many-to-many'],
+    ]);
+  });
+
+  test('finds the targets of a ref in a value, with the keys that lead to them', ({ expect }) => {
+    const [first, second, third] = ['A', 'B', 'C'].map((name) => Ref.make(makeCompany(name)));
+    const team = {
+      clients: [first, second],
+      byRole: { buyer: first, seller: second },
+      byRegion: { north: [first, second], south: [third] },
+      members: [{ role: 'buyer', company: first }, { role: 'none' }],
+      lead: { company: third },
+      offices: { company: { company: second } },
+    };
+    const read = Object.fromEntries(getTypeRefs(Team).map((ref) => [ref.path, readRefTargets(ref, team)]));
+    expect(read).toEqual({
+      'clients': [{ ref: first }, { ref: second }],
+      'partners': [],
+      'rivals': [],
+      'former': [],
+      'byRole': [
+        { key: 'buyer', ref: first },
+        { key: 'seller', ref: second },
+      ],
+      'byRegion': [
+        { key: 'north', ref: first },
+        { key: 'north', ref: second },
+        { key: 'south', ref: third },
+      ],
+      'members.company': [{ ref: first }],
+      'lead.company': [{ ref: third }],
+      'offices.company': [{ key: 'company', ref: second }],
+    });
   });
 
   test('ends a ref to a type that is not listed on a missing box', ({ expect }) => {
@@ -99,6 +158,24 @@ class Company extends Type.makeObject<Company>(DXN.make('com.example.type.compan
     address: Schema.Struct({ city: Schema.String }),
     aliases: Schema.Array(Schema.String),
   }).pipe(Annotation.IconAnnotation.set({ icon: 'ph--building-office--regular', hue: 'indigo' })),
+) {}
+
+const makeCompany = (name: string) =>
+  Obj.make(Company, { name, active: true, address: { city: 'Paris' }, aliases: [] });
+
+class Team extends Type.makeObject<Team>(DXN.make('com.example.type.team', '0.1.0'))(
+  Schema.Struct({
+    clients: Schema.Array(Ref.Ref(Company)),
+    partners: Schema.optional(Schema.mutable(Schema.Array(Ref.Ref(Company)))),
+    rivals: Schema.Union([Schema.Undefined, Schema.Array(Ref.Ref(Company))]),
+    former: Schema.UndefinedOr(Ref.Ref(Company)),
+    byRole: Schema.optional(Schema.Record(Schema.String, Ref.Ref(Company))),
+    byRegion: Schema.optional(Schema.Record(Schema.String, Schema.Array(Ref.Ref(Company)))),
+    members: Schema.Array(Schema.Struct({ role: Schema.String, company: Schema.optional(Ref.Ref(Company)) })),
+    lead: Schema.optional(Schema.Struct({ company: Ref.Ref(Company) })),
+    offices: Schema.optional(Schema.Record(Schema.String, Schema.Struct({ company: Ref.Ref(Company) }))),
+    labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  }),
 ) {}
 
 class Note extends Type.makeObject<Note>(DXN.make('com.example.type.note', '0.2.0'))(

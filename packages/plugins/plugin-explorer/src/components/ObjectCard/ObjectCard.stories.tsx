@@ -3,10 +3,11 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import * as Schema from 'effect/Schema';
 import React, { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
-import { Obj, Ref } from '@dxos/echo';
+import { Annotation, DXN, Obj, Ref, Type } from '@dxos/echo';
 import { Order, OrderItem, Product, Work } from '@dxos/echo-orm/testing';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
@@ -16,6 +17,19 @@ import { File, Milestone, Organization, Person, Task } from '@dxos/types';
 import { translations } from '#translations';
 
 import { ObjectCard, type ObjectCardProps } from './ObjectCard.tsx';
+
+/** Holds refs in every way a type can: in a list, in a map, in a list of structs and in a struct. */
+class Production extends Type.makeObject<Production>(DXN.make('com.example.type.production', '0.1.0'))(
+  Schema.Struct({
+    name: Schema.String,
+    openedAt: Schema.String,
+    sources: Schema.Array(Ref.Ref(Work)),
+    castByRole: Schema.Record(Schema.String, Ref.Ref(Person.Person)),
+    crew: Schema.Array(Schema.Struct({ job: Schema.String, person: Ref.Ref(Person.Person) })),
+    venue: Schema.Struct({ hall: Schema.String, owner: Ref.Ref(Organization.Organization) }),
+    understudies: Schema.optional(Schema.Record(Schema.String, Ref.Ref(Person.Person))),
+  }).pipe(Annotation.IconAnnotation.set({ icon: 'ph--mask-happy--regular', hue: 'rose' })),
+) {}
 
 const TYPES = [
   Order,
@@ -55,7 +69,9 @@ const work = Obj.make(Work, {
   authors: [Ref.make(person), Ref.make(colleague)],
 });
 
+// The rows a mount maps carry the key of their row, which is all that names an order.
 const order = Obj.make(Order, {
+  [Obj.Meta]: { keys: [{ source: 'sales', id: 'orders/SO-000007' }] },
   total: 412_50,
   placedAt: '2025-03-04T09:30:00.000Z',
   state: 'paid',
@@ -64,11 +80,31 @@ const order = Obj.make(Order, {
 
 const product = Obj.make(Product, { label: 'Brass Gear Wheel', price: 137_50 });
 
+const nextOrder = Obj.make(Order, {
+  [Obj.Meta]: { keys: [{ source: 'sales', id: 'orders/SO-000008' }] },
+  total: 96_00,
+  placedAt: '2025-03-06T15:45:00.000Z',
+  state: 'open',
+});
+
 const item = Obj.make(OrderItem, {
+  [Obj.Meta]: { keys: [{ source: 'sales', id: 'order_items/112' }] },
   order: Ref.make(order),
   product: Ref.make(product),
   quantity: 3,
   unitPrice: 137_50,
+});
+
+const production = Obj.make(Production, {
+  name: 'The Difference Engine',
+  openedAt: '2025-06-01T19:30:00.000Z',
+  sources: [Ref.make(work)],
+  castByRole: { ada: Ref.make(person), charles: Ref.make(colleague) },
+  crew: [
+    { job: 'director', person: Ref.make(colleague) },
+    { job: 'lighting', person: Ref.make(person) },
+  ],
+  venue: { hall: 'Main Hall', owner: Ref.make(organization) },
 });
 
 const milestone = Obj.make(Milestone.Milestone, { name: 'First run' });
@@ -93,9 +129,9 @@ const DefaultStory = ({ selectedRef: initialRef, onRefSelect, ...props }: Object
       <ObjectCard
         {...props}
         selectedRef={selectedRef}
-        onRefSelect={(property) => {
-          setSelectedRef(property);
-          onRefSelect?.(property);
+        onRefSelect={(path) => {
+          setSelectedRef(path);
+          onRefSelect?.(path);
         }}
       />
       <p className='text-sm text-fg-muted' data-testid='readout'>
@@ -111,13 +147,14 @@ const LIST: ObjectCardProps[] = [
   { object: task, refLabels: { milestone: 'First run' } },
   { object: work },
   { object: order, refLabels: { contact: 'Ada Lovelace' } },
+  { object: nextOrder },
   { object: item, refLabels: { product: 'Brass Gear Wheel' } },
   { object: product },
 ];
 
 const TypesStory = () => {
   const [current, setCurrent] = useState(organization.id);
-  const [ref, setRef] = useState<{ id: string; property: string }>();
+  const [ref, setRef] = useState<{ id: string; path: string }>();
   return (
     <ScrollArea.Root orientation='vertical' classNames='w-80 h-dvh'>
       <ScrollArea.Viewport classNames='p-2 space-y-2'>
@@ -128,14 +165,14 @@ const TypesStory = () => {
             object={object}
             types={TYPES}
             selected={object.id === current}
-            selectedRef={ref?.id === object.id ? ref.property : undefined}
+            selectedRef={ref?.id === object.id ? ref.path : undefined}
             onSelect={() => {
               setCurrent(object.id);
               setRef(undefined);
             }}
-            onRefSelect={(property) => {
+            onRefSelect={(path) => {
               setCurrent(object.id);
-              setRef({ id: object.id, property });
+              setRef({ id: object.id, path });
             }}
           />
         ))}
@@ -197,6 +234,29 @@ export const Refs: Story = {
     // An unset ref leads nowhere, so the keys pass over it to the next one that is set.
     await userEvent.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => expect(canvas.getByTestId('readout')).toHaveTextContent('milestone'));
+  },
+};
+
+/** Refs held in a list, in a map, in a list of structs, in a struct, and in a map that is not set. */
+export const Collections: Story = {
+  render: ({ onRefSelect }) => (
+    <DefaultStory
+      object={production}
+      types={TYPES}
+      refLabels={{ 'venue.owner': 'Analytical Engines' }}
+      onRefSelect={onRefSelect}
+    />
+  ),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const cast = await canvas.findByRole('option', { name: /Cast By Role/ });
+    await expect(cast).toHaveTextContent('Person 2');
+    await userEvent.click(cast);
+    await waitFor(() => expect(canvas.getByTestId('readout')).toHaveTextContent('castByRole'));
+    await expect(args.onRefSelect).toHaveBeenCalledWith('castByRole');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(canvas.getByTestId('readout')).toHaveTextContent('crew.person'));
+    await expect(canvas.getByRole('option', { name: /Understudies/ })).toHaveAttribute('aria-disabled', 'true');
   },
 };
 

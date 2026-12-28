@@ -9,7 +9,7 @@ import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import { Order, OrderItem, Product, Work } from '@dxos/echo-orm/testing';
 import { Organization, Person } from '@dxos/types';
 
-import { MAX_CARD_FIELDS, createCardModel, createUntypedCardModel } from './card-model.ts';
+import { MAX_CARD_FIELDS, createCardModel, createUntypedCardModel, readableName } from './card-model.ts';
 
 describe('createCardModel', () => {
   test('names the object, its type and the fields that have a value', ({ expect }) => {
@@ -31,11 +31,11 @@ describe('createCardModel', () => {
       },
       label: 'Acme',
       fields: [
-        { property: 'website', label: 'website', value: 'https://acme.example.com' },
+        { property: 'website', label: 'Website', value: 'https://acme.example.com' },
         { property: 'status', label: 'Stage', value: 'lead' },
-        { property: 'founded', label: 'founded', value: '2026-03-04' },
-        { property: 'active', label: 'active', value: 'false' },
-        { property: 'employees', label: 'employees', value: '0' },
+        { property: 'founded', label: 'Founded', value: '2026-03-04' },
+        { property: 'active', label: 'Active', value: 'false' },
+        { property: 'employees', label: 'Employees', value: '0' },
       ],
       hidden: 0,
       refs: [],
@@ -77,9 +77,9 @@ describe('createCardModel', () => {
   test('caps the fields and counts the rest', ({ expect }) => {
     const names = Array.from({ length: MAX_CARD_FIELDS + 2 }, (_, index) => `field${index}`);
     const Wide = Type.makeObject(DXN.make('com.example.type.wide', '0.1.0'))(
-      Schema.Struct(Object.fromEntries(names.map((name) => [name, Schema.String]))),
+      Schema.Struct(Object.fromEntries(['name', ...names].map((name) => [name, Schema.String]))),
     );
-    const wide = Obj.make(Wide, Object.fromEntries(names.map((name) => [name, `value of ${name}`])));
+    const wide = Obj.make(Wide, Object.fromEntries(['name', ...names].map((name) => [name, `value of ${name}`])));
     const { fields, hidden } = createCardModel(Wide, wide);
     expect(fields.map(({ property }) => property)).toEqual(names.slice(0, MAX_CARD_FIELDS));
     expect(hidden).toBe(2);
@@ -91,7 +91,7 @@ describe('createCardModel', () => {
     const set = Obj.make(Person.Person, { fullName: 'Ada', organization: Ref.make(organization) });
     const [ref] = createCardModel(Person.Person, set, { types }).refs;
     expect(ref).toEqual({
-      property: 'organization',
+      path: 'organization',
       label: 'Employer',
       target: expect.objectContaining({ name: 'Organization', icon: 'ph--building-office--regular' }),
       many: false,
@@ -102,15 +102,13 @@ describe('createCardModel', () => {
     expect(createCardModel(Person.Person, set, { types, refLabels }).refs[0].targetLabel).toBe('Acme');
 
     const [unset] = createCardModel(Person.Person, Obj.make(Person.Person, { fullName: 'Ada' }), { refLabels }).refs;
-    expect(unset).toMatchObject({ property: 'organization', count: 0 });
+    expect(unset).toMatchObject({ path: 'organization', count: 0 });
     expect(unset.targetLabel).toBeUndefined();
   });
 
   test('has a target without a type for a ref to any object', ({ expect }) => {
     const note = Obj.make(Note, { text: 'Hello', subject: Ref.make(Obj.make(Company, { name: 'Acme' })) });
-    expect(createCardModel(Note, note).refs).toEqual([
-      { property: 'subject', label: 'subject', many: false, count: 1 },
-    ]);
+    expect(createCardModel(Note, note).refs).toEqual([{ path: 'subject', label: 'Subject', many: false, count: 1 }]);
   });
 
   test('reads the types that a mount maps', ({ expect }) => {
@@ -118,11 +116,10 @@ describe('createCardModel', () => {
     const work = createCardModel(Work, Obj.make(Work, { title: 'Notes', year: 1843, citations: 7, authors }));
     expect(work.label).toBe('Notes');
     expect(work.fields.map(({ value }) => value)).toEqual(['1843', '7']);
-    expect(work.refs).toMatchObject([{ property: 'authors', target: { name: 'Person' }, many: true, count: 2 }]);
+    expect(work.refs).toMatchObject([{ path: 'authors', target: { name: 'Person' }, many: true, count: 2 }]);
 
     const order = Obj.make(Order, { total: 1200, placedAt: '2025-01-02T03:04:05.000Z', state: 'paid' });
     const orderModel = createCardModel(Order, order);
-    expect(orderModel.label).toBeUndefined();
     expect(orderModel.fields.map(({ property }) => property)).toEqual(['total', 'placedAt', 'state']);
 
     const product = Obj.make(Product, { label: 'Lamp', price: 1200 });
@@ -140,7 +137,95 @@ describe('createCardModel', () => {
   });
 
   test('names a type that is not registered', ({ expect }) => {
-    expect(createUntypedCardModel('com.example.type.gone')).toMatchObject({ type: { name: 'Gone' }, refs: [] });
+    const { id } = Obj.make(Company, { name: 'Acme' });
+    expect(createUntypedCardModel('com.example.type.gone', id)).toMatchObject({
+      type: { name: 'Gone' },
+      label: id.slice(-8),
+      refs: [],
+    });
+  });
+
+  test('has a row for each list, map and nested field of refs', ({ expect }) => {
+    const [ada, grace, alan] = ['Ada', 'Grace', 'Alan'].map((fullName) =>
+      Ref.make(Obj.make(Person.Person, { fullName })),
+    );
+    const squad = Obj.make(Squad, {
+      name: 'Red',
+      reviewers: [ada, grace],
+      peopleByRole: { lead: ada, editor: grace, critic: alan },
+      members: [{ role: 'author', person: ada }, { role: 'guest' }, { role: 'editor', person: grace }],
+      owner: { note: 'since May', person: alan },
+    });
+    const { refs, fields } = createCardModel(Squad, squad, { refLabels: { 'owner.person': 'Alan', 'reviewers': 'x' } });
+    const target = expect.objectContaining({ name: 'Person' });
+    expect(refs).toEqual([
+      { path: 'reviewers', label: 'Reviewers', target, many: true, count: 2 },
+      {
+        path: 'peopleByRole',
+        label: 'People By Role',
+        target,
+        many: true,
+        count: 3,
+        keys: ['lead', 'editor', 'critic'],
+      },
+      { path: 'members.person', label: 'Members › Person', target, many: true, count: 2 },
+      { path: 'owner.person', label: 'Owned By › Person', target, many: false, count: 1, targetLabel: 'Alan' },
+    ]);
+    expect(fields).toEqual([
+      { property: 'members', label: 'Members', value: 'author, guest, editor' },
+      { property: 'owner', label: 'Owned By', value: 'since May' },
+    ]);
+
+    const empty = createCardModel(Squad, Obj.make(Squad, { name: 'Blue', peopleByRole: {}, reviewers: [] }));
+    expect(empty.refs.map(({ path, count, keys }) => [path, count, keys])).toEqual([
+      ['reviewers', 0, undefined],
+      ['peopleByRole', 0, []],
+      ['members.person', 0, undefined],
+      ['owner.person', 0, undefined],
+    ]);
+  });
+
+  test('titles an object by its label, a naming field, a short text, its key, then its id', ({ expect }) => {
+    const title = (values: Omit<Obj.MakeProps<typeof Loose>, 'id'>) =>
+      createCardModel(Loose, Obj.make(Loose, values)).label;
+    const text = 'Paris';
+    expect(title({ text, code: 'x', name: 'Acme' })).toBe('Acme');
+    expect(title({ text, key: 'K-1', name: ' ' })).toBe('K-1');
+    expect(title({ at: '2025-01-02T03:04:05Z', site: 'https://example.com', state: 'open', code: 'x', text })).toBe(
+      'x',
+    );
+    expect(title({ code: 'word '.repeat(40), text })).toBe('Paris');
+
+    const keyed = (id: string) => title({ [Obj.Meta]: { keys: [{ source: 'sales', id }] }, state: 'open' });
+    expect(keyed('orders/SO-000007')).toBe('SO-000007');
+    expect(keyed('orders/a%2Fb')).toBe('a/b');
+    expect(keyed('orders/100%')).toBe('100%');
+    expect(keyed('42')).toBe('42');
+
+    const bare = Obj.make(Loose, { state: 'open' });
+    expect(createCardModel(Loose, bare).label).toBe(bare.id.slice(-8));
+  });
+
+  test('shows a full ISO timestamp as a date and time, and no other text', ({ expect }) => {
+    const at = new Date(2025, 2, 4, 9, 30);
+    const show = (text: string) => valuesOf(createCardModel(Loose, Obj.make(Loose, { name: 'x', text }))).text;
+    expect(show(at.toISOString())).toBe('2025-03-04 09:30:00');
+    expect(show('2025-03-04T09:30')).toBe('2025-03-04 09:30:00');
+    for (const text of ['2025-03-04', '2025', '2025-99-99T99:99:99Z', 'Due 2025-03-04T09:30:00Z', '12']) {
+      expect(show(text)).toBe(text);
+    }
+  });
+
+  test('makes the name of a property readable', ({ expect }) => {
+    expect(['placedAt', 'emails', 'imageURL', 'URLPath', 'line_2', 'dueDate2', 'Name'].map(readableName)).toEqual([
+      'Placed At',
+      'Emails',
+      'Image URL',
+      'URL Path',
+      'Line 2',
+      'Due Date2',
+      'Name',
+    ]);
   });
 });
 
@@ -176,6 +261,32 @@ class Nested extends Type.makeObject<Nested>(DXN.make('com.example.type.nested',
     address: Schema.Struct({ city: Schema.String, zip: Schema.String }),
     emails: Schema.Array(Schema.Struct({ label: Schema.optional(Schema.String), value: Format.Email })),
     empty: Schema.Array(Schema.String),
+  }),
+) {}
+
+class Squad extends Type.makeObject<Squad>(DXN.make('com.example.type.squad', '0.1.0'))(
+  Schema.Struct({
+    name: Schema.String,
+    reviewers: Schema.optional(Schema.Array(Ref.Ref(Person.Person))),
+    peopleByRole: Schema.optional(Schema.Record(Schema.String, Ref.Ref(Person.Person))),
+    members: Schema.optional(
+      Schema.Array(Schema.Struct({ role: Schema.String, person: Schema.optional(Ref.Ref(Person.Person)) })),
+    ),
+    owner: Schema.optional(
+      Schema.Struct({ note: Schema.String, person: Ref.Ref(Person.Person) }).annotate({ title: 'Owned By' }),
+    ),
+  }),
+) {}
+
+class Loose extends Type.makeObject<Loose>(DXN.make('com.example.type.loose', '0.1.0'))(
+  Schema.Struct({
+    at: Schema.optional(Schema.String),
+    site: Schema.optional(Format.URL),
+    state: Schema.optional(Schema.Literals(['open', 'closed'])),
+    code: Schema.optional(Schema.String),
+    text: Schema.optional(Schema.String),
+    name: Schema.optional(Schema.String),
+    key: Schema.optional(Schema.String),
   }),
 ) {}
 

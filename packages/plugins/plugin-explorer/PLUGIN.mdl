@@ -124,8 +124,8 @@ component SchemaDiagram
 ```mdl
 component ObjectCard
   desc: |
-    An object drawn from the schema of its type: a header, the fields that have a value, and a row for each ref field.
-    Subscribes to its own object and loads nothing else. A column of the object browser is to be a list of these.
+    An object drawn from the schema of its type: a header, the fields that have a value, and a row for each field
+    that holds a ref or a collection of refs. Subscribes to its own object and loads nothing else. A column of the object browser is to be a list of these.
   props:
     object: Obj.Unknown
     types?: Type.AnyEntity[]            # give a ref the icon and hue of its target
@@ -281,15 +281,17 @@ feat F-5: Schema Diagram
 feat F-6: Object Card
   uses: [ObjectCard]
 
-  req F-6.1: The header shows the icon and hue of the object's type, the object's label and the type's short name; an object without a label shows the type's name in its place.
-  req F-6.2: Each field that has a value and is no ref is a row of its title, or its property name, and its value as text of at most two lines; at most 6 are shown, and the rest are counted.
-  req F-6.3: Each ref field is a separate row that shows the icon and short name of its target type, the label of a to-one target when the caller gives it, and the count of a to-many ref.
-  req F-6.4: A ref field that is not set is a dimmed row that cannot be selected.
+  req F-6.1: The header shows the icon and hue of the object's type, the object's title and the type's short name. The title is the first of these that the object has: its label by the schema, a field with a conventional name (name, title, label, fullName, displayName, subject, key), a plain text of at most 60 characters, the last part of its first foreign key, the last 8 characters of its id.
+  req F-6.2: Each field that has a value and is no ref is a row of its title, or its property name written as words, and its value as text of at most two lines; at most 6 are shown, and the rest are counted.
+  req F-6.3: Each place in the type that holds refs (a field, an array, a map, or any of these inside a struct or a collection of structs) is a separate row that shows the icon and short name of its target type, the label of a to-one target when the caller gives it, and the count of refs in a collection.
+  req F-6.4: A ref that is not set, or a collection without refs, is a dimmed row that cannot be selected.
   req F-6.5:
     when: a ref row is clicked, or Enter or Space is pressed on it
-    then: onRefSelect is called with the property, and onSelect is not called
+    then: onRefSelect is called with the row's path, and onSelect is not called
 
   req F-6.6: The selection's outline is on the card, or on its selected ref row, never on both.
+  req F-6.7: The row of a map of refs carries the key of each ref in the card's model.
+  req F-6.8: A plain string that is a full ISO 8601 date and time is shown as a local date and time.
 ```
 
 ## Acceptance
@@ -678,6 +680,53 @@ decision D-27: A card shows at most 6 fields, and every ref. Fills in [D-16].
   for: user:richburdon
   affects: [F-6.2]
   why: Several cards then fit a column, and a ref left out could not be followed.
+```
+
+```mdl
+decision D-28: A field that holds an array or a map of refs is a ref row of the card.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ObjectCard, F-6.3]
+```
+
+```mdl
+decision D-29: A ref inside a struct, or inside a collection of structs, has a row named by its path, which counts the refs of every element. Amends [D-24]. Fills in [D-28].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.3, F-6.5]
+  why: The ERD already draws an edge for each such path, and the next column can follow it.
+  rejected:
+    - The name of the outer field alone: a struct may hold several refs, as the assignee of a task does.
+```
+
+```mdl
+decision D-30: A card is titled by its label, a naming field, a short text, its foreign key, then its id, in that order. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.1]
+  why: Rows of a mapped table often have no field that names them, and cards with one title cannot be told apart.
+```
+
+```mdl
+decision D-31: A property without a title is shown as words, `placedAt` as `Placed At`. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.2, F-6.3]
+  why: It then reads like the titled ones beside it.
+```
+
+```mdl
+decision D-32: A string without a format that is a full ISO 8601 date and time is shown as a local date and time. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.8]
+  why: Schemas of mapped tables keep times as plain strings.
+  rejected:
+    - Every string that parses as a date: it would rewrite years and numbers.
 ```
 
 ## Appendix: Extension Definitions

@@ -21,12 +21,12 @@ const DEFAULT_ICON = 'ph--cube--regular';
 /** The name of a field takes a fixed track, so that values line up down a card and from card to card. */
 const FIELD_COLUMNS = ['5.5rem', 'fill'] as const;
 
-const RefItem = ({ property, label, target, many, count, targetLabel }: CardRef) => {
+const RefItem = ({ path, label, target, many, count, targetLabel }: CardRef) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   return (
-    <Listbox.Item id={property} data-testid='object-card.ref' data-property={property}>
+    <Listbox.Item id={path} data-testid='object-card.ref' data-path={path}>
       <Listbox.ItemIcon icon={target?.icon ?? DEFAULT_ICON} hue={target?.hue} />
-      <Listbox.ItemText>{label}</Listbox.ItemText>
+      <Listbox.ItemText title={label}>{label}</Listbox.ItemText>
       {targetLabel && <Listbox.ItemDescription>{targetLabel}</Listbox.ItemDescription>}
       <Card.Text variant='muted'>
         {target?.name ?? t('object-card.any-type.label')}
@@ -46,16 +46,16 @@ export type ObjectCardProps = Util.ThemedClassName<
       selected?: boolean;
       /** The card is on the path to what is selected elsewhere, so it is marked without the selection's colour. */
       current?: boolean;
-      /** The property of the selected ref row, which then carries the selection in place of the card. */
+      /** The path of the selected ref row, which then carries the selection in place of the card. */
       selectedRef?: string;
       onSelect?: (event: { additive: boolean }) => void;
-      onRefSelect?: (property: string) => void;
+      onRefSelect?: (path: string) => void;
     }
 >;
 
 /**
- * An object drawn from its schema: its label and type, the fields that have a value, and a row for each ref field, which
- * is selected on its own.
+ * An object drawn from its schema: its label and type, the fields that have a value, and a row for each field that
+ * holds a ref or a collection of them, nested ones included, which is selected on its own.
  */
 export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
   (
@@ -69,11 +69,11 @@ export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
       () =>
         type
           ? createCardModel(type, snapshot, { types, refLabels })
-          : createUntypedCardModel(Obj.getTypename(snapshot) ?? ''),
+          : createUntypedCardModel(Obj.getTypename(snapshot) ?? '', snapshot.id),
       [type, snapshot, types, refLabels],
     );
     const items = useMemo(
-      () => model.refs.map(({ property, label, count }) => ({ value: property, label, disabled: count === 0 })),
+      () => model.refs.map(({ path, label, count }) => ({ value: path, label, disabled: count === 0 })),
       [model],
     );
     const handleClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -99,12 +99,10 @@ export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
           <Block>
             <Icon.Icon icon={icon ?? DEFAULT_ICON} hue={hue} />
           </Block>
-          <Card.Title truncate>{model.label ?? name}</Card.Title>
-          {model.label && (
-            <Card.Text variant='muted' classNames='shrink-0 px-2'>
-              {name}
-            </Card.Text>
-          )}
+          <Card.Title truncate>{model.label}</Card.Title>
+          <Card.Text variant='muted' classNames='shrink-0 px-2'>
+            {name}
+          </Card.Text>
         </Card.Header>
         {model.fields.length > 0 && (
           <Card.Body>
@@ -138,7 +136,7 @@ export const ObjectCard = forwardRef<HTMLDivElement, ObjectCardProps>(
           >
             <Listbox.Content gutter='none' aria-label={t('object-card.refs.label')}>
               {model.refs.map((ref) => (
-                <RefItem key={ref.property} {...ref} />
+                <RefItem key={ref.path} {...ref} />
               ))}
             </Listbox.Content>
           </Listbox.Root>

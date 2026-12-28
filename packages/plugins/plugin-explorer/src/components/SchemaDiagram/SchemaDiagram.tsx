@@ -48,13 +48,13 @@ const EntityContext = createContext<{
   detailed: boolean;
 }>({ entities: new Map(), badges: {}, detailed: true });
 
-const FieldRow = ({ name, kind, many, target }: SchemaField) => (
+const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
   <Flex asChild gap='sm' align='center' justify='between' classNames='px-2 text-xs' style={{ height: ROW_HEIGHT }}>
     <li data-testid='schema-diagram.field'>
       <span className='truncate'>{name}</span>
       <span className='shrink-0 text-description'>
         {target ? shortTypename(target) : kind}
-        {many && '[]'}
+        {many && (keyed ? '{}' : '[]')}
       </span>
     </li>
   </Flex>
