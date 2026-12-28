@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { Filter, Obj, Order, Query, Ref, Relation, Tag } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder, type EchoTestPeer } from '@dxos/echo-client/testing';
-import { Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
+import { OrderItem, Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID } from '@dxos/keys';
 import { Tagging, TagIndex, Text } from '@dxos/schema';
@@ -40,6 +40,7 @@ describe('mount', () => {
         Person.Person,
         SalesOrder,
         Product,
+        OrderItem,
         Tag.Tag,
         TagIndex.TagIndex,
         Text.Text,
@@ -455,5 +456,17 @@ describe('mount', () => {
         WHERE org_id = (SELECT org_id FROM organizations ORDER BY title LIMIT 1)`,
     );
     expect(found).toHaveLength(total);
+  });
+
+  test('the items of an order join it to its products', async () => {
+    await mount();
+    const [order] = await db.query(Query.select(Filter.type(SalesOrder)).limit(1)).run();
+    const items = await db.query(Query.select(Filter.id(order.id)).referencedBy(OrderItem, 'order')).run();
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect((await item.order.load()).id).toBe(order.id);
+      expect((await item.product.load()).label).toBeTypeOf('string');
+    }
+    expect(items.reduce((sum, { quantity, unitPrice }) => sum + quantity * unitPrice, 0)).toBe(order.total);
   });
 });

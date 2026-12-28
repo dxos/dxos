@@ -3,7 +3,7 @@
 //
 
 import { Obj, Type } from '@dxos/echo';
-import { Product, Order as SalesOrder, Work } from '@dxos/echo-orm/testing';
+import { OrderItem, Product, Order as SalesOrder, Work } from '@dxos/echo-orm/testing';
 import type * as Icon from '@dxos/react-ui/Icon';
 import { Organization, Person } from '@dxos/types';
 
@@ -15,6 +15,7 @@ const TYPE_STYLES: Record<string, TypeStyle> = {
   [Type.getTypename(Person.Person)]: { icon: 'ph--user--regular', hue: 'emerald' },
   [Type.getTypename(SalesOrder)]: { icon: 'ph--receipt--regular', hue: 'amber' },
   [Type.getTypename(Product)]: { icon: 'ph--package--regular', hue: 'violet' },
+  [Type.getTypename(OrderItem)]: { icon: 'ph--list-numbers--regular', hue: 'rose' },
   [Type.getTypename(Work)]: { icon: 'ph--article--regular', hue: 'amber' },
 };
 

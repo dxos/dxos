@@ -17,7 +17,15 @@ import type * as Mount from './Mount.ts';
 import * as MountIdStore from './MountIdStore.ts';
 import type * as Row from './Row.ts';
 import * as SqliteAdapter from './sqlite/SqliteAdapter.ts';
-import { type FixtureSize, Product, Order as SalesOrder, crmMount, makeSources, salesMount } from './testing/index.ts';
+import {
+  type FixtureSize,
+  OrderItem,
+  Product,
+  Order as SalesOrder,
+  crmMount,
+  makeSources,
+  salesMount,
+} from './testing/index.ts';
 
 const size: FixtureSize = { organizations: 20, contacts: 80, orders: 120, products: 20 };
 
@@ -71,9 +79,10 @@ const organizations = Query.select(Filter.type(Organization.Organization));
 const people = Query.select(Filter.type(Person.Person));
 const orders = Query.select(Filter.type(SalesOrder));
 const products = Query.select(Filter.type(Product));
+const items = Query.select(Filter.type(OrderItem));
 
 /** The federator's rows of each type, which are also the objects of the ECHO database. */
-type Dataset = Record<'organizations' | 'people' | 'orders' | 'products', readonly Row.EchoJson[]>;
+type Dataset = Record<'organizations' | 'people' | 'orders' | 'products' | 'items', readonly Row.EchoJson[]>;
 
 type SidesShape = {
   data: Dataset;
@@ -116,6 +125,7 @@ class Sides extends Context.Service<Sides, SidesShape>()('@dxos/echo-orm/test/Si
         people: yield* federated(people),
         orders: yield* federated(orders),
         products: yield* federated(products),
+        items: yield* federated(items),
       };
 
       const builder = yield* Effect.acquireRelease(
@@ -123,7 +133,7 @@ class Sides extends Context.Service<Sides, SidesShape>()('@dxos/echo-orm/test/Si
         (opened) => Effect.promise(() => opened.close()),
       );
       const { db } = yield* Effect.promise(() =>
-        builder.createDatabase({ types: [Organization.Organization, Person.Person, SalesOrder, Product] }),
+        builder.createDatabase({ types: [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem] }),
       );
       const refResolver = db.graph.createRefResolver({ context: { space: db.spaceId } });
       yield* Effect.promise(async () => {
@@ -163,6 +173,7 @@ const unorderedCases: Case[] = [
   ['every person', () => people],
   ['every order', () => orders],
   ['every product', () => products],
+  ['every order item', () => items],
   [
     'a string that equals',
     (data) => Query.select(Filter.type(Organization.Organization, { name: String(data.organizations[3].name) })),
@@ -266,7 +277,10 @@ const unorderedCases: Case[] = [
         Filter.not(Filter.type(Organization.Organization, { description: String(data.organizations[0].description) })),
       ),
   ],
-  ['ids of every type', (data) => byId(data.organizations[2], data.people[5], data.orders[7], data.products[1])],
+  [
+    'ids of every type',
+    (data) => byId(data.organizations[2], data.people[5], data.orders[7], data.products[1], data.items[3]),
+  ],
   [
     'the contacts of an organization',
     (data) => byId(data.organizations[1]).referencedBy(Person.Person, 'organization'),
@@ -280,6 +294,10 @@ const unorderedCases: Case[] = [
     (data) =>
       byId(data.organizations[1]).referencedBy(Person.Person, 'organization').referencedBy(SalesOrder, 'contact'),
   ],
+  ['the items of an order', (data) => byId(data.orders[0]).referencedBy(OrderItem, 'order')],
+  ['the order of an item', (data) => byId(data.items[0]).reference('order')],
+  ['the products of an order', (data) => byId(data.orders[0]).referencedBy(OrderItem, 'order').reference('product')],
+  ['the orders of a product', (data) => byId(soldOf(data)).referencedBy(OrderItem, 'product').reference('order')],
   // ECHO splits a text into terms, so only a text of one term has the same meaning on both sides.
   ['a text', () => typed(Person.Person, Filter.text('manager'))],
   ['a text in another case', () => typed(Person.Person, Filter.text('MANAGER'))],
@@ -326,6 +344,15 @@ const orderedCases: Case[] = [
   ],
 ];
 
+/** A product that some item names. */
+const soldOf = ({ items, products }: Dataset): Row.EchoJson => {
+  const sold = products.find(({ id }) => JSON.stringify(items[0].product).includes(id));
+  if (!sold) {
+    throw new Error('The first item names no product');
+  }
+  return sold;
+};
+
 /** A contact that some order names. */
 const buyerOf = ({ orders, people }: Dataset): Row.EchoJson => {
   const buyer = people.find(({ id }) => JSON.stringify(orders[0].contact).includes(id));
@@ -344,7 +371,9 @@ layer(Sides.layer)('differential', (it) => {
         size.contacts,
         size.orders,
         size.products,
+        data.items.length,
       ]);
+      expect(data.items.length).toBeGreaterThan(size.orders);
       // Tied rows of a table without integer keys go by key here and by object id in ECHO.
       for (const field of ['total', 'placedAt']) {
         expect(new Set(data.orders.map((row) => row[field])).size).toBe(size.orders);

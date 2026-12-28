@@ -64,10 +64,21 @@ const SALES_SCHEMA = [
     label TEXT NOT NULL,
     price_cents INTEGER NOT NULL
   )`,
+  `CREATE TABLE order_items (
+    order_no TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_price_cents INTEGER NOT NULL,
+    PRIMARY KEY (order_no, product_id)
+  )`,
   'CREATE INDEX orders_contact ON orders(contact_id)',
+  'CREATE INDEX order_items_product ON order_items(product_id)',
 ];
 
 const ROLES = ['member', 'lead', 'advisor'];
+
+const MAX_ITEMS_PER_ORDER = 4;
+const MAX_ITEM_QUANTITY = 5;
 
 const FIRST_ORDER_TIME = Date.UTC(2025, 0, 1);
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
@@ -135,13 +146,20 @@ const crmRows = (size: FixtureSize) => {
 
 const salesRows = (size: FixtureSize) => {
   random.seed(size.seed ?? 1);
-  const orders = times(size.orders, (id) => [
-    `SO-${String(id).padStart(6, '0')}`,
-    random.number.int({ min: 1, max: size.contacts }),
-    random.number.int({ min: 100, max: 1_000_000 }),
-    FIRST_ORDER_TIME + random.number.int({ min: 0, max: YEAR_MS }),
-    random.number.int({ min: 0, max: 2 }),
-  ]);
+  const totals: { orderNo: string; total: number }[] = [];
+  const orders = times(size.orders, (id) => {
+    const orderNo = `SO-${String(id).padStart(6, '0')}`;
+    const contactId = random.number.int({ min: 1, max: size.contacts });
+    const total = random.number.int({ min: 100, max: 1_000_000 });
+    totals.push({ orderNo, total });
+    return [
+      orderNo,
+      contactId,
+      total,
+      FIRST_ORDER_TIME + random.number.int({ min: 0, max: YEAR_MS }),
+      random.number.int({ min: 0, max: 2 }),
+    ];
+  });
 
   // Deterministic ids, since seeding `EntityId.random` would change it for the whole process.
   const products = times(size.products, (id) => [
@@ -150,7 +168,26 @@ const salesRows = (size: FixtureSize) => {
     random.number.int({ min: 100, max: 100_000 }),
   ]);
 
-  return { orders, products };
+  // Drawn last, so that the orders and products of a seed are the same with and without items.
+  const items = totals.flatMap(({ orderNo, total }) => itemRows(orderNo, total, size.products));
+
+  return { orders, products, items };
+};
+
+/** The items of one order: distinct products, at prices agreed for the order so that they add up to its total. */
+const itemRows = (orderNo: string, total: number, products: number): unknown[][] => {
+  const count = Math.min(random.number.int({ min: 1, max: MAX_ITEMS_PER_ORDER }), products);
+  const first = random.number.int({ min: 0, max: Math.max(products - 1, 0) });
+  let rest = total;
+  return times(count, (position) => {
+    const left = count - position + 1;
+    // The last item takes the rest, which only a quantity of one always divides.
+    const quantity = left === 1 ? 1 : random.number.int({ min: 1, max: MAX_ITEM_QUANTITY });
+    const unitPrice = Math.floor(rest / left / quantity);
+    rest -= quantity * unitPrice;
+    const productId = EntityId.deterministic('product', ((first + position - 1) % products) + 1);
+    return [orderNo, productId, quantity, unitPrice];
+  });
 };
 
 /** Creates and fills the foreign `crm` database. */
@@ -175,9 +212,10 @@ export const createSales = (size: FixtureSize): Effect.Effect<void, SqlError.Sql
       yield* sql.unsafe(statement);
     }
 
-    const { orders, products } = salesRows(size);
+    const { orders, products, items } = salesRows(size);
     yield* insertRows(sql, 'orders', ['order_no', 'contact_id', 'total_cents', 'placed_at', 'state'], orders);
     yield* insertRows(sql, 'products', ['product_id', 'label', 'price_cents'], products);
+    yield* insertRows(sql, 'order_items', ['order_no', 'product_id', 'quantity', 'unit_price_cents'], items);
   });
 
 // `fresh` keeps the two databases from sharing one memoized client.

@@ -15,6 +15,7 @@ import { type Mount } from '@dxos/echo-orm';
 import {
   type FixtureSize,
   type OpenAlexSize,
+  OrderItem,
   Product,
   Order as SalesOrder,
   Work,
@@ -155,7 +156,8 @@ const DefaultStory = ({ organizations, contacts, orders, products, latency }: St
       .addSchema(Organization.Organization)
       .addSchema(Person.Person)
       .addSchema(SalesOrder)
-      .addSchema(Product);
+      .addSchema(Product)
+      .addSchema(OrderItem);
     return openSession({ organizations, contacts, orders, products }, latency, types);
   }, [organizations, contacts, orders, products, latency]);
   const { value: session, error } = useScoped(open);
@@ -552,7 +554,7 @@ type SchemaArgs = {
 };
 
 /** The types the fixture mounts feed, which a space need not have registered before. */
-const MOUNTABLE_TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, Work];
+const MOUNTABLE_TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem, Work];
 
 const ALL_TYPES = Query.select(Filter.type(Type.Type)).from(EchoScope.space(), EchoScope.registry());
 
@@ -682,6 +684,7 @@ export const Mounted: Story = {
         Person.Person,
         SalesOrder,
         Product,
+        OrderItem,
         Tag.Tag,
         TagIndex.TagIndex,
         Text.Text,
@@ -708,6 +711,7 @@ export const Collaboration: Story = {
         Person.Person,
         SalesOrder,
         Product,
+        OrderItem,
         Tag.Tag,
         TagIndex.TagIndex,
         Text.Text,

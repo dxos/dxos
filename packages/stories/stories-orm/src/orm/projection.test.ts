@@ -7,7 +7,7 @@ import type * as Scope from 'effect/Scope';
 import { describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
-import { Product, Order as SalesOrder, crmMount } from '@dxos/echo-orm/testing';
+import { OrderItem, Product, Order as SalesOrder, crmMount } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EFK, SpaceId } from '@dxos/keys';
@@ -20,7 +20,8 @@ const refResolver = new StaticRefResolver()
   .addSchema(Organization.Organization)
   .addSchema(Person.Person)
   .addSchema(SalesOrder)
-  .addSchema(Product);
+  .addSchema(Product)
+  .addSchema(OrderItem);
 
 const open = Effect.gen(function* () {
   const { sources, adapters, ids } = yield* openSources({
@@ -70,6 +71,7 @@ describe('projection', () => {
           ['contacts', 2_000],
           ['orders', 1_000],
           ['products', 10],
+          ['order_items', expect.any(Number)],
         ]);
       }),
     ));
