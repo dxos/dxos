@@ -7,7 +7,7 @@ import * as Result from 'effect/Result';
 import type { QueryAST } from '@dxos/echo-protocol';
 
 import type * as Mount from '../Mount.ts';
-import { matchesType } from '../routing.ts';
+import { matchesType, toListedRefs } from '../routing.ts';
 import type * as RowId from '../RowId.ts';
 import {
   type Context,
@@ -346,7 +346,9 @@ const compileValues = (
     return UNSENT;
   }
   if (field.kind === 'ref') {
-    return op === 'eq' || op === 'in' ? compileRefValues(field, field.filter, op, values, context) : UNSENT;
+    return isMembership
+      ? compileRefValues(field, field.filter, op, op === 'in' ? toListedRefs(values) : values, context)
+      : UNSENT;
   }
   // The codes of an enum have an order that ECHO does not see.
   if (field.kind === 'enum' ? !isMembership : field.codec === 'json' || field.codec === 'bytes') {

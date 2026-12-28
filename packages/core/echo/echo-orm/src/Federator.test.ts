@@ -25,6 +25,22 @@ const size: FixtureSize = { organizations: 40, contacts: 60, orders: 30, product
 
 const crm2Mount: Mount.Mount = { ...crmMount, name: 'crm2', source: 'crm2', tag: 3 };
 
+/** `crmMount` whose people name an order, which has a `hash` id, by their department. */
+const linkedMount: Mount.Mount = {
+  ...crmMount,
+  types: crmMount.types.map((type) =>
+    type.table === 'contacts'
+      ? {
+          ...type,
+          fields: [
+            ...type.fields.filter(({ field }) => field !== 'organization' && field !== 'department'),
+            { kind: 'ref', field: 'order', columns: ['dept'], target: 'com.example.type.order' },
+          ],
+        }
+      : type,
+  ),
+};
+
 const organizations = Query.select(Filter.type(Organization.Organization));
 const people = Query.select(Filter.type(Person.Person));
 const orders = Query.select(Filter.type(SalesOrder));
@@ -652,22 +668,8 @@ describe('Federator', () => {
 
   it.effect('a ref is followed before any query has returned its target', () =>
     Effect.gen(function* () {
-      const linked: Mount.Mount = {
-        ...crmMount,
-        types: crmMount.types.map((type) =>
-          type.table === 'contacts'
-            ? {
-                ...type,
-                fields: [
-                  ...type.fields.filter(({ field }) => field !== 'organization' && field !== 'department'),
-                  { kind: 'ref', field: 'order', columns: ['dept'], target: 'com.example.type.order' },
-                ],
-              }
-            : type,
-        ),
-      };
       const { federator, requests } = yield* makeFixture({
-        mounts: [linked, salesMount],
+        mounts: [linkedMount, salesMount],
         setup: ["UPDATE contacts SET dept = 'SO-000007'"],
       });
       const answer = yield* federator.query({ query: people.ast, limit: 1 });
@@ -723,6 +725,56 @@ describe('Federator', () => {
         ]);
       }
       expect(resolved).toEqual([]);
+    }),
+  );
+
+  it.effect('a ref is in a list that holds its URI as text, as ECHO compares the two by URI', () =>
+    Effect.gen(function* () {
+      const [organizationType] = crmMount.types;
+      const setup = ['UPDATE contacts SET org_id = 1 WHERE contact_id <= 3'];
+      const id = yield* RowId.encode(crmMount, organizationType, [1n]);
+      const local = EID.make({ entityId: id });
+      const address = RowId.address(SPACE, crmMount, organizationType, [1n]);
+      for (const [spaceId, shown, other] of [
+        [undefined, local, address],
+        [SPACE, address, local],
+      ] as const) {
+        const { federator } = yield* makeFixture({ mounts: [crmMount], setup, spaceId });
+        const ask = (organization: Filter.Any | string) =>
+          federator.query({ query: Query.select(Filter.type(Person.Person, { organization })).ast });
+        const everyone = idsOf([yield* federator.query({ query: people.ast })]);
+        const members = idsOf([yield* ask(Filter.in(Ref.fromURI(shown).noInline().encode()))]);
+        expect(members.length).toBeGreaterThan(0);
+
+        const listed = yield* ask(Filter.in('text', shown));
+        expect(idsOf([listed])).toEqual(members);
+        const excluded = yield* ask(Filter.not(Filter.in(shown)));
+        expect(idsOf([excluded])).toEqual(everyone.filter((person) => !members.includes(person)));
+        // The other form is one no row shows.
+        const none = yield* ask(Filter.in(other));
+        expect(none.rows).toEqual([]);
+        expect(idsOf([yield* ask(Filter.not(Filter.in(other)))])).toEqual(everyone);
+        // Only `in` takes a ref for its URI.
+        const equal = yield* ask(Filter.eq(shown));
+        expect(equal.rows).toEqual([]);
+        for (const { sources } of [listed, excluded, none, equal]) {
+          expect(sources).toMatchObject([{ state: 'ok', truncated: false }]);
+        }
+      }
+    }),
+  );
+
+  it.effect('the id in a URI that a list holds as text is looked up', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture({
+        mounts: [linkedMount, salesMount],
+        setup: ["UPDATE contacts SET dept = 'SO-000007' WHERE contact_id <= 2"],
+      });
+      yield* federator.query({ query: orders.ast });
+      const entityId = yield* RowId.encode(salesMount, salesMount.types[0], ['SO-000007']);
+      const order = Filter.in(EID.make({ entityId }));
+      const query = Query.select(Filter.and(Filter.type(Person.Person), Filter.props({ order })));
+      expect((yield* federator.query({ query: query.ast })).rows).toHaveLength(2);
     }),
   );
 

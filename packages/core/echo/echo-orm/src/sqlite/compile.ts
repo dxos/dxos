@@ -9,7 +9,7 @@ import type { QueryAST } from '@dxos/echo-protocol';
 
 import * as Limits from '../Limits.ts';
 import type * as Mount from '../Mount.ts';
-import { matchesType } from '../routing.ts';
+import { matchesType, toListedRefs } from '../routing.ts';
 import * as Row from '../Row.ts';
 import type * as RowId from '../RowId.ts';
 import {
@@ -530,7 +530,7 @@ const compileProperty = (
       }
       case 'in': {
         if (field.kind === 'ref') {
-          return compileRefKeys(mapping, field, refKeysOf(field, filter.values, context), context);
+          return compileRefKeys(mapping, field, refKeysOf(field, toListedRefs(filter.values), context), context);
         }
         const expression = yield* fieldExpression(mapping, field);
         if (field.kind === 'enum') {
@@ -587,13 +587,13 @@ const compileProperty = (
     }
   });
 
-/** The values a property filter itself compares with. */
+/** The values a filter on a ref itself compares with. */
 const operandsOf = (filter: QueryAST.Filter): readonly unknown[] => {
   switch (filter.type) {
     case 'compare':
       return [filter.value];
     case 'in':
-      return filter.values;
+      return toListedRefs(filter.values);
     case 'range':
       return [filter.from, filter.to];
     default:

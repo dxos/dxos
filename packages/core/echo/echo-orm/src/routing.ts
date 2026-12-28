@@ -103,7 +103,7 @@ const filterIds = (filter: QueryAST.Filter, spaceId: SpaceId | undefined): strin
     case 'contains':
       return spaceId ? [] : refIds([filter.value]);
     case 'in':
-      return spaceId ? [] : refIds(filter.values);
+      return spaceId ? [] : refIds(toListedRefs(filter.values));
     case 'and':
     case 'or':
       return filter.filters.flatMap((inner) => filterIds(inner, spaceId));
@@ -113,6 +113,10 @@ const filterIds = (filter: QueryAST.Filter, spaceId: SpaceId | undefined): strin
       return [];
   }
 };
+
+/** The values of an `in` filter on a ref, with text as the ref of that URI, since ECHO compares a listed ref by its URI. */
+export const toListedRefs = (values: readonly unknown[]): unknown[] =>
+  values.map((value) => (typeof value === 'string' ? { '/': value } : value));
 
 const refIds = (values: readonly unknown[]): string[] =>
   values.flatMap((value) => {

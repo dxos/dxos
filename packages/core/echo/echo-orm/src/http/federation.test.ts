@@ -417,6 +417,55 @@ describe('Federator over a web API', () => {
     }),
   );
 
+  it.effect('a ref is in a list that holds it, encoded or as the text of its URI', ({ expect }) =>
+    Effect.gen(function* () {
+      const id = yield* RowId.encode(openAlexMount, institutions, [7n]);
+      const local = EID.make({ entityId: id });
+      const address = RowId.address(SPACE, openAlexMount, institutions, [7n]);
+      for (const [spaceId, shown, other] of [
+        [undefined, local, address],
+        [SPACE, address, local],
+      ] as const) {
+        const { federator, service } = yield* makeFixture([openAlexMount], {}, spaceId);
+        const ask = (organization: Filter.Any | string) =>
+          federator.query({ query: Query.select(Filter.type(Person.Person, { organization })).ast });
+        const { rows } = yield* federator.query({ query: people.ast });
+        const shows = ({ organization }: (typeof rows)[number]) =>
+          JSON.stringify(organization) === JSON.stringify({ '/': shown });
+        expect(rows.filter(shows).length).toBeGreaterThan(0);
+        const encoded = Ref.fromURI(shown).noInline().encode();
+        for (const filter of [Filter.in(encoded), Filter.in(shown), Filter.in('text', shown)]) {
+          const answer = yield* ask(filter);
+          expect(answer.rows, Filter.pretty(filter)).toEqual(rows.filter(shows));
+          expect(answer.sources).toMatchObject([{ state: 'ok', truncated: false }]);
+        }
+
+        // The service also leaves out the people whose second institution it is, and the answer says so.
+        for (const filter of [Filter.neq(encoded), Filter.not(Filter.in(shown))]) {
+          const answer = yield* ask(filter);
+          expect(answer.rows.length, Filter.pretty(filter)).toBeGreaterThan(0);
+          expect(answer.rows.some(shows)).toBe(false);
+          expect(answer.sources).toMatchObject([{ state: 'ok', truncated: true }]);
+        }
+
+        // The other form is one no row shows.
+        for (const filter of [Filter.neq(Ref.fromURI(other).noInline().encode()), Filter.not(Filter.in(other))]) {
+          const answer = yield* ask(filter);
+          expect(answer.rows, Filter.pretty(filter)).toEqual(rows);
+          expect(answer.sources).toMatchObject([{ state: 'ok', truncated: false }]);
+        }
+        service.requests.length = 0;
+        // Only `in` takes a ref for its URI.
+        for (const filter of [Filter.in(other), Filter.eq(shown)]) {
+          const answer = yield* ask(filter);
+          expect(answer.rows, Filter.pretty(filter)).toEqual([]);
+          expect(answer.sources).toMatchObject([{ state: 'ok', truncated: false }]);
+        }
+        expect(service.requests).toEqual([]);
+      }
+    }),
+  );
+
   it.effect('with a space a list that contains an address finds the rows that show it', ({ expect }) =>
     Effect.gen(function* () {
       const { federator } = yield* makeFixture([openAlexMount], {}, SPACE);
