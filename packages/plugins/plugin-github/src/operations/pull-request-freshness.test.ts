@@ -22,6 +22,7 @@ import { Milestone, Organization, Person, PullRequest, Repo, Task, TaskSet } fro
 import { approvalCommentBody } from '../approval.ts';
 import { resolvePullRequestPreview } from '../capabilities/link-resolver.ts';
 import { GITHUB_PROVIDER_ID, GITHUB_SOURCE } from '../constants.ts';
+import getPullRequestDiff from './get-pull-request-diff.ts';
 import getPullRequestStates from './get-pull-request-states.ts';
 import getPullRequestStatus from './get-pull-request-status.ts';
 import importPullRequest from './import-pull-request.ts';
@@ -75,6 +76,8 @@ type FakeGitHub = {
   failConversations?: boolean;
   /** Whether GitHub answers for the repository only with a token. */
   private?: boolean;
+  /** Runs after GitHub answers with a pull request's diff. */
+  onDiff?: (pull: GitHubState) => void;
   requests: string[];
 };
 
@@ -254,6 +257,11 @@ const fakeFetch =
     }
     const rest = path.match(/\/pulls\/(\d+)$/);
     const pull = rest && server.pulls.get(Number(rest[1]));
+    if (pull && request.headers.get('accept')?.includes('diff')) {
+      const diff = `diff of ${pull.headSha}`;
+      server.onDiff?.(pull);
+      return new Response(diff);
+    }
     if (pull) {
       return Response.json({
         id: 9000 + pull.number,
@@ -357,6 +365,21 @@ describe('stored pull requests follow GitHub', () => {
     const pullRequests = () => db.query(Filter.type(PullRequest.PullRequest)).run();
     return { db, github, run, store, bind, refresh, read, pullRequests };
   };
+
+  test('a diff read while a commit was pushed is read again, so it is of the commit it names', async ({ expect }) => {
+    const pushed = 'b'.repeat(40);
+    const { github, store, run } = await setup({
+      onDiff: (pull) => {
+        pull.headSha = pushed;
+      },
+    });
+    const pullRequest = store(1);
+    github.pulls.set(1, pullState(1));
+    expect(await run(getPullRequestDiff.handler({ pullRequest: Ref.make(pullRequest) }))).toEqual({
+      diff: `diff of ${pushed}`,
+      commit: pushed,
+    });
+  });
 
   test('a closed pull request that is reopened is open again', async ({ expect }) => {
     const { github, store, refresh } = await setup();

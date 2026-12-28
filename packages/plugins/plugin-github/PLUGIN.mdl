@@ -513,7 +513,7 @@ feat F-10: Pull Request Approval
     when: the pull request page shows "Approved"
     then: it has no Approve button, until a newer commit makes the approval outdated
 
-  req F-10.9: An approval sent from Composer is for the commit the approver was looking at: the diff's when the files were opened. It is not taken as an approval by itself: the page reads the pull request again at once and shows what that read says.
+  req F-10.9: An approval sent from Composer is for the commit the approver was looking at: the one the files or the walkthrough on screen are of, and on the Overview the one of whichever was on screen last, or the head commit when neither was. While that commit is not known, the Approve button is disabled. An approval is not taken as an approval by itself: the page reads the pull request again at once and shows what that read says.
 
   req F-10.10: The pull request page shows the number beside the title, as a link to the pull request on GitHub.
 
@@ -527,7 +527,7 @@ feat F-10: Pull Request Approval
 
   req F-10.13: An approval or a comment is sent with the space's first GitHub connection. When that one has no usable token it fails and names that connection; it never uses another, which would act as someone else.
 
-  req F-10.14: The pull request page reads its status when it opens, every five minutes while it is open, after an approval, and when a newer change is stored. A read that fails ends an "Approved" shown until then, so an approval withdrawn on GitHub does not stay.
+  req F-10.14: The pull request page reads its status when it opens, every five minutes while it is open, after an approval, and when a newer change is stored, or another head commit with the same time, which ends an "Approved" shown until then. A read that fails ends an "Approved" shown until then, so an approval withdrawn on GitHub does not stay.
 
   req F-10.15: "Approved" needs one response of GitHub that has the head commit, the approval that names it, everyone's newest review and the last change of the base branch, with none missing or cut off. It is held by the page that asked and never stored. A read that takes several requests, as over REST, confirms no approval. Of the comments it has the newest 100: an older one that approves is not seen, and none can speak against an approval.
 ```
@@ -1039,6 +1039,18 @@ decision D-17: "Approved" is said only from one live response of GitHub and neve
     - "Take a comment that names no commit for the head it was posted after: a commit's date is chosen by whoever commits, a check suite is as old as the commit's first push, and the author may not have seen the push."
     - Keep the approval over a merge of `main`: a merge commit can carry changes of its own, and telling a pure one takes a merge of the same parents to compare with.
     - "Refuse the pull request author's own approval comment: agents open pull requests as the person who approves them, and GitHub refuses that person's review."
+```
+
+```mdl
+decision D-18: An approval names only the commit whose content was on screen, and none can be sent while that is unknown. Fills in [D-17].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.9, F-10.14]
+  why: A diff read while a commit was pushed has no known commit, and approving it named the new head, which the approver had not seen. The diff is read again until the head holds still across it.
+  rejected:
+    - Approve the head commit when the diff's is unknown: it confirms an approval nobody gave.
+    - Approve the head from a walkthrough of an older commit: the approval would cover changes the walkthrough does not describe.
 ```
 
 ## Appendix: Extension Definitions

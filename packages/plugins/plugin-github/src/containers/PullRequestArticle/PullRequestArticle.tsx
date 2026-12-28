@@ -78,6 +78,15 @@ const TABS: readonly Tab[] = ['overview', 'walkthrough', 'files'];
 const isNewer = (left: string | undefined, right: string | undefined): boolean =>
   !left || !right || Date.parse(left) >= Date.parse(right);
 
+/** Whether two answers name different heads at one time, so neither can be called the newer. */
+const isDisputed = (left: Pick<Status, 'headSha' | 'updatedAt'>, right: Pick<Status, 'headSha' | 'updatedAt'>) =>
+  left.headSha !== undefined &&
+  right.headSha !== undefined &&
+  left.headSha !== right.headSha &&
+  left.updatedAt !== undefined &&
+  right.updatedAt !== undefined &&
+  Date.parse(left.updatedAt) === Date.parse(right.updatedAt);
+
 export type PullRequestArticleProps = AppSurface.ObjectArticleProps<PullRequest.PullRequest>;
 
 /**
@@ -109,7 +118,8 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
   // The stored pull request moves on after the live read (a poll, an approval made here), so whichever is
   // newer counts. It counts whole: a head from one read and reviews from the other could show an approval
   // nobody gave.
-  const live = status && isNewer(status.updatedAt, subject.updatedAt) ? status : undefined;
+  const live =
+    status && isNewer(status.updatedAt, subject.updatedAt) && !isDisputed(status, subject) ? status : undefined;
   const { state } = live ?? subject;
   const commit = live?.headSha ?? subject.headSha;
   const approval = live?.reviewed ? live.approval : PullRequest.getApproval(subject);
@@ -158,6 +168,20 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
   const diff = usePullRequestDiff(pullRequestRef, spaceId, tab === 'files');
   const files = usePullRequestFiles(diff.diff, `${GitHubNamespace.key}.reviewed.${reference}`);
   const { file, select, step, setReviewed } = files;
+
+  // An approval names the commit of the change on screen, or of the one last on screen when back on the
+  // overview; it is unknown while the files load.
+  const reading =
+    tab === 'files' && diff.diff !== undefined ? diff : tab === 'walkthrough' && walkthrough ? walkthrough : undefined;
+  const [lastRead, setLastRead] = useState<{ commit?: string }>();
+  const isReading = reading !== undefined;
+  const readingCommit = reading?.commit;
+  useEffect(() => {
+    if (isReading) {
+      setLastRead({ commit: readingCommit });
+    }
+  }, [isReading, readingCommit]);
+  const approvalCommit = reading ? reading.commit : tab === 'files' ? undefined : lastRead ? lastRead.commit : commit;
 
   // A link into the changes opens the files tab at once, then its file and line when the diff has loaded.
   const target = usePullRequestTarget(pullRequest.id);
@@ -289,11 +313,13 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
   );
 
   const handleApprove = useCallback(async () => {
+    if (!approvalCommit) {
+      return;
+    }
     setBusy(true);
     const { data, error } = await invokePromise(
       GitHubOperation.SubmitPullRequestApproval,
-      // A push can come after the diff was loaded, and the approver has seen only the diff's commit.
-      { pullRequest: pullRequestRef, commit: diff.commit ?? commit },
+      { pullRequest: pullRequestRef, commit: approvalCommit },
       { spaceId },
     );
     setBusy(false);
@@ -310,7 +336,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
       true,
     );
     void refreshStatus();
-  }, [invokePromise, pullRequestRef, diff.commit, commit, spaceId, toast, failureToast, refreshStatus]);
+  }, [invokePromise, pullRequestRef, approvalCommit, spaceId, toast, failureToast, refreshStatus]);
 
   /** `force` is what makes the toolbar's entry a REgeneration: the same head would otherwise no-op. */
   const handleGenerate = useCallback(async () => {
@@ -460,7 +486,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
           icon: 'ph--check-circle--regular',
           variant: 'primary',
           iconOnly: false,
-          disabled: busy || state === 'merged' || state === 'closed',
+          disabled: busy || !approvalCommit || state === 'merged' || state === 'closed',
           disposition: 'toolbar',
           testId: 'pull-request.toolbar.approve',
         },
@@ -531,6 +557,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
     subject.url,
     state,
     approval?.state,
+    approvalCommit,
     handleApprove,
     handleGenerate,
     handleCopyLink,

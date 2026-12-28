@@ -19,15 +19,16 @@ import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Service from '@dxos/compute/Service';
-import { DXN, Obj } from '@dxos/echo';
+import { type Database, DXN, Obj, Ref } from '@dxos/echo';
+import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useViewStateActions } from '@dxos/react-ui-attention';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
-import { PullRequest } from '@dxos/types';
+import { PullRequest, Task } from '@dxos/types';
 import { findDiffLine } from '@dxos/ui-editor';
 
 import { translations } from '#translations';
-import { GitHubOperation } from '#types';
+import { GitHubOperation, Walkthrough } from '#types';
 
 import { PullRequestArticle } from '../containers/PullRequestArticle/PullRequestArticle.tsx';
 import {
@@ -65,6 +66,14 @@ const READ_FAILS_AFTER_APPROVAL = 7;
 const SLOW_FIRST_READ = 8;
 const STORED_ONLY = 9;
 const CHANGED_WHILE_OPEN = 10;
+const HEAD_DISPUTED = 11;
+const WALKTHROUGH_OF_OLDER_COMMIT = 12;
+
+/** The commit the {@link WalkthroughOfOlderCommit} story's walkthrough narrates. */
+const WALKTHROUGH_COMMIT = 'd'.repeat(40);
+
+/** Stores another head for {@link HEAD_DISPUTED} without a newer time, which GitHub counts in seconds. */
+let storeHead: (() => void) | undefined;
 
 /** When GitHub last changed {@link CHANGED_WHILE_OPEN}, after the page first read it. */
 const CHANGED_AT = '2026-12-27T21:00:00Z';
@@ -77,6 +86,9 @@ const heldReads: (() => void)[] = [];
 
 /** Called as a held read answers. */
 const answered = fn();
+
+/** Called for each read of {@link HEAD_DISPUTED} after another head was stored. */
+const reread = fn();
 
 /** Receives the commit of each approval a story submits. */
 const submitted = fn<(commit: string | undefined) => void>();
@@ -122,6 +134,12 @@ const handlers = OperationHandlerSet.make(
     const { number } = pullRequest.target ?? {};
     if (number === STORED_ONLY || (number === READ_FAILS_AFTER_APPROVAL && submitted.mock.calls.length > 0)) {
       return Effect.die(new Error('GitHub cannot be reached.'));
+    }
+    // Reads fail once the heads differ, so what the page shows is not what a later read said.
+    if (number === HEAD_DISPUTED) {
+      return pullRequest.target?.headSha === FIXTURE_HEAD
+        ? Effect.succeed(status({ ...DEFAULT_SCENARIO, approval: 'approved' }))
+        : Effect.sync(() => reread()).pipe(Effect.andThen(Effect.die(new Error('GitHub cannot be reached.'))));
     }
     if (number === CHANGED_WHILE_OPEN) {
       return Effect.succeed(
@@ -182,30 +200,48 @@ type StoryArgs = {
   target?: PullRequestTarget.PullRequestTarget;
   /** Picks the fixture's scenario. */
   number?: number;
+  /** Holds the pull request, for a story that needs what is stored about it. */
+  db?: Database.Database;
 };
 
-const DefaultStory = ({ target, number = 13348 }: StoryArgs) => {
-  const pullRequest = useMemo(
-    () =>
-      PullRequest.make({
-        owner: 'dxos',
-        repo: 'dxos',
-        number,
-        title: 'plugin-preview: open a card for a link no resolver can preview',
-        url: `https://github.com/dxos/dxos/pull/${number}`,
-        state: 'open',
-        baseBranch: 'main',
-        headBranch: 'dm/wonderful-thompson-njcels',
-        ...(number === STORED_ONLY
-          ? { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT, reviews: APPROVAL_FIXTURES.approved }
-          : {}),
-      }),
-    [number],
-  );
+const DefaultStory = ({ target, number = 13348, db }: StoryArgs) => {
+  const pullRequest = useMemo(() => {
+    const pullRequest = PullRequest.make({
+      owner: 'dxos',
+      repo: 'dxos',
+      number,
+      title: 'plugin-preview: open a card for a link no resolver can preview',
+      url: `https://github.com/dxos/dxos/pull/${number}`,
+      state: 'open',
+      baseBranch: 'main',
+      headBranch: 'dm/wonderful-thompson-njcels',
+      ...(number === STORED_ONLY
+        ? { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT, reviews: APPROVAL_FIXTURES.approved }
+        : {}),
+      ...(number === HEAD_DISPUTED || number === SLOW_FIRST_READ
+        ? { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT }
+        : {}),
+    });
+    if (db) {
+      db.add(pullRequest);
+      db.add(
+        Walkthrough.make({
+          pullRequest: Ref.make(pullRequest),
+          body: '# What changed\n\nA card opens for every link.',
+          commit: WALKTHROUGH_COMMIT,
+        }),
+      );
+    }
+    return pullRequest;
+  }, [number, db]);
   useEffect(() => {
     storeChange = () =>
       Obj.update(pullRequest, (pullRequest) => {
         pullRequest.updatedAt = CHANGED_AT;
+      });
+    storeHead = () =>
+      Obj.update(pullRequest, (pullRequest) => {
+        pullRequest.headSha = DIFF_COMMIT;
       });
   }, [pullRequest]);
   const { set } = useViewStateActions(PullRequestTarget.aspect, pullRequest.id);
@@ -219,7 +255,7 @@ const DefaultStory = ({ target, number = 13348 }: StoryArgs) => {
 
 const meta = {
   title: 'plugins/plugin-github/stories/PullRequestArticle',
-  render: DefaultStory,
+  render: (args, { loaded }) => <DefaultStory {...args} db={loaded.db} />,
   decorators: [
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
@@ -359,6 +395,47 @@ export const PushedWhileReading: Story = {
   },
 };
 
+/** Nobody can tell which commit the files on screen are of, so there is nothing to approve, on the overview neither. */
+export const FilesOfUnknownCommit: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByTestId('pull-request.body', {}, { timeout: 10_000 });
+    await waitFor(() => expect(canvas.getByTestId('pull-request.toolbar.approve')).toBeEnabled());
+    await userEvent.click(canvas.getByTestId('pull-request.tab.files'));
+    const files = await canvas.findByTestId('pull-request.files', {}, { timeout: 10_000 });
+    await waitFor(() => expect(files.querySelector('.cm-editor')).not.toBeNull(), { timeout: 10_000 });
+    await expect(canvas.getByTestId('pull-request.toolbar.approve')).toBeDisabled();
+    await userEvent.click(canvas.getByTestId('pull-request.tab.overview'));
+    await canvas.findByTestId('pull-request.body');
+    await expect(canvas.getByTestId('pull-request.toolbar.approve')).toBeDisabled();
+  },
+};
+
+/** Approving from a walkthrough, or from the overview after it, approves the commit the walkthrough narrates. */
+export const WalkthroughOfOlderCommit: Story = {
+  args: { number: WALKTHROUGH_OF_OLDER_COMMIT },
+  loaders: [
+    async () => {
+      const builder = await new EchoTestBuilder().open();
+      return builder.createDatabase({ types: [PullRequest.PullRequest, Task.Task, Walkthrough.Walkthrough] });
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    submitted.mockClear();
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTestId('pull-request.tab.walkthrough', {}, { timeout: 10_000 }));
+    await canvas.findByText('A card opens for every link.', {}, { timeout: 10_000 });
+    await userEvent.click(canvas.getByTestId('pull-request.toolbar.approve'));
+    await waitFor(() => expect(submitted.mock.calls).toEqual([[WALKTHROUGH_COMMIT]]));
+
+    await userEvent.click(canvas.getByTestId('pull-request.tab.overview'));
+    await canvas.findByTestId('pull-request.body');
+    await waitFor(() => expect(canvas.getByTestId('pull-request.toolbar.approve')).toBeEnabled());
+    await userEvent.click(canvas.getByTestId('pull-request.toolbar.approve'));
+    await waitFor(() => expect(submitted.mock.calls).toEqual([[WALKTHROUGH_COMMIT], [WALKTHROUGH_COMMIT]]));
+  },
+};
+
 /** An approval sent from here is not shown as one while GitHub cannot be read back. */
 export const ApprovedUnread: Story = {
   args: { number: READ_FAILS_AFTER_APPROVAL },
@@ -389,6 +466,19 @@ export const ChangedWhileOpen: Story = {
     await waitFor(() =>
       expect(within(canvasElement).getByTestId('pull-request.approval').dataset.approval).toBe('changes_requested'),
     );
+  },
+};
+
+/** Another head is stored with the time of the one that was read: neither is newer, so the page reads again. */
+export const HeadDisputed: Story = {
+  args: { number: HEAD_DISPUTED },
+  play: async ({ canvasElement }) => {
+    reread.mockClear();
+    await expectApproval(canvasElement, 'approved', { canApprove: false });
+    storeHead?.();
+    await waitFor(() => expect(within(canvasElement).queryByTestId('pull-request.approval')).toBeNull());
+    await expect(within(canvasElement).getByTestId('pull-request.toolbar.approve')).toBeInTheDocument();
+    await waitFor(() => expect(reread).toHaveBeenCalled());
   },
 };
 
