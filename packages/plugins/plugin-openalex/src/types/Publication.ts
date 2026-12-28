@@ -17,7 +17,8 @@ export class Publication extends Type.makeObject<Publication>(DXN.make('org.dxos
     citations: Schema.Number,
     /** Where to read it for free; a plain string, as many real addresses do not fit `Format.URL`. */
     pdf: Schema.String.pipe(Schema.optional),
-    authors: Schema.Array(Ref.Ref(Person.Person)).pipe(Schema.optional),
+    /** Left out of the record's form: a publication can have thousands, and they are followed as a relation. */
+    authors: Schema.Array(Ref.Ref(Person.Person)).pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
   }).pipe(
     Annotation.LabelAnnotation.set(['title']),
     Annotation.IconAnnotation.set({ icon: 'ph--article--regular', hue: 'teal' }),
