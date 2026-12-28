@@ -12,6 +12,7 @@ import * as Limits from '../Limits.ts';
 import * as Mount from '../Mount.ts';
 import { toObjects, toSourceError } from '../page.ts';
 import * as Row from '../Row.ts';
+import * as RowId from '../RowId.ts';
 import { unsupported } from '../selection.ts';
 import { type SortValue, compareSortKeys, toSortKey } from '../sortKey.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
@@ -340,6 +341,7 @@ const readKeys =
 
       const size = keyBatchSize(profile);
       let skip = window.skip;
+      let cut = false;
       for (let offset = start; offset < keys.length && found.length < window.wanted; offset += size) {
         const batch = keys.slice(offset, offset + size);
         const { records } = yield* readBatch(batch);
@@ -349,23 +351,26 @@ const readKeys =
             new Map(
               records
                 .map((record) => toRow(mapping, record))
-                .filter((row) => judge(row, 0) === 'keep')
-                .map((row) => [spellKey(mapping, Row.keyOf(mapping, row)[0]), row]),
+                .map((row) => ({ row, verdict: judge(row, 0) }))
+                .filter(({ verdict }) => verdict !== 'drop')
+                .map((entry) => [spellKey(mapping, Row.keyOf(mapping, entry.row)[0]), entry]),
             ),
         );
         for (const [index, key] of batch.entries()) {
-          const row = rows.get(key);
+          const { row, verdict } = rows.get(key) ?? {};
           if (!row) {
             continue;
           }
-          if (skip > 0) {
+          if (verdict === 'hidden') {
+            cut = true;
+          } else if (skip > 0) {
             skip--;
           } else if (found.length < window.wanted) {
             found.push({ row, token, index: offset + index });
           }
         }
       }
-      return { cut: false };
+      return { cut };
     });
 
 /** Reads every row with `readAll` and orders them here, as the service orders one request at a time. */
@@ -501,7 +506,7 @@ const nextPlace = (
   return batch + 1 < batchCount ? { batch: batch + 1, page: { kind: 'first' }, drop: 0 } : undefined;
 };
 
-/** `hidden` is a row the service matched by a key its record does not show. */
+/** `hidden` is a row that matches and cannot be returned, which cuts the answer. */
 type Verdict = 'keep' | 'drop' | 'hidden';
 
 /** Tells the rows to keep: those that show the text or the key asked for, each in the first batch that asks for it. */
@@ -517,7 +522,7 @@ const makeJudge = (
     );
   const singles = refs.filter((field) => !field.many && field.columns[0] === firstKeyOf?.path).slice(0, 1);
 
-  return (row, batch) => {
+  const match = (row: Row.SqlRow, batch: number): Verdict => {
     if (firstKeyOf && !keysOf(singles, row).some((key) => firstKeyOf.keys.has(key))) {
       return 'drop';
     }
@@ -538,6 +543,11 @@ const makeJudge = (
     const first = batches.findIndex(({ split }) => keys.some((key) => split?.values.has(key)));
     // Which batches match a hidden key is unknown, so the row could come twice.
     return first === -1 ? 'hidden' : first === batch ? 'keep' : 'drop';
+  };
+
+  return (row, batch) => {
+    const verdict = match(row, batch);
+    return verdict === 'keep' && !RowId.isAddressable(Row.keyOf(mapping, row)) ? 'hidden' : verdict;
   };
 };
 

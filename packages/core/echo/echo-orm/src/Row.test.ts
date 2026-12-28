@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
 import { describe, expect, test } from 'vitest';
 
 import { Obj, Ref } from '@dxos/echo';
@@ -300,6 +301,20 @@ describe('Row', () => {
     expect('organizations' in (await toRefs([]))).toBe(false);
     expect('organizations' in (await toRefs(null))).toBe(false);
     await expect(toRefs('11')).rejects.toThrow(/Invalid keys in org_ids/);
+  });
+
+  test('a row whose key has a lone surrogate is a typed failure, as no address can name it', async ({ expect }) => {
+    const mapping: Mount.TypeMapping = { ...organizations, id: { kind: 'hash', columns: ['org_id'] } };
+    const convert = (key: string) =>
+      Row.toEchoJson(crmMount, mapping, { org_id: key, title: 'Analytical' }, { mounts: [crmMount] });
+    expect(await run(Effect.flip(convert('a\ud800')))).toMatchObject({
+      _tag: 'UnaddressableRowError',
+      message: expect.stringContaining('organizations'),
+    });
+    // A whole pair is one character.
+    expect((await run(convert('a\u{1F600}')))['@meta']).toEqual({
+      keys: [{ source: 'crm', id: 'organizations/a%F0%9F%98%80' }],
+    });
   });
 
   test('keyOf prefers the text alias of an integer key', () => {

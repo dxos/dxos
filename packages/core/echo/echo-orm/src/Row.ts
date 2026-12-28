@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
 
@@ -18,6 +19,9 @@ export type SqlRow = Record<string, unknown>;
 export type EchoJson = Record<string, unknown> & { id: string };
 
 export type RowVersion = { kind: 'row'; mount: string; version: string };
+
+/** Raised for a row whose key has no spelling in an address. */
+export class UnaddressableRowError extends Data.TaggedError('UnaddressableRowError')<{ message: string }> {}
 
 type RefMapping = Extract<Mount.FieldMapping, { kind: 'ref' }>;
 
@@ -37,9 +41,12 @@ export const toEchoJson = (
   mapping: Mount.TypeMapping,
   row: SqlRow,
   options: ToJsonOptions,
-): Effect.Effect<EchoJson> =>
+): Effect.Effect<EchoJson, UnaddressableRowError> =>
   Effect.gen(function* () {
     const key = keyOf(mapping, row);
+    if (!RowId.isAddressable(key)) {
+      return yield* new UnaddressableRowError({ message: `Key in ${mapping.table} has half of a surrogate pair` });
+    }
     const json: EchoJson = {
       'id': yield* RowId.encode(mount, mapping, key),
       '@type': DXN.make(mapping.typename, mapping.version),

@@ -22,6 +22,7 @@ export const toObjects = (
     for (const row of rows.slice(0, Limits.MAX_PAGE_ROWS)) {
       // `Row` dies on a value the mapping cannot read, which is a fault of the source's data.
       const object = yield* Row.toEchoJson(mount, mapping, row, { mounts }).pipe(
+        Effect.mapError((cause) => toSourceError(mount, cause)),
         Effect.catchDefect((cause) => Effect.fail(toSourceError(mount, cause))),
       );
       bytes += encoder.encode(JSON.stringify(object)).length;

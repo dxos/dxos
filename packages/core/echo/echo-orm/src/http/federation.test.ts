@@ -455,6 +455,30 @@ describe('Federator over a web API', () => {
     }),
   );
 
+  it.effect('a row whose key no address can spell is left out, and the answer says that it is cut', ({ expect }) =>
+    Effect.gen(function* () {
+      const keyed: Mount.Mount = {
+        ...openAlexMount,
+        types: [{ ...institutions, id: { kind: 'hash', columns: ['id'] } }],
+      };
+      const records = ['a', 'b\ud800', 'c'].map((id) => ({ id, display_name: `Institution ${id}` }));
+      const fetch = async (): Promise<Response> =>
+        Response.json({ meta: { count: records.length, next_cursor: null }, results: records });
+      const { sales } = yield* makeSources(size);
+      const federator = Federator.make({
+        mounts: [keyed],
+        adapters: { openalex: HttpAdapter.make({ baseUrl: BASE, profile: OpenAlex.profile, fetch }) },
+        ids: yield* MountIdStore.make(sales),
+      });
+      const [whole] = yield* walk(federator, organizations, 10);
+      expect(whole.rows.map(({ name }) => name)).toEqual(['Institution a', 'Institution c']);
+      expect(whole.sources).toMatchObject([{ mount: 'openalex', state: 'ok', truncated: true }]);
+      expect(whole).not.toHaveProperty('total');
+      // The row left out ends no walk, even when a page would hold it alone.
+      expect(idsOf(yield* walk(federator, organizations, 1))).toEqual(idsOf([whole]));
+    }),
+  );
+
   it.effect('an anchor that is refused part way gives no rows, as some would be missing', ({ expect }) =>
     Effect.gen(function* () {
       const { federator, service } = yield* makeFixture(splitMounts, { works: 250 });

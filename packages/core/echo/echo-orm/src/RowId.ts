@@ -88,6 +88,9 @@ export const decodeInteger = (mounts: readonly Mount.Mount[], id: string): Decod
 export const foreignId = (mapping: Mount.TypeMapping, key: RowKey): string =>
   `${EFK.encodeId(mapping.table)}/${key.map((value) => EFK.encodeId(String(value))).join(',')}`;
 
+/** Whether `foreignId` takes a key: UTF-8, and so a URI, has no form for half of a surrogate pair. */
+export const isAddressable = (key: RowKey): boolean => !key.some((value) => /\p{Surrogate}/u.test(String(value)));
+
 /** The row of `mount` an id names; undefined for a table the mount lacks or a key `foreignId` would not write. */
 export const decodeForeignId = (mount: Mount.Mount, id: string): Decoded | undefined => {
   const separator = id.indexOf('/');
