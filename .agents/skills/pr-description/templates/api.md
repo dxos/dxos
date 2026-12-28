@@ -14,7 +14,7 @@ block verbatim, repeat the entry once per changed component, and replace every `
 ```
 ````
 
-With no API or architectural change, the whole section is the heading and one line:
+With no API change, the whole section is the heading and one line:
 
 ```markdown
 ## API
@@ -49,7 +49,7 @@ read the rest of the diff for `behaviour` changes before writing `None.`:
 git diff -U0 "$BASE"...HEAD -- '*.ts' '*.tsx' ':!*.test.ts*' ':!*.stories.tsx' | grep -E '^(\+\+\+|[-+] *(export|readonly) )'
 git diff -U0 "$BASE"...HEAD -- '*package.json' '*.mdl'
 # The spec that declares a name, if one does.
-git grep -nE '^(type|service|component|op|surface|capability|module|route|skill|tool) <Name>\b' -- '*.mdl'
+git grep -nE '^(type|service|component|op|surface|capability|module|route|skill|tool) <Name>\b' HEAD -- '*.mdl'
 ```
 
 - A name can be declared by several specs; link the one that governs the changed file, normally in the
@@ -62,8 +62,8 @@ git grep -nE '^(type|service|component|op|surface|capability|module|route|skill|
   changes first.
 - One entry per component, not per symbol: a new module is one entry whose snippet shows its exports.
 - Every declaration and every member shown in a snippet carries its JSDoc, copied from the code. When the code
-  has none, write it in the code first, then copy it (rule `jsdoc-every-exported-api`); the old lines under
-  `// Before` keep what they had.
+  has none, write it in the code first, then copy it (rule `jsdoc-every-exported-api`), and push that commit
+  before the body is posted; the old lines under `// Before` keep what they had.
 - Every identifier in a snippet exists in the diff or the tree; check it with `git grep` before posting.
 - A spec component whose code changed while its spec did not is worth a second look: update the spec,
   or say in `{{WHAT}}` why it still holds.
