@@ -78,13 +78,15 @@ client of a mounted source, whose schema must stay as it is.
 
 ### Mounts
 
-- `Federator.make` does not check its mounts. Check each one first, and use no mount that has an error.
+- `Federator.make` checks only that no two mounts have one name, and throws when they do. Check each mount first, and
+  use no mount that has an error.
   - For a SQL mount, call `Mount.validate` with the catalog that the adapter's `introspect` returns.
   - For a web API mount, call `Mount.validateStructure`, which needs no catalog and no network. Then call
     `HttpAdapter.check`, which makes the same checks and asks the service whether it takes the names in the mount. Do not
     call `Mount.validate`: a web API has no catalog, so every type is reported as `Table not in source`.
-- Each check sees one mount at a time. Give every mount its own `name` and its own `tag`, and pass the types of the
-  other mounts as `typenames` when a ref crosses to one.
+- Each of these checks sees one mount at a time. `Mount.validateSet` finds two mounts with one `name`. Give every mount
+  its own `tag` too, which nothing checks, and pass the types of the other mounts as `typenames` when a ref crosses to
+  one.
 - A column that holds booleans needs the `boolean` codec. Without it the field shows 0 or 1, and a filter on `true` or
   `false` matches nothing.
 - A web API mount must declare `codec: 'number'` on a column that holds numbers and `codec: 'boolean'` on one that

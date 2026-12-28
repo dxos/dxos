@@ -177,8 +177,13 @@ type Outcome = {
 
 type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrain?: Constraint };
 
-/** A federator over `mounts`, each read through the adapter of its source. */
+/** A federator over `mounts`, each read through the adapter of its source; throws when two have one name. */
 export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => {
+  const [issue] = Mount.validateSet(mounts);
+  if (issue) {
+    throw new Error(issue.message);
+  }
+
   const ask = (leg: Leg, { place = START, limit, resolveId, constrain }: AskOptions): Effect.Effect<Outcome> => {
     const { mount, query } = leg;
     // No key means no row, and saves the source a statement.

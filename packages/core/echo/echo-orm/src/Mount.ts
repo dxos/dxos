@@ -147,6 +147,15 @@ export const validate = (mount: Mount, catalog: Catalog, options: ValidateOption
 export const validateStructure = (mount: Mount, options: ValidateOptions = {}): Issue[] =>
   collectIssues(mount, undefined, options);
 
+/** The issues the mounts of one space have with each other, on top of those each has on its own. */
+export const validateSet = (mounts: readonly Mount[]): Issue[] =>
+  mounts.flatMap(({ name }, index): Issue[] =>
+    // An address names a mount by its name alone.
+    mounts.findIndex((other) => other.name === name) < index
+      ? [{ severity: 'error', path: `${index}.name`, message: `Name is used by two mounts: ${name}` }]
+      : [],
+  );
+
 /** Without a catalog, whether the tables and columns exist is not checked. */
 const collectIssues = (mount: Mount, catalog: Catalog | undefined, options: ValidateOptions): Issue[] => {
   const issues: Issue[] = [];

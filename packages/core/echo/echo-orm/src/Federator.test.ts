@@ -138,6 +138,14 @@ describe('Federator', () => {
     }),
   );
 
+  it.effect('two mounts of one name are refused, as an address would name a row of each', () =>
+    Effect.gen(function* () {
+      const { ids } = yield* makeFixture();
+      const mounts = [crmMount, { ...crm2Mount, name: crmMount.name }];
+      expect(() => Federator.make({ mounts, adapters: {}, ids })).toThrow('Name is used by two mounts: crm');
+    }),
+  );
+
   it.effect('serves a typed query and not an untyped one', () =>
     Effect.gen(function* () {
       const { federator, requests } = yield* makeFixture({ mounts: [crmMount] });

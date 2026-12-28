@@ -241,6 +241,14 @@ describe('Mount', () => {
     ]);
   });
 
+  test('two mounts of one space take two names', ({ expect }) => {
+    const other = { ...mount, source: 'other', tag: 2 };
+    expect(Mount.validateSet([mount, { ...other, name: 'other' }])).toEqual([]);
+    expect(Mount.validateSet([mount, { ...other, name: 'other' }, other])).toEqual([
+      { severity: 'error', path: '2.name', message: `Name is used by two mounts: ${mount.name}` },
+    ]);
+  });
+
   test('the structure is checked without a catalog', ({ expect }) => {
     expect(Mount.validateStructure(mount)).toEqual([]);
     const broken: Mount.Mount = {
