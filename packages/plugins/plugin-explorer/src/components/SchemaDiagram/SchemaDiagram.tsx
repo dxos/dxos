@@ -116,7 +116,7 @@ const EntityView = ({ node }: NodeViewProps) => {
           <Button.Root
             variant='ghost'
             iconOnly
-            icon='ph--columns--regular'
+            icon='ph--caret-circle-right--regular'
             label={t('schema.browse.label')}
             data-testid='schema-diagram.browse'
             onClick={handleOpen}
