@@ -95,8 +95,13 @@ const fromLegacy = ({ state, ...goal }: Schema.Schema.Type<typeof LegacyGoal>): 
   status: state === 'active' ? 'started' : state === 'completed' ? 'done' : state,
 });
 
-/** The time a task's recorded status changed, when that is not when the event was written. */
-const TaskChange = Schema.Struct({ ...TaskRecord.fields, at: Schema.optional(Schema.Number) });
+const TaskChange = Schema.Struct({
+  ...TaskRecord.fields,
+  /** When the task's log last says its status changed, if that is not when the event was written. */
+  at: Schema.optional(Schema.Number),
+  /** False when `at` is of an earlier status: clocks stop there, but this one was set later. */
+  dated: Schema.optional(Schema.Boolean),
+});
 
 const decodeStep = Schema.decodeUnknownOption(Step);
 const decodeGoal = Schema.decodeUnknownOption(LegacyGoal);
@@ -164,12 +169,21 @@ const markChanged = (
   return at === undefined ? omitChanged(item.id, view.changed) : { ...view.changed, [item.id]: at };
 };
 
-/** The date a task's log gives, unless it is of an earlier status: one can be set with no entry in the log. */
+/** `date`, unless the recorded change is as late: it is then of an earlier status, or already recorded. */
 const datedAfter = (view: View, id: string, date: number | undefined): number | undefined =>
   date !== undefined && date > (view.changed[id] ?? -Infinity) ? date : undefined;
 
 const putStep = (view: View, step: Step, at: number): View =>
   retime({ ...view, steps: upsert(view.steps, step), changed: markChanged(view, view.steps, step, at) }, at);
+
+/** `view` with a later change of a task to the status it already had: it left that status and came back unseen. */
+const changeAgain = (view: View, id: string, date: number | undefined): View => {
+  const at = view.changed[id] === undefined ? undefined : datedAfter(view, id, date);
+  return at === undefined ? view : { ...view, changed: { ...view.changed, [id]: at } };
+};
+
+const isRecorded = (view: View, task: TaskRecord): boolean =>
+  view.tasks.some(({ id, status }) => id === task.id && status === task.status);
 
 /** Clocks move at `at`; the status changed at `changedAt`, if that is known. */
 const putTask = (view: View, { id, status }: TaskRecord, at: number, changedAt: number | undefined): View => {
@@ -205,8 +219,13 @@ export const reducer: Reducer.Durable<View> = {
       case TASK_EVENT_TYPE:
         return Option.match(decodeTaskChange(payload.data), {
           onNone: () => view,
-          onSome: ({ at, ...task }) =>
-            putTask(view, task, at ?? written, at === undefined ? written : datedAfter(view, task.id, at)),
+          onSome: ({ at, dated = true, ...task }) => {
+            const date = dated ? at : undefined;
+            // A change with no date of its own counts from when it was found, never from an earlier one.
+            return isRecorded(view, task)
+              ? changeAgain(view, task.id, date)
+              : putTask(view, task, at ?? written, datedAfter(view, task.id, date) ?? written);
+          },
         });
       default:
         return view;
@@ -214,10 +233,7 @@ export const reducer: Reducer.Durable<View> = {
   },
 };
 
-const statusChangedAt = (task: Task.Task): number | undefined => {
-  const date = Task.statusChangedAt(task);
-  return date === undefined ? undefined : Date.parse(date);
-};
+const parseDate = (date: string | undefined): number | undefined => (date === undefined ? undefined : Date.parse(date));
 
 /**
  * `view` brought up to date with the tasks as they are now. A task can change while no agent of the session runs to
@@ -225,15 +241,15 @@ const statusChangedAt = (task: Task.Task): number | undefined => {
  */
 export const withTasks = (view: View, tasks: readonly Task.Task[]): View =>
   tasks.reduce((current, task) => {
+    const dated = parseDate(Task.statusDatedAt(task));
     const recorded = current.tasks.find(({ id }) => id === task.id);
     if (recorded?.status === task.status) {
-      return current;
+      return changeAgain(current, task.id, dated);
     }
-    const date = statusChangedAt(task);
-    const at = date ?? current.timings[task.id]?.since;
+    const at = parseDate(Task.statusChangedAt(task)) ?? current.timings[task.id]?.since;
     return at === undefined
       ? { ...current, changed: omitChanged(task.id, current.changed) }
-      : putTask(current, { id: task.id, status: task.status }, at, datedAfter(current, task.id, date));
+      : putTask(current, { id: task.id, status: task.status }, at, datedAfter(current, task.id, dated));
   }, view);
 
 /** Milliseconds spent by `now`. */
@@ -273,7 +289,9 @@ export const recordTasks = Effect.fnUntraced(function* (
   };
   const watched = new Map<string, () => void>();
   const unwatch = Obj.subscribe(chat, notify);
-  const recorded = new Map((yield* load(feed)).tasks.map(({ id, status }) => [id, status]));
+  const view = yield* load(feed);
+  const recorded = new Map(view.tasks.map(({ id, status }) => [id, status]));
+  const changedAt = new Map(Object.entries(view.changed));
 
   // The date each task's log gave when it was last read, by task.
   const logged = new Map<string, number | undefined>();
@@ -285,18 +303,27 @@ export const recordTasks = Effect.fnUntraced(function* (
         watched.set(task.id, Obj.subscribe(task, notify));
       }
       const status = task.status ?? 'todo';
-      const date = statusChangedAt(task);
+      const date = parseDate(Task.statusChangedAt(task));
+      const dated = parseDate(Task.statusDatedAt(task));
       // A status can be set with no entry in the log, whose last date is then of an earlier one.
       const isLogged = options.catchUp || (logged.has(task.id) && logged.get(task.id) !== date);
       logged.set(task.id, date);
+      const known = changedAt.get(task.id);
+      // One that left its status and came back unseen has only a later date to show for it.
+      const isAgain = recorded.get(task.id) === status && known !== undefined && dated !== undefined && dated > known;
       // A task nobody has worked on has no time to count.
-      if (recorded.get(task.id) === status || (!recorded.has(task.id) && status !== 'started')) {
+      if ((recorded.get(task.id) === status && !isAgain) || (!recorded.has(task.id) && status !== 'started')) {
         continue;
       }
       recorded.set(task.id, status);
       // Dated by the task's own log, as in `withTasks`: with the later time of the write, a stopped clock would move.
-      const at = isLogged ? date : undefined;
-      yield* write(feed, TASK_EVENT_TYPE, { id: task.id, status, ...(at !== undefined ? { at } : {}) });
+      const at = isLogged || isAgain ? date : undefined;
+      changedAt.set(task.id, (at !== undefined ? dated : undefined) ?? Date.now());
+      yield* write(feed, TASK_EVENT_TYPE, {
+        id: task.id,
+        status,
+        ...(at !== undefined ? { at, ...(dated === undefined ? { dated: false } : {}) } : {}),
+      });
     }
     const held = new Set(chat.tasks.map((ref) => Task.refEntityId(ref)));
     for (const [id, status] of recorded) {
