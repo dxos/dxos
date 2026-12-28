@@ -2,53 +2,45 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
-import * as Atom from 'effect/reactivity/Atom';
-import React, {
-  type PropsWithChildren,
-  type ReactNode,
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import React, { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { Filter, Obj, Order, Query, Type } from '@dxos/echo';
-import { Doc } from '@dxos/echo-doc';
-import { Product, Order as SalesOrder, Work } from '@dxos/echo-orm/testing';
-import { proxyFetchLegacy } from '@dxos/edge-client/cors-proxy';
-import { Form, type FormFieldMap, InputEditor } from '@dxos/react-ui-form';
+import { Filter, Obj, Order, Query } from '@dxos/echo';
+import { Order as SalesOrder, Work } from '@dxos/echo-orm/testing';
 import { Listbox } from '@dxos/react-ui-list';
 import { Masonry } from '@dxos/react-ui-masonry';
 import { SearchList } from '@dxos/react-ui-search';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Icon from '@dxos/react-ui/Icon';
-import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Menu from '@dxos/react-ui/Menu';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as ScrollContainer from '@dxos/react-ui/ScrollContainer';
 import * as Splitter from '@dxos/react-ui/Splitter';
-import * as Tag from '@dxos/react-ui/Tag';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
-import { Tagging, TagIndex, type Text } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
-import {
-  type DataExtensionsProps,
-  createDataExtensions,
-  createMarkdownExtensions,
-  decorateMarkdown,
-} from '@dxos/ui-editor';
 
-import { type PageRequest, type QueryPage } from '../../orm/index.ts';
-import { type PagerState, makePager } from './pager.ts';
+import {
+  type Annotations,
+  AnnotationsContext,
+  LabelMenuItems,
+  LabelTags,
+  StarButton,
+  useAnnotations,
+  useStarredIds,
+} from './annotations.tsx';
+import { type Detail, DetailForm, type Notes } from './DetailForm.tsx';
+import { FadedBody } from './FadedBody.tsx';
+import {
+  LoadingRow,
+  type PagedQuery,
+  QueryStatus,
+  type RunQuery,
+  StatusRow,
+  describeEmpty,
+  usePagedQuery,
+} from './paging.tsx';
+import { ORGANIZATION_STYLE, PERSON_STYLE, SELECTED_ROW, describe, formatCount, styleOf } from './styles.ts';
 
 /**
  * The organization rows carry half of the masonry's default gap (0.75rem) on each side, on top of the row's own inset,
@@ -58,78 +50,14 @@ const LIST_ROW =
   'px-1 py-1.5 bg-transparent! before:hidden! [&:is(:hover,[data-highlighted])>.dx-card:not([data-selected])]:bg-hover-surface';
 const LIST_EDGE = 'py-1.5';
 
-/** The ring of a selected organization card, on a row that is no card. */
-const SELECTED_ROW = 'outline -outline-offset-1 outline-focus';
-
 /** Wide enough that a person card fills its column as an organization card fills its row. */
 const LIST_MAX_COLUMN = 48;
-
-/** Short enough that the card at an edge stays readable. */
-const FADE_HEIGHT = 'h-8';
 
 /** The inset of a card from its column's edge, which both search rows take. */
 const SEARCH_INSET = 'px-3';
 
 /** The share of the middle column's height the lower list starts with. */
 const RECORDS_SHARE = 0.4;
-
-type TypeStyle = { icon: string; hue: Icon.IconHue };
-
-/** One icon and hue for each mapped type, so an object shows its type wherever it is listed. */
-const TYPE_STYLES: Record<string, TypeStyle> = {
-  [Type.getTypename(Organization.Organization)]: { icon: 'ph--building-office--regular', hue: 'sky' },
-  [Type.getTypename(Person.Person)]: { icon: 'ph--user--regular', hue: 'emerald' },
-  [Type.getTypename(SalesOrder)]: { icon: 'ph--receipt--regular', hue: 'amber' },
-  [Type.getTypename(Product)]: { icon: 'ph--package--regular', hue: 'violet' },
-  [Type.getTypename(Work)]: { icon: 'ph--article--regular', hue: 'amber' },
-};
-
-const REPLICATED_STYLE: TypeStyle = { icon: 'ph--cube--regular', hue: 'neutral' };
-
-const styleOf = (typename: string): TypeStyle => TYPE_STYLES[typename] ?? REPLICATED_STYLE;
-
-const ORGANIZATION_STYLE = styleOf(Type.getTypename(Organization.Organization));
-const PERSON_STYLE = styleOf(Type.getTypename(Person.Person));
-
-/** Runs one page of an ECHO query against the mounted databases; the signal tells that its answer is not wanted. */
-export type RunQuery = (
-  query: Query.Query<Obj.Unknown>,
-  request: PageRequest,
-  signal?: AbortSignal,
-) => Promise<QueryPage>;
-
-/** A label a user can put on a mapped row. */
-export type Label = {
-  /** The URI of the label's `Tag` object. */
-  uri: string;
-  label: string;
-  hue: Tag.TagHue;
-};
-
-/**
- * Where stars and labels on mapped rows live. A row belongs to another system's database and cannot
- * carry them, so they are memberships in a tag index the space replicates, keyed by the row's object id.
- */
-export type Annotations = {
-  index: TagIndex.TagIndex;
-  /** The URI of the canonical starred tag. */
-  starred: string;
-  labels: readonly Label[];
-};
-
-/**
- * A markdown document the space keeps beside an object. A mapped row takes no new field, so the document is joined
- * to it by a relation the space stores.
- */
-export type Notes = {
-  find(subject: Obj.Unknown): Promise<Text.Text | undefined>;
-  /** Creates the document and its relation to the subject. */
-  create(subject: Obj.Unknown): Text.Text;
-  /** Calls the listener when the notes of any subject change, such as when another peer adds one. */
-  subscribe(listener: () => void): () => void;
-  /** Who is typing and the channel that tells the other peers, so each editor shows the others' carets. */
-  presence?: Pick<DataExtensionsProps<Text.Text>, 'messenger' | 'identity'>;
-};
 
 /** What a space holds of one type: rows a mount maps, how many are live objects, and replicated objects. */
 export type SpaceTypeStats = {
@@ -181,80 +109,6 @@ export type OrmBrowserProps = {
   searchDebounceMs?: number;
 };
 
-const AnnotationsContext = createContext<Annotations | undefined>(undefined);
-
-const NO_TAGS = Atom.make<string[]>(() => []);
-const NO_IDS = Atom.make<readonly string[]>(() => []);
-
-/** The labels on one object, and a toggle for each tag; reads the tag index, never the object. */
-const useAnnotations = (object: Obj.Unknown) => {
-  const annotations = useContext(AnnotationsContext);
-  const atom = useMemo(
-    () => (annotations ? TagIndex.atom(annotations.index)(object.id) : NO_TAGS),
-    [annotations, object.id],
-  );
-  const uris = useAtomValue(atom);
-  const toggle = useCallback(
-    (uri: string) => {
-      if (!annotations) {
-        return;
-      }
-      if (uris.includes(uri)) {
-        Tagging.unset(object, uri, { index: annotations.index });
-      } else {
-        Tagging.set(object, uri, { index: annotations.index });
-      }
-    },
-    [annotations, object, uris],
-  );
-  return {
-    enabled: !!annotations,
-    starred: !!annotations && uris.includes(annotations.starred),
-    labels: annotations?.labels.filter((label) => uris.includes(label.uri)) ?? [],
-    available: annotations?.labels ?? [],
-    uris,
-    toggle,
-    toggleStar: () => annotations && toggle(annotations.starred),
-  };
-};
-
-type PagedQuery<T extends Obj.Unknown> = PagerState<T> & {
-  hasMore: boolean;
-  loadMore: () => void;
-};
-
-const noop = () => {};
-
-/** The state of a list whose query names nothing to read. */
-const IDLE: PagerState<never> = { objects: [], first: [], unfit: 0, loading: false };
-const getIdle = () => IDLE;
-const subscribeIdle = () => noop;
-
-/**
- * Runs `query` a page at a time: the first page whenever the query changes, the next on `loadMore`.
- * Each query has a pager of its own, so neither the rows nor the cursor of one before can show up in it.
- */
-const usePagedQuery = <T extends Obj.Unknown>(
-  runQuery: RunQuery,
-  query: Query.Query<T> | undefined,
-  isResult: (object: Obj.Unknown) => object is T,
-): PagedQuery<T> => {
-  const pager = useMemo(
-    () => query && makePager((request, signal) => runQuery(query, request, signal), isResult),
-    [runQuery, query, isResult],
-  );
-  const state = useSyncExternalStore<PagerState<T>>(pager?.subscribe ?? subscribeIdle, pager?.getState ?? getIdle);
-  useEffect(() => {
-    pager?.start();
-    return pager?.close;
-  }, [pager]);
-  return { ...state, hasMore: state.next !== undefined, loadMore: pager?.loadMore ?? noop };
-};
-
-/** The text of a list with no rows, which says `none` only once its query has answered. */
-const describeEmpty = ({ loading, error }: Pick<PagerState<Obj.Unknown>, 'loading' | 'error'>, none: string) =>
-  loading ? 'Loading…' : error ? 'Not loaded.' : none;
-
 const referencing = (organization: Organization.Organization): Query.Query<Person.Person> =>
   Query.select(Filter.id(organization.id)).referencedBy(Person.Person, 'organization');
 
@@ -262,126 +116,6 @@ const isOrganization = Obj.instanceOf(Organization.Organization);
 const isPerson = Obj.instanceOf(Person.Person);
 const isWork = Obj.instanceOf(Work);
 const isRecord = (object: Obj.Unknown): object is Obj.Unknown => true;
-
-/** A mapped row carries its foreign key in meta; an object the space replicates carries none. */
-const isReplicated = (object: Obj.Unknown) => Obj.getMeta(object).keys.length === 0;
-
-const describe = (object: Obj.Unknown, parts: (string | undefined)[]) =>
-  [...parts, isReplicated(object) ? 'replicated' : undefined].filter(Boolean).join(' · ');
-
-const formatCount = (value: number) => value.toLocaleString('en-US');
-
-type QueryStatusProps = {
-  paged: PagedQuery<Obj.Unknown>;
-  engine: string;
-  /** Shows a button for the next page; a list that pages as it scrolls needs none. */
-  pager?: boolean;
-};
-
-/** One status row: every footer holds one, so the columns end on rows of one height. */
-export const StatusRow = ({ children, ...props }: PropsWithChildren<{ 'role'?: string; 'data-testid'?: string }>) => (
-  <Toolbar.Root>
-    <Toolbar.Text {...props} classNames='text-xs text-fg-muted'>
-      {children}
-    </Toolbar.Text>
-  </Toolbar.Root>
-);
-
-/** Shows what the query cost: rows loaded, query and mapping time, and what each source reported. */
-const QueryStatus = ({
-  paged: { objects, page, unfit, error, loading, hasMore, loadMore },
-  engine,
-  pager,
-}: QueryStatusProps) => (
-  <Toolbar.Root>
-    <Toolbar.Text classNames='text-xs text-fg-muted' role={error ? 'alert' : 'status'}>
-      {error ? (
-        // The row cuts a long message short.
-        <span title={error}>{error}</span>
-      ) : page ? (
-        <>
-          <span data-testid='orm.status'>
-            {formatCount(objects.length)}
-            {hasMore && '+'} rows{unfit > 0 && ` (${formatCount(unfit)} left out)`} · {engine}{' '}
-            {page.sources.reduce((total, { sqlMs }) => total + sqlMs, 0).toFixed(1)} ms · map {page.mapMs.toFixed(1)} ms
-            · {formatCount(page.resident)} in memory
-          </span>
-          {' · '}
-          <span data-testid='orm.sources'>
-            {page.sources
-              .map(
-                ({ mount, state, sqlMs, truncated }) =>
-                  `${mount}: ${state}, ${sqlMs.toFixed(1)} ms${truncated ? ', truncated' : ''}`,
-              )
-              .join('; ')}
-          </span>
-          {loading && ' · loading…'}
-        </>
-      ) : (
-        loading && 'Loading…'
-      )}
-    </Toolbar.Text>
-    {pager && (
-      <Button.Root
-        variant='ghost'
-        iconOnly
-        icon='ph--caret-right--regular'
-        label='Next page'
-        disabled={!hasMore}
-        onClick={loadMore}
-        data-testid='orm.next'
-      />
-    )}
-  </Toolbar.Root>
-);
-
-/** A panel body whose list fades out at an edge it has scrolled past, so a cut card reads as more to come. */
-const FadedBody = ({ children }: PropsWithChildren) => {
-  const [edges, setEdges] = useState({ top: false, bottom: true });
-  const bodyRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const body = bodyRef.current;
-    const handleScroll = ({ target }: Event) => {
-      if (target instanceof HTMLElement) {
-        const top = target.scrollTop > 0;
-        const bottom = target.scrollTop + target.clientHeight < target.scrollHeight - 1;
-        setEdges((previous) => (previous.top === top && previous.bottom === bottom ? previous : { top, bottom }));
-      }
-    };
-    // Scroll events do not bubble, and the scroller is inside the list, so they are read on the way down.
-    body?.addEventListener('scroll', handleScroll, { capture: true, passive: true });
-    return () => body?.removeEventListener('scroll', handleScroll, { capture: true });
-  }, []);
-  return (
-    <Panel.Body classNames='relative' ref={bodyRef}>
-      {children}
-      <ScrollContainer.Fade edge='top' visible={edges.top} classNames={FADE_HEIGHT} />
-      <ScrollContainer.Fade edge='bottom' visible={edges.bottom} classNames={FADE_HEIGHT} />
-    </Panel.Body>
-  );
-};
-
-type LoadingRowProps = {
-  /** The cursor of the next page; a new one asks again, even when the page before added no rows. */
-  cursor?: string;
-  onReached: () => void;
-};
-
-/**
- * The last row of a list that has more pages. A windowed list mounts it only when the view nears the
- * end, so mounting it is the signal to fetch the next page.
- */
-const LoadingRow = ({ cursor, onReached }: LoadingRowProps) => {
-  useEffect(() => {
-    onReached();
-  }, [cursor, onReached]);
-  return (
-    <Layout.Flex gap='sm' align='center' classNames='p-2 text-sm text-fg-muted' role='status' data-testid='orm.loading'>
-      <Icon.Icon icon='ph--spinner--regular' classNames='animate-spin' />
-      Loading…
-    </Layout.Flex>
-  );
-};
 
 type SpaceMetadataProps = {
   loadStats: () => Promise<SpaceTypeStats[]>;
@@ -452,322 +186,6 @@ const SpaceMetadata = ({ loadStats, revision, header }: SpaceMetadataProps) => {
           {formatCount(sum((entry) => entry.cached))} cached · {formatCount(sum((entry) => entry.replicated))}{' '}
           replicated
         </StatusRow>
-      </Panel.Footer>
-    </Panel.Root>
-  );
-};
-
-type StarButtonProps = {
-  object: Obj.Unknown;
-  name: string;
-};
-
-const StarButton = ({ object, name }: StarButtonProps) => {
-  const { enabled, starred, toggleStar } = useAnnotations(object);
-  if (!enabled) {
-    return null;
-  }
-  return (
-    <Button.Root
-      variant='ghost'
-      iconOnly
-      icon={starred ? 'ph--star--fill' : 'ph--star--regular'}
-      label={starred ? `Remove star from ${name}` : `Star ${name}`}
-      data-testid='orm.star'
-      onClick={(event) => {
-        event.stopPropagation();
-        toggleStar();
-      }}
-    />
-  );
-};
-
-type LabelMenuItemsProps = {
-  object: Obj.Unknown;
-};
-
-/** One menu item per label; choosing it puts the label on the object or takes it off. */
-const LabelMenuItems = ({ object }: LabelMenuItemsProps) => {
-  const { available, uris, toggle } = useAnnotations(object);
-  return (
-    <>
-      {available.map((label) => (
-        <Menu.Item
-          key={label.uri}
-          item={{
-            value: label.uri,
-            label: label.label,
-            icon: uris.includes(label.uri) ? 'ph--check-square--regular' : 'ph--square--regular',
-          }}
-          onClick={() => toggle(label.uri)}
-        />
-      ))}
-    </>
-  );
-};
-
-type LabelTagsProps = {
-  object: Obj.Unknown;
-};
-
-const LabelTags = ({ object }: LabelTagsProps) => {
-  const { labels } = useAnnotations(object);
-  return (
-    <>
-      {labels.map((label) => (
-        <Tag.Tag key={label.uri} hue={label.hue} data-testid='orm.label'>
-          {label.label}
-        </Tag.Tag>
-      ))}
-    </>
-  );
-};
-
-type Detail = Organization.Organization | Person.Person | Work;
-
-type DetailFormProps = {
-  detail?: Detail;
-  /** The organization the person was reached through, which is the person's employer. */
-  employer?: Organization.Organization;
-  notes?: Notes;
-  /** Given for a detail that is a document, whose `url` is absent when there is no copy to show. */
-  document?: { url?: string };
-};
-
-/**
- * A markdown editor bound to the document itself, not to a copy of its text: each keystroke is a change to the
- * replicated document, and a change made elsewhere appears here as it arrives.
- */
-const NoteEditor = ({ note, presence }: { note: Text.Text; presence?: Notes['presence'] }) => {
-  // Memoised: a new binding each render would rebuild the editor and drop its focus.
-  const extensions = useMemo(
-    () => [
-      createDataExtensions({ id: note.id, text: Doc.createAccessor(note, ['content']), ...presence }),
-      createMarkdownExtensions(),
-      decorateMarkdown(),
-    ],
-    [note, presence],
-  );
-  return (
-    <InputEditor
-      key={note.id}
-      rows={4}
-      placeholder='Markdown'
-      initialValue={note.content}
-      extensions={extensions}
-      testId='orm.detail.notes'
-    />
-  );
-};
-
-type NotesFieldProps = {
-  notes: Notes;
-  subject: Detail;
-};
-
-/** The subject's notes; the document is created with the first press, not with the row. */
-const NotesField = ({ notes, subject }: NotesFieldProps) => {
-  const [note, setNote] = useState<Text.Text>();
-  // Until the lookup answers, a press would make a second document beside one the subject already has.
-  const [lookedUp, setLookedUp] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    const find = () =>
-      void notes.find(subject).then((found) => {
-        if (!cancelled) {
-          // A document already shown stays: a later answer names the same one, or a second one made concurrently.
-          setNote((current) => current ?? found);
-          setLookedUp(true);
-        }
-      });
-    setNote(undefined);
-    setLookedUp(false);
-    find();
-    const unsubscribe = notes.subscribe(find);
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [notes, subject]);
-
-  return (
-    <Form.Field label='Notes' standalone={!note}>
-      {note ? (
-        <NoteEditor note={note} presence={notes.presence} />
-      ) : (
-        <Button.Root
-          icon='ph--plus--regular'
-          label='Add notes'
-          disabled={!lookedUp}
-          data-testid='orm.detail.notes.add'
-          onClick={() => setNote(notes.create(subject))}
-        />
-      )}
-    </Form.Field>
-  );
-};
-
-/** The address comes from another system, and one such as `javascript:` would run in this page. */
-const isWebUrl = (url: string) => /^https?:/i.test(url);
-const isShowable = (url: string) => isWebUrl(url) || /^data:application\/pdf[;,]/i.test(url);
-
-type PdfViewerProps = {
-  url?: string;
-  title: string;
-};
-
-type PdfState = { kind: 'loading' } | { kind: 'ready'; src: string } | { kind: 'failed' };
-
-const PDF_MAGIC = '%PDF-';
-
-/**
- * Reads the PDF through the EDGE proxy and gives the frame a local copy: most publishers forbid a frame of their own
- * address, and a page they send in place of the PDF never reaches the frame.
- */
-const usePdf = (url?: string): PdfState | undefined => {
-  const [state, setState] = useState<PdfState>();
-  useEffect(() => {
-    if (!url) {
-      setState(undefined);
-      return;
-    }
-    if (!isWebUrl(url)) {
-      setState({ kind: 'ready', src: url });
-      return;
-    }
-
-    const controller = new AbortController();
-    let local: string | undefined;
-    setState({ kind: 'loading' });
-    proxyFetchLegacy(new URL(url), { signal: controller.signal })
-      .then(async (response) => {
-        const bytes = response.ok ? await response.arrayBuffer() : undefined;
-        const isPdf = bytes && new TextDecoder().decode(bytes.slice(0, PDF_MAGIC.length)) === PDF_MAGIC;
-        if (controller.signal.aborted) {
-          return;
-        }
-        if (bytes && isPdf) {
-          local = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-          setState({ kind: 'ready', src: local });
-        } else {
-          setState({ kind: 'failed' });
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setState({ kind: 'failed' });
-        }
-      });
-    return () => {
-      controller.abort();
-      if (local) {
-        URL.revokeObjectURL(local);
-      }
-    };
-  }, [url]);
-  return state;
-};
-
-/** The browser's own viewer: `Media.Player` plays no PDF. The frame has no `sandbox`, in which that viewer draws nothing. */
-const PdfViewer = ({ url, title }: PdfViewerProps) => {
-  const state = usePdf(url);
-  if (state?.kind === 'ready') {
-    return (
-      <iframe
-        key={state.src}
-        src={state.src}
-        title={`PDF of ${title}`}
-        className='dx-grow w-full border-none'
-        data-testid='orm.detail.pdf'
-      />
-    );
-  }
-  return (
-    <Layout.Flex classNames='px-3 text-sm text-fg-muted' role='status' data-testid='orm.detail.no-pdf'>
-      {state?.kind === 'loading'
-        ? 'Loading PDF…'
-        : state?.kind === 'failed'
-          ? 'The publisher did not return a PDF.'
-          : 'No open-access PDF'}
-    </Layout.Flex>
-  );
-};
-
-const typeOf = (detail?: Detail) =>
-  Obj.instanceOf(Organization.Organization, detail)
-    ? Organization.Organization
-    : Obj.instanceOf(Work, detail)
-      ? Work
-      : Person.Person;
-
-/** Left out of the form: the id is in the footer, a work's PDF is shown, and its authors are ids with no names. */
-const HIDDEN_FIELDS = ['id', 'pdf', 'authors'];
-
-/** The fields of the selected object, read-only: a mapped row belongs to its own database. */
-const DetailForm = ({ detail, employer, notes, document }: DetailFormProps) => {
-  const type = typeOf(detail);
-  const url = document?.url && isShowable(document.url) ? document.url : undefined;
-  const style = styleOf(Type.getTypename(type));
-  // The type of a work names no field as its label.
-  const name = detail && (isWork(detail) ? detail.title : (Obj.getLabel(detail) ?? detail.id));
-  // The form's own ref field looks its target up in a database, and a mapped row is in none.
-  const fieldMap = useMemo<FormFieldMap>(
-    () => ({
-      organization: ({ jsonPath, label, presentation }) => (
-        <Form.Field path={jsonPath} label={label} presentation={presentation}>
-          <Input.Root disabled value={employer?.name ?? ''} data-testid='orm.detail.employer' />
-        </Form.Field>
-      ),
-    }),
-    [employer],
-  );
-  const fields = detail && (
-    <Form.Content>
-      <Form.Fields exclude={HIDDEN_FIELDS} />
-      {notes && <NotesField notes={notes} subject={detail} />}
-    </Form.Content>
-  );
-  return (
-    <Panel.Root>
-      <Panel.Header>
-        <Layout.Flex column>
-          <Toolbar.Root>
-            {detail && (
-              <Layout.Block>
-                <Icon.Icon icon={style.icon} hue={style.hue} />
-              </Layout.Block>
-            )}
-            <Toolbar.Text classNames={detail ? 'px-0' : 'text-fg-muted'}>
-              {name ?? 'Select an organization or a person'}
-            </Toolbar.Text>
-          </Toolbar.Root>
-          {/* As tall as the search rows of the other columns, so the three bodies start level. */}
-          <Toolbar.Root classNames='min-h-8'>
-            {/* A publisher can refuse to be framed, which the page is not told. */}
-            {url && isWebUrl(url) && (
-              <Toolbar.Link href={url} data-testid='orm.detail.pdf.open'>
-                Open PDF in new tab
-              </Toolbar.Link>
-            )}
-          </Toolbar.Root>
-        </Layout.Flex>
-      </Panel.Header>
-      <Panel.Body>
-        {detail && (
-          <Form.Root key={detail.id} schema={Type.getSchema(type)} values={detail} fieldMap={fieldMap} readonly>
-            {document ? (
-              <Layout.Flex column classNames='h-full'>
-                <Form.Viewport>{fields}</Form.Viewport>
-                <PdfViewer url={url} title={name ?? detail.id} />
-              </Layout.Flex>
-            ) : (
-              <Form.Viewport scroll>{fields}</Form.Viewport>
-            )}
-          </Form.Root>
-        )}
-      </Panel.Body>
-      <Panel.Footer>
-        <StatusRow data-testid='orm.detail.id'>{detail?.id}</StatusRow>
       </Panel.Footer>
     </Panel.Root>
   );
@@ -868,7 +286,7 @@ const OrganizationHeader = ({ organization }: OrganizationHeaderProps) => {
       <Toolbar.Text classNames='px-0'>
         {describe(organization, [name, organization.status, organization.website])}
       </Toolbar.Text>
-      <LabelTags object={organization} />
+      <LabelTags object={organization} inset />
       <StarButton object={organization} name={name} />
       {enabled && (
         <Menu.Root>
@@ -1017,11 +435,7 @@ export const OrmBrowser = ({
   const [detail, setDetail] = useState<Detail>();
   // Apart from `detail`, which says whose records are listed and must outlast a press on one of them.
   const [work, setWork] = useState<Work>();
-  const starredAtom = useMemo(
-    () => (annotations ? TagIndex.taggedIdsAtom(annotations.index, annotations.starred) : NO_IDS),
-    [annotations],
-  );
-  const starredIds = useAtomValue(starredAtom);
+  const starredIds = useStarredIds(annotations);
   // Undefined while the filter is off, so a star set then does not rebuild the query and reload the list.
   const filterIds = starredOnly ? starredIds : undefined;
 
