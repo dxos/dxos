@@ -7,6 +7,7 @@ import { type MessageRenderer, isPrompt } from '@dxos/react-ui-feed';
 import { type ContentBlock, type Message } from '@dxos/types';
 import { safeParseJson } from '@dxos/util';
 
+import { readableNote } from './notes.ts';
 import { countPayloadLines } from './payload.ts';
 import { estimateBlockTokens, estimateTokens } from './tokens.ts';
 import { type BlockInfo, type ChatView, type GetBlockInfo, isErrorRow, isHostRow } from './types.ts';
@@ -49,7 +50,7 @@ export const createRenderer = (
     const infoOf = (index: number): BlockInfo => infos?.[index] ?? { created: message.created };
     // Indexed before filtering, since the info lines up with every block of the message.
     const blocks = message.blocks.flatMap((block, index) =>
-      isBlockVisible(viewType, block) ? [{ block, index }] : [],
+      isBlockVisible(viewType, block) ? [{ block: viewType === 'debug' ? block : withReadableNote(block), index }] : [],
     );
     const segments: string[] = [];
     let run: ToolkitBlock[] = [];
@@ -156,6 +157,12 @@ export const createRenderer = (
 
     return { kind: 'markdown', text };
   };
+};
+
+/** Before a block is grouped, so a note reads the same as a row of its own and inside a tool run. */
+const withReadableNote = (block: ContentBlock.Any): ContentBlock.Any => {
+  const text = block._tag === 'text' && block.disposition === 'synthetic' ? readableNote(block.text) : undefined;
+  return block._tag === 'text' && text !== undefined && text !== block.text ? { ...block, text } : block;
 };
 
 const isBlockVisible = (viewType: ChatView | undefined, block: ContentBlock.Any): boolean => {

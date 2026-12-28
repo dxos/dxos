@@ -212,6 +212,16 @@ describe('createRenderer', () => {
     expect(text).toBe('<synthetic>keep going</synthetic>');
   });
 
+  test('a note of a harness extension shows its name as the title, not its tag', ({ expect }) => {
+    const note = ContentBlock.Text.make({
+      text: '<note from="repository-skills">\nThe repository in /code has skills of its own.\n- lint: how to lint\n</note>',
+      disposition: 'synthetic',
+    });
+    expect(renderUser(userMessage([note]))).toBe(
+      '<synthetic>Repository skills\nThe repository in /code has skills of its own.\n- lint: how to lint</synthetic>',
+    );
+  });
+
   // The runtime feeds a background tool's outcome back as a synthetic prompt; it is a result, not input.
   test('a recovered background result renders in the tool panel, not as a prompt', ({ expect }) => {
     const text = renderUser(
