@@ -1376,9 +1376,7 @@ describe('Feed', () => {
     test('waits for the parent of a loaded object that is not loaded itself', async ({ expect }) => {
       const { db, ref } = await readReference(async (db) => {
         const parent = db.add(Obj.make(TestSchema.Person, { name: 'parent' }));
-        const child = db.add(Obj.make(TestSchema.Person, { name: 'child' }));
-        Obj.setParent(child, parent);
-        return Ref.make(child);
+        return Ref.make(db.add(Obj.make(TestSchema.Person, { [Obj.Parent]: parent, name: 'child' })));
       });
       const childId = EID.getEntityId(EID.parse(ref.uri));
       invariant(childId);
