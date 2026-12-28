@@ -24,14 +24,23 @@ export type OpenAlexConnection = {
 };
 
 /**
- * Connects to the public OpenAlex, asked without an API key; or, given a `fixture`, to a service in the page that holds
- * so many rows, takes the same requests and uses no network.
+ * Connects to the public OpenAlex, with `key` when the caller has one; or, given a `fixture`, to a service in the page
+ * that holds so many rows, takes the same requests and uses no network.
  */
-export const openAlex = (fixture?: OpenAlexSize): Effect.Effect<OpenAlexConnection, SqlError.SqlError, Scope.Scope> =>
+export const openAlex = (
+  fixture?: OpenAlexSize,
+  key?: string,
+): Effect.Effect<OpenAlexConnection, SqlError.SqlError, Scope.Scope> =>
   Effect.gen(function* () {
     // The lambda keeps the browser's `fetch` bound to the window.
     const fetchRequest = fixture ? makeOpenAlexService(fixture).fetch : (request: Request) => fetch(request);
-    const adapter = HttpAdapter.make({ baseUrl: BASE_URL, profile: OpenAlex.profile, fetch: fetchRequest });
+    const adapter = HttpAdapter.make({
+      baseUrl: BASE_URL,
+      profile: OpenAlex.profile,
+      fetch: fetchRequest,
+      // The fixture service is keyless, so a key is sent to the public service alone.
+      ...(fixture || !key ? {} : { key }),
+    });
     return { adapters: { [openAlexMount.source]: adapter }, ids: yield* openIds };
   });
 

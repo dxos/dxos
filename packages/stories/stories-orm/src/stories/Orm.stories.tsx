@@ -74,6 +74,9 @@ type Session = Sources & { projection: Projection };
 
 const formatCount = (value: number) => value.toLocaleString('en-US');
 
+/** Read from the server's environment, so the key is in no story argument and no URL. */
+const OPENALEX_API_KEY = import.meta.env.VITE_OPENALEX_API_KEY || undefined;
+
 /** Generates the foreign databases in the page and maps their rows onto ECHO types. */
 const openSession = (size: FixtureSize, latency: number, refResolver: Ref.Resolver, spaceId?: SpaceId) =>
   Effect.gen(function* () {
@@ -220,7 +223,7 @@ const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
       space &&
       Effect.gen(function* () {
         yield* Effect.promise(() => space.waitUntilReady());
-        const { adapters, ids } = yield* openAlex(fixture);
+        const { adapters, ids } = yield* openAlex(fixture, OPENALEX_API_KEY);
         const refResolver = new StaticRefResolver()
           .addSchema(Organization.Organization)
           .addSchema(Person.Person)
@@ -288,7 +291,7 @@ const PublicationsStory = ({ fixture, latency }: OpenAlexStoryProps) => {
       space &&
       Effect.gen(function* () {
         yield* Effect.promise(() => space.waitUntilReady());
-        const { adapters, ids } = yield* openAlex(fixture);
+        const { adapters, ids } = yield* openAlex(fixture, OPENALEX_API_KEY);
         const refResolver = new StaticRefResolver()
           .addSchema(Organization.Organization)
           .addSchema(Person.Person)
