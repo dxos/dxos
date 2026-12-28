@@ -120,6 +120,15 @@ describe('createDatabaseSource', () => {
     await vi.waitFor(() => expect(idsOf(byPassword())).toEqual([]));
   });
 
+  test('fills a page past the objects found only by their password', async ({ expect }) => {
+    db.add(Obj.make(Account, { name: 'First', password: 'hunter2' }));
+    db.add(Obj.make(Account, { name: 'Second', password: 'hunter2' }));
+    const named = db.add(Obj.make(Account, { name: 'Hunter2 mail', password: 'other' }));
+    await db.flush({ indexes: true, secondaryIndexes: true });
+    const page = watch(source.query(ACCOUNT, { filter: 'hunter2', limit: 1 }));
+    await vi.waitFor(() => expect(page()).toEqual({ entities: [named], truncated: false }));
+  });
+
   test('finds objects of a type by parts of their words', async ({ expect }) => {
     const { ada, cyberdyne } = await seed();
     const people = watch(source.query(PERSON, { ...ALL, filter: 'LOVE' }));

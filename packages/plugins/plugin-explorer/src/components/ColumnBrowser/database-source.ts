@@ -308,20 +308,28 @@ const searchPage = (
     text ? Filter.and(Filter.type(type), Filter.text(text, { type: 'full-text' })) : Filter.type(type),
   );
   const query = condition ? found.select(condition) : found;
-  const answers = live(db.query(query.limit(limit + 1)));
   const words = wordsOf(filter);
+  // A hit may be dropped below, so a limit on the hits would leave a page short of objects that follow it.
+  const answers = live(db.query(words.length > 0 ? query : query.limit(limit + 1)));
   return Atom.make((get) => {
     const answer = get(answers);
     if (!answer || words.length === 0) {
       return answer && toPage(answer, { limit });
     }
     // The index holds a password as it does any text, and a card that masks one must not be found by it.
-    const entities = answer.entities.filter((entity) => {
+    const entities: Entity.Unknown[] = [];
+    for (const entity of answer.entities) {
+      // One past the page says that there are more.
+      if (entities.length > limit) {
+        break;
+      }
       const type = Entity.getType(entity);
       const snapshot = get(Entity.atom(entity));
       const secrets = type ? readSecrets(type, snapshot) : NO_SECRETS;
-      return secrets.size === 0 || matches(snapshot, words, secrets);
-    });
+      if (secrets.size === 0 || matches(snapshot, words, secrets)) {
+        entities.push(entity);
+      }
+    }
     return toPage({ ...answer, entities }, { limit });
   });
 };

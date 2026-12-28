@@ -165,7 +165,13 @@ export const BrowserColumn = ({
           </Toolbar.Text>
         </Toolbar.Root>
         <Toolbar.Root>
-          <SearchInput value={column.filter} debounceMs={searchDebounceMs} onValueChange={onFilterChange} />
+          <SearchInput
+            value={column.filter}
+            // A column with no type lists nothing, and takes another key when it gets one, which drops what was typed.
+            disabled={!column.source}
+            debounceMs={searchDebounceMs}
+            onValueChange={onFilterChange}
+          />
         </Toolbar.Root>
       </Panel.Header>
       <ColumnContext.Provider value={tileContext}>
@@ -290,12 +296,13 @@ const SourcePicker = ({ types, contextTypenames, value, onValueChange }: SourceP
 
 type SearchInputProps = {
   value: string;
+  disabled?: boolean;
   debounceMs: number;
   onValueChange: (value: string) => void;
 };
 
 /** Reports the text once typing pauses, since each text is another query. */
-const SearchInput = ({ value, debounceMs, onValueChange }: SearchInputProps) => {
+const SearchInput = ({ value, disabled, debounceMs, onValueChange }: SearchInputProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [text, setText] = useState(value);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -303,6 +310,7 @@ const SearchInput = ({ value, debounceMs, onValueChange }: SearchInputProps) => 
   return (
     <Input.Root
       noAutoFill
+      disabled={disabled}
       aria-label={t('column-browser.search.placeholder')}
       placeholder={t('column-browser.search.placeholder')}
       value={text}
