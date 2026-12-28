@@ -78,9 +78,12 @@ client of a mounted source, whose schema must stay as it is.
 
 ### Mounts
 
-- `Federator.make` does not check its mounts. Pass each one through `Mount.validate` first, with the catalog that the
-  adapter's `introspect` returns, and use no mount that has an error.
-- `Mount.validate` sees one mount at a time. Give every mount its own `name` and its own `tag`, and pass the types of the
+- `Federator.make` does not check its mounts. Check each one first, and use no mount that has an error.
+  - For a SQL mount, call `Mount.validate` with the catalog that the adapter's `introspect` returns.
+  - For a web API mount, call `Mount.validateStructure`, which needs no catalog and no network. Then call
+    `HttpAdapter.check`, which makes the same checks and asks the service whether it takes the names in the mount. Do not
+    call `Mount.validate`: a web API has no catalog, so every type is reported as `Table not in source`.
+- Each check sees one mount at a time. Give every mount its own `name` and its own `tag`, and pass the types of the
   other mounts as `typenames` when a ref crosses to one.
 - A column that holds booleans needs the `boolean` codec. Without it the field shows 0 or 1, and a filter on `true` or
   `false` matches nothing.
@@ -127,6 +130,9 @@ client of a mounted source, whose schema must stay as it is.
   `annotation`, `timestamp`, `feed-cursor`, `child-of`, `has-parent`, `mnemonic`, `changes`, a filter by foreign key or
   meta key, and a filter on the properties of a nested object. A web API takes `contains` on a ref to many rows, and
   cuts the answer for the others.
+- On a web API, `contains` needs a `filter` parameter on the `many` ref in the mount. Without one the answer is empty and
+  `truncated`. The same holds when the path of the ref has an indexed element, such as `authors.0.id`, or more than one
+  `*`.
 - A value compares only with a value of the same type, as in ECHO: the number 12 is not equal to the text `12`.
 - A ref that names its space, such as `echo://<space>/<id>`, cuts the answer when a mapped row has the same id. The refs
   a row shows name no space, and a source does not know which space it is in.
