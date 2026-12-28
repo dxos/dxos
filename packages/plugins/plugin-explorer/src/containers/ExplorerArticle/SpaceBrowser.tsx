@@ -17,7 +17,7 @@ import * as SpaceCapabilities from '@dxos/plugin-space/SpaceCapabilities';
 import { ColumnBrowser, type ColumnBrowserProps, createDatabaseSource } from '#components';
 import { type TypeScope, useSpaceTypes } from '#hooks';
 
-export type SpaceBrowserProps = Pick<ColumnBrowserProps, 'classNames' | 'typename'> & {
+export type SpaceBrowserProps = Pick<ColumnBrowserProps, 'classNames' | 'typename' | 'state' | 'onStateChange'> & {
   db: Database.Database;
   scope?: TypeScope;
 };

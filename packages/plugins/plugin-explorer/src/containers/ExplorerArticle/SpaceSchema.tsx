@@ -10,7 +10,7 @@ import { type Database } from '@dxos/echo';
 import { SchemaDiagram, type SchemaDiagramProps, createDatabaseSource } from '#components';
 import { type TypeScope, useSpaceTypes } from '#hooks';
 
-export type SpaceSchemaProps = Pick<SchemaDiagramProps, 'classNames' | 'onOpen'> & {
+export type SpaceSchemaProps = Pick<SchemaDiagramProps, 'classNames' | 'onOpen' | 'view' | 'onViewChange'> & {
   db: Database.Database;
   scope?: TypeScope;
 };

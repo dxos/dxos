@@ -2,11 +2,15 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Schema from 'effect/Schema';
+
 import { Type } from '@dxos/echo';
+import { URI } from '@dxos/keys';
 import { type Hue } from '@dxos/ui-types';
 
 import { describeType, labelOf, readableName } from '../ObjectCard/index.ts';
 import {
+  RELATION_ENDS,
   type RelationEnd,
   SOURCE_PATH,
   TARGET_PATH,
@@ -18,33 +22,46 @@ import { shortTypename } from '../Visualization/index.ts';
 import { type BrowserAnchor } from './browser-source.ts';
 
 /** Where a column's objects come from; all but `type` start from the objects selected in the column before it. */
-export type ColumnSource =
-  | { kind: 'type'; typename: string }
+export const ColumnSource = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('type'), typename: Schema.String }),
   /** What the selected objects refer to at that path. */
-  | { kind: 'ref'; path: string }
+  Schema.Struct({ kind: Schema.Literal('ref'), path: Schema.String }),
   /** The objects of the type that refer to a selected one at that path. */
-  | { kind: 'incoming'; typename: string; path: string }
+  Schema.Struct({ kind: Schema.Literal('incoming'), typename: Schema.String, path: Schema.String }),
   /** The relations of the type that have a selected object at that end. */
-  | { kind: 'relation'; typename: string; end: RelationEnd };
+  Schema.Struct({ kind: Schema.Literal('relation'), typename: Schema.String, end: Schema.Literals(RELATION_ENDS) }),
+]);
+export type ColumnSource = Schema.Schema.Type<typeof ColumnSource>;
 
 /** What the browser must know of a selected object to say where it leads, so that the model reads no data. */
 export type BrowserItem = BrowserAnchor & {
   typename: string;
   /** The paths of its refs that are set. */
-  refs: string[];
+  refs: readonly string[];
 };
 
-export type BrowserColumn = {
+// Annotated, so that a schema made of this one names `BrowserItem` and not the URI inside it.
+export const BrowserItem: Schema.Codec<BrowserItem> = Schema.Struct({
+  id: Schema.String,
+  uri: URI.Schema,
+  typename: Schema.String,
+  refs: Schema.Array(Schema.String),
+});
+
+export const BrowserColumn = Schema.Struct({
   /** Absent until there is a type to show. */
-  source?: ColumnSource;
-  filter: string;
+  source: Schema.optional(ColumnSource),
+  filter: Schema.String,
   /** In the order they were selected. */
-  selection: BrowserItem[];
+  selection: Schema.Array(BrowserItem),
   /** The row that carries the selection in place of its card. */
-  selectedRef?: { id: string; path: string };
-};
+  selectedRef: Schema.optional(Schema.Struct({ id: Schema.String, path: Schema.String })),
+});
+export type BrowserColumn = Schema.Schema.Type<typeof BrowserColumn>;
 
-export type BrowserState = { columns: BrowserColumn[] };
+/** Plain data, so that a viewer's place in the browser can be kept. */
+export const BrowserState = Schema.Struct({ columns: Schema.Array(BrowserColumn) });
+export type BrowserState = Schema.Schema.Type<typeof BrowserState>;
 
 export type ColumnOptionGroup = 'types' | 'refs' | 'incoming' | 'relations';
 

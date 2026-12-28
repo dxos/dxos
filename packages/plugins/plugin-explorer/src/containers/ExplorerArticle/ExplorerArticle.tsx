@@ -2,10 +2,10 @@
 // Copyright 2023 DXOS.org
 //
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Obj } from '@dxos/echo';
+import { Entity, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
@@ -17,9 +17,11 @@ import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
 
 import {
+  type BrowserState,
   type ExplorerArticleVariant,
   GraphQuery,
   HypercubeView,
+  type SchemaDiagramView,
   VARIANTS,
   Visualization,
   isVariant,
@@ -30,6 +32,7 @@ import { type Graph } from '#types';
 import { ExplorerNamespace } from '../../namespace.ts';
 import { SpaceBrowser } from './SpaceBrowser.tsx';
 import { SpaceSchema } from './SpaceSchema.tsx';
+import { useExplorerViewState } from './view-state.ts';
 
 /**
  * The article's views: the SVG layouts, the hypercube, which renders cards rather than a projector, the schema, which
@@ -65,12 +68,22 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
   const model = useGraphModel(db, saved);
   const [matches, setMatches] = useState<ReadonlySet<string>>();
 
-  const [selected, setSelected] = useState<ExplorerArticleView>(isView(variant) ? variant : 'schema');
+  const [view, updateView] = useExplorerViewState(Entity.getURI(subject));
+  const setSelected = useCallback(
+    (selected: ExplorerArticleView) => updateView((state) => ({ ...state, view: selected })),
+    [updateView],
+  );
+  const selected: ExplorerArticleView = isView(view.view) ? view.view : isView(variant) ? variant : 'schema';
+  // A variant that is asked for afterwards is shown; the one the article opens with gives way to what was kept.
+  const variantRef = useRef(variant);
   useEffect(() => {
-    if (isView(variant)) {
-      setSelected(variant);
+    if (variantRef.current !== variant) {
+      variantRef.current = variant;
+      if (isView(variant)) {
+        setSelected(variant);
+      }
     }
-  }, [variant]);
+  }, [variant, setSelected]);
 
   const views = useMemo(
     () =>
@@ -81,35 +94,52 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
       })),
     [t],
   );
-  const handleVariantChange = useCallback((value: string) => {
-    if (isView(value)) {
-      setSelected(value);
-    }
-  }, []);
+  const handleVariantChange = useCallback(
+    (value: string) => {
+      if (isView(value)) {
+        setSelected(value);
+      }
+    },
+    [setSelected],
+  );
 
-  const [scope, setScope] = useState<TypeScope>('populated');
+  const scope: TypeScope = TYPE_SCOPES.find((scope) => scope === view.scope) ?? 'populated';
   const scopes = useMemo(
     () => TYPE_SCOPES.map((value) => ({ value, icon: SCOPE_ICONS[value], label: t(`type-scope.${value}.label`) })),
     [t],
   );
-  const handleScopeChange = useCallback((value: string) => {
-    const next = TYPE_SCOPES.find((scope) => scope === value);
-    if (next) {
-      setScope(next);
-    }
-  }, []);
-  const [browsed, setBrowsed] = useState<string>();
-  const handleBrowse = useCallback((typename: string) => {
-    setBrowsed(typename);
-    setSelected('browser');
-  }, []);
+  const handleScopeChange = useCallback(
+    (value: string) => {
+      const next = TYPE_SCOPES.find((scope) => scope === value);
+      if (next) {
+        updateView((state) => ({ ...state, scope: next }));
+      }
+    },
+    [updateView],
+  );
+  const handleBrowse = useCallback(
+    // The columns that were kept belong to the type the browser was on.
+    (typename: string) => updateView(({ browser, ...state }) => ({ ...state, browsed: typename, view: 'browser' })),
+    [updateView],
+  );
+  const handleBrowserChange = useCallback(
+    (browser: BrowserState | undefined) => updateView((state) => ({ ...state, browser })),
+    [updateView],
+  );
+  const handleSchemaChange = useCallback(
+    (schema: SchemaDiagramView) => updateView((state) => ({ ...state, schema })),
+    [updateView],
+  );
 
   // A searched object opens in the hypercube, the one view that centers on a single object.
   const [focus, setFocus] = useState<string>();
-  const handleSearchSelect = useCallback((id: string) => {
-    setFocus(id);
-    setSelected('hypercube');
-  }, []);
+  const handleSearchSelect = useCallback(
+    (id: string) => {
+      setFocus(id);
+      setSelected('hypercube');
+    },
+    [setSelected],
+  );
 
   // Dismiss the preview popover. The eid/label/trigger fields are placeholders ignored on
   // `state: false`.
@@ -186,11 +216,24 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
       )}
       {selected === 'schema' ? (
         <Panel.Body>
-          <SpaceSchema db={db} scope={scope} classNames='dx-base-surface h-full' onOpen={handleBrowse} />
+          <SpaceSchema
+            db={db}
+            scope={scope}
+            classNames='dx-base-surface h-full'
+            view={view.schema}
+            onViewChange={handleSchemaChange}
+            onOpen={handleBrowse}
+          />
         </Panel.Body>
       ) : selected === 'browser' ? (
         <Panel.Body>
-          <SpaceBrowser db={db} typename={browsed} classNames='dx-base-surface h-full' />
+          <SpaceBrowser
+            db={db}
+            typename={view.browsed}
+            classNames='dx-base-surface h-full'
+            state={view.browser}
+            onStateChange={handleBrowserChange}
+          />
         </Panel.Body>
       ) : selected === 'hypercube' ? (
         <Panel.Body>

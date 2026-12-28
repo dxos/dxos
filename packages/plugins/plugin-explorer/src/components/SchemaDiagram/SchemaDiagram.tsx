@@ -4,7 +4,16 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Schema from 'effect/Schema';
-import React, { type MouseEvent, type RefObject, createContext, useContext, useEffect, useMemo, useRef } from 'react';
+import React, {
+  type MouseEvent,
+  type RefObject,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 
 import { type Type } from '@dxos/echo';
 import {
@@ -198,6 +207,26 @@ const FocusKeeper = ({ focusRef }: { focusRef: RefObject<Focus | undefined> }) =
   return null;
 };
 
+/** Where a viewer left each drawing of the diagram, as another set of types is another arrangement. */
+export const SchemaDiagramView = Schema.Struct({
+  cameras: Schema.optional(
+    Schema.Record(Schema.String, Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })),
+  ),
+});
+export type SchemaDiagramView = Schema.Schema.Type<typeof SchemaDiagramView>;
+
+/** A space draws a few sets of types while it loads, and a viewer a few more by the toolbar. */
+const MAX_CAMERAS = 8;
+
+/** A short name for a drawing, whose ids together are long. */
+const hashOf = (text: string): string => {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index++) {
+    hash = (hash * 33 + text.charCodeAt(index)) >>> 0;
+  }
+  return hash.toString(36);
+};
+
 /** The canvas's node types with the box of a type among them. */
 export const schemaNodes = createNodeRegistry(
   {
@@ -232,18 +261,41 @@ export type SchemaDiagramProps = Util.ThemedClassName<{
   counts?: Readonly<Record<string, number>>;
   /** Puts a button on each object type's box. */
   onOpen?: (typename: string) => void;
+  /** Where the diagram opens; read when it mounts, and reported as the viewer moves. */
+  view?: SchemaDiagramView;
+  onViewChange?: (view: SchemaDiagramView) => void;
 }>;
 
 /**
  * An entity-relationship diagram of a set of types, laid out in memory whenever they change and drawn read-only on a
  * canvas that pans and zooms.
  */
-export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES, counts, onOpen }: SchemaDiagramProps) => {
+export const SchemaDiagram = ({
+  classNames,
+  types,
+  badges = NO_BADGES,
+  counts,
+  onOpen,
+  view,
+  onViewChange,
+}: SchemaDiagramProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const model = useMemo(() => createSchemaModel(types), [types]);
   const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
   // Kept outside the canvas, which is made again for another set of types.
   const focusRef = useRef<Focus>(undefined);
+  const drawing = useMemo(() => model.entities.map(({ id }) => id).join(), [model]);
+  const cameraKey = useMemo(() => hashOf(drawing), [drawing]);
+  const handleCameraChange = useCallback(
+    (camera: { x: number; y: number; zoom: number }) => {
+      const { [cameraKey]: _, ...others } = view?.cameras ?? {};
+      const kept = Object.entries(others).slice(1 - MAX_CAMERAS);
+      onViewChange?.({
+        cameras: { ...Object.fromEntries(kept), [cameraKey]: { x: camera.x, y: camera.y, zoom: camera.zoom } },
+      });
+    },
+    [cameraKey, view, onViewChange],
+  );
   const context = useMemo(
     () => ({
       entities: new Map(model.entities.map((entity) => [entity.id, entity])),
@@ -270,7 +322,7 @@ export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES, counts, o
     <EntityContext.Provider value={context}>
       <Canvas.Root
         // The canvas fits a drawing once, when it mounts, and another set of types is another drawing.
-        key={model.entities.map(({ id }) => id).join()}
+        key={drawing}
         classNames={classNames}
         document={document}
         nodes={schemaNodes}
@@ -279,7 +331,10 @@ export const SchemaDiagram = ({ classNames, types, badges = NO_BADGES, counts, o
         theme='flat'
         backgroundGrid='none'
         linkEndScale={LINK_END_SCALE}
-        initialDisplay={{ snap: false, guides: false, fit: true }}
+        // The canvas restores a camera only where it does not fit the drawing.
+        initialDisplay={{ snap: false, guides: false, fit: !view?.cameras?.[cameraKey] }}
+        initialCamera={view?.cameras?.[cameraKey]}
+        onCameraChange={onViewChange && handleCameraChange}
         readonly
       >
         <Canvas.Viewport />
