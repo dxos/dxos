@@ -115,7 +115,8 @@ export interface Queued extends RemoteProcessManager.Control {
  * - `submitInput` buffers the (already encoded) input in the queue, in order.
  * - `terminate` publishes `TERMINATING` at once. If the process's own spawn has not been delivered
  *   yet the whole group is dropped instead — there is nothing on the host to terminate — and the process
- *   reads as TERMINATED. A host that was already taking the spawn is told to terminate what it started.
+ *   reads as TERMINATED. A spawn on its way to the host at that moment may have started the process, so it
+ *   stays queued with the terminate behind it; repeating it is safe, and yields the pid to terminate.
  * - Reads (`status`, `list`, `readEvents`) answer from the host and fall back to the local view when
  *   it is unreachable, with the local view taking precedence for a process whose queued command the
  *   host has not seen yet.
@@ -152,8 +153,8 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
         ended.delete(oldest);
       }
     };
-    const isWithdrawn = (localPid: Process.ID): boolean =>
-      ended.get(localPid)?.snapshot.state === Process.State.TERMINATED;
+    /** The command the flusher is delivering: the host may have applied it, whatever comes back. */
+    let delivering: string | undefined;
     /** The last snapshot the host reported for each live process, so one the host loses is failed in place. */
     const lastKnown = new Map<Process.ID, RemoteProcessManager.Snapshot>();
     /**
@@ -353,10 +354,6 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
             .pipe(
               Effect.flatMap((snapshot) =>
                 Effect.gen(function* () {
-                  if (isWithdrawn(command.localPid)) {
-                    // Terminated while the host was taking the spawn; under its own pid, since the local one has ended.
-                    return yield* queueTerminate(snapshot.pid, toSpaceId(payload.spaceId), snapshot.pid);
-                  }
                   yield* setAlias(command.localPid, snapshot.pid);
                   const local = overlay.get(command.localPid);
                   // A terminate queued behind this spawn must keep reading as TERMINATING; anything
@@ -401,8 +398,9 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
         });
         switch (command.payload._tag) {
           case 'spawn': {
-            if (isWithdrawn(command.localPid)) {
-              return;
+            if (ended.has(command.localPid)) {
+              // Already terminated here, so only the terminate queued behind it is left to drop.
+              return yield* forget(command.localPid);
             }
             const payload = command.payload;
             const starting =
@@ -451,7 +449,17 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
         const earliest = Math.min(...commands.map((entry) => retryAt.get(entry.localPid) ?? 0));
         return yield* waitFor(latch, Duration.millis(Math.max(0, earliest - now)));
       }
+      if (
+        command.payload._tag === 'spawn' &&
+        ended.has(command.localPid) &&
+        !hasCommand(commands, command.localPid, 'terminate')
+      ) {
+        // Withdrawn after this queue was read, or its purge failed.
+        return yield* queue.complete(command.id);
+      }
+      delivering = command.id;
       const exit = yield* deliver(command).pipe(Effect.exit);
+      delivering = undefined;
       if (Exit.isSuccess(exit)) {
         retryAt.delete(command.localPid);
         if (command.payload._tag === 'submitInput') {
@@ -532,28 +540,34 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
       terminate: ({ spaceId, pid }) =>
         Effect.gen(function* () {
           const localPid = localPidOf(pid);
-          if (ended.has(localPid)) {
+          const pending = yield* queue.list();
+          const spawn = pending.find((command) => command.localPid === localPid && command.payload._tag === 'spawn');
+          if (spawn === undefined && ended.has(localPid)) {
             // Already terminal, so there is nothing to stop.
             return;
           }
-          const pending = yield* queue.list();
-          const spawnPending = pending.some(
-            (command) => command.localPid === localPid && command.payload._tag === 'spawn',
-          );
           // An alias means the host took the spawn while the queue was read, so there is a process to terminate.
-          if (spawnPending && !aliases.has(localPid)) {
+          if (spawn !== undefined && !aliases.has(localPid)) {
+            const base = overlay.get(localPid) ?? startingSnapshot(localPid, { spaceId, key: 'unknown' });
+            const end = Effect.sync(() =>
+              recordEnd(
+                { ...base, state: Process.State.TERMINATED, completedAt: Option.some(Date.now()) },
+                new ProcessNotFoundError({ message: 'The process was terminated before the host started it.' }),
+              ),
+            );
+            if (delivering === spawn.id || hasCommand(pending, localPid, 'terminate')) {
+              // The host may have started it. Queued before the end is recorded, or the flusher would drop the spawn.
+              pendingInputs.delete(localPid);
+              yield* queue.dropInputs(localPid);
+              return yield* queueTerminate(localPid, spaceId, pid).pipe(Effect.andThen(end));
+            }
             // The host has never heard of this process, so there is nothing to terminate there —
             // dropping the group is both the correct end state and the only one that does not leak
             // a process the caller has already abandoned.
             //
             // It leaves the list, since a process that never reached the host is simply not one. A handle on it still
             // reads its state, which has to be answered here: the host would refuse a pid it was never given.
-            const base = overlay.get(localPid) ?? startingSnapshot(localPid, { spaceId, key: 'unknown' });
-            recordEnd(
-              { ...base, state: Process.State.TERMINATED, completedAt: Option.some(Date.now()) },
-              new ProcessNotFoundError({ message: 'The process was terminated before the host started it.' }),
-            );
-            return yield* forget(localPid);
+            return yield* end.pipe(Effect.andThen(forget(localPid)));
           }
           yield* queueTerminate(localPid, spaceId, pid);
         }),
@@ -642,3 +656,6 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
       }),
     } satisfies Queued;
   });
+
+const hasCommand = (commands: readonly Command[], localPid: Process.ID, tag: Command['payload']['_tag']): boolean =>
+  commands.some((command) => command.localPid === localPid && command.payload._tag === tag);
