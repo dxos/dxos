@@ -12,7 +12,7 @@ import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, ChatLock, Harness, makeAiSessionTurnProducer, SessionStore, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, ChatLock, Harness, SessionStore, TrajectoryStore, makeAiSessionTurnProducer } from '@dxos/assistant';
 import { storageServiceLayer } from '@dxos/compute-runtime';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as StorageService from '@dxos/compute/StorageService';
