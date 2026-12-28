@@ -149,7 +149,6 @@ export default defineConfig(
 
         ConfigPlugin({
           root: dirname,
-          env: ['DX_VAULT'],
         }),
         ThemePlugin({}),
         WasmPlugin(),

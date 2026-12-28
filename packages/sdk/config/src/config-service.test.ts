@@ -48,6 +48,13 @@ describe('ConfigService.load', () => {
     expect(config.get(HUB_ENV_URL)).toEqual('https://hub.env/');
   });
 
+  test('keeps DX_* env that no package reads out of the config', async ({ expect }) => {
+    restoreEnv = withEnv({ DX_FAKE_SERVICE_TOKEN: 'dummy-secret-value' });
+    const config = await load('version: 1\n');
+    // Compared as a boolean, so a failure does not print the shell's real variables.
+    expect(JSON.stringify(config.values).includes('dummy-secret-value')).toBe(false);
+  });
+
   test('writes the endpoints into a freshly created config file', async ({ expect }) => {
     restoreEnv = withEnv({ DX_HUB_URL: undefined, DX_LOCAL_DEV: undefined });
     const { config, contents } = await createMissing('endpoints');

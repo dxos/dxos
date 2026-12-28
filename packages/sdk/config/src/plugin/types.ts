@@ -38,7 +38,9 @@ export interface ConfigPluginOpts {
   publicUrl?: string;
 
   /**
-   * Environment variables to be passed to the app.
+   * Environment variables to embed in the bundle at `runtime.app.env`, beside the `DX_*` variables that DXOS packages
+   * read. Anyone who loads the app can read their values, so never name a secret here. A `DX_*` variable that is set
+   * but not named is left out, and the build logs its name.
    */
   env?: string[];
 }

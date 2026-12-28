@@ -66,8 +66,11 @@ ConfigPlugin({ root: import.meta.dirname, env: ['MY_ENV_VAR'] }),
 ```
 
 Vite exposes only variables prefixed with `VITE_`. To read any other variable at build time, list it in `env`. Its
-value appears at the config path `runtime.app.env.MY_ENV_VAR`. A variable whose name starts with `DX_` appears
-there without being listed.
+value appears at the config path `runtime.app.env.MY_ENV_VAR`. Anyone who opens the app can read it, so never list a
+secret.
+
+The `DX_` variables that DXOS packages read, such as `DX_HUB_URL`, appear there without being listed. Any other `DX_`
+variable that is set stays out of the bundle, and the build logs a warning with its name.
 
 For Rollup and esbuild, `@dxos/config/rollup-plugin` and `@dxos/config/esbuild-plugin` export the same `ConfigPlugin`.
 

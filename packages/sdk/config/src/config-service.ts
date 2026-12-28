@@ -14,6 +14,7 @@ import { invariant } from '@dxos/invariant';
 
 import { Config } from './config.ts';
 import { EDGE_URLS } from './edge-services.ts';
+import { PUBLIC_ENV, pickEnv } from './plugin/env.ts';
 import { type ConfigInit } from './types.ts';
 
 export const memoryConfig = new Config({
@@ -109,17 +110,13 @@ const withProfileDefaults = (configValues: ConfigInit, profile: string) =>
   ConfigService.of(new Config(processEnvDefaults(), configValues, profileBuiltinDefaults(profile).values));
 
 /**
- * `DX_*` process env projected onto `runtime.app.env`, mirroring what the bundler config plugin does
- * for browser builds — without it those keys are unreachable on node, where nothing bundles the app.
+ * The `DX_*` process env that DXOS packages read, projected onto `runtime.app.env` as the bundler config plugin does
+ * for browser builds — without it those keys are unreachable on node, where nothing bundles the app. Other variables
+ * stay out, since `dx config view` prints the config and the shell can hold secrets.
  * Takes precedence over the profile config file, so `DX_HUB_URL=… dx …` overrides for one command.
  */
 const processEnvDefaults = (): ConfigInit => {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key.startsWith('DX_') && value !== undefined) {
-      env[key] = value;
-    }
-  }
+  const env = pickEnv(process.env, PUBLIC_ENV);
   return Object.keys(env).length > 0 ? { runtime: { app: { env } } } : {};
 };
 
