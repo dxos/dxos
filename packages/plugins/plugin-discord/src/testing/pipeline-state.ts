@@ -60,11 +60,12 @@ const stagesOf = (calls: readonly ModelCall[], crawled: number): Pipeline.Stage[
     const own = calls.filter((call) => call.stage === id);
     const models = [...new Set(own.map((call) => call.modelId ?? call.model))].map((key) => {
       const ofModel = own.filter((call) => (call.modelId ?? call.model) === key);
-      const tokens = ofModel.reduce<AiUsage.Tokens>(
-        (sum, call) =>
-          AiUsage.addTokens(sum, { ...call, inputTokens: call.inputTokens ?? 0, outputTokens: call.outputTokens ?? 0 }),
-        { inputTokens: 0, outputTokens: 0 },
-      );
+      const tokens = {
+        inputTokens: ofModel.reduce((sum, call) => sum + (call.inputTokens ?? 0), 0),
+        outputTokens: ofModel.reduce((sum, call) => sum + (call.outputTokens ?? 0), 0),
+        cacheReadTokens: ofModel.reduce((sum, call) => sum + (call.cacheReadTokens ?? 0), 0),
+        cacheWriteTokens: ofModel.reduce((sum, call) => sum + (call.cacheWriteTokens ?? 0), 0),
+      };
       const pricing = AiUsage.pricingOf(key);
       return {
         model: ofModel[0].model,

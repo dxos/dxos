@@ -688,7 +688,7 @@ decision D-19: Functions and hosted agents on EDGE resolve every model with `Edg
 ```
 
 ```mdl
-decision D-20: A cache count the provider did not report stays absent, from the wire to the usage records, and is never written as zero.
+decision D-20: A cache count the provider did not report stays absent, from the wire to the usage records, and is never written as zero. The totals in a stored `Pipeline.State` are the exception: they are zero, since a reader that requires the fields would skip the whole state.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi

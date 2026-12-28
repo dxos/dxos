@@ -72,8 +72,7 @@ export const totals = (state: Pipeline.State) => {
       .at(-1),
     calls: usages.reduce((sum, usage) => sum + usage.calls, 0),
     tokens: usages.reduce(
-      (sum, usage) =>
-        sum + usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0),
+      (sum, usage) => sum + usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
       0,
     ),
     costUsd: usages.every((usage) => usage.costUsd !== undefined)

@@ -132,8 +132,9 @@ describe.each(MODES)('the prompt prefix in $name', ({ call, options }) => {
           yield* session.waitForCompletion();
         }
         expect(requests).toHaveLength(TURNS * STEPS_PER_TURN);
-        // The steps did run: a failing tool would leave the same shape with an error in it.
-        expect(JSON.stringify(requests.at(-1))).not.toContain('"isFailure":true');
+        // The steps did run: a failing tool would leave the same shape with an error in it. Every request counts, since
+        // compaction drops the results of old turns.
+        expect(JSON.stringify(requests)).not.toContain('"isFailure":true');
 
         const diverged = requests.slice(1).flatMap((request, index) => {
           const divergence = findDivergence(requests[index], request);
@@ -155,4 +156,26 @@ describe.each(MODES)('the prompt prefix in $name', ({ call, options }) => {
     ),
     { timeout: 30_000 },
   );
+});
+
+describe('findDivergence', () => {
+  const request = (result: Schema.Json, options?: AiProtocol.ProviderOptions): AiProtocol.GenerateRequest => ({
+    model: Model.gemini4Carbon.id,
+    prompt: [
+      {
+        role: 'tool',
+        content: [{ type: 'tool-result', id: 'call', name: 'count', isFailure: false, result }],
+        ...(options ? { options } : {}),
+      },
+    ],
+  });
+
+  it('compares the whole of a tool result, whatever its properties are named', () => {
+    expect(findDivergence(request({ anthropic: 1 }), request({ anthropic: 2 }))?.at).toBe('prompt part 0');
+  });
+
+  it('leaves out the cache marker, which moves to the last message of every request', () => {
+    const marker = { anthropic: { cacheControl: { type: 'ephemeral', ttl: '5m' } } };
+    expect(findDivergence(request('a', marker), request('a'))).toBeUndefined();
+  });
 });

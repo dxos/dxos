@@ -39,11 +39,11 @@ const stagesOf = ({ unit }: Run): readonly (readonly [id: string, label: string]
 ];
 
 const usageOf = ({ model, modelId, ...call }: AiUsage.Call): Pipeline.ModelUsage => {
-  const tokens: AiUsage.Tokens = {
+  const tokens = {
     inputTokens: call.inputTokens,
     outputTokens: call.outputTokens,
-    ...(call.cacheReadTokens !== undefined ? { cacheReadTokens: call.cacheReadTokens } : {}),
-    ...(call.cacheWriteTokens !== undefined ? { cacheWriteTokens: call.cacheWriteTokens } : {}),
+    cacheReadTokens: call.cacheReadTokens ?? 0,
+    cacheWriteTokens: call.cacheWriteTokens ?? 0,
   };
   const pricing = modelId === undefined ? undefined : AiUsage.pricingOf(modelId);
   return { model, calls: 1, ...tokens, ...(pricing ? { costUsd: AiUsage.cost(tokens, pricing) } : {}) };
@@ -57,7 +57,10 @@ const addUsage = (usages: readonly Pipeline.ModelUsage[], next: Pipeline.ModelUs
   const sum: Pipeline.ModelUsage = {
     model: known.model,
     calls: known.calls + next.calls,
-    ...AiUsage.addTokens(known, next),
+    inputTokens: known.inputTokens + next.inputTokens,
+    outputTokens: known.outputTokens + next.outputTokens,
+    cacheReadTokens: known.cacheReadTokens + next.cacheReadTokens,
+    cacheWriteTokens: known.cacheWriteTokens + next.cacheWriteTokens,
     ...(known.costUsd !== undefined && next.costUsd !== undefined ? { costUsd: known.costUsd + next.costUsd } : {}),
   };
   return usages.map((usage) => (usage === known ? sum : usage));
@@ -113,11 +116,15 @@ export const record = Effect.fnUntraced(function* (store: RdfStore.Service, run:
   const rows = yield* store.query(
     `SELECT ?state WHERE { GRAPH <${Pipeline.GRAPH}> { <${node}> <${Pipeline.STATE}> ?state } }`,
   );
-  const stored = rows.flatMap(({ state }) => (state ? [state] : []));
-  // Two devices that read at once each leave a state; the one that saw more is continued.
-  const [previous] = Pipeline.fromValues(stored.map(({ value }) => value)).sort(
-    (left, right) => (right.sources[0]?.items ?? 0) - (left.sources[0]?.items ?? 0),
+  // A state that this version cannot read, such as one a newer version wrote, is not continued, so it is not deleted.
+  const stored = rows.flatMap(({ state: term }) =>
+    term ? Pipeline.fromValues([term.value]).map((state) => ({ term, state })) : [],
   );
+  // Two devices that read at once each leave a state; the one that saw more is continued.
+  const previous = stored
+    .map(({ state }) => state)
+    .sort((left, right) => (right.sources[0]?.items ?? 0) - (left.sources[0]?.items ?? 0))
+    .at(0);
   const quad = (state: RdfStore.Quad['o']): RdfStore.Quad => ({
     s: { termType: 'NamedNode', value: node },
     p: { termType: 'NamedNode', value: Pipeline.STATE },
@@ -125,7 +132,7 @@ export const record = Effect.fnUntraced(function* (store: RdfStore.Service, run:
     g: { termType: 'NamedNode', value: Pipeline.GRAPH },
   });
   yield* store.write([
-    { _tag: 'delete', quads: stored.map(quad) },
+    { _tag: 'delete', quads: stored.map(({ term }) => quad(term)) },
     {
       _tag: 'insert',
       quads: Pipeline.toQuads(merge(previous, run)).map(({ object }) =>

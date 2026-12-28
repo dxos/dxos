@@ -311,6 +311,10 @@ export const computeContextWindow = ({
     tools: reconciled.tools + countsAfterStats.tools,
   };
 
+  // The last call may report its cache without an input total, which the breakdown cannot use.
+  const lastCall = active.flatMap((message) => message.blocks).findLast(ContentBlock.is('stats'));
+  const cachedTokens = lastCall?.usage?.cacheReadTokens;
+
   const usedTokens = CATEGORY_ORDER.reduce((sum, id) => sum + finalCounts[id], 0);
   const modelInfo = resolveModelInfo(model ?? lastStats?.model);
   const contextWindow = modelInfo.contextWindow;
@@ -328,7 +332,7 @@ export const computeContextWindow = ({
     usedTokens,
     ...(contextWindow !== undefined ? { contextWindow, freeTokens: Math.max(0, contextWindow - usedTokens) } : {}),
     // Zero is shown, as a prompt the provider read whole; a provider that does not report it shows nothing.
-    ...(lastStats?.usage?.cacheReadTokens !== undefined ? { cachedTokens: lastStats.usage.cacheReadTokens } : {}),
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
     ...(modelInfo.label ? { modelLabel: modelInfo.label } : {}),
     segments,
   };

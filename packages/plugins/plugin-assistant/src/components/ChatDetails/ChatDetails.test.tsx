@@ -161,11 +161,16 @@ describe('context drawer', () => {
   });
 
   test('computeContextWindow shows a cache that served nothing, and nothing when the provider did not report it', () => {
-    const cachedTokens = (usage: ContentBlock.Stats['usage']) =>
+    const cachedTokens = (...usages: ContentBlock.Stats['usage'][]) =>
       computeContextWindow({
-        messages: [Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'stats', usage }] })],
+        messages: usages.map((usage) =>
+          Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'stats', usage }] }),
+        ),
       }).cachedTokens;
     expect(cachedTokens({ inputTokens: 4_000, outputTokens: 100, cacheReadTokens: 0 })).toBe(0);
     expect(cachedTokens({ inputTokens: 4_000, outputTokens: 100 })).toBeUndefined();
+    // The last call counts, also when it reports no input total.
+    const earlier = { inputTokens: 4_000, outputTokens: 100, cacheReadTokens: 3_000 };
+    expect(cachedTokens(earlier, { inputTokens: 0, outputTokens: 100, cacheReadTokens: 0 })).toBe(0);
   });
 });

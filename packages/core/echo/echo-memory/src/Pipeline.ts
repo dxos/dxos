@@ -31,10 +31,10 @@ export const ModelUsage = Schema.Struct({
   calls: Schema.Number,
   inputTokens: Schema.Number,
   outputTokens: Schema.Number,
-  /** Absent when the provider did not report it. */
-  cacheReadTokens: Schema.optional(Schema.Number),
-  /** Absent when the provider did not report it. */
-  cacheWriteTokens: Schema.optional(Schema.Number),
+  /** Zero also when the provider did not report it: a reader that requires the field would skip the whole state. */
+  cacheReadTokens: Schema.Number,
+  /** Zero also when the provider did not report it. */
+  cacheWriteTokens: Schema.Number,
   /** At catalog prices; absent for a model the catalog does not price. */
   costUsd: Schema.optional(Schema.Number),
 });
