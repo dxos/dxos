@@ -48,6 +48,30 @@ describe('fixture', () => {
     }),
   );
 
+  it.effect('every order has items of known products that add up to its total', ({ expect }) =>
+    Effect.gen(function* () {
+      const { sales } = yield* makeSources(size);
+      const orders = yield* sales<{ items: number; known: number; items_cents: number; total_cents: number }>`
+        SELECT count(i.product_id) AS items, count(p.product_id) AS known, o.total_cents,
+          sum(i.quantity * i.unit_price_cents) AS items_cents
+        FROM orders o
+        LEFT JOIN order_items i ON i.order_no = o.order_no
+        LEFT JOIN products p ON p.product_id = i.product_id
+        GROUP BY o.order_no
+      `;
+      expect(orders).toHaveLength(size.orders);
+      expect([...new Set(orders.map(({ items }) => items))].sort()).toEqual([1, 2, 3, 4]);
+      expect(orders.filter((row) => row.known !== row.items || row.items_cents !== row.total_cents)).toEqual([]);
+    }),
+  );
+
+  it.effect('an order has no more items than there are products', ({ expect }) =>
+    Effect.gen(function* () {
+      const { sales } = yield* makeSources({ ...size, products: 1 });
+      expect(yield* count(sales, 'order_items')).toBe(size.orders);
+    }),
+  );
+
   it.effect('has null jobs and ULID product ids', ({ expect }) =>
     Effect.gen(function* () {
       const { crm, sales } = yield* makeSources(size);
@@ -67,6 +91,7 @@ describe('fixture', () => {
           contacts: yield* crm`SELECT * FROM contacts ORDER BY contact_id`,
           orders: yield* sales`SELECT * FROM orders ORDER BY order_no`,
           products: yield* sales`SELECT * FROM products ORDER BY product_id`,
+          items: yield* sales`SELECT * FROM order_items ORDER BY order_no, product_id`,
         };
       });
       expect(yield* snapshot).toEqual(yield* snapshot);

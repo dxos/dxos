@@ -166,10 +166,16 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [x] **Recorded responses of the live service** — one per collection, to fix the record shapes.
 - [x] **Mount validation against the live service** (F-15.15).
 - [x] **An `OpenAlex` story in `stories-orm`** — the service allows any origin, so the story can call it from the browser; paging past the first page needs a free API key, held in `.secrets/`. Done: `OpenAlex` (live, no key) and `OpenAlex (fixture)`, with publications, stars, labels and a PDF view.
-- [x] **A research demo: the assistant reads OpenAlex through the mount** — done as the `Research` (scripted model, fixture) and `Research (live)` stories in `stories-assistant`. OpenAlex is mounted into the story's space and the assistant uses a research skill with four tools (`searchPublications`, `findAuthors`, `findInstitutions`, `getPublication`); the generic database tool has no year, citation or order filters, so the skill is specific to the dataset, where this item first asked for none. A truncated or limited answer reaches the model as `truncated` with notes, and a source that does not answer as a typed failure.
+- [x] **A research demo: the assistant reads OpenAlex through the mount** — done as the `Default` (real model, public OpenAlex) and `Research Test` (scripted model, fixture) stories in `stories-orm`. OpenAlex is mounted into the story's space and the assistant uses a research skill with four tools (`searchPublications`, `findAuthors`, `findInstitutions`, `getPublication`); the generic database tool has no year, citation or order filters, so the skill is specific to the dataset, where this item first asked for none. A truncated or limited answer reaches the model as `truncated` with notes, and a source that does not answer as a typed failure.
 - [ ] **A generic source browser article** — design an article that reads the types and the refs between them from a
   mount and presents the search and filter UI of the stories (lists, predicate search, stars, detail), adapted to
   whatever source is mounted; nothing in it names OpenAlex or the sales fixture.
+  The design, as given: a Finder-like interface of columns of cards, each card with a separate row per ref; each column
+  has a header with a type picker and a search filter; the item or items selected in one column are the context of the
+  next; selecting a ref row shows its target or targets in the next column; the type picker lists the types of the
+  relations for which the column to the left is a source or a target.
+  - [ ] The card, drawn from an object's schema and refs, with a story (in `plugin-explorer`).
+  - [ ] The columns, the header's type picker and search filter.
 - [ ] **An OpenAlex plugin** — a Composer plugin that mounts OpenAlex, with the browser article above and search, and
   that the assistant can use (the research demo above is its story).
 - [x] **A publication search story** — a predicate search box (`foo organization:google author:bob`, `has:star`) over

@@ -411,6 +411,8 @@ export type SceneLook = {
   readonly styleSet: StyleSet;
   readonly background: Background;
   readonly tone: LookTone;
+  /** Size of the links' end markers relative to their default; 1 when unset. */
+  readonly linkEndScale?: number;
 };
 
 /** The look of a view that names nothing: the flat theme. */
