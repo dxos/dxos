@@ -8,7 +8,7 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
 import { proxyFetchLegacy } from '@dxos/edge-client';
-import { Preview } from '@dxos/plugin-file/components';
+import * as Preview from '@dxos/plugin-file/Preview';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Field from '@dxos/react-ui/Field';

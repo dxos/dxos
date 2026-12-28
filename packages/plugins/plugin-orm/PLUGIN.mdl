@@ -97,6 +97,7 @@ decision D-2: The package's slice is `plugin-features`, and its uses of `@dxos/c
   entries of the dependency baseline.
   date: 2026-12-28
   by: agent:claude-code
+  for: user:richburdon
   why: A source's plugin is in `plugin-integrations`, which may depend on `plugin-features`. The module follows the
     client's spaces and hands a source the space's database, as plugin-openalex did before this plugin took that over.
 ```

@@ -107,6 +107,7 @@
   },
   "devDependencies": {
     "@dxos/plugin-space": "workspace:*",
+    "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

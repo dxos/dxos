@@ -60,11 +60,6 @@
       "import": "./dist/lib/index.mjs"
     },
     "./assets/PLUGIN.mdl": "./PLUGIN.mdl",
-    "./components": {
-      "source": "./src/components/index.ts",
-      "types": "./dist/types/src/components/index.d.ts",
-      "import": "./dist/lib/components.mjs"
-    },
     "./FileCapabilities": {
       "source": "./src/types/FileCapabilities.ts",
       "types": "./dist/types/src/types/FileCapabilities.d.ts",
@@ -98,6 +93,11 @@
       "import": "./dist/lib/FileSkill.mjs"
     },
     "./package.json": "./package.json",
+    "./Preview": {
+      "source": "./src/Preview.ts",
+      "types": "./dist/types/src/Preview.d.ts",
+      "import": "./dist/lib/Preview.mjs"
+    },
     "./Settings": {
       "source": "./src/types/Settings.ts",
       "types": "./dist/types/src/types/Settings.d.ts",
@@ -128,6 +128,9 @@
       ],
       "FileOperation": [
         "dist/types/src/types/FileOperation.d.ts"
+      ],
+      "Preview": [
+        "dist/types/src/Preview.d.ts"
       ],
       "Settings": [
         "dist/types/src/types/Settings.d.ts"
