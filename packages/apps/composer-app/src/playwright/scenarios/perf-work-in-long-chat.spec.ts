@@ -48,7 +48,7 @@ const THREAD_PROMPTS = ['Survey the notes.', 'Survey the tasks.', 'Survey the pr
 const SETTINGS = { 'org.dxos.plugin.assistant': { parallelThreads: true } };
 
 /** Up to twenty-one scripted model turns, slowed by the reads this scenario measures. */
-const WORK_TIMEOUT = 300_000;
+const WORK_TIMEOUT = 5 * 60 * 1_000;
 
 const chatPath = (spaceId: string, chatId: string): string =>
   GraphPath.getSpacePath(spaceId, GraphPath.GroupSegments.ai, CHAT_TYPENAME, chatId);
