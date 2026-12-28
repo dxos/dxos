@@ -39,6 +39,8 @@ type CodeSpan = {
   fence: boolean;
   /** Whether the scan position is still on the line that opened it. */
   firstLine: boolean;
+  /** Whether it is known to be closed further on, so that no other tag in it has to look for its end again. */
+  settled?: boolean;
 };
 
 const attribute: P.Parser<[string, string]> = P.seq(
@@ -101,14 +103,14 @@ const HEADING = /^[\s>]*#{1,6}(?:\s|$)/;
 const BLOCK_START = /^[\s>]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]/;
 
 /** A rule or the underline of a heading, which ends the paragraph before it. */
-const RULE = /^[\s>]*(?:=+|-+|\*{3,}|_{3,})\s*$/;
+const RULE = /^[\s>]*(?:=+|-+|\*{3,}|_[ \t]*_[ \t]*_[ \t_]*)\s*$/;
 
 /**
  * A run of backticks, or the end of a paragraph, as far as code spans need it: a blank line, or a line that starts a
  * heading, a list item or a fence, or that is a rule.
  */
 const RUN_OR_PARAGRAPH_END =
-  /`+|\n[ \t>]*(?:\r?\n|#{1,6}\s|(?:[-*+]|\d+[.)])[ \t]|`{3,}|~{3,}|(?:=+|-+|\*{3,}|_{3,})[ \t]*\r?\n)/g;
+  /`+|\n[ \t>]*(?:\r?\n|#{1,6}\s|(?:[-*+]|\d+[.)])[ \t]|`{3,}|~{3,}|(?:=+|-+|\*{3,}|_[ \t]*_[ \t]*_[ \t_]*)[ \t]*\r?\n)/g;
 
 /**
  * Permissive streaming transformer that processes mixed content (plain text and XML fragments) from the AI service.
@@ -207,7 +209,8 @@ export class StreamTransform {
         this.#open.push(tag.tag);
       }
       this.#code = undefined;
-      this.#line = '';
+      // What follows a tag may open a fence like the start of a line, but stays in the heading that the tag is in.
+      this.#line = HEADING.test(this.#line) && !tag.source.includes('\n') ? '# ' : '';
       position += tag.source.length;
       blocks.push(tag);
     }
@@ -247,6 +250,9 @@ export class StreamTransform {
     if (tag.closing ? tag.tag !== this.#open.at(-1) : !this.#allowed().includes(tag.tag)) {
       return undefined;
     }
+    if (this.#code?.settled) {
+      return undefined;
+    }
     if (this.#code) {
       const following = input.slice(length);
       const code = this.#code.fence
@@ -255,7 +261,7 @@ export class StreamTransform {
       if (code === 'incomplete') {
         return 'incomplete';
       }
-      this.#code = code;
+      this.#code = code && { ...code, settled: !code.fence || tag.closing };
       if (code) {
         return undefined;
       }
@@ -315,7 +321,7 @@ const nextCodeSpan = (
     if (!inline) {
       return code;
     }
-    return marker === code.marker ? undefined : { ...code, runs: [marker], fence: false };
+    return marker === code.marker ? undefined : { ...code, runs: [marker], fence: false, settled: false };
   }
   if (marker.length >= 3 && FENCE_PREFIX.test(line)) {
     return { marker, runs: [], fence: true, firstLine: true };
@@ -330,7 +336,9 @@ const nextCodeSpan = (
     return undefined;
   }
   // In place: a copy per run would make a long paragraph take quadratic time.
-  code.runs.push(marker);
+  if (!code.settled) {
+    code.runs.push(marker);
+  }
   return code;
 };
 

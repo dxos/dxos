@@ -94,7 +94,15 @@ describe('StreamTransform', () => {
     });
 
     test('a heading, a list item and a rule end the paragraph of an unmatched backtick', ({ expect }) => {
-      for (const next of ['# Use `x`', '###### `x`', '- use `x`', '2. use `x`', '---\nUse `x`', '***\nUse `x`']) {
+      for (const next of [
+        '# Use `x`',
+        '###### `x`',
+        '- use `x`',
+        '2. use `x`',
+        '---\nUse `x`',
+        '***\nUse `x`',
+        '_ _ _\nUse `x`',
+      ]) {
         expect(recognized('<cot>a ` b</cot>\n' + next)).toEqual(['<cot>a ` b</cot>']);
         expect(recognized('A ` here. ' + DONE + '\n' + next)).toEqual([DONE]);
       }
@@ -107,6 +115,15 @@ describe('StreamTransform', () => {
       }
       expect(recognized('# A ` here.\nUse `<status>x</status>` ' + DONE)).toEqual([DONE]);
       expect(recognized('A ` here.\n- one\ntwo `<status>x</status>` ' + DONE)).toEqual([DONE]);
+    });
+
+    test('the item after a numbered one ends its paragraph', ({ expect }) => {
+      expect(recognized('1. A ` here. ' + DONE + '\n2. Use `x`')).toEqual([DONE]);
+    });
+
+    test('a heading ends with its line, also after a tag in it', ({ expect }) => {
+      expect(recognized('# <cot>a ` b</cot>\nUse `x`')).toEqual(['<cot>a ` b</cot>']);
+      expect(recognized('# <cot>a</cot>\n```\n<status>x</status>\n```\n' + DONE)).toEqual(['<cot>a</cot>', DONE]);
     });
 
     test('a hash or a dash inside of a line does not end a span', ({ expect }) => {
