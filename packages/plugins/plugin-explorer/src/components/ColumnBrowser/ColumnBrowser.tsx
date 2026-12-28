@@ -60,9 +60,9 @@ export const ColumnBrowser = ({
   // Until something is chosen the first column follows the counts, which arrive after the first render.
   const [chosen, setChosen] = useState<BrowserState>();
   // A plugin that is turned off takes its types with it, while the browser stays mounted.
-  const state = useMemo(() => (chosen && reconcileBrowser(chosen, types)) ?? initial, [chosen, types, initial]);
+  const state = useMemo(() => reconcile(chosen, types, initial), [chosen, types, initial]);
   const update = (change: (state: BrowserState) => BrowserState) =>
-    setChosen((current) => change((current && reconcileBrowser(current, types)) ?? initial));
+    setChosen((current) => change(reconcile(current, types, initial)));
 
   return (
     <ScrollArea.Root orientation='horizontal' classNames={['w-full', classNames]}>
@@ -102,6 +102,17 @@ export const ColumnBrowser = ({
 };
 
 ColumnBrowser.displayName = 'ColumnBrowser';
+
+/** What was chosen, or the first column anew with the text typed into it, when its type is gone or was never there. */
+const reconcile = (
+  chosen: BrowserState | undefined,
+  types: readonly Type.AnyEntity[],
+  initial: BrowserState,
+): BrowserState => {
+  const kept = chosen && reconcileBrowser(chosen, types);
+  const filter = chosen?.columns[0]?.filter;
+  return kept ?? (filter ? setFilter(initial, 0, filter) : initial);
+};
 
 const getLargestType = (
   types: readonly Type.AnyEntity[],

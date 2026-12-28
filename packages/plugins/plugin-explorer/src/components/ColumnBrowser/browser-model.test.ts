@@ -232,6 +232,7 @@ describe('reconcileBrowser', () => {
 
   test('has no state to keep when the type of the first column is gone', ({ expect }) => {
     expect(reconcileBrowser(state, without(ORGANIZATION))).toBeUndefined();
+    expect(reconcileBrowser(setFilter(createBrowser(), 0, 'ada'), TYPES)).toBeUndefined();
   });
 });
 

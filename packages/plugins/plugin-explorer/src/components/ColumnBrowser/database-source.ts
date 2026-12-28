@@ -308,7 +308,22 @@ const searchPage = (
     text ? Filter.and(Filter.type(type), Filter.text(text, { type: 'full-text' })) : Filter.type(type),
   );
   const query = condition ? found.select(condition) : found;
-  return Atom.map(live(db.query(query.limit(limit + 1))), (answer) => answer && toPage(answer, { limit }));
+  const answers = live(db.query(query.limit(limit + 1)));
+  const words = wordsOf(filter);
+  return Atom.make((get) => {
+    const answer = get(answers);
+    if (!answer || words.length === 0) {
+      return answer && toPage(answer, { limit });
+    }
+    // The index holds a password as it does any text, and a card that masks one must not be found by it.
+    const entities = answer.entities.filter((entity) => {
+      const type = Entity.getType(entity);
+      const snapshot = get(Entity.atom(entity));
+      const secrets = type ? readSecrets(type, snapshot) : NO_SECRETS;
+      return secrets.size === 0 || matches(snapshot, words, secrets);
+    });
+    return toPage({ ...answer, entities }, { limit });
+  });
 };
 
 /** A page of what leads on from objects of the space. The index matches text over all objects, so here it is matched in memory. */

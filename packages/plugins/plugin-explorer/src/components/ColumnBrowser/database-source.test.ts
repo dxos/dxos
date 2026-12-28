@@ -7,7 +7,7 @@ import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 
-import { DXN, Entity, Obj, Ref, Relation, Type } from '@dxos/echo';
+import { DXN, Entity, Format, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { Employer, Organization, Person } from '@dxos/types';
@@ -26,7 +26,15 @@ class Production extends Type.makeObject<Production>(DXN.make('com.example.type.
   }),
 ) {}
 
-const TYPES = [Organization.Organization, Person.Person, Production, Employer.Employer];
+class Account extends Type.makeObject<Account>(DXN.make('com.example.type.account', '0.1.0'))(
+  Schema.Struct({
+    name: Schema.String,
+    password: Schema.String.pipe(Format.FormatAnnotation.set(Format.TypeFormat.Password)),
+  }),
+) {}
+
+const TYPES = [Organization.Organization, Person.Person, Production, Employer.Employer, Account];
+const ACCOUNT = Type.getTypename(Account);
 const ORGANIZATION = Type.getTypename(Organization.Organization);
 const PERSON = Type.getTypename(Person.Person);
 const PRODUCTION = Type.getTypename(Production);
@@ -101,6 +109,15 @@ describe('createDatabaseSource', () => {
     expect(noMatch()).toBeUndefined();
     await vi.waitFor(() => expect(none()).toEqual({ entities: [], truncated: false }));
     await vi.waitFor(() => expect(noMatch()).toEqual({ entities: [], truncated: false }));
+  });
+
+  test('finds an object by its name and not by its password', async ({ expect }) => {
+    const account = db.add(Obj.make(Account, { name: 'Acme mail', password: 'hunter2' }));
+    await db.flush({ indexes: true, secondaryIndexes: true });
+    const byName = watch(source.query(ACCOUNT, { ...ALL, filter: 'acme' }));
+    const byPassword = watch(source.query(ACCOUNT, { ...ALL, filter: 'hunter2' }));
+    await vi.waitFor(() => expect(idsOf(byName())).toEqual([account.id]));
+    await vi.waitFor(() => expect(idsOf(byPassword())).toEqual([]));
   });
 
   test('finds objects of a type by parts of their words', async ({ expect }) => {

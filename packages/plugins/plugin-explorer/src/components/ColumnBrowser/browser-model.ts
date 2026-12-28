@@ -291,6 +291,10 @@ export const pickSource = ({ columns }: BrowserState, index: number, source: Col
  * are closed, and the one before it has nothing selected. Undefined when the first column lists one.
  */
 export const reconcileBrowser = (state: BrowserState, types: readonly Type.AnyEntity[]): BrowserState | undefined => {
+  // Nothing was listed when the state was made, so it has nothing to keep but what was typed.
+  if (state.columns[0]?.source === undefined) {
+    return undefined;
+  }
   const known = new Set(types.map((type) => Type.getTypename(type)));
   const stale = state.columns.findIndex(
     ({ source }) => source !== undefined && source.kind !== 'ref' && !known.has(source.typename),
