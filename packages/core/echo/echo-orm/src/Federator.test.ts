@@ -778,6 +778,31 @@ describe('Federator', () => {
     }),
   );
 
+  it.effect('a ref has no order, so a comparison by order matches no row', () =>
+    Effect.gen(function* () {
+      const id = yield* RowId.encode(crmMount, crmMount.types[0], [5n]);
+      const address = RowId.address(SPACE, crmMount, crmMount.types[0], [5n]);
+      for (const [spaceId, uri] of [
+        [undefined, EID.make({ entityId: id })],
+        [undefined, EID.make({ spaceId: SPACE, entityId: id })],
+        [SPACE, address],
+      ] as const) {
+        const { federator } = yield* makeFixture({ mounts: [crmMount], spaceId });
+        const encoded = Ref.fromURI(uri).noInline().encode();
+        for (const filter of [Filter.gt, Filter.gte, Filter.lt, Filter.lte]
+          .flatMap((compare) => [compare(encoded), compare(uri)])
+          .concat(Filter.between(encoded, encoded))) {
+          const ask = (organization: Filter.Any) =>
+            federator.query({ query: Query.select(Filter.type(Person.Person, { organization })).ast });
+          const answer = yield* ask(filter);
+          expect(answer.rows, Filter.pretty(filter)).toEqual([]);
+          expect(answer.sources).toMatchObject([{ state: 'ok', truncated: false }]);
+          expect((yield* ask(Filter.not(filter))).rows).toHaveLength(size.contacts);
+        }
+      }
+    }),
+  );
+
   it.effect('with a space the negation of a ref operand keeps every row that shows another address', () =>
     Effect.gen(function* () {
       const { federator } = yield* makeFixture({

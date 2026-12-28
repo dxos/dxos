@@ -342,13 +342,17 @@ const compileValues = (
   if (field.kind === 'ref' && field.many && isMembership) {
     return NONE;
   }
+  // ECHO orders two numbers or two strings alone.
+  if (field.kind === 'ref' && !isMembership) {
+    return NONE;
+  }
   if (field.kind === 'const' || field.kind === 'concat' || field.filter === undefined) {
     return UNSENT;
   }
   if (field.kind === 'ref') {
-    return isMembership
-      ? compileRefValues(field, field.filter, op, op === 'in' ? toListedRefs(values) : values, context)
-      : UNSENT;
+    return op === 'in'
+      ? compileRefValues(field, field.filter, op, toListedRefs(values), context)
+      : compileRefValues(field, field.filter, 'eq', values, context);
   }
   // The codes of an enum have an order that ECHO does not see.
   if (field.kind === 'enum' ? !isMembership : field.codec === 'json' || field.codec === 'bytes') {

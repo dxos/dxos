@@ -511,12 +511,16 @@ const compileProperty = (
             ? negate(compileEnum(expression, field, (literal) => literal === value))
             : compileEnum(expression, field, (literal) => compareLiteral(operator, literal, value));
         }
-        if (field.kind === 'ref' && (filter.operator === 'eq' || filter.operator === 'neq')) {
+        if (field.kind === 'ref') {
+          if (filter.operator !== 'eq' && filter.operator !== 'neq') {
+            // ECHO orders two numbers or two strings alone.
+            return FALSE;
+          }
           const matched = compileRefKeys(mapping, field, refKeysOf(field, [filter.value], context), context);
           return filter.operator === 'neq' ? negate(matched) : matched;
         }
         const { operator } = filter;
-        const value = toColumnValue(field, filter.value, context, operator === 'eq' || operator === 'neq');
+        const value = toColumnValue(field, filter.value, operator === 'eq' || operator === 'neq');
         if (value === undefined) {
           return operator === 'neq' ? TRUE : FALSE;
         }
@@ -539,7 +543,7 @@ const compileProperty = (
         const fragments = Array.from(new Set(filter.values.map((value) => typeof value)), (type) => {
           const sameType = filter.values.filter((value) => typeof value === type);
           const values = sameType
-            .map((value) => toColumnValue(field, value, context, true))
+            .map((value) => toColumnValue(field, value, true))
             .filter((value) => value !== undefined);
           return values.length === 0
             ? FALSE
@@ -553,6 +557,9 @@ const compileProperty = (
         return combine(fragments, 'OR');
       }
       case 'range': {
+        if (field.kind === 'ref') {
+          return FALSE;
+        }
         const expression = yield* fieldExpression(mapping, field);
         if (field.kind === 'enum') {
           return compileEnum(
@@ -561,8 +568,8 @@ const compileProperty = (
             (literal) => compareLiteral('gte', literal, filter.from) && compareLiteral('lte', literal, filter.to),
           );
         }
-        const from = toColumnValue(field, filter.from, context, false);
-        const to = toColumnValue(field, filter.to, context, false);
+        const from = toColumnValue(field, filter.from, false);
+        const to = toColumnValue(field, filter.to, false);
         return from === undefined || to === undefined || typeof filter.from !== typeof filter.to
           ? FALSE
           : compileTyped(
@@ -587,15 +594,13 @@ const compileProperty = (
     }
   });
 
-/** The values a filter on a ref itself compares with. */
+/** The values a filter on a ref itself compares with; none for one by order, which matches no ref. */
 const operandsOf = (filter: QueryAST.Filter): readonly unknown[] => {
   switch (filter.type) {
     case 'compare':
-      return [filter.value];
+      return filter.operator === 'eq' || filter.operator === 'neq' ? [filter.value] : [];
     case 'in':
       return toListedRefs(filter.values);
-    case 'range':
-      return [filter.from, filter.to];
     default:
       return [];
   }
@@ -604,14 +609,12 @@ const operandsOf = (filter: QueryAST.Filter): readonly unknown[] => {
 /** Limits `comparison` to the rows whose field shows a value of the type of `operand`, as ECHO never converts one. */
 const compileTyped = (
   expression: Fragment,
-  field: Exclude<Mount.FieldMapping, EnumMapping>,
+  field: Exclude<Mount.FieldMapping, EnumMapping | RefMapping>,
   operand: unknown,
   comparison: Fragment,
 ): Fragment => {
   const type = typeof operand;
   switch (field.kind) {
-    case 'ref':
-      return comparison;
     case 'concat':
       return type === 'string' ? comparison : FALSE;
     case 'const':
@@ -940,14 +943,11 @@ type Scalar = string | number | bigint;
  * With `isExact`, for equality, also undefined for a time in another spelling than the row shows.
  */
 const toColumnValue = (
-  field: Exclude<Mount.FieldMapping, EnumMapping>,
+  field: Exclude<Mount.FieldMapping, EnumMapping | RefMapping>,
   value: unknown,
-  context: Context,
   isExact: boolean,
 ): Scalar | undefined => {
   switch (field.kind) {
-    case 'ref':
-      return refKeyOf(field, value, context)?.[0];
     case 'column':
       switch (field.codec) {
         case 'unix-ms':

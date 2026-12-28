@@ -466,6 +466,31 @@ describe('Federator over a web API', () => {
     }),
   );
 
+  it.effect('a ref has no order, so a comparison by order matches no row', ({ expect }) =>
+    Effect.gen(function* () {
+      const id = yield* RowId.encode(openAlexMount, institutions, [7n]);
+      const address = RowId.address(SPACE, openAlexMount, institutions, [7n]);
+      for (const [spaceId, uri] of [
+        [undefined, EID.make({ entityId: id })],
+        [undefined, EID.make({ spaceId: SPACE, entityId: id })],
+        [SPACE, address],
+      ] as const) {
+        const { federator } = yield* makeFixture([openAlexMount], {}, spaceId);
+        const encoded = Ref.fromURI(uri).noInline().encode();
+        for (const filter of [Filter.gt, Filter.gte, Filter.lt, Filter.lte]
+          .flatMap((compare) => [compare(encoded), compare(uri)])
+          .concat(Filter.between(encoded, encoded))) {
+          const ask = (organization: Filter.Any) =>
+            federator.query({ query: Query.select(Filter.type(Person.Person, { organization })).ast });
+          const answer = yield* ask(filter);
+          expect(answer.rows, Filter.pretty(filter)).toEqual([]);
+          expect(answer.sources).toMatchObject([{ state: 'ok', truncated: false }]);
+          expect((yield* ask(Filter.not(filter))).rows).toHaveLength(size.authors);
+        }
+      }
+    }),
+  );
+
   it.effect('with a space a list that contains an address finds the rows that show it', ({ expect }) =>
     Effect.gen(function* () {
       const { federator } = yield* makeFixture([openAlexMount], {}, SPACE);
