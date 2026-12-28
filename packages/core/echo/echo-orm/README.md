@@ -13,6 +13,7 @@ import type * as SqlClient from 'effect/sql/SqlClient';
 
 import { Filter, Order, Query } from '@dxos/echo';
 import { Federator, type Mount, MountIdStore, SqliteAdapter } from '@dxos/echo-orm';
+import type { SpaceId } from '@dxos/keys';
 import { Organization } from '@dxos/types';
 
 const crm: Mount.Mount = {
@@ -31,12 +32,13 @@ const crm: Mount.Mount = {
   ],
 };
 
-const listOrganizations = (crmSql: SqlClient.SqlClient, idsSql: SqlClient.SqlClient) =>
+const listOrganizations = (spaceId: SpaceId, crmSql: SqlClient.SqlClient, idsSql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const federator = Federator.make({
       mounts: [crm],
       adapters: { crm: SqliteAdapter.make(crmSql) },
       ids: yield* MountIdStore.make(idsSql),
+      spaceId,
     });
 
     const { ast: query } = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
@@ -45,6 +47,8 @@ const listOrganizations = (crmSql: SqlClient.SqlClient, idsSql: SqlClient.SqlCli
     return [...first.rows, ...(second?.rows ?? [])];
   });
 ```
+
+With `spaceId`, the refs that a row shows are [addresses](#addresses).
 
 `next` is absent on the last page. `sources` holds one state per mount, which says whether the mount answered and
 whether its answer is `truncated`. `total` is the number of rows that match,
@@ -65,7 +69,7 @@ client of a mounted source, whose schema must stay as it is.
 | `SqliteAdapter` | The `SourceAdapter` for SQLite, over an Effect `SqlClient`.                               |
 | `MountIdStore`  | Remembers which row a `hash` or `column` id names.                                        |
 | `Limits`        | The default limit and the caps on a page and on `skip`.                                   |
-| `RowId`         | Turns a row's key into an object id, and an `integer` id back into the key.               |
+| `RowId`         | Turns a row's key into an object id and back, and into the row's `echo-fk` address.       |
 | `Row`           | Turns a row into ECHO JSON.                                                               |
 
 `adapterContract` in `@dxos/echo-orm/testing/contract` holds the tests every adapter must pass.
@@ -84,6 +88,8 @@ client of a mounted source, whose schema must stay as it is.
   - For a web API mount, call `Mount.validateStructure`, which needs no catalog and no network. Then call
     `HttpAdapter.check`, which makes the same checks and asks the service whether it takes the names in the mount. Do not
     call `Mount.validate`: a web API has no catalog, so every type is reported as `Table not in source`.
+- A mount's `name` holds only letters, digits and `-._~`. It is part of each [address](#addresses), so do not change it.
+  `label` is the text to show a person.
 - Each of these checks sees one mount at a time. `Mount.validateSet` finds two mounts with one `name`. Give every mount
   its own `tag` too, which nothing checks, and pass the types of the other mounts as `typenames` when a ref crosses to
   one.
@@ -138,8 +144,13 @@ client of a mounted source, whose schema must stay as it is.
   `truncated`. The same holds when the path of the ref has an indexed element, such as `authors.0.id`, or more than one
   `*`.
 - A value compares only with a value of the same type, as in ECHO: the number 12 is not equal to the text `12`.
-- A ref that names its space, such as `echo://<space>/<id>`, cuts the answer when a mapped row has the same id. The refs
-  a row shows name no space, and a source does not know which space it is in.
+- With a `spaceId`, a ref operand is read only as an [address](#addresses) of that space. An `echo:` URI, an address of
+  another space, an unknown mount or table, and a malformed address match no row. `neq` then matches every row. The
+  answer is not `truncated`.
+- Without a `spaceId`, a ref operand that names its space, such as `echo://<space>/<id>`, cuts the answer when a mapped
+  row has the same id. The refs a row shows then name no space, and a source does not know which space it is in.
+- A ref operand that names a row keyed by several columns matches no row.
+- An `in` list on a ref also takes the URI as text. `gt`, `gte`, `lt`, `lte` and a range on a ref match no row.
 - A web API may ignore the case of text. The adapter drops the rows that are not equal to the value as ECHO compares it,
   so `eq` and `in` are exact. A `neq` on text is reported as `truncated`, as the service may leave out rows that pass.
 - Text search looks for one literal substring in each text column, enum literal and text constant. ECHO splits the text
@@ -164,6 +175,29 @@ A crossing reads at most 1,000 anchor rows and reports `truncated` past that. It
   leave that source out too.
 - A request to a web API that carries an API key follows no redirect. A redirect fails the source, also for a read by id.
 - When a source fails on a later page, the page is empty and `next` is the same cursor. Send it again to retry.
+
+### Addresses
+
+A row of a mounted source has the address `echo-fk:<space>:<mount>:<id>`, for example
+`echo-fk:BA25QRC2FEWCSAMRP4RZL65LWJ7352CKE:crm:organizations%2F12`.
+
+- `<mount>` is the `name` of the mount. Do not change the name, or the stored addresses name no row.
+- The id from the mount is `<table>/<key>`. A comma separates the values of a key of several columns. The table and each
+  value are percent-encoded: only letters, digits and `-._~` stay as they are.
+- `<id>` is that text, percent-encoded one more time. Thus `/` shows as `%2F`.
+- A row has only one form of its address. Compare two addresses as text.
+- The foreign key in the row's `@meta` is the same pair: `source` is the mount name, and `id` is `<table>/<key>`.
+- `Federator.make` with a `spaceId` shows each ref between rows as an address, and reads a ref operand as one. Without a
+  `spaceId`, those refs are `echo:` ids.
+
+`Federator.read(addresses)` reads rows by address. The rows are not in the order of the addresses.
+
+- An address of another space, of an unknown mount or of an unknown table names no row. A malformed address also names
+  none. Without a `spaceId`, no address names a row.
+- One call reads at most 1,000 rows of each table and 4 MB in all. A web API also has its own limit on the number of
+  keys.
+- There is no `next`. A mount with a cut answer is `truncated`. The state is for each mount, not for each address. Thus a
+  missing row is gone only when its mount is `ok` and not `truncated`.
 
 ### Ids
 

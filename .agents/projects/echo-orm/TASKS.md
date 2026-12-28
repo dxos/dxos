@@ -111,12 +111,12 @@ Then:
 - [ ] **`MountLoadBackend` and the routing change in `hypergraph.ts`**
 - [ ] **Runtime types from a mapping**
 - [ ] **In-process `MountService` for tests; a story showing mapped rows in `useQuery`**
-- [ ] **Traverse a relation from a mapped row by id** — SPEC.mdl F-14.4. The host's query executor selects by id only what the space holds, so `Query.select(Filter.id(rowId)).targetOf(R)` returns nothing; the story finds a row's notes by reading every `HasSubject` relation.
-- [ ] **A relation that ends on a mapped row survives a fresh load of the space** — the host's query drops it. `EntityMetaIndex` stores the endpoint's `targetId` as a local id because its address names this space, and the strong-dependency filter in `echo-host`'s `sql/compile.ts` then omits a relation whose endpoint the space's index does not hold. So the relation is returned only while the client that made it has it in memory: a second peer never sees it, and the first loses it on reload. The host must learn which ids a mount serves. `mount.test.ts` holds the case as `test.fails`; the `Collaboration` story shows it.
-- [ ] **Store a ref to a mapped row as an `echo-fk` address** — `echo-fk:<space>:<mount>:<id>`, the row's foreign key as a URI ([D-86] to [D-93]). Needs the scheme in `@dxos/keys`, ref encoding and the resolver, and the foreign key changed to `{ source: <mount>, id: <table>/<key> }`. Proposed to Dima as the fix for the item above; not verified against the reverse-ref index.
-- [ ] **Traverse a relation from mapped rows selected by a filter** — F-14.5.
+- [ ] **Traverse a relation from a mapped row by id** — SPEC.mdl F-14.4. The host's query executor selects by id only what the space holds, so `Query.select(Filter.id(rowId)).targetOf(R)` returns nothing; the story finds a row's notes by reading every `HasSubject` relation. It needs an anchor by address in the query AST; see question 6 of the echo-fk plan.
+- [x] **A relation that ends on a mapped row survives a fresh load of the space** — the host's query drops it. `EntityMetaIndex` stores the endpoint's `targetId` as a local id because its address names this space, and the strong-dependency filter in `echo-host`'s `sql/compile.ts` then omits a relation whose endpoint the space's index does not hold. So the relation is returned only while the client that made it has it in memory: a second peer never sees it, and the first loses it on reload. The host must learn which ids a mount serves. `mount.test.ts` holds the case as `test.fails`; the `Collaboration` story shows it.
+- [x] **Store a ref to a mapped row as an `echo-fk` address** — `echo-fk:<space>:<mount>:<id>`, the row's foreign key as a URI ([D-86] to [D-93]). Needs the scheme in `@dxos/keys`, ref encoding and the resolver, and the foreign key changed to `{ source: <mount>, id: <table>/<key> }`. Proposed to Dima as the fix for the item above; not verified against the reverse-ref index.
+- [ ] **Traverse a relation from mapped rows selected by a filter** — F-14.5. It needs an anchor by address in the query AST; see question 6 of the echo-fk plan.
 - [ ] **Pin a row that a relation ends on** — F-14.6.
-- [ ] **An `echo-client` test for a relation whose endpoint carries its own address** — covered today only by `stories-orm`'s `mount.test.ts`.
+- [x] **An `echo-client` test for a relation whose endpoint carries its own address** — covered today only by `stories-orm`'s `mount.test.ts`.
 
 ## Phase 3: writes
 
@@ -172,12 +172,18 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
   whatever source is mounted; nothing in it names OpenAlex or the sales fixture.
 - [ ] **An OpenAlex plugin** — a Composer plugin that mounts OpenAlex, with the browser article above and search, and
   that the assistant can use (the research demo above is its story).
-- [ ] **A publication search story** — a predicate search box (`foo organization:google author:bob`, `has:star`) over
-  works, with a generic CodeMirror completion extension and a parser; in progress.
-- [ ] **Run the `echo-fk` plan** — `.agents/superpowers/plans/2026-12-28-echo-orm-echo-fk.md`, 14 tasks; nine spec gaps
-  are listed at its top with the assumption made for each.
+- [x] **A publication search story** — a predicate search box (`foo organization:google author:bob`, `has:star`) over
+  works, with a generic CodeMirror completion extension and a parser.
+- [x] **Run the `echo-fk` plan** — `.agents/superpowers/plans/2026-12-28-echo-orm-echo-fk.md`, 14 tasks; nine spec gaps
+  are listed at its top with the assumption made for each. Done: mapped rows carry `echo-fk` addresses, and a relation
+  to one survives a reload.
+- [ ] **A mapped row as a parent is stored as an `echo:` id** — the children are withheld.
+- [ ] **The inbox contact index and `getContact` in `react-ui-card` are typed `EID`** — both skip mapped contacts.
+- [ ] **Two plugins read only `echo:` ids** — `plugin-code` `operations/spec/util.ts:27` throws for a mapped Task;
+      `plugin-preview` `link-resolver.ts:21` matches `EID` only.
+- [ ] **An explicit load of the earlier `echo:` form still reaches the row** — by a query for its id.
 - [ ] **An integer codec** — a `number` field cannot say it holds integers, so `year >= 2020` over a web API returns a cut answer (an inclusive bound is exact only for integers).
-- [ ] **Ask the fallback backend after an empty feed search** — when a space has a known feed, a cold mapped-row load starts feed polling and never reaches the fallback; a change to Hypergraph's load flow, for the echo-client maintainer (PR #14947 review thread).
+- [ ] **Ask the fallback backend after an empty feed search** — when a space has a known feed, a cold mapped-row load starts feed polling and never reaches the fallback; a change to Hypergraph's load flow, for the echo-client maintainer (PR #14947 review thread). An `echo-fk` ref does not take that path.
 - [ ] **A rebuilt story fixture needs a new identity** — it reuses numeric keys, so a saved note or label can attach to a different generated person; put the fixture's seed and size in the mount identity.
 - [ ] **A hop inside one web API mount** — a traversal from `Work` to its authors within the single OpenAlex mount is refused as unsupported; the research demo needs it.
 - [ ] **A resumed page that spends 50 requests with no match** ends the walk with a refusal that blames the cursor; give it its own reason, or let the walk go on.
