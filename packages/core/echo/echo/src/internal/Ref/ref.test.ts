@@ -13,6 +13,7 @@ import * as Type from '../../Type.ts';
 import { EchoObjectSchema, getObjectEchoUri } from '../Entity/index.ts';
 import { toEffectSchema, toJsonSchema } from '../JsonSchema/index.ts';
 import { createObject, objectFromJSON, objectToJSON } from '../Obj/index.ts';
+import { RefArray } from './ref-array.ts';
 import {
   Ref,
   StaticRefResolver,
@@ -184,6 +185,19 @@ describe('Ref', () => {
       const row = await objectFromJSON(json, { uri: address });
 
       expect(getStrongDependencies(row)).toEqual([EID.make({ spaceId, entityId })]);
+    });
+
+    test('a ref to a row has the entity id of its loaded target', async ({ expect }) => {
+      const row = await objectFromJSON(objectToJSON(createObject(Task, { title: 'Row' })), { uri: address });
+      const other = createObject(Task, { title: 'Other' });
+
+      expect(Ref.hasEntityId(row.id)(Ref.make(row))).toBe(true);
+      expect(Ref.hasEntityId(other.id)(Ref.make(row))).toBe(false);
+      expect(Ref.hasEntityId(row.id)(Ref.fromURI(address))).toBe(false);
+
+      const refs = [Ref.make(other), Ref.make(row)];
+      RefArray.removeById(refs, row.id);
+      expect(refs.map((ref) => ref.uri)).toEqual([Ref.make(other).uri]);
     });
   });
 

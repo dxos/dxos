@@ -177,7 +177,8 @@ export interface RefFn {
   isRef: (obj: unknown) => obj is Ref<any>;
 
   /**
-   * @returns True if the reference points to the given object id.
+   * @returns True if the reference points to the given object id. A ref to a row of a mounted source holds no id,
+   * so it matches only once its target is loaded.
    */
   hasEntityId: (id: EntityId) => (ref: Ref<any>) => boolean;
 
@@ -380,6 +381,9 @@ Ref.isRef = (obj: any): obj is Ref<any> => {
 };
 
 Ref.hasEntityId = (id: EntityId) => (ref: Ref<any>) => {
+  if (EFK.isEFK(ref.uri)) {
+    return ref.peek()?.id === id;
+  }
   const uri = EID.tryParse(ref.uri);
   return uri !== undefined && EID.isLocal(uri) && EID.getEntityId(uri) === id;
 };
