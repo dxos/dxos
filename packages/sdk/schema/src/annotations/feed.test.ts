@@ -5,11 +5,12 @@
 import * as Effect from 'effect/Effect';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 
 import { Database, Feed, Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { invariant } from '@dxos/invariant';
 import { DXN } from '@dxos/keys';
 
 import {
@@ -93,46 +94,110 @@ describe('FeedReadAnnotation', () => {
     await expect.poll(() => registry.get(unread)).toBe(false);
   });
 
-  test('an item waiting for its position does not hide an unread item before it', async ({ expect }) => {
-    await using peer = await builder.createPeer({ types: [Feed.Feed, Contact] });
+  /** A space whose items wait for a position until `position` assigns one, as EDGE does. */
+  const setupPending = async () => {
+    const peer = await builder.createPeer({ types: [Feed.Feed, Contact] });
     const db = await peer.createDatabase();
-    const feed = db.add(Feed.make());
-    await db.flush();
-    const append = (name: string, position?: number) => {
-      const item = Obj.make(Contact, { name });
-      if (position !== undefined) {
-        Obj.update(item, (item) => {
-          Obj.getMeta(item).keys.push({ source: Feed.POSITION_KEY, id: String(position) });
-        });
-      }
-      return EffectEx.runPromise(Feed.append(feed, [item]).pipe(Effect.provide(Database.layer(db))));
+    const { feedStore } = peer.host;
+    const feedNamespace = 'data';
+    const makeFeed = () => db.add(Feed.make({ indexing: { enabled: false } }));
+    const append = (feed: Feed.Feed, names: readonly string[], options?: { branch?: Feed.BranchId }) =>
+      EffectEx.runPromise(
+        Feed.append(
+          feed,
+          names.map((name) => Obj.make(Contact, { name })),
+          options,
+        ).pipe(Effect.provide(Database.layer(db))),
+      );
+    /** Gives the oldest pending item of the space `position`. */
+    const assign = async (position: number) => {
+      const { blocks } = await peer.runInHost(
+        feedStore.query({ spaceId: db.spaceId, feedNamespace, unpositionedOnly: true }),
+      );
+      const [block] = blocks.toSorted((left, right) => (left.insertionId ?? 0) - (right.insertionId ?? 0));
+      invariant(block?.feedId, 'no pending item');
+      const { feedId, actorId, sequence } = block;
+      await peer.runInHost(
+        feedStore.setPosition({
+          spaceId: db.spaceId,
+          blocks: [{ feedId, feedNamespace, actorId, sequence, position }],
+        }),
+      );
     };
+    return { peer, db, feedStore, makeFeed, append, assign };
+  };
+
+  test('an item waiting for its position does not hide an unread item before it', async ({ expect }) => {
+    const { db, makeFeed, append, assign } = await setupPending();
+    const feed = makeFeed();
+    await db.flush();
     const registry = Registry.make();
     const head = feedHeadCursorAtom(feed);
     const unread = feedUnreadAtom(feed);
     registry.mount(head);
     registry.mount(unread);
 
-    await append('alice', 0);
+    await append(feed, ['alice']);
+    await assign(0);
     await expect.poll(() => registry.get(head)).toBe('0');
     markFeedRead(feed, registry.get(head));
-    await append('bob', 1);
+    await append(feed, ['bob']);
+    await assign(1);
     await expect.poll(() => registry.get(unread)).toBe(true);
 
-    await append('carol');
+    await append(
+      feed,
+      Array.from({ length: 21 }, (_, index) => `pending-${index}`),
+    );
     const items = db.query(Query.select(Filter.everything()).from(feed));
-    await expect.poll(async () => (await items.run()).length).toBe(3);
+    await expect.poll(async () => (await items.run()).length).toBe(23);
     expect(registry.get(head)).toBe('1');
     expect(registry.get(unread)).toBe(true);
 
-    // A view that first reads the feed now, with more pending items than it reads at first, still finds the unread one.
-    for (let index = 0; index < 20; index++) {
-      await append(`pending-${index}`);
-    }
-    await expect.poll(async () => (await items.run()).length).toBe(23);
+    // A view that first reads the feed now still finds the unread one behind the pending ones.
     const fresh = Registry.make();
     fresh.mount(feedUnreadAtom(feed));
     await expect.poll(() => fresh.get(feedHeadCursorAtom(feed))).toBe('1');
     expect(fresh.get(feedUnreadAtom(feed))).toBe(true);
+  });
+
+  test('a message to a feed whose items all wait for a position does not read the feed', async ({ expect }) => {
+    const { db, feedStore, makeFeed, append, assign } = await setupPending();
+    const feed = makeFeed();
+    await append(
+      feed,
+      Array.from({ length: 300 }, (_, index) => `pending-${index}`),
+    );
+    markFeedRead(feed, Feed.START);
+    await db.flush();
+
+    let runs = 0;
+    let rows = 0;
+    const walk = feedStore.walk;
+    vi.spyOn(feedStore, 'walk').mockImplementation((request) =>
+      walk(request).pipe(
+        Effect.tap((blocks) =>
+          Effect.sync(() => {
+            runs++;
+            rows += blocks.length;
+          }),
+        ),
+      ),
+    );
+    const registry = Registry.make();
+    registry.mount(feedUnreadAtom(feed));
+    await expect.poll(() => runs).toBeGreaterThan(0);
+    await db.flush();
+
+    [runs, rows] = [0, 0];
+    await append(feed, ['message']);
+    await expect.poll(() => runs).toBeGreaterThan(0);
+    await db.flush({ indexes: true });
+    expect(rows).toBe(0);
+    expect(registry.get(feedUnreadAtom(feed))).toBe(false);
+
+    await assign(0);
+    await expect.poll(() => registry.get(feedUnreadAtom(feed))).toBe(true);
+    expect(rows).toBeLessThanOrEqual(runs);
   });
 });

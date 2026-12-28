@@ -1403,7 +1403,7 @@ export class QueryExecutor extends Resource {
    * page costs the blocks it reads rather than the feed. Each item comes once, at the first of its blocks the page
    * holds, with the content of its latest; an item changed after the cursor comes again, since whether it started
    * before the cursor is only known by reading the blocks there [D-75]. A backward walk with a limit reads pages from
-   * the end until the selector keeps enough.
+   * the end until the selector keeps enough. An `edge` cursor reads only positioned blocks, in position order.
    */
   async #walkAll(
     scope: QueryAST.FeedScope,
@@ -1418,13 +1418,17 @@ export class QueryExecutor extends Resource {
     if (!feedStore || ref === undefined || feed === undefined) {
       return { selected: [], read: 0 };
     }
-    if (range?.end !== undefined || range?.positions === 'edge') {
-      throw new QueryError({
-        message: 'A walk starts after a local cursor and has no end cursor.',
-        context: { query: null },
-      });
+    if (range?.end !== undefined) {
+      throw new QueryError({ message: 'A walk has no end cursor.', context: { query: null } });
     }
-    const after = range?.begin ? parseLocalCursor(range.begin)?.block : undefined;
+    const byPosition = range?.positions === 'edge';
+    const start = byPosition
+      ? { positioned: range?.begin ? { after: parseCursor(range.begin, Number.MAX_SAFE_INTEGER) } : {} }
+      : range?.begin
+        ? { after: parseLocalCursor(range.begin).block }
+        : {};
+    // What places a block in the walk: its position, or its place in local order.
+    const placeOf = (block: FeedProtocol.Block): number => (byPosition ? block.position : block.insertionId) ?? 0;
     const read = (pageLimit: number | undefined) =>
       this._runInRuntime(
         feedStore.walk({
@@ -1433,7 +1437,7 @@ export class QueryExecutor extends Resource {
           feedId: ref.queueId,
           branch: 'all',
           direction,
-          ...(after !== undefined ? { after } : {}),
+          ...start,
           ...(pageLimit !== undefined ? { limit: pageLimit } : {}),
         }),
       );
@@ -1453,8 +1457,7 @@ export class QueryExecutor extends Resource {
       // In the walk's direction: the step cuts its limit before any ordering, so the first items must be the ones
       // the walk reaches first.
       const ordered = [...items.entries()].sort(
-        ([, left], [, right]) =>
-          (direction === 'desc' ? -1 : 1) * ((left.first.insertionId ?? 0) - (right.first.insertionId ?? 0)),
+        ([, left], [, right]) => (direction === 'desc' ? -1 : 1) * (placeOf(left.first) - placeOf(right.first)),
       );
       return ordered.flatMap(([objectId, { first, last, data }]): QueryItem[] =>
         data === null || !EntityId.isValid(objectId)
@@ -1472,7 +1475,7 @@ export class QueryExecutor extends Resource {
                 createdAt: first.timestamp,
                 updatedAt: last.timestamp,
                 position: last.position,
-                walkIndex: first.insertionId ?? 0,
+                walkIndex: placeOf(first),
               },
             ],
       );
