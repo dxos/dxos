@@ -44,7 +44,13 @@ import {
   StatusRow,
 } from '../components/OrmBrowser/index.ts';
 import { PublicationSearch } from '../components/PublicationSearch/index.ts';
-import { type MountedProjection, type Projection, makeProjection, mountProjection } from '../orm/index.ts';
+import {
+  type MountedProjection,
+  type Projection,
+  isRelationTo,
+  makeProjection,
+  mountProjection,
+} from '../orm/index.ts';
 import { MAX_AUTHORS, MAX_ORGANIZATIONS } from '../search/index.ts';
 import {
   type Sources,
@@ -391,12 +397,10 @@ const createNotes = (space: Space, presence?: Notes['presence']): Notes => ({
   presence,
   subscribe: (listener) => space.db.query(Filter.type(HasSubject.HasSubject)).subscribe(listener),
   find: async (subject) => {
-    // The form a relation holds: a replicated object's address there names no space.
-    const address = Obj.getURI(subject, { prefer: 'relative' });
     const relations = await space.db.query(Filter.type(HasSubject.HasSubject)).run();
     for (const relation of relations) {
       const source = Relation.getSource(relation);
-      if (Relation.getTargetURI(relation) === address && Obj.instanceOf(Text.Text, source)) {
+      if (isRelationTo(relation, subject) && Obj.instanceOf(Text.Text, source)) {
         return source;
       }
     }

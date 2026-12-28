@@ -8,10 +8,10 @@ import * as Effect from 'effect/Effect';
 import type * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
-import { Filter, Obj, Query, type Ref } from '@dxos/echo';
+import { Obj, type Ref } from '@dxos/echo';
 import { Federator, Mount, MountIdStore, type SourceAdapter } from '@dxos/echo-orm';
 import { type QueryAST } from '@dxos/echo-protocol';
-import { EFK, type EntityId, type SpaceId } from '@dxos/keys';
+import { EFK, type SpaceId } from '@dxos/keys';
 
 import { withLatency } from './latency.ts';
 
@@ -48,8 +48,6 @@ export type Projection = {
   run(query: QueryAST.Query, request?: PageRequest): Effect.Effect<QueryPage, QueryError>;
   /** Whether the query names a mapped type or an id. */
   serves(query: QueryAST.Query): boolean;
-  /** Fetches the row behind an id. */
-  load(id: EntityId): Effect.Effect<Obj.Unknown | undefined, QueryError>;
   /** The live object of the row an address names, if a query or a load has produced it. */
   cachedByAddress(address: EFK.EFK): Obj.Unknown | undefined;
   /** Fetches the row an address names; undefined when the projection has no space or the row does not exist. */
@@ -191,8 +189,6 @@ export const makeProjection = ({
     return {
       run,
       serves: federator.serves,
-      load: (id) =>
-        run(Query.select(Filter.id(id)).ast, { limit: 1 }).pipe(Effect.map(({ objects: [object] }) => object)),
       cachedByAddress: cached,
       loadByAddress: Effect.fnUntraced(function* (address) {
         const {

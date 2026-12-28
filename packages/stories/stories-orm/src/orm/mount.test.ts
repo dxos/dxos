@@ -19,6 +19,7 @@ import { HasSubject, Organization, Person } from '@dxos/types';
 import { type Sources, mounts, openSources, seedSpace } from '../testing/index.ts';
 import { type MountedProjection, mountProjection } from './mount.ts';
 import { type QueryPage, makeProjection } from './projection.ts';
+import { isRelationTo } from './relation.ts';
 
 const organizationsByName = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
 
@@ -277,9 +278,11 @@ describe('mount', () => {
     const first = Scope.makeUnsafe();
     await mount(first);
     const [organization] = await db.query(organizationsByName.limit(1)).run();
-    db.add(Obj.make(Person.Person, { fullName: 'Local Person', organization: Ref.make(organization) }));
+    const person = db.add(Obj.make(Person.Person, { fullName: 'Local Person', organization: Ref.make(organization) }));
     await db.flush();
+    expect((await person.organization?.tryLoad())?.id).toBe(organization.id);
     await EffectEx.runPromise(Scope.close(first, Exit.void));
+    expect(await person.organization?.tryLoad()).toBeUndefined();
 
     await peer.reload();
     db = await peer.openLastDatabase();
@@ -315,6 +318,19 @@ describe('mount', () => {
     request.abort();
   });
 
+  test('a ref of the earlier echo: form still loads the row, by a query for its id', async () => {
+    await mount();
+    const [organization] = await db.query(organizationsByName.limit(1)).run();
+    const person = db.add(
+      Obj.make(Person.Person, {
+        organization: Ref.fromURI(EID.make({ spaceId: db.spaceId, entityId: organization.id })),
+      }),
+    );
+    await db.flush();
+    expect((await person.organization?.tryLoad())?.id).toBe(organization.id);
+    expect((await person.organization?.load())?.id).toBe(organization.id);
+  });
+
   test('a relation to a row of a removed mount is stored, and is returned when the mount is set again', async () => {
     const first = Scope.makeUnsafe();
     await mount(first);
@@ -336,18 +352,22 @@ describe('mount', () => {
     expect(Relation.getTargetURI(found)).toBe(Obj.getURI(organization));
   });
 
-  test('a relation holds the relative address of its target, mapped or replicated', async () => {
+  test('a relation is matched to its target, mapped or replicated', async () => {
     await mount();
     const local = db.add(Obj.make(Organization.Organization, { name: 'AAA Local Co' }));
     await db.flush({ indexes: true });
-    const organizations = await db.query(organizationsByName.limit(2)).run();
-    expect(organizations[0].id).toBe(local.id);
-    for (const organization of organizations) {
+    const organizations = await db.query(organizationsByName.limit(3)).run();
+    expect(organizations).toHaveLength(3);
+    const [replicated, mapped, other] = organizations;
+    expect(replicated.id).toBe(local.id);
+    expect(Obj.getMeta(mapped).keys[0].source).toBe('crm');
+    for (const organization of [replicated, mapped]) {
       const note = db.add(Obj.make(Text.Text, { content: 'A note' }));
       const relation = db.add(
         Relation.make(HasSubject.HasSubject, { [Relation.Source]: note, [Relation.Target]: organization }),
       );
-      expect(Relation.getTargetURI(relation)).toBe(Obj.getURI(organization, { prefer: 'relative' }));
+      expect(isRelationTo(relation, organization)).toBe(true);
+      expect(isRelationTo(relation, other)).toBe(false);
     }
   });
 

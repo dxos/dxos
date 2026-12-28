@@ -61,7 +61,6 @@ describe('projection', () => {
         // The same row is the same object.
         const again = yield* projection.run(byName.ast, { limit: 10 });
         expect(again.objects[0]).toBe(organization);
-        expect(yield* projection.load(organization.id)).toBe(organization);
 
         const cached = projection.cachedCounts();
         expect(cached.get('org.dxos.type.organization')).toBe(10);

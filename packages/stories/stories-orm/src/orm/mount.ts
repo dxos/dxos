@@ -174,7 +174,7 @@ class MountQuerySource implements RemoteQuerySource {
   }
 }
 
-/** Resolves the address of a mapped row; an id names an object of the space alone, whatever a row's own id is. */
+/** Resolves the `echo-fk` address of a mapped row, and no other URI; `db.query` still finds a row by its ECHO id. */
 const makeLoadBackend = (projection: Projection): LoadBackend => {
   return {
     probe: (uri) => {
