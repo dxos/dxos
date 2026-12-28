@@ -191,16 +191,22 @@ const titleOf = (
     TITLE_FIELDS.map(textOf).find((text) => text !== undefined) ??
     (ends.length > 0 && ends.every(Boolean) ? ends.join(' → ') : undefined) ??
     texts.find((text) => text !== undefined && text.length <= MAX_TITLE_LENGTH && !isTimestamp(text)) ??
-    keyOf(object) ??
+    keyOf(object, secrets) ??
     shortId(object.id)
   );
 };
 
 /** The key the object has in its source; that of a row a mount maps is `<table>/<key>`, with each part URI-encoded. */
-const keyOf = (object: Entity.Unknown | Entity.Snapshot): string | undefined => {
-  const key = Entity.getMeta(object).keys[0]?.id.split('/').at(-1);
+const keyOf = (object: Entity.Unknown | Entity.Snapshot, secrets: ReadonlySet<string>): string | undefined => {
+  const encoded = Entity.getMeta(object).keys[0]?.id.split('/').at(-1);
+  const key = encoded && decodeKey(encoded);
+  // A source may key its rows by a column that the type maps as a password.
+  return key && [...secrets].some((secret) => key.includes(secret)) ? undefined : key;
+};
+
+const decodeKey = (key: string): string => {
   try {
-    return key && decodeURIComponent(key);
+    return decodeURIComponent(key);
   } catch {
     return key;
   }

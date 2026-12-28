@@ -51,7 +51,11 @@ export const ColumnBrowser = ({
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const { types } = source;
   const counts = useAtomValue(source.counts);
-  const initial = useMemo(() => createBrowser(typename ?? getLargestType(types, counts)), [typename, types, counts]);
+  const initial = useMemo(() => {
+    // The type that was asked for may be one of a plugin that has since been turned off.
+    const isKnown = types.some((type) => Type.getTypename(type) === typename);
+    return createBrowser(isKnown ? typename : getLargestType(types, counts));
+  }, [typename, types, counts]);
 
   // Until something is chosen the first column follows the counts, which arrive after the first render.
   const [chosen, setChosen] = useState<BrowserState>();

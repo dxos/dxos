@@ -90,6 +90,15 @@ describe('createCardModel', () => {
     expect(valuesOf(model)).toEqual({ key: '••••••', tokens: '••••••', login: 'ada ••••••', pin: '••••••' });
     expect(JSON.stringify(model)).not.toMatch(/hunter|alpha|beta/);
     expect(model.label).toBe(vault.id.slice(-8));
+
+    const keyed = Obj.make(Vault, {
+      [Obj.Meta]: { keys: [{ source: 'sales', id: 'vaults/hunter2' }] },
+      key: 'hunter2',
+      tokens: [],
+      login: { user: 'ada', password: 'hunter3' },
+      pin: 1234,
+    });
+    expect(createCardModel(Vault, keyed).label).toBe(keyed.id.slice(-8));
   });
 
   test('summarizes lists and structs', ({ expect }) => {
