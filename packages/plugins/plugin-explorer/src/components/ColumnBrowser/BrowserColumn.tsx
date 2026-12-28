@@ -76,7 +76,7 @@ export type BrowserColumnProps = {
   onRefSelect: (item: BrowserItem, path: string) => void;
   /** Keys pressed in the list that move out of it. */
   onListKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
-};
+} & Pick<ColumnContextValue, 'canOpen' | 'onOpen'>;
 
 /** A list of cards under a picker of what to list and a search of it. */
 export const BrowserColumn = ({
@@ -92,6 +92,8 @@ export const BrowserColumn = ({
   onSelect,
   onRefSelect,
   onListKeyDown,
+  canOpen,
+  onOpen,
 }: BrowserColumnProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const { types } = source;
@@ -131,6 +133,8 @@ export const BrowserColumn = ({
     titles,
     column,
     stars: source.stars,
+    canOpen,
+    onOpen,
     onSelect: (entity, options) => onSelect(toItem(entity), options),
     onRefSelect: (entity, path) => onRefSelect(toItem(entity), path),
   };
@@ -438,6 +442,9 @@ type ColumnContextValue = {
   titles: Readonly<Record<string, string>>;
   column: BrowserColumnState;
   stars?: BrowserStars;
+  /** Whether an object can be opened as a place of its own; every one, when absent. */
+  canOpen?: (entity: Entity.Unknown) => boolean;
+  onOpen?: (entity: Entity.Unknown) => void;
   onSelect: (entity: Entity.Unknown, options: { additive: boolean }) => void;
   onRefSelect: (entity: Entity.Unknown, path: string) => void;
 };
@@ -466,7 +473,7 @@ const EntityTile = ({ entity }: EntityTileProps) => {
     return null;
   }
 
-  const { types, column, stars, onSelect, onRefSelect } = context;
+  const { types, column, stars, canOpen, onOpen, onSelect, onRefSelect } = context;
   const selected = column.selection.some(({ id }) => id === entity.id);
   const selectedRef = column.selectedRef?.id === entity.id ? column.selectedRef.path : undefined;
   return (
@@ -482,6 +489,7 @@ const EntityTile = ({ entity }: EntityTileProps) => {
         hideType={column.source !== undefined && column.source.kind !== 'ref'}
         starred={starred}
         onStarredChange={stars && ((value) => stars.set(entity, value))}
+        onOpen={onOpen && (canOpen?.(entity) ?? true) ? () => onOpen(entity) : undefined}
         onSelect={(options) => onSelect(entity, options)}
         onRefSelect={(path) => onRefSelect(entity, path)}
         classNames='select-none'

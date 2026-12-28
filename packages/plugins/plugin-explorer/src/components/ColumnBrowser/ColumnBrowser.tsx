@@ -25,7 +25,13 @@ import {
   setFilter,
 } from './browser-model.ts';
 import { type BrowserSource } from './browser-source.ts';
-import { BrowserColumn, COLUMN_WIDTH, DEFAULT_LIMIT, DEFAULT_SEARCH_DEBOUNCE_MS } from './BrowserColumn.tsx';
+import {
+  BrowserColumn,
+  type BrowserColumnProps,
+  COLUMN_WIDTH,
+  DEFAULT_LIMIT,
+  DEFAULT_SEARCH_DEBOUNCE_MS,
+} from './BrowserColumn.tsx';
 
 export type ColumnBrowserProps = Util.ThemedClassName<{
   source: BrowserSource;
@@ -35,7 +41,8 @@ export type ColumnBrowserProps = Util.ThemedClassName<{
   limit?: number;
   /** How long typing must pause before a search is made. */
   searchDebounceMs?: number;
-}>;
+}> &
+  Pick<BrowserColumnProps, 'canOpen' | 'onOpen'>;
 
 /**
  * Columns of cards, each of which shows what the objects selected in the one before it lead to: what they refer to,
@@ -47,6 +54,8 @@ export const ColumnBrowser = ({
   typename,
   limit = DEFAULT_LIMIT,
   searchDebounceMs = DEFAULT_SEARCH_DEBOUNCE_MS,
+  canOpen,
+  onOpen,
 }: ColumnBrowserProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const { types } = source;
@@ -90,6 +99,8 @@ export const ColumnBrowser = ({
             onFilterChange={(filter) => update((state) => setFilter(state, index, filter))}
             onSelect={(item, options) => update((state) => selectCard(state, index, item, { types, ...options }))}
             onListKeyDown={handleListKeys}
+            canOpen={canOpen}
+            onOpen={onOpen}
             onRefSelect={(item, path) => update((state) => selectRef(state, index, item, path))}
           />
         ))}

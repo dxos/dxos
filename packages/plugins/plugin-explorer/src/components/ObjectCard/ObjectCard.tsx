@@ -7,12 +7,13 @@ import React, { type MouseEvent, useMemo } from 'react';
 
 import { Entity } from '@dxos/echo';
 import { Listbox } from '@dxos/react-ui-list';
-import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Block, Grid } from '@dxos/react-ui/Layout';
+import * as Menu from '@dxos/react-ui/Menu';
 import * as Util from '@dxos/react-ui/Util';
+import { osTranslations } from '@dxos/ui-theme';
 
 import { ExplorerNamespace } from '../../namespace.ts';
 import { type CardModelOptions, type CardRef, createCardModel, createUntypedCardModel } from './card-model.ts';
@@ -56,8 +57,10 @@ export type ObjectCardProps = Util.ThemedClassName<
     /** Leaves the name of the type out, where the list says it already. */
     hideType?: boolean;
     starred?: boolean;
-    /** Puts a star in the header that the card's owner sets and clears. */
+    /** Puts an entry in the card's menu that sets and clears its star, which the card's owner keeps. */
     onStarredChange?: (starred: boolean) => void;
+    /** Puts an entry in the card's menu that opens the object as a place of its own. */
+    onOpen?: () => void;
   }
 >;
 
@@ -79,6 +82,7 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
       onSelect,
       onRefSelect,
       onStarredChange,
+      onOpen,
       onClick,
       children: _,
       ...props
@@ -129,21 +133,32 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
               {name}
             </Card.Text>
           )}
-          {onStarredChange && (
-            <Button.Root
-              variant='ghost'
-              iconOnly
-              icon={starred ? 'ph--star--fill' : 'ph--star--regular'}
-              label={t(starred ? 'object-card.unstar.label' : 'object-card.star.label')}
-              // The pressed state of a button paints it as the accent, which a mark on a card is not.
-              data-starred={starred}
-              data-testid='object-card.star'
-              // The star marks the card, and does not select it.
-              onClick={(event) => {
-                event.stopPropagation();
-                onStarredChange(!starred);
-              }}
-            />
+          {starred && (
+            <Block>
+              <Icon.Icon icon='ph--star--fill' data-testid='object-card.starred' />
+            </Block>
+          )}
+          {(onOpen || onStarredChange) && (
+            <Card.Menu label={t('toolbar-menu.label', { ns: osTranslations })}>
+              {onOpen && (
+                <Menu.Item
+                  item={{ value: 'open', label: t('object-card.open.label'), icon: 'ph--arrow-square-out--regular' }}
+                  data-testid='object-card.open'
+                  onClick={onOpen}
+                />
+              )}
+              {onStarredChange && (
+                <Menu.Item
+                  item={{
+                    value: 'star',
+                    label: t(starred ? 'object-card.unstar.label' : 'object-card.star.label'),
+                    icon: starred ? 'ph--star--fill' : 'ph--star--regular',
+                  }}
+                  data-testid='object-card.star'
+                  onClick={() => onStarredChange(!starred)}
+                />
+              )}
+            </Card.Menu>
           )}
         </Card.Header>
         {model.fields.length > 0 && (

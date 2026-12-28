@@ -2,9 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 
-import { type Database } from '@dxos/echo';
+import * as Hooks from '@dxos/app-framework/Hooks';
+import { canNavigateToSubject, openObject } from '@dxos/app-toolkit/Hooks';
+import { type Database, type Entity } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { ColumnBrowser, type ColumnBrowserProps, createDatabaseSource } from '#components';
 import { type TypeScope, useSpaceTypes } from '#hooks';
@@ -18,5 +21,14 @@ export type SpaceBrowserProps = Pick<ColumnBrowserProps, 'classNames' | 'typenam
 export const SpaceBrowser = ({ db, scope, ...props }: SpaceBrowserProps) => {
   const types = useSpaceTypes(db, { scope });
   const source = useMemo(() => createDatabaseSource(db, types), [db, types]);
-  return <ColumnBrowser {...props} source={source} />;
+  const { invoke } = Hooks.useOperationInvoker();
+  const handleOpen = useCallback(
+    (entity: Entity.Unknown) => {
+      if (canNavigateToSubject(entity)) {
+        void EffectEx.runPromise(openObject(entity, invoke, {}));
+      }
+    },
+    [invoke],
+  );
+  return <ColumnBrowser {...props} source={source} canOpen={canNavigateToSubject} onOpen={handleOpen} />;
 };

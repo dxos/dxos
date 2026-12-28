@@ -55,6 +55,7 @@ export const translations = [
         'object-card.any-type.label': 'Any type',
         'object-card.source.label': 'Source',
         'object-card.target.label': 'Target',
+        'object-card.open.label': 'Open object',
         'object-card.star.label': 'Star',
         'object-card.unstar.label': 'Remove star',
         'column-browser.label': 'Browser',
