@@ -258,8 +258,17 @@ export const createDatabaseExtensions = Effect.fnUntraced(function* () {
           space.db.query(Query.select(Filter.type(typeUri)).from(space.db, { includeFeeds: true })).atom,
         );
 
+        const listed = new Set(objects.map(({ id }) => id));
+        const openedIds = get(SpaceCapabilities.openedObjects(space.id)).ids.filter((id) => !listed.has(id));
+        const opened =
+          openedIds.length > 0
+            ? get(space.db.query(Query.select(Filter.id(...openedIds))).atom).filter(
+                (object) => Obj.isObject(object) && Obj.getTypeURI(object) === typeUri,
+              )
+            : [];
+
         return Effect.succeed(
-          objects
+          [...objects, ...opened]
             .filter((object) => !viewIndex.isView(object))
             .map((object) =>
               AppNode.makeObject({
