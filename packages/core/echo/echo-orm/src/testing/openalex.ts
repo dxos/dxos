@@ -58,6 +58,7 @@ const displayName = {
   column: 'display_name',
   filter: 'display_name',
   search: 'display_name.search',
+  prefix: 'display_name.search',
   sort: 'display_name',
 } as const;
 
@@ -138,6 +139,18 @@ const PARAMS: ReadonlySet<string> = new Set(['filter', 'sort', 'select', 'per-pa
 type Value = string | number;
 
 type Item = Record<string, unknown> & { id: string; display_name: string; cited_by_count: number };
+
+/** Whether `text` holds `value`, in which a word that ends in a wildcard is the start of a word of the text. */
+const findsText = (text: string, value: string): boolean =>
+  value.includes('*')
+    ? value
+        .split(/\s+/)
+        .every((word) =>
+          word.endsWith('*')
+            ? text.split(/\W+/).some((part) => part.startsWith(word.slice(0, -1)))
+            : text.includes(word),
+        )
+    : text.includes(value);
 
 /** What a collection can be filtered, searched and sorted by. */
 type Definition<Row extends Item> = {
@@ -249,7 +262,7 @@ const makeCollection = <Row extends Item>(
   /** Whether a row has one of `values` under the filter `name`. */
   const parseValues = (name: string, values: readonly string[]): ((row: Row) => boolean) => {
     if (Object.hasOwn(searches, name)) {
-      return (row) => values.some((value) => searches[name](row).toLowerCase().includes(value.toLowerCase()));
+      return (row) => values.some((value) => findsText(searches[name](row).toLowerCase(), value.toLowerCase()));
     }
     if (Object.hasOwn(texts, name)) {
       // Text has no ranges, so a value with a leading `>` or `<` matches nothing.

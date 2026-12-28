@@ -38,6 +38,8 @@ const displayName = {
   column: 'display_name',
   filter: 'display_name',
   search: 'display_name.search',
+  // Only a field OpenAlex does not stem takes a wildcard.
+  prefix: 'display_name.search',
   sort: 'display_name',
 } as const;
 

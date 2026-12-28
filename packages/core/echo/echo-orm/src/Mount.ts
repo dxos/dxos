@@ -30,6 +30,8 @@ export type RowVersionStrategy = Schema.Schema.Type<typeof RowVersionStrategy>;
 const requestParams = {
   filter: Schema.optional(Schema.String),
   search: Schema.optional(Schema.String),
+  /** Finds the values with a word that starts with a word of the text; used for a text search in place of `search`. */
+  prefix: Schema.optional(Schema.String),
   sort: Schema.optional(Schema.String),
 };
 

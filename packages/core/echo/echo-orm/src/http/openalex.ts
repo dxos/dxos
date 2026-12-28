@@ -66,7 +66,7 @@ const spellFilter = ({
   if (values.some((value) => RESERVED.test(String(value)))) {
     return unsupported(`Filter on ${param} holds a value with one of , | ! :`);
   }
-  if (op !== 'search' && values.some((value) => CONJUNCTION.test(String(value)))) {
+  if (op !== 'search' && op !== 'prefix' && values.some((value) => CONJUNCTION.test(String(value)))) {
     return unsupported(`Filter ${op} on ${param} holds a value with a +`);
   }
   if (values.some((value) => typeof value === 'string' && COMPARISON.test(value))) {
@@ -85,6 +85,8 @@ const spellFilter = ({
   switch (op) {
     case 'search':
       return Result.succeed(`${param}:${value}`);
+    case 'prefix':
+      return Result.succeed(`${param}:${spellPrefixes(String(value))}`);
     case 'eq':
     case 'in':
       return Result.succeed(`${param}:${values.map(spellOperand).join('|')}`);
@@ -112,6 +114,18 @@ const toRequest = (url: URL, key: string | undefined): Request => {
   url.search = url.search.replace(/%(3A|2C|7C|21|2A)/g, (encoded) => decodeURIComponent(encoded));
   return new Request(url);
 };
+
+/** The fewest characters OpenAlex takes before a wildcard. */
+const MIN_PREFIX = 3;
+
+/** Each word with the wildcard that finds the words it starts; a shorter word is looked for whole. */
+const spellPrefixes = (text: string): string =>
+  text
+    .replace(/[*?]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => (word.length < MIN_PREFIX ? word : `${word}*`))
+    .join(' ');
 
 const collectionUrl = (baseUrl: string, path: string): URL => new URL(`${baseUrl.replace(/\/$/, '')}/${path}`);
 

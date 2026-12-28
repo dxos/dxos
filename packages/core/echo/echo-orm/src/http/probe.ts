@@ -13,7 +13,7 @@ export type Probe = Pick<ServiceProfile.HttpPlan, 'select' | 'filters' | 'order'
 /** Stands for any text; an error that repeats it is about the value and not the name. */
 const PROBE_TEXT = 'probe';
 
-/** Names each `select`, `filter`, `search` and `sort` of `mapping` once, with values that need match no record. */
+/** Names each `select`, `filter`, `search`, `prefix` and `sort` of `mapping` once, with values that need match no record. */
 export const makeProbe = (mount: Mount.Mount, mapping: Mount.TypeMapping): Probe => {
   const filters = new Map<string, ServiceProfile.HttpFilter>();
   const searches = new Map<string, ServiceProfile.HttpFilter>();
@@ -22,12 +22,15 @@ export const makeProbe = (mount: Mount.Mount, mapping: Mount.TypeMapping): Probe
     if (field.kind === 'const') {
       continue;
     }
-    const { filter, search, sort } = field;
+    const { filter, search, prefix, sort } = field;
     if (filter !== undefined) {
       filters.set(filter, { param: filter, op: 'eq', values: [probeValue(mount, field)] });
     }
     if (search !== undefined) {
       searches.set(search, { param: search, op: 'search', values: [PROBE_TEXT] });
+    }
+    if (prefix !== undefined) {
+      searches.set(`${prefix}*`, { param: prefix, op: 'prefix', values: [PROBE_TEXT] });
     }
     if (sort !== undefined) {
       sorts.add(sort);

@@ -333,7 +333,7 @@ const compileProperty = (filter: QueryAST.Filter, field: Mount.FieldMapping, con
 /** Compares a field with ECHO values; a value the field can never show matches no row. */
 const compileValues = (
   field: Mount.FieldMapping,
-  op: Exclude<ServiceProfile.HttpFilter['op'], 'neq' | 'search'>,
+  op: Exclude<ServiceProfile.HttpFilter['op'], 'neq' | 'search' | 'prefix'>,
   values: readonly unknown[],
   context: Context,
 ): Predicate => {
@@ -452,13 +452,19 @@ const compileTextSearch = (
   if (!('fields' in target)) {
     return searchField(target, text);
   }
-  const candidates = target.fields
+  const named = target.fields.filter(namesSearch);
+  // With no field to search, the text is looked for in none of them.
+  const candidates = (named.length > 0 ? named : target.fields)
     .map((candidate) => searchField(candidate, text))
     .filter((predicate) => !isNone(predicate));
   const found = candidates.find((predicate) => !predicate.unsent);
   // Two filters would both have to hold, so rows that match only in another field are missing.
   return found ? { ...found, truncated: candidates.length > 1 } : UNSENT;
 };
+
+/** A mount names the text fields a search of its service covers, and a search of a row is one of those fields. */
+const namesSearch = (field: Mount.FieldMapping): boolean =>
+  (field.kind !== 'column' && field.kind !== 'concat') || field.search !== undefined || field.prefix !== undefined;
 
 /** Finds text in what one field shows. */
 const searchField = (field: Mount.FieldMapping, text: string): Predicate => {
@@ -470,7 +476,7 @@ const searchField = (field: Mount.FieldMapping, text: string): Predicate => {
     case 'const':
       return typeof field.value === 'string' && field.value.toLowerCase().includes(text.toLowerCase()) ? UNSENT : NONE;
     case 'concat':
-      return searchPaths(field.search, field.columns, text);
+      return searchPaths(field, field.columns, text);
     case 'column':
       switch (field.codec) {
         case 'number':
@@ -480,17 +486,23 @@ const searchField = (field: Mount.FieldMapping, text: string): Predicate => {
           return NONE;
         case 'string':
         case undefined:
-          return searchPaths(field.search, [field.column], text);
+          return searchPaths(field, [field.column], text);
         default:
           return UNSENT;
       }
   }
 };
 
-const searchPaths = (param: string | undefined, paths: readonly string[], text: string): Predicate =>
-  param === undefined || paths.some(picksElement)
+const searchPaths = (
+  { search, prefix }: { search?: string; prefix?: string },
+  paths: readonly string[],
+  text: string,
+): Predicate => {
+  const param = prefix ?? search;
+  return param === undefined || paths.some(picksElement)
     ? UNSENT
-    : { ...ALL, filters: [{ param, op: 'search', values: [text] }] };
+    : { ...ALL, filters: [{ param, op: prefix === undefined ? 'search' : 'prefix', values: [text] }] };
+};
 
 const isNone = ({ keys }: Predicate): boolean => keys?.size === 0;
 

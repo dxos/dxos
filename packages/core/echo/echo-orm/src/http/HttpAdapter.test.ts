@@ -185,14 +185,13 @@ describe('HttpAdapter', () => {
         const byName = Query.select(Filter.type(Organization.Organization, { name: Filter.neq('A') }));
         const absent = {
           text: yield* ask(byName),
-          search: yield* ask(Query.select(Filter.and(Filter.type(Organization.Organization), Filter.text('a'))), {
-            mount: countedMount,
-          }),
           keys: yield* ask(organizations, { constrain: { keys: rowKeys(range(0, 20)) } }),
           firstKey: yield* ask(people, { constrain: { field: 'organization', keys: rowKeys([7]) } }),
           split: yield* ask(publications, { constrain: { field: 'authors', keys: rowKeys(range(0, 150)) } }),
           window: yield* ask(organizations, { limit: 0 }),
         };
+        const search = Query.select(Filter.and(Filter.type(Organization.Organization), Filter.text('a')));
+        expect(yield* ask(search, { mount: countedMount })).toHaveProperty('total');
         for (const [label, answer] of Object.entries(absent)) {
           expect(answer, label).not.toHaveProperty('total');
         }
