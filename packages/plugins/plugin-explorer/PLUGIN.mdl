@@ -284,7 +284,7 @@ feat F-6: Object Card
   req F-6.1: The header shows the icon and hue of the object's type, the object's title and the type's short name. The title is the first of these that the object has: its label by the schema, a field with a conventional name (name, title, label, fullName, displayName, subject, key), a plain text of at most 60 characters, the last part of its first foreign key, the last 8 characters of its id.
   req F-6.2: Each field that has a value and is no ref is a row of its title, or its property name written as words, and its value as text of at most two lines; at most 6 are shown, and the rest are counted.
   req F-6.3: Each place in the type that holds refs (a field, an array, a map, or any of these inside a struct or a collection of structs) is a separate row that shows the icon and short name of its target type, the label of a to-one target when the caller gives it, and the count of refs in a collection.
-  req F-6.4: A ref that is not set, or a collection without refs, is a dimmed row that cannot be selected.
+  req F-6.4: A ref field of the type itself that is not set, or whose collection has no refs, is a dimmed row that cannot be selected; a ref inside a struct or a collection of structs has a row only when it is set.
   req F-6.5:
     when: a ref row is clicked, or Enter or Space is pressed on it
     then: onRefSelect is called with the row's path, and onSelect is not called
@@ -727,6 +727,14 @@ decision D-32: A string without a format that is a full ISO 8601 date and time i
   why: Schemas of mapped tables keep times as plain strings.
   rejected:
     - Every string that parses as a date: it would rewrite years and numbers.
+```
+
+```mdl
+decision D-33: A ref inside a struct that is not set has no row; a ref field of the type itself that is not set stays, dimmed. Amends [D-29].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ObjectCard, F-6.4]
+  supersedes: D-23
 ```
 
 ## Appendix: Extension Definitions

@@ -58,6 +58,7 @@ export type CardModel = {
   fields: CardField[];
   /** How many fields that have a value are left out. */
   hidden: number;
+  /** Those of the type's own fields, set or not, and those inside structs that are set. */
   refs: CardRef[];
 };
 
@@ -84,19 +85,25 @@ export const createCardModel = (
     const value = formatField(field, Reflect.get(object, field.name));
     return value && value !== label ? [{ property: field.name, label: labelOf(field), value }] : [];
   });
-  const refs = getTypeRefs(type, types).map((ref): CardRef => {
+  const refs = getTypeRefs(type, types).flatMap((ref): CardRef[] => {
     const { path, properties, targets, many, keyed } = ref;
     const found = readRefTargets(ref, object);
+    // Structs such as an actor hold refs that are rarely set, whose rows would crowd out the rest.
+    if (found.length === 0 && properties.length > 1) {
+      return [];
+    }
     const targetLabel = !many && found.length > 0 ? refLabels[path] : undefined;
-    return {
-      path,
-      label: properties.map(labelOf).join(' › '),
-      ...(targets.length === 1 && { target: describeType(known, targets[0]) }),
-      many,
-      count: found.length,
-      ...(keyed && { keys: found.map(({ key }) => key ?? '') }),
-      ...(targetLabel && { targetLabel }),
-    };
+    return [
+      {
+        path,
+        label: properties.map(labelOf).join(' › '),
+        ...(targets.length === 1 && { target: describeType(known, targets[0]) }),
+        many,
+        count: found.length,
+        ...(keyed && { keys: found.map(({ key }) => key ?? '') }),
+        ...(targetLabel && { targetLabel }),
+      },
+    ];
   });
 
   return {

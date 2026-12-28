@@ -7,7 +7,7 @@ import { describe, test } from 'vitest';
 
 import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import { Order, OrderItem, Product, Work } from '@dxos/echo-orm/testing';
-import { Organization, Person } from '@dxos/types';
+import { Organization, Person, Task } from '@dxos/types';
 
 import { MAX_CARD_FIELDS, createCardModel, createUntypedCardModel, readableName } from './card-model.ts';
 
@@ -180,8 +180,26 @@ describe('createCardModel', () => {
     expect(empty.refs.map(({ path, count, keys }) => [path, count, keys])).toEqual([
       ['reviewers', 0, undefined],
       ['peopleByRole', 0, []],
-      ['members.person', 0, undefined],
-      ['owner.person', 0, undefined],
+    ]);
+  });
+
+  test('leaves out a ref inside a struct that is not set, and keeps one that is', ({ expect }) => {
+    const ada = Obj.make(Person.Person, { fullName: 'Ada' });
+    const rowsOf = (task: Task.Task) => createCardModel(Task.Task, task).refs.map(({ path, count }) => [path, count]);
+    expect(rowsOf(Task.make({ title: 'Test' }))).toEqual([
+      ['subtasks', 0],
+      ['dependsOn', 0],
+      ['milestone', 0],
+      ['artifacts', 0],
+      ['attachments', 0],
+    ]);
+    expect(rowsOf(Task.make({ title: 'Test', assignee: { name: 'Ada', contact: Ref.make(ada) } }))).toEqual([
+      ['subtasks', 0],
+      ['dependsOn', 0],
+      ['assignee.contact', 1],
+      ['milestone', 0],
+      ['artifacts', 0],
+      ['attachments', 0],
     ]);
   });
 
