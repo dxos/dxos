@@ -22,7 +22,7 @@ import {
 } from '@dxos/echo';
 
 import { getEntityTitle } from '../ObjectCard/index.ts';
-import { type SchemaRef, findType, getTypeRefs, readRefTargets } from '../SchemaDiagram/index.ts';
+import { type SchemaRef, findType, getTypeRefs, readRefTargets, readSecrets } from '../SchemaDiagram/index.ts';
 import {
   type BrowserAnchor,
   type BrowserPage,
@@ -405,7 +405,13 @@ const matchAnswer = (
   get: Atom.AtomContext,
 ): BrowserPage => {
   const words = wordsOf(filter);
-  const matching = words.length > 0 ? entities.filter((entity) => matches(get(Entity.atom(entity)), words)) : entities;
+  const isMatch = (entity: Entity.Unknown) => {
+    const snapshot = get(Entity.atom(entity));
+    const type = Entity.getType(entity);
+    // A card masks a password, so a search must not tell what it is either.
+    return matches(snapshot, words, type ? readSecrets(type, snapshot) : NO_SECRETS);
+  };
+  const matching = words.length > 0 ? entities.filter(isMatch) : entities;
   return {
     entities: matching.slice(0, limit),
     truncated: cut || matching.length > limit,
@@ -422,16 +428,18 @@ const inOrder = (entities: readonly Entity.Unknown[], ids: readonly string[]): E
 const wordsOf = (text: string): string[] => text.toLowerCase().split(/\s+/).filter(Boolean);
 
 /** Whether each word is somewhere in the object's text, as the index has it. */
-const matches = (entity: Entity.Unknown | Entity.Snapshot, words: string[]): boolean => {
-  const text = textsOf(entity).join('\n').toLowerCase();
+const matches = (entity: Entity.Snapshot, words: string[], secrets: ReadonlySet<string>): boolean => {
+  const text = textsOf(entity, secrets).join('\n').toLowerCase();
   return words.every((word) => text.includes(word));
 };
 
-const textsOf = (value: unknown): string[] => {
+const NO_SECRETS: ReadonlySet<string> = new Set();
+
+const textsOf = (value: unknown, secrets: ReadonlySet<string>): string[] => {
   if (typeof value === 'string') {
-    return [value];
+    return secrets.has(value) ? [] : [value];
   }
   return typeof value === 'object' && value !== null && !Ref.isRef(value)
-    ? Object.entries(value).flatMap(([key, part]) => (key === 'id' ? [] : textsOf(part)))
+    ? Object.entries(value).flatMap(([key, part]) => (key === 'id' ? [] : textsOf(part, secrets)))
     : [];
 };
