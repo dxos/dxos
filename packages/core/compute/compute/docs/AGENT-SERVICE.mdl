@@ -161,6 +161,7 @@ service CurrentSession
     `Process.ManagerService` and acts on the session its annotations name [F-4].
   ops:
     CurrentSession.currentSession() → Session
+    CurrentSession.findCurrentSession() → Session | none                      # for a caller that does something else without one [F-4.5]
     CurrentSession.currentFeed() → Feed
     CurrentSession.currentAgent() → Agent | none
     CurrentSession.currentThread() → Thread | none
@@ -171,6 +172,7 @@ service CurrentSession
     CurrentSession.listAgents() → URI[]
   errors:
     NoCurrentSessionError: the calling process works for no session
+    SessionUnavailableError: the session the process names, or what a session belongs to, cannot be read [F-4.5]
 ```
 
 ## Features
@@ -265,6 +267,9 @@ feat F-4: Current session
   req F-4.4:
     when: code in a process that works for one session calls `delegate` with another as the caller
     then: it is refused; code outside any session's process may name any caller
+  req F-4.5:
+    when: code calls `findCurrentSession` in a process that names a conversation
+    then: it gets the session, or none for a bare feed no session owns; it fails with SessionUnavailableError when the conversation cannot be read
 ```
 
 ```mdl
@@ -591,4 +596,15 @@ decision D-34: A host that names no aspects still delegates, and the new session
   for: user:dmaretskyi
   affects: [F-3.8]
   why: The one aspect there is names a folder on a person's device, which EDGE cannot reach. A session that EDGE delegates to and that later runs on the device uses its project's folder, or has to be given one.
+```
+
+```mdl
+decision D-35: `findCurrentSession` tells a process that works for no session from one whose session cannot be read, and `Agent.resolveProject` tells a session with no project from one whose project is not available. `currentSession` and `peekProject` keep what they answer.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [service CurrentSession, F-4.5]
+  why: A caller that does something else without a session would do it for one it merely failed to read, such as running a command in another folder.
+  rejected:
+    - Changing the error of `currentSession`, as every caller that treats it as none would start to fail.
 ```

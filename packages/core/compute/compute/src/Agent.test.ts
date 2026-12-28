@@ -9,7 +9,8 @@ import * as Schema from 'effect/Schema';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 
 import { Annotation, Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
-import { EchoTestBuilder } from '@dxos/echo-client/testing';
+import { getObjectCore } from '@dxos/echo-client';
+import { EchoTestBuilder, TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { feedHeadCursorAtom, markFeedRead } from '@dxos/schema';
 
@@ -60,6 +61,29 @@ describe('Agent.unreadAtom', () => {
 
     read();
     await expect.poll(unread).toEqual([false, false]);
+  });
+});
+
+describe('Agent.resolveProject', () => {
+  test('an owner that is not available is an error, and having none is not', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const project = yield* Database.add(Project.make({ name: 'Project' }));
+      const between = yield* Database.add(Feed.make());
+      Obj.setParent(between, project);
+      const add = () => Database.add(Agent.makeSession({ feed: Ref.make(Feed.make()) }));
+      const [below, alone] = [yield* add(), yield* add()];
+      Obj.setParent(below, between);
+      expect((yield* Agent.resolveProject(below))?.id).toBe(project.id);
+      expect(yield* Agent.resolveProject(alone)).toBeUndefined();
+
+      // The missing owner is one step up the chain, where the session's own parent is there.
+      getObjectCore(between).setParent({ '/': Obj.getURI(Project.make({ name: 'Gone' })) });
+      expect(Agent.peekProject(below)).toBeUndefined();
+      expect(yield* Effect.flip(Agent.resolveProject(below))).toBeInstanceOf(Agent.SessionUnavailableError);
+    }).pipe(
+      Effect.provide(TestDatabaseLayer({ types: [Feed.Feed, Agent.Session, Project.Project] })),
+      EffectEx.runPromise,
+    );
   });
 });
 

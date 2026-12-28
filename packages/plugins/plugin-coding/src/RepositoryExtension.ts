@@ -34,7 +34,10 @@ export type Options = {
   readonly device: () => string | undefined;
 };
 
-type Folder = Effect.Effect<Workspace.Resolved | undefined, Workspace.UnavailableError | MachineService.MachineError>;
+type Folder = Effect.Effect<
+  Workspace.Resolved | undefined,
+  Workspace.UnavailableError | Agent.SessionUnavailableError | MachineService.MachineError
+>;
 
 /** The folder `chat` works in, looked up at each run as a person may change it; undefined where there are no machines. */
 const folderOf = Effect.fnUntraced(function* (
