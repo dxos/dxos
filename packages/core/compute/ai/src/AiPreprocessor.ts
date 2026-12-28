@@ -175,7 +175,8 @@ export const estimateMessages = (
 ): number[] => {
   const summary = messages.findLastIndex((message) => message.blocks.some(ContentBlock.is('summary')));
   const starts = messages.flatMap((message, index) => (index >= summary && startsTurn(message) ? [index] : []));
-  const keepFrom = fullTurns === undefined || starts.length <= fullTurns ? 0 : (starts.at(-fullTurns) ?? 0);
+  const keepFrom =
+    fullTurns === undefined || starts.length <= fullTurns ? 0 : (starts[starts.length - fullTurns] ?? messages.length);
   return messages.map((message, index) => {
     if (index < summary) {
       return 0;
@@ -187,8 +188,13 @@ export const estimateMessages = (
       tokens = {
         full: MESSAGE_DELIMITER_TOKENS + sum(message.blocks.map(estimateBlockTokens)),
         earlier:
+          (spoken.length + calls.length > 0 ? MESSAGE_DELIMITER_TOKENS : 0) +
           sum(spoken.map(estimateBlockTokens)) +
-          sum(calls.map((call) => TokenX.estimateTokenCount(capRetired(call.input || '{}')))),
+          sum(
+            calls.map((call) =>
+              TokenX.estimateTokenCount(`[Called \`${call.name}\`. Input: ${capRetired(call.input || '{}')}]`),
+            ),
+          ),
       };
       messageTokens.set(message, tokens);
     }

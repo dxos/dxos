@@ -36,6 +36,9 @@ export const summarize: (
   'AiSummarizer.summarize',
 )(function* (messages, { instructions = DEFAULT_INSTRUCTIONS } = {}) {
   const parts = split(messages.map(render), partTokens(yield* Model.CurrentLimits, instructions));
+  if (parts.length === 0) {
+    return yield* Effect.fail(new SummarizationError({ message: 'The messages hold nothing to summarize.' }));
+  }
   let summary = '';
   for (const part of parts) {
     summary = yield* generate(

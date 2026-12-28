@@ -421,7 +421,7 @@ describe('Reducer', () => {
       expect(texts(Reducer.promptFor(state))).to.deep.eq(['earlier', 'reply']);
     });
 
-    test('a compact starting inside an earlier summary starts at that summary', ({ expect }) => {
+    test('of two compacts that only overlap the first stands, since neither read all the other covers', ({ expect }) => {
       const first = message('one');
       const second = message('two');
       const third = message('three');
@@ -432,9 +432,33 @@ describe('Reducer', () => {
         third,
         message('four'),
         event({ _tag: 'compact', from: first.id, to: second.id, summary: text('one and two') }),
-        event({ _tag: 'compact', from: second.id, to: third.id, summary: text('one to three') }),
+        event({ _tag: 'compact', from: second.id, to: third.id, summary: text('two and three') }),
       ]);
-      expect(texts(Reducer.promptFor(state))).to.deep.eq(['zero', 'one to three', 'four']);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['zero', 'one and two', 'three', 'four']);
+    });
+
+    test('a compact may name an earlier summary as its end, also one that another has replaced', ({ expect }) => {
+      const events = ['one', 'two', 'three', 'four'].map((value) => message(value));
+      const compact = (from: { id: Trajectory.EventId }, to: { id: Trajectory.EventId }, summary: string) =>
+        event({ _tag: 'compact', from: from.id, to: to.id, summary: text(summary) });
+      const early = compact(events[0], events[1], 'one and two');
+      const wider = compact(early, events[2], 'one to three');
+      const widest = compact(early, events[3], 'one to four');
+      const { state } = Reducer.run(Reducer.prompt, [...events, early, wider, widest]);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['one to four']);
+    });
+
+    test('a thread keeps a summary of the part it saw where a wider one stands in main', ({ expect }) => {
+      const events = ['one', 'two', 'three', 'four'].map((value) => message(value));
+      const fork = event({ _tag: 'threadOpen', mode: 'fork', from: { event: events[1].id } }, user);
+      const { state } = Reducer.run(Reducer.prompt, [
+        ...events,
+        fork,
+        event({ _tag: 'compact', from: events[0].id, to: events[3].id, summary: text('one to four') }),
+        event({ _tag: 'compact', from: events[0].id, to: events[1].id, summary: text('one and two') }),
+      ]);
+      expect(texts(Reducer.promptFor(state))).to.deep.eq(['one to four']);
+      expect(texts(Reducer.promptFor(state, threadId(fork)))).to.deep.eq(['one and two']);
     });
 
     test('a compact naming an event outside the prompt leaves it unchanged', ({ expect }) => {

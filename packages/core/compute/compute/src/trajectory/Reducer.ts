@@ -751,8 +751,8 @@ export const isSummaryText = (block: ContentBlock.Any): boolean =>
 
 /**
  * Puts each summary in place of the items it covers. One applies only where `items` hold its whole range: a reader that
- * saw part of it keeps the items themselves. Of two that overlap, the one that covers more stands, whichever was
- * written first, so two writers that summarize the same history at once lose nothing.
+ * saw part of it keeps the items themselves. Of two where one covers all of the other, the wider stands, whichever was
+ * written first; of two that only overlap, the first. So two writers that summarize the same history at once lose nothing.
  */
 export const compacted = <T>(
   items: readonly T[],
@@ -770,28 +770,38 @@ export const compacted = <T>(
   if (compactions.length === 0) {
     return items;
   }
-  type Placed = { readonly item: T; readonly id?: Trajectory.EventId; readonly covers: readonly T[] };
-  const holds = ({ id, covers }: Placed, event: Trajectory.EventId) =>
-    id === event || covers.some((item) => idsOf(item).includes(event));
-  const placed = compactions.reduce<readonly Placed[]>(
-    (current, compaction) => {
-      const first = current.findIndex((entry) => holds(entry, compaction.from));
-      const last = current.findLastIndex((entry) => holds(entry, compaction.to));
+  type Placed = { readonly item: T; readonly covers: readonly T[] };
+  const indexOf = (covers: readonly T[], event: Trajectory.EventId) =>
+    covers.findIndex((item) => idsOf(item).includes(event));
+  const placed = resolveRanges(compactions).reduce<readonly Placed[]>(
+    (current, { compaction, from, to }) => {
+      const first = current.findIndex(({ covers }) => indexOf(covers, from) !== -1);
+      const last = current.findLastIndex(({ covers }) => indexOf(covers, to) !== -1);
       if (first === -1 || last === -1 || first > last) {
         return current;
       }
-      // A range that ends inside an earlier summary's leaves out what that summary holds after it.
-      const { id, covers } = current[last];
-      if (id !== undefined && id !== compaction.to && !idsOf(covers[covers.length - 1]).includes(compaction.to)) {
+      // A range that starts or ends within another summary's did not read all that summary stands for.
+      const end = current[last].covers;
+      if (indexOf(current[first].covers, from) !== 0 || indexOf(end, to) !== end.length - 1) {
         return current;
       }
-      const replaced = current.slice(first, last + 1).flatMap((entry) => entry.covers);
-      const summary = { item: replace(compaction, replaced), id: compaction.id, covers: replaced };
-      return [...current.slice(0, first), summary, ...current.slice(last + 1)];
+      const covers = current.slice(first, last + 1).flatMap((entry) => entry.covers);
+      return [...current.slice(0, first), { item: replace(compaction, covers), covers }, ...current.slice(last + 1)];
     },
     items.map((item) => ({ item, covers: [item] })),
   );
   return placed.map(({ item }) => item);
+};
+
+/** Each compaction with its range in the events it covers: an end that names an earlier summary means that summary's. */
+const resolveRanges = (compactions: readonly Compaction[]) => {
+  const ranges = new Map<Trajectory.EventId, { from: Trajectory.EventId; to: Trajectory.EventId }>();
+  return compactions.map((compaction) => {
+    const from = ranges.get(compaction.from)?.from ?? compaction.from;
+    const to = ranges.get(compaction.to)?.to ?? compaction.to;
+    ranges.set(compaction.id, { from, to });
+    return { compaction, from, to };
+  });
 };
 
 /** The entries {@link promptFor} shows a thread, before any summary takes the place of some. */
@@ -882,14 +892,14 @@ const openLight = (state: PromptState, event: Trajectory.Event, payload: Traject
  */
 const compact = (state: PromptState, compaction: Compaction): PromptState => {
   const compactions = [...state.compactions, compaction];
-  const buffers = [state.entries, ...Object.values(state.threads).map((buffer) => buffer.entries)];
-  const placed = buffers.some((entries) =>
-    compactEntries(entries, compactions).some((entry) => entry.source[0] === compaction.id),
-  );
+  const { from, to } = resolveRanges(compactions)[state.compactions.length];
+  // Whether a wider summary takes its place in main does not matter: a thread that saw less may still need it.
+  const placed = [state.entries, ...Object.values(state.threads).map((buffer) => buffer.entries)].some((entries) => {
+    const first = entries.findIndex((entry) => entry.source.includes(from));
+    return first !== -1 && first <= entries.findLastIndex((entry) => entry.source.includes(to));
+  });
   const elsewhere =
-    state.origin !== undefined &&
-    !HashMap.has(state.positions, compaction.from) &&
-    !HashMap.has(state.positions, compaction.to);
+    state.origin !== undefined && !HashMap.has(state.positions, from) && !HashMap.has(state.positions, to);
   return placed || elsewhere ? { ...state, compactions } : state;
 };
 

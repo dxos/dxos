@@ -72,6 +72,22 @@ describe('AiSummarizer', () => {
   );
 
   it.effect(
+    'messages with nothing to summarize are a failure, and no model is asked',
+    Effect.fnUntraced(
+      function* (_) {
+        const thought = Message.make({
+          sender: { role: 'assistant' },
+          blocks: [{ _tag: 'reasoning', reasoningText: 'Hm.' }],
+        });
+        const error = yield* AiSummarizer.summarize([thought]).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(SummarizationError);
+      },
+      Effect.provide(ScriptedLanguageModel.layer([])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     'a model that writes nothing is a failure, not an empty summary',
     Effect.fnUntraced(
       function* (_) {

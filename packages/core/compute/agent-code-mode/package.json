@@ -71,6 +71,7 @@
     "@cloudflare/vitest-plugin": "catalog:",
     "@dxos/assistant": "workspace:*",
     "@dxos/assistant-toolkit": "workspace:*",
+    "@dxos/edge-client": "workspace:*",
     "@dxos/link": "workspace:*",
     "@dxos/mcp-client": "workspace:*",
     "@dxos/schema": "workspace:*",

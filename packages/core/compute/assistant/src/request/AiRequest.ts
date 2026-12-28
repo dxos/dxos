@@ -230,7 +230,10 @@ export class Request {
   readonly #parts = new Map<string, string>();
 
   /** The provider's report for this request's last model call; none once a summary changed what it counted. */
-  #reported: Message.Message['id'] | undefined;
+  #reported: { readonly message: Message.Message['id']; readonly definitions: number } | undefined;
+
+  /** Estimated tokens of the system prompt and tools the next model call sends. */
+  #definitions = 0;
 
   /** Tokens the request must exceed before another compaction, after one that failed or could not free enough. */
   #compactAbove = 0;
@@ -374,7 +377,7 @@ export class Request {
   #measure = (
     view: readonly Message.Message[],
     { system, tools }: { system: string; tools?: Readonly<Record<string, Tool.Any>> },
-  ): { total: number; messages: readonly number[] } => {
+  ): { total: number; definitions: number; messages: readonly number[] } => {
     const messages = AiPreprocessor.estimateMessages(view, { fullTurns: FULL_TURNS }).map(
       (tokens) => tokens * ESTIMATE_MARGIN,
     );
@@ -383,14 +386,16 @@ export class Request {
     const reported = last === -1 ? 0 : reportedTokens(view[last]);
     // The reply the report came with is not part of what it counted.
     const counted = view.slice(0, last + 1).findLastIndex((message) => message.sender.role !== 'assistant') + 1;
-    if (reported > 0 && view[last].id === this.#reported) {
-      return { total: reported + sum(messages.slice(counted)), messages };
-    }
     const definitions = AiPreprocessor.estimateDefinitions({ system, tools }) * ESTIMATE_MARGIN;
+    if (reported > 0 && view[last].id === this.#reported?.message) {
+      // The toolkit may have changed since the call the report is for.
+      const added = definitions - this.#reported.definitions;
+      return { total: reported + added + sum(messages.slice(counted)), definitions, messages };
+    }
     const estimated = definitions + sum(messages.slice(0, counted));
     // An earlier turn's report may have counted something else: another thread's view, or the history before a summary.
     const applies = reported > estimated * 0.7 && reported < estimated * 1.5;
-    return { total: (applies ? reported : estimated) + sum(messages.slice(counted)), messages };
+    return { total: (applies ? reported : estimated) + sum(messages.slice(counted)), definitions, messages };
   };
 
   /**
@@ -408,8 +413,9 @@ export class Request {
     Effect.gen({ self: this }, function* () {
       const { contextWindow = Model.DEFAULT_CONTEXT_WINDOW } = yield* Model.CurrentLimits;
       const limit = Math.floor(contextWindow * COMPACT_AT);
-      const measure = () => this.#measure(this.#view(), definitions).total;
-      const before = measure();
+      const measure = () => this.#measure(this.#view(), definitions);
+      const { total: before, definitions: definitionTokens } = measure();
+      this.#definitions = definitionTokens;
       // A reply the provider paused is sent back as it is, for the provider to finish.
       if (before <= Math.max(limit, this.#compactAbove) || this.#view().at(-1)?.sender.role === 'assistant') {
         return;
@@ -424,9 +430,13 @@ export class Request {
         const loaded = yield* store?.load ?? Effect.succeed(undefined);
         loaded?.parts.forEach((part, id) => this.#parts.set(id, part));
         const known = new Set(this._history.map((message) => message.id));
+        const reported = this.#view();
         loaded?.compactions.filter(({ id }) => !known.has(id)).forEach(this.#addSummary);
 
         const view = this.#view();
+        if (view.some(({ id }, index) => id !== reported[index].id)) {
+          this.#reported = undefined;
+        }
         const { total, messages } = this.#measure(view, definitions);
         if (total <= limit) {
           return;
@@ -455,7 +465,7 @@ export class Request {
         ),
       );
 
-      const after = measure();
+      const after = measure().total;
       this.#compactAbove = after + contextWindow * MIN_RANGE;
       log.info('compacted', { before, after, limit, contextWindow });
       if (this.#summaries.size > summaries) {
@@ -614,7 +624,7 @@ export class Request {
                 log('emit complete message', { id, type: block._tag });
                 emitted = true;
                 if (block._tag === 'stats') {
-                  this.#reported = id;
+                  this.#reported = { message: id, definitions: this.#definitions };
                 }
                 const message = Obj.make(Message.Message, {
                   id,
