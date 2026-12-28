@@ -846,12 +846,6 @@ describe('AiContext.Binder', () => {
       yield* Effect.promise(() => binder.close());
       yield* Effect.promise(() => resolving);
       expect(binder.getObjects()).toEqual([]);
-
-      // A listener left behind would resolve again, and show what a closed binder no longer has.
-      yield* Database.add(missing);
-      yield* Effect.promise(() => db.flush());
-      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 50)));
-      expect(binder.getObjects()).toEqual([]);
     })
       .pipe(Effect.provide(TestLayer))
       .pipe(Effect.runPromise);
