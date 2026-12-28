@@ -326,8 +326,8 @@ feat F-6: The dashboards of the QA service
   req F-6.31: Grouped per day, a column is a day in the viewer's time zone. A cell shows the worst status its test had
     that day, the mean score and the median of every other measure; the score beside the names and its trend stay those
     of the runs. Choosing a cell opens the newest run of the day with the status it shows. The metrics are not grouped.
-  req F-6.32: The runs of main are read apart from those of every branch. A page opened from the overview, which is of
-    every branch, shows every branch until the viewer chooses again.
+  req F-6.32: The runs of main are read apart from those of every branch. The overview is of main only, and a page
+    opened from it shows the branches that the viewer chose for it.
   req F-6.24: A button on a row with others under it, and on a flow, puts it in focus: the table then shows only what is
     under it. Pills above the table name what is shown, from “All tests” or “All flows” down to that node, and each leads
     back to its level. A flow in focus shows its title, its spec, and why it has no tests or runs.
@@ -1183,6 +1183,23 @@ decision D-45: The selectors have icons.
   date: 2026-12-27
   by: user:dmaretskyi
   affects: [F-6.5]
+```
+
+```mdl
+decision D-46: The overview shows the runs of the main branch only.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-6.32]
+  supersedes: D-44
+```
+
+```mdl
+decision D-47: A page opened from the overview keeps the viewer's own choice of branches. Fills in [D-46].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.32]
+  why: What the overview shows has run on main, so the page need not show every branch to have it.
 ```
 
 ---

@@ -70,6 +70,28 @@ export const Demos: Story = {
   args: { design: 'demos', client: { ...seedClient, getMatrix: () => Effect.never } },
 };
 
+/** Newer runs of another branch are not on the overview, whose latest run is that of main. */
+export const OnlyMain: Story = {
+  args: {
+    design: 'overview',
+    client: makeMemoryClient(
+      seedReports().flatMap((report) => {
+        const id = `${report.run.id}-feature`;
+        const startedAt = new Date(Date.parse(report.run.startedAt) + 60_000).toISOString();
+        return [
+          report,
+          { ...report, id, run: { ...report.run, id, startedAt }, source: { ...report.source, branch: 'feature' } },
+        ];
+      }),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const latest = await within(canvasElement).findByTestId('qa.overview.latest');
+    await expect(await within(latest).findByText('main')).toBeInTheDocument();
+    await expect(within(latest).queryByText('feature')).toBeNull();
+  },
+};
+
 /** A package chosen on the overview is what Tests opens at. */
 export const OpenPackage: Story = {
   render: () => <Navigable />,

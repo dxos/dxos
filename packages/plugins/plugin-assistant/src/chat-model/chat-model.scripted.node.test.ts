@@ -4,10 +4,12 @@
 
 import { describe, it } from '@effect/vitest';
 import * as AiError from 'effect/ai/AiError';
+import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
+import { vi } from 'vitest';
 
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
@@ -17,7 +19,8 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
-import { Database, Feed, Ref } from '@dxos/echo';
+import * as Trajectory from '@dxos/compute/Trajectory';
+import { Database, Feed, Query, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
@@ -192,6 +195,76 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         chatModel.send({ message: 'Hello?' });
         yield* awaitPromise(() => recorder.until((state) => state.thread === 'user[read]:"Hello?" | assistant:"Hi."'));
         expect(recorder.values('error')).toEqual(['-']);
+      },
+      Effect.provide(testLayer([{ parts: [text('Hi.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a prompt follows the skill turned off before it, though the session still opens',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chat, feed } = yield* setup({ skills: [GateSkill] });
+        const runtime = yield* Effect.context<Database.Service>();
+        const events = Feed.query(feed, Query.type(Trajectory.Event));
+
+        // The opening session's own view of the database, whose first query waits for the test.
+        const { db } = yield* Database.Service;
+        const read = yield* Deferred.make<void>();
+        let reading = false;
+        const heldDb = new Proxy(db, {
+          get: (target, key) => {
+            if (key === 'query' && !reading) {
+              return (query: Query.Any) => {
+                reading = true;
+                const result = target.query(query);
+                const run = result.run.bind(result);
+                vi.spyOn(result, 'run').mockImplementationOnce(() =>
+                  EffectEx.runPromise(Deferred.await(read)).then(() => run()),
+                );
+                return result;
+              };
+            }
+            const value = Reflect.get(target, key, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+
+        const session = new AiSession.Session({
+          feed,
+          runtime: Context.make(Database.Service, Database.makeService(heldDb)),
+        });
+        const opening = session.open();
+        yield* awaitPromise(() => vi.waitFor(() => expect(reading).toBe(true)));
+        const registry = yield* AtomRegistry.AtomRegistry;
+        const chatModel = new LiveChatModel(session, yield* makeTestRuntime, feed, yield* makeSpaceLayer, {
+          chat: Ref.make(chat),
+          observableRegistry: registry,
+        });
+        const unbinding = session.context.unbind({ skills: [Skill.makeRef(GateSkill)] });
+        // The read is released only once the prompt waits for the edit, so the order does not depend on timing.
+        const waiting = vi.spyOn(session.context, 'whenWritten');
+        chatModel.send({ message: 'Hello?' });
+        yield* awaitPromise(() => vi.waitFor(() => expect(waiting).toHaveBeenCalled()));
+        yield* Deferred.succeed(read, undefined);
+        yield* awaitPromise(() => Promise.all([opening, unbinding]));
+
+        const order = yield* awaitPromise(() =>
+          vi.waitFor(async () => {
+            const written = await EffectEx.runPromise(events.run.pipe(Effect.provide(runtime)));
+            const steps = written.flatMap(({ payload, sender }) =>
+              payload._tag === 'contextUnbind' || (payload._tag === 'message' && sender.role === 'user')
+                ? [payload._tag]
+                : [],
+            );
+            expect(steps).toHaveLength(2);
+            return steps;
+          }),
+        );
+        expect(order).toEqual(['contextUnbind', 'message']);
+        yield* awaitPromise(() => vi.waitFor(() => expect(registry.get(chatModel.active)).toBe(false)));
+        yield* awaitPromise(() => session.close());
       },
       Effect.provide(testLayer([{ parts: [text('Hi.')] }])),
       TestHelpers.provideTestContext,
