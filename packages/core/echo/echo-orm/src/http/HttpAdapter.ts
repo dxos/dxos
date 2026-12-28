@@ -12,7 +12,6 @@ import * as Limits from '../Limits.ts';
 import * as Mount from '../Mount.ts';
 import { toObjects, toSourceError } from '../page.ts';
 import * as Row from '../Row.ts';
-import * as RowId from '../RowId.ts';
 import { unsupported } from '../selection.ts';
 import { type SortValue, compareSortKeys, toSortKey } from '../sortKey.ts';
 import * as SourceAdapter from '../SourceAdapter.ts';
@@ -511,7 +510,7 @@ type Verdict = 'keep' | 'drop' | 'hidden';
 
 /** Tells the rows to keep: those that show the text or the key asked for, each in the first batch that asks for it. */
 const makeJudge = (
-  { mount, mounts = [] }: SourceAdapter.SourceQuery,
+  { mount, mounts = [], spaceId }: SourceAdapter.SourceQuery,
   { mapping, firstKeyOf, checks }: Compiled,
   batches: readonly Batch[],
 ): ((row: Row.SqlRow, batch: number) => Verdict) => {
@@ -547,7 +546,7 @@ const makeJudge = (
 
   return (row, batch) => {
     const verdict = match(row, batch);
-    return verdict === 'keep' && !RowId.isAddressable(Row.keyOf(mapping, row)) ? 'hidden' : verdict;
+    return verdict === 'keep' && !Row.isAddressable(mount, mapping, row, { mounts, spaceId }) ? 'hidden' : verdict;
   };
 };
 

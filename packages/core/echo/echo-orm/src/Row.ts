@@ -8,7 +8,7 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
 
-import { DXN, EID } from '@dxos/keys';
+import { DXN, EID, type SpaceId } from '@dxos/keys';
 import { encodeUint8ArrayToJson } from '@dxos/util';
 
 import * as Mount from './Mount.ts';
@@ -20,13 +20,13 @@ export type EchoJson = Record<string, unknown> & { id: string };
 
 export type RowVersion = { kind: 'row'; mount: string; version: string };
 
-/** Raised for a row whose key has no spelling in an address. */
+/** Raised for a row that holds a key with no spelling in an address. */
 export class UnaddressableRowError extends Data.TaggedError('UnaddressableRowError')<{ message: string }> {}
 
 type RefMapping = Extract<Mount.FieldMapping, { kind: 'ref' }>;
 
-/** `mounts` is where the mapping a ref targets is found. */
-export type ToJsonOptions = { mounts: readonly Mount.Mount[] };
+/** `mounts` is where the mapping a ref targets is found; with `spaceId`, their space, refs are `echo-fk` addresses. */
+export type ToJsonOptions = { mounts: readonly Mount.Mount[]; spaceId?: SpaceId };
 
 /** The key of `row`, preferring the `__key<n>` alias a query selects to keep an id column exact. */
 export const keyOf = (mapping: Mount.TypeMapping, row: SqlRow): RowId.RowKey =>
@@ -43,10 +43,10 @@ export const toEchoJson = (
   options: ToJsonOptions,
 ): Effect.Effect<EchoJson, UnaddressableRowError> =>
   Effect.gen(function* () {
-    const key = keyOf(mapping, row);
-    if (!RowId.isAddressable(key)) {
+    if (!isAddressable(mount, mapping, row, options)) {
       return yield* new UnaddressableRowError({ message: `Key in ${mapping.table} has half of a surrogate pair` });
     }
+    const key = keyOf(mapping, row);
     const json: EchoJson = {
       'id': yield* RowId.encode(mount, mapping, key),
       '@type': DXN.make(mapping.typename, mapping.version),
@@ -56,7 +56,9 @@ export const toEchoJson = (
     const arrays = new Set<unknown[]>();
     for (const field of mapping.fields) {
       const value =
-        field.kind === 'ref' ? yield* readRef([mount, ...options.mounts], field, row) : readValue(field, row);
+        field.kind === 'ref'
+          ? yield* readRef([mount, ...options.mounts], field, row, options.spaceId)
+          : readValue(field, row);
       if (value !== undefined) {
         setPath(json, field.field, value, arrays);
       }
@@ -69,6 +71,21 @@ export const toEchoJson = (
 
     return json;
   });
+
+/** Whether every address the object of `row` holds can be written: its own and, with a space, those of its refs. */
+export const isAddressable = (
+  mount: Mount.Mount,
+  mapping: Mount.TypeMapping,
+  row: SqlRow,
+  { mounts, spaceId }: ToJsonOptions,
+): boolean =>
+  RowId.isAddressable(keyOf(mapping, row)) &&
+  (spaceId === undefined ||
+    mapping.fields.every(
+      (field) =>
+        field.kind !== 'ref' ||
+        refTargetsOf([mount, ...mounts], field, row).every(({ key }) => RowId.isAddressable(key)),
+    ));
 
 /** The rows that a ref field of `row` names, which may not exist; `mounts` starts with the mount of `row`. */
 export const refTargetsOf = (mounts: readonly Mount.Mount[], field: RefMapping, row: SqlRow): RowId.Decoded[] => {
@@ -124,10 +141,14 @@ const readRef = (
   mounts: readonly Mount.Mount[],
   field: RefMapping,
   row: SqlRow,
+  spaceId: SpaceId | undefined,
 ): Effect.Effect<{ '/': string } | { '/': string }[] | undefined> =>
   Effect.gen(function* () {
     const refs = yield* Effect.forEach(refTargetsOf(mounts, field, row), ({ mount, mapping, key }) =>
-      Effect.map(RowId.encode(mount, mapping, key), (entityId) => ({ '/': EID.make({ entityId }) })),
+      // Encoded with a space too, since it dies on a key no row of the target can have.
+      Effect.map(RowId.encode(mount, mapping, key), (entityId) => ({
+        '/': spaceId ? RowId.address(spaceId, mount, mapping, key) : EID.make({ entityId }),
+      })),
     );
     if (!field.many) {
       return refs[0];

@@ -11,7 +11,7 @@ import * as SchemaGetter from 'effect/SchemaGetter';
 import type * as SqlError from 'effect/sql/SqlError';
 
 import { type QueryAST } from '@dxos/echo-protocol';
-import { DXN } from '@dxos/keys';
+import { DXN, type SpaceId } from '@dxos/keys';
 
 import * as Limits from './Limits.ts';
 import * as Mount from './Mount.ts';
@@ -27,6 +27,8 @@ export type FederatorOptions = {
   /** By `Mount.source`. */
   adapters: Readonly<Record<string, SourceAdapter.SourceAdapter>>;
   ids: MountIdStore.MountIdStore;
+  /** The space of the mounts; with it the refs of a row, and the ref operands of a query, are `echo-fk` addresses. */
+  spaceId?: SpaceId;
 };
 
 export type QueryRequest = {
@@ -178,7 +180,7 @@ type Outcome = {
 type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrain?: Constraint };
 
 /** A federator over `mounts`, each read through the adapter of its source; throws when two have one name. */
-export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => {
+export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Federator => {
   const [issue] = Mount.validateSet(mounts);
   if (issue) {
     throw new Error(issue.message);
@@ -195,7 +197,7 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
       return Effect.succeed({ leg, state: emptyState(mount, 'unreachable'), failure: 'unreachable' });
     }
     const after = place === START ? undefined : place;
-    return adapter.query({ mount, mounts, query, limit, after, constrain, resolveId }).pipe(
+    return adapter.query({ mount, mounts, spaceId, query, limit, after, constrain, resolveId }).pipe(
       Effect.flatMap(
         (answer): Effect.Effect<Outcome, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> => {
           const { state } = answer.state;
@@ -371,7 +373,7 @@ export const make = ({ mounts, adapters, ids }: FederatorOptions): Federator => 
     query: Effect.fnUntraced(function* ({ query, cursor: encoded, limit: requestLimit }) {
       const queryHash = yield* hashQuery(query);
       const cursor = encoded === undefined ? undefined : yield* readCursor(encoded, queryHash);
-      const { resolveId, probes } = yield* resolveIds(namedIds(query), cursor);
+      const { resolveId, probes } = yield* resolveIds(namedIds(query, spaceId), cursor);
       const plan = yield* makePlan(query, mounts, resolveId);
 
       const positions = new Map(Object.entries(cursor?.positions ?? {}));

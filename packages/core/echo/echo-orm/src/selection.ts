@@ -10,11 +10,11 @@ import { EID } from '@dxos/keys';
 import * as Mount from './Mount.ts';
 import { filterMappings, isRowOf } from './routing.ts';
 import * as Row from './Row.ts';
-import type * as RowId from './RowId.ts';
+import * as RowId from './RowId.ts';
 import * as SourceAdapter from './SourceAdapter.ts';
 
 /** Where a compiler resolves the types, refs and ids of a query. */
-export type Context = Pick<SourceAdapter.SourceQuery, 'mount' | 'mounts' | 'resolveId'>;
+export type Context = Pick<SourceAdapter.SourceQuery, 'mount' | 'mounts' | 'resolveId' | 'spaceId'>;
 
 export type RefMapping = Extract<Mount.FieldMapping, { kind: 'ref' }>;
 
@@ -111,20 +111,31 @@ export const toTime = (value: unknown, isExact: boolean): number | undefined => 
   return !isExact || isShown() ? time : undefined;
 };
 
-/** The key of the row an encoded ref names; undefined when it names no row the field can show. */
+/** The key of the row an encoded ref names in the form a row shows it; undefined when the field can show no such ref. */
 export const refKeyOf = (field: RefMapping, value: unknown, context: Context): RowId.RowKey | undefined => {
-  const eid = isEncodedReference(value) ? EID.tryParse(value['/']) : undefined;
-  const row = context.resolveId((eid && EID.getEntityId(eid)) ?? '');
+  const row = isEncodedReference(value) ? rowOf(value['/'], context) : undefined;
   // Another mount's row can have the same key, but `Row` never shows a ref to it.
   const target = refTarget(field, context);
   return row && target && isRowOf(row, target.mount, target.mapping) ? row.key : undefined;
 };
 
+/** The row a ref names: with a space by its address alone, as the refs of a row are, and otherwise by its id. */
+const rowOf = (uri: string, { mount, mounts = [], resolveId, spaceId }: Context): RowId.Decoded | undefined => {
+  if (spaceId) {
+    return RowId.decodeAddress([mount, ...mounts], spaceId, uri);
+  }
+  const eid = EID.tryParse(uri);
+  return resolveId((eid && EID.getEntityId(eid)) ?? '');
+};
+
 /**
  * Whether a ref names, in a given space, an id that a row the field can show has too.
- * A row's own refs name no space, and a source does not know its own, so whether the two are one row is unknown.
+ * Without a `spaceId` whether the two are one row is unknown; with one, a row shows no ref by id.
  */
 export const isQualifiedRef = (field: RefMapping, value: unknown, context: Context): boolean => {
+  if (context.spaceId) {
+    return false;
+  }
   const eid = isEncodedReference(value) ? EID.tryParse(value['/']) : undefined;
   return eid !== undefined && !EID.isLocal(eid) && refKeyOf(field, value, context) !== undefined;
 };

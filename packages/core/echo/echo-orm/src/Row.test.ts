@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 
 import { Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { EID } from '@dxos/keys';
+import { EID, SpaceId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import * as Mount from './Mount.ts';
@@ -315,6 +315,23 @@ describe('Row', () => {
     expect((await run(convert('a\u{1F600}')))['@meta']).toEqual({
       keys: [{ source: 'crm', id: 'organizations/a%F0%9F%98%80' }],
     });
+  });
+
+  test('with a space a ref is the address of its target', async ({ expect }) => {
+    const spaceId = SpaceId.random();
+    const local = await toJson(contacts, contactRow);
+    expect(local.organization).toEqual({ '/': expect.stringMatching(/^echo:\/\/\//) });
+    const placed = await run(Row.toEchoJson(crmMount, contacts, contactRow, { mounts: [crmMount], spaceId }));
+    expect(placed).toEqual({ ...local, organization: { '/': `echo-fk:${spaceId}:crm:organizations%2F7` } });
+  });
+
+  test('with a space a ref to a row no address can name is a typed failure', async ({ expect }) => {
+    const target: Mount.TypeMapping = { ...organizations, id: { kind: 'hash', columns: ['org_id'] } };
+    const mounts = [{ ...crmMount, types: [contacts, target] }];
+    const row = { ...contactRow, org_id: 'a\ud800' };
+    expect((await run(Row.toEchoJson(mounts[0], contacts, row, { mounts }))).organization).toBeDefined();
+    const placed = Row.toEchoJson(mounts[0], contacts, row, { mounts, spaceId: SpaceId.random() });
+    expect(await run(Effect.flip(placed))).toMatchObject({ _tag: 'UnaddressableRowError' });
   });
 
   test('keyOf prefers the text alias of an integer key', () => {

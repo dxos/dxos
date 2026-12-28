@@ -3,7 +3,7 @@
 //
 
 import { type QueryAST, isEncodedReference } from '@dxos/echo-protocol';
-import { DXN, EID } from '@dxos/keys';
+import { DXN, EID, type SpaceId } from '@dxos/keys';
 
 import type * as Mount from './Mount.ts';
 import type * as RowId from './RowId.ts';
@@ -65,47 +65,50 @@ export const matchesType = (mapping: Mount.TypeMapping, typename: string): boole
 export const isRowOf = (row: RowId.Decoded, mount: Mount.Mount, mapping: Mount.TypeMapping): boolean =>
   row.mount.name === mount.name && row.mapping.typename === mapping.typename;
 
-/** Every object id a query names, in a filter by id or as the target of a ref. */
-export const namedIds = (query: QueryAST.Query): string[] => {
+/** Every object id a query names in a filter by id and, unless `spaceId` makes refs addresses, as the target of a ref. */
+export const namedIds = (query: QueryAST.Query, spaceId?: SpaceId): string[] =>
+  filtersOf(query).flatMap((filter) => filterIds(filter, spaceId));
+
+const filtersOf = (query: QueryAST.Query): QueryAST.Filter[] => {
   switch (query.type) {
     case 'select':
-      return filterIds(query.filter);
+      return [query.filter];
     case 'filter':
-      return [...namedIds(query.selection), ...filterIds(query.filter)];
+      return [...filtersOf(query.selection), query.filter];
     case 'order':
     case 'limit':
     case 'skip':
     case 'options':
     case 'aggregate':
     case 'from':
-      return namedIds(query.query);
+      return filtersOf(query.query);
     case 'reference-traversal':
     case 'incoming-references':
     case 'relation':
     case 'relation-traversal':
     case 'hierarchy-traversal':
-      return namedIds(query.anchor);
+      return filtersOf(query.anchor);
     case 'union':
-      return query.queries.flatMap(namedIds);
+      return query.queries.flatMap(filtersOf);
     case 'set-difference':
-      return [...namedIds(query.source), ...namedIds(query.exclude)];
+      return [...filtersOf(query.source), ...filtersOf(query.exclude)];
   }
 };
 
-const filterIds = (filter: QueryAST.Filter): string[] => {
+const filterIds = (filter: QueryAST.Filter, spaceId: SpaceId | undefined): string[] => {
   switch (filter.type) {
     case 'object':
-      return [...(filter.id ?? []), ...Object.values(filter.props).flatMap(filterIds)];
+      return [...(filter.id ?? []), ...Object.values(filter.props).flatMap((inner) => filterIds(inner, spaceId))];
     case 'compare':
     case 'contains':
-      return refIds([filter.value]);
+      return spaceId ? [] : refIds([filter.value]);
     case 'in':
-      return refIds(filter.values);
+      return spaceId ? [] : refIds(filter.values);
     case 'and':
     case 'or':
-      return filter.filters.flatMap(filterIds);
+      return filter.filters.flatMap((inner) => filterIds(inner, spaceId));
     case 'not':
-      return filterIds(filter.filter);
+      return filterIds(filter.filter, spaceId);
     default:
       return [];
   }

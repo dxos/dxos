@@ -7,16 +7,19 @@ import * as Effect from 'effect/Effect';
 import type * as SqlClient from 'effect/sql/SqlClient';
 import * as SqlError from 'effect/sql/SqlError';
 
-import { Filter, Order, Query } from '@dxos/echo';
-import { EID, EntityId } from '@dxos/keys';
+import { Filter, Order, Query, Ref } from '@dxos/echo';
+import { EID, EntityId, SpaceId, URI } from '@dxos/keys';
 import { HasSubject, Organization, Person } from '@dxos/types';
 
 import * as Federator from './Federator.ts';
 import type * as Mount from './Mount.ts';
 import * as MountIdStore from './MountIdStore.ts';
+import * as RowId from './RowId.ts';
 import * as SourceAdapter from './SourceAdapter.ts';
 import * as SqliteAdapter from './sqlite/SqliteAdapter.ts';
 import { type FixtureSize, Product, Order as SalesOrder, crmMount, makeSources, salesMount } from './testing/index.ts';
+
+const SPACE = SpaceId.random();
 
 const size: FixtureSize = { organizations: 40, contacts: 60, orders: 30, products: 5 };
 
@@ -29,10 +32,14 @@ const products = Query.select(Filter.type(Product));
 
 const byId = (...ids: readonly string[]) => Query.select(Filter.id(...ids.map((id) => EntityId.make(id))));
 
+const byOrganization = (uri: string) =>
+  Query.select(Filter.type(Person.Person, { organization: Ref.fromURI(URI.make(uri)) }));
+
 /** Whether an encoded ref names the object `id`. */
 const refersTo = (ref: unknown, id: string) => JSON.stringify(ref)?.includes(id) ?? false;
 
 type FixtureOptions = {
+  spaceId?: SpaceId;
   mounts?: readonly Mount.Mount[];
   size?: Partial<FixtureSize>;
   /** Replaces the generated organizations of each crm database. */
@@ -82,7 +89,7 @@ const makeFixture = ({ mounts = [crmMount, crm2Mount, salesMount], ...options }:
 
     const ids = yield* MountIdStore.make(local);
     /** Another federator over the same sources. */
-    const remake = (store = ids) => Federator.make({ mounts, adapters, ids: store });
+    const remake = (store = ids) => Federator.make({ mounts, adapters, ids: store, spaceId: options.spaceId });
     return { federator: remake(), remake, ids, requests, crm, crm2, sales };
   });
 
@@ -669,6 +676,78 @@ describe('Federator', () => {
       const target = yield* federator.query({ query: byId(entityId ?? '').ast });
       expect(target.rows).toHaveLength(1);
       expect(target.rows[0]['@meta']).toEqual({ keys: [{ source: 'sales', id: 'orders/SO-000007' }] });
+    }),
+  );
+
+  it.effect('with a space a ref operand is an address, read with no id lookup', () =>
+    Effect.gen(function* () {
+      const [organizationType] = crmMount.types;
+      const id = yield* RowId.encode(crmMount, organizationType, [1n]);
+      const address = RowId.address(SPACE, crmMount, organizationType, [1n]);
+      const setup = ['UPDATE contacts SET org_id = 1 WHERE contact_id <= 3'];
+      const local = yield* makeFixture({ setup });
+      const expected = yield* local.federator.query({ query: byOrganization(EID.make({ entityId: id })).ast });
+      expect(expected.rows.length).toBeGreaterThan(0);
+
+      const { remake, ids } = yield* makeFixture({ setup, spaceId: SPACE });
+      const resolved: string[] = [];
+      const federator = remake({
+        ...ids,
+        resolve: (mounts, named) => {
+          resolved.push(...named);
+          return ids.resolve(mounts, named);
+        },
+      });
+      const ask = (uri: string) => federator.query({ query: byOrganization(uri).ast });
+      const answer = yield* ask(address);
+      expect(idsOf([answer])).toEqual(idsOf([expected]));
+      expect(answer.rows.map(({ organization }) => organization)).toEqual(answer.rows.map(() => ({ '/': address })));
+
+      const second = yield* ask(RowId.address(SPACE, crm2Mount, organizationType, [1n]));
+      expect(second.rows.length).toBeGreaterThan(0);
+      expect(new Set(mountsOf([second]))).toEqual(new Set(['crm2']));
+
+      for (const uri of [
+        RowId.address(SpaceId.random(), crmMount, organizationType, [1n]),
+        EID.make({ spaceId: SPACE, entityId: id }),
+        EID.make({ entityId: id }),
+        `echo-fk:${SPACE}:crm:contacts%2F1`,
+        `echo-fk:${SPACE}:crm:organizations%2F01`,
+        `echo-fk:${SPACE}:nosuch:organizations%2F1`,
+      ]) {
+        const none = yield* ask(uri);
+        expect(none.rows, uri).toEqual([]);
+        expect(none.sources, uri).toMatchObject([
+          { mount: 'crm', state: 'ok', truncated: false },
+          { mount: 'crm2', state: 'ok', truncated: false },
+        ]);
+      }
+      expect(resolved).toEqual([]);
+    }),
+  );
+
+  it.effect('with a space the negation of a ref operand keeps every row that shows another address', () =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture({
+        mounts: [crmMount],
+        setup: ['UPDATE contacts SET org_id = 1 WHERE contact_id <= 3'],
+        spaceId: SPACE,
+      });
+      const everyone = yield* federator.query({ query: people.ast });
+      const address = RowId.address(SPACE, crmMount, crmMount.types[0], [1n]);
+      const local = yield* RowId.encode(crmMount, crmMount.types[0], [1n]);
+      const without = (uri: string) =>
+        Query.select(
+          Filter.type(Person.Person, {
+            organization: Filter.neq(Ref.fromURI(URI.make(uri)).noInline().encode()),
+          }),
+        );
+      const others = everyone.rows.filter(({ organization }) => !refersTo(organization, `"${address}"`));
+      expect(others.length).toBeLessThan(everyone.rows.length);
+      expect(idsOf([yield* federator.query({ query: without(address).ast })])).toEqual(others.map(({ id }) => id));
+      const named = yield* federator.query({ query: without(EID.make({ entityId: local })).ast });
+      expect(idsOf([named])).toEqual(idsOf([everyone]));
+      expect(named.sources).toMatchObject([{ truncated: false }]);
     }),
   );
 

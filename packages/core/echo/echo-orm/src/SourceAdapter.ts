@@ -8,6 +8,7 @@ import * as Data from 'effect/Data';
 import type * as Effect from 'effect/Effect';
 
 import type { QueryAST } from '@dxos/echo-protocol';
+import type { SpaceId } from '@dxos/keys';
 
 import type * as Mount from './Mount.ts';
 import type * as Row from './Row.ts';
@@ -29,6 +30,8 @@ export type SourceQuery = {
   mount: Mount.Mount;
   /** The mounts of the space, where the mapping a ref targets is found; `mount` alone when absent. */
   mounts?: readonly Mount.Mount[];
+  /** The space the mount is in; with it refs are `echo-fk` addresses. */
+  spaceId?: SpaceId;
   query: QueryAST.Query;
   limit: number;
   /** The position, from `SourceAnswer`, that the rows come after; the query's own `skip` lies before it. */

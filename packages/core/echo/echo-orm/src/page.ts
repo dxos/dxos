@@ -11,7 +11,7 @@ import * as SourceAdapter from './SourceAdapter.ts';
 
 /** The ECHO JSON of `rows`, up to the row and byte caps of one page; fails for a row the mapping cannot read. */
 export const toObjects = (
-  { mount, mounts = [] }: Pick<SourceAdapter.SourceQuery, 'mount' | 'mounts'>,
+  { mount, mounts = [], spaceId }: Pick<SourceAdapter.SourceQuery, 'mount' | 'mounts' | 'spaceId'>,
   mapping: Mount.TypeMapping,
   rows: readonly Row.SqlRow[],
 ): Effect.Effect<Row.EchoJson[], SourceAdapter.SourceError> =>
@@ -21,7 +21,7 @@ export const toObjects = (
     let bytes = 0;
     for (const row of rows.slice(0, Limits.MAX_PAGE_ROWS)) {
       // `Row` dies on a value the mapping cannot read, which is a fault of the source's data.
-      const object = yield* Row.toEchoJson(mount, mapping, row, { mounts }).pipe(
+      const object = yield* Row.toEchoJson(mount, mapping, row, { mounts, spaceId }).pipe(
         Effect.mapError((cause) => toSourceError(mount, cause)),
         Effect.catchDefect((cause) => Effect.fail(toSourceError(mount, cause))),
       );

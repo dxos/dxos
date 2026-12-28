@@ -6,7 +6,7 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 
 import { Filter, Order, Query, Ref } from '@dxos/echo';
-import { EID, EntityId } from '@dxos/keys';
+import { EID, EntityId, SpaceId, URI } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import * as Federator from '../Federator.ts';
@@ -39,6 +39,8 @@ const size: FixtureSize & OpenAlexSize = {
   authors: 150,
   works: 60,
 };
+
+const SPACE = SpaceId.random();
 
 const [institutions, authors, works] = openAlexMount.types;
 const [crmOrganizations] = crmMount.types;
@@ -86,7 +88,7 @@ const byWorksCount = (direction: 'asc' | 'desc') =>
   organizations.orderBy(Order.property<Organization.Organization & { worksCount: number }>('worksCount', direction));
 
 /** A federator over the SQL sources and one web API, which every mount of `openalex` and `people` reads. */
-const makeFixture = (mounts: readonly Mount.Mount[], rows: Partial<OpenAlexSize> = {}) =>
+const makeFixture = (mounts: readonly Mount.Mount[], rows: Partial<OpenAlexSize> = {}, spaceId?: SpaceId) =>
   Effect.gen(function* () {
     const { crm, sales } = yield* makeSources(size);
     yield* crm.unsafe('UPDATE organizations SET phase = org_id * 25');
@@ -94,7 +96,7 @@ const makeFixture = (mounts: readonly Mount.Mount[], rows: Partial<OpenAlexSize>
     const web = HttpAdapter.make({ baseUrl: BASE, profile: OpenAlex.profile, fetch: service.fetch });
     const ids = yield* MountIdStore.make(sales);
     const adapters = { crm: SqliteAdapter.make(crm), sales: SqliteAdapter.make(sales), openalex: web, people: web };
-    return { federator: Federator.make({ mounts, adapters, ids }), service };
+    return { federator: Federator.make({ mounts, adapters, ids, spaceId }), service };
   });
 
 /** Reads page after page by cursor; the page count is bounded so that a cursor that does not advance fails. */
@@ -354,6 +356,87 @@ describe('Federator over a web API', () => {
       expect(idsOf([answer])).toEqual(
         all.rows.filter(({ authors }) => targetsOf(authors).includes(id)).map((row) => row.id),
       );
+    }),
+  );
+
+  it.effect('with a space a ref is an address, and the rows that show it are found by one request', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator, service } = yield* makeFixture([openAlexMount], {}, SPACE);
+      const { rows } = yield* federator.query({ query: people.ast });
+      const key = 7;
+      const address = `echo-fk:${SPACE}:openalex:institutions%2F${key}`;
+      const members = rows.filter(({ organization }) => JSON.stringify(organization) === `{"/":"${address}"}`);
+      expect(members.length).toBeGreaterThan(0);
+
+      const byOrganization = (uri: string) =>
+        Query.select(Filter.type(Person.Person, { organization: Ref.fromURI(URI.make(uri)) }));
+      service.requests.length = 0;
+      const answer = yield* federator.query({ query: byOrganization(address).ast });
+      expect(answer.rows).toEqual(members);
+      expect(service.requests.map((request) => paramsOf(request).get('filter'))).toEqual([
+        `last_known_institutions.id:"I${key}"`,
+      ]);
+
+      service.requests.length = 0;
+      const id = yield* RowId.encode(openAlexMount, institutions, [BigInt(key)]);
+      for (const uri of [
+        address.replace(SPACE, SpaceId.random()),
+        address.replace('institutions', 'authors'),
+        EID.make({ spaceId: SPACE, entityId: id }),
+        EID.make({ entityId: id }),
+      ]) {
+        const none = yield* federator.query({ query: byOrganization(uri).ast });
+        expect(none.rows, uri).toEqual([]);
+        expect(none.sources, uri).toMatchObject([{ mount: 'openalex', state: 'ok', truncated: false }]);
+      }
+      expect(service.requests).toEqual([]);
+    }),
+  );
+
+  it.effect('with a space a list that contains an address finds the rows that show it', ({ expect }) =>
+    Effect.gen(function* () {
+      const { federator } = yield* makeFixture([openAlexMount], {}, SPACE);
+      const all = yield* federator.query({ query: publications.ast });
+      const address = `echo-fk:${SPACE}:openalex:authors%2F7`;
+      const ref = Ref.fromURI(URI.make(address)).noInline().encode();
+      const query = Query.select(Filter.and(Filter.type(Work), Filter.props({ authors: Filter.contains(ref) })));
+      const expected = all.rows.filter(({ authors }) => JSON.stringify(authors)?.includes(`"${address}"`));
+      expect(expected.length).toBeGreaterThan(0);
+      expect((yield* federator.query({ query: query.ast })).rows).toEqual(expected);
+    }),
+  );
+
+  it.effect('with a space a row whose ref no address can spell is left out, from a list and by key', ({ expect }) =>
+    Effect.gen(function* () {
+      const keyed: Mount.Mount = {
+        ...openAlexMount,
+        types: [{ ...institutions, id: { kind: 'hash', columns: ['id'] } }, authors],
+      };
+      const author = (index: number, institution: string) => ({
+        id: `https://openalex.org/A${index}`,
+        display_name: `Author ${index}`,
+        last_known_institutions: [{ id: institution }],
+      });
+      const fetch = async (request: Request): Promise<Response> => {
+        const records = [author(1, 'a'), author(2, 'b\ud800')];
+        return new URL(request.url).pathname.endsWith('/A2')
+          ? Response.json(records[1])
+          : Response.json({ meta: { count: records.length, next_cursor: null }, results: records });
+      };
+      const { sales } = yield* makeSources(size);
+      const federator = Federator.make({
+        mounts: [keyed],
+        adapters: { openalex: HttpAdapter.make({ baseUrl: BASE, profile: OpenAlex.profile, fetch }) },
+        ids: yield* MountIdStore.make(sales),
+        spaceId: SPACE,
+      });
+      const listed = yield* federator.query({ query: people.ast });
+      expect(listed.rows.map(({ fullName }) => fullName)).toEqual(['Author 1']);
+      expect(listed.sources).toMatchObject([{ mount: 'openalex', state: 'ok', truncated: true }]);
+      const id = yield* RowId.encode(openAlexMount, authors, [2n]);
+      const one = yield* federator.query({ query: Query.select(Filter.id(EntityId.make(id))).ast });
+      expect(one.rows).toEqual([]);
+      expect(one.sources).toMatchObject([{ mount: 'openalex', state: 'ok', truncated: true }]);
     }),
   );
 
