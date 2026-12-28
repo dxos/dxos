@@ -13,6 +13,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
@@ -195,8 +196,7 @@ describe('queued remote control (e2e against a local host)', () => {
           yield* client.submitInput({ spaceId: SPACE, pid: snapshot.pid, input: 'abandoned' });
           yield* client.terminate({ spaceId: SPACE, pid: snapshot.pid });
 
-          // Nothing to terminate on the host, so nothing should ever be sent there — and the client
-          // forgets it rather than keeping a TERMINATED snapshot only this session could see.
+          // Nothing to terminate on the host, so nothing should ever be sent there, and the process is no longer listed.
           expect(yield* client.pending).toEqual([]);
           expect(yield* client.list({ spaceId: SPACE })).toEqual([]);
 
@@ -206,6 +206,63 @@ describe('queued remote control (e2e against a local host)', () => {
           expect(yield* host.list({ spaceId: SPACE })).toEqual([]);
           expect(yield* host.applied).toEqual([]);
         }),
+      );
+    }),
+  );
+
+  it.live(
+    'a handle on a process whose spawn never left the client terminates without asking the host about it',
+    Effect.fn(function* ({ expect }) {
+      yield* withHarness(({ client, link }) =>
+        Effect.gen(function* () {
+          const registry = yield* Registry.AtomRegistry;
+          const { spawn } = RemoteProcessManager.makeControlVerbs(client, registry, tree(registry));
+          yield* link.cut;
+          const handle = yield* spawn({ spaceId: SPACE, key: EchoProcess.key, definition: EchoProcess });
+
+          // The host dies on a pid it was never given, as EDGE refuses one with a 403 or a 404.
+          yield* link.resume;
+          yield* handle.terminate();
+          expect(handle.status.state).toEqual(Process.State.TERMINATED);
+          yield* handle.runToCompletion();
+          expect(yield* Stream.runCollect(handle.subscribeOutputs())).toEqual([]);
+        }),
+      );
+    }),
+  );
+
+  it.live(
+    'terminating a process while the host is taking its spawn terminates what the host started',
+    Effect.fn(function* ({ expect }) {
+      const taking = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* withHarness(
+        ({ client, host }) =>
+          Effect.gen(function* () {
+            const { pid } = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+            yield* Deferred.await(taking);
+            yield* client.terminate({ spaceId: SPACE, pid });
+            expect((yield* client.status({ spaceId: SPACE, pid })).state).toEqual(Process.State.TERMINATED);
+
+            yield* Deferred.succeed(release, undefined);
+            yield* waitUntil(
+              Effect.map(host.list({ spaceId: SPACE }), (hosted) =>
+                hosted.some((info) => info.state === Process.State.TERMINATED),
+              ),
+            );
+            yield* client.drained;
+            expect((yield* host.list({ spaceId: SPACE })).length).toEqual(1);
+          }),
+        {
+          wrap: (control) => ({
+            ...control,
+            spawn: (request) =>
+              Deferred.succeed(taking, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(control.spawn(request)),
+              ),
+          }),
+        },
       );
     }),
   );
