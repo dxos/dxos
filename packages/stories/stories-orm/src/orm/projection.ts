@@ -116,7 +116,7 @@ export const makeProjection = ({
       const issues = !catalog
         ? []
         : isWeb
-          ? Mount.validateReadOnly(mount)
+          ? [...Mount.validateStructure(mount, { typenames }), ...Mount.validateReadOnly(mount)]
           : Mount.validate(mount, catalog, { typenames });
       const errors = issues.filter(({ severity }) => severity === 'error');
       if (errors.length > 0) {

@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import { describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
-import { HttpAdapter, OpenAlex } from '@dxos/echo-orm';
+import { HttpAdapter, type Mount, OpenAlex } from '@dxos/echo-orm';
 import { Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -22,12 +22,12 @@ const refResolver = new StaticRefResolver()
 
 const organizations = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
 
-const connect = (fetch: HttpAdapter.HttpAdapterOptions['fetch']) =>
+const connect = (fetch: HttpAdapter.HttpAdapterOptions['fetch'], mount: Mount.Mount = openAlexMount) =>
   Effect.gen(function* () {
     const adapter = HttpAdapter.make({ baseUrl: 'https://api.openalex.org', profile: OpenAlex.profile, fetch });
     return yield* makeProjection({
-      mounts: [openAlexMount],
-      adapters: { [openAlexMount.source]: adapter },
+      mounts: [mount],
+      adapters: { [mount.source]: adapter },
       ids: yield* openIds,
       refResolver,
     });
@@ -104,6 +104,21 @@ describe('OpenAlex projection', () => {
         const { objects, unfit } = yield* projection.run(organizations.ast, { limit: 10 });
         expect(objects.filter(Obj.instanceOf(Organization.Organization)).map(({ name }) => name)).toEqual(['Two']);
         expect(unfit).toBe(1);
+      }).pipe(Effect.scoped),
+    ));
+
+  test('refuses a mapping onto the id of an object', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const [institutions] = openAlexMount.types;
+        const error = yield* Effect.flip(
+          connect(makeOpenAlexService({ institutions: 1, authors: 0, works: 0 }).fetch, {
+            ...openAlexMount,
+            types: [{ ...institutions, fields: [{ kind: 'column', field: 'id', column: 'display_name' }] }],
+          }),
+        );
+        expect(error._tag).toBe('InvalidMountError');
+        expect(error.message).toContain('types.0.fields.0');
       }).pipe(Effect.scoped),
     ));
 
