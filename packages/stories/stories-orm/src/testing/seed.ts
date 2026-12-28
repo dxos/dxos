@@ -5,7 +5,6 @@
 import * as Effect from 'effect/Effect';
 
 import { type Database, Filter, Obj, Order, Query, Ref } from '@dxos/echo';
-import { EID } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 const ORGANIZATION_NAME = 'Aardvark Replicated Co';
@@ -32,12 +31,11 @@ export const seedSpace = (db: Database.Database): Effect.Effect<void> =>
     );
     const mapped = organizations.find((candidate) => Obj.getMeta(candidate).keys.length > 0);
     if (!person && mapped) {
-      // The ref carries only the id: `Ref.make` would copy the row into the space.
       db.add(
         Obj.make(Person.Person, {
           fullName: PERSON_NAME,
           jobTitle: 'Lives in the space',
-          organization: Ref.fromURI(EID.make({ spaceId: db.spaceId, entityId: mapped.id })),
+          organization: Ref.make(mapped),
         }),
       );
     }

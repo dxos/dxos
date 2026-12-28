@@ -11,7 +11,7 @@ import type * as SqlError from 'effect/sql/SqlError';
 import { Filter, Obj, Query, type Ref } from '@dxos/echo';
 import { Federator, Mount, MountIdStore, type SourceAdapter } from '@dxos/echo-orm';
 import { type QueryAST } from '@dxos/echo-protocol';
-import { EID, type EntityId, type SpaceId } from '@dxos/keys';
+import { EFK, type EntityId, type SpaceId } from '@dxos/keys';
 
 import { withLatency } from './latency.ts';
 
@@ -48,10 +48,12 @@ export type Projection = {
   run(query: QueryAST.Query, request?: PageRequest): Effect.Effect<QueryPage, QueryError>;
   /** Whether the query names a mapped type or an id. */
   serves(query: QueryAST.Query): boolean;
-  /** The live object for an id, if a query or load has already produced it. */
-  cached(id: string): Obj.Unknown | undefined;
   /** Fetches the row behind an id. */
   load(id: EntityId): Effect.Effect<Obj.Unknown | undefined, QueryError>;
+  /** The live object of the row an address names, if a query or a load has produced it. */
+  cachedByAddress(address: EFK.EFK): Obj.Unknown | undefined;
+  /** Fetches the row an address names; undefined when the projection has no space or the row does not exist. */
+  loadByAddress(address: EFK.EFK): Effect.Effect<Obj.Unknown | undefined, QueryError>;
   /** Live objects by typename; the other rows exist only in their database. */
   cachedCounts(): ReadonlyMap<string, number>;
 };
@@ -125,25 +127,27 @@ export const makeProjection = ({
         });
       }
     }
-    const federator = Federator.make({ mounts, adapters, ids: yield* MountIdStore.make(ids) });
+    const federator = Federator.make({ mounts, adapters, ids: yield* MountIdStore.make(ids), spaceId });
 
+    /** By address, or by id for a projection with no space. */
     const live = new Map<string, WeakRef<Obj.Unknown>>();
-    const cached = (id: string) => live.get(id)?.deref();
-    const registry = new FinalizationRegistry<string>((id) => {
+    const cached = (key: string) => live.get(key)?.deref();
+    const registry = new FinalizationRegistry<string>((key) => {
       // The row may have become a new object since the old one was collected.
-      if (!cached(id)) {
-        live.delete(id);
+      if (!cached(key)) {
+        live.delete(key);
       }
     });
 
     const materialize = Effect.fnUntraced(function* (row: Federator.QueryAnswer['rows'][number]) {
-      const existing = cached(row.id);
+      const [foreignKey] = row['@meta'].keys;
+      const uri = spaceId && EFK.make({ spaceId, mount: foreignKey.source, id: foreignKey.id });
+      const key = uri ?? row.id;
+      const existing = cached(key);
       if (existing) {
         return existing;
       }
-      const created = yield* Effect.tryPromise(() =>
-        Obj.fromJSON(row, { refResolver, uri: spaceId && EID.make({ spaceId, entityId: row.id }) }),
-      ).pipe(
+      const created = yield* Effect.tryPromise(() => Obj.fromJSON(row, { refResolver, uri })).pipe(
         Effect.tapError(({ cause }) => Effect.logWarning(`Row does not fit its type: ${row.id}`, cause)),
         Effect.orElseSucceed(() => undefined),
       );
@@ -151,12 +155,12 @@ export const makeProjection = ({
         return undefined;
       }
       // Another query may have made the same row's object in the meantime.
-      const other = cached(row.id);
+      const other = cached(key);
       if (other) {
         return other;
       }
-      live.set(row.id, new WeakRef(created));
-      registry.register(created, row.id);
+      live.set(key, new WeakRef(created));
+      registry.register(created, key);
       return created;
     });
 
@@ -181,9 +185,15 @@ export const makeProjection = ({
     return {
       run,
       serves: federator.serves,
-      cached,
       load: (id) =>
         run(Query.select(Filter.id(id)).ast, { limit: 1 }).pipe(Effect.map(({ objects: [object] }) => object)),
+      cachedByAddress: cached,
+      loadByAddress: Effect.fnUntraced(function* (address) {
+        const {
+          rows: [row],
+        } = yield* federator.read([address]);
+        return row && (yield* materialize(row));
+      }),
       cachedCounts: () => {
         const counts = new Map<string, number>();
         for (const reference of live.values()) {

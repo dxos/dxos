@@ -12,7 +12,6 @@ import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder, type EchoTestPeer } from '@dxos/echo-client/testing';
 import { Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { EID } from '@dxos/keys';
 import { Tagging, TagIndex, Text } from '@dxos/schema';
 import { HasSubject, Organization, Person } from '@dxos/types';
 
@@ -146,14 +145,11 @@ describe('mount', () => {
     await mount();
     const [organization] = await db.query(Query.select(Filter.type(Organization.Organization)).limit(1)).run();
 
-    // `Ref.make` would copy the row into the space when the person is added; the ref carries only the id.
-    const person = db.add(
-      Obj.make(Person.Person, {
-        fullName: 'Local Person',
-        organization: Ref.fromURI(EID.make({ spaceId: db.spaceId, entityId: organization.id })),
-      }),
-    );
+    const person = db.add(Obj.make(Person.Person, { fullName: 'Local Person', organization: Ref.make(organization) }));
     await db.flush();
+    expect(person.organization?.uri).toBe(Obj.getURI(organization));
+    const [, mountName, id] = /^echo-fk:[^:]+:([^:]+):(.+)$/.exec(Obj.getURI(organization)) ?? [];
+    expect([mountName, decodeURIComponent(id)]).toEqual(['crm', Obj.getMeta(organization).keys[0].id]);
 
     const target = await person.organization?.load();
     expect(target?.id).toBe(organization.id);
@@ -193,11 +189,8 @@ describe('mount', () => {
     const [organization] = await db.query(organizationsByName.limit(1)).run();
     await EffectEx.runPromise(Scope.close(first, Exit.void));
 
-    const person = db.add(
-      Obj.make(Person.Person, {
-        organization: Ref.fromURI(EID.make({ spaceId: db.spaceId, entityId: organization.id })),
-      }),
-    );
+    const person = db.add(Obj.make(Person.Person, { organization: Ref.make(organization) }));
+    expect(person.organization?.uri).toBe(Obj.getURI(organization));
     expect((await person.organization?.load())?.id).toBe(organization.id);
   });
 
@@ -245,7 +238,7 @@ describe('mount', () => {
     );
     await db.flush({ indexes: true });
 
-    expect(Relation.getTargetURI(relation)).toContain(organization.id);
+    expect(Relation.getTargetURI(relation)).toBe(Obj.getURI(organization));
     expect(db.getObjectById(organization.id)).toBeUndefined();
 
     const [found] = await db.query(Filter.type(HasSubject.HasSubject)).run();
@@ -258,9 +251,7 @@ describe('mount', () => {
     await expect(db.query(traversal).run()).resolves.toBeDefined();
   });
 
-  // Fails until the host knows which ids a mount serves: its query drops a relation whose endpoint the space's
-  // index does not hold, so the relation is returned only while the client that made it still has it in memory.
-  test.fails('a relation that ends on a mapped row is found again after the space is loaded afresh', async () => {
+  test('a relation that ends on a mapped row is found again after the space is loaded afresh', async () => {
     const first = Scope.makeUnsafe();
     const [page] = await walk(await mount(first), organizationsByName, 5);
     const [organization] = page.objects;
@@ -278,6 +269,7 @@ describe('mount', () => {
     expect(found).toBeDefined();
     expect(Relation.getSource(found).id).toBe(note.id);
     expect(Relation.getTarget(found).id).toBe(organization.id);
+    expect(Relation.getTargetURI(found)).toBe(Obj.getURI(organization));
   });
 
   test('pages follow the cursor, with the replicated objects on the first', async () => {

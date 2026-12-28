@@ -13,7 +13,7 @@ import { type Obj, type Query } from '@dxos/echo';
 import { type EchoDatabase, type LoadBackend, type RemoteQuerySource, type SourceEntry } from '@dxos/echo-client';
 import { QueryAST } from '@dxos/echo-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { EID, type SpaceId } from '@dxos/keys';
+import { EFK, type SpaceId } from '@dxos/keys';
 
 import { type PageRequest, type Projection, type QueryPage } from './projection.ts';
 
@@ -174,26 +174,22 @@ class MountQuerySource implements RemoteQuerySource {
   }
 }
 
-/** Resolves a ref to a mapped row once the space's own database has not found the id. */
+/** Resolves the address of a mapped row; an id names an object of the space alone, whatever a row's own id is. */
 const makeLoadBackend = (projection: Projection): LoadBackend => {
-  const idOf = (uri: Parameters<LoadBackend['probe']>[0]) => {
-    const eid = EID.tryParse(uri);
-    return eid ? EID.getEntityId(eid) : undefined;
-  };
   return {
     probe: (uri) => {
-      const id = idOf(uri);
-      const object = id ? projection.cached(id) : undefined;
+      const address = EFK.tryParse(uri);
+      const object = address && projection.cachedByAddress(address);
       return object ? { result: object, strongDeps: [] } : undefined;
     },
     load: (uri, _source, set) => {
-      const id = idOf(uri);
-      if (!id) {
+      const address = EFK.tryParse(uri);
+      if (!address) {
         set('unavailable', undefined);
         return () => {};
       }
       let cancelled = false;
-      void EffectEx.runPromise(projection.load(id)).then(
+      void EffectEx.runPromise(projection.loadByAddress(address)).then(
         (object) => {
           if (cancelled) {
             return;

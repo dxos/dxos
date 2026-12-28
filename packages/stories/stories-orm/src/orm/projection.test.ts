@@ -10,6 +10,7 @@ import { Filter, Obj, Order, Query } from '@dxos/echo';
 import { Product, Order as SalesOrder, crmMount } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { EFK, SpaceId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import { countRows, mounts, openSources } from '../testing/index.ts';
@@ -93,6 +94,28 @@ describe('projection', () => {
           Query.select(Filter.type(Organization.Organization)).select(Filter.text(sample.name ?? '')).ast,
         );
         expect(search.objects).toContain(sample);
+      }),
+    ));
+
+  test('loads a row by its address, and nothing by an address no row has', () =>
+    run(
+      Effect.gen(function* () {
+        const { adapters, ids } = yield* openSources({ organizations: 5, contacts: 5, orders: 5, products: 5 });
+        const spaceId = SpaceId.random();
+        const projection = yield* makeProjection({ mounts, adapters, ids, refResolver, spaceId });
+        const address = EFK.make({ spaceId, mount: 'crm', id: 'organizations/2' });
+        expect(projection.cachedByAddress(address)).toBeUndefined();
+        const organization = yield* projection.loadByAddress(address);
+        expect(organization && Obj.getURI(organization)).toBe(address);
+        expect(projection.cachedByAddress(address)).toBe(organization);
+
+        const strangers = [
+          EFK.make({ spaceId, mount: 'crm', id: 'organizations/999' }),
+          EFK.make({ spaceId, mount: 'crm', id: 'companies/2' }),
+          EFK.make({ spaceId, mount: 'erp', id: 'organizations/2' }),
+          EFK.make({ spaceId: SpaceId.random(), mount: 'crm', id: 'organizations/2' }),
+        ];
+        expect(yield* Effect.forEach(strangers, projection.loadByAddress)).toEqual(strangers.map(() => undefined));
       }),
     ));
 
