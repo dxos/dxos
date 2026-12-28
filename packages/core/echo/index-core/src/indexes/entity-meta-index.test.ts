@@ -475,11 +475,6 @@ describe('EntityMetaIndex', () => {
       const spaceId = SpaceId.random();
       const relationId = EntityId.random();
       const address = EFK.make({ spaceId, mount: 'crm', id: 'organizations/12' });
-      // Untyped because `ObjectJSON` declares an endpoint as an EID.
-      const endpoints: Record<string, unknown> = {
-        [ATTR_RELATION_SOURCE]: EID.make({ entityId: EntityId.random() }),
-        [ATTR_RELATION_TARGET]: address,
-      };
       yield* index.update([
         {
           spaceId,
@@ -492,7 +487,8 @@ describe('EntityMetaIndex', () => {
           data: {
             id: relationId,
             [ATTR_TYPE]: TYPE_RELATION,
-            ...endpoints,
+            [ATTR_RELATION_SOURCE]: EID.make({ entityId: EntityId.random() }),
+            [ATTR_RELATION_TARGET]: address,
             [ATTR_DELETED]: false,
           },
         },
