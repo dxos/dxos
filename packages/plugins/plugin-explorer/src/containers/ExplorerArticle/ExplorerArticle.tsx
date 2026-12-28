@@ -12,7 +12,6 @@ import { useQueryBuilder } from '@dxos/react-ui-query';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Select from '@dxos/react-ui/Select';
-import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
@@ -89,6 +88,10 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
   }, []);
 
   const [scope, setScope] = useState<TypeScope>('user');
+  const scopes = useMemo(
+    () => TYPE_SCOPES.map((value) => ({ value, icon: SCOPE_ICONS[value], label: t(`type-scope.${value}.label`) })),
+    [t],
+  );
   const handleScopeChange = useCallback((value: string) => {
     const next = TYPE_SCOPES.find((scope) => scope === value);
     if (next) {
@@ -160,20 +163,6 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
               onMatchesChange={setMatches}
               onSelect={handleSearchSelect}
             />
-            {(selected === 'schema' || selected === 'browser') && (
-              <Toolbar.ToggleGroup type='single' value={scope} onValueChange={handleScopeChange}>
-                {TYPE_SCOPES.map((value) => (
-                  <ToggleGroup.Item
-                    key={value}
-                    value={value}
-                    icon={SCOPE_ICONS[value]}
-                    iconOnly
-                    label={t(`type-scope.${value}.label`)}
-                    data-testid={`explorer.type-scope.${value}`}
-                  />
-                ))}
-              </Toolbar.ToggleGroup>
-            )}
             <Select.Root items={views} value={[selected]} onValueChange={({ value }) => handleVariantChange(value[0])}>
               <Select.Trigger aria-label={t('view.label')} data-testid='explorer.view' />
               <Select.Content>
@@ -182,6 +171,16 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
                 ))}
               </Select.Content>
             </Select.Root>
+            {selected === 'schema' && (
+              <Select.Root items={scopes} value={[scope]} onValueChange={({ value }) => handleScopeChange(value[0])}>
+                <Select.Trigger aria-label={t('type-scope.label')} data-testid='explorer.type-scope' />
+                <Select.Content>
+                  {scopes.map((item) => (
+                    <Select.Item key={item.value} item={item} />
+                  ))}
+                </Select.Content>
+              </Select.Root>
+            )}
           </Toolbar.Root>
         </Panel.Header>
       )}

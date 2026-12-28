@@ -41,6 +41,7 @@ export const translations = [
         'view.schema.label': 'ERD',
         'view.browser.label': 'Browser',
         'view.label': 'View',
+        'type-scope.label': 'Types',
         'type-scope.populated.label': 'Types with objects',
         'type-scope.user.label': 'User types',
         'type-scope.all.label': 'All types',
