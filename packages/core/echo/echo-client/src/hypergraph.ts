@@ -455,11 +455,15 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
    * Registers a backend that resolves the ids of `spaceId` the space's own database and feeds do not hold.
    * It is asked only after they settle `unavailable`, so it adds no cost to an object the space holds.
    * An `echo-fk:` address of the space is asked of it at once, and of nothing else.
-   * A space has one: registering another replaces it.
+   * A space has one: registering another replaces it, and withdraws the rows the earlier one gave by address.
    */
   registerFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
     const previous = this.#fallbackBackends.get(spaceId);
     this.#fallbackBackends.set(spaceId, backend);
+    const replaced = previous !== undefined && previous !== backend ? previous : undefined;
+    if (replaced) {
+      this.#withdrawRows(spaceId);
+    }
     this.#loadOpTable.retryUnavailable(this.#registeredFallback(spaceId), (uri) => {
       const address = EFK.tryParse(uri);
       if (address) {
@@ -468,20 +472,20 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       const eid = EID.tryParse(uri);
       return eid !== undefined && EID.getSpaceId(eid) === spaceId;
     });
-    if (previous !== undefined && previous !== backend) {
-      this.#releaseAnsweredReads(spaceId);
-      this.#detachFallbackLoads(spaceId, previous);
+    if (replaced) {
+      this.#detachFallbackLoads(spaceId, replaced);
     }
   }
 
   /**
-   * Settles `unavailable` each load the backend has not answered; one it has answered keeps its result.
+   * Settles `unavailable` each load the backend has not answered, and each it answered by address, so that a ref
+   * to a row of a removed mount dangles. A load it answered by id keeps its result.
    * Does nothing when another backend has replaced `backend`.
    */
   unregisterFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
     if (this.#fallbackBackends.get(spaceId) === backend) {
       this.#fallbackBackends.delete(spaceId);
-      this.#releaseAnsweredReads(spaceId);
+      this.#withdrawRows(spaceId);
       this.#detachFallbackLoads(spaceId, backend);
     }
   }
@@ -529,8 +533,10 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       read.listeners.clear();
       batchEvents(() => listeners.forEach((listener) => listener()));
       // Held on only for a backend that keeps no row in memory, where the next read would load again.
-      const backend = this.#fallbackBackends.get(EFK.getSpaceId(address));
-      if (this.#addressReads.get(address) === read && (!backend || backend.probe(address))) {
+      if (
+        this.#addressReads.get(address) === read &&
+        this.#registeredFallback(EFK.getSpaceId(address)).probe(address)
+      ) {
         this.#addressReads.delete(address);
         request.abort();
       }
@@ -547,15 +553,19 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     }
   }
 
-  /** Lets go of the rows a backend answered with, so that a ref to one dangles without that backend. */
-  #releaseAnsweredReads(spaceId: SpaceId): void {
+  /** Withdraws every row a backend of the space gave by address, so that nothing serves a row without its mount. */
+  #withdrawRows(spaceId: SpaceId): void {
     for (const [address, { request, listeners }] of this.#addressReads) {
-      // One with listeners has yet to tell them, and is let go once it has.
+      // One with listeners has yet to tell them, so it stays held for the next backend to answer.
       if (EFK.getSpaceId(address) === spaceId && request.state === 'ready' && listeners.size === 0) {
         this.#addressReads.delete(address);
         request.abort();
       }
     }
+    this.#loadOpTable.withdrawReady((uri) => {
+      const address = EFK.tryParse(uri);
+      return address !== undefined && EFK.getSpaceId(address) === spaceId;
+    });
   }
 
   /** Loads from a fallback backend, whose answers count only while it stays registered. */

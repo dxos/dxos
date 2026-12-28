@@ -192,6 +192,22 @@ export class LoadOpTable {
   }
 
   /**
+   * Withdraw the answer of each held op whose backend is gone, whoever holds it.
+   * An op still loading is left to the caller, which knows whether another backend takes it.
+   */
+  withdrawReady(served: (uri: URI.URI) => boolean): void {
+    for (const op of [...this.#ops.values()]) {
+      // A listener of an op withdrawn earlier in this loop may have released this one.
+      if (op.refcount === 0 || op.state !== 'ready' || !served(op.uri)) {
+        continue;
+      }
+      op.cancel?.();
+      op.cancel = undefined;
+      this.#set(op, 'unavailable', undefined);
+    }
+  }
+
+  /**
    * Decrement the refcount; at zero, cancel IO and drop the op (does not evict the entity from its
    * backing store's working set).
    */

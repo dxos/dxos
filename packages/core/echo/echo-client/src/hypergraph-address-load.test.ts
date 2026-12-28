@@ -179,5 +179,34 @@ describe('load by echo-fk address', () => {
       db.graph.registerFallbackLoadBackend(db.spaceId, backend);
       await expect.poll(async () => (await db.query(Filter.type(TestSchema.HasManager)).run()).length).toBe(1);
     });
+
+    test.for(['unregistered', 'replaced'] as const)(
+      'lets go of the row when the backend is %s, and takes that of the next',
+      async (change, { expect }) => {
+        db.graph.registerFallbackLoadBackend(db.spaceId, backend);
+        const [found] = await db.query(Filter.type(TestSchema.HasManager)).run();
+        const address = Obj.getURI(row);
+        const ref = db.makeRef(address);
+        expect(Relation.getTarget(found)).toBe(row);
+        expect(await ref.load()).toBe(row);
+
+        if (change === 'unregistered') {
+          db.graph.unregisterFallbackLoadBackend(db.spaceId, backend);
+        } else {
+          db.graph.registerFallbackLoadBackend(db.spaceId, backendOf(new Map(), { cached: false }));
+        }
+        expect(() => Relation.getTarget(found)).toThrow('Relation target could not be resolved');
+        expect(ref.target).toBeUndefined();
+        expect(await ref.tryLoad()).toBeUndefined();
+        expect(await db.query(Filter.type(TestSchema.HasManager)).run()).toEqual([]);
+
+        const next = await makeRow('Next', 'organizations/12');
+        db.graph.registerFallbackLoadBackend(db.spaceId, backendOf(new Map([[address, next]]), { cached: false }));
+        await expect.poll(() => ref.peek()).toBe(next);
+        expect(await ref.load()).toBe(next);
+        const [again] = await db.query(Filter.type(TestSchema.HasManager)).run();
+        expect(Relation.getTarget(again)).toBe(next);
+      },
+    );
   });
 });
