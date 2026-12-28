@@ -355,7 +355,10 @@ export const WithdrawnSince: Story = {
   args: { number: WITHDRAWN_SINCE },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByTestId('pull-request.status.ci', {}, { timeout: 10_000 })).toHaveTextContent('CI');
+    // The outcome shows only once the status is read.
+    await waitFor(() => expect(canvas.getByTestId('pull-request.status.ci').textContent).toContain('CI passing'), {
+      timeout: 10_000,
+    });
     await expect(canvas.queryByTestId('pull-request.approval')).toBeNull();
     await expect(canvas.getByTestId('pull-request.toolbar.approve')).toBeInTheDocument();
   },
