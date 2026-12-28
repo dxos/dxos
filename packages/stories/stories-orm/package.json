@@ -22,6 +22,7 @@
     "@dxos/echo-doc": "workspace:*",
     "@dxos/echo-orm": "workspace:*",
     "@dxos/echo-protocol": "workspace:*",
+    "@dxos/edge-client": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/react-ui": "workspace:*",

@@ -21,6 +21,7 @@ import React, {
 import { Filter, Obj, Order, Query, Type } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
 import { Product, Order as SalesOrder, Work } from '@dxos/echo-orm/testing';
+import { proxyFetchLegacy } from '@dxos/edge-client/cors-proxy';
 import { Form, type FormFieldMap, InputEditor } from '@dxos/react-ui-form';
 import { Listbox } from '@dxos/react-ui-list';
 import { Masonry } from '@dxos/react-ui-masonry';
@@ -615,25 +616,82 @@ type PdfViewerProps = {
   title: string;
 };
 
+type PdfState = { kind: 'loading' } | { kind: 'ready'; src: string } | { kind: 'failed' };
+
+const PDF_MAGIC = '%PDF-';
+
 /**
- * The browser's own viewer: `Media.Player` plays no PDF, and one drawn by pdf.js is fetched by the page, which few
- * publishers allow. The frame has no `sandbox`, in which the browser's viewer draws nothing.
+ * Reads the PDF through the EDGE proxy and gives the frame a local copy: most publishers forbid a frame of their own
+ * address, and a page they send in place of the PDF never reaches the frame.
  */
-const PdfViewer = ({ url, title }: PdfViewerProps) =>
-  url ? (
-    <iframe
-      key={url}
-      src={url}
-      title={`PDF of ${title}`}
-      referrerPolicy='no-referrer'
-      className='dx-grow w-full border-none'
-      data-testid='orm.detail.pdf'
-    />
-  ) : (
-    <Layout.Flex classNames='px-3 text-sm text-fg-muted' data-testid='orm.detail.no-pdf'>
-      No open-access PDF
+const usePdf = (url?: string): PdfState | undefined => {
+  const [state, setState] = useState<PdfState>();
+  useEffect(() => {
+    if (!url) {
+      setState(undefined);
+      return;
+    }
+    if (!isWebUrl(url)) {
+      setState({ kind: 'ready', src: url });
+      return;
+    }
+
+    const controller = new AbortController();
+    let local: string | undefined;
+    setState({ kind: 'loading' });
+    proxyFetchLegacy(new URL(url), { signal: controller.signal })
+      .then(async (response) => {
+        const bytes = response.ok ? await response.arrayBuffer() : undefined;
+        const isPdf = bytes && new TextDecoder().decode(bytes.slice(0, PDF_MAGIC.length)) === PDF_MAGIC;
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (bytes && isPdf) {
+          local = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+          setState({ kind: 'ready', src: local });
+        } else {
+          setState({ kind: 'failed' });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setState({ kind: 'failed' });
+        }
+      });
+    return () => {
+      controller.abort();
+      if (local) {
+        URL.revokeObjectURL(local);
+      }
+    };
+  }, [url]);
+  return state;
+};
+
+/** The browser's own viewer: `Media.Player` plays no PDF. The frame has no `sandbox`, in which that viewer draws nothing. */
+const PdfViewer = ({ url, title }: PdfViewerProps) => {
+  const state = usePdf(url);
+  if (state?.kind === 'ready') {
+    return (
+      <iframe
+        key={state.src}
+        src={state.src}
+        title={`PDF of ${title}`}
+        className='dx-grow w-full border-none'
+        data-testid='orm.detail.pdf'
+      />
+    );
+  }
+  return (
+    <Layout.Flex classNames='px-3 text-sm text-fg-muted' role='status' data-testid='orm.detail.no-pdf'>
+      {state?.kind === 'loading'
+        ? 'Loading PDF…'
+        : state?.kind === 'failed'
+          ? 'The publisher did not return a PDF.'
+          : 'No open-access PDF'}
     </Layout.Flex>
   );
+};
 
 const typeOf = (detail?: Detail) =>
   Obj.instanceOf(Organization.Organization, detail)
