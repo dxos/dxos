@@ -771,6 +771,28 @@ describe('compile', () => {
     }),
   );
 
+  test('a ref to a row keyed by several columns is shown by no row, so an operand that names one matches none', ({
+    expect,
+  }) => {
+    const spaceId = SpaceId.random();
+    const parts: Mount.TypeMapping = { ...organizations, id: { kind: 'hash', columns: ['id', 'name'] } };
+    const only: Mount.Mount = { ...mount, types: [people] };
+    const other: Mount.Mount = { ...mount, name: 'other', source: 'other', tag: 9, types: [parts] };
+    const ref = Ref.fromURI(RowId.address(spaceId, other, parts, ['7', 'b']));
+    const encoded = ref.noInline().encode();
+    const ask = (organization: Filter.Any) => {
+      const { plan, keys, truncated } = compiled(Query.select(Filter.type(Person.Person, { organization })), {
+        mount: only,
+        mounts: [only, other],
+        spaceId,
+      });
+      return { filters: plan.filters, keys, truncated };
+    };
+    expect(ask(Filter.eq(ref))).toEqual({ filters: [], keys: [], truncated: false });
+    expect(ask(Filter.in(encoded))).toEqual({ filters: [], keys: [], truncated: false });
+    expect(ask(Filter.neq(encoded))).toEqual({ filters: [], keys: undefined, truncated: false });
+  });
+
   test('a constraint on a ref is an in filter', ({ expect }) => {
     const single = compiled(Query.select(personType), { constrain: { field: 'organization', keys: [[7n], [8n]] } });
     expect(single.plan.filters).toEqual([{ param: 'last_known_institutions.id', op: 'in', values: ['I7', 'I8'] }]);

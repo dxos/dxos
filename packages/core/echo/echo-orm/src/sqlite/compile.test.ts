@@ -758,6 +758,41 @@ describe('compile', () => {
     }),
   );
 
+  it.effect(
+    'a ref to a row keyed by several columns is shown by no row, so an operand that names one matches none',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const { crm } = yield* makeSources(size);
+        const spaceId = SpaceId.random();
+        const [organizations, contacts] = crmMount.types;
+        const parts: Mount.TypeMapping = { ...organizations, id: { kind: 'hash', columns: ['org_id', 'title'] } };
+        const people: Mount.Mount = { ...crmMount, types: [contacts] };
+        const other: Mount.Mount = { ...crmMount, name: 'other', source: 'other', tag: 9, types: [parts] };
+        const [{ org_id: key }] = yield* readContacts(crm);
+        const decoded: RowId.Decoded = { mount: other, mapping: parts, key: [String(key), 'b'] };
+        const id = yield* RowId.encode(other, parts, decoded.key);
+        const address = RowId.address(spaceId, other, parts, decoded.key);
+        for (const [uri, options] of [
+          [address, { spaceId }],
+          [EID.make({ entityId: id }), { resolveId: () => decoded }],
+        ] as const) {
+          const ref = Ref.fromURI(uri);
+          const encoded = ref.noInline().encode();
+          const ask = (organization: Filter.Any) =>
+            runQuery(crm, Query.select(Filter.type(Person.Person, { organization })), {
+              mount: people,
+              mounts: [people, other],
+              ...options,
+            });
+          for (const filter of [Filter.eq(ref), Filter.in(encoded)]) {
+            const { rows, truncated } = yield* ask(filter);
+            expect({ rows, truncated }, Filter.pretty(filter)).toEqual({ rows: [], truncated: false });
+          }
+          expect((yield* ask(Filter.neq(encoded))).rows).toHaveLength(size.contacts);
+        }
+      }),
+  );
+
   it.effect('a typed filter with ids of no row here returns nothing', ({ expect }) =>
     Effect.gen(function* () {
       const { crm } = yield* makeSources(size);

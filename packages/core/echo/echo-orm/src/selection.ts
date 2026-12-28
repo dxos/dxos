@@ -116,7 +116,11 @@ export const refKeyOf = (field: RefMapping, value: unknown, context: Context): R
   const row = isEncodedReference(value) ? rowOf(value['/'], context) : undefined;
   // Another mount's row can have the same key, but `Row` never shows a ref to it.
   const target = refTarget(field, context);
-  return row && target && isRowOf(row, target.mount, target.mapping) ? row.key : undefined;
+  // `Row` shows no ref to a row keyed by several columns.
+  if (target?.mapping.id.columns.length !== 1) {
+    return undefined;
+  }
+  return row && isRowOf(row, target.mount, target.mapping) ? row.key : undefined;
 };
 
 /** The row a ref names: with a space by its address alone, as the refs of a row are, and otherwise by its id. */
