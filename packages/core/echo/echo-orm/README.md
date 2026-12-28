@@ -104,7 +104,8 @@ client of a mounted source, whose schema must stay as it is.
 - The five codecs below read a stored value by a grammar, in the row and in a filter or an order alike. A value outside
   it, such as a blob, is absent. The `bytes` codec shows a blob as an ECHO bytes value.
 - A row whose key holds half of a surrogate pair has no address. It is left out, and the answer is reported as
-  `truncated`. With a `spaceId` the same holds for a row with a ref to such a key.
+  `truncated`. With a `spaceId` the same holds for a row with a ref to such a key. The exception is SQL, where such a
+  row inside a `skip` is counted as skipped and the answer is not marked `truncated`.
 - An integer above 2^53 in the column of a plain field fails its whole source for that page, and so it does for a field
   with one of these codecs that reads the same column.
 

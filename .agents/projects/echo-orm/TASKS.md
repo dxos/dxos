@@ -112,11 +112,11 @@ Then:
 - [ ] **Runtime types from a mapping**
 - [ ] **In-process `MountService` for tests; a story showing mapped rows in `useQuery`**
 - [ ] **Traverse a relation from a mapped row by id** — SPEC.mdl F-14.4. The host's query executor selects by id only what the space holds, so `Query.select(Filter.id(rowId)).targetOf(R)` returns nothing; the story finds a row's notes by reading every `HasSubject` relation. It needs an anchor by address in the query AST; see question 6 of the echo-fk plan.
-- [x] **A relation that ends on a mapped row survives a fresh load of the space** — the host's query drops it. `EntityMetaIndex` stores the endpoint's `targetId` as a local id because its address names this space, and the strong-dependency filter in `echo-host`'s `sql/compile.ts` then omits a relation whose endpoint the space's index does not hold. So the relation is returned only while the client that made it has it in memory: a second peer never sees it, and the first loses it on reload. The host must learn which ids a mount serves. `mount.test.ts` holds the case as `test.fails`; the `Collaboration` story shows it.
-- [x] **Store a ref to a mapped row as an `echo-fk` address** — `echo-fk:<space>:<mount>:<id>`, the row's foreign key as a URI ([D-86] to [D-93]). Needs the scheme in `@dxos/keys`, ref encoding and the resolver, and the foreign key changed to `{ source: <mount>, id: <table>/<key> }`. Proposed to Dima as the fix for the item above; not verified against the reverse-ref index.
+- [x] **A relation that ends on a mapped row survives a fresh load of the space** — done by the `echo-fk` address: the relation survives a fresh load and reaches a second peer, and `mount.test.ts` passes.
+- [x] **Store a ref to a mapped row as an `echo-fk` address** — `echo-fk:<space>:<mount>:<id>`, the row's foreign key as a URI ([D-86] to [D-93]). Needs the scheme in `@dxos/keys`, ref encoding and the resolver, and the foreign key changed to `{ source: <mount>, id: <table>/<key> }`. Fixes the item above; verified against the reverse-ref index by `index-core`'s `entity-meta-index.test.ts` and `echo-host`'s `compile.test.ts`.
 - [ ] **Traverse a relation from mapped rows selected by a filter** — F-14.5. It needs an anchor by address in the query AST; see question 6 of the echo-fk plan.
 - [ ] **Pin a row that a relation ends on** — F-14.6.
-- [x] **An `echo-client` test for a relation whose endpoint carries its own address** — covered today only by `stories-orm`'s `mount.test.ts`.
+- [x] **An `echo-client` test for a relation whose endpoint carries its own address** — covered by `echo-client`'s `hypergraph-address-load.test.ts` and by `stories-orm`.
 
 ## Phase 3: writes
 
@@ -182,6 +182,16 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [ ] **Two plugins read only `echo:` ids** — `plugin-code` `operations/spec/util.ts:27` throws for a mapped Task;
       `plugin-preview` `link-resolver.ts:21` matches `EID` only.
 - [ ] **An explicit load of the earlier `echo:` form still reaches the row** — by a query for its id.
+- [ ] **The assistant's `RefFromLLM` throws on an `echo-fk` address** — `assistant/src/util/artifact.ts:50-56`; blocks the OpenAlex assistant demo.
+- [ ] **Two callers throw for a mapped object** — `app-toolkit` `GraphPath.getObjectPathFromObject` and `plugin-code/capabilities/migrations.ts:309`.
+- [ ] **Editor object links, assistant mentions and navigation resolvers skip mapped objects.**
+- [ ] **A mapped member cannot be removed** — `ContainerModel` and `Task.refEntityId`.
+- [ ] **Order by a ref differs by adapter** — SQL orders by key, a web API refuses, ECHO ties, so a limit returns other rows, unflagged; refusing in SQL is a spec decision.
+- [ ] **SQL `skip` counts a row whose key has no address** and does not flag the answer.
+- [ ] **`in` with text accepts the legacy `echo:/<id>` and lower-case integer ids** when no space id is set.
+- [ ] **A backend replace can resolve an awaiting `wait()` to undefined** — `echo-client`.
+- [ ] **Reads of dangling addresses are never released** — `echo-client`.
+- [ ] **Refs already read are not told when a backend is unregistered** — `echo-client`.
 - [ ] **An integer codec** — a `number` field cannot say it holds integers, so `year >= 2020` over a web API returns a cut answer (an inclusive bound is exact only for integers).
 - [ ] **Ask the fallback backend after an empty feed search** — when a space has a known feed, a cold mapped-row load starts feed polling and never reaches the fallback; a change to Hypergraph's load flow, for the echo-client maintainer (PR #14947 review thread). An `echo-fk` ref does not take that path.
 - [ ] **A rebuilt story fixture needs a new identity** — it reuses numeric keys, so a saved note or label can attach to a different generated person; put the fixture's seed and size in the mount identity.
@@ -205,5 +215,5 @@ Plan: `.agents/superpowers/plans/2026-12-27-echo-orm-phase-8.md` (7 tasks); the 
 - [ ] **The OpenAlex test mount has no institution filter on works** — the stories list the works of the first 50 people of an organization instead; add the filter to list an organization's works exactly.
 - [ ] **A publication's PDF is a plain `iframe`** — `Media.Player` shows no PDF and plugin-file's `Preview` is not exported; most publishers refuse framing, so a link opens it in a new tab.
 - [ ] **A replicated person is missing from his organization's people list** in `Mounted` ("Aaron Replicated"); present before the latency change.
-- [ ] **A ref operand qualified with the mount's own space is cut** — a source does not know its space; pass the space to the federator to answer these exactly.
+- [x] **A ref operand qualified with the mount's own space is cut** — done: with a `spaceId` such an operand is an address, and any other form matches no row and is not cut.
 
