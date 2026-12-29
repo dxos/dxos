@@ -7,6 +7,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import React, {
   type MouseEvent,
   type PropsWithChildren,
+  type RefObject,
   createContext,
   forwardRef,
   useCallback,
@@ -57,6 +58,8 @@ type DocumentEditorContextValue = {
   editor: Wordgard | undefined;
   setEditor: (editor: Wordgard | undefined) => void;
   state: Atom.Writable<DocumentToolbarState>;
+  /** How many selections have been made, which tells a new one from one that a transaction carried along. */
+  selectionCount: RefObject<number>;
 };
 
 const noWidgets: readonly MountedWidget[] = [];
@@ -82,8 +85,11 @@ type DocumentEditorRootProps = PropsWithChildren;
 const DocumentEditorRoot = ({ children }: DocumentEditorRootProps) => {
   const [editor, setEditor] = useState<Wordgard>();
   const state = useMemo(() => Atom.make<DocumentToolbarState>({}).pipe(Atom.keepAlive), []);
+  const selectionCount = useRef(0);
   return (
-    <DocumentEditorContext.Provider value={{ editor, setEditor, state }}>{children}</DocumentEditorContext.Provider>
+    <DocumentEditorContext.Provider value={{ editor, setEditor, state, selectionCount }}>
+      {children}
+    </DocumentEditorContext.Provider>
   );
 };
 
@@ -128,6 +134,7 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
     // it, while it shows what it opened with, so a change elsewhere does not reset what is being typed in it.
     const range = useRef<DialogRequest | undefined>(undefined);
     const [searchPanel, setSearchPanel] = useState<SearchPanel>();
+    const selectionCount = context?.selectionCount;
     const allExtensions = useMemo(
       () => [
         extensions ?? createBasicExtensions(),
@@ -147,9 +154,14 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
               current,
             );
           }
+          if (selectionCount) {
+            selectionCount.current += transactions.filter(
+              ({ selection, startState }) => selection && !selection.eq(startState.selection),
+            ).length;
+          }
         }),
       ],
-      [extensions],
+      [extensions, selectionCount],
     );
 
     const { parentRef, editor } = useDocumentEditor({
@@ -277,7 +289,7 @@ type DocumentEditorSelectionToolbarProps = Util.ThemedClassName<{}>;
  * Not shown while the editor is read-only, nor for a selected node (an image, a chip).
  */
 const DocumentEditorSelectionToolbar = ({ classNames }: DocumentEditorSelectionToolbarProps) => {
-  const { editor, state } = useDocumentEditorContext(DocumentEditorSelectionToolbar.displayName);
+  const { editor, state, selectionCount } = useDocumentEditorContext(DocumentEditorSelectionToolbar.displayName);
   if (!editor) {
     return null;
   }
@@ -288,7 +300,9 @@ const DocumentEditorSelectionToolbar = ({ classNames }: DocumentEditorSelectionT
       scroller={editor.scrollDOM}
       getSelection={() => {
         const { readOnly, selection } = editor.state;
-        return !readOnly && selection instanceof GardSelection.Text && !selection.empty ? selection : undefined;
+        const selected = !readOnly && selection instanceof GardSelection.Text && !selection.empty;
+        // Not the object, which every transaction makes anew, a change of focus included.
+        return selected ? selectionCount.current : undefined;
       }}
       data-testid='document.selection-toolbar'
     >

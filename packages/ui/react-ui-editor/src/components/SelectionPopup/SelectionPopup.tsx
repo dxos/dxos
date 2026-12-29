@@ -10,17 +10,17 @@ import { mx } from '@dxos/ui-theme';
 
 import { FLOATING_GUTTER, floatingTop } from '../Editor/floating.ts';
 
-/** The ends of selected text, as positions in the editor's document. */
-export type SelectedRange = { from: number; to: number };
-
 export type SelectionPopupProps = Util.ThemedClassName<
   PropsWithChildren<{
     /** The editable element, whose focus and selection the popup follows. */
     'content': HTMLElement;
     /** The element that scrolls the text; the popup hides while the selection is scrolled out of it. */
     'scroller': HTMLElement;
-    /** The selected text the popup can act on, if any; read as the selection changes, so it need not be stable. */
-    'getSelection': () => SelectedRange | undefined;
+    /**
+     * The editor's own selection as a value that is `===` until another one is made, or undefined when no text the popup
+     * can act on is selected; read as the selection changes, so the function need not be stable.
+     */
+    'getSelection': () => unknown;
     'data-testid'?: string;
   }>
 >;
@@ -37,8 +37,8 @@ const getSelectionRect = (content: HTMLElement): DOMRect | undefined => {
 
 /**
  * A popup beside the selected text of an editor of any kind: it reads the browser's own selection. It waits for the end
- * of a drag, and closes on Escape, when the selection empties and when the focus leaves the text. A press on it leaves
- * the focus, and so the selection, in the editor.
+ * of a drag, and closes on Escape (until another selection is made), when the selection empties and when the focus
+ * leaves the text. A press on it leaves the focus, and so the selection, in the editor.
  */
 export const SelectionPopup = ({
   classNames,
@@ -60,20 +60,20 @@ export const SelectionPopup = ({
     const document = content.ownerDocument;
     let frame = 0;
     let pressed = false;
-    let dismissed: SelectedRange | undefined;
+    // The selection Escape was pressed on: an editor that redraws as it gains the focus sets the same one again.
+    let dismissed: unknown;
     // A frame later: an editor takes the browser's selection into its own state after the event.
     const schedule = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const { element, getSelection } = latest.current;
-        const selection = getSelection();
-        // Compared, since the browser reports a selection late: the one Escape closed may be reported after it.
-        if (dismissed?.from !== selection?.from || dismissed?.to !== selection?.to) {
-          dismissed = undefined;
-        }
         const active = document.activeElement;
         const focused = active === content || !!element?.contains(active);
-        setOpen(!pressed && !dismissed && focused && !!selection);
+        const selection = getSelection();
+        if (selection !== dismissed) {
+          dismissed = undefined;
+        }
+        setOpen(!pressed && focused && selection !== undefined && dismissed === undefined);
       });
     };
     const handlePointerDown = (event: PointerEvent) => {

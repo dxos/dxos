@@ -11,8 +11,6 @@ interface ImportMetaEnv {
   readonly VITE_CLOUDFLARE_API_TOKEN: string | undefined;
   /** An Apify API token for the service-discovery stories' scraper run; absent ⇒ the run fails asking for one. */
   readonly VITE_APIFY_TOKEN: string | undefined;
-  /** An OpenAlex API key (1Password `eng-ops`, item `org.openalex`) for the live research story; absent ⇒ OpenAlex is asked without one. */
-  readonly VITE_OPENALEX_API_KEY: string | undefined;
 }
 
 interface ImportMeta {

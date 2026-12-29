@@ -11,12 +11,13 @@ import * as SchemaGetter from 'effect/SchemaGetter';
 import type * as SqlError from 'effect/sql/SqlError';
 
 import { type QueryAST } from '@dxos/echo-protocol';
-import { DXN, type SpaceId } from '@dxos/keys';
+import { ATTR_RELATION_SOURCE, ATTR_RELATION_TARGET } from '@dxos/echo/internal';
+import { DXN, EID, type SpaceId } from '@dxos/keys';
 
 import * as Limits from './Limits.ts';
 import * as Mount from './Mount.ts';
 import type * as MountIdStore from './MountIdStore.ts';
-import { filterMappings, matchesType, namedIds } from './routing.ts';
+import { filterMappings, isRowOf, matchesType, namedIds } from './routing.ts';
 import * as Row from './Row.ts';
 import * as RowId from './RowId.ts';
 import { type SortKey, compareSortKeys, toSortKey } from './sortKey.ts';
@@ -83,7 +84,10 @@ export interface Federator {
    *
    * A missing row is gone only when the state of its mount is `ok` and not `truncated`.
    */
-  read(addresses: readonly string[]): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
+  read(
+    addresses: readonly string[],
+    options?: { /** Reads the fields a mapping marks `detail` too. */ detail?: boolean },
+  ): Effect.Effect<QueryAnswer, QueryRefusedError | IdStoreError>;
 }
 
 /** One row past the cap tells an answer that is cut from one that just fits. */
@@ -191,7 +195,17 @@ type Outcome = {
   failure?: MissingState;
 };
 
-type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrain?: Constraint };
+/** A relation of a mapped type, and the leg that reads the rows it comes from. */
+type Holder = {
+  mount: Mount.Mount;
+  mapping: Mount.TypeMapping;
+  relation: Mount.RelationMapping;
+  field: Extract<Mount.FieldMapping, { kind: 'ref' }>;
+  /** Asks for the type with the relation as a ref of it, since an adapter reads refs and no relations. */
+  leg: Leg;
+};
+
+type AskOptions = { place?: Place; limit: number; resolveId: ResolveId; constrain?: Constraint; detail?: boolean };
 
 /** A federator over `mounts`, each read through the adapter of its source; throws when two have one name. */
 export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Federator => {
@@ -203,7 +217,10 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
     throw new Error(issue.message);
   }
 
-  const ask = (leg: Leg, { place = START, limit, resolveId, constrain }: AskOptions): Effect.Effect<Outcome> => {
+  const ask = (
+    leg: Leg,
+    { place = START, limit, resolveId, constrain, detail }: AskOptions,
+  ): Effect.Effect<Outcome> => {
     const { mount, query } = leg;
     // No key means no row, and saves the source a statement.
     if (place === DONE || constrain?.keys.length === 0) {
@@ -214,33 +231,35 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
       return Effect.succeed({ leg, state: emptyState(mount, 'unreachable'), failure: 'unreachable' });
     }
     const after = place === START ? undefined : place;
-    return adapter.query({ mount, mounts, spaceId, query, limit, after, constrain, resolveId }).pipe(
-      Effect.flatMap(
-        (answer): Effect.Effect<Outcome, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> => {
-          const { state } = answer.state;
-          if (state !== 'ok') {
-            // Rows of a cut-off answer cannot be told from a whole one, so none are kept.
-            return Effect.succeed({ leg, state: emptyState(mount, state), failure: state });
-          }
-          return after === undefined || fitsOrder(after, answer.order)
-            ? Effect.map(toPage(leg, answer, limit), (page) => ({ leg, state: page.answer.state, page }))
-            : Effect.fail(
-                new SourceAdapter.UnsupportedQueryError({ message: 'Position does not fit the order of the query' }),
-              );
-        },
-      ),
-      Effect.tapError((error) => Effect.logWarning(`Source did not answer: ${mount.name}`, error)),
-      Effect.catchTags({
-        SourceError: () => Effect.succeed<Outcome>({ leg, state: emptyState(mount, 'failed'), failure: 'failed' }),
-        UnsupportedQueryError: ({ message }) =>
-          Effect.succeed<Outcome>({
-            leg,
-            state: emptyState(mount, 'failed'),
-            failure: 'failed',
-            unsupported: message,
-          }),
-      }),
-    );
+    return adapter
+      .query({ mount, mounts, spaceId, query, limit, after, constrain, resolveId, ...(detail && { detail }) })
+      .pipe(
+        Effect.flatMap(
+          (answer): Effect.Effect<Outcome, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> => {
+            const { state } = answer.state;
+            if (state !== 'ok') {
+              // Rows of a cut-off answer cannot be told from a whole one, so none are kept.
+              return Effect.succeed({ leg, state: emptyState(mount, state), failure: state });
+            }
+            return after === undefined || fitsOrder(after, answer.order)
+              ? Effect.map(toPage(leg, answer, limit), (page) => ({ leg, state: page.answer.state, page }))
+              : Effect.fail(
+                  new SourceAdapter.UnsupportedQueryError({ message: 'Position does not fit the order of the query' }),
+                );
+          },
+        ),
+        Effect.tapError((error) => Effect.logWarning(`Source did not answer: ${mount.name}`, error)),
+        Effect.catchTags({
+          SourceError: () => Effect.succeed<Outcome>({ leg, state: emptyState(mount, 'failed'), failure: 'failed' }),
+          UnsupportedQueryError: ({ message }) =>
+            Effect.succeed<Outcome>({
+              leg,
+              state: emptyState(mount, 'failed'),
+              failure: 'failed',
+              unsupported: message,
+            }),
+        }),
+      );
   };
 
   /** Asks the legs that answered the first page of the walk; the others keep the state they had on it. */
@@ -376,8 +395,119 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
     }
   });
 
+  /** The relation between the row with `sourceKey` and `target`; its id is a hash of its type and both keys. */
+  const toRelationJson = Effect.fnUntraced(function* (
+    { mount, mapping, relation }: Holder,
+    sourceKey: RowId.RowKey,
+    target: RowId.Decoded,
+  ) {
+    const identity: Mount.TypeMapping = {
+      ...mapping,
+      table: relation.typename,
+      id: { kind: 'hash', columns: [...mapping.id.columns, ...target.mapping.id.columns] },
+    };
+    const key = [...sourceKey, ...target.key];
+    const toEnd = ({ mount, mapping, key }: RowId.Decoded) =>
+      spaceId
+        ? Effect.succeed<string>(RowId.address(spaceId, mount, mapping, key))
+        : Effect.map(RowId.encode(mount, mapping, key), (entityId): string => EID.make({ entityId }));
+    const json: Row.EchoJson = {
+      'id': yield* RowId.encode(mount, identity, key),
+      '@type': DXN.make(relation.typename, relation.version),
+      '@meta': { keys: [{ source: mount.name, id: RowId.foreignId(identity, key) }] },
+      [ATTR_RELATION_SOURCE]: yield* toEnd({ mount, mapping, key: sourceKey }),
+      [ATTR_RELATION_TARGET]: yield* toEnd(target),
+    };
+    return json;
+  });
+
+  /**
+   * The mapped relations that the rows an anchor names by id are an end of, in one page: a source lists the rows a
+   * relation comes from, so nothing says where a later page of relations would start.
+   */
+  const queryRelations = Effect.fnUntraced(function* (clause: QueryAST.QueryRelationClause, limit: number) {
+    const ids = namedIds(clause.anchor, spaceId);
+    const { resolveId, probes } = yield* resolveIds(ids, undefined);
+    const anchors = [...new Set(ids)].flatMap((id) => resolveId(id) ?? []);
+    const keysOf = (end: { mount: Mount.Mount; mapping: Mount.TypeMapping } | undefined): RowId.RowKey[] =>
+      end ? anchors.filter((row) => isRowOf(row, end.mount, end.mapping)).map(({ key }) => key) : [];
+
+    const holders = findHolders(clause, mounts);
+    const asks = holders.flatMap((holder) => {
+      const sources = clause.direction === 'incoming' ? [] : keysOf(holder);
+      const targets =
+        clause.direction === 'outgoing'
+          ? []
+          : keysOf(Mount.findRefTarget([holder.mount, ...mounts], holder.relation.target));
+      return [
+        ...(sources.length > 0 ? [{ holder, constrain: { keys: sources }, among: undefined }] : []),
+        ...(targets.length > 0
+          ? [
+              {
+                holder,
+                constrain: { field: Mount.RELATION_FIELD, keys: targets },
+                among: new Set(targets.map(([value]) => String(value))),
+              },
+            ]
+          : []),
+      ];
+    });
+    const outcomes = yield* Effect.forEach(
+      asks,
+      ({ holder, constrain }) =>
+        // The keys are known, so the query names no id.
+        ask(holder.leg, { limit, resolveId: () => undefined, constrain }),
+      { concurrency: 'unbounded' },
+    );
+    yield* checkSupported(outcomes, undefined);
+    yield* recordIds(outcomes.flatMap(({ page }) => page ?? []));
+
+    const rows: Row.EchoJson[] = [];
+    const versions: Row.RowVersion[] = [];
+    const seen = new Set<string>();
+    let cut = false;
+    for (const [index, { page }] of outcomes.entries()) {
+      const { holder, among } = asks[index];
+      for (const row of page?.answer.rows ?? []) {
+        const sourceKey = Row.keyOf(holder.mapping, row);
+        for (const target of Row.refTargetsOf([holder.leg.mount, ...mounts], holder.field, row)) {
+          // A row names every target of its own, and only those asked for are an end of the anchor.
+          if ((among && !among.has(String(target.key[0]))) || !RowId.isAddressable([...sourceKey, ...target.key])) {
+            continue;
+          }
+          const json = yield* toRelationJson(holder, sourceKey, target);
+          // A row may name one target twice, and two asks may reach one relation.
+          if (seen.has(json.id)) {
+            continue;
+          }
+          if (rows.length >= limit) {
+            cut = true;
+            continue;
+          }
+          seen.add(json.id);
+          rows.push(json);
+          versions.push(Row.versionOf(holder.mount, holder.mapping, row));
+        }
+      }
+    }
+
+    return {
+      rows,
+      versions,
+      sources: statesByMount([
+        ...holders.map(({ mount }) => emptyState(mount, 'ok')),
+        ...probes.filter(({ state }) => state.state !== 'ok' || state.truncated).map(({ state }) => state),
+        ...outcomes.map(({ state, page }) => ({ ...state, truncated: state.truncated || cut || page?.open === true })),
+      ]),
+    };
+  });
+
   return {
     serves: (query) => {
+      const clause = findRelationClause(query);
+      if (clause) {
+        return selectsByIdAlone(clause.anchor) && findHolders(clause, mounts).length > 0;
+      }
       const root = findRoot(query);
       const resolveId: ResolveId = (id) => RowId.decodeInteger(mounts, id);
       return (
@@ -388,6 +518,30 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
     },
 
     query: Effect.fnUntraced(function* ({ query, cursor: encoded, limit: requestLimit }) {
+      const clause = findRelationClause(query);
+      if (clause) {
+        if (!selectsByIdAlone(clause.anchor)) {
+          return yield* new QueryRefusedError({
+            reason: 'unsupported',
+            message: 'A relation is read from the rows that ids alone name',
+          });
+        }
+        if (encoded !== undefined) {
+          return yield* new QueryRefusedError({ reason: 'cursor', message: 'Relations are read in one page' });
+        }
+        const own = totalLimit(query);
+        const most = requestLimit === undefined ? own : Math.min(requestLimit, own ?? requestLimit);
+        const asked = Math.max(0, Math.trunc(most ?? Limits.DEFAULT_LIMIT));
+        return yield* queryRelations(clause, Math.min(asked, Limits.MAX_PAGE_ROWS));
+      }
+      // A relation below a clause that is not read through, as `skip`, would be planned as no rows.
+      if (findCore(query).type === 'relation') {
+        return yield* new QueryRefusedError({
+          reason: 'unsupported',
+          message: 'A relation is read whole or cut by a limit, and by no other clause',
+        });
+      }
+
       const queryHash = yield* hashQuery(query);
       const cursor = encoded === undefined ? undefined : yield* readCursor(encoded, queryHash);
       const { resolveId, probes } = yield* resolveIds(namedIds(query, spaceId), cursor);
@@ -487,7 +641,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
       };
     }),
 
-    read: Effect.fnUntraced(function* (addresses) {
+    read: Effect.fnUntraced(function* (addresses, { detail } = {}) {
       const named = new Map<string, { leg: Leg; keys: RowId.RowKey[] }>();
       for (const address of new Set(addresses)) {
         const row = spaceId && RowId.decodeAddress(mounts, spaceId, address);
@@ -514,6 +668,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
             // The query names no id, as the keys are known.
             resolveId: () => undefined,
             constrain: { keys },
+            detail,
           }),
         { concurrency: 'unbounded' },
       );
@@ -605,6 +760,51 @@ const findRoot = (query: QueryAST.Query): Root | undefined => {
   }
 };
 
+/** The relation clause of a query that only scopes and cuts it; a filter or an order over relations is not translated. */
+const findRelationClause = (query: QueryAST.Query): QueryAST.QueryRelationClause | undefined => {
+  switch (query.type) {
+    case 'limit':
+    case 'options':
+    case 'from':
+      return findRelationClause(query.query);
+    case 'relation':
+      return query;
+    default:
+      return undefined;
+  }
+};
+
+/** The mapped relations a clause asks for: those of its type, or all when it names none. */
+const findHolders = ({ filter }: QueryAST.QueryRelationClause, mounts: readonly Mount.Mount[]): Holder[] => {
+  // No column is mapped onto a property of a relation, so a filter on one matches none.
+  if (filter && (filter.type !== 'object' || Object.keys(filter.props).length > 0 || (filter.id?.length ?? 0) > 0)) {
+    return [];
+  }
+  const typename = filter?.typename ?? null;
+  return mounts.flatMap((mount) =>
+    mount.types.flatMap((mapping) =>
+      (mapping.relations ?? [])
+        .filter((relation) => typename === null || matchesType(relation, typename))
+        .map((relation): Holder => {
+          const field = Mount.relationRef(relation);
+          const asked = { ...mapping, fields: [...mapping.fields, field] };
+          return {
+            mount,
+            mapping,
+            relation,
+            field,
+            leg: {
+              key: `relation:${legKey(mount, mapping)}:${relation.typename}`,
+              mount: { ...mount, types: mount.types.map((type) => (type === mapping ? asked : type)) },
+              mapping: asked,
+              query: selectType(mapping),
+            },
+          };
+        }),
+    ),
+  );
+};
+
 /** Whether a filter names objects by id alone. */
 const filtersById = (filter: QueryAST.Filter): boolean => {
   switch (filter.type) {
@@ -613,6 +813,26 @@ const filtersById = (filter: QueryAST.Filter): boolean => {
     case 'and':
     case 'or':
       return filter.filters.some(filtersById);
+    default:
+      return false;
+  }
+};
+
+/** Whether a query selects rows by id and nothing else: an anchor's other filters and its window are not applied. */
+const selectsByIdAlone = (query: QueryAST.Query): boolean => {
+  switch (query.type) {
+    case 'options':
+    case 'from':
+      return selectsByIdAlone(query.query);
+    case 'select': {
+      const { filter } = query;
+      return (
+        filter.type === 'object' &&
+        filter.typename === null &&
+        (filter.id?.length ?? 0) > 0 &&
+        Object.keys(filter.props).length === 0
+      );
+    }
     default:
       return false;
   }

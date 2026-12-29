@@ -81,6 +81,15 @@ describe('openalex profile', () => {
     expectUrl(spelled('country_code', 'neq', 'US'), listUrl('country_code:!"US"'));
     expectUrl(spelled('works_count', 'lt', 10), listUrl('works_count:<10'));
     expectUrl(spelled('display_name.search', 'search', 'michigan'), listUrl('display_name.search:michigan'));
+    // A wildcard needs three characters before it.
+    expectUrl(
+      spelled('display_name.search', 'prefix', 'd. e. sha* goog'),
+      listUrl('display_name.search:d.+e.+sha*+goog*'),
+    );
+    expectUrl(
+      spelled('display_name.search', 'prefix', 'Anne-Ma Anne-Mar'),
+      listUrl('display_name.search:Anne-Ma+Anne-Mar*'),
+    );
   });
 
   test('quotes the text it compares for equality, and nothing else', () => {

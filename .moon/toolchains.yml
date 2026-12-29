@@ -1,18 +1,27 @@
 # https://moonrepo.dev/docs/config/toolchain
 
+# Each `plugin` below names the location moon 2.6.9 would pick itself, but under `titon`: moon asks
+# `ghcr.io/moonrepo`, which stopped serving when that org was renamed. Drop them with the moon release
+# that knows the new name (titon/moon#2903); until then a moon upgrade must bump these versions too.
+
 javascript:
+  plugin: 'registry://ghcr.io/titon/javascript_toolchain:1.3.2'
   packageManager: pnpm
   dedupeOnLockfileChange: false
 
 # Declared so moon installs it from .prototools, as it does node and pnpm — otherwise a bare `bun`
 # resolves to whatever the CI image ships, which silently compiled the CLI with 1.3.4.
-bun: {}
+bun:
+  plugin: 'registry://ghcr.io/titon/bun_toolchain:1.0.5'
 
-node: {}
+node:
+  plugin: 'registry://ghcr.io/titon/node_toolchain:1.0.5'
 
-pnpm: {}
+pnpm:
+  plugin: 'registry://ghcr.io/titon/node_depman_toolchain:1.1.1'
 
 typescript:
+  plugin: 'registry://ghcr.io/titon/typescript_toolchain:1.1.6'
   rootOptionsConfigFileName: 'tsconfig.base.json'
   syncProjectReferences: false
   syncProjectReferencesToPaths: false

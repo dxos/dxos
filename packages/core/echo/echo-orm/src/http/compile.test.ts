@@ -339,6 +339,26 @@ describe('compile', () => {
       truncated: false,
     });
     expect(predicateOf(organizationType, Filter.text(' '))).toEqual(nothing);
+    const named = (prefix?: string): Mount.FieldMapping => ({
+      kind: 'column',
+      field: 'name',
+      column: 'display_name',
+      search: 'display_name.search',
+      prefix,
+    });
+    const site: Mount.FieldMapping = { kind: 'column', field: 'website', column: 'homepage_url' };
+    const searched = (name: Mount.FieldMapping) =>
+      compiled(Query.select(Filter.and(organizationType, Filter.text('goog'))), {
+        mount: { ...mount, types: [{ ...organizations, fields: [name, site] }] },
+      });
+    // A field with no search parameter is not one the service searches, so nothing of the search is missing.
+    expect(searched(named())).toMatchObject({
+      plan: { filters: [{ param: 'display_name.search', op: 'search', values: ['goog'] }] },
+      truncated: false,
+    });
+    expect(searched(named('name.prefix')).plan.filters).toEqual([
+      { param: 'name.prefix', op: 'prefix', values: ['goog'] },
+    ]);
     expect(predicateOf(personType, Filter.text('ada'))).toEqual(cut);
     expect(predicateOf(organizationType, Filter.text('lab', { type: 'vector' }))).toEqual(cut);
   });
@@ -408,7 +428,8 @@ describe('compile', () => {
       });
     }
 
-    expect(searchOf([column(), unnamed], onObject)).toEqual({ ...found, truncated: true });
+    // A text field with no search parameter is not one the mount has searched.
+    expect(searchOf([column(), unnamed], onObject)).toEqual(found);
     expect(searchOf([unnamed], onObject)).toEqual(cut);
     expect(searchOf([column(), { kind: 'const', field: 'other', value: 'A20' }], onObject)).toEqual({
       ...found,

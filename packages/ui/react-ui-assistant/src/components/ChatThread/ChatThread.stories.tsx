@@ -860,6 +860,52 @@ export const Authors: Story = {
   },
 };
 
+const SPLIT_LIST: ContentBlock.Any[] = [
+  { _tag: 'text', text: 'Here are two papers:\n\n1. ' },
+  { _tag: 'text', text: '**Attention Is All You Need** (2017)' },
+  { _tag: 'text', text: ' introduces the transformer.\n2. ' },
+  { _tag: 'text', text: '**BERT** (2018)' },
+  { _tag: 'text', text: ' pre-trains in both directions.' },
+];
+
+const SplitListStory = () => {
+  const model = useMemo(
+    () =>
+      new FeedModel({
+        messages: [
+          Message.make({ created: new Date(0).toISOString(), sender: { role: 'assistant' }, blocks: SPLIT_LIST }),
+        ],
+        stops: 'prompt',
+      }),
+    [],
+  );
+
+  return (
+    <ChatThread.Root model={model}>
+      <ChatThread.Viewport />
+    </ChatThread.Root>
+  );
+};
+
+/**
+ * An answer with citations arrives as a text block per cited span, so one numbered list spans several blocks.
+ * It must still read as one list of two items.
+ */
+export const SplitList: Story = {
+  render: () => <SplitListStory />,
+  play: async ({ canvasElement }) => {
+    await settle(20);
+    const lines = [...canvasElement.querySelectorAll<HTMLElement>('[data-testid="feed.viewport"] .cm-line')]
+      .map((element) => element.textContent?.trim())
+      .filter((line) => !!line);
+    await expect(lines).toEqual([
+      'Here are two papers:',
+      '1.Attention Is All You Need (2017) introduces the transformer.',
+      '2.BERT (2018) pre-trains in both directions.',
+    ]);
+  },
+};
+
 const HierarchicalStory = ({ viewType = 'normal' }: StoryArgs) => {
   const { messages, lanes, forks } = useMemo(() => createHierarchicalFeed(), []);
   const model = useMemo(() => new FeedModel({ messages: [...messages], stops: 'prompt' }), [messages]);

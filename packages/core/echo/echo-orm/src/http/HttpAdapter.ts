@@ -297,7 +297,21 @@ const readList =
         }
 
         const { filters } = batches[batch];
-        const answer: ServiceProfile.HttpRecords = yield* client.list({ ...plan, filters, order, page, pageSize });
+        const answer: ServiceProfile.HttpRecords | undefined = yield* client
+          .list({ ...plan, filters, order, page, pageSize })
+          .pipe(
+            // A service may refuse a later page alone, as OpenAlex does with no key, and the rows read so far hold.
+            // A read that must be whole cannot stand on a part: its order is of all the rows.
+            Effect.catchTag('SourceError', (error) =>
+              last && !window.whole ? Effect.succeed(undefined) : Effect.fail(error),
+            ),
+          );
+        if (!answer) {
+          if (last) {
+            found[found.length - 1] = { ...last, token: tokenOf(batch, page), index: drop - 1 };
+          }
+          return { cut: true };
+        }
         // The service also counts the rows that are dropped here.
         total = drops ? undefined : answer.total;
         const token = tokenOf(batch, page);

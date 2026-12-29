@@ -6,21 +6,22 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { Filter, Obj, Query, Ref, Relation, Tag } from '@dxos/echo';
-import {
-  type FixtureSize,
-  type OpenAlexSize,
-  Product,
-  Order as SalesOrder,
-  Work,
-  openAlexMount,
-} from '@dxos/echo-orm/testing';
+import { Annotation, Scope as EchoScope, Filter, Obj, Query, Ref, Relation, Tag, Type } from '@dxos/echo';
+import { type Mount, Projection, ProjectionMount } from '@dxos/echo-orm';
+import { type FixtureSize, type OpenAlexSize, OrderItem, Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type SpaceId } from '@dxos/keys';
+import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
+import * as SchemaDiagram from '@dxos/plugin-explorer/SchemaDiagram';
+import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
+import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { requirePublicKey } from '@dxos/protocols/buf';
 import { type Space, useSpace, useSpaces } from '@dxos/react-client/echo';
 import { useIdentity } from '@dxos/react-client/halo';
@@ -30,8 +31,9 @@ import { translations as searchTranslations } from '@dxos/react-ui-search/transl
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
+import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { TagIndex, Text } from '@dxos/schema';
-import { HasSubject, Organization, Person } from '@dxos/types';
+import { Event, HasSubject, Organization, Person, Repo } from '@dxos/types';
 
 import {
   type Annotations,
@@ -44,13 +46,7 @@ import {
   StatusRow,
 } from '../components/OrmBrowser/index.ts';
 import { PublicationSearch } from '../components/PublicationSearch/index.ts';
-import {
-  type MountedProjection,
-  type Projection,
-  isRelationTo,
-  makeProjection,
-  mountProjection,
-} from '../orm/index.ts';
+import { isRelationTo, makeAddressResolver, withLatencies } from '../orm/index.ts';
 import { MAX_AUTHORS, MAX_ORGANIZATIONS } from '../search/index.ts';
 import {
   type Sources,
@@ -70,7 +66,7 @@ type LatencyArgs = {
 
 type StoryArgs = Required<Omit<FixtureSize, 'seed'>> & LatencyArgs;
 
-type Session = Sources & { projection: Projection };
+type Session = Sources & { projection: Projection.Projection };
 
 const formatCount = (value: number) => value.toLocaleString('en-US');
 
@@ -81,13 +77,12 @@ const OPENALEX_API_KEY = import.meta.env.VITE_OPENALEX_API_KEY || undefined;
 const openSession = (size: FixtureSize, latency: number, refResolver: Ref.Resolver, spaceId?: SpaceId) =>
   Effect.gen(function* () {
     const opened = yield* openSources(size);
-    const projection = yield* makeProjection({
+    const projection = yield* Projection.make({
       mounts,
-      adapters: opened.adapters,
+      adapters: withLatencies(opened.adapters, latency),
       ids: opened.ids,
       refResolver,
       spaceId,
-      latency,
     });
     return { ...opened, projection };
   });
@@ -150,7 +145,8 @@ const DefaultStory = ({ organizations, contacts, orders, products, latency }: St
       .addSchema(Organization.Organization)
       .addSchema(Person.Person)
       .addSchema(SalesOrder)
-      .addSchema(Product);
+      .addSchema(Product)
+      .addSchema(OrderItem);
     return openSession({ organizations, contacts, orders, products }, latency, types);
   }, [organizations, contacts, orders, products, latency]);
   const { value: session, error } = useScoped(open);
@@ -205,10 +201,13 @@ const PUBLICATIONS: RecordList = {
   none: 'No publications.',
   query: { by: 'people', of: worksOf },
   starrable: true,
-  pdfOf: (object) => (Obj.instanceOf(Work, object) ? object.pdf : undefined),
+  pdfOf: (object) => (Obj.instanceOf(Publication.Publication, object) ? object.pdf : undefined),
   describe: (object) =>
-    Obj.instanceOf(Work, object)
-      ? { label: object.title, details: [String(object.year), `${formatCount(object.citations)} citations`] }
+    Obj.instanceOf(Publication.Publication, object)
+      ? {
+          label: object.title ?? object.id,
+          details: [String(object.year), `${formatCount(object.citations)} citations`],
+        }
       : undefined,
 };
 
@@ -227,8 +226,13 @@ const OpenAlexStory = ({ fixture, latency }: OpenAlexStoryProps) => {
         const refResolver = new StaticRefResolver()
           .addSchema(Organization.Organization)
           .addSchema(Person.Person)
-          .addSchema(Work);
-        const projection = yield* makeProjection({ mounts: [openAlexMount], adapters, ids, refResolver, latency });
+          .addSchema(Publication.Publication);
+        const projection = yield* Projection.make({
+          mounts: [OpenAlexMount.mount],
+          adapters: withLatencies(adapters, latency),
+          ids,
+          refResolver,
+        });
         return { projection, annotations: yield* Effect.promise(() => createAnnotations(space)) };
       }),
     [space, fixture, latency],
@@ -295,8 +299,13 @@ const PublicationsStory = ({ fixture, latency }: OpenAlexStoryProps) => {
         const refResolver = new StaticRefResolver()
           .addSchema(Organization.Organization)
           .addSchema(Person.Person)
-          .addSchema(Work);
-        const projection = yield* makeProjection({ mounts: [openAlexMount], adapters, ids, refResolver, latency });
+          .addSchema(Publication.Publication);
+        const projection = yield* Projection.make({
+          mounts: [OpenAlexMount.mount],
+          adapters: withLatencies(adapters, latency),
+          ids,
+          refResolver,
+        });
         return { projection, annotations: yield* Effect.promise(() => createAnnotations(space)) };
       }),
     [space, fixture, latency],
@@ -417,7 +426,7 @@ const createNotes = (space: Space, presence?: Notes['presence']): Notes => ({
 });
 
 type SpaceSession = Session & {
-  mounted: MountedProjection;
+  mounted: ProjectionMount.Mounted;
   annotations: Annotations;
   notes: Notes;
 };
@@ -443,7 +452,7 @@ const openSpaceSession = (
       space.db.graph.createRefResolver({ context: { space: space.id } }),
       space.id,
     );
-    const mounted = yield* mountProjection(space.db, session.projection);
+    const mounted = yield* ProjectionMount.mount(space.db, session.projection);
     if (!seed) {
       yield* awaitAnnotations(space);
     }
@@ -541,13 +550,272 @@ const SpaceBrowser = ({ space, seed, organizations, contacts, orders, products, 
   );
 };
 
+type SchemaArgs = {
+  /** What is mounted: the two databases of the other stories, or the web API. */
+  source: 'databases' | 'openalex';
+};
+
+/** The types the fixture mounts feed, which a space need not have registered before. */
+const MOUNTABLE_TYPES = [
+  Organization.Organization,
+  Person.Person,
+  SalesOrder,
+  Product,
+  OrderItem,
+  Publication.Publication,
+];
+
+const ALL_TYPES = Query.select(Filter.type(Type.Type)).from(EchoScope.space(), EchoScope.registry());
+
+type SchemaSession = {
+  before: Type.AnyEntity[];
+  after: Type.AnyEntity[];
+  mounts: Mount.Mount[];
+};
+
+/** Reads the types of a space, mounts the source with the types it brings, and reads them again. */
+const openSchemaSession = (space: Space, source: SchemaArgs['source']) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => space.waitUntilReady());
+    const readTypes = Effect.promise(() => space.db.query(ALL_TYPES).run());
+    const before = yield* readTypes;
+
+    const mounted = source === 'openalex' ? [OpenAlexMount.mount] : mounts;
+    const { adapters, ids } =
+      source === 'openalex'
+        ? yield* openAlex({ institutions: 10, authors: 100, works: 100 })
+        : yield* openSources({ organizations: 10, contacts: 100, orders: 100, products: 10 });
+    const known = new Set(before.map((type) => Type.getTypename(type)));
+    const fed = badgesOf(mounted);
+    const brought = MOUNTABLE_TYPES.filter((type) => {
+      const typename = Type.getTypename(type);
+      return typename in fed && !known.has(typename);
+    });
+    // A mount registers no types itself, and a row whose type is unknown cannot be read.
+    const { registry } = space.db.graph;
+    yield* Effect.acquireRelease(
+      Effect.sync(() => registry.add(brought)),
+      () => Effect.sync(() => brought.forEach((type) => registry.remove(type.id))),
+    );
+    const refResolver = space.db.graph.createRefResolver({ context: { space: space.id } });
+    const projection = yield* Projection.make({ mounts: mounted, adapters, ids, refResolver, spaceId: space.id });
+    yield* ProjectionMount.mount(space.db, projection);
+
+    return { before, after: yield* readTypes, mounts: mounted } satisfies SchemaSession;
+  });
+
+/** The names of the mounts that feed each type, by typename. */
+const badgesOf = (mounted: readonly Mount.Mount[]): Record<string, string> => {
+  const badges: Record<string, string> = {};
+  for (const { name, label = name, types } of mounted) {
+    for (const { typename } of types) {
+      badges[typename] = typename in badges ? `${badges[typename]}, ${label}` : label;
+    }
+  }
+  return badges;
+};
+
+/** Leaves out the types ECHO keeps for itself; a mounted type need not be marked as the user's own. */
+const isShown = (type: Type.AnyEntity, badges: Record<string, string>) =>
+  Type.getTypename(type) in badges || Annotation.UserType.get(Type.getSchema(type)).pipe(Option.isSome);
+
+/** The types of one space, before and after foreign sources are mounted into it. */
+const SchemaStory = ({ source }: SchemaArgs) => {
+  const [space] = useSpaces();
+  const open = useMemo(() => space && openSchemaSession(space, source), [space, source]);
+  const { value: session, error } = useScoped(open);
+  const columns = useMemo(() => {
+    if (!session) {
+      return undefined;
+    }
+    const badges = badgesOf(session.mounts);
+    return [
+      { title: 'Before', types: session.before.filter((type) => isShown(type, badges)) },
+      { title: 'After', types: session.after.filter((type) => isShown(type, badges)), badges },
+    ];
+  }, [session]);
+
+  if (!columns) {
+    return <Status error={error} progress='Creating a space and mounting the source…' />;
+  }
+
+  return (
+    <Layout.Grid cols={2} classNames='size-full divide-x divide-separator'>
+      {columns.map(({ title, types, badges }) => (
+        <Panel.Root key={title} data-testid={`orm.schema.${title.toLowerCase()}`}>
+          <Panel.Header>
+            <Toolbar.Root>
+              <Toolbar.Text>{title}</Toolbar.Text>
+            </Toolbar.Root>
+          </Panel.Header>
+          <Panel.Body>
+            <SchemaDiagram.Root classNames='h-full' types={types} badges={badges} />
+          </Panel.Body>
+        </Panel.Root>
+      ))}
+    </Layout.Grid>
+  );
+};
+
+type ColumnsOptions = {
+  mounted: readonly Mount.Mount[];
+  types: Type.AnyEntity[];
+  latency: number;
+};
+
+/** Mounts sources into a space, and gives what the column browser reads them from. */
+const openColumns = <E,>(
+  space: Space,
+  connect: Effect.Effect<Pick<OpenAlexMount.Connection, 'adapters' | 'ids'>, E, Scope.Scope>,
+  { mounted, types, latency }: ColumnsOptions,
+) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => space.waitUntilReady());
+    const { adapters, ids } = yield* connect;
+    const refResolver = space.db.graph.createRefResolver({ context: { space: space.id } });
+    const projection = yield* Projection.make({
+      mounts: mounted,
+      adapters: withLatencies(adapters, latency),
+      ids,
+      refResolver,
+      spaceId: space.id,
+    });
+    yield* ProjectionMount.mount(space.db, projection);
+    return ColumnBrowser.createDatabaseSource(space.db, types, {
+      resolveAddresses: makeAddressResolver(mounted, space.id),
+    });
+  });
+
+const DATABASE_TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem];
+
+/** Browses the rows of two foreign databases in columns, each of which leads on from what the one before selects. */
+const ColumnsStory = ({ organizations, contacts, orders, products, latency }: StoryArgs) => {
+  const [space] = useSpaces();
+  const open = useMemo(
+    () =>
+      space &&
+      openColumns(space, openSources({ organizations, contacts, orders, products }), {
+        mounted: mounts,
+        types: DATABASE_TYPES,
+        latency,
+      }),
+    [space, organizations, contacts, orders, products, latency],
+  );
+  const { value: source, error } = useScoped(open);
+  if (!source) {
+    return <Status error={error} progress='Creating a space and mounting two databases…' />;
+  }
+
+  return (
+    <Panel.Root>
+      <Panel.Body>
+        <ColumnBrowser.Root classNames='h-full' source={source} typename={ORGANIZATION} />
+      </Panel.Body>
+      <Panel.Footer classNames='border-t border-separator'>
+        <StatusRow data-testid='orm.fixture'>
+          <LatencyStatus latency={latency} /> · Two SQLite databases mounted into a space: crm with{' '}
+          {formatCount(organizations)} organizations and {formatCount(contacts)} people, sales with{' '}
+          {formatCount(orders)} orders and {formatCount(products)} products.
+        </StatusRow>
+      </Panel.Footer>
+    </Panel.Root>
+  );
+};
+
+/** As many as OpenAlex sends in one answer with one more to tell that there are more, since the public one counts requests. */
+const OPENALEX_LIMIT = 100;
+
+/** Browses institutions, authors and works of a web API in the same columns. */
+const OpenAlexColumnsStory = ({ fixture, latency }: OpenAlexStoryProps) => {
+  const [space] = useSpaces();
+  const open = useMemo(
+    () =>
+      space &&
+      openColumns(space, openAlex(fixture, OPENALEX_API_KEY), {
+        mounted: [OpenAlexMount.mount],
+        types: OpenAlexMount.types,
+        latency,
+      }),
+    [space, fixture, latency],
+  );
+  const { value: source, error } = useScoped(open);
+  if (!source) {
+    return <Status error={error} progress='Opening OpenAlex…' />;
+  }
+
+  return (
+    <Panel.Root>
+      <Panel.Body>
+        <ColumnBrowser.Root
+          classNames='h-full'
+          source={source}
+          typename={ORGANIZATION}
+          limit={OPENALEX_LIMIT}
+          searchDebounceMs={fixture ? undefined : LIVE_DEBOUNCE_MS}
+        />
+      </Panel.Body>
+      <Panel.Footer classNames='border-t border-separator'>
+        <StatusRow data-testid='orm.fixture'>
+          <LatencyStatus latency={latency} /> ·{' '}
+          {fixture
+            ? `A web API with the query syntax of OpenAlex, answered in this page: ${formatCount(fixture.institutions)} institutions, ${formatCount(fixture.authors)} authors and ${formatCount(fixture.works)} works.`
+            : 'api.openalex.org, mounted into a space.'}
+        </StatusRow>
+      </Panel.Footer>
+    </Panel.Root>
+  );
+};
+
+const OpenAlexColumnsFixtureStory = ({ institutions, authors, works, latency }: OpenAlexSize & LatencyArgs) => {
+  const fixture = useMemo(() => ({ institutions, authors, works }), [institutions, authors, works]);
+  return <OpenAlexColumnsStory fixture={fixture} latency={latency} />;
+};
+
+const ORGANIZATION = Type.getTypename(Organization.Organization);
+const PERSON = Type.getTypename(Person.Person);
+
+const COLUMN_TIMEOUT = { timeout: 30_000 };
+
+/** The columns on screen, for a `play`. */
+const drive = (canvasElement: HTMLElement) => {
+  const canvas = within(canvasElement);
+  const columnAt = (index: number) => canvas.getAllByTestId('column-browser.column')[index];
+
+  /** Waits for a column to show `source` and list something of the type, and gives its first card. */
+  const findCard = async (index: number, source: string, type: string) => {
+    await waitFor(() => expect(columnAt(index)?.dataset.source).toBe(source), COLUMN_TIMEOUT);
+    const [card] = await within(columnAt(index)).findAllByTestId('object-card', undefined, COLUMN_TIMEOUT);
+    // A column of one type names it in its header, and its cards do not.
+    await expect(columnAt(index)).toHaveTextContent(type);
+    return card;
+  };
+
+  const pick = async (index: number, option: RegExp) => {
+    await waitFor(() => expect(columnAt(index)).toBeDefined(), COLUMN_TIMEOUT);
+    await userEvent.click(within(columnAt(index)).getByTestId('column-browser.type'));
+    await userEvent.click(await within(document.body).findByRole('option', { name: option }, COLUMN_TIMEOUT));
+  };
+
+  const clickRef = async (card: HTMLElement, path: string) => {
+    const row = within(card)
+      .getAllByTestId('object-card.ref')
+      .find((row) => row.dataset.path === path);
+    if (!row) {
+      throw new Error(`Card has no ref row: ${path}`);
+    }
+    await userEvent.click(row);
+  };
+
+  return { findCard, pick, clickRef };
+};
+
 const meta = {
   title: 'stories/stories-orm/Orm',
   render: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' }), withRegistry],
   parameters: {
     layout: 'fullscreen',
-    translations: [...searchTranslations, ...formTranslations],
+    translations: [...searchTranslations, ...formTranslations, ...explorerTranslations],
   },
   argTypes: {
     latency: { control: { type: 'range', min: 0, max: 2_000, step: 50 } },
@@ -577,6 +845,7 @@ export const Mounted: Story = {
         Person.Person,
         SalesOrder,
         Product,
+        OrderItem,
         Tag.Tag,
         TagIndex.TagIndex,
         Text.Text,
@@ -603,6 +872,7 @@ export const Collaboration: Story = {
         Person.Person,
         SalesOrder,
         Product,
+        OrderItem,
         Tag.Tag,
         TagIndex.TagIndex,
         Text.Text,
@@ -656,4 +926,74 @@ export const PublicationsLive: StoryObj<LatencyArgs> = {
   render: (args) => <PublicationsStory {...args} />,
   args: { latency: 0 },
   decorators: [withAnnotationsSpace],
+};
+
+/**
+ * The types of a space as a diagram, before and after foreign sources are mounted into it. A badge names the mount that
+ * feeds a type, whether the space had the type already or the mount brought it.
+ */
+export const Schema: StoryObj<SchemaArgs> = {
+  render: SchemaStory,
+  args: { source: 'databases' },
+  argTypes: {
+    source: { control: { type: 'inline-radio' }, options: ['databases', 'openalex'] },
+  },
+  decorators: [
+    withClientProvider({
+      types: [Organization.Organization, Person.Person, Event.Event, Repo.Repo],
+      createIdentity: true,
+      createSpace: true,
+    }),
+  ],
+};
+
+/**
+ * The column browser over both databases: a person's orders are in another database than the person, and an order's
+ * items have a key of two columns.
+ */
+export const Browser: Story = {
+  render: ColumnsStory,
+  args: { organizations: 1_000, contacts: 10_000, orders: 50_000, products: 1_000, latency: 250 },
+  decorators: [withClientProvider({ types: DATABASE_TYPES, createIdentity: true, createSpace: true })],
+  play: async ({ canvasElement }) => {
+    const { findCard, pick, clickRef } = drive(canvasElement);
+    const order = Type.getTypename(SalesOrder);
+    const item = Type.getTypename(OrderItem);
+
+    await userEvent.click(await findCard(0, `type:${ORGANIZATION}`, 'Organization'));
+    await userEvent.click(await findCard(1, `incoming:${PERSON}#organization`, 'Person'));
+    await pick(2, /Order via Contact/);
+    await userEvent.click(await findCard(2, `incoming:${order}#contact`, 'Order'));
+    await pick(3, /OrderItem via Order/);
+    await clickRef(await findCard(3, `incoming:${item}#order`, 'OrderItem'), 'product');
+    await findCard(4, 'ref:product', 'Product');
+  },
+};
+
+/** The column browser over the service in the page: an institution, its authors, and the works of one of them. */
+export const BrowserOpenAlex: StoryObj<OpenAlexSize & LatencyArgs> = {
+  name: 'Browser (OpenAlex)',
+  render: OpenAlexColumnsFixtureStory,
+  args: { institutions: 333, authors: 10_000, works: 10_000, latency: 250 },
+  decorators: [withClientProvider({ types: OpenAlexMount.types, createIdentity: true, createSpace: true })],
+  play: async ({ canvasElement }) => {
+    const { findCard, pick, clickRef } = drive(canvasElement);
+    await userEvent.click(await findCard(0, `type:${ORGANIZATION}`, 'Organization'));
+    await userEvent.click(await findCard(1, `incoming:${PERSON}#organization`, 'Person'));
+    await pick(2, /Publication via Authors/);
+    await clickRef(
+      await findCard(2, `incoming:${Type.getTypename(Publication.Publication)}#authors`, 'Publication'),
+      'authors',
+    );
+    await findCard(3, 'ref:authors', 'Person');
+  },
+};
+
+/** The same columns over the public OpenAlex; out of the test runs, as the OpenAlex story is. */
+export const BrowserOpenAlexLive: StoryObj<LatencyArgs> = {
+  name: 'Browser (OpenAlex, live)',
+  tags: ['!test'],
+  render: (args) => <OpenAlexColumnsStory {...args} />,
+  args: { latency: 0 },
+  decorators: [withClientProvider({ types: OpenAlexMount.types, createIdentity: true, createSpace: true })],
 };

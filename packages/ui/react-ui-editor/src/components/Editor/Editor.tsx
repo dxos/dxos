@@ -383,10 +383,7 @@ const EditorSelectionToolbar = ({ classNames }: EditorSelectionToolbarProps) => 
     <SelectionPopup
       content={view.contentDOM}
       scroller={view.scrollDOM}
-      getSelection={() => {
-        const { readOnly, selection } = view.state;
-        return readOnly || selection.main.empty ? undefined : selection.main;
-      }}
+      getSelection={() => (view.state.readOnly || view.state.selection.main.empty ? undefined : view.state.selection)}
       data-testid='editor.selection-toolbar'
     >
       <EditorSelectionActions classNames={classNames} view={view} state={state} />
