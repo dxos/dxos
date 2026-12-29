@@ -26,9 +26,14 @@ import { log } from '@dxos/log';
 import { getDeep } from '@dxos/util';
 
 /**
- * Decouples from random: a tree of generator functions that a `GeneratorAnnotation` names by dotted path.
+ * Decouples from random.
  */
-export type ValueGenerator = Record<string, unknown>;
+export type ValueGenerator<T = any> = Record<string, () => T>;
+
+/**
+ * Namespaces of generator functions, which a `GeneratorAnnotation` names by dotted path.
+ */
+export type GeneratorTree = { readonly [name: string]: ((...args: any[]) => unknown) | GeneratorTree };
 
 const randomBoolean = (p = 0.5) => Math.random() <= p;
 const randomElement = <T>(elements: T[]): T => elements[Math.floor(Math.random() * elements.length)];
@@ -42,7 +47,7 @@ export type TypeSpec = {
  * Create sets of objects.
  */
 export const createObjectFactory =
-  (db: Database.Database, generator: ValueGenerator) =>
+  (db: Database.Database, generator: GeneratorTree) =>
   async (specs: TypeSpec[]): Promise<any[]> => {
     const result: any[] = [];
     for (const { type, count } of specs) {
@@ -85,7 +90,7 @@ export type RelationSpec = {
  * {@link createObjectFactory} for those types first.
  */
 export const createRelationFactory =
-  (db: Database.Database, generator: ValueGenerator) =>
+  (db: Database.Database, generator: GeneratorTree) =>
   async (specs: RelationSpec[]): Promise<any[]> => {
     const result: any[] = [];
     for (const { type, count, data } of specs) {
@@ -140,7 +145,7 @@ export const createRelationFactory =
 /**
  * Set properties based on generator annotation.
  */
-export const createProps = <S extends Type.AnyObj>(generator: ValueGenerator, schema: S, force = false) => {
+export const createProps = <S extends Type.AnyObj>(generator: GeneratorTree, schema: S, force = false) => {
   type T = Type.InstanceType<S>;
   return (data: Entity.Properties<T> = {} as Entity.Properties<T>): Entity.Properties<T> => {
     return SchemaEx.getProperties(Type.getSchema(schema).ast).reduce<Entity.Properties<T>>((obj, property) => {
@@ -158,7 +163,7 @@ export const createProps = <S extends Type.AnyObj>(generator: ValueGenerator, sc
  * Generate value for property.
  */
 const createValue = <S extends Type.AnyObj>(
-  generator: ValueGenerator,
+  generator: GeneratorTree,
   schema: S,
   property: SchemaEx.SchemaProperty,
   force = false,
@@ -278,7 +283,7 @@ export type CreateOptions = {
  * Create an object creation pipeline.
  */
 export const createObjectPipeline = <S extends Type.AnyObj>(
-  generator: ValueGenerator,
+  generator: GeneratorTree,
   type: S,
   { db, force }: CreateOptions,
 ): ((obj: Entity.Properties<Type.InstanceType<S>>) => Effect.Effect<Type.InstanceType<S>, never, never>) => {
@@ -314,7 +319,7 @@ export type ObjectGenerator<T extends AnyProperties> = {
 // TODO(ZaymonFC): Sync generator doesn't work with db; createReferences is async and can't be invoked with `Effect.runSync`.
 // TODO(dmaretskyi): Expose effect API instead of pairs of sync/async APIs.
 export const createGenerator = <S extends Type.AnyObj>(
-  generator: ValueGenerator,
+  generator: GeneratorTree,
   type: S,
   options: Omit<CreateOptions, 'db'> = {},
 ): ObjectGenerator<Type.InstanceType<S>> => {
@@ -332,7 +337,7 @@ export type AsyncObjectGenerator<T> = {
 };
 
 export const createAsyncGenerator = <S extends Type.AnyObj>(
-  generator: ValueGenerator,
+  generator: GeneratorTree,
   type: S,
   options: CreateOptions = {},
 ): AsyncObjectGenerator<Type.InstanceType<S>> => {

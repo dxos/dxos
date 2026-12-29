@@ -3,7 +3,7 @@
 //
 
 import { HighlightStyle, LanguageSupport, LRLanguage, syntaxHighlighting } from '@codemirror/language';
-import { type EditorState, type Extension, StateField } from '@codemirror/state';
+import { type EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { styleTags, tags as t } from '@lezer/highlight';
 import * as Result from 'effect/Result';
@@ -118,9 +118,15 @@ const buildDiagnostics = (state: EditorState, diagnose: NonNullable<OqlOptions['
   ]);
 };
 
+/** Dispatch to run `diagnose` again when what it checks the text against has changed. */
+export const refreshDiagnostics = StateEffect.define<null>();
+
 const diagnostics = (diagnose: NonNullable<OqlOptions['diagnose']>): Extension =>
   StateField.define<DecorationSet>({
     create: (state) => buildDiagnostics(state, diagnose),
-    update: (value, transaction) => (transaction.docChanged ? buildDiagnostics(transaction.state, diagnose) : value),
+    update: (value, transaction) =>
+      transaction.docChanged || transaction.effects.some((effect) => effect.is(refreshDiagnostics))
+        ? buildDiagnostics(transaction.state, diagnose)
+        : value,
     provide: (field) => EditorView.decorations.from(field),
   });

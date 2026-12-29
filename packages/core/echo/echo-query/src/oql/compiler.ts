@@ -4,7 +4,7 @@
 
 import * as Result from 'effect/Result';
 
-import { Filter, Query, type QueryAST, type Tag, type Type } from '@dxos/echo';
+import { Filter, Query, type QueryAST, Ref, type Tag, type Type } from '@dxos/echo';
 import { DXN, type URI } from '@dxos/keys';
 
 import { findTagByToken, formatTag } from '../parser/query-builder.ts';
@@ -84,7 +84,12 @@ type Step =
 /** An edge as the text declared it, from `from` to `to`. */
 type Edge = { readonly from: string; readonly to: string; readonly step: Step };
 
-type Graph = { readonly nodes: Map<string, Node>; readonly edges: Edge[] };
+type Graph = {
+  readonly nodes: Map<string, Node>;
+  readonly edges: Edge[];
+  /** The edge that binds each alias; every FROM item after the first declares its alias with one. */
+  readonly binding: Map<string, Edge>;
+};
 
 const resolveTypename = (name: string, span: Span, options: CompileOptions): URI.URI => {
   const resolved = name.includes('.') ? makeTypeUri(name, span) : options.types?.(name);
@@ -190,28 +195,46 @@ const buildGraph = (items: readonly FromItem[], options: CompileOptions): Graph 
     }
   });
 
-  return { nodes, edges };
+  return { nodes, edges, binding: new Map(edges.map((edge) => [edge.to, edge])) };
 };
 
-const neighbours = (graph: Graph, alias: string): string[] =>
-  graph.edges.flatMap((edge) => (edge.from === alias ? [edge.to] : edge.to === alias ? [edge.from] : []));
+/** Each alias's neighbours, built once so a long chain is walked in linear time. */
+const adjacency = (graph: Graph): Map<string, string[]> => {
+  const adjacent = new Map<string, string[]>([...graph.nodes.keys()].map((alias) => [alias, []]));
+  for (const edge of graph.edges) {
+    adjacent.get(edge.from)?.push(edge.to);
+    adjacent.get(edge.to)?.push(edge.from);
+  }
+  return adjacent;
+};
 
 /**
  * The aliases in walk order, ending at `selected`.
  */
 const orient = (graph: Graph, selected: Node, constrained: ReadonlySet<string>): string[] => {
+  const adjacent = adjacency(graph);
+  const neighbours = (alias: string): string[] => adjacent.get(alias) ?? [];
   for (const node of graph.nodes.values()) {
-    if (neighbours(graph, node.alias).length > 2) {
+    if (neighbours(node.alias).length > 2) {
       fail(`the FROM list branches at ${node.alias}; it must form one chain`, node.span);
     }
   }
 
-  const walkFrom = (start: string, previous?: string): string[] => {
-    const next = neighbours(graph, start).filter((alias) => alias !== previous);
-    return next.length === 0 ? [start] : [start, ...walkFrom(next[0], start)];
+  const walkFrom = (start: string, origin: string): string[] => {
+    const walk = [start];
+    let previous = origin;
+    for (;;) {
+      const current = walk[walk.length - 1];
+      const next = neighbours(current).find((alias) => alias !== previous);
+      if (next === undefined) {
+        return walk;
+      }
+      previous = current;
+      walk.push(next);
+    }
   };
 
-  const sides = neighbours(graph, selected.alias).map((alias) => walkFrom(alias, selected.alias));
+  const sides = neighbours(selected.alias).map((alias) => walkFrom(alias, selected.alias));
   if (sides.length < 2) {
     return [...(sides[0] ?? []).reverse(), selected.alias];
   }
@@ -233,8 +256,8 @@ const typeFilter = (typename: URI.URI | undefined): QueryAST.Filter | undefined 
   typename === undefined ? undefined : { type: 'object', typename, props: {} };
 
 const traverse = (graph: Graph, anchor: QueryAST.Query, from: string, to: string): QueryAST.Query => {
-  const forward = graph.edges.find((edge) => edge.from === from && edge.to === to);
-  if (forward) {
+  const forward = graph.binding.get(to);
+  if (forward?.from === from) {
     const step = forward.step;
     switch (step.kind) {
       case 'reference':
@@ -248,8 +271,8 @@ const traverse = (graph: Graph, anchor: QueryAST.Query, from: string, to: string
     }
   }
 
-  const reverse = graph.edges.find((edge) => edge.from === to && edge.to === from);
-  if (!reverse) {
+  const reverse = graph.binding.get(from);
+  if (reverse?.from !== to) {
     throw new Error(`no edge between ${from} and ${to}`);
   }
   const step = reverse.step;
@@ -321,7 +344,18 @@ const resolveValue = (value: Value, options: CompileOptions): unknown => {
   if (value.index > params.length) {
     return fail(`no value for parameter $${value.index}`, value.span);
   }
-  return params[value.index - 1];
+  const param = params[value.index - 1];
+  // The engine compares a stored reference with an encoded one, never with a live `Ref`.
+  if (Ref.isRef(param)) {
+    return param.noInline().encode();
+  }
+  if (typeof param === 'object' && param !== null) {
+    return fail(
+      `parameter $${value.index} is an object; pass a string, number, boolean, null or reference`,
+      value.span,
+    );
+  }
+  return param;
 };
 
 const resolveTag = (label: string, span: Span, options: CompileOptions): string => {
@@ -564,6 +598,9 @@ const single = (path: Path, what: string): string =>
 const analyzeProjection = (select: Select, graph: Graph, mode: 'top' | 'subquery'): AnalyzedProjection => {
   const { projection } = select;
   if (projection.kind === 'star') {
+    if (select.groupBy) {
+      fail('SELECT * cannot be grouped; select the GROUP BY properties and an aggregate', projection.span);
+    }
     if (select.from.length !== 1 || mode === 'subquery') {
       fail('SELECT * needs a FROM list of one item; name the alias to select', projection.span);
     }

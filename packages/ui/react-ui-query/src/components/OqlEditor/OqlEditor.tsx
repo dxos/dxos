@@ -2,18 +2,18 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Extension } from '@codemirror/state';
+import { Compartment, type Extension } from '@codemirror/state';
 import * as Result from 'effect/Result';
-import React, { forwardRef, useCallback, useMemo, useRef } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
 import { type Query } from '@dxos/echo';
 import { OQL } from '@dxos/echo-query';
-import { Editor, type EditorController, type EditorViewProps } from '@dxos/react-ui-editor';
+import { Editor, type EditorController, type EditorViewProps, noopController } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
 import { createBasicExtensions, createThemeExtensions } from '@dxos/ui-editor';
 
-import { oql, toDiagnostic } from './oql-extension.ts';
+import { oql, refreshDiagnostics, toDiagnostic } from './oql-extension.ts';
 
 export type OqlResult = Result.Result<Query.Any, OQL.ParseError | OQL.CompileError>;
 
@@ -22,7 +22,7 @@ export type OqlEditorProps = Util.ThemedClassName<
     value?: string;
     readonly?: boolean;
     placeholder?: string;
-    /** Types, tags, parameters and scope the text is compiled against. */
+    /** Types, tags, parameters and scope the text is compiled against; a new object recompiles the text. */
     options?: OQL.CompileOptions;
     /** The compiled query, or why there is none, on every edit and whenever `options` changes. */
     onQueryChange?: (result: OqlResult) => void;
@@ -34,35 +34,65 @@ export type OqlEditorProps = Util.ThemedClassName<
  */
 export const OqlEditor = forwardRef<EditorController, OqlEditorProps>(
   ({ value, readonly, placeholder, options, onChange, onQueryChange, ...props }, forwardedRef) => {
-    // Read through a ref so new options do not rebuild the extensions, which would recreate the view.
+    const [controller, setController] = useState<EditorController | null>(null);
+    useImperativeHandle(forwardedRef, () => controller ?? noopController, [controller]);
+
+    // The view reads these through refs, since rebuilding its extensions recreates it and drops the edited text.
     const optionsRef = useRef(options);
-    optionsRef.current = options;
+    const onQueryChangeRef = useRef(onQueryChange);
+    useEffect(() => {
+      onQueryChangeRef.current = onQueryChange;
+    }, [onQueryChange]);
 
     const handleChange = useCallback(
       (text: string) => {
         onChange?.(text);
-        onQueryChange?.(OQL.toQuery(text, optionsRef.current));
+        onQueryChangeRef.current?.(OQL.toQuery(text, optionsRef.current));
       },
-      [onChange, onQueryChange],
+      [onChange],
     );
 
     const themeMode = Hooks.useThemeMode();
-    const extensions = useMemo<Extension[]>(
-      () => [
-        createBasicExtensions({ readOnly: readonly, lineWrapping: true, placeholder }),
-        createThemeExtensions({ themeMode }),
-        oql({
-          diagnose: (text) => {
-            const result = OQL.toQuery(text, optionsRef.current);
-            return text.trim().length > 0 && Result.isFailure(result) ? toDiagnostic(result.failure) : undefined;
-          },
-        }),
-      ],
-      [readonly, themeMode, placeholder],
+    const [compartments] = useState(() => ({ basic: new Compartment(), theme: new Compartment() }));
+    const basic = useMemo(
+      () => createBasicExtensions({ readOnly: readonly, lineWrapping: true, placeholder }),
+      [readonly, placeholder],
     );
+    const theme = useMemo(() => createThemeExtensions({ themeMode }), [themeMode]);
+
+    // Built once with the first configuration; later ones reach the view through the compartments.
+    const [extensions] = useState<Extension[]>(() => [
+      compartments.basic.of(basic),
+      compartments.theme.of(theme),
+      oql({
+        diagnose: (text) => {
+          const result = OQL.toQuery(text, optionsRef.current);
+          return text.trim().length > 0 && Result.isFailure(result) ? toDiagnostic(result.failure) : undefined;
+        },
+      }),
+    ]);
+
+    const view = controller?.view;
+    useEffect(() => {
+      view?.dispatch({
+        effects: [compartments.basic.reconfigure(basic), compartments.theme.reconfigure(theme)],
+      });
+    }, [view, compartments, basic, theme]);
+
+    // The same text can compile differently, or fail, against new options.
+    useEffect(() => {
+      if (optionsRef.current === options) {
+        return;
+      }
+      optionsRef.current = options;
+      if (view) {
+        view.dispatch({ effects: refreshDiagnostics.of(null) });
+        onQueryChangeRef.current?.(OQL.toQuery(view.state.doc.toString(), options));
+      }
+    }, [view, options]);
 
     return (
-      <Editor.Root ref={forwardedRef} extensions={extensions}>
+      <Editor.Root ref={setController} extensions={extensions}>
         <Editor.View {...props} initialValue={value} onChange={handleChange} />
       </Editor.Root>
     );

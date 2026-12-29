@@ -45,14 +45,20 @@ const BY_LIKELIHOOD = [
   ...OQL.KEYWORDS,
 ].filter((keyword, index, all) => all.indexOf(keyword) === index);
 
+const WORD_CHARACTER = /[A-Za-z_]/;
+
 const NODES_WITHOUT_KEYWORDS = new Set(['String', 'LineComment', 'BlockComment']);
 
 /**
  * The keywords that can stand at `pos`, given the word typed up to it.
  */
 export const completeKeyword = (text: string, pos: number): KeywordCompletion | undefined => {
-  const word = /[A-Za-z_]*$/.exec(text.slice(0, pos))?.[0] ?? '';
-  const from = pos - word.length;
+  // Scanned back from the caret: an end-anchored pattern retries from every letter of a long word.
+  let from = pos;
+  while (from > 0 && WORD_CHARACTER.test(text[from - 1])) {
+    from--;
+  }
+  const word = text.slice(from, pos);
   // A name after `.` or `/` is a property or a type, and a keyword does not continue into more letters.
   if (/[./$0-9]/.test(text[from - 1] ?? '') || /[A-Za-z0-9_]/.test(text[pos] ?? '')) {
     return undefined;
@@ -108,7 +114,7 @@ const keywordSource = (context: CompletionContext): CompletionResult | null => {
 /** The rest of the first keyword for the word at the caret; nothing until a letter is typed. */
 const ghostText = (state: EditorState): string | undefined => {
   const selection = state.selection.main;
-  if (!selection.empty || completionStatus(state) === 'active') {
+  if (state.readOnly || !selection.empty || completionStatus(state) === 'active') {
     return undefined;
   }
   const completion = completeKeyword(state.doc.toString(), selection.head);
@@ -153,7 +159,8 @@ const ghost = ViewPlugin.fromClass(
 
 const acceptGhost: Command = (view) => {
   const text = view.plugin(ghost)?.text;
-  if (!text) {
+  // Unhandled when read-only, so Tab still moves focus out of the editor.
+  if (!text || view.state.readOnly) {
     return false;
   }
   const head = view.state.selection.main.head;

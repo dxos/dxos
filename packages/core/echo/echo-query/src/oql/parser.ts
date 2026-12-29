@@ -58,8 +58,12 @@ export const parse = (text: string): Result.Result<Statement, ParseError> => {
   }
 };
 
+/** Deeper nesting would overflow the call stack before the parser could report where. */
+const MAX_DEPTH = 100;
+
 class Parser {
   #position = 0;
+  #depth = 0;
 
   constructor(
     private readonly _text: string,
@@ -237,7 +241,8 @@ class Parser {
       relationAlias = this.#identifier('alias');
       this.#expectPunct(':');
     }
-    if (this.#peek().kind === 'ident') {
+    // A typename may be a keyword, as `/Parent` is; only the relation's alias must be a plain name.
+    if (this.#peek().kind === 'ident' || this.#peek().kind === 'keyword') {
       typename = this.#typename();
     }
     this.#expectPunct(outgoing ? ']->' : ']-');
@@ -276,7 +281,7 @@ class Parser {
   #not(): Expr {
     const start = this.#peek();
     if (this.#acceptKeyword('NOT')) {
-      const operand = this.#not();
+      const operand = this.#nested(start, () => this.#not());
       return { kind: 'not', operand, span: this.#spanFrom(start) };
     }
     return this.#predicate();
@@ -285,7 +290,7 @@ class Parser {
   #predicate(): Expr {
     const start = this.#peek();
     if (this.#acceptPunct('(')) {
-      const inner = this.#expr();
+      const inner = this.#nested(start, () => this.#expr());
       this.#expectPunct(')');
       return inner;
     }
@@ -342,8 +347,8 @@ class Parser {
         return { kind: 'in-set', path, values, span: this.#spanFrom(start) };
       }
 
-      this.#expectPunct('(', ['SET', '(']);
-      const query = this.#select();
+      const open = this.#expectPunct('(', ['SET', '(']);
+      const query = this.#nested(open, () => this.#select());
       this.#expectPunct(')');
       return { kind: 'in-query', path, query, span: this.#spanFrom(start) };
     }
@@ -459,6 +464,23 @@ class Parser {
     }
     this.#next();
     return Number(token.text);
+  }
+
+  #nested<T>(token: Token, parse: () => T): T {
+    if (this.#depth >= MAX_DEPTH) {
+      throw new ParseError({
+        message: `nesting deeper than ${MAX_DEPTH} levels is not supported`,
+        expected: [],
+        found: this.#raw(token),
+        span: token.span,
+      });
+    }
+    this.#depth++;
+    try {
+      return parse();
+    } finally {
+      this.#depth--;
+    }
   }
 
   #peek(ahead = 0): Token {

@@ -5,7 +5,7 @@
 import * as Result from 'effect/Result';
 import { describe, test } from 'vitest';
 
-import { Aggregate, Filter, Order, Query, Scope, Tag } from '@dxos/echo';
+import { Aggregate, Filter, Obj, Order, Query, Ref, Scope, Tag } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
 
 import { type CompileOptions } from './compiler.ts';
@@ -28,6 +28,7 @@ const QUERIES = [
   'SELECT t.title, COUNT(*) AS n FROM /Task t GROUP BY t.title ORDER BY n DESC',
   'SELECT m FROM /Person p, p -[HasManager]-> m',
   'SELECT r FROM /Person p, p -[r:HasManager]-> m',
+  'SELECT q FROM /Person p, p -[Parent]-> q',
   'SELECT e FROM /Organization o, o <-[EmployedBy]- e',
   "SELECT c FROM /Project p, CHILDREN(p) c WHERE HAS_TAG(c, 'urgent')",
   "SELECT x FROM ANY x WHERE MATCHES(x, 'quarterly report')",
@@ -103,6 +104,29 @@ describe('OQL parser', () => {
   test('a keyword is a valid property name', ({ expect }) => {
     const statement = Result.getOrThrow(parse('SELECT t FROM /Task t WHERE t.parent = 1 AND t.count = 2'));
     expect(print(statement)).toEqual('SELECT t FROM /Task t WHERE t.parent = 1 AND t.count = 2');
+  });
+
+  test('a relation typename may be a keyword', ({ expect }) => {
+    const text = 'SELECT q FROM /Person p, p -[Parent]-> q, q <-[r:Set]- s';
+    expect(print(Result.getOrThrow(parse(text)))).toEqual(text);
+  });
+
+  test('numbers print in the digits the lexer reads', ({ expect }) => {
+    const text =
+      'SELECT p FROM /Person p WHERE p.x = 0.0000001 AND p.y = -1250000000000000000000 LIMIT 1000000000000000000000';
+    const statement = Result.getOrThrow(parse(text));
+    expect(print(statement)).toEqual(text);
+    expect(print(Result.getOrThrow(parse(print(statement))))).toEqual(text);
+  });
+
+  test('nesting past the limit is a parse error with a position', ({ expect }) => {
+    const nested = (depth: number) => `SELECT p FROM /Person p WHERE ${'('.repeat(depth)}p.age > 1${')'.repeat(depth)}`;
+    expect(Result.isSuccess(parse(nested(100)))).toBe(true);
+    const error = Result.getOrThrowWith(Result.flip(parse(nested(20_000))), () => new Error());
+    expect(error.message).toEqual('nesting deeper than 100 levels is not supported');
+    expect(error.span).toMatchObject({ line: 1, column: 131 });
+    const negated = `SELECT p FROM /Person p WHERE ${'NOT '.repeat(20_000)}p.age > 1`;
+    expect(Result.isFailure(parse(negated))).toBe(true);
   });
 
   test('a syntax error says what was expected and where', ({ expect }) => {
@@ -298,6 +322,14 @@ describe('OQL compiler', () => {
     ['SELECT p FROM /Person p ORDER BY p.address.city', 'ORDER BY takes a single property, not a dotted path'],
     ['SELECT p FROM /Person p WHERE p.id > 3', 'id supports = and IN SET only'],
     ['SELECT p FROM /Person p WHERE p.name = $2', 'no value for parameter $2'],
+    [
+      'SELECT * FROM ANY p GROUP BY p.age',
+      'SELECT * cannot be grouped; select the GROUP BY properties and an aggregate',
+    ],
+    [
+      'SELECT * FROM ANY p GROUP BY q.age LIMIT 1',
+      'SELECT * cannot be grouped; select the GROUP BY properties and an aggregate',
+    ],
   ])('rejects %s', ([text, message], { expect }) => {
     expect(failure(text, { params: ['one'] }).message).toEqual(message);
   });
@@ -309,6 +341,25 @@ describe('OQL compiler', () => {
         .select(Filter.type(TestSchema.Task))
         .reference('assignee').ast,
     );
+  });
+
+  test('a reference parameter is encoded and any other object is rejected', ({ expect }) => {
+    const organization = Obj.make(TestSchema.Organization, { name: 'DXOS' });
+    const text = 'SELECT p FROM /Person p WHERE p.employer = $1';
+    expect(ast(text, { params: [Ref.make(organization)] })).toEqual(
+      Query.select(Filter.type(TestSchema.Person, { employer: Filter.eq(Ref.make(organization)) })).ast,
+    );
+    expect(failure(text, { params: [{ name: 'DXOS' }] }).message).toEqual(
+      'parameter $1 is an object; pass a string, number, boolean, null or reference',
+    );
+  });
+
+  test('a long chain compiles in linear time', ({ expect }) => {
+    const steps = 4_000;
+    const from = Array.from({ length: steps }, (_, index) => `a${index}.next a${index + 1}`).join(', ');
+    const started = performance.now();
+    expect(Result.isSuccess(toQuery(`SELECT a${steps} FROM ANY a0, ${from}`, { types }))).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   test('a compile error points at its node', ({ expect }) => {

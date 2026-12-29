@@ -20,8 +20,8 @@ Two properties outrank everything else:
   position, never a no-op: the writer is an agent that cannot tell a dropped condition from a
   correct answer [F-8].
 
-**Today:** none of this is built. `@dxos/echo-query` holds the search-bar parser only, which this
-spec leaves as it is.
+**Today:** the parser, compiler, printer and editor grammar are built in `@dxos/echo-query`, beside
+the search-bar parser, which this spec leaves as it is. `OqlEditor` is in `@dxos/react-ui-query`.
 
 ## Dependencies
 
@@ -216,7 +216,7 @@ feat F-1: Geode base
 
   req F-1.2: An extension is new syntax only. No text that is a valid Geode query changes meaning because of one.
 
-  req F-1.3: Geode features outside the grammar are parse or compile errors that name the feature: method invocation, `IMPORT`, `ELEMENT()`, `entries`/`keys`/`values`, typed `FROM` casts, `<TRACE>` and `<HINT>`, date literals, `LIKE` and `AVG`.
+  req F-1.3: Geode features outside the grammar are parse or compile errors that name the feature: method invocation, `IMPORT`, `ELEMENT()`, `entries`/`keys`/`values`, typed `FROM` casts, `<TRACE>` and `<HINT>`, date literals, `LIKE` and `AVG`. Parentheses, `NOT` and subqueries nested more than 100 deep are a parse error.
 
   req F-1.4: `DISTINCT` is accepted and changes nothing, because a query yields a set of objects.
 ```
@@ -229,7 +229,7 @@ feat F-2: Sources and types
 
   req F-2.2: A typename with a dot is a full typename. Any other name is resolved through `CompileOptions.types`; a name it does not resolve is a compile error that gives the name.
 
-  req F-2.3: `SELECT alias` yields the objects bound to that alias. `SELECT *` is allowed when `FROM` has one item, and means that item's alias.
+  req F-2.3: `SELECT alias` yields the objects bound to that alias. `SELECT *` is allowed when `FROM` has one item, and means that item's alias. `SELECT *` with `GROUP BY` is a compile error.
 
   req F-2.4: A property path in the top-level projection (`SELECT a.x`) is a compile error, since a query yields whole objects. It is allowed in an `IN` subquery [F-4.4] and beside an aggregate [F-6].
 ```
@@ -263,7 +263,7 @@ feat F-4: WHERE
 
   req F-4.4: `a.x IN (SELECT b.y FROM …)` maps to `Filter.in(Query.project(subquery, 'y'))`. The subquery projects exactly one single-segment path.
 
-  req F-4.5: `$n` is replaced by `CompileOptions.params[n - 1]` when compiling. A parameter with no value is a compile error.
+  req F-4.5: `$n` is replaced by `CompileOptions.params[n - 1]` when compiling. A parameter with no value is a compile error. A reference is compared as the engine stores it; any other object is a compile error.
 
   req F-4.6: `a.id = '…'` and `a.id IN SET(…)` map to `Filter.id`. Any other operator on `id` is a compile error.
 ```
@@ -606,4 +606,13 @@ decision D-19: A keyword is offered only where the `Parser` accepts it, in the l
   why: Asking the `Parser` keeps completion in step with the grammar with no second table of what follows what.
   rejected:
     - A hand-written table of the keywords that may follow each keyword.
+```
+
+```mdl
+decision D-20: `SELECT *` with `GROUP BY` is a compile error, a reference parameter is compared as the engine stores it and any other object parameter is a compile error, and nesting deeper than 100 is a parse error. Fills in [D-6] and [D-13].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.3, F-2.3, F-4.5]
+  why: Each was accepted and then dropped, compared wrongly or thrown past the error result, which the writer cannot tell from a correct answer.
 ```

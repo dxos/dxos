@@ -40,10 +40,10 @@ const printSelect = (select: Select): string => {
     parts.push('ORDER BY', select.orderBy.map(printOrderTerm).join(', '));
   }
   if (select.limit !== undefined) {
-    parts.push('LIMIT', String(select.limit));
+    parts.push('LIMIT', printNumber(select.limit));
   }
   if (select.offset !== undefined) {
-    parts.push('OFFSET', String(select.offset));
+    parts.push('OFFSET', printNumber(select.offset));
   }
   return parts.join(' ');
 };
@@ -125,7 +125,28 @@ const printValue = (value: Value): string => {
   if (typeof value.value === 'string') {
     return printString(value.value);
   }
+  if (typeof value.value === 'number') {
+    return printNumber(value.value);
+  }
   return value.value === null ? 'NULL' : String(value.value).toUpperCase();
+};
+
+/** A number in plain decimal digits, since the lexer reads no exponent. */
+const printNumber = (value: number): string => {
+  const text = Object.is(value, -0) ? '-0' : String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
+  if (!match) {
+    return text;
+  }
+  const [, sign, whole, fraction = '', exponent] = match;
+  const digits = whole + fraction;
+  const point = whole.length + Number(exponent);
+  if (point <= 0) {
+    return `${sign}0.${'0'.repeat(-point)}${digits}`;
+  }
+  return point >= digits.length
+    ? `${sign}${digits}${'0'.repeat(point - digits.length)}`
+    : `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 };
 
 const printString = (value: string): string => `'${value.replaceAll("'", "''")}'`;
