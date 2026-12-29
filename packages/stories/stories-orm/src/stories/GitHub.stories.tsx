@@ -93,14 +93,21 @@ const PLACEHOLDER_TOKEN = 'not-a-real-token';
  * The space's connections beside plugin-explorer's views of it: adding a GitHub connection mounts GitHub into the
  * space, and deleting it takes GitHub out.
  */
-const GitHubPluginStory = () => {
+type GitHubPluginStoryProps = {
+  /** What the connection holds: the placeholder of the service in the page, or a token of the public one. */
+  token: string;
+  /** Set for the public service, which counts searches. */
+  searchDebounceMs?: number;
+};
+
+const GitHubPluginStory = ({ token, searchDebounceMs }: GitHubPluginStoryProps) => {
   const [space] = useSpaces();
   const mounted = Hooks.useOptionalAtomCapability(OrmCapabilities.Mounted) ?? [];
   const db = space?.db;
   const source = useMemo(() => db && ColumnBrowser.createDatabaseSource(db, GitHubMount.types), [db]);
   // The Connections settings add the same objects after an OAuth flow.
   const handleAdd = useCallback(() => {
-    const accessToken = Obj.make(AccessToken.AccessToken, { source: 'github.com', token: PLACEHOLDER_TOKEN });
+    const accessToken = Obj.make(AccessToken.AccessToken, { source: 'github.com', token });
     db?.add(
       Obj.make(Connection.Connection, {
         name: 'GitHub',
@@ -108,7 +115,7 @@ const GitHubPluginStory = () => {
         accessToken: Ref.make(accessToken),
       }),
     );
-  }, [db]);
+  }, [db, token]);
   if (!space || !db || !source) {
     return <Loading data={{ space: !!space }} />;
   }
@@ -118,6 +125,8 @@ const GitHubPluginStory = () => {
       source={source}
       types={GitHubMount.types}
       typename={REPO}
+      limit={GITHUB_LIMIT}
+      searchDebounceMs={searchDebounceMs}
       aside={
         <ConnectionsPanel
           db={db}
@@ -130,6 +139,35 @@ const GitHubPluginStory = () => {
     />
   );
 };
+/** Read from the server's environment, so the token is in no story argument, no URL and no file of the repository. */
+const GITHUB_TOKEN = import.meta.env.VITE_GITHUB_TOKEN || undefined;
+
+/** Long enough that typing a word costs the public service, which allows thirty searches a minute, one of them. */
+const LIVE_DEBOUNCE_MS = 500;
+
+/** The same connection over the public GitHub, which answers the unfiltered lists to a token alone. */
+const GitHubLiveStory = () =>
+  GITHUB_TOKEN ? (
+    <GitHubPluginStory token={GITHUB_TOKEN} searchDebounceMs={LIVE_DEBOUNCE_MS} />
+  ) : (
+    <Status progress='Start Storybook with VITE_GITHUB_TOKEN set to a GitHub token to read the public GitHub.' />
+  );
+
+/** The plugins of a space that mounts GitHub from its connection; `fetch` stands in for the network when given. */
+const withGitHubPlugins = (fetch?: (request: Request) => Promise<Response>) =>
+  withPluginManager({
+    plugins: [
+      ...CorePlugins.make(),
+      StorybookPlugin.make({}),
+      ClientPlugin.make({
+        types: [...GitHubMount.types, Connection.Connection, AccessToken.AccessToken, Tag.Tag, TagIndex.TagIndex],
+        onClientInitialized: ({ client }) => initializeIdentity(client),
+      }),
+      GitHubPlugin.make({ fetch }),
+      OrmPlugin.make(),
+    ],
+  });
+
 const REPO = Type.getTypename(Repo.Repo);
 const ISSUE = Type.getTypename(Issue.Issue);
 
@@ -192,23 +230,8 @@ export const Schema: StoryObj = {
 
 /** A connection attaches the mount and deleting it detaches it, over a recorded GitHub in the page. */
 export const Plugin: StoryObj = {
-  render: GitHubPluginStory,
-  decorators: [
-    withPluginManager({
-      plugins: [
-        ...CorePlugins.make(),
-        StorybookPlugin.make({}),
-        ClientPlugin.make({
-          types: [...GitHubMount.types, Connection.Connection, AccessToken.AccessToken, Tag.Tag, TagIndex.TagIndex],
-          onClientInitialized: ({ client }) => initializeIdentity(client),
-        }),
-        GitHubPlugin.make({
-          fetch: makeGitHubService(GITHUB_PLUGIN_FIXTURE, { token: PLACEHOLDER_TOKEN }).fetch,
-        }),
-        OrmPlugin.make(),
-      ],
-    }),
-  ],
+  render: () => <GitHubPluginStory token={PLACEHOLDER_TOKEN} />,
+  decorators: [withGitHubPlugins(makeGitHubService(GITHUB_PLUGIN_FIXTURE, { token: PLACEHOLDER_TOKEN }).fetch)],
   parameters: {
     translations: [...gitHubTranslations, ...explorerTranslations],
   },
@@ -238,5 +261,18 @@ export const Plugin: StoryObj = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete connection' }));
     await waitFor(() => expect(status).toHaveTextContent('Not mounted'), COLUMN_TIMEOUT);
     await waitFor(() => expect(cards()).toHaveLength(0), COLUMN_TIMEOUT);
+  },
+};
+
+/**
+ * The same connection over the public GitHub, with the token of the server's environment; out of the test runs, which
+ * must not depend on the network nor hold a token.
+ */
+export const Live: StoryObj = {
+  tags: ['!test'],
+  render: GitHubLiveStory,
+  decorators: [withGitHubPlugins()],
+  parameters: {
+    translations: [...gitHubTranslations, ...explorerTranslations],
   },
 };
