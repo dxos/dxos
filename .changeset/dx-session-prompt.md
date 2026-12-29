@@ -1,4 +1,5 @@
 ---
+# multiple-changesets: prompt-beside-alarm.md is a bug fix of its own, which also lands separately
 '@dxos/assistant': minor
 '@dxos/plugin-assistant': minor
 ---
