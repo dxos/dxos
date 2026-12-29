@@ -34,6 +34,15 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    # The pinned moon and proto look for their plugins under `ghcr.io/moonrepo`, which refuses pulls since the
+    # organization became `titon` (https://titon.dev/blog/titon-github-rename).
+    # TODO: Remove once `.prototools` pins a moon and a proto that default to `titon`.
+    - name: Point moon and proto at their plugin registry
+      run: |
+        echo "MOON_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"
+        echo "PROTO_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"
+      shell: bash
+
     - name: Use the image's toolchain
       if: ${{ inputs.prebuilt == 'true' }}
       run: |

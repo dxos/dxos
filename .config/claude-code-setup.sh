@@ -13,6 +13,9 @@ cd "$REPO_ROOT"
 
 export PROTO_HOME="${PROTO_HOME:-$HOME/.proto}"
 export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"
+# The pinned versions default to `ghcr.io/moonrepo`, which refuses pulls (see `.github/actions/setup/action.yml`).
+export MOON_BUILTIN_REGISTRY_NAMESPACE=titon
+export PROTO_BUILTIN_REGISTRY_NAMESPACE=titon
 
 log() { printf '\033[1;34m[setup]\033[0m %s\n' "$*"; }
 
