@@ -5,8 +5,8 @@
 import * as Result from 'effect/Result';
 
 import { type Query } from '@dxos/echo';
+import { type QueryLanguage } from '@dxos/echo-query';
 
-import { type QueryLanguage } from '../language.ts';
 import { type Statement } from './ast.ts';
 import { type CompileOptions, compile } from './compiler.ts';
 import { type CompileError, type ParseError } from './errors.ts';
@@ -34,6 +34,6 @@ export const toQuery = (
 };
 
 /**
- * OQL as the contract every query language of this package meets.
+ * OQL as the `QueryLanguage` contract, for a caller that takes any single-query language.
  */
 export const language: QueryLanguage<Statement, ParseError | CompileError, CompileOptions> = { parse, compile, print };

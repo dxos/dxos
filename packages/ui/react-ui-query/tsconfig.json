@@ -27,6 +27,9 @@
       "path": "../../core/echo/echo-graphql"
     },
     {
+      "path": "../../core/echo/echo-oql"
+    },
+    {
       "path": "../../core/echo/echo-query"
     },
     {

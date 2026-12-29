@@ -7,8 +7,8 @@ import type * as Result from 'effect/Result';
 import { type Query } from '@dxos/echo';
 
 /**
- * A text language whose statement compiles to one ECHO query; each language is a subpath of this package.
- * A language that answers with a shaped tree instead, as GraphQL does, is its own package.
+ * A text language whose statement compiles to one ECHO query, as OQL does.
+ * A language that answers with a shaped tree instead, as GraphQL does, does not fit it.
  */
 export interface QueryLanguage<Statement, Failure, Options = undefined> {
   /** Reads the text; the failure locates the fault. */

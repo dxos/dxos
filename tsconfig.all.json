@@ -202,6 +202,9 @@
       "path": "packages/core/echo/echo-native/tsconfig.json"
     },
     {
+      "path": "packages/core/echo/echo-oql/tsconfig.json"
+    },
+    {
       "path": "packages/core/echo/echo-orm/tsconfig.json"
     },
     {

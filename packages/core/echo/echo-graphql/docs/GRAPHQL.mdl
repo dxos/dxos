@@ -8,10 +8,10 @@ version: 0.1.0
 ECHO types, turns each root field of a query into the `Query` AST that `@dxos/echo` builds, and
 reads the nested fields from the objects those queries return.
 
-It is the second text adapter over ECHO queries, after OQL. The two are packaged differently for a
-reason. An OQL statement is one `Query`, and the engine does the rest. A GraphQL query returns a tree
-shaped by its selection set, so it needs a schema, one `Query` per root field, and an executor that
-shapes the result.
+It is the second text adapter over ECHO queries, after OQL, and each is its own package [F-1]. They
+differ in shape. An OQL statement is one `Query`, and the engine does the rest. A GraphQL query
+returns a tree shaped by its selection set, so it needs a schema, one `Query` per root field, and an
+executor that shapes the result.
 
 **Today:** queries only. The package is private. `GraphqlEditor` is in `@dxos/react-ui-query`.
 
@@ -22,7 +22,7 @@ uses org.dxos.echo.query: The `Query` AST each root field compiles to.
 ```
 
 ```mdl
-uses org.dxos.echo-query.oql: The sibling adapter, whose packaging rule [F-1] this spec states.
+uses org.dxos.echo-oql: The sibling adapter, packaged by the same rule [F-1].
 ```
 
 ## Extensions
@@ -126,9 +126,9 @@ component GraphqlEditor
 
 ```mdl
 feat F-1: Packaging
-  req F-1.1: A text language whose statement compiles to one `Query` is a subpath of `@dxos/echo-query` and meets its `QueryLanguage` contract: `parse`, `compile` and `print`.
+  req F-1.1: Each language or standard that ECHO adapts to is its own `@dxos/echo-<name>` package, so that its grammar and its third-party dependencies reach only the callers that use it. `@dxos/echo-graphql` depends on `graphql`.
 
-  req F-1.2: An adapter with its own schema, execution model or runtime dependency is its own `@dxos/echo-<name>` package. `@dxos/echo-graphql` is one: it depends on `graphql`.
+  req F-1.2: An adapter whose statement compiles to one `Query`, as OQL's does, meets the `QueryLanguage` contract of `@dxos/echo-query`: `parse`, `compile` and `print`. GraphQL does not, because its answer is a tree.
 ```
 
 ```mdl
@@ -276,4 +276,12 @@ decision D-8: The story's result pane is the result tree as JSON, where the OQL 
   for: user:richburdon
   affects: [F-5.2]
   why: A GraphQL result is nested by the query, which a flat list would lose.
+```
+
+```mdl
+decision D-9: Every adapter is its own `@dxos/echo-<name>` package, OQL included; publishing a new package is not a reason to keep one inside `@dxos/echo-query`.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-1.1, F-1.2]
+  supersedes: D-2
 ```

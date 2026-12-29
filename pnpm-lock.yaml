@@ -7446,6 +7446,34 @@ importers:
         specifier: workspace:*
         version: link:../../../common/util
 
+  packages/core/echo/echo-oql:
+    dependencies:
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../echo
+      '@dxos/echo-query':
+        specifier: workspace:*
+        version: link:../echo-query
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../../common/keys
+      '@lezer/lr':
+        specifier: ^1.4.10
+        version: 1.4.10
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+    devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../echo-client
+      '@lezer/generator':
+        specifier: 'catalog:'
+        version: 1.8.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/core/echo/echo-orm:
     dependencies:
       '@dxos/async':
@@ -29781,6 +29809,9 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-oql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-oql
       '@dxos/echo-query':
         specifier: workspace:*
         version: link:../../core/echo/echo-query

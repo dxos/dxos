@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { expect, waitFor } from 'storybook/test';
 
 import { type Database, Entity, Filter, Obj, Query, Relation, Scope, Tag } from '@dxos/echo';
-import { OQL } from '@dxos/echo-query';
+import * as OQL from '@dxos/echo-oql';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { type EditorController } from '@dxos/react-ui-editor';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
