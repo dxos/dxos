@@ -10,9 +10,10 @@ import { Filter, Order, Query } from '@dxos/echo';
 import { EchoFeedCodec, KEY_FEED_BRANCH, type QueryAST } from '@dxos/echo-protocol';
 import { ATTR_DELETED, ATTR_META, ATTR_TYPE } from '@dxos/echo/internal';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
-import { FeedStore } from '@dxos/feed';
+import { type Cypher, FeedStore, createInMemoryKeyProvider, createWebCryptoCypher } from '@dxos/feed';
 import { EntityMetaIndex, IndexEngine, type IndexerObject, ObjectSnapshotIndex } from '@dxos/index-core';
 import { DXN, EID, EntityId, SpaceId } from '@dxos/keys';
+import { LogLevel, type LogProcessor, log } from '@dxos/log';
 import { FeedProtocol } from '@dxos/protocols';
 import { QueryReactivity } from '@dxos/protocols/buf/dxos/echo/query_pb';
 
@@ -145,6 +146,60 @@ describe('QueryExecutor', () => {
     // Nothing was indexed, so every item came from the store, and only the branch's.
     const results = await executor.getResults();
     expect(results.map((result) => nameOf(result.documentJson)).sort()).toEqual(['branch-1', 'branch-2']);
+  });
+
+  test('a query by id over every feed leaves out a damaged block and warns of it once', async ({ expect }) => {
+    const id = EntityId.random();
+    const { run, feed } = await setupStoreFeed([
+      EchoFeedCodec.encode({ id, [ATTR_TYPE]: ITEM_TYPE, name: 'before' }),
+      new TextEncoder().encode('not JSON'),
+      EchoFeedCodec.encode({ id, name: 'after' }),
+    ]);
+    const warnings: unknown[] = [];
+    const collect: LogProcessor = (_, entry) => {
+      if (entry.level === LogLevel.WARN && entry.message?.includes('not JSON')) {
+        warnings.push(entry.computedContext);
+      }
+    };
+    onTestFinished(log.addProcessor(collect));
+
+    expect(await run(Filter.id(id))).toEqual([[id, 'after']]);
+    expect(await run(Filter.id(EntityId.random()))).toEqual([]);
+    await expect(run(Filter.everything())).rejects.toThrow(SyntaxError);
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        feedId: feed.feedId,
+        blocks: JSON.stringify([{ blockId: FeedProtocol.formatBlockId('actor-id', 1), position: null }]),
+      }),
+    ]);
+  });
+
+  test('a query by id fails on an encrypted block that does not open to JSON', async ({ expect }) => {
+    const id = EntityId.random();
+    const { run } = await setupStoreFeed(
+      [EchoFeedCodec.encode({ id, [ATTR_TYPE]: ITEM_TYPE, name: 'item' }), new TextEncoder().encode('not JSON')],
+      createWebCryptoCypher({ keyProvider: await createInMemoryKeyProvider() }),
+    );
+    await expect(run(Filter.id(id))).rejects.toThrow(SyntaxError);
+  });
+
+  // SQLite parses JSON to 1000 levels only, so the index of item ids does not know these blocks.
+  test('a query by id finds a new object nested 1100 levels deep', async ({ expect }) => {
+    const id = EntityId.random();
+    const { run } = await setupStoreFeed([
+      EchoFeedCodec.encode({ id, [ATTR_TYPE]: ITEM_TYPE, name: 'deep', body: nested(1_100) }),
+    ]);
+    expect(await run(Filter.id(id))).toEqual([[id, 'deep']]);
+    expect(await run(Filter.id(EntityId.random()))).toEqual([]);
+  });
+
+  test('a query by id gives the new version of an object updated to 1100 levels', async ({ expect }) => {
+    const id = EntityId.random();
+    const { run } = await setupStoreFeed([
+      EchoFeedCodec.encode({ id, [ATTR_TYPE]: ITEM_TYPE, name: 'before' }),
+      EchoFeedCodec.encode({ id, [ATTR_TYPE]: ITEM_TYPE, name: 'after', body: nested(1_100) }),
+    ]);
+    expect(await run(Filter.id(id))).toEqual([[id, 'after']]);
   });
 
   test('a limited backward walk gives the items of the whole walk and returns only their blocks', async ({
@@ -517,4 +572,56 @@ const setupFeed = async (count: number, branchOf: (index: number) => string | un
     }),
   );
   return { runtime, indexEngine, feedUri: EID.make({ spaceId, entityId: queueId }), objectIds };
+};
+
+const ITEM_TYPE = DXN.make('com.example.type.item', '0.1.0');
+
+const nested = (levels: number): Record<string, unknown> => {
+  let value: Record<string, unknown> = {};
+  for (let level = 1; level < levels; level++) {
+    value = { value };
+  }
+  return value;
+};
+
+/** A feed with indexing disabled that holds `payloads`, and a query over every feed of its space. */
+const setupStoreFeed = async (payloads: readonly Uint8Array[], cypher?: Cypher) => {
+  const { runtime, dispose } = createTestSqliteRuntime();
+  onTestFinished(() => dispose());
+  const spaceId = SpaceId.random();
+  const feed = { spaceId, feedId: EntityId.random(), feedNamespace: FeedProtocol.WellKnownNamespaces.data };
+  const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const indexEngine = new IndexEngine(sql);
+      yield* indexEngine.migrate();
+      const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: false, cypher });
+      yield* feedStore.migrate();
+      yield* feedStore.setFeedOptions({ ...feed, options: { indexing: { enabled: false } } });
+      for (const data of payloads) {
+        yield* feedStore.appendLocal([{ ...feed, data }]);
+      }
+      return { indexEngine, feedStore };
+    }),
+  );
+  const run = async (filter: Filter.Any) => {
+    const executor = new QueryExecutor({
+      indexEngine,
+      runtime,
+      automergeHost: new AutomergeHost({ runtime }),
+      spaceStateManager: new SpaceStateManager({ runtime }),
+      queryId: 'test',
+      query: Query.select(filter).from([{ _tag: 'space', spaceId, includeAllFeeds: true }]).ast,
+      reactivity: QueryReactivity.ONE_SHOT,
+      executor: 'memory',
+      feedStore,
+    });
+    await executor.open();
+    onTestFinished(async () => {
+      await executor.close();
+    });
+    await executor.execQuery();
+    return (await executor.getResults()).map((result) => [result.id, nameOf(result.documentJson)]);
+  };
+  return { run, feed };
 };
