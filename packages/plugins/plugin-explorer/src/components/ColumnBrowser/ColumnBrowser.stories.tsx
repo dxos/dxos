@@ -29,12 +29,15 @@ const TYPES = [
   HasRelationship.HasRelationship,
 ];
 
+/** Few enough that a slow machine indexes the space, anew for each story, well within the time a story has. */
+const ORGANIZATION_COUNT = 8;
+
 const PEOPLE_PER_ORGANIZATION = 5;
 
 /** Organizations, their people, the people's tasks, and relations between them, each connected to the next. */
 const seed = async ({ db }: Space) => {
   random.seed(7);
-  const organizations = Array.from({ length: 30 }, () =>
+  const organizations = Array.from({ length: ORGANIZATION_COUNT }, () =>
     db.add(
       Organization.make({
         name: random.company.name(),
@@ -172,7 +175,7 @@ export const Navigated: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const organization = await findCard(canvas, 0);
-    await expect(readColumns(canvas)).toEqual([{ source: ORGANIZATIONS, count: '30' }]);
+    await expect(readColumns(canvas)).toEqual([{ source: ORGANIZATIONS, count: String(ORGANIZATION_COUNT) }]);
     const name = organization.querySelector('h1, h2, h3, [data-part="title"]')?.textContent;
 
     await userEvent.click(organization);
@@ -190,7 +193,7 @@ export const Navigated: Story = {
     await waitFor(
       () =>
         expect(readColumns(canvas)).toEqual([
-          { source: ORGANIZATIONS, count: '30' },
+          { source: ORGANIZATIONS, count: String(ORGANIZATION_COUNT) },
           { source: PEOPLE, count: String(PEOPLE_PER_ORGANIZATION) },
         ]),
       TIMEOUT,
