@@ -4,12 +4,15 @@
 
 import { type Database, EID, Obj, Query, View } from '@dxos/echo';
 import { log } from '@dxos/log';
-import { statusIcon, statusTextStyle } from '@dxos/react-ui-task';
-import { Task } from '@dxos/types';
+import { describePullRequest, statusIcon, statusTextStyle } from '@dxos/react-ui-task';
+import { PullRequest, Task } from '@dxos/types';
 import { type AnchorTarget, type LiveItemsSource } from '@dxos/ui-editor';
 
-/** What an outline's chip says of an object beyond its name: a task's chip leads with its status. */
+/** What an outline's chip says of an object beyond its name: a task's status, a pull request's state and approval. */
 export const describeLink = (object: Obj.Unknown): AnchorTarget | undefined => {
+  if (Obj.instanceOf(PullRequest.PullRequest, object)) {
+    return describePullRequest(object);
+  }
   if (!Obj.instanceOf(Task.Task, object)) {
     return undefined;
   }

@@ -17,14 +17,17 @@ import { type Space, SpaceState } from '@dxos/react-client/echo';
 
 import { GitHubOperation } from '#types';
 
-import { REFRESH_INTERVAL_MS, queryUnboundInFlightPullRequests } from '../operations/refresh.ts';
+import { REFRESH_INTERVAL_MS, queryUnpolledPullRequests } from '../operations/refresh.ts';
+import { withPollClaim } from './poll-claim.ts';
+import { canWriteSpace, writeContext } from './writable.ts';
 
 /** Delay before the first client-side refresh after a space opens, so startup work settles first. */
 const INITIAL_REFRESH_DELAY_MS = 10_000;
 
 /**
  * Periodically runs `RefreshPullRequests` in open spaces while the app is running, so unbound pull
- * requests stay current in local sessions where remote timer triggers are not executed.
+ * requests stay current in local sessions where remote timer triggers are not executed. The tabs of one
+ * browser share the work, and a tab that comes back into view catches up at once.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -32,25 +35,29 @@ export default Capability.makeModule(
       return [];
     }
 
+    const capabilities = yield* Capability.Service;
     const client = yield* ClientCapabilities.Client;
     const invoker = yield* Capabilities.OperationInvoker;
     const started = new Map<string, Fiber.Fiber<void, never>>();
 
     const pollOnce = (space: Space) =>
       Effect.gen(function* () {
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        if (document.visibilityState === 'hidden') {
           return;
         }
-        const inFlight = yield* queryUnboundInFlightPullRequests().pipe(Effect.provide(Database.layer(space.db)));
-        if (inFlight.length === 0) {
+        if (!canWriteSpace(writeContext(capabilities), space.id)) {
           return;
         }
-        const { error } = yield* Effect.promise(() =>
-          invoker.invokePromise(GitHubOperation.RefreshPullRequests, {}, { spaceId: space.id }),
+        const unpolled = yield* queryUnpolledPullRequests().pipe(Effect.provide(Database.layer(space.db)));
+        if (unpolled.length === 0) {
+          return;
+        }
+        const refresh = invoker.invoke(GitHubOperation.RefreshPullRequests, {}, { spaceId: space.id });
+        yield* withPollClaim(localStorage, space.id, Date.now(), refresh).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => log.info('periodic pull request refresh skipped', { spaceId: space.id, error })),
+          ),
         );
-        if (error) {
-          log.info('periodic pull request refresh skipped', { spaceId: space.id, error });
-        }
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.sync(() => log.warn('pull request poll failed', { spaceId: space.id, cause })),
@@ -84,8 +91,19 @@ export default Capability.makeModule(
     const subscription = client.spaces.subscribe(syncSpaces);
     syncSpaces(client.spaces.get());
 
+    const catchUp = () => {
+      if (document.visibilityState === 'visible') {
+        client.spaces
+          .get()
+          .filter((space) => started.has(space.id))
+          .forEach((space) => Effect.runFork(pollOnce(space)));
+      }
+    };
+    document.addEventListener('visibilitychange', catchUp);
+
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
+        document.removeEventListener('visibilitychange', catchUp);
         subscription.unsubscribe();
         yield* Effect.forEach(started.values(), (fiber) => Fiber.interrupt(fiber), { discard: true });
         started.clear();

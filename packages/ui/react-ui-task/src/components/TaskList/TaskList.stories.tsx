@@ -305,6 +305,12 @@ const seedArtifacts = (): Task.Task[] => {
     headBranch: 'task-artifacts',
     additions: 214,
     deletions: 38,
+    headSha: 'head',
+    updatedAt: '2026-12-27T20:03:35Z',
+    reviews: {
+      updatedAt: '2026-12-27T20:03:35Z',
+      verdicts: [{ login: 'riley', state: 'approved', at: '2026-12-27T20:03:35Z', commit: 'head' }],
+    },
   });
 
   const imageBytes = makePngBytes();
@@ -1289,6 +1295,12 @@ export const TestArtifactPreviews: Story = {
     const centre = (rect: DOMRect) => rect.top + rect.height / 2;
     await expect(
       Math.abs(centre(pill.pill.getBoundingClientRect()) - centre(titleCell(row).getBoundingClientRect())),
+    ).toBeLessThan(4);
+    // Approval sits after the pill, on the same line, and adds no text to it.
+    const approval = found(row.querySelector<HTMLElement>('[data-testid="pull-request.approval"]'), 'Approval');
+    await expect(approval.getAttribute('aria-label')).toContain('riley');
+    await expect(
+      Math.abs(centre(approval.getBoundingClientRect()) - centre(pill.pill.getBoundingClientRect())),
     ).toBeLessThan(4);
 
     await open('#12752', 'artifact-preview.pullRequest');
