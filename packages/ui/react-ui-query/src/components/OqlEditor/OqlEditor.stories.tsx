@@ -241,6 +241,15 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
             <OqlEditor ref={editorRef} autoFocus value={initial} options={options} onChange={setText} />
           </div>
 
+          <div className='overflow-y-auto dx-grow' data-testid='oql-json'>
+            <JsonHighlighter
+              data={result && Result.isSuccess(result) ? result.success.ast : undefined}
+              classNames='text-xs'
+            />
+          </div>
+        </div>
+
+        <div className='flex flex-col gap-2 p-2 overflow-hidden'>
           <div className={error ? 'text-sm text-error-text' : 'text-sm text-description'} data-testid='oql-status'>
             {error ?? `${rows.length} results`}
           </div>
@@ -256,13 +265,6 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
               );
             })}
           </ul>
-        </div>
-
-        <div className='overflow-y-auto p-2' data-testid='oql-json'>
-          <JsonHighlighter
-            data={result && Result.isSuccess(result) ? result.success.ast : undefined}
-            classNames='text-xs'
-          />
         </div>
       </Panel.Body>
     </Panel.Root>
