@@ -3,8 +3,11 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as AiError from 'effect/ai/AiError';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
@@ -12,7 +15,7 @@ import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
-import { TrajectoryStore } from '@dxos/assistant';
+import { Alarm, SessionStore, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
@@ -27,12 +30,17 @@ EntityId.dangerouslyDisableRandomness();
 
 /** An assistant whose model says `replies`, one a turn. */
 const TestLayer = (...replies: string[]) =>
-  AssistantTestLayer({
-    operationHandlers: AssistantOperationHandlerSet,
-    types: [Agent.Session, Feed.Feed, Message.Message],
-    aiService: ScriptedLanguageModel.scriptedAiService(
+  layerFor(
+    ScriptedLanguageModel.scriptedAiService(
       replies.map((reply) => ({ parts: reply ? [ScriptedLanguageModel.text(reply)] : [] })),
     ),
+  );
+
+const layerFor = (aiService: ReturnType<typeof ScriptedLanguageModel.scriptedAiService>) =>
+  AssistantTestLayer({
+    operationHandlers: AssistantOperationHandlerSet,
+    types: [Agent.Session, Alarm.Alarm, Feed.Feed, Message.Message],
+    aiService,
     extraServices: Layer.sync(Capability.Service, () => {
       const registry = AtomRegistry.make();
       const manager = CapabilityManager.make({ registry });
@@ -101,6 +109,56 @@ describe('SendToSession', () => {
         expect(new Set(answers.map(({ answer }) => answer))).toEqual(new Set(['One.', 'Two.']));
       },
       Effect.provide(TestLayer('One.', 'Two.')),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'answers while the agent has an alarm set for later',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const chat = yield* makeChat;
+        const feed = yield* Database.load(chat.feed);
+        const store = new SessionStore();
+        const alarm = yield* store.setAlarm(feed, { wakeAt: Date.now() + 60 * 60_000, message: 'much later' });
+        const send = (prompt: string) =>
+          Operation.invoke(AssistantOperation.SendToSession, { session: chat.id, prompt }).pipe(
+            Effect.timeoutOption('4 seconds'),
+            Effect.map(Option.getOrElse(() => 'still waiting')),
+          );
+        expect(yield* send('first')).toEqual({ answer: 'One.' });
+        expect(yield* send('second')).toEqual({ answer: 'Two.' });
+        expect((yield* store.loadPending(feed)).pendingAlarms.map(({ id }) => id)).toEqual([alarm.id]);
+      },
+      Effect.provide(TestLayer('One.', 'Two.')),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'fails when the turn fails while an alarm is set for later',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const chat = yield* makeChat;
+        const feed = yield* Database.load(chat.feed);
+        yield* new SessionStore().setAlarm(feed, { wakeAt: Date.now() + 60 * 60_000, message: 'much later' });
+        const exit = yield* Operation.invoke(AssistantOperation.SendToSession, {
+          session: chat.id,
+          prompt: 'first',
+        }).pipe(Effect.exit, Effect.timeoutOption('4 seconds'));
+        expect(Option.map(exit, Exit.isFailure)).toEqual(Option.some(true));
+      },
+      Effect.provide(
+        layerFor(
+          ScriptedLanguageModel.scriptedAiService(() => ({
+            fail: new AiError.AiError({
+              module: 'test',
+              method: 'generateText',
+              reason: new AiError.UnknownError({ description: 'The model is down.' }),
+            }),
+          })),
+        ),
+      ),
       TestHelpers.provideTestContext,
     ),
   );
