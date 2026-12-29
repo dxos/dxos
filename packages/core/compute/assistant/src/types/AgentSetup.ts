@@ -26,6 +26,8 @@ export type MakeProps = Omit<Obj.MakeProps<typeof Agent.Agent>, 'instructions'> 
   instructions: string;
   skills?: Ref.Ref<Skill.Skill>[];
   contextObjects?: Ref.Ref<Obj.Any>[];
+  /** Where the first chat runs (see `Agent.sessionLocation`); set here since a view can open the chat once it is added. */
+  remote?: boolean;
 };
 
 /**
@@ -42,7 +44,7 @@ export const makeInitialized = (
   skill: Skill.Skill | Ref.Ref<Skill.Skill>,
 ): Effect.Effect<Agent.Agent, never, Database.Service> =>
   Effect.gen(function* () {
-    const { skills: propsSkills, contextObjects, ...agentProps } = props;
+    const { skills: propsSkills, contextObjects, remote, ...agentProps } = props;
 
     // Loaded before anything is persisted: a rejected chunk after the first `Database.add` would
     // leave a half-built agent graph behind with nothing to clean it up.
@@ -87,6 +89,7 @@ export const makeInitialized = (
         // Steered through the chat's own channel: instructions render into the system prompt.
         // Identity/attribution comes from the companion link (ref on the agent + parent edge).
         instructions: Ref.make(instructions),
+        ...(remote !== undefined ? { remote } : {}),
       }),
     );
     Agent.linkCompanion({ session: chat, subject: agent });
