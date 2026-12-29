@@ -22,6 +22,42 @@ export type Thread = {
   }[];
 };
 
+/** Characters a thread's title keeps. */
+const TITLE_TEXT = 80;
+
+/**
+ * A Markdown link: a label that may hold a pair of brackets, an address that may hold a pair of parentheses, and a title.
+ * One recorded before links were labelled may be cut inside the address or the title. A label ends at an unclosed
+ * bracket, so that text full of them is not read to its end from each.
+ */
+const LINK =
+  /!?\[((?:[^[\]]|\[[^[\]]*\])*)\]\((?:[^()\s]|\([^()\s]*(?:\)|$))*(?:\s+(?:"[^"]*(?:"|…$)|'[^']*(?:'|…$)))?\s*(?:\)|…?$)/g;
+
+/** `text` as a title: one line, a link as its label, cut to length. */
+export const toTitle = (text: string): string | undefined => {
+  const title = text.replace(LINK, '$1').replace(/\s+/g, ' ').trim();
+  return title.length === 0 ? undefined : title.length > TITLE_TEXT ? `${title.slice(0, TITLE_TEXT - 1)}…` : title;
+};
+
+/** The title of a thread that has none of its own: the start of its request, without the text the system added. */
+export const titleOf = (blocks: readonly ContentBlock.Any[]): string | undefined =>
+  toTitle(
+    blocks
+      .flatMap((block) => (block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : []))
+      .join(' '),
+  );
+
+/** The title of the first of `requests` that has one: a note the system wrote comes before the request it is about. */
+export const requestTitle = (requests: readonly (readonly ContentBlock.Any[])[]): string | undefined => {
+  for (const blocks of requests) {
+    const title = titleOf(blocks);
+    if (title !== undefined) {
+      return title;
+    }
+  }
+  return undefined;
+};
+
 /** Entries a snapshot keeps from the end of a long thread; its first entry (the request) is always kept. */
 export const TAIL_ENTRIES = 12;
 

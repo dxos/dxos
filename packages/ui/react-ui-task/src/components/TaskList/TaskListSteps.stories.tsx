@@ -15,6 +15,7 @@ import { translations } from '#translations';
 import { type TaskStep, type TaskTime } from './steps.ts';
 import { TaskList } from './TaskList.tsx';
 import { type TaskColumn } from './tracks.ts';
+import { type TaskArrangement } from './tree-model.ts';
 
 const COLUMNS: readonly TaskColumn[] = ['gutter', 'status', 'title', 'time'];
 
@@ -42,7 +43,7 @@ const timingsOf = (task: Task.Task, now: number): Record<string, TaskTime> => ({
   s6: { spent: 5_000 },
 });
 
-const StepsStory = ({ anchored = false }: { anchored?: boolean }) => {
+const StepsStory = ({ anchored = false, arrange }: { anchored?: boolean; arrange?: TaskArrangement }) => {
   const [tasks] = useState(() => [
     Task.make({ title: 'Write the launch post', status: 'started' }),
     Task.make({ title: 'Print the labels', status: 'todo' }),
@@ -62,6 +63,8 @@ const StepsStory = ({ anchored = false }: { anchored?: boolean }) => {
         steps={steps}
         timings={timings}
         anchor={anchored ? 's2' : undefined}
+        arrange={arrange}
+        showOrdinals={!!arrange}
         columns={COLUMNS}
         onTaskUpdate={Task.update}
       >
@@ -121,6 +124,20 @@ export const Anchored: Story = {
       'Fill in the sections',
       'Quote the grower',
     ]);
+  },
+};
+
+const reverse: TaskArrangement = (root) => ({ ...root, children: [...root.children].reverse() });
+
+/** A host's own order of the rows: each task keeps the number of its place in the list it was given. */
+export const Arranged: Story = {
+  args: { arrange: reverse },
+  play: async ({ canvasElement }) => {
+    const rows = within(canvasElement).getAllByTestId('taskList.item');
+    await expect(rows[0]).toHaveTextContent('Print the labels');
+    await expect(rows[0]).toHaveTextContent('2');
+    await expect(rows[1]).toHaveTextContent('Write the launch post');
+    await expect(rows[1]).toHaveTextContent('1');
   },
 };
 

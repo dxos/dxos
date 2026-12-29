@@ -11,6 +11,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { type XmlWidgetRegistry } from '@dxos/ui-editor';
 
 import { MarkdownBlock, type MarkdownBlockProps } from './MarkdownBlock.tsx';
+import { useWidgetData } from './widget-data.tsx';
 
 // React's act() warns unless the environment says it is a test.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -84,6 +85,19 @@ describe('MarkdownBlock', () => {
     expect(skipped.container.querySelector('img[src]')).toBeNull();
     expect(skipped.container.textContent).toContain('![pixel](https://example.com/pixel.png)');
     expect(skipped.container.textContent).not.toContain('https://dxos.org');
+  });
+
+  test('a widget reads the value its tag names, and follows it while the text stays the same', async () => {
+    const block = mount();
+    mounted.push(block);
+    const registry: XmlWidgetRegistry = {
+      value: { block: true, Component: ({ data }) => <b>{String(useWidgetData(String(data)))}</b> },
+    };
+    const text = '<value data="1"></value>';
+    await block.render({ text, registry, data: ['first', 'second'] });
+    expect(block.container.querySelector('b')?.textContent).toBe('second');
+    await block.render({ text, registry, data: ['first', 'changed'] });
+    expect(block.container.querySelector('b')?.textContent).toBe('changed');
   });
 
   // CodeMirror stores each line break as one character, so `\r\n` text must be measured the same way.

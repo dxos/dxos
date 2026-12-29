@@ -1,12 +1,12 @@
 ---
 name: pr-description
 description: >-
-  Write or rewrite a pull request description from literal section templates — summary and safety
-  (always), bugfix, architecture, and UI — so every PR body has the same headings, tables and line
-  formats. Architecture diagrams are rendered with plugin-illustrator's DSL CLI, never Mermaid. Use
-  whenever you open a PR, edit a PR body (`gh pr edit --body`, `update_pull_request`), or are asked
-  to write, fix, or review a PR description. The `submit-pr` skill calls this at its "open the PR"
-  step.
+  Write or rewrite a pull request description from literal section templates — summary, API changes
+  and safety (always), bugfix, architecture, and UI — so every PR body has the same headings, tables
+  and line formats. API changes are listed by `.mdl` spec component, with TypeScript snippets.
+  Architecture diagrams are rendered with plugin-illustrator's DSL CLI, never Mermaid. Use whenever
+  you open a PR, edit a PR body (`gh pr edit --body`, `update_pull_request`), or are asked to write,
+  fix, or review a PR description. The `submit-pr` skill calls this at its "open the PR" step.
 ---
 
 # PR descriptions
@@ -17,15 +17,16 @@ columns and fixed words are the same in every PR, so a reviewer finds the same t
 place each time and tooling can parse it.
 
 Pick every template whose trigger matches the diff, then stack them in this order. One PR can be a
-bugfix with a UI aspect and a new dependency between macro components; it then carries all five.
+bugfix with a UI aspect and a new dependency between macro components; it then carries all six.
 
 | Order | Template                                  | Heading           | Applies when                                                                               |
 | ----- | ----------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------ |
 | 1     | [summary](templates/summary.md)           | `## Summary`      | Always.                                                                                    |
 | 2     | [bugfix](templates/bugfix.md)             | `## Bug`          | The PR fixes a defect: wrong behaviour, crash, hang, data loss, regression.                |
-| 3     | [architecture](templates/architecture.md) | `## Architecture` | New code across macro components, a new package or service, or changed edges between them. |
-| 4     | [ui](templates/ui.md)                     | `## UI`           | Anything a user sees changes: styling, layout, a new component, a new or changed flow.     |
-| 5     | [safety](templates/safety.md)             | `## Safety`       | Always. Last, so it reads as the merge checklist.                                          |
+| 3     | [api](templates/api.md)                   | `## API`          | Always. Each changed contract by its spec component, with a TypeScript snippet, or `None.`  |
+| 4     | [architecture](templates/architecture.md) | `## Architecture` | New code across macro components, a new package or service, or changed edges between them. |
+| 5     | [ui](templates/ui.md)                     | `## UI`           | Anything a user sees changes: styling, layout, a new component, a new or changed flow.     |
+| 6     | [safety](templates/safety.md)             | `## Safety`       | Always. Last, so it reads as the merge checklist.                                          |
 
 ## Body skeleton
 
@@ -38,6 +39,10 @@ The assembled body is exactly this, with the conditional sections that do not ap
 …
 
 ## Bug
+
+…
+
+## API
 
 …
 
@@ -79,8 +84,9 @@ Before posting, check that no slot is left and no foreign heading crept in:
 
 ````bash
 grep -n '{{' "$BODY_FILE"                                                     # must print nothing
-grep -n '^#' "$BODY_FILE" | grep -vE '^[0-9]+:(## (Summary|Bug|Architecture|UI|Safety)|### (Discovery and symptoms|Reproduction|Root cause|Fix|Diagram|Dependency changes|Design notes|Screenshots|Demo))$'   # must print nothing
+grep -n '^#' "$BODY_FILE" | grep -vE '^[0-9]+:(## (Summary|Bug|API|Architecture|UI|Safety)|### (Discovery and symptoms|Reproduction|Root cause|Fix|Diagram|Dependency changes|Design notes|Screenshots|Demo))$'   # must print nothing
 grep -n '```mermaid' "$BODY_FILE"                                             # must print nothing
+grep -c '^## API$' "$BODY_FILE"                                               # must print 1
 ````
 
 ## Labels
@@ -118,7 +124,7 @@ git diff --stat "$BASE"...HEAD
 
 - Every claim points at evidence: a test name, a file path, a log line, a measurement, a link.
 - Write each slot per the `readable-prose` skill. Length is earned by content; a one-line fix gets
-  short slots even with five sections.
+  short slots even with six sections.
 - Binaries (screenshots, videos, diagram PNGs) are attached with `gh --attach` so they render inline,
   falling back to the R2 bucket — both per the `hosting-artifacts` skill. Never commit them to make
   them visible.

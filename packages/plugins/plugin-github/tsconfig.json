@@ -121,6 +121,9 @@
       "path": "../../ui/react-ui-query"
     },
     {
+      "path": "../../ui/react-ui-task"
+    },
+    {
       "path": "../../ui/ui-editor"
     },
     {

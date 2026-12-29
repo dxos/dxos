@@ -220,6 +220,8 @@ export type ObjectMultiPickerProps = Omit<PickerBaseProps, 'onCreate'> & {
   'placeholder'?: string;
   /** Chips reorder by drag, or Alt+ArrowLeft/Right on a focused chip. */
   'ordered'?: boolean;
+  /** Options for selected ids that are not among `options`, which name their chips; they are not offered. */
+  'held'?: RefOption[];
   'data-testid'?: string;
   'onValueChange': (ids: string[]) => void;
   /** Persists the create form's values and returns the new option's id, which is then selected. */
@@ -244,6 +246,7 @@ export const ObjectMultiPicker = ({
   onValueChange,
   options,
   ordered,
+  held,
   'data-testid': testId,
 }: ObjectMultiPickerProps) => {
   const { creating, setCreating, items, open, handleOpenChange, startCreate } = usePickerState({
@@ -262,7 +265,9 @@ export const ObjectMultiPicker = ({
     [onCreate, onValueChange, value],
   );
 
-  const selected = value.map((id) => options.find((option) => option.id === id) ?? { id, label: id });
+  const selected = value.map(
+    (id) => [...options, ...(held ?? [])].find((option) => option.id === id) ?? { id, label: id },
+  );
   const { chipProps } = useChipOrder({ value, onValueChange });
   return (
     <Combobox.Root

@@ -37,7 +37,9 @@ import { translationKey } from '#translations';
 import { useAssigneeDisplay } from '../../hooks/index.ts';
 import { UNASSIGNED_ICON } from '../../util/assignee.ts';
 import { type TaskMember, assigneeMenuActions } from '../../util/property-menus.ts';
+import { pullRequestStateIcon } from '../../util/pull-request-icons.ts';
 import { STATUS_ORDER } from '../../util/status-icons.ts';
+import { PullRequestApproval } from '../PullRequestApproval/index.ts';
 import { type TaskPlacement } from './hierarchy.ts';
 import { type TaskStep, type TaskTime } from './steps.ts';
 import { TaskDescription, type TaskDescriptionProps } from './TaskDescription.tsx';
@@ -55,7 +57,14 @@ import {
 } from './TaskRowCells.tsx';
 import { type TaskItemProps, type TaskSelectModifiers, TaskTreeNode } from './TaskTreeNode.tsx';
 import { DEFAULT_COLUMNS, type TaskColumn, TRACK, spanFromTitle } from './tracks.ts';
-import { type TaskGroup, buildTaskGroups, buildTaskTree, flattenVisibleTasks, taskGroupNodeId } from './tree-model.ts';
+import {
+  type TaskArrangement,
+  type TaskGroup,
+  buildTaskGroups,
+  buildTaskTree,
+  flattenVisibleTasks,
+  taskGroupNodeId,
+} from './tree-model.ts';
 import { usePreviewAnchor } from './usePreviewAnchor.ts';
 
 /** Shared empty set, so a list with nothing in flight does not allocate one per render. */
@@ -103,6 +112,12 @@ type TaskListRootProps = PropsWithChildren<{
   steps?: readonly TaskStep[];
   /** Show only the subtree at this task or step, its own row first; `hierarchical` only. */
   anchor?: string;
+  /**
+   * Rearranges the finished tree, for a host with an order of its own or rows it leaves out. A task's ordinal is then
+   * its position in `tasks`, not its place among the rows, so it still names the task. Keep the function's identity
+   * stable while its outcome is the same.
+   */
+  arrange?: TaskArrangement;
   /**
    * Ids of the branches whose sub-tasks are hidden (controlled). Collapsed rather than expanded
    * ids, because a branch is open by default: tracking the expanded set would render a task's new
@@ -173,6 +188,8 @@ type TaskListRootProps = PropsWithChildren<{
    * nothing — so delete is an ordinary contributed action rather than a special case of its own.
    */
   getTaskActions?: (task: Task.Task) => MenuItem[];
+  /** The colour of an actor in the `assignee` column; without one, agents share a colour and people another. */
+  getAssigneeHue?: (actor: Actor.Actor) => Avatar.Hue | undefined;
   /** The agents a row's assignee picker can hand the task to, listed after the people. */
   getDelegateActions?: (task: Task.Task) => MenuItem[];
   /**
@@ -225,6 +242,7 @@ const TaskListRoot = ({
   steps = EMPTY_STEPS,
   timings,
   anchor,
+  arrange,
   groupByStatus = true,
   groups,
   showGroupLabels = true,
@@ -243,6 +261,7 @@ const TaskListRoot = ({
   selectable: selectableProp,
   checked = EMPTY_IDS,
   getTaskActions,
+  getAssigneeHue,
   getDelegateActions,
   onTaskCreate,
   onTaskUpdate,
@@ -321,6 +340,7 @@ const TaskListRoot = ({
       steps={steps}
       timings={timings}
       anchor={anchor}
+      arrange={arrange}
       cells={cells}
       columns={columns}
       // Not gated on `!hierarchical` any more: the tree expresses a status group as a `group` node,
@@ -343,6 +363,7 @@ const TaskListRoot = ({
       selected={selected}
       checked={checked}
       getTaskActions={getTaskActions}
+      getAssigneeHue={getAssigneeHue}
       getDelegateActions={getDelegateActions}
       onCollapseToggle={onCollapseToggle}
       onTaskCreate={onTaskCreate}
@@ -447,6 +468,7 @@ const TaskListContent = (_props: TaskListContentProps) => {
     tasks,
     steps,
     anchor,
+    arrange,
     groupByStatus,
     groups,
     hierarchical,
@@ -482,18 +504,20 @@ const TaskListContent = (_props: TaskListContentProps) => {
   const grouping = !groups && !hierarchical && groupByStatus && showGroupLabels ? STATUS_ORDER : undefined;
 
   // Numbered down the list as rendered, 1..N. Flat either way: an ordinal names a task ("run 3"),
-  // where a `1.2.1` path would renumber a whole branch.
+  // where a `1.2.1` path would renumber a whole branch. An arranged list keeps the numbers of the stored one.
   const ordinals = useMemo(() => {
-    const ordered = groups
-      ? flattenVisibleTasks(buildTaskGroups(groups, hierarchical), collapsed)
-      : grouping
-        ? grouping.flatMap((status) => tasks.filter((task) => (task.status ?? 'todo') === status))
-        : hierarchical
-          ? flattenVisibleTasks(buildTaskTree(tasks, { steps, anchor }), collapsed)
-          : tasks;
+    const ordered = arrange
+      ? tasks
+      : groups
+        ? flattenVisibleTasks(buildTaskGroups(groups, hierarchical), collapsed)
+        : grouping
+          ? grouping.flatMap((status) => tasks.filter((task) => (task.status ?? 'todo') === status))
+          : hierarchical
+            ? flattenVisibleTasks(buildTaskTree(tasks, { steps, anchor }), collapsed)
+            : tasks;
     // Past 99 the number outgrows the gutter, so it is dropped rather than shrunk.
     return new Map(ordered.flatMap((task, index) => (index < MAX_ORDINAL ? [[task.id, index + 1] as const] : [])));
-  }, [tasks, steps, anchor, collapsed, groups, grouping, hierarchical]);
+  }, [tasks, steps, anchor, arrange, collapsed, groups, grouping, hierarchical]);
 
   // One path: every mode renders through `Tree`. A flat list is a tree of depth one, and a status
   // group is a `group` node the machine splices out of its own topology.
@@ -506,6 +530,7 @@ const TaskListContent = (_props: TaskListContentProps) => {
       tasks={tasks}
       steps={steps}
       anchor={anchor}
+      arrange={arrange}
       collapsed={collapsed}
       toggle={hierarchical || !!groups}
       columns={columns}
@@ -878,43 +903,40 @@ const PullRequestTag = ({
   pullRequest: PullRequest.PullRequest;
   anchor: ReturnType<typeof usePreviewAnchor>;
 }) => {
-  const [state] = useObject(pullRequest, 'state');
-  const [number] = useObject(pullRequest, 'number');
+  const [{ state, number, reviews, headSha }] = useObject(pullRequest);
+  const { icon, classNames } = pullRequestStateIcon(state);
   return (
-    <Button.Root
-      {...anchor}
-      hue='neutral'
-      size='sm'
-      classNames='bg-input-surface text-fg font-normal ring-inset ring ring-neutral-border hover:bg-hover-surface hover:ring-info-border'
-      icon='ph--git-pull-request--regular'
-      iconClassNames={pullRequestStateStyle[state]}
-      label={`#${number}`}
-      tabIndex={-1}
-    />
+    <>
+      <Button.Root
+        {...anchor}
+        hue='neutral'
+        size='sm'
+        classNames='bg-input-surface text-fg font-normal ring-inset ring ring-neutral-border hover:bg-hover-surface hover:ring-info-border'
+        icon={icon}
+        iconClassNames={classNames}
+        label={`#${number}`}
+        tabIndex={-1}
+      />
+      <PullRequestApproval approval={PullRequest.getApproval({ reviews, headSha })} iconOnly />
+    </>
   );
 };
 
 PullRequestTag.displayName = 'TaskList.PullRequestTag';
-
-/** GitHub's own state colours, so the icon reads as open, merged or closed at a glance. */
-const pullRequestStateStyle: Record<PullRequest.State, string> = {
-  open: 'text-green-500',
-  merged: 'text-violet-500',
-  closed: 'text-red-500',
-  draft: 'text-fg-muted',
-};
 
 type TaskListAssigneeProps = {
   assignee?: Actor.Actor;
   delegate?: Actor.Actor;
   /** Shows the glyph alone, naming the assignee on hover — for a row where the name crowds the title. */
   iconOnly?: boolean;
+  /** Overrides an actor's colour in the glyph. */
+  getHue?: (actor: Actor.Actor) => Avatar.Hue | undefined;
   /** Takes the glyph's click (a menu trigger), so a session's card opens on hover alone. */
   onClick?: (event: MouseEvent) => void;
 };
 
 const TaskListAssignee = Util.composable<HTMLButtonElement, TaskListAssigneeProps>(
-  ({ assignee, delegate, iconOnly, ...props }, forwardedRef) => {
+  ({ assignee, delegate, iconOnly, getHue, ...props }, forwardedRef) => {
     const { t } = Hooks.useTranslation(translationKey);
     const owner = useAssigneeDisplay(assignee);
     const worker = useAssigneeDisplay(delegate);
@@ -940,6 +962,7 @@ const TaskListAssignee = Util.composable<HTMLButtonElement, TaskListAssigneeProp
     const hue = agent ? 'purple' : 'indigo';
 
     if (iconOnly && label) {
+      const shown = assignee ?? delegate;
       const trigger = props.onClick !== undefined;
       const button = (
         <Button.Root
@@ -962,14 +985,20 @@ const TaskListAssignee = Util.composable<HTMLButtonElement, TaskListAssigneeProp
             <Avatar.Root
               size='xs'
               variant={agent ? 'square' : 'circle'}
-              hue={hue}
+              hue={(shown && getHue?.(shown)) ?? hue}
               icon={agent ? icon : undefined}
               fallback={(assignee ? owner : worker).label}
               label={label}
             />
             {badged && (
               <Badge.Mark data-testid='taskList.item.delegate'>
-                <Avatar.Root fill variant='square' hue='purple' icon={worker.icon} aria-hidden />
+                <Avatar.Root
+                  fill
+                  variant='square'
+                  hue={(delegate && getHue?.(delegate)) ?? 'purple'}
+                  icon={worker.icon}
+                  aria-hidden
+                />
               </Badge.Mark>
             )}
           </Badge.Root>
@@ -1011,11 +1040,14 @@ const TaskListAssigneeControl = ({
   delegate?: Actor.Actor;
 }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { members, people, onTaskUpdate, getDelegateActions } = useTaskListContext('TaskList.AssigneeControl');
+  const { members, people, onTaskUpdate, getAssigneeHue, getDelegateActions } =
+    useTaskListContext('TaskList.AssigneeControl');
   const current = useAssigneeDisplay(assignee);
   const worker = useAssigneeDisplay(delegate);
   if (!onTaskUpdate) {
-    return assignee || delegate ? <TaskListAssignee assignee={assignee} delegate={delegate} iconOnly /> : null;
+    return assignee || delegate ? (
+      <TaskListAssignee assignee={assignee} delegate={delegate} getHue={getAssigneeHue} iconOnly />
+    ) : null;
   }
 
   return (
@@ -1038,6 +1070,7 @@ const TaskListAssigneeControl = ({
         <TaskListAssignee
           assignee={assignee}
           delegate={delegate}
+          getHue={getAssigneeHue}
           iconOnly
           onClick={(event: MouseEvent) => event.stopPropagation()}
         />

@@ -566,3 +566,45 @@ export const Tiles: Story = {
     await waitFor(() => expect(canvas.getByRole('option', { name: 'Blue' })).toHaveAttribute('aria-selected', 'true'));
   },
 };
+
+const MeasuredStory = () => (
+  <div className='max-h-80 overflow-y-auto' data-testid='measured-scroller'>
+    <Listbox.Root items={MANY} virtual='measured'>
+      <Listbox.Content aria-label='Measured'>
+        {MANY.map((item) => (
+          <Listbox.Item key={item.value} item={item} />
+        ))}
+      </Listbox.Content>
+    </Listbox.Root>
+  </div>
+);
+
+/** A `measured` list as tall as its rows, hidden and shown again: its rows measure nothing while hidden. */
+export const HiddenTest: Story = {
+  render: MeasuredStory,
+  play: async ({ canvasElement }) => {
+    const listbox = within(canvasElement).getByRole('listbox', { name: 'Measured' });
+    const scroller = byTestId(canvasElement, 'measured-scroller');
+    const rowHeight = () => listbox.querySelector('[role="option"]')?.getBoundingClientRect().height ?? 0;
+    await waitFor(() => expect(rowHeight()).toBeGreaterThan(0));
+    const height = listbox.getBoundingClientRect().height;
+
+    // The list is told of its rows' size in a report of the same kind, after which it renders.
+    const hidden = new Promise<void>((resolve) => {
+      const observer = new ResizeObserver(([entry]) => {
+        if (entry.borderBoxSize[0].blockSize === 0) {
+          observer.disconnect();
+          resolve();
+        }
+      });
+      observer.observe(listbox);
+    });
+    scroller.style.display = 'none';
+    await hidden;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    scroller.style.display = '';
+
+    await waitFor(() => expect(rowHeight()).toBeGreaterThan(0));
+    await expect(listbox.getBoundingClientRect().height).toBeCloseTo(height, 0);
+  },
+};

@@ -4,13 +4,13 @@
 
 import { type ForeignKey } from '@dxos/echo-protocol';
 import { invariant } from '@dxos/invariant';
-import { DXN, EID, type SpaceId, URI } from '@dxos/keys';
+import { DXN, EFK, EID, type SpaceId, URI } from '@dxos/keys';
 import { assumeType } from '@dxos/util';
 
 import { defineHiddenProperty } from '../common/proxy/define-hidden-property.ts';
 import type { AnyEntity } from '../common/types/index.ts';
 import { MetaId } from '../common/types/model-symbols.ts';
-import { FeedBlockKeysId, type InternalObjectProps, ObjectBranchId, ObjectDatabaseId } from './model.ts';
+import { FeedBlockKeysId, type InternalObjectProps, ObjectBranchId, ObjectDatabaseId, SelfURIId } from './model.ts';
 import { getObjectEchoUri } from './util.ts';
 
 /**
@@ -22,7 +22,8 @@ import { getObjectEchoUri } from './util.ts';
  *                  falls back when no space is available.
  * - `'relative'` — Local EID without space id (`echo:/<entityId>`).
  *
- * Omitting `prefer` preserves the existing behaviour.
+ * Omitting `prefer` preserves the existing behaviour. An entity addressed by an `echo-fk:` URI has no
+ * other form, so every `prefer` returns that address.
  */
 export type GetURIOptions = {
   prefer?: 'named' | 'absolute' | 'relative';
@@ -36,8 +37,9 @@ export const getUri = (entity: AnyEntity, options?: GetURIOptions): URI.URI => {
   const prefer = options?.prefer;
 
   if (prefer === 'named') {
-    const key = (entity as any)[MetaId]?.key;
-    if (key) {
+    assumeType<InternalObjectProps>(entity);
+    const key = entity[MetaId]?.key;
+    if (key && !EFK.isEFK(entity[SelfURIId])) {
       return (DXN.tryMake(`dxn:${key}`) ?? URI.make(key)) as URI.URI;
     }
     const uri = getObjectEchoUri(entity);
@@ -48,6 +50,9 @@ export const getUri = (entity: AnyEntity, options?: GetURIOptions): URI.URI => {
   if (prefer === 'relative') {
     const eid = getObjectEchoUri(entity);
     invariant(eid != null, 'Invalid entity.');
+    if (EFK.isEFK(eid)) {
+      return eid;
+    }
     const entityId = EID.getEntityId(eid);
     return entityId ? EID.make({ entityId }) : eid;
   }
@@ -55,6 +60,9 @@ export const getUri = (entity: AnyEntity, options?: GetURIOptions): URI.URI => {
   if (prefer === 'absolute') {
     const eid = getObjectEchoUri(entity);
     invariant(eid != null, 'Invalid entity.');
+    if (EFK.isEFK(eid)) {
+      return eid;
+    }
     const entityId = EID.getEntityId(eid);
     if (!entityId) {
       return eid;

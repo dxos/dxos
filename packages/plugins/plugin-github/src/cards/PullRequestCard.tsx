@@ -6,11 +6,11 @@ import React from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { useObject } from '@dxos/echo-react';
+import { pullRequestStateIcon } from '@dxos/react-ui-task';
 import * as Icon from '@dxos/react-ui/Icon';
 import { type PullRequest } from '@dxos/types';
 
 import { useSyncPullRequest } from '../hooks/index.ts';
-import { pullRequestStateIcon } from '../pull-request.ts';
 import { GitHubCard } from './GitHubCard.tsx';
 
 /**

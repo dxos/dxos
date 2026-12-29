@@ -24,6 +24,29 @@ export type CheckState = Schema.Schema.Type<typeof CheckState>;
 export const ReviewDecision = Schema.Literals(['approved', 'changes_requested', 'review_required']);
 export type ReviewDecision = Schema.Schema.Type<typeof ReviewDecision>;
 
+/** One person's standing answer to the pull request: their newest approval or request for changes. */
+export const Verdict = Schema.Struct({
+  /** Login of the person. */
+  login: Schema.String,
+  state: Schema.Literals(['approved', 'changes_requested']),
+  /** When they gave it. */
+  at: Format.DateTime,
+  /** Commit it was given for; absent when nothing proves which one that is. */
+  commit: Schema.optional(Schema.String),
+  /** The review or comment on the host. */
+  url: Schema.optional(Schema.String),
+});
+export interface Verdict extends Schema.Schema.Type<typeof Verdict> {}
+
+/** What people answered, as of one read of the pull request; replaced whole by the next. */
+export const Reviews = Schema.Struct({
+  /** `updatedAt` of the pull request when it was read; a later one means people may have answered since. */
+  updatedAt: Format.DateTime,
+  /** Each person's newest approval or request for changes, reviews and approval comments alike. */
+  verdicts: Schema.Array(Verdict),
+});
+export interface Reviews extends Schema.Schema.Type<typeof Reviews> {}
+
 /**
  * A proposed change to a repository. Host-agnostic like `Repo` and `Issue`, and named by
  * `owner`/`repo`/`number` for the same reason: a preview built from a URL alone is complete.
@@ -87,6 +110,9 @@ export class PullRequest extends Type.makeObject<PullRequest>(DXN.make('org.dxos
 
     reviewDecision: Schema.optional(ReviewDecision.annotate({ title: 'Review' })),
 
+    /** What people answered, from one read; absent until read. {@link getApproval} says what it amounts to. */
+    reviews: Schema.optional(Reviews.annotate({ title: 'Reviews' })),
+
     /** Issues the host closes when it merges. */
     closes: Schema.optional(
       Schema.Array(Schema.suspend((): Ref.RefSchema<Task.Task> => Ref.Ref(Task.Task))).annotate({ title: 'Closes' }),
@@ -107,3 +133,58 @@ export const instanceOf = (value: unknown): value is PullRequest => Obj.instance
 
 /** `owner/repo#123` — the same reference form as an issue, since the numbers share one sequence. */
 export const reference = Issue.reference;
+
+/** Where a pull request stands with the people who answered it. */
+export const Approval = Schema.Struct({
+  /**
+   * Only `approved` is one to land on: a read made just now shows that someone approved the head commit.
+   * `outdated` is approved, but for an older commit; `unconfirmed` is approved, but nothing proves that it
+   * covers the head commit now. One standing request for changes outweighs every approval.
+   */
+  state: Schema.Literals(['approved', 'unconfirmed', 'outdated', 'changes_requested']),
+  /** The verdicts that make it so, newest first. */
+  verdicts: Schema.Array(Verdict),
+});
+export interface Approval extends Schema.Schema.Type<typeof Approval> {}
+
+/**
+ * What the stored reviews say, or undefined when nobody approved or asked for changes. Never `approved`: an
+ * approval can be withdrawn after it was stored, so only a live read of the host confirms one.
+ */
+export const getApproval = ({ reviews, headSha }: Pick<PullRequest, 'reviews' | 'headSha'>): Approval | undefined => {
+  const standing = (verdict: Verdict['state']) =>
+    (reviews?.verdicts ?? [])
+      .filter(({ state }) => state === verdict)
+      .sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
+  const changes = standing('changes_requested');
+  if (changes.length > 0) {
+    return { state: 'changes_requested', verdicts: changes };
+  }
+  const approvals = standing('approved');
+  if (approvals.length === 0) {
+    return undefined;
+  }
+  const older = headSha !== undefined && approvals.every(({ commit }) => commit !== undefined && commit !== headSha);
+  return { state: older ? 'outdated' : 'unconfirmed', verdicts: approvals };
+};
+
+const APPROVAL_LABEL: Record<Approval['state'], string> = {
+  approved: 'Approved',
+  unconfirmed: 'Approval unconfirmed',
+  outdated: 'Approved, new commits since',
+  changes_requested: 'Changes requested',
+};
+
+/** The approval in a few words, for a tag beside its icon. */
+export const approvalLabel = ({ state }: Approval): string => APPROVAL_LABEL[state];
+
+/** Who answered and when, as one sentence: what an approval's icon says on hover and to a screen reader. */
+export const describeApproval = (approval: Approval): string => {
+  const people = approval.verdicts.map(({ login, at }) => {
+    const date = new Date(at);
+    return Number.isNaN(date.getTime())
+      ? login
+      : `${login}, ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+  });
+  return `${approvalLabel(approval)}: ${people.join('; ')}`;
+};

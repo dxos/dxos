@@ -18,7 +18,7 @@ import * as Hook from '@dxos/effect/Hook';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { type FeedStore, SyncClient, SyncSpaceDeletedError } from '@dxos/feed';
 import { invariant } from '@dxos/invariant';
-import { SpaceId } from '@dxos/keys';
+import { type PublicKey, SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { SystemError } from '@dxos/protocols';
 import { FeedProtocol } from '@dxos/protocols';
@@ -26,6 +26,7 @@ import { EdgeService } from '@dxos/protocols';
 import { createBuf } from '@dxos/protocols/buf';
 import { EdgeStatus_ConnectionState } from '@dxos/protocols/buf/dxos/client/services_pb';
 import { type Message as RouterMessage } from '@dxos/protocols/buf/dxos/edge/messenger_pb';
+import { type SpaceMember_Role } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 import { bufferToArray } from '@dxos/util';
 
 import * as Events from '../../Events.ts';
@@ -54,10 +55,18 @@ export type FeedSyncConnection = Pick<
   'identityDid' | 'peerKey' | 'status' | 'send' | 'onMessage' | 'onReconnected'
 >;
 
+/** What one client's verified credentials say about the spaces it holds. */
+export interface SpaceMembership {
+  /** The client's own identity; undefined until it has one. */
+  readonly identityKey: PublicKey | undefined;
+  /** An identity's role in a space, `REMOVED` if it is no member; undefined for a space the client does not hold. */
+  getMemberRole(spaceId: string, identityKey: PublicKey): SpaceMember_Role | undefined;
+}
+
 /** Carries feed sync between clients in place of EDGE; tests share one between them. */
 export interface FeedRelay {
-  /** Called once by each client. */
-  connect(): FeedSyncConnection;
+  /** Called once by each client, with the membership by which the relay decides who may sync a space. */
+  connect(membership: SpaceMembership): FeedSyncConnection;
 }
 
 export type FeedSyncerOptions = {
@@ -551,7 +560,6 @@ export class FeedSyncer extends Resource {
     if (!this.#backgroundSync) {
       return;
     }
-    this.#beginFullPoll();
     if (this.#throttledPollScheduled) {
       return;
     }
@@ -567,6 +575,8 @@ export class FeedSyncer extends Resource {
       () => {
         this.#throttledPollScheduled = false;
         this.#lastRequestedPollAt = Date.now();
+        // Queued only now: a round that ends sooner would pull the spaces at once, ahead of the throttle.
+        this.#beginFullPoll();
         this.#pollTask.schedule();
       },
       delay,
@@ -753,9 +763,12 @@ export class FeedSyncer extends Resource {
     Effect.gen({ self: this }, function* () {
       let hadPullFailure = false;
       yield* Effect.forEach(
-        this.#spacesToPoll,
+        // Copied, since a space queued again must wait for the next round and its back-off.
+        [...this.#spacesToPoll],
         (spaceId) =>
           Effect.gen({ self: this }, function* () {
+            // Taken off the set before the pull, so a request that arrives during it queues the space again.
+            this.#spacesToPoll.delete(spaceId);
             let doneForAllNamespaces = true;
             for (const feedNamespace of this.#syncNamespaces) {
               if (this.#deletedSpaces.has(spaceId)) {
@@ -784,8 +797,8 @@ export class FeedSyncer extends Resource {
                 doneForAllNamespaces = false;
               }
             }
-            if (doneForAllNamespaces) {
-              this.#spacesToPoll.delete(spaceId);
+            if (!doneForAllNamespaces && !this.#deletedSpaces.has(spaceId)) {
+              this.#spacesToPoll.add(spaceId);
             }
           }),
         { concurrency: this.#syncConcurrency },

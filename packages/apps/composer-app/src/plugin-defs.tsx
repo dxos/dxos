@@ -78,6 +78,8 @@ import * as MeetingRecorderPlugin from '@dxos/plugin-meeting-recorder/MeetingRec
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
 import * as ModelContextProtocolPlugin from '@dxos/plugin-modelcontextprotocol/ModelContextProtocolPlugin';
+import * as OpenAlexPlugin from '@dxos/plugin-openalex/OpenAlexPlugin';
+import * as OrmPlugin from '@dxos/plugin-orm/OrmPlugin';
 import * as OsrmPlugin from '@dxos/plugin-osrm/OsrmPlugin';
 import * as PaymentsPlugin from '@dxos/plugin-payments/PaymentsPlugin';
 import * as PipelinePlugin from '@dxos/plugin-pipeline/PipelinePlugin';
@@ -201,6 +203,8 @@ export const getDefaults = ({ isDev, isLocal, isMobile, isPreview, scriptedModel
       AgentPlugin.meta.profile.key,
       IrohBeaconPlugin.meta.profile.key,
       LaMetricPlugin.meta.profile.key,
+      OpenAlexPlugin.meta.profile.key,
+      OrmPlugin.meta.profile.key,
       TypeSafePlugin.meta.profile.key,
       LibraryPlugin.meta.profile.key,
       LingoPlugin.meta.profile.key,
@@ -262,6 +266,12 @@ const codeModeTurnProducer =
     );
   };
 
+const codeModeRequest = () =>
+  import('@dxos/agent-code-mode').then(({ EvalTool, INLINE_INSTRUCTIONS_BUDGET }) => ({
+    tools: [EvalTool],
+    instructionsBudget: INLINE_INSTRUCTIONS_BUDGET,
+  }));
+
 /** What every scripted scene's module exports. */
 type ScriptModule = { readonly makeScriptedModel: () => Effect.Effect<Layer.Layer<LanguageModel.LanguageModel>> };
 
@@ -285,11 +295,11 @@ const scriptedAiServiceMiddleware =
 const assistantOptions = (scene: ScriptedScene | undefined): Parameters<typeof AssistantPlugin.make>[0] => {
   switch (scene) {
     case undefined:
-      return { codeModeTurnProducer };
+      return { codeModeTurnProducer, codeModeRequest };
     case 'perf':
       return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene) };
     case 'service-discovery':
-      return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene), codeModeTurnProducer };
+      return { aiServiceMiddleware: scriptedAiServiceMiddleware(scene), codeModeTurnProducer, codeModeRequest };
   }
 };
 
@@ -414,6 +424,8 @@ const experimental: Plugin.Plugin[] = [
   AgentPlugin.make(),
   IrohBeaconPlugin.make(),
   LaMetricPlugin.make(),
+  OpenAlexPlugin.make(),
+  OrmPlugin.make(),
   LinearPlugin.make(),
   LingoPlugin.make(),
   OsrmPlugin.make(),

@@ -197,6 +197,22 @@ export const getReferenceTarget = (ast: SchemaAST.AST): URI.URI | undefined => {
   return encoded === undefined ? undefined : refInternal.getSchemaReferenceDXN(encoded as JsonSchema.JsonSchema);
 };
 
+/**
+ * Every type a reference AST node may point at: the members of a union reference, else its one target.
+ * Empty when the node is no reference.
+ *
+ * @performance As {@link getReferenceTarget}.
+ */
+export const getReferenceTargets = (ast: SchemaAST.AST): URI.URI[] => {
+  const members = refInternal.getReferenceTargetsAst(ast);
+  if (members) {
+    // A member rebuilt from a JSON schema that names no version has an empty one.
+    return members.map(({ typename, version }) => DXN.make(typename, version || undefined));
+  }
+  const target = getReferenceTarget(ast);
+  return target === undefined ? [] : [target];
+};
+
 // TODO(wittjosiah): Factor out?
 /**
  * Whether the AST node is a reference.

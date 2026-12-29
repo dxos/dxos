@@ -37,10 +37,12 @@
     "src"
   ],
   "dependencies": {
+    "@codemirror/autocomplete": "catalog:",
     "@codemirror/language": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@dxos/echo": "workspace:*",
+    "@dxos/echo-oql": "workspace:*",
     "@dxos/echo-query": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/react-ui-attention": "workspace:*",
@@ -52,9 +54,13 @@
     "json5": "catalog:"
   },
   "devDependencies": {
+    "@dxos/echo-graphql": "workspace:*",
+    "@dxos/effect": "workspace:*",
+    "@dxos/random": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-syntax-highlighter": "workspace:*",
+    "@dxos/schema": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@storybook/react-vite": "catalog:",

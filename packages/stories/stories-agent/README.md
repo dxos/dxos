@@ -1,5 +1,8 @@
 # @dxos/stories-agent
 
+The **Isolation** stories, a desk where each client's agent reads only its own client's space, run without EDGE and have
+[their own README](./src/isolation/README.md). The rest of this page is about Discord.
+
 Storybook stories that prototype agents on Discord end to end: installing the DXOS Discord app (Kai) in a server,
 connecting Discord channels to an agent in a durable test space, and talking to the agent from Discord. Design:
 [plugin-agent `docs/DISCORD.md`](../../plugins/plugin-agent/docs/DISCORD.md).
