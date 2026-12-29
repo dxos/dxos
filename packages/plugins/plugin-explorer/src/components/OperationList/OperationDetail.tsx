@@ -59,14 +59,13 @@ const Signature = ({ label, fields, type }: { label: string; fields: readonly Op
       {fields.length === 0 ? (
         <span className={`font-mono text-xs ${typeColor(type)}`}>{type}</span>
       ) : (
-        // Two columns, name then type, so a reader runs down the types as down a signature.
-        <dl className='grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 font-mono text-xs'>
+        // Two columns, name then type, so a reader runs down the types as down a signature. The name keeps its
+        // width and a long type wraps under itself, so neither is ever lost to the other.
+        <dl className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-xs'>
           {fields.map(({ name, type, optional }) => (
             <Fragment key={name}>
-              <dt className='truncate text-sky-text'>{optional ? `${name}?` : name}</dt>
-              <dd className={`truncate text-end ${typeColor(type)}`} title={type}>
-                {type}
-              </dd>
+              <dt className='text-sky-text'>{optional ? `${name}?` : name}</dt>
+              <dd className={`text-end break-words ${typeColor(type)}`}>{type}</dd>
             </Fragment>
           ))}
         </dl>

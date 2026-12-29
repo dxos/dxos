@@ -52,7 +52,12 @@ const typenameOf = (ast: SchemaAST.AST): string | undefined => Annotation.getTyp
 
 /** A type as a reader would write it: `string`, `Repo`, `Ref<Repo>`, `Repo[]`, with a type named as its box is; a struct is an `object`. */
 export const describeOperationType = (node: SchemaAST.AST, depth = 0): string => {
-  const ast = SchemaAST.toType(SchemaAST.isSuspend(node) ? node.thunk() : node);
+  // A suspended schema is the one way a type holds itself, so it is what the depth counts, with the arrays.
+  const suspended = SchemaAST.isSuspend(node);
+  const ast = SchemaAST.toType(suspended ? node.thunk() : node);
+  if (suspended) {
+    depth++;
+  }
   const targets = Ref.getReferenceTargets(ast);
   if (targets.length > 0) {
     return `Ref<${targets.map((uri) => shortTypename(DXN.isDXN(uri) ? DXN.getName(uri) : uri)).join(' | ')}>`;
@@ -78,10 +83,15 @@ export const describeOperationType = (node: SchemaAST.AST, depth = 0): string =>
       return 'void';
     case 'Literal':
       return JSON.stringify(ast.literal);
-    case 'Arrays':
-      return `${[...ast.elements, ...ast.rest].map((element) => describeOperationType(element, depth + 1)).join(' | ') || 'any'}[]`;
+    case 'Arrays': {
+      const elements = [
+        ...new Set([...ast.elements, ...ast.rest].map((element) => describeOperationType(element, depth + 1))),
+      ].join(' | ');
+      // The brackets bind to the last name alone, so a choice of types is put in parentheses.
+      return `${elements.includes(' | ') ? `(${elements})` : elements || 'any'}[]`;
+    }
     case 'Union': {
-      const members = [...new Set(ast.types.map((type) => describeOperationType(type, depth + 1)))].filter(
+      const members = [...new Set(ast.types.map((type) => describeOperationType(type, depth)))].filter(
         (member) => member !== 'void',
       );
       return members.length > 4 ? `${members.slice(0, 4).join(' | ')} | …` : members.join(' | ') || 'void';

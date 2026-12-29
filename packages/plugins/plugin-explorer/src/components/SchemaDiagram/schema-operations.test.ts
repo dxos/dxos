@@ -7,7 +7,12 @@ import { describe, test } from 'vitest';
 
 import { DXN, Obj, Ref, Type } from '@dxos/echo';
 
-import { type OperationSignature, getSchemaTypenames, getTypeOperations } from './schema-operations.ts';
+import {
+  type OperationSignature,
+  describeOperationType,
+  getSchemaTypenames,
+  getTypeOperations,
+} from './schema-operations.ts';
 
 class Company extends Type.makeObject<Company>(DXN.make('com.example.type.company', '0.1.0'))(
   Schema.Struct({ name: Schema.String }),
@@ -46,6 +51,24 @@ describe('getSchemaTypenames', () => {
   test('names nothing for a ref to any object, or for a schema with no type', ({ expect }) => {
     expect(getSchemaTypenames(Schema.Struct({ object: Ref.Ref(Obj.Unknown) }).ast).size).toBe(0);
     expect(getSchemaTypenames(Schema.Void.ast).size).toBe(0);
+  });
+});
+
+describe('describeOperationType', () => {
+  test('names what an optional array of a union holds', ({ expect }) => {
+    const { ast } = Schema.Struct({
+      tags: Schema.optional(Schema.Array(Schema.Union([Schema.String, Schema.Number]))),
+    });
+    const [field] = ast.propertySignatures;
+    expect(describeOperationType(field.type)).toBe('(string | number)[]');
+  });
+
+  test('stops at a type that holds itself', ({ expect }) => {
+    type Tree = { readonly children: readonly Tree[] };
+    const Tree: Schema.Schema<Tree> = Schema.Struct({
+      children: Schema.Array(Schema.suspend((): Schema.Schema<Tree> => Tree)),
+    });
+    expect(describeOperationType(Schema.Array(Tree).ast)).toBe('object[]');
   });
 });
 

@@ -3,6 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import React from 'react';
 import { expect, within } from 'storybook/test';
 
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -51,6 +52,43 @@ export const Default: Story = {
     // The key stays on one line, however narrow the column.
     await expect(getComputedStyle(canvas.getByTestId('operation-detail.key')).whiteSpace).toBe('nowrap');
     await expect(canvas.getByText('Ref<Task>')).toBeVisible();
+  },
+};
+
+/** A long type wraps under itself and leaves every field its name. */
+export const LongTypes: Story = {
+  args: {
+    operation: {
+      key: 'dxn:org.dxos.operation.assistant.sendMessage',
+      name: 'Send message',
+      plugin: 'Assistant',
+      input: true,
+      output: false,
+      inputs: [
+        { name: 'chat', type: 'Chat', optional: false },
+        { name: 'subject', type: 'AnyObject', optional: true },
+        { name: 'source', type: '"user" | "synthetic" | "cot" | "version-control"', optional: true },
+        { name: 'attachments', type: 'Ref<Document | Sheet | Sketch>[]', optional: true },
+      ],
+      outputs: [],
+      inputType: 'object',
+      outputType: 'void',
+    },
+  },
+  decorators: [
+    (Story) => (
+      <div className='w-80'>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const name of ['chat', 'subject?', 'source?', 'attachments?']) {
+      const term = canvas.getByText(name);
+      await expect(term).toBeVisible();
+      await expect(term.scrollWidth).toBeLessThanOrEqual(term.clientWidth);
+    }
   },
 };
 

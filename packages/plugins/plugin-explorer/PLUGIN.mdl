@@ -363,6 +363,7 @@ feat F-9: Operations of a Type
     when: a row is chosen, by a click or by Enter on the row the arrow keys moved to
     then: the foot of the column gives its name as a title, its description, its key on one line, its plugin, and the fields it takes and gives
   req F-9.9: The fields it takes and gives are each a table of two columns, name then type; a name, a type of the space and a plain type each have a colour of their own.
+  req F-9.12: A field's name is always shown whole; a type too long for its column wraps under itself. An array of a choice of types is written with the choice in parentheses.
   req F-9.10: The column has no header of its own; the selected box names the type.
   req F-9.11: With a box in focus, an arrow key selects and frames the nearest box that lies that way, a box off the line of travel counting as further; where no box lies that way the selection stays. Enter or Space selects the box in focus.
   req F-9.8: Escape, or choosing the row again, puts the description away.
@@ -985,6 +986,14 @@ decision D-49: The toolbar begins with a Home button, and shows the query input 
   by: user:richburdon
   affects: [F-10, ExplorerArticle]
   why: A view that was panned or drilled into needs one way back. An input that changes nothing in the Ontology view or the Browser reads as broken.
+```
+
+```mdl
+decision D-56: In an operation's field table the name keeps its width and a long type wraps.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.12, OperationDetail]
+  why: With the type column sized first, one long union took the whole row and every field lost its name.
 ```
 
 ```mdl
