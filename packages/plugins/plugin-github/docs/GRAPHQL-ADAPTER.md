@@ -1,6 +1,6 @@
 # GitHub in GraphQL: fewer requests
 
-Status: design, nothing here is built. It follows [ORM-MOUNT.md](./ORM-MOUNT.md).
+Status: option A is built; B, C and D are design. It follows [ORM-MOUNT.md](./ORM-MOUNT.md).
 
 ## Where we are
 
@@ -108,17 +108,38 @@ When every type under a root field is mounted from one GraphQL source, translate
 This is the only option that reaches 1 request. It bypasses ECHO queries, so the federator's cap, truncation and
 paging reports have to be rebuilt for it, and a query that mixes a mounted type with a stored one cannot use it.
 
-## Proposal
+## Built
 
-1. A, in `@dxos/echo-graphql`, with a test that counts requests against the fake GitHub.
-2. B, in the federator, if the repeated reads still matter after A.
-3. C only if a measured use (the assistant's skill, a view) still spends its rate limit after 1 and 2.
-4. D not at all, unless a product need for a single request appears.
+Option A is built, in this PR.
 
-## Open questions
+- `@dxos/echo-graphql` answers a derived list field for all the parents of one list with one query (`src/batch.ts`).
+  Each parent takes its own children from the answer, with its own `offset` and `limit`.
+- A list with a `limit` reads the limit of each parent, or `batchLimit` (100, one page of most web APIs), whichever
+  is more. When the answer fills that, the field's path is in `extensions.truncated` of the result: one busy parent
+  can leave another short.
+- The GitHub profile sends several repositories or owners as one search. GitHub joins a repeated `repo:`, `user:` or
+  `org:` by "or"; on the public API two repositories gave the sum of their counts.
 
-1. Is the goal fewer requests (A, B), or GitHub's GraphQL API in particular (C)?
-2. With A, may a per-parent `limit` be cut here, so that one busy parent can leave another short in a truncated page?
-3. May A change the echo-graphql spec (F-4.2), which another PR owns?
-4. Should the assistant's GitHub skill learn GraphQL, or keep the one query tool it has?
-5. Does each step get its own PR, after this one lands?
+The query above now costs 11 requests: the three searches of issues are one. The cost of a search no longer grows
+with the parents. What is left is the repeated reads, which grow with the objects:
+
+| Requests | What                               | Why                                             |
+| -------- | ---------------------------------- | ----------------------------------------------- |
+| 1        | `/search/repositories`             | the root field                                  |
+| 1        | `/search/issues?q=… repo:… repo:…` | the issues of all three repositories            |
+| 3        | `/repos/{owner}/{repo}`            | each parent read again to anchor the issues     |
+| 4        | `/repos/{owner}/{repo}/issues/{n}` | each issue read again to anchor its relation    |
+| 2        | `/orgs/{login}`, `/users/{login}`  | each ref target, once                           |
+
+## Next
+
+1. B, in the federator: with it the query above costs 4 requests.
+2. C only if a measured use (the assistant's skill, a view) still spends its rate limit after B.
+3. D not at all, unless a product need for a single request appears.
+
+## Decided
+
+1. The goal is fewer requests, not GitHub's GraphQL API in particular.
+2. A per-parent `limit` is cut here, and a list that fills what was read for it is reported truncated.
+3. Batching changes the echo-graphql spec (F-4.2, F-4.4, D-12) in this PR.
+4. The assistant's GitHub skill has a GraphQL tool.

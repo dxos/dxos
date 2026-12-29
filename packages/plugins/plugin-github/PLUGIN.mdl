@@ -269,6 +269,21 @@ op ImportPullRequestFromSnapshot
 ```
 
 ```mdl
+op QueryGraphql
+  key: org.dxos.operation.github.queryGraphql
+  desc: |
+    Answer one GraphQL query of the GitHub types of the space, the mounted GitHub among them.
+    Read-only.  A fault in the query is in `errors`, not a failure of the operation.
+  input:
+    query: string                 # GraphQL text; root fields repo, issue, pullRequest, person, organization
+  output:
+    data?: unknown                # the result tree, as far as it could be read
+    errors?: string[]
+    truncated?: string[]          # paths of the nested lists that may hold fewer rows than there are
+  effects: [http]
+```
+
+```mdl
 op SubmitPullRequestApproval
   key: org.dxos.operation.github.submitPullRequestApproval
   desc: |
@@ -522,8 +537,9 @@ feat F-10: GitHub as a Mounted Source
   req F-10.4:
     when: a query names a mounted type and holds a filter or a text
     then: it is a GitHub search, the filters as qualifiers and the text as whole words, and never an account's
-      public list, so the private repositories the token can read are found; a filter that names several values
-      is one search for each value
+      public list, so the private repositories the token can read are found; several repositories or owners
+      (`repo:`, `user:`, `org:`) are one search, as GitHub joins a repeated scope by "or", and a filter of any
+      other kind that names several values is one search for each value
 
   req F-10.5:
     when: a query names a mounted type and holds no filter and no text
@@ -546,12 +562,15 @@ feat F-10: GitHub as a Mounted Source
     then: the mount fails with GitHubMountTokenError and sends no request
 
   req F-10.11: GitHubMountSkill (`org.dxos.skill.github.search`) gives the assistant the space's query tool and
-    names the mounted types, the whole-word match, the account-only unfiltered query and the 1,000-result cap.
+    names the mounted types, the whole-word match, the account-only unfiltered query and the 1,000-result cap. It also
+    gives the QueryGraphql operation (`org.dxos.operation.github.queryGraphql`), which answers one GraphQL query of
+    the GitHub types with the result tree, the errors of the query and the paths of the lists that may be cut, and
+    names the fields a query joins types by.
 
   req F-10.12: The mounted types make a GraphQL schema (`Graphql.makeSchema` of @dxos/echo-graphql) with no change
     to the mount. A root field's `where` and `orderBy` are one GitHub search; a nested list of what references an
-    object (the issues of a repository) is one search for each parent, and every object a query reaches is read
-    from its own address once.
+    object (the issues of a repository) is one search for all its parents, and every object a query reaches is
+    read from its own address once.
 ```
 
 ## Acceptance
@@ -1231,4 +1250,21 @@ ext op
     effects?: EffectList        # echo:read | echo:write | http | fs | ...
     requires?: ServiceList      # injected service dependencies
     note?: Prose                # implementation guidance (non-normative)
+```
+
+```mdl
+decision D-23: Several repositories or owners in one filter are one GitHub search, so a GraphQL list nested under several parents is one search.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10.4, F-10.12]
+  why: GitHub joins a repeated `repo:`, `user:` or `org:` by "or" (checked on the public API: two repositories gave the sum of their counts), and @dxos/echo-graphql now asks for all the parents of a list at once.
+```
+
+```mdl
+decision D-24: The assistant's GitHub search skill has a GraphQL tool, the QueryGraphql operation, beside the space's query tool.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10.11]
+  why: The query tool reads one type at a time, so a question that joins types (the open issues of some repositories, with who opened each) took a call for each; one GraphQL query answers it, and since [D-23] a nested list is one search.
+  rejected: A general GraphQL tool for every mounted source first, which leaves GitHub without one meanwhile.
 ```

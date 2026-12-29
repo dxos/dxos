@@ -61,6 +61,8 @@ export type ServiceProfile = {
   maxPageSize: number;
   /** The most values one `in` filter holds. */
   maxKeys: number;
+  /** The most values an `in` filter on `param` of `collection` holds, where that is not `maxKeys`. */
+  maxValues?: (collection: string, param: string) => number | undefined;
   /** The most records that page numbers reach. */
   maxOffset: number;
   /** The service has `gte` and `lte` of its own, so a bound on a decimal or a date is sent as it is. */

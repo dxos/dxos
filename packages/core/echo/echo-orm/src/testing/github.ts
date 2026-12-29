@@ -648,7 +648,14 @@ const search = <Row>(index: Index<Row>, url: URL, maxResults: number, incomplete
     (row) =>
       !index.hidden?.(row, terms) &&
       words.every(({ value, excluded }) => texts.some((text) => holdsWord(text(row), value)) !== excluded) &&
-      qualifiers.every(({ name, value, excluded }) => index.qualifiers[name](row, value) !== excluded),
+      qualifiers.every(({ name, value, excluded }) =>
+        // A repeated scope is a union, as GitHub reads it.
+        excluded || !UNION.has(name)
+          ? index.qualifiers[name](row, value) !== excluded
+          : qualifiers.some(
+              (other) => other.name === name && !other.excluded && index.qualifiers[name](row, other.value),
+            ),
+      ),
   );
 
   const sort = params.get('sort');
@@ -674,6 +681,8 @@ const search = <Row>(index: Index<Row>, url: URL, maxResults: number, incomplete
     headers: linkOf(url, page, size, reachable),
   };
 };
+
+const UNION: ReadonlySet<string> = new Set(['repo', 'user', 'org']);
 
 const LIST_SORTS: Readonly<Record<string, (repo: Repo) => string>> = {
   created: (repo) => repo.created_at,

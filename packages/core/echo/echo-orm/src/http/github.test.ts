@@ -93,6 +93,16 @@ describe('github profile', () => {
     expect(q(filter('key', 'in', 'dxos/dxos'))).toBe('fork:true repo:dxos/dxos');
   });
 
+  test('a scope of several values is one search, and any other filter is a search for each value', ({ expect }) => {
+    const q = (...filters: ServiceProfile.HttpFilter[]) => new URL(requestOf({ filters }).url).searchParams.get('q');
+    expect(q(filter('user', 'in', 'dxos', 'effect-ts'))).toBe('fork:true user:dxos user:effect-ts');
+    expect(profile.maxValues?.('repositories', 'user')).toBeGreaterThan(1);
+    expect(profile.maxValues?.('issues', 'repo')).toBeGreaterThan(1);
+    expect(profile.maxValues?.('repositories', 'language')).toBeUndefined();
+    // GitHub reads an excluded scope as each one excluded, which is not what `neq` of a list means here.
+    expect(refused({ filters: [filter('user', 'neq', 'dxos', 'effect-ts')] })).toBe(true);
+  });
+
   test('spells a text search with the field it is looked for in', ({ expect }) => {
     const q = (collection: string, ...filters: ServiceProfile.HttpFilter[]) =>
       new URL(requestOf({ collection, filters }).url).searchParams.get('q');

@@ -4,9 +4,12 @@
 
 // @import-as-namespace
 
-import type * as Skill from '@dxos/compute/Skill';
+import * as Skill from '@dxos/compute/Skill';
 import * as MountSkill from '@dxos/plugin-orm/MountSkill';
 import { Issue, Organization, Person, PullRequest, Repo } from '@dxos/types';
+import { trim } from '@dxos/util';
+
+import { GitHubOperation } from '#types';
 
 /** Identifies the skill that searches GitHub through the mounted types. */
 export const key = 'org.dxos.skill.github.search';
@@ -35,4 +38,21 @@ export const make = (): Skill.Skill =>
       'The same types hold what the space has stored, so a row may be a stored object: a stored one can be updated.',
       'GitHub allows about 30 searches a minute. When a query fails as limited, wait before the next one.',
     ],
+    operations: [GitHubOperation.QueryGraphql],
+    guide: trim`
+      # Several types in one question
+      - Use the ${Skill.toolName(GitHubOperation.QueryGraphql)} tool when the answer joins types: the issues of
+        some repositories, with who opened each. It takes one GraphQL query and returns the tree.
+      - The root fields are repo, issue, pullRequest, person and organization. Each takes where, orderBy, limit and
+        offset: repo(where: { language: { eq: "Go" }, stars: { gte: 100 } }, orderBy: [{ field: stars, direction:
+        DESC }], limit: 5). A filter is one of eq, neq, gt, gte, lt, lte and in.
+      - A ref is a field of its own: organization { name } on a repo, repository { owner name } on an issue.
+      - What refers to an object is a list on it: issueByRepository and pullRequestByRepository on a repo,
+        repoByOrganization on an organization. They take the same arguments as a root field.
+      - Who opened an issue or a pull request is issueAuthor { target { nickname } } and pullRequestAuthor.
+      - Always pass a limit, at the root and on each list: every object the query reaches is a request to GitHub.
+      - A path in truncated names a list that may hold fewer rows than there are: ask for fewer parents, or for
+        that parent alone.
+      - A misspelled field comes back in errors with the names that exist, so correct the query and ask again.
+    `,
   });

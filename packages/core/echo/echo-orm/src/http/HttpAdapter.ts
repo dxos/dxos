@@ -228,9 +228,11 @@ const makeRead = (
     const { compiled, profile } = context;
     const { keys, plan } = compiled;
     const ordered = plan.order.length > 0;
-    const split = plan.filters.filter(({ values }) => values.length > profile.maxKeys);
+    const mostOf = ({ param }: ServiceProfile.HttpFilter): number =>
+      profile.maxValues?.(plan.collection, param) ?? profile.maxKeys;
+    const split = plan.filters.filter((filter) => filter.values.length > mostOf(filter));
     if (split.length > (keys ? 0 : 1)) {
-      return yield* unsupported(`Query needs more than one list of over ${profile.maxKeys} values`);
+      return yield* unsupported('Query needs more than one list of more values than the service takes in one');
     }
 
     if (keys) {
@@ -251,7 +253,7 @@ const makeRead = (
     }
     // A code of an enum has no case, so one list alone matches it.
     const textField = compiled.checks.find((check) => check.filter === filter && check.field.kind === 'column')?.field;
-    const batches = chunk(filter.values, profile.maxKeys).map((values): Batch => ({
+    const batches = chunk(filter.values, mostOf(filter)).map((values): Batch => ({
       filters: plan.filters.map((other) => (other === filter ? { ...filter, values } : other)),
       split: { param: filter.param, values: new Set(values), textField },
     }));

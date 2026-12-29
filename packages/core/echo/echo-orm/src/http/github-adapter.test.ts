@@ -284,6 +284,21 @@ describe('github through the http adapter', () => {
     }),
   );
 
+  it.effect(
+    'the issues of several repositories are one search, as GitHub joins a repeated scope by "or"',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, ask } = setup();
+        const answer = yield* ask(Query.select(Filter.type(Ticket)), {
+          constrain: { field: 'repository', keys: [['org-0/graph-0'], ['org-0/server-4']] },
+        });
+        expect(service.requests).toHaveLength(1);
+        expect(qOf(service.requests[0])).toBe('is:issue repo:org-0/graph-0 repo:org-0/server-4');
+        const repos = new Set(answer.objects.map((object) => Reflect.get(object, 'repo')));
+        expect(repos).toEqual(new Set(['graph-0', 'server-4']));
+      }),
+  );
+
   it.effect('the token is sent in a header, and is in no address and no error', ({ expect }) =>
     Effect.gen(function* () {
       const key = 'not-a-real-token';

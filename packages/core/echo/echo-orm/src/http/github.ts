@@ -165,6 +165,12 @@ const spellText = (param: string, value: string): Result.Result<string, SourceAd
   return Result.succeed(PLAIN.test(value) && !value.startsWith('-') ? value : `"${value}"`);
 };
 
+/** The qualifiers GitHub joins by "or" when a search repeats them; any other it joins by "and". */
+const UNION: ReadonlySet<string> = new Set(['repo', 'user', 'org']);
+
+/** The most values of one such qualifier in a search, which keeps its address well under what GitHub reads. */
+const MAX_UNION = 20;
+
 const spellQualifier = (
   name: string,
   kind: Kind,
@@ -172,8 +178,18 @@ const spellQualifier = (
 ): Result.Result<string, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     const [value, ...others] = values;
-    if (value === undefined || others.length > 0) {
-      return yield* unsupported(`Filter ${op} on ${param} cannot hold ${values.length} values`);
+    if (value === undefined) {
+      return yield* unsupported(`Filter ${op} on ${param} holds no value`);
+    }
+    if (others.length > 0) {
+      if ((op !== 'eq' && op !== 'in') || !UNION.has(name)) {
+        return yield* unsupported(`Filter ${op} on ${param} cannot hold ${values.length} values`);
+      }
+      const each: string[] = [];
+      for (const one of values) {
+        each.push(yield* spellQualifier(name, kind, { param, op, values: [one] }));
+      }
+      return each.join(' ');
     }
     if (op === 'search' || op === 'prefix') {
       return yield* unsupported(`Filter ${op} on ${param} is not a comparison`);
@@ -484,8 +500,9 @@ export const profile: ServiceProfile.ServiceProfile = {
   keyParam: KEY_PARAM,
   keyName: 'access_token',
   maxPageSize: MAX_PAGE_SIZE,
-  // GitHub joins the values of few qualifiers by "or", so each value is a request of its own.
+  // GitHub joins the values of few qualifiers by "or", so each value of another is a request of its own.
   maxKeys: 1,
+  maxValues: (_collection, param) => (UNION.has(param) ? MAX_UNION : undefined),
   maxOffset: MAX_SEARCH_RESULTS,
   inclusiveBounds: true,
   request,

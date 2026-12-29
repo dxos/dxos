@@ -451,6 +451,36 @@ export const GetPullRequestDiff = Operation.make({
 });
 
 /**
+ * Ask the space in GraphQL for its GitHub types, the mounted GitHub among them. One query reads nested objects,
+ * where the space's query tool reads one type at a time.
+ */
+export const QueryGraphql = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.github.queryGraphql'),
+    name: 'Query GitHub in GraphQL',
+    description:
+      'Read repositories, issues, pull requests, users and organizations with one GraphQL query, nested objects ' +
+      'included.',
+    icon: 'ph--graph--regular',
+  },
+  input: Schema.Struct({
+    query: Schema.String.annotate({
+      description: 'A GraphQL query, e.g. { repo(where: { language: { eq: "Go" } }, limit: 5) { owner name stars } }.',
+    }),
+  }),
+  output: Schema.Struct({
+    /** The result tree, as far as it could be read. */
+    data: Schema.Unknown.pipe(Schema.optional),
+    /** What is wrong with the query, or with one of its fields. */
+    errors: Schema.Array(Schema.String).pipe(Schema.optional),
+    /** The nested lists that may hold fewer rows than there are, each by its path in the query. */
+    truncated: Schema.Array(Schema.String).pipe(Schema.optional),
+  }),
+  types: [Repo.Repo, PullRequest.PullRequest],
+  services: [Database.Service],
+});
+
+/**
  * Progress key for {@link GenerateWalkthrough}, derived from the pull request rather than passed, so
  * the UI can watch a run it did not start. The absolute URI form is required: a hydration-dependent
  * one would not match the key the producer mints.

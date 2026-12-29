@@ -27,7 +27,7 @@ export type GraphqlViewProps = {
   examples: readonly GraphqlExample[];
 };
 
-type Answer = { data?: unknown; error?: string; ms?: number };
+type Answer = { data?: unknown; error?: string; ms?: number; truncated?: string };
 
 /**
  * A GraphQL editor over the types of a mounted source. A query runs when asked and not as it is typed, since each run
@@ -69,6 +69,7 @@ export const GraphqlView = ({ db, types, examples }: GraphqlViewProps) => {
           data: result.data ? JSON.parse(JSON.stringify(result.data)) : undefined,
           error: result.errors?.map((error) => error.message).join('; '),
           ms: Math.round(performance.now() - started),
+          truncated: Array.isArray(result.extensions?.truncated) ? result.extensions.truncated.join(', ') : undefined,
         });
       });
     },
@@ -101,7 +102,9 @@ export const GraphqlView = ({ db, types, examples }: GraphqlViewProps) => {
   );
 
   const error = problem ?? answer.error;
-  const status = error ?? (running ? 'Running…' : answer.ms === undefined ? '' : `${answer.ms} ms`);
+  const time = answer.ms === undefined ? '' : `${answer.ms} ms`;
+  const status =
+    error ?? (running ? 'Running…' : answer.truncated ? `${time} · may be incomplete: ${answer.truncated}` : time);
   return (
     <Panel.Root data-testid='graphql-view'>
       <Panel.Header>

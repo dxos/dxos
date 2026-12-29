@@ -14937,6 +14937,9 @@ importers:
       '@dxos/echo-doc':
         specifier: workspace:*
         version: link:../../core/echo/echo-doc
+      '@dxos/echo-graphql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-graphql
       '@dxos/echo-orm':
         specifier: workspace:*
         version: link:../../core/echo/echo-orm
@@ -15052,9 +15055,6 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
-      '@dxos/echo-graphql':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-graphql
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing

@@ -28,4 +28,5 @@ export const GitHubOperationHandlerSet = OperationHandlerSet.lazy([
   GitHubOperation.SyncPullRequest.pipe(Operation.lazyHandler(() => import('./sync-pull-request.ts'))),
   GitHubOperation.RefreshPullRequests.pipe(Operation.lazyHandler(() => import('./refresh-pull-requests.ts'))),
   GitHubOperation.GetPullRequestDiff.pipe(Operation.lazyHandler(() => import('./get-pull-request-diff.ts'))),
+  GitHubOperation.QueryGraphql.pipe(Operation.lazyHandler(() => import('./query-graphql.ts'))),
 ]);

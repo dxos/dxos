@@ -5,7 +5,7 @@
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { type GraphQLSchema } from 'graphql';
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 
 import { Filter, Obj, Order, Query, Ref, Relation, Type } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
@@ -388,6 +388,72 @@ describe('execute', () => {
         '{ organization(where: { name: { eq: "Acme" } }) { employedByInverse(where: { role: { eq: "CEO" } }) { role } } }',
       ),
     ).toEqual({ organization: [{ employedByInverse: [{ role: 'CEO' }] }] });
+  });
+
+  test('a derived list is one query for all its parents', async ({ expect }) => {
+    const query = vi.spyOn(db, 'query');
+    onTestFinished(() => query.mockRestore());
+    expect(
+      await run(`{
+        organization(orderBy: [{ field: name }]) {
+          name
+          personByEmployer(orderBy: [{ field: name }]) { name hasManager { target { name } } }
+          employedByInverse { role }
+        }
+      }`),
+    ).toEqual({
+      organization: [
+        { name: 'Acme', personByEmployer: [{ name: 'Cyd', hasManager: [] }], employedByInverse: [{ role: 'CEO' }] },
+        {
+          name: 'DXOS',
+          personByEmployer: [
+            { name: 'Ada', hasManager: [] },
+            { name: 'Bob', hasManager: [{ target: { name: 'Ada' } }] },
+          ],
+          employedByInverse: [{ role: 'CTO' }],
+        },
+      ],
+    });
+    // The root, then one for each derived field, whatever the number of organizations and people.
+    expect(query).toHaveBeenCalledTimes(4);
+  });
+
+  test('each parent of a batched list has its own offset and limit', async ({ expect }) => {
+    expect(
+      await run(`{
+        organization(orderBy: [{ field: name }]) {
+          first: personByEmployer(orderBy: [{ field: name }], limit: 1) { name }
+          rest: personByEmployer(orderBy: [{ field: name }], offset: 1) { name }
+        }
+      }`),
+    ).toEqual({
+      organization: [
+        { first: [{ name: 'Cyd' }], rest: [] },
+        { first: [{ name: 'Ada' }], rest: [{ name: 'Bob' }] },
+      ],
+    });
+  });
+
+  test('a batched list that fills what was read for it is reported truncated', async ({ expect }) => {
+    const text = `{
+      organization(orderBy: [{ field: name }]) {
+        name
+        personByEmployer(orderBy: [{ field: name }], limit: 1) { name }
+      }
+    }`;
+    const whole = await EffectEx.runPromise(execute(schema, db, text));
+    expect(whole.extensions).toBeUndefined();
+
+    // Two parents of one each read two people, which are both of DXOS.
+    const cut = await EffectEx.runPromise(execute(schema, db, text, { batchLimit: 1 }));
+    expect(cut.errors).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(cut.data))).toEqual({
+      organization: [
+        { name: 'Acme', personByEmployer: [] },
+        { name: 'DXOS', personByEmployer: [{ name: 'Ada' }] },
+      ],
+    });
+    expect(cut.extensions).toEqual({ truncated: ['organization.personByEmployer'] });
   });
 
   test('a bad query is a result with errors, not a failure', async ({ expect }) => {

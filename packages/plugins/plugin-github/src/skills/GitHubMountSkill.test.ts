@@ -3,16 +3,20 @@
 //
 
 import * as Exit from 'effect/Exit';
+import * as Result from 'effect/Result';
 import * as Scope from 'effect/Scope';
 import { describe, onTestFinished, test } from 'vitest';
 
 import * as Skill from '@dxos/compute/Skill';
 import { DXN, Filter, Obj, Query, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
+import * as Graphql from '@dxos/echo-graphql';
 import { makeGitHubService } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { Issue } from '@dxos/types';
+
+import { GitHubOperation } from '#types';
 
 import * as GitHubMount from '../mount/GitHubMount.ts';
 import * as GitHubMountSkill from './GitHubMountSkill.ts';
@@ -22,7 +26,22 @@ describe('GitHubMountSkill', () => {
   test('gives the query tool and names every type of the mount', ({ expect }) => {
     const skill = GitHubMountSkill.make();
     expect(GitHubMountSkill.key).not.toBe(GitHubSkill.key);
-    expect(skill.tools).toEqual(Skill.toolDefinitions({ operations: [SpaceOperation.QueryObjects] }));
+    expect(skill.tools).toEqual(
+      Skill.toolDefinitions({ operations: [SpaceOperation.QueryObjects, GitHubOperation.QueryGraphql] }),
+    );
+    // Every name the guide gives the agent is a field of the schema it will ask.
+    const schema = Graphql.print(Result.getOrThrow(Graphql.makeSchema({ types: GitHubMount.types })));
+    const guide = skill.instructions.source.target?.content ?? '';
+    for (const field of [
+      'issueByRepository',
+      'pullRequestByRepository',
+      'repoByOrganization',
+      'issueAuthor',
+      'pullRequestAuthor',
+    ]) {
+      expect(guide).toContain(field);
+      expect(schema).toContain(`\n  ${field}(`);
+    }
     // The query tool asks by type, and a relation is found from one of its ends.
     for (const type of GitHubMount.types.filter((type) => !Type.isRelation(type))) {
       expect(skill.instructions.source.target?.content).toContain(Type.getTypename(type));
