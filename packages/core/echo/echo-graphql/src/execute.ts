@@ -10,12 +10,16 @@ import {
   type FieldNode,
   type FragmentDefinitionNode,
   GraphQLError,
+  GraphQLIncludeDirective,
   type GraphQLSchema,
+  GraphQLSkipDirective,
   Kind,
   type OperationDefinitionNode,
+  type SelectionNode,
   type SelectionSetNode,
   execute as executeDocument,
   getArgumentValues,
+  getDirectiveValues,
   getVariableValues,
   parse,
   validate,
@@ -56,36 +60,25 @@ const queryError = (errors: readonly GraphQLError[]): QueryError => {
 const fail = (message: string): Result.Result<never, QueryError> =>
   Result.fail(new QueryError({ message, problems: [{ message }] }));
 
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** Parses and validates; graphql-js throws from both, on a syntax error and on a schema it cannot check against. */
+const check = (schema: GraphQLSchema, text: string): Result.Result<DocumentNode, readonly GraphQLError[]> =>
+  Result.try({
+    try: () => {
+      const document = parse(text);
+      return { document, errors: validate(schema, document) };
+    },
+    catch: (error) => [error instanceof GraphQLError ? error : new GraphQLError(messageOf(error))],
+  }).pipe(
+    Result.flatMap(({ document, errors }) => (errors.length > 0 ? Result.fail(errors) : Result.succeed(document))),
+  );
+
 /**
  * Parses the text and checks it against the schema.
  */
-export const parseQuery = (schema: GraphQLSchema, text: string): Result.Result<DocumentNode, QueryError> => {
-  const parsed = Result.try({ try: () => parse(text), catch: (error) => error });
-  if (Result.isFailure(parsed)) {
-    const error = parsed.failure;
-    return error instanceof Error && 'locations' in error && 'nodes' in error
-      ? Result.fail(
-          new QueryError({
-            message: error.message,
-            location: locationOf(error.locations),
-            problems: [{ message: error.message, location: locationOf(error.locations) }],
-          }),
-        )
-      : fail(String(error));
-  }
-  const errors = validate(schema, parsed.success);
-  return errors.length > 0 ? Result.fail(queryError(errors)) : Result.succeed(parsed.success);
-};
-
-const locationOf = (locations: unknown): { line: number; column: number } | undefined => {
-  const first: unknown = Array.isArray(locations) ? locations[0] : undefined;
-  if (typeof first !== 'object' || first === null) {
-    return undefined;
-  }
-  const line: unknown = Reflect.get(first, 'line');
-  const column: unknown = Reflect.get(first, 'column');
-  return typeof line === 'number' && typeof column === 'number' ? { line, column } : undefined;
-};
+export const parseQuery = (schema: GraphQLSchema, text: string): Result.Result<DocumentNode, QueryError> =>
+  Result.mapError(check(schema, text), queryError);
 
 /**
  * The ECHO query behind each root field of the text; a nested field is resolved from its parent as the
@@ -131,40 +124,60 @@ export const compile = (
       fragments.set(definition.name.value, definition);
     }
   }
-  const rootFields = (selections: SelectionSetNode): FieldNode[] =>
-    selections.selections.flatMap((selection) => {
+  const coerced = variables.variableValues;
+  const included = (node: SelectionNode): boolean =>
+    getDirectiveValues(GraphQLSkipDirective, node, coerced)?.if !== true &&
+    getDirectiveValues(GraphQLIncludeDirective, node, coerced)?.if !== false;
+
+  // As the executor collects fields: one per response key, each fragment read once.
+  const nodes = new Map<string, FieldNode>();
+  const visited = new Set<string>();
+  const collect = (selections: SelectionSetNode): void => {
+    for (const selection of selections.selections) {
+      if (!included(selection)) {
+        continue;
+      }
       switch (selection.kind) {
-        case Kind.FIELD:
-          return [selection];
+        case Kind.FIELD: {
+          const key = selection.alias?.value ?? selection.name.value;
+          if (!nodes.has(key)) {
+            nodes.set(key, selection);
+          }
+          break;
+        }
         case Kind.INLINE_FRAGMENT:
-          return rootFields(selection.selectionSet);
+          collect(selection.selectionSet);
+          break;
         case Kind.FRAGMENT_SPREAD: {
           const fragment = fragments.get(selection.name.value);
-          return fragment ? rootFields(fragment.selectionSet) : [];
+          if (fragment && !visited.has(selection.name.value)) {
+            visited.add(selection.name.value);
+            collect(fragment.selectionSet);
+          }
+          break;
         }
       }
-    });
+    }
+  };
 
   const queries: RootQuery[] = [];
   const definitions = root.getFields();
-  for (const node of rootFields(operation.selectionSet)) {
-    const definition = definitions[node.name.value];
-    const entry = [...model.values()].find((candidate) => candidate.root === node.name.value);
-    if (!definition || !entry) {
-      continue;
-    }
-    const args = Result.try({
-      try: () => getArgumentValues(definition, node, variables.variableValues),
-      catch: (error) => error,
-    });
-    if (Result.isFailure(args)) {
-      return fail(args.failure instanceof Error ? args.failure.message : String(args.failure));
-    }
-    queries.push({
-      key: node.alias?.value ?? node.name.value,
-      field: node.name.value,
-      query: Query.fromAst(rootQuery(entry, args.success)),
-    });
+  const planned = Result.try({
+    try: () => {
+      collect(operation.selectionSet);
+      for (const [key, node] of nodes) {
+        const definition = definitions[node.name.value];
+        const entry = [...model.values()].find((candidate) => candidate.root === node.name.value);
+        if (definition && entry) {
+          const args = getArgumentValues(definition, node, coerced);
+          queries.push({ key, field: node.name.value, query: Query.fromAst(rootQuery(entry, args)) });
+        }
+      }
+    },
+    catch: messageOf,
+  });
+  if (Result.isFailure(planned)) {
+    return fail(planned.failure);
   }
   return Result.succeed(queries);
 };
@@ -179,9 +192,9 @@ export const execute = (
   text: string,
   options: QueryOptions = {},
 ): Effect.Effect<ExecutionResult> => {
-  const document = parseQuery(schema, text);
+  const document = check(schema, text);
   if (Result.isFailure(document)) {
-    return Effect.succeed({ errors: document.failure.problems.map(({ message }) => new GraphQLError(message)) });
+    return Effect.succeed({ errors: document.failure });
   }
   return Effect.promise(async () =>
     executeDocument({

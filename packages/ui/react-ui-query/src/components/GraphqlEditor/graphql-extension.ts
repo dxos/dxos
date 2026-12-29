@@ -37,11 +37,16 @@ const graphqlLanguage = StreamLanguage.define<TokenState>({
   startState: () => ({ blockString: false }),
   token: (stream, state) => {
     if (state.blockString) {
-      if (stream.skipTo('"""')) {
-        stream.match('"""');
-        state.blockString = false;
-      } else {
-        stream.skipToEnd();
+      while (!stream.eol()) {
+        // `\"""` is a quoted delimiter inside the string, not its end.
+        if (stream.match('\\"""')) {
+          continue;
+        }
+        if (stream.match('"""')) {
+          state.blockString = false;
+          break;
+        }
+        stream.next();
       }
       return 'string';
     }

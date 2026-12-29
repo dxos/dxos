@@ -3,14 +3,16 @@
 //
 
 import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 import { type GraphQLSchema } from 'graphql';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 
-import { Filter, Obj, Order, Query, Ref, Relation } from '@dxos/echo';
+import { Filter, Obj, Order, Query, Ref, Relation, Type } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { TestSchema } from '@dxos/echo/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { DXN } from '@dxos/keys';
 
 import { type QueryOptions, compile, execute, formatError, makeSchema, print } from './index.ts';
 
@@ -22,6 +24,38 @@ const TYPES = [
   TestSchema.EmployedBy,
 ];
 
+type Tree = { readonly label: string; readonly children: readonly Tree[] };
+const Tree: Schema.Codec<Tree> = Schema.Struct({
+  label: Schema.String,
+  children: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => Tree)),
+});
+
+class Sample extends Type.makeObject<Sample>(DXN.make('com.example.type.sample', '0.1.0'))(
+  Schema.Struct({
+    _code: Schema.optional(Schema.String),
+    payload: Schema.optional(Schema.Struct({ id: Schema.String, value: Schema.String })),
+    opaque: Schema.optional(Schema.Struct({ 'not-a-name': Schema.String })),
+    tree: Schema.optional(Tree),
+    grid: Schema.optional(Schema.Array(Schema.Array(Ref.Ref(TestSchema.Person)))),
+  }),
+) {}
+
+class PersonWhere extends Type.makeObject<PersonWhere>(DXN.make('com.example.type.personWhere', '0.1.0'))(
+  Schema.Struct({ name: Schema.String }),
+) {}
+
+class Logical extends Type.makeObject<Logical>(DXN.make('com.example.type.logical', '0.1.0'))(
+  Schema.Struct({ OR: Schema.String }),
+) {}
+
+class Sourced extends Type.makeRelation<Sourced>(DXN.make('com.example.type.sourced', '0.1.0'))({
+  source: TestSchema.Person,
+  target: TestSchema.Person,
+})(Schema.Struct({ source: Schema.String })) {}
+
+const rejection = (types: readonly Type.AnyEntity[]): string =>
+  Result.getOrThrowWith(Result.flip(makeSchema({ types })), () => new Error('a schema was built')).message;
+
 const makeTestSchema = (): GraphQLSchema =>
   Result.getOrThrowWith(makeSchema({ types: TYPES }), (error) => new Error(error.message));
 
@@ -30,7 +64,7 @@ describe('schema', () => {
     const text = print(makeTestSchema());
     expect(text).toContain('type Person {');
     expect(text).toContain('employer: Organization');
-    expect(text).toContain('tasks: [Task!]!');
+    expect(text).toMatch(/  tasks\([^)]*\): \[Task!\]!/);
     expect(text).toContain('address: PersonAddress');
     // Person is the source of the relation, Organization its target.
     expect(text).toMatch(/type Person \{[^}]*\n  employedBy\(/);
@@ -44,6 +78,31 @@ describe('schema', () => {
   test('two types with one name are rejected', ({ expect }) => {
     const result = makeSchema({ types: [TestSchema.Person, TestSchema.Person] });
     expect(Result.isFailure(result) && result.failure.message).toContain('both map to the GraphQL type Person');
+  });
+
+  test('a list of references takes the list arguments', ({ expect }) => {
+    expect(print(makeTestSchema())).toContain(
+      'subTasks(where: TaskWhere, orderBy: [TaskOrder!], limit: Int, offset: Int): [Task!]!',
+    );
+  });
+
+  test('nested structs: names, ids, recursion and a struct with nothing to show', ({ expect }) => {
+    const text = print(
+      Result.getOrThrowWith(makeSchema({ types: [Sample, TestSchema.Person] }), (error) => new Error(error.message)),
+    );
+    expect(text).toMatch(/type Sample \{[^}]*\n  _code: String/);
+    expect(text).toMatch(/type SamplePayload \{\n  id: String\n  value: String\n\}/);
+    expect(text).toMatch(/input SamplePayloadWhere \{\n  id: StringFilter\n  value: StringFilter\n/);
+    expect(text).toMatch(/type Sample \{[^}]*\n  opaque: JSON/);
+    expect(text).toMatch(/type SampleTree \{\n  label: String\n  children: \[SampleTree\]\n\}/);
+    expect(text).toMatch(/type Sample \{[^}]*\n  grid: \[\[Person\]\]/);
+  });
+
+  test('names the schema cannot keep apart are rejected', ({ expect }) => {
+    expect(rejection([TestSchema.Person, PersonWhere])).toContain('both define the GraphQL type PersonWhere');
+    expect(rejection([Logical])).toContain('a property named OR');
+    expect(rejection([TestSchema.Person, Sourced])).toContain('a property named source');
+    expect(rejection([])).toContain('Query');
   });
 });
 
@@ -85,6 +144,29 @@ describe('compile', () => {
     );
   });
 
+  test('one query per response key, as the executor reads the selections', ({ expect }) => {
+    const keys = (text: string, options?: QueryOptions) => queries(text, options).map(({ key }) => key);
+    expect(keys('{ person @skip(if: true) { name } organization { name } }')).toEqual(['organization']);
+    expect(
+      keys('query ($on: Boolean!) { ... @include(if: $on) { person { name } } }', { variables: { on: false } }),
+    ).toEqual([]);
+    expect(keys('{ person { name } person { age } }')).toEqual(['person']);
+    expect(keys('{ a: person { name } b: person { age } }')).toEqual(['a', 'b']);
+
+    // Each fragment spreads the one before it twice, which is 2^24 fields if every spread is followed.
+    const fragments = Array.from({ length: 24 }, (_, index) =>
+      index === 0
+        ? 'fragment F0 on Query { person { name } }'
+        : `fragment F${index} on Query { ...F${index - 1} ...F${index - 1} }`,
+    );
+    expect(keys(`{ ...F23 } ${fragments.join(' ')}`)).toEqual(['person']);
+  });
+
+  test('an empty OR matches nothing', ({ expect }) => {
+    const [{ query }] = queries('{ person(where: { OR: [] }) { name } }');
+    expect(JSON.stringify(query.ast)).toContain('{"type":"or","filters":[]}');
+  });
+
   test('errors carry a position', ({ expect }) => {
     expect(formatError(failure('{ person { nam } }'))).toEqual(
       'line 1, column 12: Cannot query field "nam" on type "Person". Did you mean "name"?',
@@ -102,7 +184,7 @@ describe('execute', () => {
 
   beforeEach(async () => {
     builder = await new EchoTestBuilder().open();
-    const peer = await builder.createPeer({ types: TYPES });
+    const peer = await builder.createPeer({ types: [...TYPES, Sample] });
     db = await peer.createDatabase();
 
     const dxos = db.add(Obj.make(TestSchema.Organization, { name: 'DXOS' }));
@@ -120,7 +202,15 @@ describe('execute', () => {
     db.add(Relation.make(TestSchema.EmployedBy, { [Relation.Source]: cyd, [Relation.Target]: acme, role: 'CEO' }));
 
     const child = db.add(Obj.make(TestSchema.Task, { title: 'Write parser', assignee: Ref.make(bob) }));
-    db.add(Obj.make(TestSchema.Task, { title: 'Ship it', assignee: Ref.make(ada), subTasks: [Ref.make(child)] }));
+    const review = db.add(Obj.make(TestSchema.Task, { title: 'Review it', assignee: Ref.make(cyd) }));
+    db.add(
+      Obj.make(TestSchema.Task, {
+        title: 'Ship it',
+        assignee: Ref.make(ada),
+        subTasks: [Ref.make(child), Ref.make(review)],
+      }),
+    );
+    db.add(Obj.make(Sample, { grid: [[Ref.make(ada)], [Ref.make(bob), Ref.make(cyd)]] }));
     await db.flush({ indexes: true });
   });
 
@@ -167,9 +257,40 @@ describe('execute', () => {
     ).toEqual({ organization: [{ personByEmployer: [{ name: 'Ada' }, { name: 'Bob' }] }] });
     expect(await run('{ task(where: { title: { eq: "Ship it" } }) { subTasks { title assignee { name } } } }')).toEqual(
       {
-        task: [{ subTasks: [{ title: 'Write parser', assignee: { name: 'Bob' } }] }],
+        task: [
+          {
+            subTasks: [
+              { title: 'Write parser', assignee: { name: 'Bob' } },
+              { title: 'Review it', assignee: { name: 'Cyd' } },
+            ],
+          },
+        ],
       },
     );
+  });
+
+  test('a list of references is filtered, ordered and paged', async ({ expect }) => {
+    const subTasks = async (args: string) =>
+      (await run(`{ task(where: { title: { eq: "Ship it" } }) { subTasks(${args}) { title } } }`)).task[0].subTasks;
+    expect(await subTasks('limit: 1')).toEqual([{ title: 'Write parser' }]);
+    expect(await subTasks('offset: 1')).toEqual([{ title: 'Review it' }]);
+    expect(await subTasks('where: { title: { eq: "Review it" } }')).toEqual([{ title: 'Review it' }]);
+    expect(await subTasks('orderBy: [{ field: title }], limit: 1')).toEqual([{ title: 'Review it' }]);
+  });
+
+  test('references in nested lists are loaded', async ({ expect }) => {
+    const nested = Result.getOrThrowWith(
+      makeSchema({ types: [Sample, TestSchema.Person] }),
+      (error) => new Error(error.message),
+    );
+    const { data } = await EffectEx.runPromise(execute(nested, db, '{ sample { grid { name } } }'));
+    expect(JSON.parse(JSON.stringify(data))).toEqual({
+      sample: [{ grid: [[{ name: 'Ada' }], [{ name: 'Bob' }, { name: 'Cyd' }]] }],
+    });
+  });
+
+  test('an empty OR matches nothing', async ({ expect }) => {
+    expect(await run('{ person(where: { OR: [] }) { name } }')).toEqual({ person: [] });
   });
 
   test('relations, from both ends', async ({ expect }) => {
@@ -196,5 +317,6 @@ describe('execute', () => {
     const result = await EffectEx.runPromise(execute(schema, db, '{ person { nam } }'));
     expect(result.data).toBeUndefined();
     expect(result.errors?.[0].message).toContain('Cannot query field "nam"');
+    expect(result.errors?.[0].locations).toEqual([{ line: 1, column: 12 }]);
   });
 });

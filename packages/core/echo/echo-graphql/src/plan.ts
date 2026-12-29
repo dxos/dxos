@@ -52,14 +52,15 @@ const whereFilter = (
       props[field.name] = filter;
     }
   }
-  const id = typeof where.id === 'string' ? [where.id] : undefined;
+  // Only an entity has an id; inside a struct `id` is a property, read with the other fields above.
+  const id = typename !== null && typeof where.id === 'string' ? [where.id] : undefined;
   const filters: QueryAST.Filter[] = [{ type: 'object', typename, props, ...(id ? { id } : {}) }];
   const nested = (input: unknown): QueryAST.Filter[] =>
     (Array.isArray(input) ? input : []).filter(isRecord).map((item) => whereFilter(fields, typename, item));
   if (Array.isArray(where.AND)) {
     filters.push(...nested(where.AND));
   }
-  if (Array.isArray(where.OR) && where.OR.length > 0) {
+  if (Array.isArray(where.OR)) {
     filters.push({ type: 'or', filters: nested(where.OR) });
   }
   if (isRecord(where.NOT)) {
@@ -68,10 +69,8 @@ const whereFilter = (
   return all(filters);
 };
 
-/** Applies `orderBy`, `offset` and `limit`, in the order the engine needs them. */
-const paginate = (query: QueryAST.Query, args: ListArgs): QueryAST.Query => {
-  let result = query;
-  const order: QueryAST.Order[] = (Array.isArray(args.orderBy) ? args.orderBy : []).filter(isRecord).flatMap((item) =>
+const orderOf = (args: ListArgs): QueryAST.Order[] =>
+  (Array.isArray(args.orderBy) ? args.orderBy : []).filter(isRecord).flatMap((item) =>
     typeof item.field === 'string'
       ? [
           {
@@ -82,6 +81,11 @@ const paginate = (query: QueryAST.Query, args: ListArgs): QueryAST.Query => {
         ]
       : [],
   );
+
+/** Applies `orderBy`, `offset` and `limit`, in the order the engine needs them. */
+const paginate = (query: QueryAST.Query, args: ListArgs): QueryAST.Query => {
+  let result = query;
+  const order = orderOf(args);
   if (order.length > 0) {
     result = { type: 'order', query: result, order };
   }
@@ -126,4 +130,27 @@ export const edgeQuery = (model: Model, edge: Edge, id: string, args: ListArgs):
     ? { type: 'filter', selection: walked, filter: whereFilter(entry.fields, entry.uri, args.where) }
     : walked;
   return paginate(filtered, args);
+};
+
+/**
+ * The query that filters and orders the objects a list of references names; undefined when the arguments ask
+ * for neither, and the list stands as stored.
+ */
+export const refsQuery = (entry: Entry, ids: readonly string[], args: ListArgs): QueryAST.Query | undefined => {
+  const order = orderOf(args);
+  if (!isRecord(args.where) && order.length === 0) {
+    return undefined;
+  }
+  const listed: QueryAST.Filter = { type: 'object', typename: entry.uri, id: [...ids], props: {} };
+  const filter: QueryAST.Filter = isRecord(args.where)
+    ? { type: 'and', filters: [listed, whereFilter(entry.fields, entry.uri, args.where)] }
+    : listed;
+  const query: QueryAST.Query = { type: 'select', filter };
+  return order.length > 0 ? { type: 'order', query, order } : query;
+};
+
+/** Applies `offset` and `limit` to a list already read. */
+export const page = <Item>(items: readonly Item[], args: ListArgs): Item[] => {
+  const start = typeof args.offset === 'number' ? Math.max(args.offset, 0) : 0;
+  return items.slice(start, typeof args.limit === 'number' ? start + Math.max(args.limit, 0) : undefined);
 };

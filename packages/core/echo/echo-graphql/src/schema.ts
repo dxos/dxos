@@ -21,13 +21,14 @@ import {
   GraphQLScalarType,
   GraphQLSchema,
   GraphQLString,
+  validateSchema,
 } from 'graphql';
 
 import { type Database, Query, Ref, Relation, type Type } from '@dxos/echo';
 
-import { type SchemaError } from './errors.ts';
-import { type Entry, type Field, type Model, type Shape, makeModel } from './model.ts';
-import { edgeQuery, rootQuery } from './plan.ts';
+import { SchemaError } from './errors.ts';
+import { type Entry, type Field, type Model, type Shape, SORTABLE, makeModel } from './model.ts';
+import { edgeQuery, page, refsQuery, rootQuery } from './plan.ts';
 
 /**
  * What a resolver needs to answer: the database the queries run against.
@@ -85,12 +86,25 @@ const read = (source: unknown, name: string): unknown =>
 
 const loadRef = (value: unknown): Promise<unknown> | undefined => (Ref.isRef(value) ? value.tryLoad() : undefined);
 
+const hasRef = (shape: Shape): boolean => shape.kind === 'ref' || (shape.kind === 'list' && hasRef(shape.element));
+
+/** Loads the references in a value of lists, keeping the lists as they are. */
+const loadRefs = async (value: unknown, shape: Shape): Promise<unknown> => {
+  if (shape.kind === 'ref') {
+    return loadRef(value);
+  }
+  if (shape.kind === 'list') {
+    return Promise.all((Array.isArray(value) ? value : []).map((item) => loadRefs(item, shape.element)));
+  }
+  return value;
+};
+
 /**
  * Builds a GraphQL schema from ECHO types: an object type per ECHO type, and a root query field per type
  * that lists it with `where`, `orderBy`, `limit` and `offset`.
  */
 export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema, SchemaError> =>
-  Result.map(makeModel(options.types), (model) => {
+  Result.flatMap(makeModel(options.types), (model) => {
     const outputs = new Map<string, GraphQLObjectType<unknown, Context>>();
     const wheres = new Map<string, GraphQLInputObjectType>();
     const orders = new Map<string, GraphQLInputObjectType | undefined>();
@@ -119,16 +133,35 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
         return { type: output(shape), resolve: (source) => loadRef(read(source, name)) };
       }
       const element = shape.kind === 'list' ? shape.element : undefined;
-      if (element?.kind === 'ref') {
+      const target = element?.kind === 'ref' ? model.get(element.target) : undefined;
+      if (target) {
         return {
-          type: listOf(element.target),
-          resolve: async (source) => {
+          type: listOf(target.name),
+          args: listArgs(target),
+          resolve: async (source, args, { db }) => {
             const refs = read(source, name);
             const loaded = await Promise.all((Array.isArray(refs) ? refs : []).map(loadRef));
             // A reference whose target is gone has nothing to return.
-            return loaded.filter((target) => target !== undefined);
+            const targets = loaded.filter((item) => item !== undefined);
+            const ids = targets.flatMap((item) => {
+              const id = read(item, 'id');
+              return typeof id === 'string' ? [id] : [];
+            });
+            const query = ids.length > 0 ? refsQuery(target, ids, args) : undefined;
+            if (!query) {
+              return page(targets, args);
+            }
+            const found = await db.query(Query.fromAst(query)).run();
+            // Without `orderBy` the list keeps the order it is stored in.
+            const ordered = Array.isArray(args.orderBy)
+              ? found
+              : [...found].sort((first, second) => ids.indexOf(first.id) - ids.indexOf(second.id));
+            return page(ordered, args);
           },
         };
+      }
+      if (shape.kind === 'list' && hasRef(shape)) {
+        return { type: output(shape), resolve: (source) => loadRefs(read(source, name), shape) };
       }
       return { type: output(shape) };
     };
@@ -146,7 +179,7 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
       return type;
     };
 
-    const whereType = (name: string, fields: readonly Field[]): GraphQLInputObjectType => {
+    const whereType = (name: string, fields: readonly Field[], entity: boolean): GraphQLInputObjectType => {
       const existing = wheres.get(name);
       if (existing) {
         return existing;
@@ -154,7 +187,7 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
       const type: GraphQLInputObjectType = new GraphQLInputObjectType({
         name: `${name}Where`,
         fields: () => {
-          const inputs: Record<string, GraphQLInputFieldConfig> = { id: { type: GraphQLID } };
+          const inputs: Record<string, GraphQLInputFieldConfig> = entity ? { id: { type: GraphQLID } } : {};
           for (const field of fields) {
             const input = whereInput(field.shape);
             if (input) {
@@ -182,7 +215,7 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
         case 'boolean':
           return BooleanFilter;
         case 'struct':
-          return whereType(shape.name, shape.fields);
+          return whereType(shape.name, shape.fields, false);
         default:
           return undefined;
       }
@@ -193,7 +226,7 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
       if (orders.has(entry.name)) {
         return orders.get(entry.name);
       }
-      const sortable = entry.fields.filter(({ shape }) => ['string', 'number', 'boolean'].includes(shape.kind));
+      const sortable = entry.fields.filter(({ shape }) => SORTABLE.includes(shape.kind));
       const type =
         sortable.length === 0
           ? undefined
@@ -218,7 +251,7 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
     const listArgs = (entry: Entry): GraphQLFieldConfigArgumentMap => {
       const order = orderType(entry);
       return {
-        where: { type: whereType(entry.name, entry.fields) },
+        where: { type: whereType(entry.name, entry.fields, true) },
         ...(order ? { orderBy: { type: new GraphQLList(new GraphQLNonNull(order)) } } : {}),
         limit: { type: GraphQLInt },
         offset: { type: GraphQLInt },
@@ -283,9 +316,20 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
         resolve: (_source, args, { db }) => db.query(Query.fromAst(rootQuery(entry, args))).run(),
       };
     }
-    const schema = new GraphQLSchema({
-      query: new GraphQLObjectType<unknown, Context>({ name: 'Query', fields: roots }),
+    // The constructor throws on two types with one name, which the model rules out but a caller's types may not.
+    const built = Result.try({
+      try: () =>
+        new GraphQLSchema({ query: new GraphQLObjectType<unknown, Context>({ name: 'Query', fields: roots }) }),
+      catch: (error) => new SchemaError({ message: error instanceof Error ? error.message : String(error) }),
     });
-    models.set(schema, model);
-    return schema;
+    if (Result.isFailure(built)) {
+      return Result.fail(built.failure);
+    }
+    // No types, or none with a field GraphQL can show, leaves a schema no query can be checked against.
+    const [invalid] = validateSchema(built.success);
+    if (invalid) {
+      return Result.fail(new SchemaError({ message: invalid.message }));
+    }
+    models.set(built.success, model);
+    return Result.succeed(built.success);
   });

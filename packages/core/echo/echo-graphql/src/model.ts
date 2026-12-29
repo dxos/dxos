@@ -46,7 +46,34 @@ export type Entry = {
 
 export type Model = ReadonlyMap<string, Entry>;
 
-const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+/** A GraphQL name; `__` opens the names GraphQL keeps for introspection. */
+const NAME = /^(?!__)[_A-Za-z][_0-9A-Za-z]*$/;
+
+/** The type names the schema defines for itself, besides those it derives from the ECHO types. */
+const RESERVED = [
+  'Query',
+  'JSON',
+  'Direction',
+  'StringFilter',
+  'NumberFilter',
+  'BooleanFilter',
+  'String',
+  'Int',
+  'Float',
+  'Boolean',
+  'ID',
+];
+
+/** The `where` fields that combine filters, which a property of the same name would hide. */
+const LOGICAL = ['AND', 'OR', 'NOT'];
+
+const FILTERABLE = ['string', 'number', 'boolean', 'struct'];
+
+/** Scalar kinds, which can order a list. */
+export const SORTABLE = ['string', 'number', 'boolean'];
+
+/** Structs nested deeper than this are JSON, so a schema that never repeats an AST still ends. */
+const MAX_DEPTH = 8;
 
 const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -73,6 +100,7 @@ const literalKind = (value: unknown): 'string' | 'number' | 'boolean' | 'json' =
 /**
  * Reads the ECHO types into the model the GraphQL schema is built from.
  * A property that has no GraphQL form (a reference to a type not listed, a name GraphQL rejects) is left out.
+ * Two definitions that would share one GraphQL type name are a {@link SchemaError}.
  */
 export const makeModel = (types: readonly Type.AnyEntity[]): Result.Result<Model, SchemaError> => {
   const named = new Map<string, Type.AnyEntity>();
@@ -93,14 +121,31 @@ export const makeModel = (types: readonly Type.AnyEntity[]): Result.Result<Model
     byTypename.set(typename, name);
   }
 
-  const shapeOf = (ast: SchemaAST.AST, name: string): Shape | undefined => {
+  const problems: SchemaError[] = [];
+  const report = (message: string) => {
+    problems.push(new SchemaError({ message }));
+  };
+
+  const claimed = new Map<string, string>(RESERVED.map((name) => [name, 'the schema']));
+  const claim = (name: string, owner: string) => {
+    const other = claimed.get(name);
+    if (other !== undefined) {
+      report(`${owner} and ${other} both define the GraphQL type ${name}`);
+    }
+    claimed.set(name, owner);
+  };
+
+  // A struct is entered here before its fields are read, so a schema that contains itself links back to it.
+  const structs = new Map<SchemaAST.AST, { kind: 'struct'; name: string; fields: Field[] }>();
+
+  const shapeOf = (ast: SchemaAST.AST, name: string, depth: number): Shape | undefined => {
     if (SchemaAST.isSuspend(ast)) {
-      return shapeOf(ast.thunk(), name);
+      return shapeOf(ast.thunk(), name, depth);
     }
     if (SchemaAST.isUnion(ast)) {
       const members = ast.types.filter((member) => !isAbsent(member));
       if (members.length === 1) {
-        return shapeOf(members[0], name);
+        return shapeOf(members[0], name, depth);
       }
       const kinds = new Set(
         members.map((member) => (SchemaAST.isLiteral(member) ? literalKind(member.literal) : 'json')),
@@ -130,26 +175,45 @@ export const makeModel = (types: readonly Type.AnyEntity[]): Result.Result<Model
       if (ast.elements.length > 0 || ast.rest.length !== 1) {
         return { kind: 'json' };
       }
-      const element = shapeOf(ast.rest[0], name);
+      const element = shapeOf(ast.rest[0], name, depth);
       return element === undefined ? undefined : { kind: 'list', element };
     }
-    if (SchemaAST.isObjects(ast) && ast.indexSignatures.length === 0 && ast.propertySignatures.length > 0) {
-      return { kind: 'struct', name, fields: fieldsOf(ast, name) };
+    if (SchemaAST.isObjects(ast) && ast.indexSignatures.length === 0 && depth < MAX_DEPTH) {
+      const existing = structs.get(ast);
+      if (existing) {
+        return existing;
+      }
+      const struct = { kind: 'struct' as const, name, fields: new Array<Field>() };
+      structs.set(ast, struct);
+      struct.fields.push(...fieldsOf(ast, name, depth + 1, false));
+      if (struct.fields.length === 0) {
+        // GraphQL rejects a type with no fields.
+        structs.delete(ast);
+        return { kind: 'json' };
+      }
+      claim(name, `the struct ${name}`);
+      claim(`${name}Where`, `the filter of ${name}`);
+      return struct;
     }
     return { kind: 'json' };
   };
 
-  const fieldsOf = (ast: SchemaAST.AST, parent: string): Field[] => {
+  /** `entity` is false inside a nested struct, where `id` is a property like any other. */
+  const fieldsOf = (ast: SchemaAST.AST, parent: string, depth: number, entity: boolean): Field[] => {
     const fields: Field[] = [];
     for (const property of SchemaAST.isObjects(ast) ? ast.propertySignatures : []) {
       const name = property.name;
-      if (typeof name !== 'string' || !NAME.test(name) || name === 'id') {
+      if (typeof name !== 'string' || !NAME.test(name) || (entity && name === 'id')) {
         continue;
       }
-      const shape = shapeOf(property.type, `${parent}${upperFirst(name)}`);
-      if (shape) {
-        fields.push({ name, shape });
+      const shape = shapeOf(property.type, `${parent}${upperFirst(name)}`, depth);
+      if (!shape) {
+        continue;
       }
+      if (LOGICAL.includes(name) && FILTERABLE.includes(shape.kind)) {
+        report(`${parent} has a property named ${name}, which its filter keeps for combining filters`);
+      }
+      fields.push({ name, shape });
     }
     return fields;
   };
@@ -158,11 +222,22 @@ export const makeModel = (types: readonly Type.AnyEntity[]): Result.Result<Model
   const edges = new Map<string, Edge[]>([...named.keys()].map((name) => [name, []]));
   for (const [name, type] of named) {
     const schema = Type.getSchema(type);
-    const fields = fieldsOf(schema.ast, name);
+    claim(name, `the type ${name}`);
+    claim(`${name}Where`, `the filter of ${name}`);
+    const fields = fieldsOf(schema.ast, name, 0, true);
+    if (fields.some(({ shape }) => SORTABLE.includes(shape.kind))) {
+      claim(`${name}Order`, `the order of ${name}`);
+      claim(`${name}Field`, `the order of ${name}`);
+    }
     const annotation = Type.isRelation(type) ? Annotation.getTypeAnnotation(schema) : undefined;
     const source = annotation?.sourceSchema ? byTypename.get(typenameOf(annotation.sourceSchema)) : undefined;
     const target = annotation?.targetSchema ? byTypename.get(typenameOf(annotation.targetSchema)) : undefined;
     const root = lowerFirst(name);
+    for (const [end, other] of Object.entries({ source, target })) {
+      if (other && fields.some((field) => field.name === end)) {
+        report(`${name} has a property named ${end}, which names an end of the relation`);
+      }
+    }
     if (Type.isRelation(type)) {
       if (source) {
         edges.get(source)?.push({ kind: 'relation', name: root, relation: name, direction: 'outgoing' });
@@ -187,6 +262,10 @@ export const makeModel = (types: readonly Type.AnyEntity[]): Result.Result<Model
       edges: [],
       endpoints: Type.isRelation(type) ? { source, target } : undefined,
     });
+  }
+
+  if (problems.length > 0) {
+    return Result.fail(problems[0]);
   }
 
   const model = new Map<string, Entry>();

@@ -137,7 +137,7 @@ feat F-2: Schema from ECHO types
 
   req F-2.1: Each listed object or relation type is a GraphQL type named by the last segment of its typename, capitalized. Two types with one name are a `SchemaError`.
 
-  req F-2.2: A string, number or boolean property is `String`, `Float` or `Boolean`. A nested struct is a type named after its parent and field. An array is a list. A record, tuple or mixed union is the scalar `JSON`.
+  req F-2.2: A string, number or boolean property is `String`, `Float` or `Boolean`. A nested struct is a type named after its parent and field; one with no property GraphQL can show is `JSON`, and one that contains itself refers to its own type. An array is a list. A record, tuple or mixed union is the scalar `JSON`.
 
   req F-2.3: A reference to a listed type is a field of that type; an array of references is a list that leaves out a reference whose target is gone. A reference to several types, or to a type not listed, is left out of the schema.
 
@@ -146,6 +146,8 @@ feat F-2: Schema from ECHO types
   req F-2.5: A type referenced by the field `f` of type `T` has the list field `tByF` of the objects whose reference points at it.
 
   req F-2.6: A derived field [F-2.4, F-2.5] whose name is already a property of the type is a `SchemaError`.
+
+  req F-2.7: Two definitions that would share one GraphQL type name are a `SchemaError`, as are a property named `AND`, `OR` or `NOT` that `where` would filter, a property of a relation named `source` or `target`, and types that leave `Query` with no field.
 ```
 
 ```mdl
@@ -290,4 +292,14 @@ decision D-9: Every adapter is its own `@dxos/echo-<name>` package, OQL included
 decision D-10: `@dxos/echo-graphql` is a public package, published to npm with the other adapters.
   date: 2026-12-29
   by: user:richburdon
+```
+
+```mdl
+decision D-11: A schema whose names GraphQL cannot keep apart is a `SchemaError`, where it used to hide one definition or throw; a struct with nothing to show is `JSON`.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.2, F-2.7]
+  why: A hidden property or a filter that means something else is found only when a query returns the wrong rows.
+  rejected: Renaming the colliding definition, which changes the name a client already wrote.
 ```

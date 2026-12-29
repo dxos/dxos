@@ -102,7 +102,7 @@ export const OqlEditor = forwardRef<EditorController, OqlEditorProps>(
 
     return (
       <Editor.Root ref={setController} extensions={extensions}>
-        <Editor.View {...props} initialValue={value} onChange={handleChange} />
+        <Editor.View {...props} value={value} onChange={handleChange} />
       </Editor.Root>
     );
   },

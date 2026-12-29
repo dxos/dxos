@@ -61,7 +61,7 @@ export const GraphqlEditor = forwardRef<EditorController, GraphqlEditorProps>(
 
     return (
       <Editor.Root ref={setController} extensions={extensions}>
-        <Editor.View {...props} initialValue={value} />
+        <Editor.View {...props} value={value} />
       </Editor.Root>
     );
   },
