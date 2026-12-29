@@ -10,7 +10,6 @@ import * as AppHooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
-import { useObject } from '@dxos/echo-react';
 import { proxyFetchLegacy } from '@dxos/edge-client';
 import * as Preview from '@dxos/plugin-file/Preview';
 import * as OrmCapabilities from '@dxos/plugin-orm/OrmCapabilities';
@@ -109,15 +108,18 @@ PublicationArticle.displayName = 'PublicationArticle';
 
 /** The abstract, which a list of publications leaves out, so the whole record is asked for here. */
 const useAbstract = (subject: Publication.Publication): string | undefined => {
-  const [abstract] = useObject(subject, 'abstract');
+  // A mapped object tells no view that it changed, so the abstract is held here once the record is read.
+  const [abstract, setAbstract] = useState(subject.abstract);
   // Absent where no source is mounted, as in a story.
   const [complete] = AppHooks.useCapabilities(OrmCapabilities.Complete);
   useEffect(() => {
+    setAbstract(subject.abstract);
     if (!complete) {
       return;
     }
     const fiber = Effect.runFork(
       complete(subject).pipe(
+        Effect.tap(() => Effect.sync(() => setAbstract(subject.abstract))),
         Effect.tapError((error) => Effect.logWarning('The whole publication was not read', error)),
         Effect.ignore,
       ),
