@@ -3,13 +3,14 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, Harness, SessionStore, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, type DelegationStrategy, Harness, SessionStore, TrajectoryStore } from '@dxos/assistant';
 import { storageServiceLayer } from '@dxos/compute-runtime';
 import * as StorageService from '@dxos/compute/StorageService';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -35,14 +36,14 @@ const prompt = (content: string) => ({
 });
 
 /** A harness on a fresh conversation, stepped by the test in place of a process. */
-const makeHarness = Effect.gen(function* () {
+const makeHarness = Effect.fnUntraced(function* (delegationStrategy?: DelegationStrategy) {
   const session = yield* AgentService.createSession();
   // The cells a process would be given, here for the one harness of the test.
   const storage = storageServiceLayer(yield* KeyValueStore.KeyValueStore, 'harness/');
   const services = yield* Effect.context<Exclude<Harness.Services, StorageService.StorageService>>();
   const provide = <A, E>(effect: Effect.Effect<A, E, Harness.Services>) =>
     effect.pipe(Effect.provideService(StorageService.StorageService, storage), Effect.provide(services), Effect.orDie);
-  const harness = yield* provide(Harness.make({ chat: session.chat, feed: session.feed, host }));
+  const harness = yield* provide(Harness.make({ chat: session.chat, feed: session.feed, host, delegationStrategy }));
   return {
     feed: session.feed,
     submit: (input: Harness.Input) => provide(harness.submit(input)),
@@ -75,7 +76,7 @@ describe('Harness lifecycle', () => {
     'submit runs no turn, and run takes entries until none is due',
     Effect.fnUntraced(
       function* (_) {
-        const agent = yield* makeHarness;
+        const agent = yield* makeHarness();
         const { feed } = agent;
         const queued = yield* agent.submit(prompt('first'));
         expect(queued.at).toBeDefined();
@@ -94,10 +95,43 @@ describe('Harness lifecycle', () => {
   );
 
   it.effect(
+    'a prompt that lands as a turn ends is due at once, not at the alarm set for later',
+    Effect.fnUntraced(
+      function* (_) {
+        let landing: Effect.Effect<unknown> = Effect.void;
+        // Asked once the turn has ended and the queue was read.
+        const agent = yield* makeHarness({
+          reconcile: () => Effect.suspend(() => landing).pipe(Effect.as([])),
+          onComplete: () => Effect.void,
+        });
+        const { feed } = agent;
+        yield* new SessionStore().setAlarm(feed, {
+          wakeAt: (yield* Clock.currentTimeMillis) + 60 * 60_000,
+          message: 'much later',
+        });
+        yield* agent.submit(prompt('first'));
+        landing = Effect.suspend(() => {
+          landing = Effect.void;
+          return agent.submit(prompt('second'));
+        });
+
+        const wake = yield* agent.run({ steps: 1 });
+        expect(yield* replies(feed)).toEqual(['Reply 1.']);
+        expect(wake.at).toBeLessThanOrEqual(yield* Clock.currentTimeMillis);
+        yield* agent.run();
+        expect(yield* replies(feed)).toEqual(['Reply 1.', 'Reply 2.']);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
     'a step limit ends run between entries and answers when to call again',
     Effect.fnUntraced(
       function* (_) {
-        const agent = yield* makeHarness;
+        const agent = yield* makeHarness();
         const { feed } = agent;
         yield* agent.submit(prompt('first'));
         yield* agent.submit(prompt('second'));
@@ -121,7 +155,7 @@ describe('Harness lifecycle', () => {
     'stop withdraws what no turn has taken, and the harness takes the next prompt',
     Effect.fnUntraced(
       function* (_) {
-        const agent = yield* makeHarness;
+        const agent = yield* makeHarness();
         const { feed } = agent;
         yield* agent.submit(prompt('first'));
         yield* agent.submit(prompt('second'));
@@ -146,7 +180,7 @@ describe('Harness lifecycle', () => {
     'every call after close fails',
     Effect.fnUntraced(
       function* (_) {
-        const agent = yield* makeHarness;
+        const agent = yield* makeHarness();
         yield* agent.close;
         const exit = yield* agent.exitOf(agent.harness.submit(prompt('late')));
         expect(Exit.isFailure(exit)).toBe(true);
