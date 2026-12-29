@@ -14,11 +14,13 @@ import { Database, Filter, Obj } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { HttpAdapter, OpenAlex } from '@dxos/echo-orm';
-import { type OpenAlexService, Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
+import { type OpenAlexService, makeOpenAlexService } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 
 import { openAlex } from '../index.ts';
-import { OPENALEX_FIXTURE, type OpenAlexMounted, mountConnection, openAlexTypes } from './openalex.ts';
+import { OPENALEX_FIXTURE, type OpenAlexMounted, mountConnection } from './openalex.ts';
 import {
   FindAuthors,
   FindInstitutions,
@@ -61,7 +63,7 @@ describe('research', () => {
     });
     mount = await EffectEx.runPromise(
       openAlex(OPENALEX_FIXTURE).pipe(
-        Effect.flatMap(({ ids }) => mountConnection(db, { adapters: { [openAlexMount.source]: adapter }, ids })),
+        Effect.flatMap(({ ids }) => mountConnection(db, { adapters: { [OpenAlexMount.mount.source]: adapter }, ids })),
         Scope.provide(scope),
       ),
     );
@@ -70,7 +72,7 @@ describe('research', () => {
 
   beforeEach(async () => {
     builder = await new EchoTestBuilder().open();
-    ({ db } = await builder.createDatabase({ types: openAlexTypes }));
+    ({ db } = await builder.createDatabase({ types: OpenAlexMount.types }));
     await openMount();
   });
 
@@ -103,9 +105,9 @@ describe('research', () => {
       query: 'steel year:2015..2020 citations:>50',
       limit: 50,
     });
-    const works = await db.query(Filter.type(Work)).run();
+    const works = await db.query(Filter.type(Publication.Publication)).run();
     const expected = works.filter(
-      ({ title, year, citations }) => /steel/i.test(title) && year >= 2015 && year <= 2020 && citations > 50,
+      ({ title = '', year, citations }) => /steel/i.test(title) && year >= 2015 && year <= 2020 && citations > 50,
     );
     expect(expected.length).toBeGreaterThan(1);
     expect(publications.map(({ uri }) => uri).sort()).toEqual(expected.map((work) => Obj.getURI(work)).sort());
@@ -217,7 +219,7 @@ describe('research', () => {
   test('says the source did not answer, wherever it refuses, and works once it answers', async () => {
     const { publications } = await call(SearchPublications, { query: 'steel', limit: 1 });
     const [{ uri }] = publications;
-    const works = await db.query(Filter.type(Work)).run();
+    const works = await db.query(Filter.type(Publication.Publication)).run();
     const author = works.find((work) => Obj.getURI(work) === uri)?.authors?.[0];
     expect(author).toBeDefined();
     service.refuse(429);
@@ -257,7 +259,7 @@ describe('research', () => {
   });
 
   test('fails in a space OpenAlex is not mounted into, or when it did not open', async () => {
-    const { db: other } = await builder.createDatabase({ types: openAlexTypes });
+    const { db: other } = await builder.createDatabase({ types: OpenAlexMount.types });
     await expect(call(FindInstitutions, { name: 'group' }, other)).rejects.toMatchObject({
       name: 'SOURCE_UNAVAILABLE',
     });

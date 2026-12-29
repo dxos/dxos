@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 
 import { DXN, Ref, Type } from '@dxos/echo';
 import { random } from '@dxos/random';
-import { Organization, Person } from '@dxos/types';
+import { Employer, Organization, Person } from '@dxos/types';
 
 import type * as Mount from '../Mount.ts';
 
@@ -38,6 +38,7 @@ export class Work extends Type.makeObject<Work>(DXN.make('com.example.type.work'
     citations: Schema.Number,
     /** Where to read it for free; a plain string, as many real addresses do not fit `Format.URL`. */
     pdf: Schema.String.pipe(Schema.optional),
+    abstract: Schema.String.pipe(Schema.optional),
     authors: Schema.Array(Ref.Ref(Person.Person)).pipe(Schema.optional),
   }),
 ) {}
@@ -58,6 +59,7 @@ const displayName = {
   column: 'display_name',
   filter: 'display_name',
   search: 'display_name.search',
+  prefix: 'display_name.search',
   sort: 'display_name',
 } as const;
 
@@ -90,6 +92,16 @@ export const openAlexMount: Mount.Mount = {
           filter: 'last_known_institutions.id',
         },
       ],
+      // An author has several institutions, and a person one `organization`, so all of them are employers.
+      relations: [
+        {
+          typename: Type.getTypename(Employer.Employer),
+          version: Type.getVersion(Employer.Employer),
+          columns: ['last_known_institutions.*.id'],
+          target: Type.getTypename(Organization.Organization),
+          filter: 'last_known_institutions.id',
+        },
+      ],
     },
     {
       ...mappedType(Work),
@@ -115,6 +127,14 @@ export const openAlexMount: Mount.Mount = {
         },
         // `open_access.oa_url` may be a page about the work rather than its PDF.
         { kind: 'column', field: 'pdf', column: 'best_oa_location.pdf_url' },
+        // The service holds a text as its words' positions, and sends it only for one work.
+        {
+          kind: 'column',
+          field: 'abstract',
+          column: 'abstract_inverted_index',
+          codec: 'inverted-index',
+          detail: true,
+        },
         {
           kind: 'ref',
           field: 'authors',
@@ -138,6 +158,22 @@ const PARAMS: ReadonlySet<string> = new Set(['filter', 'sort', 'select', 'per-pa
 type Value = string | number;
 
 type Item = Record<string, unknown> & { id: string; display_name: string; cited_by_count: number };
+
+/** Whether `text` holds `value`, in which a word that ends in a wildcard is the start of a word of the text. */
+const findsText = (text: string, value: string): boolean =>
+  value.includes('*')
+    ? value.split(/\s+/).every((word) =>
+        // Both are split alike, so that a stem with a hyphen finds the words it spans.
+        word.endsWith('*') ? ` ${wordsOf(text)}`.includes(` ${wordsOf(word.slice(0, -1))}`) : text.includes(word),
+      )
+    : text.includes(value);
+
+/** The words of a text, which letters and digits make, with one space between them. */
+const wordsOf = (text: string): string =>
+  text
+    .split(/[^\p{L}\p{N}_]+/u)
+    .filter((word) => word.length > 0)
+    .join(' ');
 
 /** What a collection can be filtered, searched and sorted by. */
 type Definition<Row extends Item> = {
@@ -249,7 +285,7 @@ const makeCollection = <Row extends Item>(
   /** Whether a row has one of `values` under the filter `name`. */
   const parseValues = (name: string, values: readonly string[]): ((row: Row) => boolean) => {
     if (Object.hasOwn(searches, name)) {
-      return (row) => values.some((value) => searches[name](row).toLowerCase().includes(value.toLowerCase()));
+      return (row) => values.some((value) => findsText(searches[name](row).toLowerCase(), value.toLowerCase()));
     }
     if (Object.hasOwn(texts, name)) {
       // Text has no ranges, so a value with a leading `>` or `<` matches nothing.
@@ -377,6 +413,18 @@ const readCursor = (cursor: string, filter: string, sort: string): number => {
 const times = <T>(count: number, make: (index: number) => T): T[] =>
   Array.from({ length: count }, (_, index) => make(index));
 
+/** The abstract of the work with a title, which repeats a word as a real one does. */
+export const abstractOf = (title: string): string => `We study ${title} and we report what ${title} shows.`;
+
+/** A text as OpenAlex holds it: each word with the positions it has. */
+const invert = (text: string): Record<string, number[]> => {
+  const index: Record<string, number[]> = {};
+  text
+    .split(' ')
+    .forEach((word, position) => (index[word] = [...(Object.hasOwn(index, word) ? index[word] : []), position]));
+  return index;
+};
+
 /** A PDF of one page that shows `title`, as a `data:` address, so that opening it takes no network. */
 const makePdf = (title: string): string => {
   const text = title.replace(/[^\x20-\x7e]/g, '?').replace(/[\\()]/g, '\\$&');
@@ -445,6 +493,10 @@ const makeCollections = (size: OpenAlexSize, caseless: readonly string[]): Recor
       get best_oa_location() {
         return index % 4 === 3 ? null : { pdf_url: index % 4 === 2 ? null : makePdf(title) };
       },
+      // Some works have no abstract.
+      get abstract_inverted_index() {
+        return index % 5 === 4 ? null : invert(abstractOf(title));
+      },
     };
   });
 
@@ -477,7 +529,16 @@ const makeCollections = (size: OpenAlexSize, caseless: readonly string[]): Recor
       searches: { 'display_name.search': ({ display_name }) => display_name },
     }),
     works: makeCollection(works, caseless, {
-      columns: ['id', 'title', 'display_name', 'publication_year', 'cited_by_count', 'authorships', 'best_oa_location'],
+      columns: [
+        'id',
+        'title',
+        'display_name',
+        'publication_year',
+        'cited_by_count',
+        'authorships',
+        'best_oa_location',
+        'abstract_inverted_index',
+      ],
       texts: {
         'openalex': ({ id }) => [id],
         'display_name': ({ display_name }) => [display_name],

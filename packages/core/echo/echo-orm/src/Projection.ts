@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+// @import-as-namespace
+
 import * as Context from 'effect/Context';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
@@ -9,11 +11,15 @@ import type * as SqlClient from 'effect/sql/SqlClient';
 import type * as SqlError from 'effect/sql/SqlError';
 
 import { Obj, type Ref } from '@dxos/echo';
-import { Federator, Mount, MountIdStore, type SourceAdapter } from '@dxos/echo-orm';
 import { type QueryAST } from '@dxos/echo-protocol';
+import { ATTR_RELATION_SOURCE } from '@dxos/echo/internal';
 import { EFK, type SpaceId } from '@dxos/keys';
 
-import { withLatency } from './latency.ts';
+import * as Federator from './Federator.ts';
+import * as Mount from './Mount.ts';
+import * as MountIdStore from './MountIdStore.ts';
+import * as RowId from './RowId.ts';
+import type * as SourceAdapter from './SourceAdapter.ts';
 
 /** A mount does not fit the database it maps. */
 export class InvalidMountError extends Data.TaggedError('InvalidMountError')<{ message: string }> {}
@@ -62,11 +68,20 @@ export type Projection = {
    * type. Fails when the source did not answer.
    */
   loadByAddress(address: EFK.EFK): Effect.Effect<Obj.Unknown | undefined, QueryError | SourceFailedError>;
+  /**
+   * Reads the whole row an address names, and gives its live object the fields a mapping marks `detail`, which a query
+   * leaves out. The object is the one queries return; undefined and failure are as for `loadByAddress`. An object of
+   * the same row that an earlier projection made is given as `into`, and is given the fields and returned.
+   */
+  complete(
+    address: EFK.EFK,
+    into?: Obj.Unknown,
+  ): Effect.Effect<Obj.Unknown | undefined, QueryError | SourceFailedError>;
   /** Live objects by typename; the other rows exist only in their database. */
   cachedCounts(): ReadonlyMap<string, number>;
 };
 
-export type ProjectionOptions = {
+export type Options = {
   mounts: readonly Mount.Mount[];
   /** The foreign databases and services, by `Mount.source`. */
   adapters: Readonly<Record<string, SourceAdapter.SourceAdapter>>;
@@ -76,12 +91,10 @@ export type ProjectionOptions = {
   refResolver: Ref.Resolver;
   /** The space the rows are mounted into; with it each object carries its address, so a relation can end on it. */
   spaceId?: SpaceId;
-  /** Milliseconds each request to a source is delayed by, as if over a network; none by default. */
-  latency?: number;
 };
 
 /** Collects the errors of the query being run: the federator reports only that a source failed. */
-const SourceErrors = Context.Reference<Map<string, string> | undefined>('@dxos/stories-orm/SourceErrors', {
+const SourceErrors = Context.Reference<Map<string, string> | undefined>('@dxos/echo-orm/SourceErrors', {
   defaultValue: () => undefined,
 });
 
@@ -100,21 +113,52 @@ const withErrors = (adapter: SourceAdapter.SourceAdapter): SourceAdapter.SourceA
   limits: () => adapter.limits(),
 });
 
+/** The ids a query selects by and by nothing else, below the clauses that scope and cut it. */
+const selectedIds = (query: QueryAST.Query): readonly string[] => {
+  switch (query.type) {
+    case 'options':
+      // A live object is not a deleted one.
+      return query.options.deleted === 'only' ? [] : selectedIds(query.query);
+    case 'limit':
+    case 'from':
+      return selectedIds(query.query);
+    case 'select': {
+      const { filter } = query;
+      const isById = filter.type === 'object' && filter.typename === null && Object.keys(filter.props).length === 0;
+      return isById ? (filter.id ?? []) : [];
+    }
+    default:
+      return [];
+  }
+};
+
+/** The most objects the `limit` clauses that `selectedIds` reads through leave a query. */
+const limitOf = (query: QueryAST.Query): number => {
+  switch (query.type) {
+    case 'limit':
+      return Math.min(query.limit, limitOf(query.query));
+    case 'options':
+    case 'from':
+      return limitOf(query.query);
+    default:
+      return Number.POSITIVE_INFINITY;
+  }
+};
+
 /**
  * Projects the rows of foreign databases and services as ECHO objects.
  * Rows stay in their source: only those a query returned become objects, and those are held weakly.
  */
-export const makeProjection = ({
+export const make = ({
   mounts,
   adapters: given,
   ids,
   refResolver,
   spaceId,
-  latency = 0,
-}: ProjectionOptions): Effect.Effect<Projection, InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError> =>
+}: Options): Effect.Effect<Projection, InvalidMountError | SourceAdapter.SourceError | SqlError.SqlError> =>
   Effect.gen(function* () {
     const adapters = Object.fromEntries(
-      Object.entries(given).map(([source, adapter]) => [source, withErrors(withLatency(adapter, latency))] as const),
+      Object.entries(given).map(([source, adapter]) => [source, withErrors(adapter)] as const),
     );
     // The federator throws for these, and trusts its mounts in all else.
     const conflicts = Mount.validateSet(mounts);
@@ -146,12 +190,28 @@ export const makeProjection = ({
     /** By address, or by id for a projection with no space. */
     const live = new Map<string, WeakRef<Obj.Unknown>>();
     const cached = (key: string) => live.get(key)?.deref();
+    /**
+     * The key in `live` of each relation, by id. A relation is made from the row of its source, which its id does not
+     * name, so one that a query asks for by id is found only while it is live.
+     */
+    const relations = new Map<string, string>();
     const registry = new FinalizationRegistry<string>((key) => {
       // The row may have become a new object since the old one was collected.
       if (!cached(key)) {
         live.delete(key);
+        for (const [id, relation] of relations) {
+          if (relation === key) {
+            relations.delete(id);
+          }
+        }
       }
     });
+
+    const revive = (row: Federator.QueryAnswer['rows'][number], uri: EFK.EFK | undefined) =>
+      Effect.tryPromise(() => Obj.fromJSON(row, { refResolver, uri })).pipe(
+        Effect.tapError(({ cause }) => Effect.logWarning(`Row does not fit its type: ${row.id}`, cause)),
+        Effect.orElseSucceed(() => undefined),
+      );
 
     const materialize = Effect.fnUntraced(function* (row: Federator.QueryAnswer['rows'][number]) {
       const [foreignKey] = row['@meta'].keys;
@@ -161,10 +221,7 @@ export const makeProjection = ({
       if (existing) {
         return existing;
       }
-      const created = yield* Effect.tryPromise(() => Obj.fromJSON(row, { refResolver, uri })).pipe(
-        Effect.tapError(({ cause }) => Effect.logWarning(`Row does not fit its type: ${row.id}`, cause)),
-        Effect.orElseSucceed(() => undefined),
-      );
+      const created = yield* revive(row, uri);
       if (!created) {
         return undefined;
       }
@@ -175,7 +232,32 @@ export const makeProjection = ({
       }
       live.set(key, new WeakRef(created));
       registry.register(created, key);
+      if (ATTR_RELATION_SOURCE in row) {
+        relations.set(row.id, key);
+      }
       return created;
+    });
+
+    /** The objects that hold their detail, so that a row is read whole once. */
+    const whole = new WeakSet<Obj.Unknown>();
+
+    const detailFields = (address: EFK.EFK): string[] =>
+      (spaceId ? RowId.decodeAddress(mounts, spaceId, address) : undefined)?.mapping.fields.flatMap((field) =>
+        field.kind === 'column' && field.detail ? [field.field] : [],
+      ) ?? [];
+
+    const readRow = Effect.fnUntraced(function* (address: EFK.EFK, detail: boolean) {
+      const errors = new Map<string, string>();
+      const {
+        rows: [row],
+        sources,
+      } = yield* federator.read([address], { detail }).pipe(Effect.provideService(SourceErrors, errors));
+      const failed = sources.find(({ state }) => state !== 'ok');
+      if (failed) {
+        const { mount, state } = failed;
+        return yield* new SourceFailedError({ mount, state, message: errors.get(mount) ?? `${mount} (${state})` });
+      }
+      return row;
     });
 
     const run: Projection['run'] = Effect.fnUntraced(function* (query, request = {}) {
@@ -184,13 +266,18 @@ export const makeProjection = ({
         .query({ query, ...request })
         .pipe(Effect.provideService(SourceErrors, errors));
       const start = performance.now();
-      const objects = (yield* Effect.forEach(rows, materialize)).filter((object) => object !== undefined);
+      const read = (yield* Effect.forEach(rows, materialize)).filter((object) => object !== undefined);
+      const held = selectedIds(query)
+        .flatMap((id) => cached(relations.get(id) ?? '') ?? [])
+        .filter((object) => !read.includes(object));
+      const room = Math.min(request.limit ?? Number.POSITIVE_INFINITY, limitOf(query)) - read.length;
+      const objects = [...read, ...held.slice(0, Math.max(0, room))];
       return {
         objects,
         next,
         sources,
         errors: Object.fromEntries(errors),
-        unfit: rows.length - objects.length,
+        unfit: rows.length - read.length,
         mapMs: performance.now() - start,
         resident: live.size,
       };
@@ -201,17 +288,41 @@ export const makeProjection = ({
       serves: federator.serves,
       cachedByAddress: cached,
       loadByAddress: Effect.fnUntraced(function* (address) {
-        const errors = new Map<string, string>();
-        const {
-          rows: [row],
-          sources,
-        } = yield* federator.read([address]).pipe(Effect.provideService(SourceErrors, errors));
-        const failed = sources.find(({ state }) => state !== 'ok');
-        if (failed) {
-          const { mount, state } = failed;
-          return yield* new SourceFailedError({ mount, state, message: errors.get(mount) ?? `${mount} (${state})` });
-        }
+        const row = yield* readRow(address, false);
         return row && (yield* materialize(row));
+      }),
+      complete: Effect.fnUntraced(function* (address, into) {
+        const fields = detailFields(address);
+        const give = (target: Obj.Unknown, source: Obj.Unknown) => {
+          if (target !== source && fields.length > 0) {
+            Obj.update(target, (target) => {
+              // An array closes up over a null column, so a mapping's index names no entry: it is given whole.
+              const pathOf = (field: string) => {
+                const segments = field.split('.');
+                const index = segments.findIndex((segment) => /^\d+$/.test(segment));
+                return index === -1 ? field : segments.slice(0, index).join('.');
+              };
+              for (const path of new Set(fields.map(pathOf))) {
+                Obj.setValue(target, path.split('.'), Obj.getValue(source, path.split('.')));
+              }
+            });
+          }
+          return target;
+        };
+        const held = cached(address);
+        if (held && whole.has(held)) {
+          return give(into ?? held, held);
+        }
+        const row = yield* readRow(address, true);
+        // A query may have made the object while the row was read, so the row is revived apart from it.
+        const fresh = row && (yield* revive(row, address));
+        const object = fresh && (yield* materialize(row));
+        if (!fresh || !object) {
+          return undefined;
+        }
+        give(object, fresh);
+        whole.add(object);
+        return give(into ?? object, object);
       }),
       cachedCounts: () => {
         const counts = new Map<string, number>();

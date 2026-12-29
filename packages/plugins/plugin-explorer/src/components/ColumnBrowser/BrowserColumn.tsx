@@ -15,6 +15,7 @@ import * as Input from '@dxos/react-ui/Input';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as ScrollContainer from '@dxos/react-ui/ScrollContainer';
 import * as Select from '@dxos/react-ui/Select';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Util from '@dxos/react-ui/Util';
@@ -37,6 +38,7 @@ import {
   type BrowserPageAtom,
   type BrowserPageOptions,
   type BrowserSource,
+  type BrowserStars,
 } from './browser-source.ts';
 
 /** Fixed, so that the columns line up however long their cards' texts are. */
@@ -74,7 +76,7 @@ export type BrowserColumnProps = {
   onRefSelect: (item: BrowserItem, path: string) => void;
   /** Keys pressed in the list that move out of it. */
   onListKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
-};
+} & Pick<ColumnContextValue, 'canOpen' | 'onOpen'>;
 
 /** A list of cards under a picker of what to list and a search of it. */
 export const BrowserColumn = ({
@@ -90,6 +92,8 @@ export const BrowserColumn = ({
   onSelect,
   onRefSelect,
   onListKeyDown,
+  canOpen,
+  onOpen,
 }: BrowserColumnProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const { types } = source;
@@ -128,6 +132,9 @@ export const BrowserColumn = ({
     types,
     titles,
     column,
+    stars: source.stars,
+    canOpen,
+    onOpen,
     onSelect: (entity, options) => onSelect(toItem(entity), options),
     onRefSelect: (entity, path) => onRefSelect(toItem(entity), path),
   };
@@ -140,16 +147,25 @@ export const BrowserColumn = ({
             ? [t('column-browser.truncated.message', { count: page.entities.length })]
             : []),
         ...(page.missing ? [t('column-browser.missing.message', { count: page.missing })] : []),
-        ...(page.failed && page.entities.length > 0 ? [t('column-browser.partial.message')] : []),
+        ...(page.failed && page.entities.length > 0
+          ? [
+              page.reason
+                ? t('column-browser.partial-reason.message', { reason: page.reason })
+                : t('column-browser.partial.message'),
+            ]
+          : []),
       ]
     : [];
   const count = page && `${page.entities.length}${page.truncated ? '+' : ''}`;
+  const [edges, setEdges] = useState<ScrollEdges>(NO_EDGES);
+  const listed = page !== undefined && page.entities.length > 0;
 
   return (
     <Panel.Root
       classNames={[COLUMN_WIDTH, 'border-e border-separator']}
       data-testid='column-browser.column'
       data-source={sourceId}
+      data-count={count}
       ref={rootRef}
     >
       <Panel.Header>
@@ -160,9 +176,6 @@ export const BrowserColumn = ({
             value={sourceId}
             onValueChange={onSourceChange}
           />
-          <Toolbar.Text classNames='text-end text-description' data-testid='column-browser.count'>
-            {count}
-          </Toolbar.Text>
         </Toolbar.Root>
         <Toolbar.Root>
           <SearchInput
@@ -175,30 +188,44 @@ export const BrowserColumn = ({
         </Toolbar.Root>
       </Panel.Header>
       <ColumnContext.Provider value={tileContext}>
-        <Panel.Body asChild>
+        <Panel.Body classNames='relative'>
           {!page || page.entities.length === 0 ? (
             <Flex
               center
-              classNames='p-4 text-center text-description'
+              classNames='h-full p-4 text-center text-description'
               role={page?.failed ? 'alert' : 'status'}
               data-testid='column-browser.message'
             >
-              {t(getMessage(page))}
+              {page?.failed && page.reason
+                ? t('column-browser.failed-reason.message', { reason: page.reason })
+                : t(getMessage(page))}
             </Flex>
           ) : (
-            <CardList entities={page.entities} onListKeyDown={onListKeyDown} />
+            <CardList
+              classNames='h-full'
+              entities={page.entities}
+              onListKeyDown={onListKeyDown}
+              onEdgesChange={setEdges}
+            />
           )}
+          <ScrollContainer.Fade edge='top' visible={listed && edges.top} classNames={FADE_HEIGHT} />
+          <ScrollContainer.Fade edge='bottom' visible={listed && edges.bottom} classNames={FADE_HEIGHT} />
         </Panel.Body>
       </ColumnContext.Provider>
-      {notes.length > 0 && (
-        <Panel.Footer>
-          <Toolbar.Root>
-            <Toolbar.Text classNames='text-description' data-testid='column-browser.note'>
+      <Panel.Footer>
+        <Toolbar.Root>
+          {page && !page.truncated && (
+            <Toolbar.Text classNames='text-fg-subtle' data-testid='column-browser.count'>
+              {t('column-browser.count.label', { count: page.entities.length })}
+            </Toolbar.Text>
+          )}
+          {notes.length > 0 && (
+            <Toolbar.Text classNames='text-fg-subtle' data-testid='column-browser.note'>
               {notes.join(' · ')}
             </Toolbar.Text>
-          </Toolbar.Root>
-        </Panel.Footer>
-      )}
+          )}
+        </Toolbar.Root>
+      </Panel.Footer>
     </Panel.Root>
   );
 };
@@ -329,14 +356,23 @@ const SearchInput = ({ value, disabled, debounceMs, onValueChange }: SearchInput
 // List
 //
 
+/** The edges of a list that it has cards beyond, which are the ones a fade covers. */
+type ScrollEdges = { top: boolean; bottom: boolean };
+
+const NO_EDGES: ScrollEdges = { top: false, bottom: false };
+
+/** Short enough that the card at an edge stays readable. */
+const FADE_HEIGHT = 'h-8';
+
 type CardListProps = {
   entities: Entity.Unknown[];
   onListKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onEdgesChange?: (edges: ScrollEdges) => void;
 };
 
 /** Mounts only the cards near those in view. */
 const CardList = Util.composable<HTMLDivElement, CardListProps>(
-  ({ entities, onListKeyDown, children: _, ...props }, forwardedRef) => {
+  ({ entities, onListKeyDown, onEdgesChange, children: _, ...props }, forwardedRef) => {
     const [viewport, setViewport] = useState<HTMLElement | null>(null);
     const virtualizer = useVirtualizer({
       count: entities.length,
@@ -349,6 +385,27 @@ const CardList = Util.composable<HTMLDivElement, CardListProps>(
       paddingEnd: CARD_GAP,
       overscan: 8,
     });
+
+    const size = virtualizer.getTotalSize();
+    useEffect(() => {
+      if (!viewport || !onEdgesChange) {
+        return;
+      }
+      const report = () =>
+        onEdgesChange({
+          top: viewport.scrollTop > 0,
+          bottom: viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1,
+        });
+      report();
+      viewport.addEventListener('scroll', report, { passive: true });
+      // The room for the list changes with the window, which moves no scroll position.
+      const observer = new ResizeObserver(report);
+      observer.observe(viewport);
+      return () => {
+        viewport.removeEventListener('scroll', report);
+        observer.disconnect();
+      };
+    }, [viewport, size, onEdgesChange]);
 
     return (
       <Focus.Group
@@ -392,9 +449,15 @@ type ColumnContextValue = {
   /** The titles of what the cards refer to, by the URI of the ref. */
   titles: Readonly<Record<string, string>>;
   column: BrowserColumnState;
+  stars?: BrowserStars;
+  /** Whether an object can be opened as a place of its own; every one, when absent. */
+  canOpen?: (entity: Entity.Unknown) => boolean;
+  onOpen?: (entity: Entity.Unknown) => void;
   onSelect: (entity: Entity.Unknown, options: { additive: boolean }) => void;
   onRefSelect: (entity: Entity.Unknown, path: string) => void;
 };
+
+const NOT_STARRED = Atom.make(false);
 
 const ColumnContext = createContext<ColumnContextValue | undefined>(undefined);
 
@@ -403,6 +466,7 @@ type EntityTileProps = { entity: Entity.Unknown };
 const EntityTile = ({ entity }: EntityTileProps) => {
   const context = useContext(ColumnContext);
   const snapshot = useAtomValue(Entity.atom(entity));
+  const starred = useAtomValue(context?.stars?.starred(entity.id) ?? NOT_STARRED);
   const type = Entity.getType(entity);
   const refLabels = useMemo(() => {
     const refs = type && context ? getTypeRefs(type, context.types) : [];
@@ -417,7 +481,7 @@ const EntityTile = ({ entity }: EntityTileProps) => {
     return null;
   }
 
-  const { types, column, onSelect, onRefSelect } = context;
+  const { types, column, stars, canOpen, onOpen, onSelect, onRefSelect } = context;
   const selected = column.selection.some(({ id }) => id === entity.id);
   const selectedRef = column.selectedRef?.id === entity.id ? column.selectedRef.path : undefined;
   return (
@@ -429,6 +493,11 @@ const EntityTile = ({ entity }: EntityTileProps) => {
         refLabels={refLabels}
         selected={selected}
         selectedRef={selectedRef}
+        // Every card of a column of one type would say the same.
+        hideType={column.source !== undefined && column.source.kind !== 'ref'}
+        starred={starred}
+        onStarredChange={stars && ((value) => stars.set(entity, value))}
+        onOpen={onOpen && (canOpen?.(entity) ?? true) ? () => onOpen(entity) : undefined}
         onSelect={(options) => onSelect(entity, options)}
         onRefSelect={(path) => onRefSelect(entity, path)}
         classNames='select-none'

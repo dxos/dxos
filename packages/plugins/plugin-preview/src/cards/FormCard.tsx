@@ -17,6 +17,7 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import { type ProjectionModel } from '@dxos/schema';
 
 import { PreviewNamespace } from '../namespace.ts';
+import { getLabelField } from './label-field.ts';
 
 export type FormCardProps = AppSurface.ObjectCardProps & {
   projection?: ProjectionModel;
@@ -61,6 +62,13 @@ export const FormCard = ({ subject, projection, readonly: readonlyProp = true, l
     return resolvedType ? omitId(Type.getSchema(resolvedType)) : undefined;
   }, [runtimeType, staticType]);
 
+  // The card's header already shows the label, so a read-only card leaves out the field it is read from.
+  const labelField = useMemo(
+    () => (readonly ? getLabelField(runtimeType ?? staticType, snapshot) : undefined),
+    [runtimeType, staticType, readonly, snapshot],
+  );
+  const fieldOverrides = useMemo(() => (labelField ? { [labelField]: { hidden: true } } : undefined), [labelField]);
+
   // Predict whether the form would render anything visible. Without this guard,
   // readonly + compact mode produces an empty scrollarea when every form-renderable
   // field is unset (e.g., a Table object whose `view`/`sizes` are FormInput-hidden
@@ -81,8 +89,8 @@ export const FormCard = ({ subject, projection, readonly: readonlyProp = true, l
     if (!readonly) {
       return true;
     }
-    return properties.some((prop) => Reflect.get(snapshot, prop.name) != null);
-  }, [schema, snapshot, readonly]);
+    return properties.some((prop) => prop.name !== labelField && Reflect.get(snapshot, prop.name) != null);
+  }, [schema, snapshot, readonly, labelField]);
 
   const handleSave = useCallback(
     (values: AnyProperties, { changed }: FormUpdateMeta<AnyProperties>) => {
@@ -97,6 +105,11 @@ export const FormCard = ({ subject, projection, readonly: readonlyProp = true, l
     },
     [subject],
   );
+
+  // An object that holds its label alone is its header.
+  if (schema && labelField && !hasRenderableContent) {
+    return null;
+  }
 
   if (!schema || !hasRenderableContent) {
     return (
@@ -113,6 +126,7 @@ export const FormCard = ({ subject, projection, readonly: readonlyProp = true, l
       <Form.Root
         schema={schema}
         projection={projection}
+        fieldOverrides={fieldOverrides}
         values={snapshot}
         readonly={readonly}
         layout={resolvedLayout}

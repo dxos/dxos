@@ -6,15 +6,16 @@ import * as Effect from 'effect/Effect';
 import { describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Query } from '@dxos/echo';
-import { HttpAdapter, OpenAlex } from '@dxos/echo-orm';
-import { Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
+import { HttpAdapter, OpenAlex, Projection } from '@dxos/echo-orm';
+import { makeOpenAlexService } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Tagging, TagIndex } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
 
 import { parseSearch } from '../components/PredicateSearch/index.ts';
-import { type Projection, makeProjection } from '../orm/index.ts';
 import { openIds } from '../testing/index.ts';
 import {
   MAX_AUTHORS,
@@ -29,18 +30,18 @@ describe('compilePublications', () => {
   test('finds the words and title: in the title', () =>
     run((fixture) =>
       Effect.gen(function* () {
-        const word = wordOf(fixture.works[0].title);
-        const expected = fixture.works.filter(({ title }) => title.toLowerCase().includes(word.toLowerCase()));
+        const word = wordOf(fixture.works[0].title ?? '');
+        const expected = fixture.works.filter(({ title = '' }) => title.toLowerCase().includes(word.toLowerCase()));
         expect(expected.length).toBeGreaterThan(0);
         expect(expected.length).toBeLessThan(fixture.works.length);
         for (const text of [word, `title:${word}`, `  ${word}   title:${word} `]) {
           expect(yield* fixture.find(text)).toEqual(idsOf(expected));
         }
 
-        const [first, second] = fixture.works[0].title.split(' ');
-        const both = fixture.works.filter(({ title }) => title.includes(first) && title.includes(second));
+        const [first, second] = (fixture.works[0].title ?? '').split(' ');
+        const both = fixture.works.filter(({ title = '' }) => title.includes(first) && title.includes(second));
         expect(yield* fixture.find(`${first} ${second}`)).toEqual(idsOf(both));
-        const phrase = fixture.works.filter(({ title }) => title.includes(`${first} ${second}`));
+        const phrase = fixture.works.filter(({ title = '' }) => title.includes(`${first} ${second}`));
         expect(yield* fixture.find(`"${first} ${second}"`)).toEqual(idsOf(phrase));
       }),
     ));
@@ -48,7 +49,7 @@ describe('compilePublications', () => {
   test('filters by year and citations, with either bound and a range', () =>
     run((fixture) =>
       Effect.gen(function* () {
-        const cases: [string, (work: Work) => boolean][] = [
+        const cases: [string, (work: Publication.Publication) => boolean][] = [
           ['year:2010', ({ year }) => year === 2010],
           ['year:>2015', ({ year }) => year > 2015],
           ['year:>=2015', ({ year }) => year >= 2015],
@@ -76,7 +77,7 @@ describe('compilePublications', () => {
         const [author] = fixture.authors;
         const name = author.fullName ?? '';
         const named = fixture.authors.filter(({ fullName }) => fullName?.toLowerCase().includes(name.toLowerCase()));
-        const wrote = (work: Work) => named.some((person) => hasAuthor(work, person));
+        const wrote = (work: Publication.Publication) => named.some((person) => hasAuthor(work, person));
         const expected = fixture.works.filter(wrote);
         expect(expected.length).toBeGreaterThan(0);
 
@@ -224,7 +225,7 @@ describe('compilePublications', () => {
         const { objects } = yield* fixture.projection.run(search.query?.ast ?? Query.select(Filter.nothing()).ast, {
           limit: 200,
         });
-        const works = objects.filter(Obj.instanceOf(Work));
+        const works = objects.filter(Obj.instanceOf(Publication.Publication));
         expect(works).toHaveLength(fixture.works.length);
         const citations = works.map((work) => work.citations);
         expect(citations).toEqual([...citations].sort((left, right) => right - left));
@@ -257,14 +258,14 @@ describe('checkName', () => {
 const SIZE = { institutions: 12, authors: 60, works: 150 };
 
 type Fixture = {
-  projection: Projection;
+  projection: Projection.Projection;
   /** Every request the service has received. */
   requests: string[];
   /** Makes the service answer every request with an HTTP error. */
   refuse: (status: number) => void;
   organizations: Organization.Organization[];
   authors: Person.Person[];
-  works: Work[];
+  works: Publication.Publication[];
   compile: (text: string, starredIds?: readonly string[]) => Effect.Effect<PublicationSearch>;
   /** The ids of every row of a search, sorted. */
   rows: (search: PublicationSearch) => Effect.Effect<string[]>;
@@ -279,11 +280,14 @@ const open = Effect.gen(function* () {
     profile: OpenAlex.profile,
     fetch: service.fetch,
   });
-  const projection = yield* makeProjection({
-    mounts: [openAlexMount],
-    adapters: { [openAlexMount.source]: adapter },
+  const projection = yield* Projection.make({
+    mounts: [OpenAlexMount.mount],
+    adapters: { [OpenAlexMount.mount.source]: adapter },
     ids: yield* openIds,
-    refResolver: new StaticRefResolver().addSchema(Organization.Organization).addSchema(Person.Person).addSchema(Work),
+    refResolver: new StaticRefResolver()
+      .addSchema(Organization.Organization)
+      .addSchema(Person.Person)
+      .addSchema(Publication.Publication),
   });
   const all = <T extends Obj.Unknown>(filter: Filter.Any, isRow: (object: Obj.Unknown) => object is T) =>
     projection.run(Query.select(filter).ast, { limit: 200 }).pipe(
@@ -314,7 +318,7 @@ const open = Effect.gen(function* () {
     refuse: service.refuse,
     organizations: yield* all(Filter.type(Organization.Organization), Obj.instanceOf(Organization.Organization)),
     authors: yield* all(Filter.type(Person.Person), Obj.instanceOf(Person.Person)),
-    works: yield* all(Filter.type(Work), Obj.instanceOf(Work)),
+    works: yield* all(Filter.type(Publication.Publication), Obj.instanceOf(Publication.Publication)),
     compile,
     rows,
     find: (text, starredIds) =>
@@ -335,7 +339,7 @@ const run = (body: (fixture: Fixture) => Effect.Effect<void, unknown>) =>
 
 const idsOf = (objects: readonly Obj.Unknown[]): string[] => objects.map(({ id }) => id).sort();
 
-const hasAuthor = (work: Work, person: Person.Person): boolean =>
+const hasAuthor = (work: Publication.Publication, person: Person.Person): boolean =>
   work.authors?.some((ref) => ref.uri.toString().includes(person.id)) ?? false;
 
 /** The longest word of a title, which fewer titles hold. */

@@ -129,6 +129,29 @@ describe('Mount', () => {
     ]);
   });
 
+  test('takes a relation to a mapped type, and rejects one that is mapped twice or to no type', ({ expect }) => {
+    const employer: Mount.RelationMapping = {
+      typename: 'org.dxos.relation.employer',
+      version: '0.1.0',
+      columns: ['org_id'],
+      target: 'org.dxos.type.organization',
+    };
+    expect(Mount.validate(withContacts({ relations: [employer] }), catalog)).toEqual([]);
+    expect(Mount.validate(withContacts({ relations: [employer, employer] }), catalog)).toEqual([
+      {
+        severity: 'error',
+        path: 'types.0.relations.1.typename',
+        message: 'Relation is mapped twice: org.dxos.relation.employer',
+      },
+    ]);
+    expect(Mount.validate(withContacts({ relations: [{ ...employer, target: 'x.y' }] }), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.relations.0.target', message: 'Type is not mapped: x.y' },
+    ]);
+    expect(Mount.validate(withContacts({ relations: [{ ...employer, columns: ['nope'] }] }), catalog)).toEqual([
+      { severity: 'error', path: 'types.0.relations.0.columns.0', message: 'Column not in source: contacts.nope' },
+    ]);
+  });
+
   test('rejects two fields with one path', ({ expect }) => {
     const duplicate: Mount.Mount = {
       ...mount,

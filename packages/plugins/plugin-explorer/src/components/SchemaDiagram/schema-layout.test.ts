@@ -8,7 +8,7 @@ import { type Type } from '@dxos/echo';
 import { Channel, Event, File, Message, Organization, Person, Repo, Task, TaskSet, Video } from '@dxos/types';
 
 import { MAX_FIELDS, MAX_ROUTED, bundleEdges, layoutSchema, visibleFields } from './schema-layout.ts';
-import { type SchemaField, createSchemaModel } from './schema-model.ts';
+import { type SchemaField, type SchemaModel, createSchemaModel } from './schema-model.ts';
 import { schemaNodes } from './SchemaDiagram.tsx';
 
 const TYPES = [
@@ -91,6 +91,21 @@ describe('layoutSchema', () => {
     expect(boxes.get('org.dxos.type.channel')?.center.y).toBeGreaterThan(Math.max(...rows));
   });
 
+  test('keeps the groups of a large set close, with few bent links', ({ expect }) => {
+    const { boxes, links, lattice } = layoutModel(SPACE);
+    const cells = [...boxes.values()].map(({ center }) => [
+      center.x / (lattice.width + lattice.gutterX),
+      center.y / (lattice.height + lattice.gutterY),
+    ]);
+    const span = (values: number[]) => Math.max(...values) - Math.min(...values) + 1;
+    expect(new Set(cells.map(String)).size).toBe(boxes.size);
+    expect(span(cells.map(([column]) => column)) * span(cells.map(([, row]) => row))).toBeLessThanOrEqual(
+      boxes.size * 2,
+    );
+    // A type joined to five others, and three types joined to each other, cannot have every link straight.
+    expect(bent({ boxes, links })).toEqual(['routine>trigger', 'employer>person']);
+  });
+
   test('draws no edge for a ref to its own type', ({ expect }) => {
     const { linkOf } = layout([Task.Task]);
     expect(linkOf('org.dxos.type.task#dependsOn>org.dxos.type.task')).toBeUndefined();
@@ -128,8 +143,53 @@ describe('visibleFields', () => {
   });
 });
 
-const layout = (types: readonly Type.AnyEntity[]) => {
-  const [scene] = layoutSchema(createSchemaModel(types), schemaNodes).layouts;
+/** The joins of a space with the usual plugins on: a group of eleven types, one of six, three pairs and a type alone. */
+const SPACE: SchemaModel = (() => {
+  const joins = [
+    ['calendar', 'feed'],
+    ['calendar', 'tag-index'],
+    ['mailbox', 'feed'],
+    ['mailbox', 'tag-index'],
+    ['mailbox', 'instructions'],
+    ['mailbox', 'tag'],
+    ['routine', 'instructions'],
+    ['routine', 'script'],
+    ['routine', 'function'],
+    ['routine', 'trigger'],
+    ['routine', 'cursor'],
+    ['event', 'person'],
+    ['has-relationship', 'person'],
+    ['employer', 'person'],
+    ['employer', 'organization'],
+    ['person', 'organization'],
+    ['has-connection', 'organization'],
+    ['connection', 'access-token'],
+    ['graph', 'view'],
+    ['document', 'text'],
+  ];
+  return {
+    entities: [...new Set([...joins.flat(), 'drawing'])].map((id) => ({
+      id,
+      kind: 'object' as const,
+      typename: id,
+      label: id,
+      hue: 'neutral' as const,
+      fields: [],
+    })),
+    edges: joins.map(([from, to]) => ({
+      id: `${from}>${to}`,
+      from,
+      to,
+      label: to,
+      cardinality: 'many-to-one' as const,
+    })),
+  };
+})();
+
+const layout = (types: readonly Type.AnyEntity[]) => layoutModel(createSchemaModel(types));
+
+const layoutModel = (model: SchemaModel) => {
+  const [scene] = layoutSchema(model, schemaNodes).layouts;
   if (scene.dim !== '2d' || !scene.lattice) {
     throw new Error('Expected a 2D layout on a lattice.');
   }

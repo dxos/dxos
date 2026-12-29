@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { type KeyboardEvent, useMemo, useState } from 'react';
+import React, { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Type } from '@dxos/echo';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -25,7 +25,13 @@ import {
   setFilter,
 } from './browser-model.ts';
 import { type BrowserSource } from './browser-source.ts';
-import { BrowserColumn, COLUMN_WIDTH, DEFAULT_LIMIT, DEFAULT_SEARCH_DEBOUNCE_MS } from './BrowserColumn.tsx';
+import {
+  BrowserColumn,
+  type BrowserColumnProps,
+  COLUMN_WIDTH,
+  DEFAULT_LIMIT,
+  DEFAULT_SEARCH_DEBOUNCE_MS,
+} from './BrowserColumn.tsx';
 
 export type ColumnBrowserProps = Util.ThemedClassName<{
   source: BrowserSource;
@@ -35,7 +41,11 @@ export type ColumnBrowserProps = Util.ThemedClassName<{
   limit?: number;
   /** How long typing must pause before a search is made. */
   searchDebounceMs?: number;
-}>;
+  /** What was chosen, when it is kept outside; the browser keeps it itself without `onStateChange`. */
+  state?: BrowserState;
+  onStateChange?: (state: BrowserState | undefined) => void;
+}> &
+  Pick<BrowserColumnProps, 'canOpen' | 'onOpen'>;
 
 /**
  * Columns of cards, each of which shows what the objects selected in the one before it lead to: what they refer to,
@@ -47,6 +57,10 @@ export const ColumnBrowser = ({
   typename,
   limit = DEFAULT_LIMIT,
   searchDebounceMs = DEFAULT_SEARCH_DEBOUNCE_MS,
+  state: controlled,
+  onStateChange,
+  canOpen,
+  onOpen,
 }: ColumnBrowserProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const { types } = source;
@@ -58,11 +72,20 @@ export const ColumnBrowser = ({
   }, [typename, types, counts]);
 
   // Until something is chosen the first column follows the counts, which arrive after the first render.
-  const [chosen, setChosen] = useState<BrowserState>();
+  const [own, setOwn] = useState<BrowserState>();
+  const chosen = onStateChange ? controlled : own;
+  const setChosen = onStateChange ?? setOwn;
+  // A type that is asked for afterwards starts the browser again from it; what was kept is for the type it opens on.
+  const openedOnRef = useRef(typename);
+  useEffect(() => {
+    if (openedOnRef.current !== typename) {
+      openedOnRef.current = typename;
+      setChosen(undefined);
+    }
+  }, [typename]);
   // A plugin that is turned off takes its types with it, while the browser stays mounted.
   const state = useMemo(() => reconcile(chosen, types, initial), [chosen, types, initial]);
-  const update = (change: (state: BrowserState) => BrowserState) =>
-    setChosen((current) => change(reconcile(current, types, initial)));
+  const update = (change: (state: BrowserState) => BrowserState) => setChosen(change(state));
 
   return (
     <ScrollArea.Root orientation='horizontal' classNames={['w-full', classNames]}>
@@ -88,6 +111,8 @@ export const ColumnBrowser = ({
             onFilterChange={(filter) => update((state) => setFilter(state, index, filter))}
             onSelect={(item, options) => update((state) => selectCard(state, index, item, { types, ...options }))}
             onListKeyDown={handleListKeys}
+            canOpen={canOpen}
+            onOpen={onOpen}
             onRefSelect={(item, path) => update((state) => selectRef(state, index, item, path))}
           />
         ))}

@@ -15,7 +15,8 @@ export type Scalar = string | number | boolean;
 /** One predicate, under the parameter name the service knows the field by. */
 export type HttpFilter = {
   param: string;
-  op: 'eq' | 'neq' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'search';
+  /** `prefix` finds the values with a word that starts with a word of the text, and `search` those with its words. */
+  op: 'eq' | 'neq' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'search' | 'prefix';
   values: readonly Scalar[];
   /** Every value of the field is an integer, so an inclusive bound can be sent as an exclusive one. */
   integer?: boolean;

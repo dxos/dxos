@@ -185,14 +185,13 @@ describe('HttpAdapter', () => {
         const byName = Query.select(Filter.type(Organization.Organization, { name: Filter.neq('A') }));
         const absent = {
           text: yield* ask(byName),
-          search: yield* ask(Query.select(Filter.and(Filter.type(Organization.Organization), Filter.text('a'))), {
-            mount: countedMount,
-          }),
           keys: yield* ask(organizations, { constrain: { keys: rowKeys(range(0, 20)) } }),
           firstKey: yield* ask(people, { constrain: { field: 'organization', keys: rowKeys([7]) } }),
           split: yield* ask(publications, { constrain: { field: 'authors', keys: rowKeys(range(0, 150)) } }),
           window: yield* ask(organizations, { limit: 0 }),
         };
+        const search = Query.select(Filter.and(Filter.type(Organization.Organization), Filter.text('a')));
+        expect(yield* ask(search, { mount: countedMount })).toHaveProperty('total');
         for (const [label, answer] of Object.entries(absent)) {
           expect(answer, label).not.toHaveProperty('total');
         }
@@ -474,15 +473,15 @@ describe('HttpAdapter', () => {
     }),
   );
 
-  it.effect('a second page without a key fails, and says that one is needed', ({ expect }) =>
+  it.effect('a second page that is refused without a key leaves the first page, as a cut answer', ({ expect }) =>
     Effect.gen(function* () {
       const service = makeOpenAlexService(size, { keyless: true });
       const { ask } = setup({}, { fetch: service.fetch });
       expect((yield* ask(organizations, { limit: 200 })).objects).toHaveLength(200);
-      const error = yield* Effect.flip(ask(organizations, { limit: 201 }));
-      expect(error).toMatchObject({ _tag: 'SourceError', mount: 'openalex' });
-      expect(error.message).toContain('API key is needed to page past the first page');
-      expect(error.message).not.toContain('http');
+      const answer = yield* ask(organizations, { limit: 201 });
+      expect(answer.objects).toHaveLength(200);
+      expect(answer.state).toMatchObject({ state: 'ok', truncated: true });
+      expect(answer.total).toBeUndefined();
       expect((yield* setup({}, { fetch: service.fetch, key: 'test-key' }).ask(organizations)).objects).toHaveLength(
         250,
       );
@@ -1150,7 +1149,9 @@ describe('HttpAdapter', () => {
         expect(service.requests).toHaveLength(3);
         const params = service.requests.map(paramsOf);
         expect(params.every((entry) => entry.get('per-page') === '1')).toBe(true);
-        expect(params[2].get('select')).toBe('id,title,publication_year,cited_by_count,best_oa_location,authorships');
+        expect(params[2].get('select')).toBe(
+          'id,title,publication_year,cited_by_count,best_oa_location,abstract_inverted_index,authorships',
+        );
         const names = params[2]
           .get('filter')
           ?.split(',')

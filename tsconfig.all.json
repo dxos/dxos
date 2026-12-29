@@ -673,6 +673,12 @@
       "path": "packages/plugins/plugin-ontology/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-openalex/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-orm/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-osrm/tsconfig.json"
     },
     {

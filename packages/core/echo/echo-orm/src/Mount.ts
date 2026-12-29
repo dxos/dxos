@@ -7,7 +7,18 @@
 import * as Schema from 'effect/Schema';
 
 /** How a column's value is converted to and from an ECHO field. */
-export const Codec = Schema.Literals(['string', 'number', 'boolean', 'json', 'unix-ms', 'unix-s', 'iso-date', 'bytes']);
+export const Codec = Schema.Literals([
+  'string',
+  'number',
+  'boolean',
+  'json',
+  'unix-ms',
+  'unix-s',
+  'iso-date',
+  'bytes',
+  /** A JSON object of each word of a text to the positions it has there, read as the text. */
+  'inverted-index',
+]);
 export type Codec = Schema.Schema.Type<typeof Codec>;
 
 /** How a row's key becomes an ECHO object id, and back. */
@@ -30,6 +41,8 @@ export type RowVersionStrategy = Schema.Schema.Type<typeof RowVersionStrategy>;
 const requestParams = {
   filter: Schema.optional(Schema.String),
   search: Schema.optional(Schema.String),
+  /** Finds the values with a word that starts with a word of the text; used for a text search in place of `search`. */
+  prefix: Schema.optional(Schema.String),
   sort: Schema.optional(Schema.String),
 };
 
@@ -41,6 +54,11 @@ export const FieldMapping = Schema.Union([
     column: Schema.String,
     codec: Schema.optional(Codec),
     writable: Schema.optional(Schema.Boolean),
+    /**
+     * Read only with the whole row, which a query for a list leaves out; a source may read it always. Its field is
+     * optional in the type, or no row of a list fits the type.
+     */
+    detail: Schema.optional(Schema.Boolean),
     ...requestParams,
   }),
   Schema.Struct({
@@ -77,6 +95,31 @@ export const FieldMapping = Schema.Union([
 export type FieldMapping = Schema.Schema.Type<typeof FieldMapping>;
 
 /** One foreign table as one ECHO type. */
+/** The relations of one type from each row of a mapped type to the rows that a column of it names. */
+export const RelationMapping = Schema.Struct({
+  typename: Schema.String,
+  version: Schema.String,
+  /** The one column that holds the keys of the targets; `*` in its path reads every item of an array. */
+  columns: Schema.Array(Schema.String),
+  target: Schema.String,
+  /** The request parameter that keeps the rows that name a target. */
+  filter: Schema.optional(Schema.String),
+});
+export type RelationMapping = Schema.Schema.Type<typeof RelationMapping>;
+
+/** The field a relation is read through, as a ref to many; no object has it. */
+export const RELATION_FIELD = '__relation';
+
+/** A relation as the ref of its source to its targets, which is how a source is asked for it. */
+export const relationRef = ({ columns, target, filter }: RelationMapping): Extract<FieldMapping, { kind: 'ref' }> => ({
+  kind: 'ref',
+  field: RELATION_FIELD,
+  columns,
+  target,
+  many: true,
+  ...(filter !== undefined && { filter }),
+});
+
 export const TypeMapping = Schema.Struct({
   typename: Schema.String,
   version: Schema.String,
@@ -85,6 +128,7 @@ export const TypeMapping = Schema.Struct({
   rowVersion: Schema.optional(RowVersionStrategy),
   writable: Schema.Boolean,
   fields: Schema.Array(FieldMapping),
+  relations: Schema.optional(Schema.Array(RelationMapping)),
   /** The field that is to hold the unmapped columns, which `validate` refuses as nothing reads it yet. */
   extras: Schema.optional(Schema.String),
 });
@@ -132,7 +176,7 @@ export const MAX_ARRAY_INDEX = 1_000;
 export const PROTOTYPE_SEGMENTS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** The properties `Row` sets itself, which give the object its identity. */
-const RESERVED_FIELDS: ReadonlySet<string> = new Set(['id', '@type', '@meta']);
+const RESERVED_FIELDS: ReadonlySet<string> = new Set(['id', '@type', '@meta', RELATION_FIELD]);
 
 export type ValidateOptions = {
   /** The types that every mount of the space maps, so that a ref to another mount resolves. */
@@ -254,6 +298,28 @@ const collectIssues = (mount: Mount, catalog: Catalog | undefined, options: Vali
             error(`${fieldPath}.target`, `A ref needs a target with a one-column id: ${mapping.target}`);
           }
           break;
+      }
+    });
+
+    type.relations?.forEach((relation, relationIndex) => {
+      const relationPath = `${typePath}.relations.${relationIndex}`;
+      const isTwice = mount.types
+        .slice(0, typeIndex + 1)
+        .flatMap(({ relations = [] }, index) => (index < typeIndex ? relations : relations.slice(0, relationIndex)))
+        .some(({ typename }) => typename === relation.typename);
+      if (isTwice) {
+        // The id of a relation names its type and its ends, so it could not tell the two mappings apart.
+        error(`${relationPath}.typename`, `Relation is mapped twice: ${relation.typename}`);
+      }
+      checkColumns(`${relationPath}.columns`, relation.columns);
+      if (relation.columns.length !== 1) {
+        error(`${relationPath}.columns`, 'A relation takes exactly one column');
+      }
+      if (!typenames.has(relation.target)) {
+        error(`${relationPath}.target`, `Type is not mapped: ${relation.target}`);
+      }
+      if ((findType(mount, relation.target)?.id.columns.length ?? 0) > 1 || type.id.columns.length > 1) {
+        error(`${relationPath}.target`, `A relation needs ends with a one-column id: ${relation.typename}`);
       }
     });
   });

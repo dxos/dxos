@@ -13,7 +13,14 @@ import { getDelivery } from '@dxos/react-ui-assistant/types';
 import { ContentBlock, Message } from '@dxos/types';
 
 import { type OutboxEntry } from './outbox.ts';
-import { byAppendOrder, collapseToolRuns, projectThread, resolveRewind, streamedLanes } from './thread.ts';
+import {
+  byAppendOrder,
+  collapseProseRuns,
+  collapseToolRuns,
+  projectThread,
+  resolveRewind,
+  streamedLanes,
+} from './thread.ts';
 
 describe('byAppendOrder', () => {
   test('orders by feed position when it discriminates', ({ expect }) => {
@@ -411,6 +418,35 @@ let clock = 0;
 
 const message = (text: string, sender: 'user' | 'assistant' = 'user') =>
   Message.make({ created: new Date(clock++).toISOString(), sender, blocks: [{ _tag: 'text', text }] });
+
+describe('collapseProseRuns', () => {
+  test('folds the text messages of one answer into a row, and leaves prompts and tool runs apart', ({ expect }) => {
+    const prompt = message('prompt');
+    const lead = message('The most cited are:\n\n1. ', 'assistant');
+    const item = message('Glide', 'assistant');
+    const call = toolCall('tc-1');
+    const next = message('next', 'assistant');
+    const collapsed = collapseProseRuns([prompt, message('again'), lead, item, call, next]);
+
+    expect(collapsed).toHaveLength(5);
+    expect(collapsed[2].id).toBe(lead.id);
+    expect(collapsed[2].blocks.map((block) => block._tag === 'text' && block.text)).toEqual([
+      'The most cited are:\n\n1. ',
+      'Glide',
+    ]);
+    expect(collapsed[4]).toBe(next);
+  });
+
+  test('an answer never spans two lanes', ({ expect }) => {
+    const first = message('first', 'assistant');
+    const second = message('second', 'assistant');
+    const laneOf = new Map([
+      [first.id, 'a'],
+      [second.id, 'b'],
+    ]);
+    expect(collapseProseRuns([first, second], laneOf)).toEqual([first, second]);
+  });
+});
 
 describe('collapseToolRuns', () => {
   test('folds a run of tool-only messages into one, keeping the first message identity', ({ expect }) => {
