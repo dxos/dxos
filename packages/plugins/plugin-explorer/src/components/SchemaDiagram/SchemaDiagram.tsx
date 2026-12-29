@@ -122,11 +122,12 @@ const EntityView = ({ node }: NodeViewProps) => {
       return;
     }
     onFocus?.(id);
-    // A step to another box is a pan: the canvas's arc would zoom out and back in on the way.
-    navigation.fitNodes([id], { path: 'straight' });
     if (target.kind !== 'missing') {
       onSelect?.(target.typename);
     }
+    // After the choice has resized the canvas (a column beside it opens), so the box lands at its centre. A step to
+    // another box is a pan: the canvas's arc would zoom out and back in on the way.
+    fitWhenSettled(() => navigation.fitNodes([id], { path: 'straight' }));
   };
   const handleFrame = () => frame(node.id);
   // Measured as drawn, so the key moves to the box the reader sees that way.

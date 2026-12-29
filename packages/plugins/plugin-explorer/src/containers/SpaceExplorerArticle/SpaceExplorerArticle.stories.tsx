@@ -132,6 +132,15 @@ export const Operations: Story = {
     await expect(items).toHaveLength(1);
     await expect(items[0]).toHaveTextContent('Find people');
     await expect(items[0]).toHaveTextContent('out');
+    // The list narrows the canvas, and the box chosen is framed at the centre of what is left of it.
+    const surface = person.closest('.dx-base-surface');
+    invariant(surface, 'no surface round the diagram');
+    await waitFor(async () => {
+      const box = person.getBoundingClientRect();
+      const centre =
+        (surface.getBoundingClientRect().left + canvas.getByTestId('operation-list').getBoundingClientRect().left) / 2;
+      await expect(Math.abs(box.left + box.width / 2 - centre)).toBeLessThanOrEqual(2);
+    });
 
     await userEvent.click(canvas.getByTestId('explorer.home'));
     await waitFor(() => expect(canvas.queryByTestId('operation-list')).toBeNull());

@@ -293,6 +293,7 @@ feat F-5: Schema Diagram
   req F-5.14: A link is drawn one pixel wide.
   req F-5.15: Links that share a gutter run side by side inside it; none runs over a box or along its edge.
   req F-5.16: A step from one box to another, by a click or an arrow key, pans the canvas at one zoom.
+  req F-5.17: Home goes to the whole diagram in one move, and a box that is clicked lands at the centre of the canvas as it is once the operations list has opened or closed.
 ```
 
 ```mdl
@@ -1110,6 +1111,14 @@ decision D-63: The typename at the foot of a box has 8 pixels under it, in a box
   by: user:richburdon
   affects: [F-5.13, SchemaDiagram]
   why: At 4 pixels, and at none in a box without fields, the name sat on the box's lower border.
+```
+
+```mdl
+decision D-64: A move the diagram makes is to where the canvas will be once the operations list has opened or closed.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.17, SchemaDiagram]
+  why: Home zoomed out and then panned to the centre, and a clicked box was off centre until it was clicked again: each move was made for the canvas's size before the list changed it.
 ```
 
 ## Appendix: Extension Definitions

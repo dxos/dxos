@@ -95,7 +95,10 @@ export type CameraMotion = {
 
 /** What the view does around a camera move: it owns fit mode and whether the user has taken the camera over. */
 export type ViewFit = {
-  enterFit: () => void;
+  /** Enters fit mode and gives the view's size as it is now, which a size it observed a frame ago may not be. */
+  enterFit: () => Size | undefined;
+  /** The view's size as it is now. */
+  measure?: () => Size | undefined;
   exitFit: () => void;
   /** The user took the camera over, so the view stops fitting itself as it settles. */
   takeOver: () => void;
@@ -517,7 +520,7 @@ export const createCanvasController = ({
     setOpening: () => {},
   };
   const camera = () => cameraMotion?.() ?? jump;
-  const noFit: ViewFit = { enterFit: () => {}, exitFit: () => {}, takeOver: () => {} };
+  const noFit: ViewFit = { enterFit: () => undefined, exitFit: () => {}, takeOver: () => {} };
   const fitMode = () => viewFit?.() ?? noFit;
   const centre = () => ({ x: viewport().width / 2, y: viewport().height / 2 });
   // A portal's frame follows the scene that places it, which is the open one unless `container` names another.
@@ -733,7 +736,8 @@ export const createCanvasController = ({
     if (union) {
       fitMode().exitFit();
       fitMode().takeOver();
-      camera().animateTo(fitBounds(union, viewport(), inset(), NOMINAL_ZOOM), undefined, undefined, path);
+      const size = fitMode().measure?.() ?? viewport();
+      camera().animateTo(fitBounds(union, size, inset(), NOMINAL_ZOOM), undefined, undefined, path);
     }
   };
 
@@ -801,8 +805,8 @@ export const createCanvasController = ({
     isolate,
     exitIsolation,
     fit: () => {
-      fitMode().enterFit();
-      camera().animateTo(fitBounds(frame?.() ?? fitFrame(currentScene()), viewport(), inset(), NOMINAL_ZOOM));
+      const size = fitMode().enterFit() ?? viewport();
+      camera().animateTo(fitBounds(frame?.() ?? fitFrame(currentScene()), size, inset(), NOMINAL_ZOOM));
     },
     fitSelection: () => fitNodes(registry.get(atoms.selection)),
     fitNodes,
