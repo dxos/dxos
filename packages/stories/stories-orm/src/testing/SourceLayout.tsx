@@ -65,7 +65,7 @@ export const SourceLayout = ({
         <Panel.Header>
           <Toolbar.Root>
             <Tabs.List aria-label='View'>
-              <Tabs.Trigger value='schema' label='Schema' data-testid='source-layout.tab.schema' />
+              <Tabs.Trigger value='schema' label='Ontology' data-testid='source-layout.tab.schema' />
               <Tabs.Trigger value='browser' label='Browser' data-testid='source-layout.tab.browser' />
             </Tabs.List>
           </Toolbar.Root>

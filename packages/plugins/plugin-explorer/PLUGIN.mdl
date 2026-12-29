@@ -68,7 +68,7 @@ component ExplorerArticle
   desc: |
     Top-level article / section surface for a Graph object.
     Renders one of four SVG layout variants and a toolbar for switching between them.
-    Its Schema view draws the types of the space, in a SchemaDiagram, rather than its objects.
+    Its Ontology view draws the types of the space, in a SchemaDiagram, rather than its objects.
     Its Browser view lists the objects of the space, in a ColumnBrowser.
   props:
     role: article | section
@@ -272,7 +272,7 @@ feat F-5: Schema Diagram
   uses: [SchemaDiagram, ExplorerArticle, SchemaModel, SchemaCardinality]
 
   req F-5.1:
-    when: the Schema view of ExplorerArticle is selected
+    when: the Ontology view of ExplorerArticle is selected
     then: SchemaDiagram draws the user-facing types that active plugins contribute and those stored in the space, with the relations that join two of them
 
   req F-5.2:
@@ -406,9 +406,9 @@ scenario T-7: Model closed on unmount
 ```
 
 ```mdl
-scenario T-8: Schema view
+scenario T-8: Ontology view
   given: a Graph is open in a space whose plugins contribute Person, Organization and HasRelationship
-  when: user selects the Schema view
+  when: user selects the Ontology view
   then:
     - a box is shown for each of the three
     - the `organization` edge has its "one" end at Organization and its crow's foot at Person
@@ -890,6 +890,13 @@ decision D-44: The view that shows the types of a space is labelled Schema. Amen
   date: 2026-12-28
   by: user:richburdon
   affects: [ExplorerArticle, F-5]
+```
+
+```mdl
+decision D-45: The view that shows the types of a space is labelled Ontology. Amends [D-44].
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [ExplorerArticle, F-5, T-8]
 ```
 
 ## Appendix: Extension Definitions

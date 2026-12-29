@@ -38,7 +38,7 @@ export const translations = [
         'view.lattice.label': 'Lattice',
         'view.swarm.label': 'Swarm',
         'view.hypercube.label': 'Hypercube',
-        'view.schema.label': 'Schema',
+        'view.schema.label': 'Ontology',
         'view.browser.label': 'Browser',
         'view.label': 'View',
         'type-scope.label': 'Types',

@@ -42,7 +42,7 @@ export type ExplorerArticleView = ExplorerArticleVariant | 'hypercube' | 'schema
 
 const HYPERCUBE_VIEW = { value: 'hypercube', icon: 'ph--cube--regular', label: 'Hypercube' } as const;
 
-const SCHEMA_VIEW = { value: 'schema', icon: 'ph--tree-structure--regular', label: 'Schema' } as const;
+const SCHEMA_VIEW = { value: 'schema', icon: 'ph--tree-structure--regular', label: 'Ontology' } as const;
 
 const BROWSER_VIEW = { value: 'browser', icon: 'ph--columns--regular', label: 'Browser' } as const;
 

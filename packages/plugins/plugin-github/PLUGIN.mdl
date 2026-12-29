@@ -915,7 +915,7 @@ test QA-5: Browse GitHub as a mounted source
       do: Select a repository that an organization owns, then choose the Organization column.
       expect: the next column shows that organization
     - name: See the types
-      do: Choose the Schema view.
+      do: Choose the Ontology view.
       expect: the diagram shows Issue and Pull request, each with a reference to Repository
     - name: Delete the connection
       do: Open the space's Settings -> Connections and delete the GitHub connection this test added.
@@ -1129,6 +1129,13 @@ decision D-19: The stories of the mount are the `GitHub` stories of stories-orm,
   by: user:richburdon
   affects: [QA-5]
   why: One layout for every story of a mounted source; the schema and the browser each take the whole page, where side by side each had a third.
+```
+
+```mdl
+decision D-20: QA-5 names the Explorer's view of the types Ontology, as plugin-explorer now labels it.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [QA-5]
 ```
 
 ## Appendix: Extension Definitions
