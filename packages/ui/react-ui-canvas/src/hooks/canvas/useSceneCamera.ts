@@ -8,7 +8,7 @@ import { type ElementId, type Size } from '@dxos/scene';
 
 import { type CanvasAtoms } from '../../engine/index.ts';
 import { type Camera } from '../../model/index.ts';
-import { type CameraAnimation, animateCamera } from '../../utils/index.ts';
+import { type CameraAnimation, type CameraPath, animateCamera } from '../../utils/index.ts';
 import { type useRegistry } from '../useRegistry.ts';
 
 /** Quiet time after the last wheel step before the canvas takes pointer events again. */
@@ -17,8 +17,8 @@ const NAVIGATION_SETTLE_MS = 150;
 export type SceneCamera = {
   /** Write the camera, from a value or from its predecessor. */
   setCamera: (next: Camera | ((camera: Camera) => Camera)) => void;
-  /** Animate to `target`, calling `done` when the last frame lands; `duration` fixes its length in ms. */
-  animateTo: (target: Camera, done?: () => void, duration?: number) => void;
+  /** Animate to `target`, calling `done` when the last frame lands; `duration` fixes its length in ms, `path` its way. */
+  animateTo: (target: Camera, done?: () => void, duration?: number, path?: CameraPath) => void;
   /** Abandon an animation in flight, leaving the camera where it reached. */
   cancelAnimation: () => void;
   /** The camera is moving on its own, so the canvas ignores the pointer. */
@@ -94,7 +94,7 @@ export const useSceneCamera = (
   }, [setNavigation]);
 
   const animateTo = useCallback(
-    (target: Camera, done?: () => void, duration?: number) => {
+    (target: Camera, done?: () => void, duration?: number, path?: CameraPath) => {
       // A move already under way hands on its speed, so a retarget carries on rather than starting over.
       const velocity = animationRef.current?.velocity();
       cancelAnimation();
@@ -113,6 +113,7 @@ export const useSceneCamera = (
         },
         duration,
         velocity,
+        path,
       );
     },
     [registry, atoms.camera, viewport, setCamera, cancelAnimation, setNavigation],

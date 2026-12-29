@@ -292,6 +292,7 @@ feat F-5: Schema Diagram
   req F-5.13: A box of a listed type names the type in full at its foot, without `dxn:` or a version, in a subdued colour and cut short where it is wider than the box, with space under it; a box shows no title on hover.
   req F-5.14: A link is drawn one pixel wide.
   req F-5.15: Links that share a gutter run side by side inside it; none runs over a box or along its edge.
+  req F-5.16: A step from one box to another, by a click or an arrow key, pans the canvas at one zoom.
 ```
 
 ```mdl
@@ -1093,6 +1094,22 @@ decision D-61: Links in one gutter stand 12 pixels apart, in place of 20.
   by: user:richburdon
   affects: [F-5.15, SchemaDiagram]
   why: At 20 pixels the fifth link of a gutter 80 pixels wide stood exactly on the edge of the boxes beside it, and ran along them; 12 pixels holds seven links with space either side.
+```
+
+```mdl
+decision D-62: A step between boxes pans without a zoom out and in.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.16, SchemaDiagram]
+  why: The canvas's own move zooms out over a distance and back in, which on every arrow key read as the drawing jumping.
+```
+
+```mdl
+decision D-63: The typename at the foot of a box has 8 pixels under it, in a box with fields and in one without.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.13, SchemaDiagram]
+  why: At 4 pixels, and at none in a box without fields, the name sat on the box's lower border.
 ```
 
 ## Appendix: Extension Definitions

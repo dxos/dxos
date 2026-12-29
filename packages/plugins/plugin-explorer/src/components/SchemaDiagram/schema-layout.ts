@@ -32,8 +32,8 @@ export const MAX_ROUTED = 9;
 
 export const HEADER_HEIGHT = 40;
 export const ROW_HEIGHT = 20;
-/** The last row of a box with fields, which is a row and the space under it. */
-export const FOOT_HEIGHT = 24;
+/** The last row of a box, which is a row and the space under it. */
+export const FOOT_HEIGHT = 28;
 
 /**
  * The canvas's grid pitch, by which it sets links in one gutter apart. No whole number of them is half a gutter of the
@@ -45,13 +45,13 @@ type Arranged = Required<Pick<GraphLayoutOptions, 'lattice' | 'force'>>;
 
 /** A cell holds a header, the row of its count, its foot and `MAX_FIELDS` rows; types stand well apart, so few links cross at their labels. */
 const DETAILED: Arranged = {
-  lattice: { width: 256, height: 284, gutterX: 192, gutterY: 128 },
+  lattice: { width: 256, height: 288, gutterX: 192, gutterY: 128 },
   force: { repulsion: 0.5 },
 };
 
 /** A cell holds a header and the rows of its count and typename. */
 const COMPACT: Arranged = {
-  lattice: { width: 192, height: 80, gutterX: 160, gutterY: 80 },
+  lattice: { width: 192, height: 88, gutterX: 160, gutterY: 80 },
   force: { repulsion: 0.2 },
 };
 

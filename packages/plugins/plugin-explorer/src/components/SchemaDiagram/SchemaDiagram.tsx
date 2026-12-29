@@ -122,7 +122,8 @@ const EntityView = ({ node }: NodeViewProps) => {
       return;
     }
     onFocus?.(id);
-    navigation.fitNodes([id]);
+    // A step to another box is a pan: the canvas's arc would zoom out and back in on the way.
+    navigation.fitNodes([id], { path: 'straight' });
     if (target.kind !== 'missing') {
       onSelect?.(target.typename);
     }
@@ -232,7 +233,7 @@ const EntityView = ({ node }: NodeViewProps) => {
           align='start'
           // Follows the count at the foot of the box, or stands there alone.
           classNames={mx('shrink-0 px-2 text-xs text-fg-subtle', count === 0 && 'mt-auto')}
-          style={{ height: detailed ? FOOT_HEIGHT : ROW_HEIGHT }}
+          style={{ height: FOOT_HEIGHT }}
           data-testid='schema-diagram.typename'
         >
           <span className='truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
