@@ -127,6 +127,10 @@ const EntityView = ({ node }: NodeViewProps) => {
   const handleFrame = () => frame(node.id);
   // Measured as drawn, so the key moves to the box the reader sees that way.
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // A key on a control inside the box is that control's.
+    if (event.target !== event.currentTarget) {
+      return;
+    }
     const direction = ARROWS[event.key];
     if (!direction) {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -309,15 +313,17 @@ const MatchFitter = ({
 }) => {
   const { commands } = useCanvasNavigation('SchemaDiagram');
   const key = matches ? [...matches].join(' ') : undefined;
-  const shownRef = useRef(key);
+  const hasMatches = matches !== undefined && matches.size > 0;
+  // A canvas that mounts with a search still on fits what it found, in place of the whole drawing.
+  const shownRef = useRef(hasMatches ? undefined : key);
   useEffect(() => {
     if (shownRef.current === key) {
       return;
     }
     shownRef.current = key;
     focusRef.current = undefined;
-    if (matches && matches.size > 0) {
-      commands.fitNodes(matches);
+    if (hasMatches) {
+      return fitWhenSettled(() => commands.fitNodes(matches));
     } else if (!matches) {
       return fitWhenSettled(commands.fit);
     }

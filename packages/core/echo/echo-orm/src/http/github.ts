@@ -186,7 +186,8 @@ const spellQualifier = (
     if (!fits) {
       return yield* unsupported(`Filter on ${param} needs a ${kind}`);
     }
-    const spelled = typeof value === 'string' ? yield* spellText(param, value) : String(value);
+    // A date is spelled bare: its pattern holds nothing to quote, and a quoted bound is not a comparison.
+    const spelled = typeof value === 'string' && kind !== 'date' ? yield* spellText(param, value) : String(value);
     switch (op) {
       case 'eq':
       case 'in':
@@ -244,34 +245,16 @@ const toRequest = (url: URL, key: string | undefined): Request =>
 
 const addressOf = (baseUrl: string, path: string): URL => new URL(`${baseUrl.replace(/\/$/, '')}/${path}`);
 
-const isMembership = ({ op, values }: ServiceProfile.HttpFilter): boolean =>
-  (op === 'eq' || op === 'in') && values.length === 1;
-
-/** The list that answers a plan with no search; undefined when only a search answers it. */
-const listOf = (
-  collection: Collection,
-  { collection: name, filters, order }: ServiceProfile.HttpPlan,
-): { path: string } | undefined => {
-  const [filter, ...others] = filters;
-  const sorts = order.map(({ param }) => param);
-  if (!filter) {
-    return 'path' in collection.own &&
-      sorts.every((sort) => 'sorts' in collection.own && collection.own.sorts.has(sort))
-      ? { path: collection.own.path }
-      : undefined;
-  }
-  const [owner] = filter.values;
-  // The repositories of one account have a list of their own, which a search caps and limits.
-  return name === 'repositories' &&
-    others.length === 0 &&
-    filter.param === 'user' &&
-    isMembership(filter) &&
-    typeof owner === 'string' &&
-    isPath(owner, LOGIN) &&
-    sorts.every((sort) => sort === 'updated')
-    ? { path: `users/${owner}/repos` }
+/**
+ * The list that answers a plan with no search; undefined when only a search answers it. A filter is always a search:
+ * the list of another account's repositories leaves out the private ones the token can read.
+ */
+const listOf = (collection: Collection, { filters, order }: ServiceProfile.HttpPlan): { path: string } | undefined =>
+  filters.length === 0 &&
+  'path' in collection.own &&
+  order.every(({ param }) => 'sorts' in collection.own && collection.own.sorts.has(param))
+    ? { path: collection.own.path }
     : undefined;
-};
 
 const request: ServiceProfile.ServiceProfile['request'] = (baseUrl, plan, key) =>
   Result.gen(function* () {
@@ -351,7 +334,13 @@ const isSearchBody = Schema.is(SearchBody);
 
 const isRecords = Schema.is(Schema.Array(Schema.Record(Schema.String, Schema.Unknown)));
 
-const ErrorBody = Schema.Struct({ message: Schema.String });
+/** A refusal; one for a search that is not valid says why in `errors`, under a `message` that names no cause. */
+const ErrorBody = Schema.Struct({
+  message: Schema.String,
+  errors: Schema.optional(Schema.Array(Schema.Unknown)),
+});
+
+const hasMessage = Schema.is(Schema.Struct({ message: Schema.String }));
 
 const decodeError = Schema.decodeUnknownEffect(Schema.fromJsonString(ErrorBody));
 
@@ -419,7 +408,9 @@ const response: ServiceProfile.ServiceProfile['response'] = (response, request) 
     const text = Effect.tryPromise(() => response.text());
     const reason = text.pipe(
       Effect.flatMap(decodeError),
-      Effect.map(({ message }) => message),
+      Effect.map(({ message, errors = [] }) =>
+        [message, ...errors.flatMap((error) => (hasMessage(error) ? [error.message] : []))].join(' '),
+      ),
       Effect.orElseSucceed(() => ''),
     );
 

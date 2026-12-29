@@ -972,7 +972,7 @@ decision D-47: Selecting a type in the Ontology view lists, in a column beside t
 ```mdl
 decision D-48: A type counts for an operation only where the schema holds it or a ref to it, not through the refs of a type it holds.
   date: 2026-12-29
-  by: agent:claude
+  by: agent:claude-code
   for: user:richburdon
   affects: [F-9.2]
   why: Following refs makes nearly every operation an operation of every connected type, which tells the reader nothing.
@@ -989,43 +989,13 @@ decision D-49: The toolbar begins with a Home button, and shows the query input 
 ```
 
 ```mdl
-decision D-56: In an operation's field table the name keeps its width and a long type wraps.
+decision D-50: The Ontology view has a search of its own, which dims the types it does not find and zooms to the ones it does.
   date: 2026-12-29
   by: user:richburdon
-  affects: [F-9.12, OperationDetail]
-  why: With the type column sized first, one long union took the whole row and every field lost its name.
-```
-
-```mdl
-decision D-55: The arrow keys move the selection between the boxes of the Ontology view.
-  date: 2026-12-29
-  by: user:richburdon
-  affects: [F-9.11, SchemaDiagram]
-  why: A reader who is comparing the operations of several types should not have to go back to the mouse for each one.
-```
-
-```mdl
-decision D-54: Home fits the Ontology view once its canvas has the size it will keep.
-  date: 2026-12-29
-  by: user:richburdon
-  affects: [F-10.2, SchemaDiagram]
-  why: Home also closes the operations column, which widens the canvas. A fit to the old width was followed by the canvas's own refit to the new one, which read as a zoom and then a pan.
-```
-
-```mdl
-decision D-53: An operation's description is a read-only form with a title, its fields are a coloured two-column table, and the column has no header.
-  date: 2026-12-29
-  by: user:richburdon
-  affects: [F-9.7, F-9.9, F-9.10, OperationList, OperationDetail]
-  why: The form gives the description the spacing and labels of every other detail in the app. Name beside type reads as a signature, which a label over each value does not. The header repeated the selected box.
-```
-
-```mdl
-decision D-52: A card reached with the arrow keys is shown whole, a card's gap clear of the list's edge.
-  date: 2026-12-29
-  by: user:richburdon
-  affects: [F-7.14, ColumnBrowser]
-  why: A card flush with the edge sits under the fade that marks more cards beyond it, and reads as cut off.
+  affects: [F-10.5, F-10.6, F-10.7, SchemaDiagram]
+  why: A space with many types is found in by name. Dimming keeps the found types in their place among the others, which removing them would not.
+  rejected:
+    - removing the boxes that are not found, which lays the diagram out again and moves every box
 ```
 
 ```mdl
@@ -1037,13 +1007,43 @@ decision D-51: The operations are a react-ui Listbox that fills the column, and 
 ```
 
 ```mdl
-decision D-50: The Ontology view has a search of its own, which dims the types it does not find and zooms to the ones it does.
+decision D-52: A card reached with the arrow keys is shown whole, a card's gap clear of the list's edge.
   date: 2026-12-29
   by: user:richburdon
-  affects: [F-10.5, F-10.6, F-10.7, SchemaDiagram]
-  why: A space with many types is found in by name. Dimming keeps the found types in their place among the others, which removing them would not.
-  rejected:
-    - removing the boxes that are not found, which lays the diagram out again and moves every box
+  affects: [F-7.14, ColumnBrowser]
+  why: A card flush with the edge sits under the fade that marks more cards beyond it, and reads as cut off.
+```
+
+```mdl
+decision D-53: An operation's description is a read-only form with a title, its fields are a coloured two-column table, and the column has no header.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.7, F-9.9, F-9.10, OperationList, OperationDetail]
+  why: The form gives the description the spacing and labels of every other detail in the app. Name beside type reads as a signature, which a label over each value does not. The header repeated the selected box.
+```
+
+```mdl
+decision D-54: Home fits the Ontology view once its canvas has the size it will keep.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10.2, SchemaDiagram]
+  why: Home also closes the operations column, which widens the canvas. A fit to the old width was followed by the canvas's own refit to the new one, which read as a zoom and then a pan.
+```
+
+```mdl
+decision D-55: The arrow keys move the selection between the boxes of the Ontology view.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.11, SchemaDiagram]
+  why: A reader who is comparing the operations of several types should not have to go back to the mouse for each one.
+```
+
+```mdl
+decision D-56: In an operation's field table the name keeps its width and a long type wraps.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.12, OperationDetail]
+  why: With the type column sized first, one long union took the whole row and every field lost its name.
 ```
 
 ## Appendix: Extension Definitions

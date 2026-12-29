@@ -8,6 +8,7 @@ import type * as Skill from '@dxos/compute/Skill';
 import * as MountSkill from '@dxos/plugin-orm/MountSkill';
 import { Issue, Organization, Person, PullRequest, Repo } from '@dxos/types';
 
+/** Identifies the skill that searches GitHub through the mounted types. */
 export const key = 'org.dxos.skill.github.search';
 
 /** Reads GitHub itself through the space's query; {@link GitHubSkill} acts on what the space has stored. */

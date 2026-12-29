@@ -251,6 +251,8 @@ class RefusedError extends Error {
     readonly status: number,
     message: string,
     readonly headers: Record<string, string> = {},
+    /** What GitHub lists under `errors` for a search that is not valid. */
+    readonly details: readonly string[] = [],
   ) {
     super(message);
   }
@@ -442,9 +444,9 @@ type Index<Row> = {
 };
 
 const unseen = () =>
-  invalid(
+  new RefusedError(422, 'Validation Failed', {}, [
     'The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them.',
-  );
+  ]);
 
 const makeIndexes = ({ organizations, people, repos, tickets }: Records, me: Account | undefined) => {
   const accounts = [...organizations, ...people];
@@ -831,7 +833,11 @@ export const makeGitHubService = (
       return Response.json(body, { headers });
     } catch (error) {
       if (error instanceof RefusedError) {
-        return Response.json({ message: error.message }, { status: error.status, headers: error.headers });
+        const errors = error.details.map((message) => ({ message, resource: 'Search', field: 'q', code: 'invalid' }));
+        return Response.json(
+          { message: error.message, ...(errors.length > 0 && { errors }) },
+          { status: error.status, headers: error.headers },
+        );
       }
       throw error;
     }

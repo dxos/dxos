@@ -191,17 +191,49 @@ describe('github through the http adapter', () => {
     }),
   );
 
-  it.effect('the repositories of one account are read from its list, which is whole', ({ expect }) =>
+  it.effect('a bound up to a day with no time is not sent, since GitHub reads it as the whole day', ({ expect }) =>
     Effect.gen(function* () {
       const { service, ask } = setup();
-      const answer = yield* ask(Query.select(Filter.type(Repository, { owner: 'org-1' })));
-      expect(service.requests.map(pathOf)).toEqual(['/users/org-1/repos']);
-      expect(answer.rows).toHaveLength(10);
-      expect(answer.state.truncated).toBe(false);
-      const gone = yield* ask(Query.select(Filter.type(Repository, { owner: 'nobody' })));
-      expect(gone.rows).toEqual([]);
-      expect(gone.state.state).toBe('ok');
+      const since = (createdAt: Filter.Any) => Query.select(Filter.type(Ticket, { state: 'open', createdAt }));
+      // The query is not sent at all, and its answer says it is not whole.
+      const unsent = yield* ask(since(Filter.lte('2020-01-03')));
+      expect(service.requests).toEqual([]);
+      expect(unsent.state.truncated).toBe(true);
+      yield* ask(since(Filter.gte('2020-01-03')));
+      yield* ask(since(Filter.lte('2020-01-03T00:00:00Z')));
+      expect([...new Set(service.requests.map(qOf))]).toEqual([
+        'is:issue state:open created:>=2020-01-03',
+        'is:issue state:open created:<=2020-01-03T00:00:00Z',
+      ]);
     }),
+  );
+
+  it.effect('a search by key that timed out is cut, and its missing rows are not said to be absent', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      service.setIncomplete(true);
+      const query = Query.select(Filter.type(Repository, { language: 'no-such-language' }));
+      const answer = yield* ask(query, { constrain: { keys: [['org-0/graph-0']] } });
+      expect(service.requests.map(pathOf)).toEqual(['/search/repositories']);
+      expect(answer.rows).toEqual([]);
+      expect(answer.state.truncated).toBe(true);
+    }),
+  );
+
+  it.effect(
+    'the repositories of one account are a search, which finds the private ones the token reads',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, ask } = setup();
+        const answer = yield* ask(Query.select(Filter.type(Repository, { owner: 'org-1' })));
+        expect(service.requests.map(pathOf)).toEqual(['/search/repositories']);
+        expect(qOf(service.requests[0])).toBe('fork:true user:org-1');
+        expect(answer.rows).toHaveLength(10);
+        expect(answer.state.truncated).toBe(false);
+        const gone = yield* ask(Query.select(Filter.type(Repository, { owner: 'nobody' })));
+        expect(gone.rows).toEqual([]);
+        expect(gone.state.state).toBe('ok');
+      }),
   );
 
   it.effect('a refusal for rate gives no rows and says so', ({ expect }) =>

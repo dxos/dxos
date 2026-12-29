@@ -363,7 +363,9 @@ const readKeys =
       let cut = false;
       for (let offset = start; offset < keys.length && found.length < window.wanted; offset += size) {
         const batch = keys.slice(offset, offset + size);
-        const { records } = yield* readBatch(batch);
+        const { records, ...read } = yield* readBatch(batch);
+        // A search that gave up early has not said the rest are absent.
+        cut ||= 'cut' in read && read.cut === true;
         const rows = yield* readable(
           request,
           () =>

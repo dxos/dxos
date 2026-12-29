@@ -59,10 +59,14 @@ describe('github profile', () => {
     expect(spelled({ collection: 'pulls' })).toBe('/search/issues?q=is:pr involves:@me&per_page=50&page=1');
   });
 
-  test('the repositories of one account are a list, and any other filter is a search', ({ expect }) => {
-    expect(spelled({ filters: [filter('user', 'eq', 'dxos')] })).toBe('/users/dxos/repos?per_page=50&page=1');
+  test('a filter is a search, the repositories of one account among them, so the private ones are found', ({
+    expect,
+  }) => {
+    expect(spelled({ filters: [filter('user', 'eq', 'dxos')] })).toBe(
+      '/search/repositories?q=fork:true user:dxos&per_page=50&page=1',
+    );
     expect(spelled({ filters: [filter('user', 'eq', 'dxos')], order: [{ param: 'updated', direction: 'asc' }] })).toBe(
-      '/users/dxos/repos?sort=updated&direction=asc&per_page=50&page=1',
+      '/search/repositories?q=fork:true user:dxos&sort=updated&order=asc&per_page=50&page=1',
     );
     expect(spelled({ filters: [filter('user', 'eq', 'dxos')], order: [{ param: 'stars', direction: 'desc' }] })).toBe(
       '/search/repositories?q=fork:true user:dxos&sort=stars&order=desc&per_page=50&page=1',

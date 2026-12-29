@@ -13,7 +13,7 @@ space, where they can be edited and pushed back. The mount reads all of GitHub, 
 | ------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Credential   | `api_key` query parameter              | `Authorization: Bearer` header; never in the URL                                                        |
 | Filter, text | `filter=` on the one list endpoint     | `/search/{repositories,issues,users}` with qualifiers joined in one `q`                                 |
-| Plain list   | the same endpoint                      | other endpoints, with a few fixed parameters (`/users/{login}/repos`, `/user/repos`, `/user/orgs`)       |
+| Plain list   | the same endpoint                      | other endpoints, with a few fixed parameters (`/user/repos`, `/user/orgs`, `/user/following`)             |
 | Paging       | cursor, or page number to 10,000       | `page` and `per_page` (100 at most); the next page is named by the `Link` header                         |
 | Cap          | none with a cursor                     | search gives the first 1,000 results of a query, and can time out with `incomplete_results: true`        |
 | Rate         | 429, or 403 with a body about a budget | search: 30 requests a minute with a token; 403 or 429 with `x-ratelimit-remaining: 0` or `retry-after`  |
@@ -46,8 +46,8 @@ only, no redirect followed, and the key cut out of every error.
 
 ## The profile
 
-- **Search or list.** A plan with a text search, or with any filter the list endpoint does not take, is a search. A
-  plan with no filter, or with only the owner of a repository, is a list.
+- **Search or list.** A plan with a text search or any filter is a search; a plan with neither is a list. The owner of
+  a repository is a search too: `/users/{login}/repos` holds the public repositories alone.
 - **Qualifiers.** `eq` is `name:value`; `in` repeats the qualifier where GitHub reads that as "or" (`repo:`, `user:`,
   `org:`); `neq` is `-name:value`; ranges are `name:>n`, `>=`, `<`, `<=`. A value with a space is quoted. A value with
   a `"` is refused, as GitHub has no escape for it.

@@ -24,14 +24,12 @@ import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { random } from '@dxos/random';
 import { useSpaces } from '@dxos/react-client/echo';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
-import { type ValueGenerator, createObjectFactory } from '@dxos/schema/testing';
+import { createObjectFactory } from '@dxos/schema/testing';
 import { Organization, Person } from '@dxos/types';
 
 import { translations } from '#translations';
 
 import { SpaceExplorerArticle } from './SpaceExplorerArticle.tsx';
-
-const generator = random as any as ValueGenerator;
 
 random.seed(7);
 
@@ -91,7 +89,7 @@ const meta: Meta = {
               yield* Effect.promise(() =>
                 createObjectFactory(
                   defaultSpace.db,
-                  generator,
+                  random,
                 )([
                   { type: Organization.Organization, count: 8 },
                   { type: Person.Person, count: 12 },

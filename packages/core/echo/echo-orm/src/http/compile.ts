@@ -91,6 +91,9 @@ type OrderTerm = Compiled['order'][number] & { readonly param: string };
 type ValueMapping = Extract<Mount.FieldMapping, { kind: 'column' | 'enum' }>;
 
 /** The codecs whose values a service orders as ECHO does; text has an order of the service's own. */
+/** A calendar date with no time of day. */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 const ORDERED_CODECS: ReadonlySet<Mount.Codec> = new Set(['number', 'unix-ms', 'unix-s', 'iso-date']);
 
 /** The codecs whose stored values are all integers; the `number` codec also reads decimals. */
@@ -384,6 +387,14 @@ const compileValues = (
   // A service with exclusive bounds alone could only shift these, which would let decimals and times of day through.
   const isInclusive = op === 'gte' || op === 'lte';
   if ((codec === 'number' || codec === 'iso-date') && isInclusive && !context.inclusiveBounds) {
+    return UNSENT;
+  }
+  // A service reads a date with no time as the whole day, which holds times that sort after the date itself.
+  if (
+    op === 'lte' &&
+    codec === 'iso-date' &&
+    [...stored].some((value) => typeof value === 'string' && DAY.test(value))
+  ) {
     return UNSENT;
   }
   const isInteger = codec !== undefined && INTEGER_CODECS.has(codec);

@@ -521,7 +521,9 @@ feat F-10: GitHub as a Mounted Source
 
   req F-10.4:
     when: a query names a mounted type and holds a filter or a text
-    then: it is one GitHub search, the filters as qualifiers and the text as whole words
+    then: it is a GitHub search, the filters as qualifiers and the text as whole words, and never an account's
+      public list, so the private repositories the token can read are found; a filter that names several values
+      is one search for each value
 
   req F-10.5:
     when: a query names a mounted type and holds no filter and no text
@@ -901,9 +903,9 @@ test QA-5: Browse GitHub as a mounted source
     - plugin-github:GitHubMount.test.ts
     - stories-orm:GitHub.stories.tsx#Plugin
   given:
-    - an identity exists, and a space that holds no GitHub connection
+    - an identity exists, and a space that holds no GitHub connection and no stored Repository
     - the GitHub, ORM, Connector and Explorer plugins are enabled (Plugins › Labs)
-    - a GitHub account reachable for OAuth
+    - a GitHub account reachable for OAuth, which can read a repository that an organization owns
   steps:
     - name: Add the connection
       do: Open the space's Settings -> Connections, add a connection, choose GitHub and authorize as yourself.
@@ -1140,12 +1142,12 @@ decision D-20: QA-5 names the Explorer's view of the types Ontology, as plugin-e
 ```
 
 ```mdl
-decision D-21: The Extensions table names the `rule` block type, which the Rules section already uses.
+decision D-21: A filter on a mounted type is always a search, the owner of a repository included, and a bound up to a day with no time is compared in the space.
   date: 2026-12-29
   by: agent:claude-code
   for: user:richburdon
-  affects: []
-  why: The spec lint refuses a block type the table does not name, and the `rule` block came in without its row.
+  affects: [F-10.4, QA-5]
+  why: The list of an account's repositories holds the public ones alone, so a filter on the owner hid the private repositories the token can read; GitHub reads a day with no time as the whole day, which holds times that sort after the day itself. QA-5 now asks for what its steps need: a repository an organization owns, and a space with no stored Repository.
 ```
 
 ## Appendix: Extension Definitions

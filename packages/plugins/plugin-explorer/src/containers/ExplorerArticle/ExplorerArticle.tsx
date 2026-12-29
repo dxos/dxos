@@ -228,6 +228,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
               <Toolbar.Spacer />
             ) : (
               <GraphQuery
+                key={home}
                 db={db}
                 model={model}
                 value={graph?.query.raw}
