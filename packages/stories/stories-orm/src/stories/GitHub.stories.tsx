@@ -155,10 +155,17 @@ const meta = {
 
 export default meta;
 
-/** The column browser over a GitHub in the page: a repository of the account, its issues, and the repository again. */
-export const Browser: StoryObj<GitHubSize & LatencyArgs> = {
+type Story = StoryObj<GitHubSize & LatencyArgs>;
+
+/** The schema and the column browser over a GitHub in the page, with nothing driving them. */
+export const Default: Story = {
   args: { orgs: 6, users: 40, repositories: 120, issues: 1_500, latency: 250 },
   decorators: [withClientProvider({ types: GitHubMount.types, createIdentity: true, createSpace: true })],
+};
+
+/** The same columns, followed: a repository of the account, its issues, and the repository again. */
+export const Browser: Story = {
+  ...Default,
   play: async ({ canvasElement }) => {
     const { findCard, pick, clickRef } = drive(canvasElement);
     await userEvent.click(await findCard(0, `type:${REPO}`, 'Repo'));
