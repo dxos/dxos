@@ -47,6 +47,20 @@ type ExplorerVariant
   literals: force | cluster | bundle | lattice
 ```
 
+```mdl
+type SchemaModel
+  desc: The entity-relationship model of a set of types, derived without a database.
+  fields:
+    entities: SchemaEntity[]   # a box per type, with its icon, hue and fields
+    edges: SchemaEdge[]        # one per ref property, and one per relation that has no fields
+```
+
+```mdl
+type SchemaCardinality
+  desc: How many objects may be at each end of an edge, from the owner of the ref to its target.
+  literals: many-to-one | one-to-many | many-to-many
+```
+
 ## Components
 
 ```mdl
@@ -54,6 +68,8 @@ component ExplorerArticle
   desc: |
     Top-level article / section surface for a Graph object.
     Renders one of four SVG layout variants and a toolbar for switching between them.
+    Its Schema view draws the types of the space, in a SchemaDiagram, rather than its objects.
+    Its Browser view lists the objects of the space, in a ColumnBrowser.
   props:
     role: article | section
     subject: Ref<Graph>
@@ -93,6 +109,47 @@ component Visualization
   actions:
     createProjector(variant: ExplorerVariant, prev?: GraphLayout) → GraphProjector
     createRenderNode(variant: ExplorerVariant) → RenderNode
+```
+
+```mdl
+component SchemaDiagram
+  desc: |
+    An entity-relationship diagram of a set of types, on a read-only canvas that pans and zooms.
+    Laid out in memory by the canvas's lattice mode whenever the types change; nothing is stored.
+    Exported as `@dxos/plugin-explorer/SchemaDiagram`; needs no plugin manager.
+  props:
+    types: Type.AnyEntity[]
+    badges?: Record<string, string>   # typename to a short label shown on the type's box
+```
+
+```mdl
+component ObjectCard
+  desc: |
+    An object or a relation drawn from the schema of its type: a header, the fields that have a value, and a row for each field
+    that holds a ref or a collection of refs. Subscribes to its own object and loads nothing else. A column of ColumnBrowser is a list of these.
+  props:
+    object: Entity.Unknown
+    types?: Type.AnyEntity[]            # give a ref the icon and hue of its target
+    refLabels?: Record<string, string>  # property to the label of the object a to-one ref points at
+    selected?: boolean
+    current?: boolean                   # on the path to what is selected elsewhere
+    selectedRef?: string                # the property of the selected ref row
+  emits:
+    onSelect: { additive: boolean }
+    onRefSelect: string                 # the property of the ref row
+```
+
+```mdl
+component ColumnBrowser
+  desc: |
+    A row of columns in the manner of the macOS Finder. Each column is a list of ObjectCards under a picker of what to
+    list and a search, and the objects selected in one column are what the next starts from. It reads everything
+    through a BrowserSource, of which createDatabaseSource(db, types) is the one for a space.
+  props:
+    source: BrowserSource
+    typename?: string                   # the type the first column opens on
+    limit?: number                      # objects in a column, 200 unless given
+    searchDebounceMs?: number           # pause in typing before a search is sent, 200 unless given
 ```
 
 ## Operations
@@ -210,6 +267,75 @@ feat F-4: Node Interaction
     then: no preview dispatched; node rendered in neutral colour
 ```
 
+```mdl
+feat F-5: Schema Diagram
+  uses: [SchemaDiagram, ExplorerArticle, SchemaModel, SchemaCardinality]
+
+  req F-5.1:
+    when: the Schema view of ExplorerArticle is selected
+    then: SchemaDiagram draws the user-facing types that active plugins contribute and those stored in the space, with the relations that join two of them
+
+  req F-5.2:
+    when: a plugin that contributes types is enabled or disabled
+    then: the diagram is laid out again with the types that are then available
+
+  req F-5.3: Each type is a box that shows its icon, name, badge and fields; a field shows its kind, or the type its ref points at.
+  req F-5.4: A ref property is an edge to its target, labelled with the property, whose crow's foot marks each "many" end; a ref to any object has no edge.
+  req F-5.5: Refs that join the same types with the same cardinality share one line, which names each property.
+  req F-5.6: A relation without fields is an edge labelled with its name; one with fields, or from a type to itself, is a box joined to its source and target.
+  req F-5.7: A ref to a type that is not in the set ends on a dashed box that names the type.
+  req F-5.8: A box lists at most 10 fields, refs before others, and counts the rest; past 24 boxes each is its header alone.
+  req F-5.9: A ref from a type to itself is a field of its box, without an edge.
+  req F-5.10: Each type takes one cell of the canvas's lattice, and edges run through the gutters between the cells; types with no edges fill the last rows.
+  req F-5.11: Up to 9 joined types are arranged so that links between them run straight where they can.
+  req F-5.12: A box has the surface of a card, and a dashed box has the surface of the canvas.
+```
+
+```mdl
+feat F-6: Object Card
+  uses: [ObjectCard]
+
+  req F-6.1: The header shows the icon and hue of the object's type, the object's title and the type's short name. The title is the first of these that the object has: its label by the schema, a field with a conventional name (name, title, label, fullName, displayName, subject, key), a plain text of at most 60 characters, the last part of its first foreign key, the last 8 characters of its id.
+  req F-6.2: Each field that has a value and is no ref is a row of its title, or its property name written as words, and its value as text of at most two lines; at most 6 are shown, and the rest are counted.
+  req F-6.3: Each place in the type that holds refs (a field, an array, a map, or any of these inside a struct or a collection of structs) is a separate row that shows the icon and short name of its target type, the label of a to-one target when the caller gives it, and the count of refs in a collection.
+  req F-6.4: A ref field of the type itself that is not set, or whose collection has no refs, is a dimmed row that cannot be selected; a ref inside a struct or a collection of structs has a row only when it is set.
+  req F-6.5:
+    when: a ref row is clicked, or Enter or Space is pressed on it
+    then: onRefSelect is called with the row's path, and onSelect is not called
+
+  req F-6.6: The selection's outline is on the card, or on its selected ref row, never on both.
+  req F-6.7: The row of a map of refs carries the key of each ref in the card's model.
+  req F-6.8: A plain string that is a full ISO 8601 date and time is shown as a local date and time.
+  req F-6.9: A relation has a row for its source and one for its target before those of its own refs, and is titled by the labels of both when it has no name of its own.
+```
+
+```mdl
+feat F-7: Column Browser
+  uses: [ColumnBrowser, ObjectCard, ExplorerArticle]
+
+  req F-7.1: The Browser view of ExplorerArticle shows the objects of the space in columns of one width that fill its height and scroll sideways; a new column scrolls into view.
+  req F-7.2: The picker of the first column offers every object type, and it opens on the type that has the most objects.
+  req F-7.3: The picker of a later column offers, in groups, the refs that the selected objects' types have, the types that refer to them with the property that does, and the relations of which they are the source or the target.
+  req F-7.4:
+    when: a card is selected
+    then: the next column lists what the card leads to, and the columns after it are removed
+
+  req F-7.5:
+    when: a ref row is selected
+    then: the next column lists the objects that ref points at, in the order of the refs, each once
+
+  req F-7.6: A click with Shift, Command or Control adds a card to the selection or takes it out, and the next column lists the union for all the selected objects without repeats.
+  req F-7.7: The search of a column finds each of its words anywhere in the text of the object, in any case. A list of a type, or of what refers to the selection, asks the source; any other column matches its own objects in memory, and says so when it holds only some of them.
+  req F-7.8: A column lists at most `limit` objects, 200 unless set, and says so in its footer when there are more.
+  req F-7.9: The up and down arrows move between cards, Enter selects, the left and right arrows move between columns, and Tab moves into the refs of a card.
+  req F-7.10: A column that is still reading says so, and is told from one that has no objects.
+  req F-7.11: A column whose source refuses the query or does not answer says that it cannot be read, and is told from one that has no objects.
+  req F-7.12: Rows of a database or web API that is mounted into the space are browsed as its objects are. A ref to a row that cannot be read is left out, and the footer counts those.
+  req F-7.13:
+    when: the only selected card of a column, or its selected ref row, is clicked or entered again
+    then: the column has no selection, and the columns after it are removed
+```
+
 ## Acceptance
 
 ```mdl
@@ -277,6 +403,16 @@ scenario T-7: Model closed on unmount
   then:
     - SpaceGraphModel.close() is called
     - no lingering ECHO subscriptions remain
+```
+
+```mdl
+scenario T-8: Schema view
+  given: a Graph is open in a space whose plugins contribute Person, Organization and HasRelationship
+  when: user selects the Schema view
+  then:
+    - a box is shown for each of the three
+    - the `organization` edge has its "one" end at Organization and its crow's foot at Person
+    - no object is added to the space
 ```
 
 ---
@@ -364,6 +500,396 @@ decision D-1: ExplorerArticle opens a Graph on its saved raw query, shown in the
   why: A Graph stores a query, but the article ignored it and drew the whole space. The `/echo` graph demo shares its space with other demos' objects and needs its graph kept to companies and people.
   rejected:
     - Applying the saved query's AST when there is no raw string: graphs created in Composer store a match-nothing AST and no raw string, so they would open empty.
+```
+
+```mdl
+decision D-2: A component in plugin-explorer shows the ERD of all types defined by plugins active in the space. It uses the canvas to create a dynamic drawing, which is not saved as an ECHO object. It has a story.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [SchemaDiagram, F-5]
+```
+
+```mdl
+decision D-3: The diagram is a Schema view of ExplorerArticle. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ExplorerArticle, F-5.1]
+  why: The article already switches between views of one space, and its database is at hand.
+```
+
+```mdl
+decision D-4: The types of a space are the user-facing ones that active plugins contribute and those stored in the space, as in the Database section of the navigator. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.1, F-5.2]
+  why: The registry keeps the types of a disabled plugin, so it alone does not say which are active.
+  rejected:
+    - Every registered type: most are internal to ECHO and Composer, and hide the ones a user works with.
+```
+
+```mdl
+decision D-5: The ERD uses the canvas layout mechanism, with lattice mode. Fills in [D-2].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [SchemaDiagram, F-5.10]
+```
+
+```mdl
+decision D-6: A relation with no fields is an edge, and one with fields is a box joined to both ends. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.6]
+  why: An edge has no room for fields, and a box for a relation without any adds nothing.
+```
+
+```mdl
+decision D-7: A ref to a type outside the set ends on a dashed box. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.7]
+  why: Without it a type would look unconnected when its target is only hidden.
+  rejected:
+    - Omitting the edge with a count: the reader could not tell which type is absent.
+```
+
+```mdl
+decision D-8: A set of more than 24 types draws headers without fields. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.8]
+  why: With fields, 37 real types fit a screen only at a zoom where neither names nor fields can be read.
+```
+
+```mdl
+decision D-9: Refs with the same ends and cardinality share one line. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.5]
+  why: Three parallel lines between two boxes left no room for a label beside each.
+```
+
+```mdl
+decision D-10: The lattice is arranged by the canvas's force layout, and types with no edges go in rows under it. Fills in [D-5].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.10]
+  why: It fills both dimensions of a screen, and it takes milliseconds for the types of a space.
+  rejected:
+    - The crossings arrangement: it set 28 types in 17 columns and 4 rows, which fits a screen only when tiny.
+    - The routed arrangement: it took 2.5 seconds for 28 types.
+```
+
+```mdl
+decision D-11: A crow's foot marks a "many" end, and a plain end is "one". Fills in [D-5].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.4]
+  why: The canvas has no marker for "one", and its links are what the lattice routes.
+```
+
+```mdl
+decision D-12: A small diagram arranges its types so that links between them run straight where they can. Amends [D-10].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [F-5.10, F-5.11]
+```
+
+```mdl
+decision D-13: A diagram is small up to 9 joined types, which the canvas's routed arrangement places; the force layout places more. Fills in [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.11]
+  why: The routed search took about 0.15 seconds for 9 real types, 0.26 for 10, 0.3 for 11 and 5 for 28, on the thread that draws; the force layout took at most 5 milliseconds for 12.
+```
+
+```mdl
+decision D-14: The box of a type uses the card background.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [SchemaDiagram, F-5.12]
+```
+
+```mdl
+decision D-15: The view that shows the types of a space is labelled ERD. Amends [D-3].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ExplorerArticle, F-5]
+```
+
+```mdl
+decision D-16: The object browser, which is not built yet, is an interface like the macOS Finder, whose columns show cards with separate rows for refs.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ObjectCard, F-6.3]
+```
+
+```mdl
+decision D-17: A column of the object browser has a header with a type picker and a search filter. Not built yet.
+  date: 2026-12-28
+  by: user:richburdon
+```
+
+```mdl
+decision D-18: Selecting one or more items in a column of the object browser makes them the context for the next column. Not built yet.
+  date: 2026-12-28
+  by: user:richburdon
+```
+
+```mdl
+decision D-19: Selecting a ref field in the object browser shows the object or objects it refers to in the next column. Not built yet.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ObjectCard, F-6.5]
+```
+
+```mdl
+decision D-20: The type picker of a column shows the types of relations for which the column to its left is a source or a target. Not built yet.
+  date: 2026-12-28
+  by: user:richburdon
+```
+
+```mdl
+decision D-21: The card takes the live object and subscribes to it itself. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard]
+  why: A column then subscribes only to which objects it holds, so a change to one object redraws one card.
+  rejected:
+    - A schema with a snapshot of values: the column would subscribe for every card in it.
+```
+
+```mdl
+decision D-22: The label of a ref's target is given to the card, which shows the type alone without it. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard, F-6.3]
+  why: A card that resolved its refs would load an object for each ref of each card in a column.
+```
+
+```mdl
+decision D-23: A ref that is not set keeps its row, dimmed and not selectable. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.4]
+  why: Cards of one type then have the same rows, and the reader sees which refs the type has.
+  rejected:
+    - Omitting the row: a missing row does not say whether the type lacks the ref or the object does.
+```
+
+```mdl
+decision D-24: Only refs that are fields of the type have rows; one inside a struct or a list of structs has none. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.3]
+  why: A row is named by one property, and a nested ref may occur any number of times.
+```
+
+```mdl
+decision D-25: A selected ref row takes the selection's outline from its card, which is then marked as current. Fills in [D-19].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard, F-6.6]
+  why: One outline says which column the next one follows from.
+```
+
+```mdl
+decision D-26: The card shows no relations. Fills in [D-20].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard]
+  why: A relation is an object of its own rather than a field, and the type picker is where the browser offers them.
+```
+
+```mdl
+decision D-27: A card shows at most 6 fields, and every ref. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.2]
+  why: Several cards then fit a column, and a ref left out could not be followed.
+```
+
+```mdl
+decision D-28: A field that holds an array or a map of refs is a ref row of the card.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ObjectCard, F-6.3]
+```
+
+```mdl
+decision D-29: A ref inside a struct, or inside a collection of structs, has a row named by its path, which counts the refs of every element. Amends [D-24]. Fills in [D-28].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.3, F-6.5]
+  why: The ERD already draws an edge for each such path, and the next column can follow it.
+  rejected:
+    - The name of the outer field alone: a struct may hold several refs, as the assignee of a task does.
+```
+
+```mdl
+decision D-30: A card is titled by its label, a naming field, a short text, its foreign key, then its id, in that order. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.1]
+  why: Rows of a mapped table often have no field that names them, and cards with one title cannot be told apart.
+```
+
+```mdl
+decision D-31: A property without a title is shown as words, `placedAt` as `Placed At`. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.2, F-6.3]
+  why: It then reads like the titled ones beside it.
+```
+
+```mdl
+decision D-32: A string without a format that is a full ISO 8601 date and time is shown as a local date and time. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.8]
+  why: Schemas of mapped tables keep times as plain strings.
+  rejected:
+    - Every string that parses as a date: it would rewrite years and numbers.
+```
+
+```mdl
+decision D-33: A ref inside a struct that is not set has no row; a ref field of the type itself that is not set stays, dimmed. Amends [D-29].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ObjectCard, F-6.4]
+  supersedes: D-23
+```
+
+```mdl
+decision D-34: A card that is selected leads to the first ref it has set, else to the first type that refers to it, else to its first relation. Fills in [D-18].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.4]
+  why: Every object then leads somewhere, and an unset ref does not open an empty column.
+  rejected:
+    - the first option of the picker, whatever it holds
+```
+
+```mdl
+decision D-35: The next column keeps what it lists when the new selection still offers it. Fills in [D-18].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.4]
+  why: Moving down a list then compares like with like.
+  rejected:
+    - going back to the default for each selection
+```
+
+```mdl
+decision D-36: A relation column lists the relations themselves, whose cards have rows for the source and the target; selecting one leads to its other end. Fills in [D-20].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, ObjectCard, F-6.9, F-7.3]
+  why: A relation has fields of its own, which a list of the objects at the other end would hide.
+  rejected:
+    - the objects at the other end
+```
+
+```mdl
+decision D-37: What refers to the selection is found by a query on the ref field; for refs in a map, whose keys are part of the stored path, by a query on any field that is then narrowed in memory. Fills in [D-20].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.3]
+  why: The index does not match a path that passes through the key of a map.
+  rejected:
+    - reading every object of the type
+```
+
+```mdl
+decision D-38: Several selected objects give the next column the union of what each leads to, without repeats. Fills in [D-18].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.6]
+  why: Narrowing is what the search is for, and an intersection of people's employers is nearly always empty.
+  rejected:
+    - the intersection
+```
+
+```mdl
+decision D-39: A column lists at most 200 objects and mounts only the cards in view. Fills in [D-16].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.8]
+  why: A type may have any number of objects.
+  rejected:
+    - loading more on scroll
+```
+
+```mdl
+decision D-40: What refers to a mounted row is found by a filter on the ref field, not by an index traversal. Fills in [D-37].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.12]
+  why: A web API refuses a traversal but takes a filter, and a database compiles the filter to one statement.
+  rejected:
+    - a traversal for every object, which OpenAlex refuses
+```
+
+```mdl
+decision D-41: The one who mounts a source tells the browser how the address of a row becomes its id, through `resolveAddresses`. Fills in [D-20].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, F-7.12]
+  why: A database reads many rows by id in one request, but by address only one at a time.
+  rejected:
+    - loading each ref on its own
+```
+
+```mdl
+decision D-42: A click on the only selected item of a column clears the selection. Fills in [D-18].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ColumnBrowser, F-7.13]
+```
+
+```mdl
+decision D-43: Enter on the only selected card, and a click or Enter on the selected ref row, clear the selection too. A click on the card of a selected ref row selects the card, and a click on one of several selected cards selects just that one. Fills in [D-42].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ColumnBrowser, ObjectCard, F-7.13]
+  why: Enter does what a click does, and while a ref row is selected its card is not.
+  rejected:
+    - keeping the card selected when its ref row is cleared, which would open the same column again
+```
+
+```mdl
+decision D-44: The view that shows the types of a space is labelled Schema. Amends [D-15].
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [ExplorerArticle, F-5]
 ```
 
 ## Appendix: Extension Definitions

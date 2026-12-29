@@ -50,8 +50,6 @@ const result = (id: string, value: string): ContentBlock.ToolResult => ({
   providerExecuted: false,
 });
 
-const toolkit = (blocks: ContentBlock.Any[]): string => `<toolkit>${JSON.stringify(blocks)}</toolkit>`;
-
 /** One scripted step of the agent: the run it adds to the thread, and the calls its code makes to paid services. */
 type Step = {
   prose: string;
@@ -118,13 +116,11 @@ const recordsFor = (steps: readonly Step[], tasks: readonly string[]): Budget.Co
     ),
   );
 
-const threadFor = (steps: readonly Step[]): string =>
-  steps
-    .map(
-      ({ prose, calls }) =>
-        `${prose}\n\n${toolkit(calls.flatMap(({ id, title, code }) => [call(id, title, code), result(id, 'ok')]))}`,
-    )
-    .join('\n\n');
+/** The steps as a document and the runs its tags name by index. */
+const threadFor = (steps: readonly Step[]): { text: string; data: ContentBlock.Any[][] } => ({
+  text: steps.map(({ prose }, index) => `${prose}\n\n<toolkit data="${index}"></toolkit>`).join('\n\n'),
+  data: steps.map(({ calls }) => calls.flatMap(({ id, title, code }) => [call(id, title, code), result(id, 'ok')])),
+});
 
 /** A task's chip, reading its budget from its annotation, as the plugin's task aspect does. */
 const TaskChip = ({ task, records }: { task: Task.Task; records: readonly Budget.CostRecord[] }) => {
@@ -159,6 +155,7 @@ const DefaultStory = ({ initialSteps, limitUsd }: { initialSteps: number; limitU
     ];
   }, []);
   const steps = STEPS.slice(0, stepCount);
+  const thread = useMemo(() => threadFor(STEPS.slice(0, stepCount)), [stepCount]);
   const records = useMemo(() => recordsFor(steps, [Obj.getURI(tasks[0])]), [steps, tasks]);
 
   // The host's slots, filled here as the plugin's tool-call and tool-run aspects fill them in the app.
@@ -190,7 +187,7 @@ const DefaultStory = ({ initialSteps, limitUsd }: { initialSteps: number; limitU
       <Panel title='Conversation'>
         <WidgetStateProvider store={store}>
           <div className='dx-container-type-inline-size grow p-3'>
-            <MarkdownBlock text={threadFor(steps)} registry={registry} />
+            <MarkdownBlock {...thread} registry={registry} />
           </div>
         </WidgetStateProvider>
         <Layout.Flex column classNames='m-2 rounded-sm border border-separator-subtle dx-group-surface'>

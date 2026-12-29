@@ -125,6 +125,12 @@ export type CanvasRootProps = Util.ThemedClassName<{
   background?: string;
   /** Overrides the background's grid; the theme bar picks it. */
   backgroundGrid?: BackgroundGrid;
+  /**
+   * Size of the links' end markers relative to their default, for a drawing whose shapes are dense; 1 when unset.
+   * A groove's head stays a few channels long so that it reads as a head, and the ends of a diagram's connectors
+   * keep the size the diagram gives them.
+   */
+  linkEndScale?: number;
   /** How Views scale their scenes into their frames where the layout placing them sets nothing; `fit` when unset. */
   viewScale?: Scene.ViewScale;
   /**

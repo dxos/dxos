@@ -17,6 +17,7 @@ export default defineConfig({
     FileCapabilities: 'src/types/FileCapabilities.ts',
     FileEvents: 'src/types/FileEvents.ts',
     FileOperation: 'src/types/FileOperation.ts',
+    Preview: 'src/Preview.ts',
     Settings: 'src/types/Settings.ts',
     StagedUpload: 'src/StagedUpload.ts',
     types: 'src/types/index.ts',

@@ -19,10 +19,11 @@ export const useDebug = ({ chatModel }: { chatModel?: ChatModel }) => {
       return;
     }
 
-    const objects = chatModel.context?.getObjects();
-    const skills = chatModel.context?.getSkills();
+    // The prompt waits for a chat that is still opening, so the bindings are read after it.
     const system = await chatModel.getSystemPrompt();
     const tools = (await chatModel.getTools()) ?? {};
+    const objects = chatModel.context?.getObjects();
+    const skills = chatModel.context?.getSkills();
     console.group('Chat', { objects, skills });
     try {
       console.log(trim`

@@ -108,16 +108,13 @@ export const projectThread = ({
   /** The lane of each streamed message whose stream named it, for one the feed has not recorded yet. */
   streamedLanes?: ReadonlyMap<string, string>;
 }): ThreadProjection => {
-  const all = Array.dedupeWith([...feedMessages, ...pendingMessages], ({ id: a }, { id: b }) => a === b);
+  const all = dedupeById([...feedMessages, ...pendingMessages]);
   // A turn's messages that the feed has not caught up with yet continue from the thread's head, so
   // they follow the lineage rather than join it: with no parent of their own, lineage would chain them
   // to whatever sorts before them, which after a rewind is the abandoned reply.
   const feedIds = new Set([...feedMessages, ...discarded].map((message) => message.id));
   const unrecorded = Array.sort(
-    Array.dedupeWith(
-      pendingMessages.filter((message) => !feedIds.has(message.id) && !Legacy.isQueued(message)),
-      ({ id: a }, { id: b }) => a === b,
-    ),
+    dedupeById(pendingMessages.filter((message) => !feedIds.has(message.id) && !Legacy.isQueued(message))),
     byAppendOrder,
   );
   // Feed messages arrive in thread order (a consumed prompt already sits where the agent took it up), so they keep
@@ -193,6 +190,12 @@ export const projectThread = ({
   return { messages, delivery, queued, tail: tail.length, ...(lanes ? { laneOf: lanes } : {}) };
 };
 
+/** The first message of each id; a chat's thousands of messages are too many to compare in pairs. */
+const dedupeById = (messages: readonly Message.Message[]): Message.Message[] => {
+  const seen = new Set<string>();
+  return messages.filter(({ id }) => !seen.has(id) && seen.add(id));
+};
+
 const projectHistory = (
   sorted: readonly Message.Message[],
   unrecorded: readonly Message.Message[],
@@ -203,7 +206,7 @@ const projectHistory = (
   const collapse = (history: readonly Message.Message[]) => {
     const lanes = withUnrecordedLanes(history, unrecorded, recordedLanes, streamedLanes);
     recordStarts(history, lanes);
-    return { messages: collapseToolRuns(history, lanes), lanes };
+    return { messages: collapseProseRuns(collapseToolRuns(history, lanes), lanes), lanes };
   };
   if (rewindFrom !== undefined) {
     const index = sorted.findIndex((message) => message.id === rewindFrom);
@@ -422,6 +425,41 @@ export const collapseToolRuns = (
       collapsed.push(run.length === 1 ? message : foldRun(run));
       sources.push(run);
     }
+  }
+
+  return collapsed;
+};
+
+const isProseOnly = (message: Message.Message): boolean =>
+  message.sender.role === 'assistant' &&
+  message.blocks.length > 0 &&
+  message.blocks.every((block) => block._tag === 'text' && block.disposition === undefined);
+
+/**
+ * Folds each run of an assistant's text-only messages into one, so an answer renders as a single row.
+ *
+ * A provider ends a text block at each cited span and the runtime delivers one block per message, so without this a
+ * list that carries citations breaks into a row per span, mid-item.
+ */
+export const collapseProseRuns = (
+  messages: readonly Message.Message[],
+  /** The lane of each message: an answer never spans two lanes. */
+  laneOf?: ReadonlyMap<string, string>,
+): Message.Message[] => {
+  const collapsed: Message.Message[] = [];
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    let end = index;
+    while (
+      isProseOnly(message) &&
+      end + 1 < messages.length &&
+      isProseOnly(messages[end + 1]) &&
+      (laneOf === undefined || laneOf.get(message.id) === laneOf.get(messages[end + 1].id))
+    ) {
+      end++;
+    }
+    collapsed.push(end === index ? message : foldRun(messages.slice(index, end + 1)));
+    index = end;
   }
 
   return collapsed;

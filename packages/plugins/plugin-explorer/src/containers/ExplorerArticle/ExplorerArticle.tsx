@@ -2,41 +2,60 @@
 // Copyright 2023 DXOS.org
 //
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Obj } from '@dxos/echo';
+import { Entity, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
+import * as Select from '@dxos/react-ui/Select';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
 
 import {
+  type BrowserState,
   type ExplorerArticleVariant,
   GraphQuery,
   HypercubeView,
+  type SchemaDiagramView,
   VARIANTS,
   Visualization,
   isVariant,
 } from '#components';
-import { useGraphModel } from '#hooks';
+import { TYPE_SCOPES, type TypeScope, useGraphModel } from '#hooks';
 import { type Graph } from '#types';
 
 import { ExplorerNamespace } from '../../namespace.ts';
+import { SpaceBrowser } from './SpaceBrowser.tsx';
+import { SpaceSchema } from './SpaceSchema.tsx';
+import { useExplorerViewState } from './view-state.ts';
 
-/** The article's views: the SVG layouts plus the hypercube, which renders cards rather than a projector. */
-export type ExplorerArticleView = ExplorerArticleVariant | 'hypercube';
+/**
+ * The article's views: the SVG layouts, the hypercube, which renders cards rather than a projector, the schema, which
+ * draws the types of the space rather than its objects, and the browser, which lists the objects in columns.
+ */
+export type ExplorerArticleView = ExplorerArticleVariant | 'hypercube' | 'schema' | 'browser';
 
 const HYPERCUBE_VIEW = { value: 'hypercube', icon: 'ph--cube--regular', label: 'Hypercube' } as const;
 
-const VIEWS = [...VARIANTS, HYPERCUBE_VIEW];
+const SCHEMA_VIEW = { value: 'schema', icon: 'ph--tree-structure--regular', label: 'Schema' } as const;
 
-const isView = (value: unknown): value is ExplorerArticleView => value === HYPERCUBE_VIEW.value || isVariant(value);
+const BROWSER_VIEW = { value: 'browser', icon: 'ph--columns--regular', label: 'Browser' } as const;
+
+const SCOPE_ICONS: Record<TypeScope, string> = {
+  populated: 'ph--funnel--regular',
+  user: 'ph--user--regular',
+  all: 'ph--asterisk--regular',
+};
+
+const VIEWS = [SCHEMA_VIEW, BROWSER_VIEW, ...VARIANTS, HYPERCUBE_VIEW];
+
+const isView = (value: unknown): value is ExplorerArticleView =>
+  value === HYPERCUBE_VIEW.value || value === SCHEMA_VIEW.value || value === BROWSER_VIEW.value || isVariant(value);
 
 export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph>;
 
@@ -49,25 +68,78 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
   const model = useGraphModel(db, saved);
   const [matches, setMatches] = useState<ReadonlySet<string>>();
 
-  const [selected, setSelected] = useState<ExplorerArticleView>(isView(variant) ? variant : 'force');
+  const [view, updateView] = useExplorerViewState(Entity.getURI(subject));
+  const setSelected = useCallback(
+    (selected: ExplorerArticleView) => updateView((state) => ({ ...state, view: selected })),
+    [updateView],
+  );
+  const selected: ExplorerArticleView = isView(view.view) ? view.view : isView(variant) ? variant : 'schema';
+  // A variant that is asked for afterwards is shown; the one the article opens with gives way to what was kept.
+  const variantRef = useRef(variant);
   useEffect(() => {
-    if (isView(variant)) {
-      setSelected(variant);
+    if (variantRef.current !== variant) {
+      variantRef.current = variant;
+      if (isView(variant)) {
+        setSelected(variant);
+      }
     }
-  }, [variant]);
+  }, [variant, setSelected]);
 
-  const handleVariantChange = useCallback((value: string) => {
-    if (isView(value)) {
-      setSelected(value);
-    }
-  }, []);
+  const views = useMemo(
+    () =>
+      VIEWS.map(({ value, icon, label }) => ({
+        value,
+        icon,
+        label: t(`view.${value}.label`, { defaultValue: label }),
+      })),
+    [t],
+  );
+  const handleVariantChange = useCallback(
+    (value: string) => {
+      if (isView(value)) {
+        setSelected(value);
+      }
+    },
+    [setSelected],
+  );
+
+  const scope: TypeScope = TYPE_SCOPES.find((scope) => scope === view.scope) ?? 'populated';
+  const scopes = useMemo(
+    () => TYPE_SCOPES.map((value) => ({ value, icon: SCOPE_ICONS[value], label: t(`type-scope.${value}.label`) })),
+    [t],
+  );
+  const handleScopeChange = useCallback(
+    (value: string) => {
+      const next = TYPE_SCOPES.find((scope) => scope === value);
+      if (next) {
+        updateView((state) => ({ ...state, scope: next }));
+      }
+    },
+    [updateView],
+  );
+  const handleBrowse = useCallback(
+    // The columns that were kept belong to the type the browser was on.
+    (typename: string) => updateView(({ browser, ...state }) => ({ ...state, browsed: typename, view: 'browser' })),
+    [updateView],
+  );
+  const handleBrowserChange = useCallback(
+    (browser: BrowserState | undefined) => updateView((state) => ({ ...state, browser })),
+    [updateView],
+  );
+  const handleSchemaChange = useCallback(
+    (schema: SchemaDiagramView) => updateView((state) => ({ ...state, schema })),
+    [updateView],
+  );
 
   // A searched object opens in the hypercube, the one view that centers on a single object.
   const [focus, setFocus] = useState<string>();
-  const handleSearchSelect = useCallback((id: string) => {
-    setFocus(id);
-    setSelected('hypercube');
-  }, []);
+  const handleSearchSelect = useCallback(
+    (id: string) => {
+      setFocus(id);
+      setSelected('hypercube');
+    },
+    [setSelected],
+  );
 
   // Dismiss the preview popover. The eid/label/trigger fields are placeholders ignored on
   // `state: false`.
@@ -121,21 +193,49 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
               onMatchesChange={setMatches}
               onSelect={handleSearchSelect}
             />
-            <Toolbar.ToggleGroup type='single' value={selected} onValueChange={handleVariantChange}>
-              {VIEWS.map(({ value, icon, label }) => (
-                <ToggleGroup.Item
-                  key={value}
-                  value={value}
-                  icon={icon}
-                  iconOnly
-                  label={t(`view.${value}.label`, { defaultValue: label })}
-                />
-              ))}
-            </Toolbar.ToggleGroup>
+            <Select.Root items={views} value={[selected]} onValueChange={({ value }) => handleVariantChange(value[0])}>
+              <Select.Trigger aria-label={t('view.label')} data-testid='explorer.view' />
+              <Select.Content>
+                {views.map((item) => (
+                  <Select.Item key={item.value} item={item} />
+                ))}
+              </Select.Content>
+            </Select.Root>
+            {selected === 'schema' && (
+              <Select.Root items={scopes} value={[scope]} onValueChange={({ value }) => handleScopeChange(value[0])}>
+                <Select.Trigger aria-label={t('type-scope.label')} data-testid='explorer.type-scope' />
+                <Select.Content>
+                  {scopes.map((item) => (
+                    <Select.Item key={item.value} item={item} />
+                  ))}
+                </Select.Content>
+              </Select.Root>
+            )}
           </Toolbar.Root>
         </Panel.Header>
       )}
-      {selected === 'hypercube' ? (
+      {selected === 'schema' ? (
+        <Panel.Body>
+          <SpaceSchema
+            db={db}
+            scope={scope}
+            classNames='dx-base-surface h-full'
+            view={view.schema}
+            onViewChange={handleSchemaChange}
+            onOpen={handleBrowse}
+          />
+        </Panel.Body>
+      ) : selected === 'browser' ? (
+        <Panel.Body>
+          <SpaceBrowser
+            db={db}
+            typename={view.browsed}
+            classNames='dx-base-surface h-full'
+            state={view.browser}
+            onStateChange={handleBrowserChange}
+          />
+        </Panel.Body>
+      ) : selected === 'hypercube' ? (
         <Panel.Body>
           <HypercubeView
             classNames='dx-base-surface h-full'

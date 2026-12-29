@@ -14,6 +14,7 @@ import {
   randHexaDecimal,
   randImg,
   randJobTitle,
+  randLastName,
   randNumber,
   randParagraph,
   randProductName,
@@ -29,7 +30,7 @@ import {
 import { idEmoji, idHue } from '@dxos/util';
 
 import { airports, icons } from './data.ts';
-import { type Range, getCount, multiple, toRange, uniqueArray } from './util.ts';
+import { type Range, type UniqueOptions, getCount, multiple, toRange, unique, uniqueArray } from './util.ts';
 
 export const random = {
   //
@@ -41,6 +42,8 @@ export const random = {
     multiple: <T>(f: () => T, { count }: { count: number | { min: number; max: number } }) =>
       multiple(f, typeof count === 'number' ? count : getCount(count)),
     uniqueArray: <T>(f: T[] | (() => T), n: number) => uniqueArray(f, n),
+    /** A generator that never returns the same string twice; see {@link unique}. */
+    unique: (f: () => string, options?: UniqueOptions) => unique(f, options),
     randomSubset: <T>(array: T[], count?: number | { min: number; max: number }) => {
       const length =
         count === undefined
@@ -114,6 +117,7 @@ export const random = {
   },
   person: {
     firstName: () => randFirstName(),
+    lastName: () => randLastName(),
     fullName: () => randFullName(),
     jobTitle: () => randJobTitle(),
   },

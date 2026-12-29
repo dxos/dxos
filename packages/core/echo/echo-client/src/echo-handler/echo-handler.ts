@@ -42,6 +42,7 @@ import {
   getSchemaURI,
   getTypeAnnotation,
   hasRawStringAnnotation,
+  isEntityAddress,
   isInChangeContext,
   isPlainRecord,
   isProxy,
@@ -52,7 +53,7 @@ import {
 } from '@dxos/echo/internal';
 import type * as SchemaAST from '@dxos/effect/SchemaAST';
 import { assertArgument, invariant } from '@dxos/invariant';
-import { EID, EntityId, type URI } from '@dxos/keys';
+import { type EFK, EID, EntityId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { deepMapValues, defaultMap, getDeep, setDeep } from '@dxos/util';
 
@@ -726,9 +727,9 @@ export class EchoReactiveHandler implements ReactiveHandler<ProxyTarget> {
     // on the plain object (not via proxy) and do not live in `space.db`. Without this
     // short-circuit, the path below would wrap the queue object as a fresh ECHO proxy
     // and call `database.add()`, leaking the object into `space.db`.
-    if (typeof otherEchoObj === 'object' && otherEchoObj !== null && !isEchoObject(otherEchoObj)) {
-      const selfUri = (otherEchoObj as any)[SelfURIId];
-      if (typeof selfUri === 'string' && EID.isEID(selfUri)) {
+    if (!isEchoObject(otherEchoObj)) {
+      const selfUri = selfURIOf(otherEchoObj);
+      if (selfUri) {
         return selfUri;
       }
     }
@@ -1154,6 +1155,15 @@ const setSchemaPropertiesOnObjectCore = (core: ObjectCore, schema: Schema.Codec<
   }
 };
 
+/**
+ * The address an object outside any database carries (a feed object, a row of a mounted source), by which a ref or a
+ * relation names it without copying it into the space.
+ */
+const selfURIOf = (value: unknown): EID.EID | EFK.EFK | undefined => {
+  const uri = typeof value === 'object' && value !== null ? Reflect.get(value, SelfURIId) : undefined;
+  return isEntityAddress(uri) ? uri : undefined;
+};
+
 const setRelationSourceAndTarget = (target: ProxyTarget, core: ObjectCore, schema: Schema.Top | undefined) => {
   const kind = schema && getEntityKind(schema);
   if (kind === EntityKind.Relation) {
@@ -1163,10 +1173,10 @@ const setRelationSourceAndTarget = (target: ProxyTarget, core: ObjectCore, schem
     if (!sourceRef || !targetRef) {
       throw new TypeError('Relation source and target must be specified');
     }
-    if (!isProxy(sourceRef)) {
+    if (!isProxy(sourceRef) && !selfURIOf(sourceRef)) {
       throw new TypeError('source must be an ECHO object');
     }
-    if (!isProxy(targetRef)) {
+    if (!isProxy(targetRef) && !selfURIOf(targetRef)) {
       throw new TypeError('target must be an ECHO object');
     }
 

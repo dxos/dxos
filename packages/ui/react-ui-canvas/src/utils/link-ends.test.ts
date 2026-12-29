@@ -99,11 +99,13 @@ describe('marker ends', () => {
   });
 
   test("a crow's foot's toes reach the anchor, and the line runs on between them", ({ expect }) => {
-    for (const stroke of [1, 2, 6]) {
-      const foot = markerFrame('crowsfoot', 16, stroke);
-      // The toes end at 10 view units; their round caps reach half a stroke past, to the anchor.
-      expect((foot.refX - 10) * (foot.size / foot.view)).toBeCloseTo(stroke / 2);
-      expect(foot.size).toBe(markerFrame('arrow', 16, stroke).size);
+    for (const box of [16, 8]) {
+      for (const stroke of [1, 2, 6]) {
+        const foot = markerFrame('crowsfoot', box, stroke);
+        // The toes end at 10 view units; their round caps reach half a stroke past, to the anchor.
+        expect((foot.refX - 10) * (foot.size / foot.view)).toBeCloseTo(stroke / 2);
+        expect(foot.size).toBe(markerFrame('arrow', box, stroke).size);
+      }
     }
     expect(markerTrim('crowsfoot', 16, 2, { width: 8, round: false })).toBe(0);
     expect(markerTrim('crowsfoot', 16, 2, { width: 8, round: true })).toBe(0);

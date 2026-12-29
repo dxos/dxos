@@ -1,0 +1,31 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Result from 'effect/Result';
+
+import { type Query } from '@dxos/echo';
+
+import { type CompileOptions, compile } from './compiler.ts';
+import { type CompileError, type ParseError } from './errors.ts';
+import { parse } from './parser.ts';
+
+export type * from './ast.ts';
+export { type CompileOptions, compile } from './compiler.ts';
+export { CompileError, ParseError, formatError } from './errors.ts';
+/** Lezer parser for editors: highlighting only, it never yields a statement. */
+export { parser as editorParser } from './gen/oql.ts';
+export { KEYWORDS } from './lexer.ts';
+export { parse } from './parser.ts';
+export { print } from './printer.ts';
+
+/**
+ * Parses and compiles OQL text in one step.
+ */
+export const toQuery = (
+  text: string,
+  options?: CompileOptions,
+): Result.Result<Query.Any, ParseError | CompileError> => {
+  const statement = parse(text);
+  return Result.isFailure(statement) ? Result.fail(statement.failure) : compile(statement.success, options);
+};

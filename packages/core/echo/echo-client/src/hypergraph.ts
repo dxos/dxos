@@ -19,14 +19,14 @@ import {
   resolveMergeRedirect,
   setRefResolver,
 } from '@dxos/echo/internal';
-import { DXN, EID, EntityId, type SpaceId, type URI } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { trace } from '@dxos/tracing';
 import { entry } from '@dxos/util';
 
 import { BlobManager } from './blob/index.ts';
 import { type ItemsUpdatedEvent } from './core-db/index.ts';
-import { type LoadBackend, LoadOpTable, type LoadResult } from './core-db/load-op.ts';
+import { type LoadBackend, type LoadOpState, LoadOpTable, type LoadResult } from './core-db/load-op.ts';
 import { RequestImpl } from './core-db/ref-resolver-request.ts';
 import { getObjectCore, isEchoObject } from './echo-handler/index.ts';
 import { type DatabaseImpl } from './proxy-db/index.ts';
@@ -49,6 +49,24 @@ const REGISTRY_LOAD_TIMEOUT = 5_000;
  * tombstone of a deleted or merged-away entity counts, so nothing is left for a feed scan to find.
  */
 type DatabaseResolution = { readonly entity?: Entity.Unknown; readonly indexed: boolean };
+
+/** A load handed to a space's fallback backend; `backend` and `invocation` are unset once its answers no longer count. */
+type FallbackLoad = {
+  readonly uri: URI.URI;
+  readonly source: RefSource;
+  readonly set: Parameters<LoadBackend['load']>[2];
+  backend?: LoadBackend;
+  /** Tells one call of `backend.load` from another, as a backend can be registered again. */
+  invocation?: object;
+  state: LoadOpState;
+  cancel?: () => void;
+};
+
+/** A read of `ref.target` by address: the load it holds, and the refs to notify once that load is answered. */
+type AddressRead = {
+  request: RefResolverRequest;
+  readonly listeners: Set<() => void>;
+};
 
 /**
  * Manages cross-space database interactions.
@@ -79,9 +97,12 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   // kind / space; closure satisfaction lives in the per-call `RequestImpl`s.
   readonly #loadOpTable = new LoadOpTable((uri) => this.#routeBackend(uri));
   readonly #spaceBackends = new Map<SpaceId, LoadBackend>();
+  readonly #fallbackBackends = new Map<SpaceId, LoadBackend>();
+  readonly #fallbackLoads = new Map<SpaceId, Set<FallbackLoad>>();
+  readonly #addressReads = new Map<EFK.EFK, AddressRead>();
   readonly #blobManager = new BlobManager();
 
-  /** Malformed `echo:` URIs already warned about; a ref is read on every render, so one warning each. */
+  /** Malformed `echo:` and `echo-fk:` URIs already warned about; a ref is read on every render, so one warning each. */
   readonly #reportedMalformedUris = new Set<string>();
 
   constructor() {
@@ -246,7 +267,11 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
           const res = this._resolveSync(eid, context, onLoad);
           return res ? materializeStoredSchema(res) : undefined;
         }
-        if (EID.isEID(uri)) {
+        const address = EFK.tryParse(uri);
+        if (address) {
+          return this.#resolveAddressSync(address, load, onLoad);
+        }
+        if (EID.isEID(uri) || EFK.isEFK(uri)) {
           if (!this.#reportedMalformedUris.has(uri)) {
             this.#reportedMalformedUris.add(uri);
             log.warn('malformed echo reference', { uri, space: context.space });
@@ -265,7 +290,9 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       },
 
       resolveLegacy: async (uri, options) => {
-        const obj = await this._resolveAsync(uri, context, options);
+        const obj = EFK.isEFK(uri)
+          ? await this.#resolveAddressAsync(uri)
+          : await this._resolveAsync(uri, context, options);
         return obj ? materializeStoredSchema(obj) : undefined;
       },
 
@@ -327,13 +354,19 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 
   /**
    * Route a URI to its resolution backend: registry for `dxn:` and a single-space backend for a
-   * space-qualified `echo:` EID. A space-less EID is unroutable here — callers qualify relative URIs
-   * to a space (via {@link #qualifyToContext} for request roots, or the owning space for discovered
-   * strong-dependency edges) before routing.
+   * space-qualified `echo:` EID. An `echo-fk:` address goes to the fallback backend of the space it
+   * names alone, whichever space the ref is in, as a space's own objects are never what it names. A
+   * space-less EID is unroutable here — callers qualify relative URIs to a space (via
+   * {@link #qualifyToContext} for request roots, or the owning space for discovered strong-dependency
+   * edges) before routing.
    */
   #routeBackend(uri: URI.URI): LoadBackend | undefined {
     if (DXN.isDXN(uri)) {
       return this.#registryBackend;
+    }
+    const address = EFK.tryParse(uri);
+    if (address) {
+      return this.#registeredFallback(EFK.getSpaceId(address));
     }
     const eid = EID.tryParse(uri);
     if (!eid || EID.getEntityId(eid) == null) {
@@ -389,9 +422,226 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
    */
   #entityBackend(spaceId: SpaceId): LoadBackend {
     return entry(this.#spaceBackends, spaceId).orInsert({
-      probe: (uri) => this.#probeEntity(uri, spaceId),
-      load: (uri, source, set) => this.#loadEntity(uri, source, set, spaceId),
+      probe: (uri) => this.#probeEntity(uri, spaceId) ?? this.#fallbackBackends.get(spaceId)?.probe(uri),
+      load: (uri, source, set) => {
+        let cancelled = false;
+        let cancelFallback: (() => void) | undefined;
+        const cancel = this.#loadEntity(
+          uri,
+          source,
+          (state, result) => {
+            const fallback = state === 'unavailable' ? this.#fallbackBackends.get(spaceId) : undefined;
+            if (fallback) {
+              cancelFallback = this.#loadFromFallback(spaceId, fallback, uri, source, set);
+              // A synchronous answer can release the load before its cancellation is known.
+              if (cancelled) {
+                cancelFallback();
+              }
+            } else {
+              set(state, result);
+            }
+          },
+          spaceId,
+        );
+        return () => {
+          cancelled = true;
+          cancel();
+          cancelFallback?.();
+        };
+      },
     }).value;
+  }
+
+  /**
+   * Registers a backend that resolves the ids of `spaceId` the space's own database and feeds do not hold.
+   * It is asked only after they settle `unavailable`, so it adds no cost to an object the space holds.
+   * An `echo-fk:` address of the space is asked of it at once, and of nothing else.
+   * A space has one: registering another replaces it, and withdraws the rows the earlier one gave by address.
+   */
+  registerFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
+    const previous = this.#fallbackBackends.get(spaceId);
+    this.#fallbackBackends.set(spaceId, backend);
+    const replaced = previous !== undefined && previous !== backend ? previous : undefined;
+    if (replaced) {
+      this.#withdrawRows(spaceId);
+    }
+    this.#loadOpTable.retryUnavailable(this.#registeredFallback(spaceId), (uri) => {
+      const address = EFK.tryParse(uri);
+      if (address) {
+        return EFK.getSpaceId(address) === spaceId;
+      }
+      const eid = EID.tryParse(uri);
+      return eid !== undefined && EID.getSpaceId(eid) === spaceId;
+    });
+    if (replaced) {
+      this.#detachFallbackLoads(spaceId, replaced);
+    }
+  }
+
+  /**
+   * Settles `unavailable` each load the backend has not answered, and each it answered by address, so that a ref
+   * to a row of a removed mount dangles. A load it answered by id keeps its result.
+   * Does nothing when another backend has replaced `backend`.
+   */
+  unregisterFallbackLoadBackend(spaceId: SpaceId, backend: LoadBackend): void {
+    if (this.#fallbackBackends.get(spaceId) === backend) {
+      this.#fallbackBackends.delete(spaceId);
+      this.#withdrawRows(spaceId);
+      this.#detachFallbackLoads(spaceId, backend);
+    }
+  }
+
+  /** The fallback backend of a space, looked up on each call, since a callback of one load may register another. */
+  #registeredFallback(spaceId: SpaceId): LoadBackend {
+    return {
+      probe: (uri) => this.#fallbackBackends.get(spaceId)?.probe(uri),
+      load: (uri, source, set) => {
+        const current = this.#fallbackBackends.get(spaceId);
+        if (!current) {
+          set('unavailable', undefined);
+          return () => {};
+        }
+        return this.#loadFromFallback(spaceId, current, uri, source, set);
+      },
+    };
+  }
+
+  /**
+   * Resolves an address from memory and, with `load`, starts a load that calls `onLoad` once answered. The load
+   * stays held, so a read of a missing row asks its backend once and a backend registered later answers it.
+   */
+  #resolveAddressSync(address: EFK.EFK, load: boolean, onLoad?: () => void): AnyProperties | undefined {
+    // The ceiling of `ref.load`, which a caller may start in the same tick and which then shares this load.
+    const source: RefSource = load ? 'network' : 'working-set';
+    const request = new RequestImpl(this.#loadOpTable, this.#loadOpTable.acquire(address, source), source);
+    const result = request.getResult();
+    if (result || !load) {
+      request.abort();
+      return result;
+    }
+
+    const held = this.#addressReads.get(address);
+    const read: AddressRead = { request, listeners: held?.listeners ?? new Set() };
+    this.#addressReads.set(address, read);
+    held?.request.abort();
+    if (onLoad) {
+      read.listeners.add(onLoad);
+    }
+    request.stateChanged.on(() => {
+      if (request.state !== 'ready') {
+        return;
+      }
+      const listeners = [...read.listeners];
+      read.listeners.clear();
+      batchEvents(() => listeners.forEach((listener) => listener()));
+      // Held on only for a backend that keeps no row in memory, where the next read would load again.
+      if (
+        this.#addressReads.get(address) === read &&
+        this.#registeredFallback(EFK.getSpaceId(address)).probe(address)
+      ) {
+        this.#addressReads.delete(address);
+        request.abort();
+      }
+    });
+    return undefined;
+  }
+
+  async #resolveAddressAsync(address: EFK.EFK): Promise<AnyProperties | undefined> {
+    // Held loads keep a failure, so an explicit load asks again.
+    const root = this.#loadOpTable.acquire(address, 'network', { retry: true });
+    const request = new RequestImpl(this.#loadOpTable, root, 'network');
+    try {
+      return await request.wait();
+    } finally {
+      request.abort();
+    }
+  }
+
+  /** Withdraws every row a backend of the space gave by address, so that nothing serves a row without its mount. */
+  #withdrawRows(spaceId: SpaceId): void {
+    for (const [address, { request, listeners }] of this.#addressReads) {
+      // One with listeners has yet to tell them, so it stays held for the next backend to answer.
+      if (EFK.getSpaceId(address) === spaceId && request.state === 'ready' && listeners.size === 0) {
+        this.#addressReads.delete(address);
+        request.abort();
+      }
+    }
+    this.#loadOpTable.withdrawReady((uri) => {
+      const address = EFK.tryParse(uri);
+      return address !== undefined && EFK.getSpaceId(address) === spaceId;
+    });
+  }
+
+  /** Loads from a fallback backend, whose answers count only while it stays registered. */
+  #loadFromFallback(
+    spaceId: SpaceId,
+    backend: LoadBackend,
+    uri: URI.URI,
+    source: RefSource,
+    set: FallbackLoad['set'],
+  ): () => void {
+    const loads = entry(this.#fallbackLoads, spaceId).orInsert(new Set()).value;
+    const load: FallbackLoad = { uri, source, set, state: 'requesting' };
+    loads.add(load);
+    this.#startFallbackLoad(load, backend);
+    return () => {
+      loads.delete(load);
+      this.#stopFallbackLoad(load);
+    };
+  }
+
+  #startFallbackLoad(load: FallbackLoad, backend: LoadBackend): void {
+    const invocation = {};
+    load.backend = backend;
+    load.invocation = invocation;
+    const cancel = backend.load(load.uri, load.source, (state, result) => {
+      if (load.invocation === invocation) {
+        load.state = state;
+        load.set(state, result);
+      }
+    });
+    // A synchronous answer can release the load before its cancellation is known.
+    if (load.invocation === invocation) {
+      load.cancel = cancel;
+    } else {
+      cancel();
+    }
+  }
+
+  #stopFallbackLoad(load: FallbackLoad): void {
+    const cancel = load.cancel;
+    load.backend = undefined;
+    load.invocation = undefined;
+    load.cancel = undefined;
+    cancel?.();
+  }
+
+  /** Stops the loads `backend` held; the backend registered now takes each it has not answered. */
+  #detachFallbackLoads(spaceId: SpaceId, backend: LoadBackend): void {
+    for (const load of [...(this.#fallbackLoads.get(spaceId) ?? [])]) {
+      // A callback run earlier in this loop may have registered it again.
+      if (this.#fallbackBackends.get(spaceId) === backend) {
+        return;
+      }
+      // A listener of a load settled earlier in this loop may have released this one.
+      if (load.backend !== backend) {
+        continue;
+      }
+      this.#stopFallbackLoad(load);
+      if (load.state === 'ready' || load.state === 'unavailable') {
+        continue;
+      }
+      // Looked up for each load, as a callback run in this loop may have registered another.
+      const current = this.#fallbackBackends.get(spaceId);
+      const probed = current?.probe(load.uri);
+      if (probed) {
+        load.set('ready', probed);
+      } else if (current) {
+        this.#startFallbackLoad(load, current);
+      } else {
+        load.set('unavailable', undefined);
+      }
+    }
   }
 
   /**

@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
 import { QueryAST } from '@dxos/echo-protocol';
-import { DXN, EID, EntityId, SpaceId } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 import * as Aggregate from './Aggregate.ts';
@@ -929,6 +929,31 @@ describe('query api', () => {
       Schema.decodeSync(Schema.toType(QueryAST.Filter))(filter.ast);
     });
 
+    test('childOf a mapped row names the row by its id, and by nothing when only its address is known', async ({
+      expect,
+    }) => {
+      const { row, address } = await makeRow();
+      const id = EID.make({ entityId: row.id });
+
+      expect(Filter.childOf(row).ast).toMatchObject({ type: 'child-of', parents: [id] });
+      expect(Filter.childOf(Ref.make(row)).ast).toMatchObject({ type: 'child-of', parents: [id] });
+      const unloaded = Filter.childOf(Ref.fromURI(address));
+      expect(unloaded.ast).toMatchObject({ type: 'child-of', parents: [] });
+      Schema.decodeSync(Schema.toType(QueryAST.Filter))(unloaded.ast);
+    });
+
+    test('changes of a mapped row names the row by its id, and by nothing when only its address is known', async ({
+      expect,
+    }) => {
+      const { row, address } = await makeRow();
+      const id = EID.make({ entityId: row.id });
+
+      expect(Filter.changes(row).ast).toEqual({ type: 'changes', targets: [id] });
+      expect(Filter.changes([Ref.make(row)]).ast).toEqual({ type: 'changes', targets: [id] });
+      // Without `targets` the filter would select the changes of the whole space.
+      expect(Filter.changes(Ref.fromURI(address)).ast).toEqual({ type: 'changes', targets: [] });
+    });
+
     describe('.aggregate', () => {
       test('group by a single property', () => {
         const query = Query.select(Filter.type(TestSchema.Person)).aggregate({
@@ -1231,3 +1256,9 @@ describe('query api', () => {
     });
   });
 });
+
+const makeRow = async () => {
+  const address = EFK.make({ spaceId: SpaceId.random(), mount: 'crm', id: 'people/12' });
+  const row = await Obj.fromJSON(Obj.toJSON(Obj.make(TestSchema.Person, { name: 'Row' })), { uri: address });
+  return { row, address };
+};
