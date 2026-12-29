@@ -8,6 +8,7 @@ import React, { type PropsWithChildren, useMemo } from 'react';
 
 import * as ObjectCombobox from '@dxos/app-toolkit/ObjectCombobox';
 import { type AiContext } from '@dxos/assistant';
+import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import type * as Agent from '@dxos/compute/Agent';
 import type * as Skill from '@dxos/compute/Skill';
 import { type Database, Obj } from '@dxos/echo';
@@ -22,9 +23,16 @@ import { type Message } from '@dxos/types';
 import { getSkillId, useActiveSkills, useContextObjects, useSkillHandlers } from '#hooks';
 import { type AssistantSurface } from '#types';
 
+import { selectThread } from '../../chat-model/trajectory-view.ts';
 import { AssistantNamespace } from '../../namespace.ts';
-import { type ContextWindowBreakdown, computeContextWindow, formatContextWindowSummary } from './context-window.ts';
+import {
+  type ComputeContextWindowInput,
+  type ContextWindowBreakdown,
+  computeContextWindow,
+  formatContextWindowSummary,
+} from './context-window.ts';
 import { ContextWindowGraphic } from './ContextWindowGraphic.tsx';
+import { selectLastRequest } from './last-request.ts';
 
 const DEFAULT_OBJECT_ICON = 'ph--cube--regular';
 
@@ -60,12 +68,16 @@ export const ChatDetailsSection = ({
 
 const SECTION = 'section';
 
+/** What the chat's requests send beside its conversation, as far as it is known. */
+export type RequestInfo = Pick<ComputeContextWindowInput, 'tools' | 'instructionsBudget'>;
+
 export type ChatContextSectionProps = {
   chat?: Agent.Session;
   db: Database.Database;
   context: AiContext.Binder;
   chatModel?: AssistantSurface.ChatDetailsModel;
   messages?: readonly Message.Message[];
+  request?: RequestInfo;
 };
 
 const useContextWindowBreakdown = ({
@@ -74,12 +86,14 @@ const useContextWindowBreakdown = ({
   skills,
   chatModel,
   messages,
+  request,
 }: {
   chat?: Agent.Session;
   objects: readonly Obj.Unknown[];
   skills: readonly Skill.Skill[];
   chatModel?: AssistantSurface.ChatDetailsModel;
   messages?: readonly Message.Message[];
+  request?: RequestInfo;
 }): ContextWindowBreakdown => {
   const breakdownAtom = useMemo(
     () =>
@@ -94,38 +108,61 @@ const useContextWindowBreakdown = ({
         const instructions = [instructionsBody, ...commandLines].filter((line): line is string =>
           Boolean(line && line.trim()),
         );
-        const skillInputs = skills.map((skill) => ({
+        // Code mode states a form of the Skill Manager of its own, outside the budget.
+        const stated =
+          request?.instructionsBudget === undefined ? skills : skills.filter((skill) => !isSkillManager(skill));
+        const skillInputs = stated.map((skill) => ({
+          name: skill.name,
+          description: skill.description,
           text: skill.instructions?.source ? get(Obj.atom(skill.instructions.source))?.content : undefined,
-          toolCount: skill.tools.length,
         }));
         const objectLines = objects.map((object) => {
           const snapshot = get(Obj.atom(object));
           const label = snapshot ? Obj.getLabel(snapshot) : Obj.getLabel(object);
           return `- ${Obj.getTypename(object)} ${Obj.getURI(object)}${label ? ` ${JSON.stringify(label)}` : ''}`;
         });
-        const activeMessages =
-          messages ?? (chatModel ? [...get(chatModel.trajectory).messages, ...get(chatModel.messages)] : []);
+        const conversation = messages
+          ? { messages }
+          : chatModel
+            ? toConversation(get(chatModel.trajectory), get(chatModel.messages), chatModel.threadId)
+            : {};
 
         return computeContextWindow({
           model: session?.session?.model,
           instructions,
           skills: skillInputs,
           objects: objectLines,
-          messages: activeMessages,
+          ...conversation,
+          ...request,
         });
       }),
-    [chat, objects, skills, chatModel, messages],
+    [chat, objects, skills, chatModel, messages, request],
   );
   return useAtomValue(breakdownAtom);
 };
 
-export const ChatContextSection = ({ chat, db, context, chatModel, messages }: ChatContextSectionProps) => {
+const isSkillManager = (skill: Skill.Skill): boolean =>
+  Obj.getMeta(skill).key?.replace(/^dxn:/, '') === SkillManagerSkill.key;
+
+/** The thread's messages, the streamed ones the feed does not show yet included, split by its last request. */
+const toConversation = (
+  view: AssistantSurface.LaneView,
+  streamed: readonly Message.Message[],
+  thread: AssistantSurface.ChatDetailsModel['threadId'],
+): Pick<ComputeContextWindowInput, 'messages' | 'laterMessages'> => {
+  const stored = new Set(view.messages.map((message) => message.id));
+  const merged = { ...view, messages: [...view.messages, ...streamed.filter((message) => !stored.has(message.id))] };
+  const { messages, later } = selectLastRequest(selectThread(merged, thread), thread);
+  return { messages, laterMessages: later };
+};
+
+export const ChatContextSection = ({ chat, db, context, chatModel, messages, request }: ChatContextSectionProps) => {
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
   const { objects, onUpdateObject } = useContextObjects({ db, context });
   const activeSkills = useActiveSkills({ context });
   const { onUpdateSkill } = useSkillHandlers({ context });
   const skills = useMemo(() => [...activeSkills.values()], [activeSkills]);
-  const breakdown = useContextWindowBreakdown({ chat, objects, skills, chatModel, messages });
+  const breakdown = useContextWindowBreakdown({ chat, objects, skills, chatModel, messages, request });
 
   const contextItems = useMemo(
     () => [
@@ -203,6 +240,8 @@ export type ChatContextPanelProps = {
   context?: AiContext.Binder;
   chatModel?: AssistantSurface.ChatDetailsModel;
   messages?: readonly Message.Message[];
+  /** What the chat's requests send beside its conversation; what is absent shows under `other`. */
+  request?: RequestInfo;
 };
 
 export const ChatContextPanel = ({
@@ -211,9 +250,17 @@ export const ChatContextPanel = ({
   context,
   chatModel,
   messages,
+  request,
 }: ChatContextPanelProps) =>
   db && context ? (
-    <ChatContextSection chat={chat} db={db} context={context} chatModel={chatModel} messages={messages} />
+    <ChatContextSection
+      chat={chat}
+      db={db}
+      context={context}
+      chatModel={chatModel}
+      messages={messages}
+      request={request}
+    />
   ) : null;
 
 type ContextRowProps = {

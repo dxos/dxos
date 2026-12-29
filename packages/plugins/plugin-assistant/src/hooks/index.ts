@@ -19,6 +19,7 @@ export * from './useObjectMentions.ts';
 export * from './usePlatform.ts';
 export * from './usePresets.ts';
 export * from './usePromptActions.ts';
+export * from './useRequestInfo.ts';
 export * from './useSelectionContext.ts';
 export * from './useSlashCommands.ts';
 export * from './useHomeSuggestions.ts';

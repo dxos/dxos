@@ -22,6 +22,7 @@ import { type Message } from '@dxos/types';
 
 import { AssistantNamespace } from '../namespace.ts';
 import * as Assistant from './Assistant.ts';
+import type * as AssistantOptions from './AssistantOptions.ts';
 import * as Ollama from './Ollama.ts';
 
 export const Settings = Capability.makeSingleton<Atom.Writable<Assistant.Settings>>()(
@@ -95,6 +96,11 @@ export const AgentTurnProducer = Capability.make<MakeTurnProducer>()(
  * `Settings.codeMode` says.
  */
 export const CodeModeAvailable = Capability.make<true>()(`${AssistantNamespace.key}.capability.codeModeAvailable`);
+
+/** Loads what a code-mode request sends; present when the host supplied `codeModeRequest`. */
+export const CodeModeRequest = Capability.make<() => Promise<AssistantOptions.CodeModeRequest>>()(
+  `${AssistantNamespace.key}.capability.codeModeRequest`,
+);
 
 /**
  * Whether an agent can run on this device; one that cannot is still listed, with the reason as a

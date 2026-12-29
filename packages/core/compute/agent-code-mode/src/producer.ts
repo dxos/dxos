@@ -541,7 +541,7 @@ const skillKey = (skill: Skill.Skill): string => (Obj.getMeta(skill).key ?? skil
  * spent its first calls reading the instructions of the one or two skills it was given, so those are stated; past
  * the budget a skill is only named, which keeps a conversation with many skills enabled from a prompt of all of them.
  */
-const INLINE_INSTRUCTIONS_BUDGET = 24_000;
+export const INLINE_INSTRUCTIONS_BUDGET = 24_000;
 
 /** The enabled skills whose instructions fit the budget, in order, skipping any that would overflow it. */
 export const inlineWithinBudget = (skills: readonly Skill.Skill[], budget = INLINE_INSTRUCTIONS_BUDGET) =>
