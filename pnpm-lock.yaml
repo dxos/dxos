@@ -7599,9 +7599,6 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
-      '@dxos/echo-client':
-        specifier: workspace:*
-        version: link:../echo-client
       '@lezer/generator':
         specifier: 'catalog:'
         version: 1.8.0

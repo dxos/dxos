@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { type ReactNode, useCallback, useEffect, useState } from 'react';
+import React, { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type Database, Filter, type Type } from '@dxos/echo';
 import { Connection } from '@dxos/link';
@@ -16,7 +16,7 @@ import * as Panel from '@dxos/react-ui/Panel';
 import * as Tabs from '@dxos/react-ui/Tabs';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { type GraphqlExample, GraphqlView } from './GraphqlView.tsx';
+import { type GraphqlExample, type GraphqlSession, GraphqlView } from './GraphqlView.tsx';
 
 const VIEWS = ['schema', 'browser', 'graphql'] as const;
 
@@ -57,6 +57,8 @@ export const SourceLayout = ({
 }: SourceLayoutProps) => {
   const counts = useAtomValue(source.counts);
   const [view, setView] = useState<SourceView>(defaultView);
+  // A tab that is not shown is unmounted, so what the reader typed in the GraphQL tab is kept here.
+  const graphqlSession = useRef<GraphqlSession>({});
   const [typename, setTypename] = useState(typenameProp);
   useEffect(() => setTypename(typenameProp), [typenameProp]);
   const handleOpen = useCallback((typename: string) => {
@@ -91,7 +93,7 @@ export const SourceLayout = ({
           </Tabs.Content>
           {graphql && (
             <Tabs.Content value='graphql' classNames='contents'>
-              <GraphqlView db={graphql.db} types={types} examples={graphql.examples} />
+              <GraphqlView db={graphql.db} types={types} examples={graphql.examples} session={graphqlSession} />
             </Tabs.Content>
           )}
         </Panel.Body>

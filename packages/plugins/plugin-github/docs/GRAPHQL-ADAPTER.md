@@ -141,5 +141,5 @@ with the parents. What is left is the repeated reads, which grow with the object
 
 1. The goal is fewer requests, not GitHub's GraphQL API in particular.
 2. A per-parent `limit` is cut here, and a list that fills what was read for it is reported truncated.
-3. Batching changes the echo-graphql spec (F-4.2, F-4.4, D-12) in this PR.
+3. Batching changes the echo-graphql spec (F-4.2, F-4.4, D-14) in this PR.
 4. The assistant's GitHub skill has a GraphQL tool.

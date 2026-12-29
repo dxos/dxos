@@ -25,20 +25,31 @@ export type GraphqlViewProps = {
   types: readonly Type.AnyEntity[];
   /** The first is in the editor when the view opens. */
   examples: readonly GraphqlExample[];
+  /** Holds the query and its answer while the view is unmounted, so a tab that is opened again shows them. */
+  session?: { current: GraphqlSession };
 };
 
 type Answer = { data?: unknown; error?: string; ms?: number; truncated?: string };
+
+/** The query a reader left in the view, and the answer it had. */
+export type GraphqlSession = { text?: string; answer?: Answer };
 
 /**
  * A GraphQL editor over the types of a mounted source. A query runs when asked and not as it is typed, since each run
  * is requests to the service behind the mount, which may count them.
  */
-export const GraphqlView = ({ db, types, examples }: GraphqlViewProps) => {
+export const GraphqlView = ({ db, types, examples, session }: GraphqlViewProps) => {
   const schema = useMemo(() => Graphql.makeSchema({ types }), [types]);
   const editorRef = useRef<EditorController>(null);
-  const [initial] = useState(examples[0]?.query ?? '');
+  const [restored] = useState(session?.current.answer);
+  const [initial] = useState(session?.current.text ?? examples[0]?.query ?? '');
   const [text, setText] = useState(initial);
-  const [answer, setAnswer] = useState<Answer>({});
+  const [answer, setAnswer] = useState<Answer>(restored ?? {});
+  useEffect(() => {
+    if (session) {
+      session.current = { text, answer };
+    }
+  }, [session, text, answer]);
   const [running, setRunning] = useState(false);
   const runRef = useRef(0);
 
@@ -76,8 +87,12 @@ export const GraphqlView = ({ db, types, examples }: GraphqlViewProps) => {
     [schema, db],
   );
 
-  // The view opens on the answer of its first example.
-  useEffect(() => run(initial), [run, initial]);
+  // The view opens on the answer of its first example, or on the answer it had when it was last open.
+  useEffect(() => {
+    if (!restored) {
+      run(initial);
+    }
+  }, [run, initial, restored]);
 
   const diagnose = useCallback(
     (text: string) => {
@@ -101,7 +116,8 @@ export const GraphqlView = ({ db, types, examples }: GraphqlViewProps) => {
     [examples, run],
   );
 
-  const error = problem ?? answer.error;
+  // A run in flight hides the error of the run before it, and not what is wrong with the text now.
+  const error = problem ?? (running ? undefined : answer.error);
   const time = answer.ms === undefined ? '' : `${answer.ms} ms`;
   const status =
     error ?? (running ? 'Running…' : answer.truncated ? `${time} · may be incomplete: ${answer.truncated}` : time);

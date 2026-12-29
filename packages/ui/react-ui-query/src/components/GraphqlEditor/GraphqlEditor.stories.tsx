@@ -12,6 +12,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { type EditorController } from '@dxos/react-ui-editor';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
+import * as Listbox from '@dxos/react-ui/Listbox';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Select from '@dxos/react-ui/Select';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -79,13 +80,44 @@ const EXAMPLES: { label: string; query: string }[] = [
 
 const EXAMPLE_OPTIONS = EXAMPLES.map(({ label }) => ({ value: label, label }));
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The first text a row selects, which names it as a label names an object. */
+const titleOf = (row: unknown): string | undefined =>
+  isRecord(row) ? Object.values(row).find((value): value is string => typeof value === 'string') : undefined;
+
+/**
+ * One line for a result row, as the OQL story has: a relation by its ends, anything else by its first text,
+ * over the root field it came from and what else the query selected.
+ */
+const describe = (key: string, row: unknown): { kind: string; text: string } => {
+  if (!isRecord(row)) {
+    return { kind: key, text: JSON.stringify(row) };
+  }
+  const [source, target] = [titleOf(row.source), titleOf(row.target)];
+  if (source !== undefined && target !== undefined) {
+    const { source: _source, target: _target, ...rest } = row;
+    return {
+      kind: Object.keys(rest).length > 0 ? `${key} ${JSON.stringify(rest)}` : key,
+      text: `${source} → ${target}`,
+    };
+  }
+  const title = Object.entries(row).find(([, value]) => typeof value === 'string');
+  const rest = Object.fromEntries(Object.entries(row).filter(([name]) => name !== title?.[0]));
+  return {
+    kind: Object.keys(rest).length > 0 ? `${key} ${JSON.stringify(rest)}` : key,
+    text: titleOf(row) ?? JSON.stringify(row),
+  };
+};
+
 type DefaultStoryProps = { example?: number };
 
 const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
   const { space } = useClientStory();
   const db = space?.db;
   const editorRef = useRef<EditorController>(null);
-  const [data, setData] = useState<unknown>();
+  const [data, setData] = useState<Record<string, unknown>>();
   const [failure, setFailure] = useState<string>();
 
   const initial = EXAMPLES[example].query;
@@ -135,10 +167,15 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
     [compiled],
   );
 
-  const count = Object.values(data ?? {}).reduce<number>(
-    (total, list) => total + (Array.isArray(list) ? list.length : 0),
-    0,
+  /** The rows of every root field, in the order the query names them. */
+  const items = useMemo(
+    () =>
+      Object.entries(data ?? {})
+        .flatMap(([key, rows]) => (Array.isArray(rows) ? rows : []).map((row) => describe(key, row)))
+        .map(({ kind, text }, index) => ({ value: String(index), label: text, description: kind })),
+    [data],
   );
+
   const error = Result.isFailure(schema)
     ? schema.failure.message
     : compiled && Result.isFailure(compiled)
@@ -182,11 +219,18 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
             className={error ? 'px-2 text-sm text-error-text' : 'px-2 text-sm text-description'}
             data-testid='graphql-status'
           >
-            {error ?? `${count} results`}
+            {error ?? `${items.length} results`}
           </div>
 
-          {/* A GraphQL result is a tree shaped by the query, which a flat list would lose. */}
-          <JsonHighlighter data={data} classNames='text-xs dx-grow' testId='graphql-results' />
+          <Listbox.Root items={items} selectionMode='none'>
+            <Listbox.Viewport>
+              <Listbox.Content gutter='none' aria-label='Results' data-testid='graphql-results'>
+                {items.map((item) => (
+                  <Listbox.Item key={item.value} item={item} />
+                ))}
+              </Listbox.Content>
+            </Listbox.Viewport>
+          </Listbox.Root>
         </div>
       </Panel.Body>
     </Panel.Root>
