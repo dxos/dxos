@@ -179,6 +179,7 @@ const CanvasEngine = ({
   styleSet,
   background,
   backgroundGrid,
+  linkEndScale,
   viewScale = 'fit',
   refitKey,
   refitDuration,
@@ -214,6 +215,7 @@ const CanvasEngine = ({
     styleSet,
     background,
     backgroundGrid,
+    linkEndScale,
   });
   const registry = useRegistry();
   const atoms = useMemo(() => atomsProp ?? createCanvasAtoms(root), [atomsProp, root]);

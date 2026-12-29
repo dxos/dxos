@@ -198,7 +198,11 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
       Capability.lazyModule(
         'Agents',
         {
-          provides: [AssistantCapabilities.Agent, AssistantCapabilities.CodeModeAvailable],
+          provides: [
+            AssistantCapabilities.Agent,
+            AssistantCapabilities.CodeModeAvailable,
+            AssistantCapabilities.CodeModeRequest,
+          ],
           activatesOn: ActivationEvents.Startup,
         },
         () => import('./src/capabilities/agents.ts', { with: { type: 'module-url' } }),

@@ -19,7 +19,7 @@ import { type CustomInspectFunction, inspectCustom } from '@dxos/debug';
 import { EncodedReference } from '@dxos/echo-protocol';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { assertArgument, invariant } from '@dxos/invariant';
-import { DXN, EID, EntityId, type URI } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, type URI } from '@dxos/keys';
 
 import * as Database from '../../Database.ts';
 import type * as EchoError from '../../Error.ts';
@@ -38,6 +38,7 @@ import {
   type UnknownTypeSchema,
   getStaticTypeSchema,
 } from '../common/types/index.ts';
+import { SelfURIId } from '../common/types/model-symbols.ts';
 import { type JsonSchemaType } from '../JsonSchema/index.ts';
 import * as RefAtoms from './atoms.ts';
 import { isTargetDeleted } from './utils.ts';
@@ -176,7 +177,8 @@ export interface RefFn {
   isRef: (obj: unknown) => obj is Ref<any>;
 
   /**
-   * @returns True if the reference points to the given object id.
+   * @returns True if the reference points to the given object id. A ref to a row of a mounted source holds no id,
+   * so it matches only once its target is loaded.
    */
   hasEntityId: (id: EntityId) => (ref: Ref<any>) => boolean;
 
@@ -379,6 +381,9 @@ Ref.isRef = (obj: any): obj is Ref<any> => {
 };
 
 Ref.hasEntityId = (id: EntityId) => (ref: Ref<any>) => {
+  if (EFK.isEFK(ref.uri)) {
+    return ref.peek()?.id === id;
+  }
   const uri = EID.tryParse(ref.uri);
   return uri !== undefined && EID.isLocal(uri) && EID.getEntityId(uri) === id;
 };
@@ -399,7 +404,8 @@ Ref.make = <T extends AnyProperties>(obj: T): Ref<T> => {
   // TODO(dmaretskyi): Extract to `getObjectEchoUri` function.
   const id = obj.id;
   invariant(EntityId.isValid(id), 'Invalid object ID');
-  const uri = EID.make({ entityId: id });
+  const address: unknown = Reflect.get(obj, SelfURIId);
+  const uri = EFK.isEFK(address) ? EFK.parse(address) : EID.make({ entityId: id });
   const ref = new RefImpl(uri, obj);
   return ref;
 };
@@ -537,6 +543,11 @@ const makeReferenceSchema = (
               if (EID.isEID(uri) && EID.tryParse(uri) === undefined) {
                 return yield* Effect.fail(
                   new SchemaIssue.InvalidValue({ message: `Invalid echo URI: ${uri}` }, candidate),
+                );
+              }
+              if (EFK.isEFK(uri) && EFK.tryParse(uri) === undefined) {
+                return yield* Effect.fail(
+                  new SchemaIssue.InvalidValue({ message: `Invalid echo-fk URI: ${uri}` }, candidate),
                 );
               }
               return Option.isSome(dbService) ? dbService.value.db.makeRef(uri) : Ref.fromURI(uri);
@@ -930,8 +941,15 @@ export class StaticRefResolver implements RefResolver {
   public objects = new Map<EntityId, AnyProperties>();
   public schemas = new Map<URI.URI, Schema.Codec<any, any>>();
 
+  /** Rows of mounted sources, whose address holds no entity id. */
+  readonly #rows = new Map<URI.URI, AnyProperties>();
+
   addObject(obj: AnyProperties): this {
     this.objects.set(obj.id, obj);
+    const address: unknown = Reflect.get(obj, SelfURIId);
+    if (EFK.isEFK(address)) {
+      this.#rows.set(address, obj);
+    }
     return this;
   }
 
@@ -962,6 +980,9 @@ export class StaticRefResolver implements RefResolver {
   }
 
   #lookup(uri: URI.URI): AnyProperties | undefined {
+    if (EFK.isEFK(uri)) {
+      return this.#rows.get(uri);
+    }
     const echoUri = EID.tryParse(uri);
     const id = echoUri ? EID.getEntityId(echoUri) : undefined;
     if (id == null) {

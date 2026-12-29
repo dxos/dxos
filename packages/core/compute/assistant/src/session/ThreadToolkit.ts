@@ -40,7 +40,8 @@ const ThreadDelegate = Tool.make(THREAD_DELEGATE, {
 });
 
 const WaitToolkit = Toolkit.make(ThreadWait);
-const DelegateToolkit = Toolkit.make(ThreadWait, ThreadDelegate);
+/** The tools of a turn that may delegate: waiting for a thread, and starting a subagent in one. */
+export const DelegateToolkit = Toolkit.make(ThreadWait, ThreadDelegate);
 
 export type ThreadToolkitOptions = {
   /** Whether the turn may delegate to subagents; a subagent's own turns may not, so delegation never nests. */

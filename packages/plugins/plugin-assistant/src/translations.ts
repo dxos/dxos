@@ -214,6 +214,10 @@ export const translations: Theme.Resource[] = [
         'details.context-window.context': 'Context',
         'details.context-window.messages': 'Messages',
         'details.context-window.tools': 'Tools',
+        'details.context-window.other': 'Other',
+        'details.context-window.other.description':
+          'Counted by the provider but not estimated here, such as the engine’s own prompt',
+        'details.context-window.tool-activity': 'Messages: {{tokens}} of tool calls and results',
         'details.context-window.free': 'Free',
         'details.context-window.cached': 'Cached {{tokens}}',
         'details.objects.label': 'Objects',

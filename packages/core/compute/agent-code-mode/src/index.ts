@@ -23,4 +23,9 @@ export {
   makeEvalToolkit,
 } from './eval-tool.ts';
 export { describeTypes } from '@dxos/assistant/Describe';
-export { type CodeModeOptions, makeCodeModeTurnProducer, projectOperations } from './producer.ts';
+export {
+  type CodeModeOptions,
+  INLINE_INSTRUCTIONS_BUDGET,
+  makeCodeModeTurnProducer,
+  projectOperations,
+} from './producer.ts';

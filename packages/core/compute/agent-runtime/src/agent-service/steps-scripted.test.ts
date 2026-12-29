@@ -282,6 +282,52 @@ describe('steps and tasks (scripted)', () => {
   );
 
   it.effect(
+    'a task done again between prompts is recorded once, and one failed with no entry when it is found',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        const again = yield* Agent.addTask(session.chat, 'Again');
+        const failed = yield* Agent.addTask(session.chat, 'Failed');
+        const date = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+        const prompt = Effect.fnUntraced(function* () {
+          yield* session.submitPrompt('Go on.');
+          yield* session.waitForCompletion();
+        });
+        Task.setStatus(again, 'started', { date: date(90) });
+        Task.setStatus(failed, 'started', { date: date(90) });
+        yield* prompt();
+        Task.setStatus(again, 'done', { date: date(80) });
+        yield* prompt();
+
+        Task.setStatus(again, 'started', { date: date(70) });
+        Task.setStatus(again, 'done', { date: date(60) });
+        Task.setStatus(failed, 'blocked', { date: date(50) });
+        Obj.update(failed, (failed) => {
+          failed.status = 'failed';
+        });
+        const found = Date.now();
+        yield* prompt();
+        const view = yield* Steps.load(session.feed);
+        expect(view.changed[again.id]).toBe(Date.parse(Task.statusChangedAt(again) ?? ''));
+        expect(view.changed[failed.id]).toBeGreaterThanOrEqual(found);
+        // The clock stops where the log last saw the task move.
+        expect(Math.round((view.timings[failed.id]?.spent ?? 0) / 60_000)).toBe(40);
+
+        // Nothing changed since, so a resume writes nothing.
+        yield* prompt();
+        const events = yield* TrajectoryStore.read(session.feed);
+        const records = events.filter(
+          ({ payload }) => payload._tag === 'custom' && payload.type === Steps.TASK_EVENT_TYPE,
+        );
+        expect(records).toHaveLength(5);
+      },
+      Effect.provide(layer({}, [])),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
     'a change of a task while its session runs has the date in its log, or the time of the write when none was logged',
     Effect.fnUntraced(
       function* (_) {

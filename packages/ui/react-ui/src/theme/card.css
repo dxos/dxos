@@ -188,6 +188,10 @@
   .dx-card[data-selected] {
     border-color: var(--dx-selected-color);
   }
+  /* Keyboard focus thickens the selected border rather than adding a ring, so the card still shows one edge. */
+  .dx-card-clickable[data-selected]:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--dx-selected-color);
+  }
   /* In a stack the focus ring already marks the keyboard's card, so the chosen one reads as current, not a second edge. */
   .dx-focus-item.dx-card[data-selected] {
     border-color: var(--color-separator);

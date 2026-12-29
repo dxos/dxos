@@ -346,6 +346,8 @@ export const SelectionToolbarTest: Story = {
     await waitFor(() => expect(shown()).toBeVisible());
 
     body.getByTestId('editor.toolbar.strong').focus();
+    // Without the focus the heading hides its mark, and with it the editor sets the browser's selection again.
+    await waitFor(() => expect(content.textContent).not.toContain('# '));
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(shown()).toBeNull());
     await expect(content).toHaveFocus();

@@ -976,6 +976,7 @@ const MessageListItem = Util.composable<HTMLDivElement, MessageListItemExtra>(
           <WidgetScopeProvider scope={message.id}>
             <MarkdownBlock
               text={content.text}
+              data={content.data}
               // The typewriter runs only for the tail the model says is streaming; every other
               // change (an edit, a view switch) lands atomically.
               stream={model.streamingId === message.id}
