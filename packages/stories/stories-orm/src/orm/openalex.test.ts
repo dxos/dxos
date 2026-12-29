@@ -85,6 +85,12 @@ describe('OpenAlex projection', () => {
         const refused = yield* projection.run(anchor.limit(0).sourceOf(Employer.Employer).ast).pipe(Effect.flip);
         expect(refused).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
 
+        // A relation that is live is found by its id, and is none of the deleted ones.
+        const [employer] = employers.objects;
+        const byId = Query.select(Filter.id(employer.id));
+        expect((yield* projection.run(byId.ast)).objects).toEqual([employer]);
+        expect((yield* projection.run(byId.options({ deleted: 'only' }).ast)).objects).toEqual([]);
+
         const skipped = yield* projection.run(anchor.sourceOf(Employer.Employer).skip(0).ast).pipe(Effect.flip);
         expect(skipped).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
       }).pipe(Effect.scoped),

@@ -116,8 +116,10 @@ const withErrors = (adapter: SourceAdapter.SourceAdapter): SourceAdapter.SourceA
 /** The ids a query selects by and by nothing else, below the clauses that scope and cut it. */
 const selectedIds = (query: QueryAST.Query): readonly string[] => {
   switch (query.type) {
-    case 'limit':
     case 'options':
+      // A live object is not a deleted one.
+      return query.options.deleted === 'only' ? [] : selectedIds(query.query);
+    case 'limit':
     case 'from':
       return selectedIds(query.query);
     case 'select': {
