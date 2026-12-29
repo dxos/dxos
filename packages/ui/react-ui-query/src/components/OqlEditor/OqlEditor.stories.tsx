@@ -13,6 +13,7 @@ import { random } from '@dxos/random';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { type EditorController } from '@dxos/react-ui-editor';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
+import * as Listbox from '@dxos/react-ui/Listbox';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Select from '@dxos/react-ui/Select';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -211,6 +212,15 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
     setText(query);
   }, []);
 
+  const items = useMemo(
+    () =>
+      rows.map((row, index) => {
+        const { kind, text } = describe(row);
+        return { value: String(index), label: text, description: kind };
+      }),
+    [rows],
+  );
+
   const error = result && Result.isFailure(result) ? OQL.formatError(result.failure) : failure;
   return (
     <Panel.Root>
@@ -236,7 +246,7 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
         </Toolbar.Root>
       </Panel.Header>
       <Panel.Body classNames='grid grid-cols-2 grid-rows-[minmax(0,1fr)] divide-x divide-separator overflow-hidden'>
-        <div className='flex flex-col gap-2 p-2 min-h-0 overflow-hidden'>
+        <div className='flex flex-col gap-2 p-2 overflow-hidden'>
           <div className='border border-separator rounded-sm p-2 min-h-32' data-testid='oql-editor'>
             <OqlEditor ref={editorRef} autoFocus value={initial} options={options} onChange={setText} />
           </div>
@@ -249,22 +259,20 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
           />
         </div>
 
-        <div className='flex flex-col gap-2 p-2 min-h-0 overflow-hidden'>
+        <div className='flex flex-col gap-2 p-2 overflow-hidden'>
           <div className={error ? 'text-sm text-error-text' : 'text-sm text-description'} data-testid='oql-status'>
             {error ?? `${rows.length} results`}
           </div>
 
-          <ul className='overflow-y-auto text-sm dx-grow' data-testid='oql-results'>
-            {rows.map((row, index) => {
-              const { kind, text } = describe(row);
-              return (
-                <li key={index} className='flex gap-2 py-0.5'>
-                  <span className='truncate'>{text}</span>
-                  <span className='text-description text-xs shrink-0'>{kind}</span>
-                </li>
-              );
-            })}
-          </ul>
+          <Listbox.Root items={items} selectionMode='none'>
+            <Listbox.Viewport>
+              <Listbox.Content aria-label='Results' data-testid='oql-results'>
+                {items.map((item) => (
+                  <Listbox.Item key={item.value} item={item} />
+                ))}
+              </Listbox.Content>
+            </Listbox.Viewport>
+          </Listbox.Root>
         </div>
       </Panel.Body>
     </Panel.Root>
