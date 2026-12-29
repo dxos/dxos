@@ -20,8 +20,10 @@ import { type Type } from '@dxos/echo';
 import {
   Canvas,
   type CreateProps,
+  FLAT_STYLE_SET,
   type NodeViewProps,
   createNodeRegistry,
+  createThemeRegistry,
   defaultNodePrototypes,
   defaultNodeTypes,
   useCanvasDocument,
@@ -41,6 +43,7 @@ import { ExplorerNamespace } from '../../namespace.ts';
 import { shortTypename } from '../Visualization/index.ts';
 import {
   ENTITY_KIND,
+  FOOT_HEIGHT,
   HEADER_HEIGHT,
   LANE,
   ROW_HEIGHT,
@@ -172,7 +175,6 @@ const EntityView = ({ node }: NodeViewProps) => {
         matches && !matches.has(node.id) && 'opacity-30',
       )}
       data-match={matches ? matches.has(node.id) : undefined}
-      title={[typename, ...entity.fields.map(({ name }) => name)].join('\n')}
       data-testid={ENTITY_TEST_ID}
       data-entity={node.id}
       data-typename={typename}
@@ -223,6 +225,19 @@ const EntityView = ({ node }: NodeViewProps) => {
           data-testid='schema-diagram.count'
         >
           {t('schema.object-count.label', { count })}
+        </Flex>
+      )}
+      {kind !== 'missing' && (
+        <Flex
+          align='start'
+          // Follows the count at the foot of the box, or stands there alone.
+          classNames={mx('shrink-0 px-2 text-xs text-fg-subtle', count === 0 && 'mt-auto')}
+          style={{ height: detailed ? FOOT_HEIGHT : ROW_HEIGHT }}
+          data-testid='schema-diagram.typename'
+        >
+          <span className='truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
+            {typename}
+          </span>
         </Flex>
       )}
     </Card.Root>
@@ -370,6 +385,11 @@ export const schemaNodes = createNodeRegistry(
   defaultNodePrototypes,
 );
 
+/** The flat look with a hairline link, so that many links in one gutter stay apart. */
+const SCHEMA_THEMES = createThemeRegistry({
+  styleSets: { [FLAT_STYLE_SET.id]: { ...FLAT_STYLE_SET, link: { ...FLAT_STYLE_SET.link, width: 1 } } },
+});
+
 /** Parallel links run a lane apart, so full-size crow's feet beside each other overlap. */
 const LINK_END_SCALE = 0.5;
 
@@ -470,6 +490,7 @@ export const SchemaDiagram = ({
         nodes={schemaNodes}
         grid={LANE}
         margin={0.5}
+        themes={SCHEMA_THEMES}
         theme='flat'
         backgroundGrid='none'
         linkEndScale={LINK_END_SCALE}

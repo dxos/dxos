@@ -55,6 +55,16 @@ export const Default: Story = {
     ],
     badges: { 'org.dxos.type.person': 'crm' },
   },
+  // A box names its type in full at its foot, and has no title to show on hover.
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const boxes = await canvas.findAllByTestId('schema-diagram.entity');
+    const [person] = boxes.filter((element) => element.dataset.typename === 'org.dxos.type.person');
+    await expect(within(person).getByTestId('schema-diagram.typename')).toHaveTextContent(/^org\.dxos\.type\.person$/);
+    await expect(person).not.toHaveAttribute('title');
+    const foot = within(person).getByTestId('schema-diagram.typename').getBoundingClientRect();
+    await expect(foot.bottom).toBeLessThanOrEqual(person.getBoundingClientRect().bottom + 1);
+  },
 };
 
 /** About as many types as a space has with the usual plugins on. */

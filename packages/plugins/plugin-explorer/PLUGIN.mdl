@@ -289,6 +289,8 @@ feat F-5: Schema Diagram
   req F-5.10: Each type takes one cell of the canvas's lattice, and edges run through the gutters between the cells; types with no edges fill the last rows.
   req F-5.11: Up to 9 joined types are arranged so that links between them run straight where they can.
   req F-5.12: A box has the surface of a card, and a dashed box has the surface of the canvas.
+  req F-5.13: A box of a listed type names the type in full at its foot, without `dxn:` or a version, in a subdued colour and cut short where it is wider than the box, with space under it; a box shows no title on hover.
+  req F-5.14: A link is drawn one pixel wide.
 ```
 
 ```mdl
@@ -1066,6 +1068,22 @@ decision D-58: A search input has a reset button, and clearing the search of the
   by: user:richburdon
   affects: [F-7.15, F-10.7, F-10.8, F-10.9, SchemaDiagram, BrowserColumn]
   why: A reader who clears a search is still looking at what it found, and a fit to the whole diagram takes that place away; Home is the control that fits.
+```
+
+```mdl
+decision D-59: A schema box names its type in full at its foot, and has no hover title.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.13, SchemaDiagram]
+  why: The header shows only the short name, so two types with one short name could not be told apart; the hover title that carried the full name also listed the fields the box already shows, and covered the canvas.
+```
+
+```mdl
+decision D-60: A link of the schema diagram is one pixel wide.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.14, SchemaDiagram]
+  why: At the canvas's own width of three pixels the links of a space with many types ran together where several share a gutter.
 ```
 
 ## Appendix: Extension Definitions
