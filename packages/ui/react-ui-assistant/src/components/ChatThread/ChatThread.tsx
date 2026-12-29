@@ -186,6 +186,7 @@ const ChatThreadRoot = ({
       <MessageChromeProvider
         onRewind={onEvent && rewind ? handleRewind : undefined}
         onFork={onEvent && fork ? handleFork : undefined}
+        readOnly={!onEvent}
         getForks={getForks}
         onOpenFork={handleOpenFork}
         streaming={streaming}
