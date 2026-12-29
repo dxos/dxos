@@ -64,6 +64,9 @@ const EntityContext = createContext<{
   onOpen?: (typename: string) => void;
   /** Called with the box that a click frames. */
   onFocus?: (id: string) => void;
+  /** The typename of the box that is marked as chosen. */
+  selected?: string;
+  onSelect?: (typename: string) => void;
 }>({ entities: new Map(), badges: {}, detailed: true });
 
 const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
@@ -80,7 +83,7 @@ const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
 
 const EntityView = ({ node }: NodeViewProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
-  const { entities, badges, counts, detailed, onOpen, onFocus } = useContext(EntityContext);
+  const { entities, badges, counts, detailed, onOpen, onFocus, selected, onSelect } = useContext(EntityContext);
   const { commands: navigation } = useCanvasNavigation('SchemaDiagram');
   const entity = entities.get(node.id);
   if (!entity) {
@@ -93,6 +96,9 @@ const EntityView = ({ node }: NodeViewProps) => {
   const handleFrame = () => {
     onFocus?.(node.id);
     navigation.fitNodes([node.id]);
+    if (kind !== 'missing') {
+      onSelect?.(typename);
+    }
   };
   const handleOpen = (event: MouseEvent) => {
     event.stopPropagation();
@@ -104,6 +110,8 @@ const EntityView = ({ node }: NodeViewProps) => {
         'dx-cover gap-0 overflow-hidden border-separator p-0',
         // The canvas is no surface level of its own, so the card's relative level alone paints it as the canvas.
         kind === 'missing' ? 'border-dashed' : 'bg-card-surface',
+        // Drawn inside the box, which the canvas clips to its own bounds.
+        selected === typename && 'outline outline-2 -outline-offset-2 outline-focus',
       )}
       title={[typename, ...entity.fields.map(({ name }) => name)].join('\n')}
       data-testid='schema-diagram.entity'
@@ -207,6 +215,21 @@ const FocusKeeper = ({ focusRef }: { focusRef: RefObject<Focus | undefined> }) =
   return null;
 };
 
+/** Fits the whole drawing whenever `home` changes, and lets go of the box that was framed. */
+const HomeFitter = ({ home, focusRef }: { home?: number; focusRef: RefObject<Focus | undefined> }) => {
+  const { commands } = useCanvasNavigation('SchemaDiagram');
+  const shownRef = useRef(home);
+  useEffect(() => {
+    if (shownRef.current !== home) {
+      shownRef.current = home;
+      focusRef.current = undefined;
+      commands.fit();
+    }
+  }, [home]);
+
+  return null;
+};
+
 /** Where a viewer left each drawing of the diagram, as another set of types is another arrangement. */
 export const SchemaDiagramView = Schema.Struct({
   cameras: Schema.optional(
@@ -261,6 +284,12 @@ export type SchemaDiagramProps = Util.ThemedClassName<{
   counts?: Readonly<Record<string, number>>;
   /** Puts a button on each object type's box. */
   onOpen?: (typename: string) => void;
+  /** The typename of the box that is marked as chosen. */
+  selected?: string;
+  /** Called with the typename of a box that is clicked, which marks no box without it. */
+  onSelect?: (typename: string) => void;
+  /** Fits the whole diagram again each time it changes. */
+  home?: number;
   /** Where the diagram opens; read when it mounts, and reported as the viewer moves. */
   view?: SchemaDiagramView;
   onViewChange?: (view: SchemaDiagramView) => void;
@@ -276,6 +305,9 @@ export const SchemaDiagram = ({
   badges = NO_BADGES,
   counts,
   onOpen,
+  selected,
+  onSelect,
+  home,
   view,
   onViewChange,
 }: SchemaDiagramProps) => {
@@ -306,8 +338,10 @@ export const SchemaDiagram = ({
       onFocus: (id: string) => {
         focusRef.current = { id };
       },
+      selected,
+      onSelect,
     }),
-    [model, badges, counts, onOpen],
+    [model, badges, counts, onOpen, selected, onSelect],
   );
 
   if (model.entities.length === 0) {
@@ -339,6 +373,7 @@ export const SchemaDiagram = ({
       >
         <Canvas.Viewport />
         <FocusKeeper focusRef={focusRef} />
+        <HomeFitter home={home} focusRef={focusRef} />
       </Canvas.Root>
     </EntityContext.Provider>
   );

@@ -4,12 +4,19 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import React from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import { DXN, Ref, Type } from '@dxos/echo';
+import { invariant } from '@dxos/invariant';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
@@ -30,6 +37,27 @@ random.seed(7);
 
 const TYPES = [Organization.Organization, Person.Person];
 
+const FindPeople = Operation.make({
+  meta: {
+    key: DXN.make('org.example.operation.findPeople'),
+    name: 'Find people',
+    description: 'Lists the people of an organization.',
+  },
+  input: Schema.Struct({ organization: Ref.Ref(Organization.Organization) }),
+  output: Schema.Struct({ people: Schema.Array(Type.getSchema(Person.Person)) }),
+});
+
+const Ping = Operation.make({
+  meta: { key: DXN.make('org.example.operation.ping'), name: 'Ping' },
+  input: Schema.Void,
+  output: Schema.String,
+});
+
+const OPERATIONS = OperationHandlerSet.make(
+  FindPeople.pipe(Operation.withHandler(() => Effect.succeed({ people: [] }))),
+  Ping.pipe(Operation.withHandler(() => Effect.succeed('pong'))),
+);
+
 const DefaultStory = () => {
   const [space] = useSpaces();
   if (!space) {
@@ -47,7 +75,10 @@ const meta: Meta = {
     withLayout({ layout: 'fullscreen' }),
     withPluginManager({
       // The ontology view shows the types that plugins contribute, which those given to the client alone are not.
-      capabilities: [Capability.contribute(AppCapabilities.Schema, TYPES)],
+      capabilities: [
+        Capability.contribute(AppCapabilities.Schema, TYPES),
+        Capability.contribute(Capabilities.OperationHandler, OPERATIONS),
+      ],
       plugins: [
         ...CorePlugins.make(),
         StorybookPlugin.make({}),
@@ -84,3 +115,27 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+/** How long the story's identity, space and objects may take to be there. */
+const LOAD = { timeout: 20_000 };
+
+/** Choosing a type lists the operations that take or give it, and Home shows the whole diagram again. */
+export const Operations: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // A type gets its box once the space has objects of it, so the boxes do not all come at once.
+    const person = await waitFor(() => {
+      const box = canvasElement.querySelector<HTMLElement>('[data-typename="org.dxos.type.person"]');
+      invariant(box, 'no box for the person type');
+      return box;
+    }, LOAD);
+    await userEvent.click(person);
+    const items = await canvas.findAllByTestId('operation-list.item', undefined, LOAD);
+    await expect(items).toHaveLength(1);
+    await expect(items[0]).toHaveTextContent('Find people');
+    await expect(items[0]).toHaveTextContent('out');
+
+    await userEvent.click(canvas.getByTestId('explorer.home'));
+    await waitFor(() => expect(canvas.queryByTestId('operation-list')).toBeNull());
+  },
+};

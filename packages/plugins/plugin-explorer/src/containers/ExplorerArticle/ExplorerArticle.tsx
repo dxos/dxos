@@ -9,6 +9,7 @@ import { type Database, Entity, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
+import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Select from '@dxos/react-ui/Select';
@@ -180,6 +181,14 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
     );
   }, []);
 
+  // Each view goes back to how it opens: the diagram fitted, the browser on its first column, a layout laid out again.
+  const [home, setHome] = useState(0);
+  const handleHome = useCallback(() => {
+    setHome((count) => count + 1);
+    setFocus(undefined);
+    updateView(({ browser, ...state }) => state);
+  }, [updateView]);
+
   const showToolbar = role === AppSurface.Article.role;
 
   if (!db || !model) {
@@ -191,13 +200,26 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
       {showToolbar && (
         <Panel.Header>
           <Toolbar.Root>
-            <GraphQuery
-              db={db}
-              model={model}
-              value={graph?.query.raw}
-              onMatchesChange={setMatches}
-              onSelect={handleSearchSelect}
+            <Button.Root
+              variant='ghost'
+              iconOnly
+              icon='ph--house--regular'
+              label={t('home.label')}
+              data-testid='explorer.home'
+              onClick={handleHome}
             />
+            {/* The ontology and the browser show types and columns, which a query over objects does not narrow. */}
+            {selected === 'schema' || selected === 'browser' ? (
+              <Toolbar.Spacer />
+            ) : (
+              <GraphQuery
+                db={db}
+                model={model}
+                value={graph?.query.raw}
+                onMatchesChange={setMatches}
+                onSelect={handleSearchSelect}
+              />
+            )}
             <Select.Root items={views} value={[selected]} onValueChange={({ value }) => handleVariantChange(value[0])}>
               <Select.Trigger aria-label={t('view.label')} data-testid='explorer.view' />
               <Select.Content>
@@ -225,6 +247,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
             db={db}
             scope={scope}
             classNames='dx-base-surface h-full'
+            home={home}
             view={view.schema}
             onViewChange={handleSchemaChange}
             onOpen={handleBrowse}
@@ -233,6 +256,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
       ) : selected === 'browser' ? (
         <Panel.Body>
           <SpaceBrowser
+            key={home}
             db={db}
             typename={view.browsed}
             classNames='dx-base-surface h-full'
@@ -253,6 +277,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
       ) : (
         <Panel.Body asChild>
           <Visualization.Root
+            key={home}
             classNames='dx-base-surface'
             variant={selected}
             model={model}

@@ -348,6 +348,31 @@ feat F-8: Space Explorer
   req F-8.4: The view and the columns that were chosen are kept for the node, as they are for a stored Graph.
 ```
 
+```mdl
+feat F-9: Operations of a Type
+  uses: [SchemaDiagram, OperationList]
+
+  req F-9.1:
+    when: a type's box is clicked in the Ontology view
+    then: the box is marked with the selection ring, and a column beside the diagram lists the operations of that type
+  req F-9.2: An operation is of a type when its input or its output schema holds the type or a ref to it; the types that type refers to in turn do not count.
+  req F-9.3: Each row gives the operation's name, its description (its key when it has none), and a tag for whether the type is taken, given, or both.
+  req F-9.4: A type that no operation names shows the column with a message that there are none.
+  req F-9.5: The operations are those of the plugins that are active; a box for a type that is not in the set selects nothing.
+```
+
+```mdl
+feat F-10: Toolbar
+  uses: [ExplorerArticle]
+
+  req F-10.1: A Home button is the first control of the toolbar, in every view.
+  req F-10.2:
+    when: Home is pressed in the Ontology view
+    then: the diagram is fitted and centred in the canvas, and no type is selected
+  req F-10.3: In the other views Home puts the view back as it opens: the browser on its first column, a layout laid out again with no node in focus.
+  req F-10.4: The query input is shown only in the views that a query narrows; the Ontology view and the Browser have none.
+```
+
 ## Acceptance
 
 ```mdl
@@ -919,6 +944,33 @@ decision D-46: Each space has an Explorer node between Home and Settings, which 
   why: A space can be explored with no Graph created first. The node is a sibling of Home, not an object of the space.
   rejected:
     - creating a Graph object in each space, which would add an object nobody asked for and sync it to every peer
+```
+
+```mdl
+decision D-47: Selecting a type in the Ontology view lists, in a column beside the diagram, the operations whose input or output names it.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9, SchemaDiagram, OperationList]
+  why: The ontology says what the types are; the operations say what can be done with them, and both are read from the same schemas.
+```
+
+```mdl
+decision D-48: A type counts for an operation only where the schema holds it or a ref to it, not through the refs of a type it holds.
+  date: 2026-12-29
+  by: agent:claude
+  for: user:richburdon
+  affects: [F-9.2]
+  why: Following refs makes nearly every operation an operation of every connected type, which tells the reader nothing.
+  rejected:
+    - walking into each held type's own fields, for the reason above
+```
+
+```mdl
+decision D-49: The toolbar begins with a Home button, and shows the query input only in the views a query narrows.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10, ExplorerArticle]
+  why: A view that was panned or drilled into needs one way back. An input that changes nothing in the Ontology view or the Browser reads as broken.
 ```
 
 ## Appendix: Extension Definitions

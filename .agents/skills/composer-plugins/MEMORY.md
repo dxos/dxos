@@ -4,6 +4,17 @@ Session-logged rules for agents. Append a dated section per session (newest firs
 
 ---
 
+## 2026-12-29 — plugin-explorer, plugin-connector, plugin-github (ORM mount)
+
+- A per-space navtree node with no stored object: `AppGraphBuilder.createExtension` with `match: AppNodeMatcher.whenSpace` and `url: { key, kind: 'singleton', path: [] }`; its surface filters on `AppSurface.literal(AppSurface.Article, <node type>)` and reads the space from `data.properties.space` (plugin-explorer's `spaceExplorer`).
+- `Position.first` is shared by a space's Home, its Settings section and any node added beside them, so their order is extension load order, not a pinned one.
+- Operations of the active plugins: `Hooks.useCapabilities(Capabilities.OperationHandler)` then `set.definitions()`; each has `meta`, `input` and `output`. This is a capability hook, so it lives in a container, with the matching done by a pure helper a component can import (`getTypeOperations`).
+- An empty, loading or failed message is `Status.Empty` from `@dxos/react-ui/Status`; react-ui has no `./Empty` subpath.
+- A dialog shared by several connectors takes its noun from the connector (`ConnectorSync.targetsLabel`), not from a string written for one of them.
+- A pick-many list marks rows with `Listbox.ItemIcon` holding `ph--circle--regular` (`tone='subtle'`) or `ph--check-circle--regular` (`valence='success'`), and carries no select-all or select-none buttons.
+- A story's play function waits for the element it needs (`waitFor` around the lookup), not for the first element of that kind: boxes and rows arrive as the space's queries answer.
+- When the user picks an option that the agent can carry out (restart a server it started), carry it out; do not hand it back.
+
 ## 2026-12-08 — plugin-registry (space Services page)
 
 - A grid of cards with its own `columns` (`CardGrid`, `PluginList`) lays out only as a direct child of a `Layout.Container gutter='md'`; under `Panel.Body` with no Container between, it takes the panel's gutter tracks and cards collapse into slivers when the column narrows.
