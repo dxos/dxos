@@ -55,6 +55,25 @@ export type SchemaModel = {
   edges: SchemaEdge[];
 };
 
+/**
+ * The ids of the boxes a search text finds: those whose label, typename, or a field's name or title holds every word of
+ * it, whatever the case. No text finds none, which is to say that nothing is searched for.
+ */
+export const searchEntities = (entities: readonly SchemaEntity[], text: string): string[] => {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return [];
+  }
+  return entities
+    .filter(({ label, typename, fields }) => {
+      const names = [label, typename, ...fields.flatMap(({ name, title }) => [name, title ?? ''])].map((name) =>
+        name.toLowerCase(),
+      );
+      return words.every((word) => names.some((name) => name.includes(word)));
+    })
+    .map(({ id }) => id);
+};
+
 /** The types a relation joins; an end that takes any object is absent. */
 export const getRelationEnds = (type: Type.AnyRelation): { source?: string; target?: string } => {
   const annotation = Annotation.getTypeAnnotation(Type.getSchema(type));

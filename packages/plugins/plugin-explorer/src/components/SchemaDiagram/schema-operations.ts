@@ -12,6 +12,16 @@ export type OperationSignature = {
   meta: { key: string; name?: string; description?: string; icon?: string };
   input: { ast: SchemaAST.AST };
   output: { ast: SchemaAST.AST };
+  /** The name of the plugin that contributes it. */
+  plugin?: string;
+};
+
+/** A named part of what an operation takes or gives. */
+export type OperationField = {
+  name: string;
+  /** The type as a reader would write it. */
+  type: string;
+  optional: boolean;
 };
 
 /** An operation that takes or gives a type. */
@@ -20,10 +30,80 @@ export type TypeOperation = {
   name: string;
   description?: string;
   icon?: string;
+  /** The name of the plugin that contributes it. */
+  plugin?: string;
   /** Whether the type is in what the operation takes. */
   input: boolean;
   /** Whether the type is in what the operation gives. */
   output: boolean;
+  /** The fields of what it takes; none when that is not a struct. */
+  inputs: OperationField[];
+  /** The fields of what it gives; none when that is not a struct. */
+  outputs: OperationField[];
+  /** What it takes, as one type. */
+  inputType: string;
+  /** What it gives, as one type. */
+  outputType: string;
+};
+
+const typenameOf = (ast: SchemaAST.AST): string | undefined => Annotation.getTypeAnnotation(Schema.make(ast))?.typename;
+
+/** The last part of a typename, which is what a reader knows the type by. */
+const shortName = (typename: string): string => typename.split('.').at(-1) ?? typename;
+
+/** A type as a reader would write it: `string`, `Repo`, `Ref<Repo>`, `Repo[]`; a struct is an `object`. */
+export const describeOperationType = (node: SchemaAST.AST, depth = 0): string => {
+  const ast = SchemaAST.toType(SchemaAST.isSuspend(node) ? node.thunk() : node);
+  const targets = Ref.getReferenceTargets(ast);
+  if (targets.length > 0) {
+    return `Ref<${targets.map((uri) => shortName(DXN.isDXN(uri) ? DXN.getName(uri) : uri)).join(' | ')}>`;
+  }
+  const typename = typenameOf(ast);
+  if (typename) {
+    return shortName(typename);
+  }
+  // A type nested this far says no more to a reader than that it is nested.
+  if (depth > 2) {
+    return '…';
+  }
+  switch (ast._tag) {
+    case 'String':
+    case 'TemplateLiteral':
+      return 'string';
+    case 'Number':
+      return 'number';
+    case 'Boolean':
+      return 'boolean';
+    case 'Void':
+    case 'Undefined':
+      return 'void';
+    case 'Literal':
+      return JSON.stringify(ast.literal);
+    case 'Arrays':
+      return `${[...ast.elements, ...ast.rest].map((element) => describeOperationType(element, depth + 1)).join(' | ') || 'any'}[]`;
+    case 'Union': {
+      const members = [...new Set(ast.types.map((type) => describeOperationType(type, depth + 1)))].filter(
+        (member) => member !== 'void',
+      );
+      return members.length > 4 ? `${members.slice(0, 4).join(' | ')} | …` : members.join(' | ') || 'void';
+    }
+    case 'Objects':
+      return ast.propertySignatures.length === 0 && ast.indexSignatures.length > 0 ? 'record' : 'object';
+    default:
+      return 'any';
+  }
+};
+
+/** The fields of a struct schema, in the order it declares them; a type of the space has none, as it is known by its name. */
+export const getOperationFields = (node: SchemaAST.AST): OperationField[] => {
+  const ast = SchemaAST.toType(node);
+  return SchemaAST.isObjects(ast) && !typenameOf(ast)
+    ? ast.propertySignatures.map(({ name, type }) => ({
+        name: String(name),
+        type: describeOperationType(type),
+        optional: SchemaAST.isOptional(type),
+      }))
+    : [];
 };
 
 /**
@@ -50,7 +130,7 @@ export const getSchemaTypenames = (root: SchemaAST.AST): ReadonlySet<string> => 
       return;
     }
     // A held type stands for itself: what it refers to is its own business, not the operation's.
-    const typename = Annotation.getTypeAnnotation(Schema.make(ast))?.typename;
+    const typename = typenameOf(ast);
     if (typename) {
       add(typename);
       return;
@@ -78,10 +158,10 @@ export const getSchemaTypenames = (root: SchemaAST.AST): ReadonlySet<string> => 
 
 const ANY_OBJECT = Annotation.getTypeAnnotation(Obj.Unknown)?.typename;
 
-/** The operations whose input or output names the type, in the order given. */
+/** The operations whose input or output names the type, by name. */
 export const getTypeOperations = (typename: string, definitions: readonly OperationSignature[]): TypeOperation[] => {
   const keys = new Set<string>();
-  return definitions.flatMap(({ meta, input, output }) => {
+  const operations = definitions.flatMap(({ meta, input, output, plugin }): TypeOperation[] => {
     const key = String(meta.key);
     const taken = getSchemaTypenames(input.ast).has(typename);
     const given = getSchemaTypenames(output.ast).has(typename);
@@ -95,9 +175,17 @@ export const getTypeOperations = (typename: string, definitions: readonly Operat
         name: meta.name ?? key.split('.').at(-1) ?? key,
         ...(meta.description && { description: meta.description }),
         ...(meta.icon && { icon: meta.icon }),
+        ...(plugin && { plugin }),
         input: taken,
         output: given,
+        inputs: getOperationFields(input.ast),
+        outputs: getOperationFields(output.ast),
+        inputType: describeOperationType(input.ast),
+        outputType: describeOperationType(output.ast),
       },
     ];
   });
+  return operations.toSorted(
+    (first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key),
+  );
 };

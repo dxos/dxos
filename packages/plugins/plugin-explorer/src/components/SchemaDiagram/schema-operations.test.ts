@@ -67,8 +67,30 @@ describe('getTypeOperations', () => {
         description: 'Makes a company.',
         input: false,
         output: true,
+        inputs: [{ name: 'name', type: 'string', optional: false }],
+        outputs: [],
+        inputType: 'object',
+        outputType: 'company',
       },
-      { key: 'org.example.operation.rename', name: 'rename', input: true, output: false },
+      {
+        key: 'org.example.operation.rename',
+        name: 'rename',
+        input: true,
+        output: false,
+        inputs: [{ name: 'company', type: 'Ref<company>', optional: false }],
+        outputs: [],
+        inputType: 'object',
+        outputType: 'void',
+      },
+    ]);
+  });
+
+  test('lists them by name, each with the plugin that contributes it', ({ expect }) => {
+    const [rename, create] = [definitions[1], definitions[0]];
+    const operations = getTypeOperations(COMPANY, [{ ...rename, plugin: 'Example' }, create]);
+    expect(operations.map(({ name, plugin }) => [name, plugin])).toEqual([
+      ['Create company', undefined],
+      ['rename', 'Example'],
     ]);
   });
 

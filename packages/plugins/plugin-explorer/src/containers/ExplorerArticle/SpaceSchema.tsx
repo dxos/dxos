@@ -6,7 +6,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useEffect, useMemo, useState } from 'react';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
-import * as Hooks from '@dxos/app-framework/Hooks';
+import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import { type Database, Type } from '@dxos/echo';
 import * as Layout from '@dxos/react-ui/Layout';
 
@@ -20,7 +20,10 @@ import {
 } from '#components';
 import { type TypeScope, useSpaceTypes } from '#hooks';
 
-export type SpaceSchemaProps = Pick<SchemaDiagramProps, 'classNames' | 'onOpen' | 'view' | 'onViewChange' | 'home'> & {
+export type SpaceSchemaProps = Pick<
+  SchemaDiagramProps,
+  'classNames' | 'onOpen' | 'view' | 'onViewChange' | 'home' | 'search'
+> & {
   db: Database.Database;
   scope?: TypeScope;
 };
@@ -37,16 +40,23 @@ export const SpaceSchema = ({ db, scope, classNames, home, ...props }: SpaceSche
   // Home shows the whole diagram, with no type chosen.
   useEffect(() => setSelected(undefined), [home]);
 
-  const handlers = Hooks.useCapabilities(Capabilities.OperationHandler);
+  const manager = PluginManagerProvider.usePluginManager();
+  const handlers = useAtomValue(manager.capabilities.atomByModule(Capabilities.OperationHandler));
+  const plugins = useAtomValue(manager.plugins);
   const operations = useMemo(
     () =>
       selected
         ? getTypeOperations(
             selected,
-            handlers.flatMap((set) => set.definitions()),
+            Object.entries(handlers).flatMap(([moduleId, sets]) => {
+              const profile = plugins.find((plugin) => plugin.modules.some((module) => module.id === moduleId))?.meta
+                .profile;
+              const plugin = profile?.name ?? profile?.key;
+              return sets.flatMap((set) => set.definitions().map((definition) => ({ ...definition, plugin })));
+            }),
           )
         : [],
-    [selected, handlers],
+    [selected, handlers, plugins],
   );
   const type = selected ? types.find((type) => Type.getTypename(type) === selected) : undefined;
 

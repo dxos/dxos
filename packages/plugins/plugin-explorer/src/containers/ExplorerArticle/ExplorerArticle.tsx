@@ -11,6 +11,8 @@ import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Icon from '@dxos/react-ui/Icon';
+import * as Input from '@dxos/react-ui/Input';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Select from '@dxos/react-ui/Select';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
@@ -183,8 +185,10 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
 
   // Each view goes back to how it opens: the diagram fitted, the browser on its first column, a layout laid out again.
   const [home, setHome] = useState(0);
+  const [search, setSearch] = useState('');
   const handleHome = useCallback(() => {
     setHome((count) => count + 1);
+    setSearch('');
     setFocus(undefined);
     updateView(({ browser, ...state }) => state);
   }, [updateView]);
@@ -208,8 +212,19 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
               data-testid='explorer.home'
               onClick={handleHome}
             />
-            {/* The ontology and the browser show types and columns, which a query over objects does not narrow. */}
-            {selected === 'schema' || selected === 'browser' ? (
+            {/* A query over objects narrows neither the types nor the columns; the types have a search of their own. */}
+            {selected === 'schema' ? (
+              <Input.Root
+                noAutoFill
+                classNames='grow'
+                aria-label={t('schema.search.placeholder')}
+                placeholder={t('schema.search.placeholder')}
+                value={search}
+                onChange={({ target }) => setSearch(target.value)}
+                end={<Icon.Icon icon='ph--magnifying-glass--regular' />}
+                data-testid='explorer.schema-search'
+              />
+            ) : selected === 'browser' ? (
               <Toolbar.Spacer />
             ) : (
               <GraphQuery
@@ -248,6 +263,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
             scope={scope}
             classNames='dx-base-surface h-full'
             home={home}
+            search={search}
             view={view.schema}
             onViewChange={handleSchemaChange}
             onOpen={handleBrowse}

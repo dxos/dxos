@@ -139,3 +139,25 @@ export const Operations: Story = {
     await waitFor(() => expect(canvas.queryByTestId('operation-list')).toBeNull());
   },
 };
+
+/** Searching the types dims the boxes that are not found, and Home clears the search. */
+export const Search: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The canvas draws a box anew when the drawing changes, so a box is looked up each time and not held.
+    const matchOf = (typename: string) =>
+      canvasElement.querySelector<HTMLElement>(`[data-typename="${typename}"]`)?.getAttribute('data-match');
+    await waitFor(() => expect(matchOf('org.dxos.type.person')).toBeNull(), LOAD);
+    await waitFor(() => expect(matchOf('org.dxos.type.organization')).toBeNull(), LOAD);
+
+    // The test id is on the field, which holds the input beside its icon.
+    const input = within(canvas.getByTestId('explorer.schema-search')).getByRole('textbox');
+    await userEvent.type(input, 'website');
+    await waitFor(() => expect(matchOf('org.dxos.type.organization')).toBe('true'));
+    await expect(matchOf('org.dxos.type.person')).toBe('false');
+
+    await userEvent.click(canvas.getByTestId('explorer.home'));
+    await waitFor(() => expect(matchOf('org.dxos.type.person')).toBeNull());
+    await expect(input).toHaveValue('');
+  },
+};

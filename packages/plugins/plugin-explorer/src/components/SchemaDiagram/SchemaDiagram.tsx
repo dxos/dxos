@@ -47,7 +47,7 @@ import {
   layoutSchema,
   visibleFields,
 } from './schema-layout.ts';
-import { type SchemaEntity, type SchemaField, createSchemaModel } from './schema-model.ts';
+import { type SchemaEntity, type SchemaField, createSchemaModel, searchEntities } from './schema-model.ts';
 
 const EntityNode = Schema.Struct({ kind: Schema.Literal(ENTITY_KIND), ...nodeBase });
 
@@ -67,6 +67,8 @@ const EntityContext = createContext<{
   /** The typename of the box that is marked as chosen. */
   selected?: string;
   onSelect?: (typename: string) => void;
+  /** The ids of the boxes a search found; absent when nothing is searched for. */
+  matches?: ReadonlySet<string>;
 }>({ entities: new Map(), badges: {}, detailed: true });
 
 const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
@@ -83,7 +85,8 @@ const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
 
 const EntityView = ({ node }: NodeViewProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
-  const { entities, badges, counts, detailed, onOpen, onFocus, selected, onSelect } = useContext(EntityContext);
+  const { entities, badges, counts, detailed, onOpen, onFocus, selected, onSelect, matches } =
+    useContext(EntityContext);
   const { commands: navigation } = useCanvasNavigation('SchemaDiagram');
   const entity = entities.get(node.id);
   if (!entity) {
@@ -112,7 +115,9 @@ const EntityView = ({ node }: NodeViewProps) => {
         kind === 'missing' ? 'border-dashed' : 'bg-card-surface',
         // Drawn inside the box, which the canvas clips to its own bounds.
         selected === typename && 'outline outline-2 -outline-offset-2 outline-focus',
+        matches && !matches.has(node.id) && 'opacity-30',
       )}
+      data-match={matches ? matches.has(node.id) : undefined}
       title={[typename, ...entity.fields.map(({ name }) => name)].join('\n')}
       data-testid='schema-diagram.entity'
       data-typename={typename}
@@ -230,6 +235,33 @@ const HomeFitter = ({ home, focusRef }: { home?: number; focusRef: RefObject<Foc
   return null;
 };
 
+/** Fits the boxes a search found whenever they change, and the whole drawing once nothing is searched for. */
+const MatchFitter = ({
+  matches,
+  focusRef,
+}: {
+  matches?: ReadonlySet<string>;
+  focusRef: RefObject<Focus | undefined>;
+}) => {
+  const { commands } = useCanvasNavigation('SchemaDiagram');
+  const key = matches ? [...matches].join(' ') : undefined;
+  const shownRef = useRef(key);
+  useEffect(() => {
+    if (shownRef.current === key) {
+      return;
+    }
+    shownRef.current = key;
+    focusRef.current = undefined;
+    if (matches && matches.size > 0) {
+      commands.fitNodes(matches);
+    } else if (!matches) {
+      commands.fit();
+    }
+  }, [key]);
+
+  return null;
+};
+
 /** Where a viewer left each drawing of the diagram, as another set of types is another arrangement. */
 export const SchemaDiagramView = Schema.Struct({
   cameras: Schema.optional(
@@ -290,6 +322,8 @@ export type SchemaDiagramProps = Util.ThemedClassName<{
   onSelect?: (typename: string) => void;
   /** Fits the whole diagram again each time it changes. */
   home?: number;
+  /** Text to find boxes by; the ones found stay bright and are fitted in the canvas, and the rest are dimmed. */
+  search?: string;
   /** Where the diagram opens; read when it mounts, and reported as the viewer moves. */
   view?: SchemaDiagramView;
   onViewChange?: (view: SchemaDiagramView) => void;
@@ -308,11 +342,16 @@ export const SchemaDiagram = ({
   selected,
   onSelect,
   home,
+  search = '',
   view,
   onViewChange,
 }: SchemaDiagramProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const model = useMemo(() => createSchemaModel(types), [types]);
+  const matches = useMemo(
+    () => (search.trim() ? new Set(searchEntities(model.entities, search)) : undefined),
+    [model, search],
+  );
   const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
   // Kept outside the canvas, which is made again for another set of types.
   const focusRef = useRef<Focus>(undefined);
@@ -340,8 +379,9 @@ export const SchemaDiagram = ({
       },
       selected,
       onSelect,
+      matches,
     }),
-    [model, badges, counts, onOpen, selected, onSelect],
+    [model, badges, counts, onOpen, selected, onSelect, matches],
   );
 
   if (model.entities.length === 0) {
@@ -374,6 +414,7 @@ export const SchemaDiagram = ({
         <Canvas.Viewport />
         <FocusKeeper focusRef={focusRef} />
         <HomeFitter home={home} focusRef={focusRef} />
+        <MatchFitter matches={matches} focusRef={focusRef} />
       </Canvas.Root>
     </EntityContext.Provider>
   );

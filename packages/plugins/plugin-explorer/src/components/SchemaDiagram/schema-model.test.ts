@@ -7,7 +7,7 @@ import { describe, test } from 'vitest';
 
 import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 
-import { createSchemaModel, getTypeRefs, readRefTargets } from './schema-model.ts';
+import { createSchemaModel, getTypeRefs, readRefTargets, searchEntities } from './schema-model.ts';
 
 describe('createSchemaModel', () => {
   test('makes a box per type, with the name and kind of each field but its id', ({ expect }) => {
@@ -192,6 +192,22 @@ class Team extends Type.makeObject<Team>(DXN.make('com.example.type.team', '0.1.
     labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   }),
 ) {}
+
+describe('searchEntities', () => {
+  const { entities } = createSchemaModel([Company, Note]);
+
+  test('finds a box by its label, its typename or the name of a field, whatever the case', ({ expect }) => {
+    expect(searchEntities(entities, 'COMP')).toEqual(['com.example.type.company']);
+    expect(searchEntities(entities, 'type.note')).toEqual(['com.example.type.note']);
+    expect(searchEntities(entities, 'website')).toEqual(['com.example.type.company']);
+  });
+
+  test('needs every word, and finds nothing for no text', ({ expect }) => {
+    expect(searchEntities(entities, 'company website')).toEqual(['com.example.type.company']);
+    expect(searchEntities(entities, 'company text')).toEqual([]);
+    expect(searchEntities(entities, '  ')).toEqual([]);
+  });
+});
 
 class Note extends Type.makeObject<Note>(DXN.make('com.example.type.note', '0.2.0'))(
   Schema.Struct({ text: Schema.String }),
