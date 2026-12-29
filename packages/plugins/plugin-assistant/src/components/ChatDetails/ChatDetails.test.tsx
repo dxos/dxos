@@ -98,7 +98,10 @@ describe('context drawer', () => {
         }),
       ];
 
-      render(<ChatContextPanel chat={chat} db={db} context={context} messages={messages} />, { wrapper });
+      const request = { tools: [{ name: 'bash', description: 'Runs a script.' }] };
+      render(<ChatContextPanel chat={chat} db={db} context={context} messages={messages} request={request} />, {
+        wrapper,
+      });
 
       expect(screen.queryByTestId('assistant.details.context-window')).not.toBeNull();
       expect(screen.queryByTestId('assistant.details.context-window.bar')).not.toBeNull();
@@ -107,6 +110,7 @@ describe('context drawer', () => {
           for (const category of ['instructions', 'skills', 'context', 'messages', 'tools']) {
             expect(screen.queryByTestId(`assistant.details.context-window.segment.${category}`)).not.toBeNull();
           }
+          expect(screen.queryByTestId('assistant.details.context-window.tool-activity')).not.toBeNull();
         }),
       );
       yield* Effect.promise(() => context.close());
@@ -147,7 +151,7 @@ describe('context drawer', () => {
     const trimmed = computeContextWindow({
       model: Model.gemini4Carbon.id,
       instructions: ['Be concise.'],
-      skills: [{ text: 'Skill body', toolCount: 2 }],
+      skills: [{ text: 'Skill body' }],
       objects: ['- org.dxos.type.project echo://space/1 "DXOS"'],
       messages: [preCompaction, summary, turnUser, turnAssistant],
     });

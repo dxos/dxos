@@ -435,7 +435,8 @@ const StepList = Tool.make(STEP_LIST, {
   success: Schema.String,
 });
 
-const StepToolkit = Toolkit.make(StepAdd, StepUpdate, StepList);
+/** The tools the steps extension gives every turn. */
+export const StepToolkit = Toolkit.make(StepAdd, StepUpdate, StepList);
 
 /** The task `reference` names, by URI or by entity id. */
 const findTask = (tasks: readonly Task.Task[], reference: string): Task.Task | undefined => {

@@ -49,7 +49,8 @@ const StartWork = Tool.make(START_WORK, {
   success: Schema.String,
 });
 
-const SupervisorToolkit = Toolkit.make(StartWork);
+/** The tools the supervisor extension gives every turn. */
+export const SupervisorToolkit = Toolkit.make(StartWork);
 
 export type Options = {
   /**

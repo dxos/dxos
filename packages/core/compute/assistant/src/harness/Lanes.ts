@@ -60,7 +60,8 @@ const ThreadStop = Tool.make(THREAD_STOP, {
   success: Schema.String,
 });
 
-const LaneToolkit = Toolkit.make(ThreadList, ThreadSend, ThreadStop);
+/** The tools a turn manages the threads beside it with, those of the session left out. */
+export const LaneToolkit = Toolkit.make(ThreadList, ThreadSend, ThreadStop);
 
 export type SendRequest = {
   readonly thread: string;
