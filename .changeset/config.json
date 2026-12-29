@@ -68,6 +68,7 @@
       "@dxos/echo-client-e2e",
       "@dxos/echo-doc",
       "@dxos/echo-generator",
+      "@dxos/echo-graphql",
       "@dxos/echo-host",
       "@dxos/echo-memory",
       "@dxos/echo-memory-sqlite",

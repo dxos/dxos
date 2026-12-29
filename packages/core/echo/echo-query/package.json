@@ -17,6 +17,21 @@
       "source": "./src/index.ts",
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
+    },
+    "./filter": {
+      "source": "./src/filter/index.ts",
+      "types": "./dist/types/src/filter/index.d.ts",
+      "import": "./dist/lib/filter.mjs"
+    },
+    "./oql": {
+      "source": "./src/oql/index.ts",
+      "types": "./dist/types/src/oql/index.d.ts",
+      "import": "./dist/lib/oql.mjs"
+    },
+    "./parser": {
+      "source": "./src/parser/index.ts",
+      "types": "./dist/types/src/parser/index.d.ts",
+      "import": "./dist/lib/parser.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",

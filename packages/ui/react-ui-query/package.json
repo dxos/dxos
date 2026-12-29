@@ -53,6 +53,8 @@
     "json5": "catalog:"
   },
   "devDependencies": {
+    "@dxos/echo-graphql": "workspace:*",
+    "@dxos/effect": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",

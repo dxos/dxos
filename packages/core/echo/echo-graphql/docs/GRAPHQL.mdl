@@ -1,0 +1,279 @@
+---
+id: org.dxos.echo-graphql
+name: ECHO GraphQL
+version: 0.1.0
+---
+
+`@dxos/echo-graphql` answers GraphQL queries from an ECHO database. It builds a GraphQL schema from
+ECHO types, turns each root field of a query into the `Query` AST that `@dxos/echo` builds, and
+reads the nested fields from the objects those queries return.
+
+It is the second text adapter over ECHO queries, after OQL. The two are packaged differently for a
+reason. An OQL statement is one `Query`, and the engine does the rest. A GraphQL query returns a tree
+shaped by its selection set, so it needs a schema, one `Query` per root field, and an executor that
+shapes the result.
+
+**Today:** queries only. The package is private. `GraphqlEditor` is in `@dxos/react-ui-query`.
+
+## Dependencies
+
+```mdl
+uses org.dxos.echo.query: The `Query` AST each root field compiles to.
+```
+
+```mdl
+uses org.dxos.echo-query.oql: The sibling adapter, whose packaging rule [F-1] this spec states.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is resolved via its URI.
+
+| Term        | URI                          |
+| ----------- | ---------------------------- |
+| `service`   | `org.dxos.mdl.service@1.0`   |
+| `component` | `org.dxos.mdl.component@1.0` |
+| `feat`      | `org.dxos.mdl.feat@1.0`      |
+| `scenario`  | `org.dxos.mdl.scenario@1.0`  |
+| `decision`  | `org.dxos.mdl.decision@1.0`  |
+
+## Schema
+
+For the ECHO types `Person` (with `employer: Ref(Organization)`), `Organization` and the relation
+`EmployedBy` from `Person` to `Organization`, the schema is:
+
+```graphql
+type Person {
+  id: ID!
+  name: String
+  employer: Organization
+  employedBy(where: EmployedByWhere, orderBy: [EmployedByOrder!], limit: Int, offset: Int): [EmployedBy!]!
+}
+
+type Organization {
+  id: ID!
+  name: String
+  personByEmployer(where: PersonWhere, orderBy: [PersonOrder!], limit: Int, offset: Int): [Person!]!
+  employedByInverse(where: EmployedByWhere, orderBy: [EmployedByOrder!], limit: Int, offset: Int): [EmployedBy!]!
+}
+
+type EmployedBy {
+  id: ID!
+  role: String
+  source: Person
+  target: Organization
+}
+
+input PersonWhere {
+  id: ID
+  name: StringFilter
+  AND: [PersonWhere!]
+  OR: [PersonWhere!]
+  NOT: PersonWhere
+}
+
+type Query {
+  person(where: PersonWhere, orderBy: [PersonOrder!], limit: Int, offset: Int): [Person!]!
+  organization(…): [Organization!]!
+  employedBy(…): [EmployedBy!]!
+}
+```
+
+## Services
+
+```mdl
+service Graphql
+  desc: |
+    The public API of `@dxos/echo-graphql`. `Graphql.makeSchema`, `Graphql.print` and
+    `Graphql.compile` are pure and synchronous and return an error as a value.
+  ops:
+    Graphql.makeSchema(options: { types: Type.AnyEntity[] }) → Result<GraphQLSchema, SchemaError>
+    Graphql.print(schema: GraphQLSchema) → string
+    Graphql.compile(schema: GraphQLSchema, text: string, options?: QueryOptions) → Result<RootQuery[], QueryError>
+    Graphql.execute(schema: GraphQLSchema, db: Database, text: string, options?: QueryOptions) → Effect<ExecutionResult>
+```
+
+## Components
+
+```mdl
+component Model
+  desc: >
+    What the ECHO types look like to GraphQL: each type's name, fields and derived list fields [F-2].
+    It reads Effect schemas and knows nothing about GraphQL's own classes.
+```
+
+```mdl
+component Planner
+  desc: From the arguments of a list field to the `Query` AST that answers it [F-3].
+```
+
+```mdl
+component Executor
+  desc: >
+    The reference `graphql` implementation, with a resolver per field that runs the `Planner`'s
+    query or reads the parent object [F-4].
+```
+
+```mdl
+component GraphqlEditor
+  desc: >
+    A CodeMirror editor in `@dxos/react-ui-query` that highlights GraphQL and underlines the first
+    error a caller reports. It does not depend on this package [F-5].
+```
+
+## Features
+
+```mdl
+feat F-1: Packaging
+  req F-1.1: A text language whose statement compiles to one `Query` is a subpath of `@dxos/echo-query` and meets its `QueryLanguage` contract: `parse`, `compile` and `print`.
+
+  req F-1.2: An adapter with its own schema, execution model or runtime dependency is its own `@dxos/echo-<name>` package. `@dxos/echo-graphql` is one: it depends on `graphql`.
+```
+
+```mdl
+feat F-2: Schema from ECHO types
+  uses: [Model]
+
+  req F-2.1: Each listed object or relation type is a GraphQL type named by the last segment of its typename, capitalized. Two types with one name are a `SchemaError`.
+
+  req F-2.2: A string, number or boolean property is `String`, `Float` or `Boolean`. A nested struct is a type named after its parent and field. An array is a list. A record, tuple or mixed union is the scalar `JSON`.
+
+  req F-2.3: A reference to a listed type is a field of that type; an array of references is a list that leaves out a reference whose target is gone. A reference to several types, or to a type not listed, is left out of the schema.
+
+  req F-2.4: A relation type has `source` and `target`. The type at its source has a list field named after the relation, and the type at its target has that name with `Inverse`.
+
+  req F-2.5: A type referenced by the field `f` of type `T` has the list field `tByF` of the objects whose reference points at it.
+
+  req F-2.6: A derived field [F-2.4, F-2.5] whose name is already a property of the type is a `SchemaError`.
+```
+
+```mdl
+feat F-3: Root fields
+  uses: [Planner]
+
+  req F-3.1: `Query` has one field per listed type, named by the type in lower camel case, that lists its entities.
+
+  req F-3.2: Every list field of entities takes `where`, `orderBy`, `limit` and `offset`. `where` has `eq`, `neq`, `gt`, `gte`, `lt`, `lte` and `in` on a string or number, `eq` and `neq` on a boolean, a nested input per struct, `id`, and `AND`, `OR` and `NOT`. `orderBy` names a scalar property at the top of the type.
+
+  req F-3.3: `Graphql.compile` gives, for each root field, the `Query` a builder would make from the same filter, order, offset and limit, under the key the field has in the result.
+```
+
+```mdl
+feat F-4: Execution
+  uses: [Executor]
+
+  req F-4.1: `Graphql.execute` never fails. A fault in the text, or in one field, is in the result's `errors`, beside the `data` that could still be read.
+
+  req F-4.2: A root field runs one query. A derived list field runs one query per parent object, and a reference field loads its target per parent; nothing is batched.
+
+  req F-4.3: A `mutation` or `subscription` is an error.
+```
+
+```mdl
+feat F-5: Editor
+  uses: [GraphqlEditor]
+
+  req F-5.1: `GraphqlEditor` highlights a query and underlines the name at the line and column of the first error its `diagnose` callback reports.
+
+  req F-5.2: A story beside the `OqlEditor` story has the same layout over the same seeded graph: examples in the toolbar, the editor above the ECHO queries, and the result beside them.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: A root field compiles to the builder's query
+  given: the text { person(where: { age: { gt: 30 } }, orderBy: [{ field: age, direction: DESC }], limit: 2) { name } }
+  when: it is compiled
+  then: the AST equals that of Query.select(Filter.type(Person, { age: Filter.gt(30) })).orderBy(Order.property('age', 'desc')).limit(2)
+```
+
+```mdl
+scenario T-2: A reference is followed in both directions
+  given: people whose employer is one of two organizations
+  when: { organization(where: { name: { eq: "DXOS" } }) { personByEmployer { name } } } is executed
+  then: the result lists the people who work at DXOS under that organization
+```
+
+```mdl
+scenario T-3: A relation is read from both ends
+  given: an EmployedBy relation from Ada to DXOS with the role CTO
+  when: { person(where: { name: { eq: "Ada" } }) { employedBy { role target { name } } } } is executed
+  then: the result is the role CTO with the target DXOS
+```
+
+```mdl
+scenario T-4: An unknown field is a located error
+  given: the text { person { nam } }
+  when: it is compiled
+  then: the error is at line 1, column 12 and names the field
+```
+
+## Changelog
+
+```mdl
+decision D-1: ECHO has a GraphQL adapter beside OQL.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-2: GraphQL is its own package, `@dxos/echo-graphql`; a language that is only a syntax onto one `Query`, as OQL is, is a subpath of `@dxos/echo-query`. Fills in [D-1].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.1, F-1.2]
+  why: GraphQL needs a schema, a query per root field, an executor and the `graphql` dependency, none of which OQL has.
+  rejected: A package per language, `@dxos/echo-oql` included, which a public package cannot depend on until it is published.
+```
+
+```mdl
+decision D-3: The first version answers queries only: a generated schema, `where`, `orderBy`, `limit` and `offset`, and an executor. Mutations, subscriptions and an HTTP endpoint are left out. Fills in [D-1].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3, F-4.3]
+  why: Reading is what OQL does, so the two adapters can be compared over one graph.
+```
+
+```mdl
+decision D-4: Approve [D-2] and [D-3].
+  date: 2026-12-29
+  by: user:richburdon
+```
+
+```mdl
+decision D-5: Names are derived, not configured: a type by the last segment of its typename, a root field by the type in lower camel case, a relation field by the relation with `Inverse` at its target, and a referrer field as `tByF`. A clash is an error. Fills in [D-3].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.1, F-2.4, F-2.5, F-2.6, F-3.1]
+  why: A caller can predict the schema from the ECHO types without a mapping to maintain.
+  rejected: Plural root fields, which need a pluralizer that is wrong for some names.
+```
+
+```mdl
+decision D-6: A nested field is resolved from its parent object, one query or load per parent, with no batching. Fills in [D-3].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.2]
+  why: The database is local, so a query per parent costs no round trip; batching can follow if a profile asks for it.
+```
+
+```mdl
+decision D-7: A GraphQL story sits beside the OQL story, with the same structure.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.2]
+```
+
+```mdl
+decision D-8: The story's result pane is the result tree as JSON, where the OQL story lists rows. Fills in [D-7].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.2]
+  why: A GraphQL result is nested by the query, which a flat list would lose.
+```

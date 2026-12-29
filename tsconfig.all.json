@@ -187,6 +187,9 @@
       "path": "packages/core/echo/echo-generator/tsconfig.json"
     },
     {
+      "path": "packages/core/echo/echo-graphql/tsconfig.json"
+    },
+    {
       "path": "packages/core/echo/echo-host/tsconfig.json"
     },
     {
