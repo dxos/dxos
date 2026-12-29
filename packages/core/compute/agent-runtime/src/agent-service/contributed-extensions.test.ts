@@ -8,7 +8,7 @@ import * as Fiber from 'effect/Fiber';
 import type * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as TestClock from 'effect/testing/TestClock';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect } from 'vitest';
@@ -113,6 +113,41 @@ describe('contributed extensions (scripted)', () => {
         expect(yield* readNotes(session.feed)).toHaveLength(4);
       },
       Effect.provide(layer([notes(file)], NodeMachine.layer)),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'an extension with nothing left to say withdraws what it said, once',
+    Effect.fnUntraced(
+      function* (_) {
+        writeFileSync(file(), 'one');
+        const session = yield* AgentService.createSession();
+        yield* prompt(session, 'First.');
+        rmSync(file());
+        yield* prompt(session, 'Second.');
+        yield* prompt(session, 'Third.');
+
+        const said = (yield* TrajectoryStore.history(session.feed))
+          .map((message) => Message.extractText(message))
+          .filter((text) => text.startsWith('<note from="file">'));
+        expect(said).toHaveLength(2);
+        expect(said[0]).toContain('one');
+        expect(said[1]).toContain('no longer apply');
+      },
+      Effect.provide(
+        layer([
+          {
+            key: 'com.example.extension.file',
+            make: () =>
+              Effect.succeed({
+                name: 'file',
+                restate: () => Effect.sync(() => (existsSync(file()) ? [readFileSync(file(), 'utf8')] : [])),
+              }),
+          },
+        ]),
+      ),
       TestHelpers.provideTestContext,
     ),
     { timeout: 30_000 },
