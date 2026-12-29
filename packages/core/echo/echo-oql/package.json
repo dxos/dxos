@@ -1,7 +1,6 @@
 {
   "name": "@dxos/echo-oql",
   "version": "0.17.0",
-  "private": true,
   "description": "OQL, a text query language for ECHO.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",

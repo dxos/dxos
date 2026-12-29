@@ -1,7 +1,6 @@
 {
   "name": "@dxos/echo-graphql",
   "version": "0.17.0",
-  "private": true,
   "description": "GraphQL schema and query execution over ECHO.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -35,6 +34,9 @@
     "@dxos/echo-client": "workspace:*",
     "@dxos/effect": "workspace:*",
     "typescript": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "slice": "core-api"
 }

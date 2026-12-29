@@ -13,7 +13,7 @@ differ in shape. An OQL statement is one `Query`, and the engine does the rest. 
 returns a tree shaped by its selection set, so it needs a schema, one `Query` per root field, and an
 executor that shapes the result.
 
-**Today:** queries only. The package is private. `GraphqlEditor` is in `@dxos/react-ui-query`.
+**Today:** queries only. `GraphqlEditor` is in `@dxos/react-ui-query`.
 
 ## Dependencies
 
@@ -284,4 +284,10 @@ decision D-9: Every adapter is its own `@dxos/echo-<name>` package, OQL included
   by: user:richburdon
   affects: [F-1.1, F-1.2]
   supersedes: D-2
+```
+
+```mdl
+decision D-10: `@dxos/echo-graphql` is a public package, published to npm with the other adapters.
+  date: 2026-12-29
+  by: user:richburdon
 ```

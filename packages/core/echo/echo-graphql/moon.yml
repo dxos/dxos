@@ -3,3 +3,4 @@ language: typescript
 tags:
   - ts-vite-build
   - ts-test
+  - pack
