@@ -283,9 +283,7 @@ describe('strong dependency resolution', () => {
   //
 
   describe('relation source/target — feed → automerge', () => {
-    // Resolves because the writer's feed handle already reflects the appended relation, so the query
-    // returns it without decoding it again; decoding it is what the resolver cannot yet do (see the
-    // reload case below).
+    // The writer's feed handle already reflects the appended relation, so the query returns it without decoding it.
     test('in-memory', async () => {
       await using peer = await builder.createPeer({ types: TYPES });
       await using db = await peer.createDatabase();
@@ -310,9 +308,8 @@ describe('strong dependency resolution', () => {
       expect(Relation.getTarget(surfaced as TestSchema.EmployedBy).name).toEqual('DXOS');
     });
 
-    // Expected to fail: same as the in-memory case — strong-dep resolution of a feed relation
-    // pointing at a database object is not yet implemented. Unskip once the feature lands.
-    test.fails('after reload (from disk)', async () => {
+    // The relation is decoded here, so its source comes from the resolver.
+    test('after reload (from disk)', async () => {
       const [spaceKey] = PublicKey.randomSequence();
       await using peer = await builder.createPeer({ types: TYPES });
 

@@ -1349,6 +1349,11 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
     return aggregateFeedSyncState(response);
   }
 
+  /** Whether the database holds the object, loaded or not, deleted ones included. Reads memory only. */
+  hasObject(objectId: EntityId): boolean {
+    return this._entityManager.hasObject(objectId);
+  }
+
   getAllObjectIds(): string[] {
     return this._entityManager.getAllObjectIds();
   }

@@ -507,7 +507,8 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       }
 
       if (db) {
-        const handles = [...db._knownFeedHandles()];
+        // An object of the database wins over a feed item with its id.
+        const handles = db.hasObject(entityId) ? [] : [...db._knownFeedHandles()];
         if (handles.length > 0) {
           pendingQueue++;
           // A disk load misses definitively, and most ids name document objects, so the feeds (each
@@ -712,6 +713,12 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
           const queueId = EID.getEntityId(feedEchoId);
           if (feedSpaceId && queueId) {
             const feedEchoUri = EID.make({ spaceId: feedSpaceId, entityId: queueId });
+            // An object of the database wins over a feed item with its id, as it does for `Ref.target`.
+            if (this._databases.get(feedSpaceId)?.hasObject(echoUri)) {
+              const { entity } = await this._resolveDatabaseObjectAsync(feedSpaceId, echoUri, options);
+              status = entity ? 'resolved' : 'missing';
+              return entity;
+            }
             const obj = await this._resolveFeedObjectAsync(feedEchoUri, echoUri);
             if (obj) {
               status = 'resolved';
@@ -835,13 +842,15 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     }
     const select = Query.select(Filter.id(objectId));
     const scoped = options?.deleted === 'include' ? select.options({ deleted: 'include' }) : select;
-    const [obj] = await db.query(scoped.from(db, { includeFeeds: true })).run();
+    const inDatabase = db.hasObject(objectId);
+    const [obj] = await db.query(scoped.from(db, { includeFeeds: !inDatabase })).run();
     // A merged-away loser is a redirect, not a tombstone to hand back, so it follows the chain even
     // when the caller asked for deleted entities.
     if (obj && !(isEchoObject(obj) && getObjectCore(obj).getMergedInto() != null)) {
       return { entity: obj, indexed: true };
     }
-    return await this._followMergeRedirectAsync(db, objectId);
+    const { entity, indexed } = await this._followMergeRedirectAsync(db, objectId);
+    return { entity, indexed: indexed || inDatabase };
   }
 
   /**
@@ -869,7 +878,11 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     let indexed = false;
     for (;;) {
       const [tombstone] = await db
-        .query(Query.select(Filter.id(current)).options({ deleted: 'include' }).from(db, { includeFeeds: true }))
+        .query(
+          Query.select(Filter.id(current))
+            .options({ deleted: 'include' })
+            .from(db, { includeFeeds: !db.hasObject(current) }),
+        )
         .run();
       indexed ||= tombstone !== undefined;
       const next = tombstone && isEchoObject(tombstone) ? getObjectCore(tombstone).getMergedInto() : undefined;
@@ -878,7 +891,9 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       if (next === undefined || next >= current) {
         return { indexed };
       }
-      const [live] = await db.query(Query.select(Filter.id(next)).from(db, { includeFeeds: true })).run();
+      const [live] = await db
+        .query(Query.select(Filter.id(next)).from(db, { includeFeeds: !db.hasObject(next) }))
+        .run();
       if (live) {
         return { entity: live, indexed };
       }
@@ -920,14 +935,6 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     const feedObjectId = EID.getEntityId(feedEchoUri);
     const feed = feedObjectId ? db.getObjectById<Feed.Feed>(feedObjectId) : undefined;
     const handle = db._getOrCreateFeedHandle(feedEchoUri, feed?.namespace);
-    // An item the handle does not hold is looked for by reading the feed whole, so an object of the space that is already
-    // loaded goes first.
-    if (!handle.getCachedObjectById(objectId)) {
-      const loaded = this.#getLoadedObject(spaceId, objectId);
-      if (loaded) {
-        return loaded;
-      }
-    }
     const [obj] = await handle.getObjectsById([objectId]);
     return obj;
   }

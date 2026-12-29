@@ -2175,6 +2175,11 @@ export class EntityManager implements IDatabaseBinding {
     }
   }
 
+  /** Whether the space's directory lists the object, loaded or not, deleted ones included. False before the directory loads. */
+  hasObject(id: EntityId): boolean {
+    return this._spaceRootDocHandle !== null && this._objectPresent(id);
+  }
+
   private _objectPresent(id: EntityId): boolean {
     assertState(this._spaceRootDocHandle, 'Database was not initialized with root object.');
     const directory = this.#rootDirectory();
