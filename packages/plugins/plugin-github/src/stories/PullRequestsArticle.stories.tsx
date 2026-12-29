@@ -3,7 +3,6 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import * as Effect from 'effect/Effect';
 import React from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
@@ -11,10 +10,10 @@ import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { Ref } from '@dxos/echo';
-import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
-import { type Space, useSpaces } from '@dxos/react-client/echo';
-import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
+import { type Space } from '@dxos/react-client/echo';
+import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { PullRequest, Task } from '@dxos/types';
 
 import { translations } from '#translations';
@@ -35,7 +34,7 @@ const read = (
   reviews: APPROVAL_FIXTURES[approval],
 });
 
-const seed = (space: Space) => {
+const seed = (space: Pick<Space, 'db'>) => {
   const make = (props: Partial<Parameters<typeof PullRequest.make>[0]> & { number: number; title: string }) =>
     space.db.add(
       PullRequest.make({
@@ -97,40 +96,31 @@ const seed = (space: Space) => {
   space.db.add(Task.make({ title: 'Fix index rebuild', status: 'started', artifacts: [Ref.make(failing)] }));
 };
 
-const DefaultStory = () => {
-  const [space] = useSpaces();
-  if (!space) {
-    return <Loading data={{ space: false }} />;
-  }
-  return (
-    <div className='dx-expand'>
-      <PullRequestsArticle role='article' attendableId='story' db={space.db} />
-    </div>
-  );
-};
+const DefaultStory = ({ db }: Partial<Pick<Space, 'db'>>) => (
+  <div className='dx-expand'>
+    <PullRequestsArticle role='article' attendableId='story' db={db} />
+  </div>
+);
 
 const meta = {
   title: 'plugins/plugin-github/stories/PullRequestsArticle',
-  render: DefaultStory,
+  render: (_args, { loaded }) => <DefaultStory db={loaded.db} />,
+  // Storybook awaits a loader before `play`, so no test's wait has to cover opening and filling the database.
+  loaders: [
+    async () => {
+      const builder = await new EchoTestBuilder().open();
+      const { db } = await builder.createDatabase({ types: [PullRequest.PullRequest, Task.Task] });
+      seed({ db });
+      await db.flush({ indexes: true });
+      return { db };
+    },
+  ],
   decorators: [
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
     withPluginManager({
       capabilities: [Capability.contribute(AppCapabilities.Translations, translations)],
-      plugins: [
-        ...CorePlugins.make(),
-        ClientPlugin.make({
-          types: [PullRequest.PullRequest, Task.Task],
-          onClientInitialized: ({ client }) =>
-            Effect.gen(function* () {
-              const { defaultSpace } = yield* initializeIdentity(client);
-              yield* Effect.promise(async () => {
-                seed(defaultSpace);
-                await defaultSpace.db.flush({ indexes: true });
-              });
-            }),
-        }),
-      ],
+      plugins: CorePlugins.make(),
     }),
   ],
   parameters: { layout: 'fullscreen', translations },
