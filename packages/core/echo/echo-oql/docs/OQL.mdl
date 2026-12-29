@@ -1,5 +1,5 @@
 ---
-id: org.dxos.echo-query.oql
+id: org.dxos.echo-oql
 name: OQL
 version: 0.1.0
 ---
@@ -20,8 +20,8 @@ Two properties outrank everything else:
   position, never a no-op: the writer is an agent that cannot tell a dropped condition from a
   correct answer [F-8].
 
-**Today:** the parser, compiler, printer and editor grammar are built in `@dxos/echo-query`, beside
-the search-bar parser, which this spec leaves as it is. `OqlEditor` is in `@dxos/react-ui-query`.
+**Today:** the parser, compiler, printer and editor grammar are built in `@dxos/echo-oql`. The search-bar
+parser stays in `@dxos/echo-query`, and this spec leaves it as it is. `OqlEditor` is in `@dxos/react-ui-query`.
 
 ## Dependencies
 
@@ -169,7 +169,7 @@ type CompileOptions
 ```mdl
 service OQL
   desc: |
-    The public API, exported from `@dxos/echo-query` as the `OQL` namespace. Each op is pure and
+    The public API of `@dxos/echo-oql`, imported as the `OQL` namespace. Each op is pure and
     synchronous, and returns its error as a value; none throws.
   ops:
     OQL.parse(text: string) → Result<Statement, ParseError>
@@ -643,4 +643,11 @@ decision D-23: A reference parameter is also allowed in `IN SET`.
   supersedes: D-21
   affects: [F-4.5]
   why: The engine compares the members of a set as it compares `=`, so the result is right; only the other operators compare by identity.
+```
+
+```mdl
+decision D-24: OQL is its own package, `@dxos/echo-oql`. Each language or standard that ECHO adapts to has an `@dxos/echo-<name>` package.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [OQL]
 ```

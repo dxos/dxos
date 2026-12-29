@@ -1083,6 +1083,9 @@ catalogs:
     glslify:
       specifier: ^7.1.1
       version: 7.1.1
+    graphql:
+      specifier: ^17.1.0
+      version: 17.1.0
     handlebars:
       specifier: 4.7.8
       version: 4.7.8
@@ -7216,6 +7219,31 @@ importers:
         specifier: workspace:*
         version: link:../../../common/random
 
+  packages/core/echo/echo-graphql:
+    dependencies:
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../echo
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../../common/keys
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+      graphql:
+        specifier: 'catalog:'
+        version: 17.1.0
+    devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../echo-client
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../../common/effect
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/core/echo/echo-host:
     dependencies:
       '@automerge/automerge':
@@ -7418,6 +7446,34 @@ importers:
         specifier: workspace:*
         version: link:../../../common/util
 
+  packages/core/echo/echo-oql:
+    dependencies:
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../echo
+      '@dxos/echo-query':
+        specifier: workspace:*
+        version: link:../echo-query
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../../common/keys
+      '@lezer/lr':
+        specifier: ^1.4.10
+        version: 1.4.10
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+    devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../echo-client
+      '@lezer/generator':
+        specifier: 'catalog:'
+        version: 1.8.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/core/echo/echo-orm:
     dependencies:
       '@dxos/async':
@@ -7543,9 +7599,6 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
-      '@dxos/echo-client':
-        specifier: workspace:*
-        version: link:../echo-client
       '@lezer/generator':
         specifier: 'catalog:'
         version: 1.8.0
@@ -29753,6 +29806,9 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-oql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-oql
       '@dxos/echo-query':
         specifier: workspace:*
         version: link:../../core/echo/echo-query
@@ -29781,6 +29837,12 @@ importers:
         specifier: 'catalog:'
         version: 2.2.3
     devDependencies:
+      '@dxos/echo-graphql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-graphql
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
       '@dxos/random':
         specifier: workspace:*
         version: link:../../common/random
@@ -45320,6 +45382,10 @@ packages:
   graphql@15.10.2:
     resolution: {integrity: sha512-1PRqdDPAmViWr4h1GVBT8RoPZfWSGZa7kDzleTilOfVIslsgf+cia3Nl95v1KDmR4iERPaT7WzQ+tN4MJmbg3w==}
     engines: {node: '>= 10.x'}
+
+  graphql@17.1.0:
+    resolution: {integrity: sha512-JKCOa7rSQNrket/JFhuua86hljUO+IIpyUHfKxlKD6FEfbrLX8jc1FDrA0KPKI+s8OspBCF/5npYccAICHXPpQ==}
+    engines: {node: ^22.0.0 || ^24.0.0 || >=26.0.0}
 
   growly@1.3.0:
     resolution: {integrity: sha512-+xGQY0YyAWCnqy7Cd++hc2JqMYzlm0dG30Jd0beaA64sROr8C4nt8Yc9V5Ro3avlSUDTN0ulqP/VBKi1/lLygw==}
@@ -69125,6 +69191,8 @@ snapshots:
       rdf-data-factory: 2.0.2
 
   graphql@15.10.2: {}
+
+  graphql@17.1.0: {}
 
   growly@1.3.0: {}
 
