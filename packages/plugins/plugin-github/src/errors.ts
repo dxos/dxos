@@ -34,6 +34,12 @@ export class GitHubMountTokenError extends BaseError.extend(
 export const connectionUnavailable = (cause?: unknown) =>
   new GitHubConnectionUnavailableError({ context: { status: 401 }, cause });
 
+/** GitHub answered a GraphQL request with 200 but without its data: a rate limit, a timeout, an outage. */
+export class GitHubGraphQLError extends BaseError.extend(
+  'GitHubGraphQLError',
+  'GitHub did not answer the GraphQL request.',
+) {}
+
 /** The pull request is not stored: a preview card mints one in memory, and it has no database. */
 export class GitHubPullRequestUnstoredError extends BaseError.extend(
   'GitHubPullRequestUnstoredError',

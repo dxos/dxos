@@ -20,8 +20,16 @@ import { GitHubCapabilities } from '#types';
 
 import { GITHUB_CONNECTOR_IDS } from '../constants.ts';
 import { type GitHubLink, githubLinkIcon, parseGitHubLink } from '../extensions/index.ts';
-import { pullRequestChanges, toPullRequestProps } from '../pull-request.ts';
+import { findPullRequests } from '../operations/pull-request.ts';
+import {
+  applyPullRequestFields,
+  copyReviews,
+  newestPullRequest,
+  pullFields,
+  toPullRequestProps,
+} from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
+import { canWriteSpace, writeContext } from './writable.ts';
 
 /**
  * Resolves a GitHub repository, pull-request or issue URL to an in-memory `Repo`, `PullRequest` or
@@ -47,7 +55,9 @@ export default Capability.makeModule(
               return undefined;
             }
             const [serviceBroker] = capabilities.getAll(Capabilities.ServiceBroker);
-            const [source = fetchFromGitHub(serviceBroker)] = capabilities.getAll(GitHubCapabilities.LinkSource);
+            const [
+              source = fetchFromGitHub(serviceBroker, (db) => canWriteSpace(writeContext(capabilities), db.spaceId)),
+            ] = capabilities.getAll(GitHubCapabilities.LinkSource);
             const object = yield* source(link, context);
             return (
               object && { label: Repo.instanceOf(object) ? Repo.fullName(object) : Issue.reference(object), object }
@@ -63,12 +73,15 @@ export default Capability.makeModule(
  * several, and only some may reach a private repository — then anonymous, which reaches a public one.
  */
 const fetchFromGitHub =
-  (serviceBroker: ServiceBroker.ServiceBroker | undefined): GitHubCapabilities.GitHubLinkSource =>
+  (
+    serviceBroker: ServiceBroker.ServiceBroker | undefined,
+    canWrite: (db: Database.Database) => boolean,
+  ): GitHubCapabilities.GitHubLinkSource =>
   (link, { db }) =>
     Effect.gen(function* () {
       const tokens = db ? yield* connectionTokens(db, serviceBroker) : [];
       for (const token of [...tokens, '']) {
-        const object = yield* fetchLink(link, db).pipe(
+        const object = yield* fetchLink(link, db && { db, canWrite: canWrite(db) }).pipe(
           Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token })),
           Effect.tapError((error) =>
             Effect.sync(() => log.warn('github link preview failed', { url: link.url, error })),
@@ -106,7 +119,12 @@ export const connectionTokens = (
       if (!connection.connectorId || !GITHUB_CONNECTOR_IDS.includes(connection.connectorId)) {
         continue;
       }
-      const accessToken = yield* Database.load(Connection.getAccessToken(connection));
+      const accessToken = yield* Database.load(Connection.getAccessToken(connection)).pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
+      if (!accessToken) {
+        continue;
+      }
       const token = yield* GitHubApi.resolveToken(accessToken).pipe(
         Effect.provide(credentials),
         Effect.catchTag('GitHubConnectionUnavailableError', (error) =>
@@ -131,50 +149,54 @@ const NO_CREDENTIALS = Layer.succeed(Credential.CredentialsService, {
   },
 });
 
-const fetchLink = (link: GitHubLink, db: PreviewCapabilities.PreviewLinkContext['db']) =>
+/** The space a preview is shown in, and whether its stored pull requests may be brought up to date. */
+type PreviewSpace = { db: Database.Database; canWrite: boolean };
+
+/** The object a link names. */
+const fetchLink = (link: GitHubLink, space: PreviewSpace | undefined) =>
   Effect.gen(function* () {
     const { owner, repo, number } = link;
     if (link.kind === 'repo' || number === undefined) {
       return toRepo(link, yield* GitHubApi.fetchRepo(owner, repo));
     }
     if (link.kind === 'pull') {
-      return yield* resolvePullRequestPreview(link, yield* GitHubApi.fetchPullRequest(owner, repo, number), db);
+      return yield* resolvePullRequestPreview(link, yield* GitHubApi.fetchPullRequest(owner, repo, number), space);
     }
     const issue = yield* GitHubApi.fetchIssue(owner, repo, number);
     // The issue endpoint answers for a pull request's number too; only the pull endpoint has its diff.
     if (issue.pull_request) {
-      return yield* resolvePullRequestPreview(link, yield* GitHubApi.fetchPullRequest(owner, repo, number), db);
+      return yield* resolvePullRequestPreview(link, yield* GitHubApi.fetchPullRequest(owner, repo, number), space);
     }
     return toIssue(link, issue);
   });
 
 /**
  * Builds the preview `PullRequest` without storing a new object (`F-8.2`), while updating any `PullRequest`
- * the space already holds for the same coordinates so stale stored state heals on preview.
+ * a writable space already holds for the same coordinates so stale stored state heals on preview.
  */
-const resolvePullRequestPreview = (
+export const resolvePullRequestPreview = (
   link: GitHubLink,
   pull: GitHubApi.GitHubPull,
-  db: PreviewCapabilities.PreviewLinkContext['db'],
+  space: PreviewSpace | undefined,
 ) =>
   Effect.gen(function* () {
-    if (db && link.number !== undefined) {
-      const stored = yield* Database.query(
-        Filter.type(PullRequest.PullRequest, { owner: link.owner, repo: link.repo, number: link.number }),
-      ).run.pipe(
-        Effect.provide(Database.layer(db)),
+    const preview = toPullRequest(link, pull);
+    if (space) {
+      const stored = yield* findPullRequests(preview).pipe(
+        Effect.provide(Database.layer(space.db)),
         Effect.catch(() => Effect.succeed([])),
       );
-      for (const existing of stored) {
-        const changes = pullRequestChanges(existing, pull);
-        if (Object.keys(changes).length > 0) {
-          Obj.update(existing, (existing) => {
-            Object.assign(existing, changes);
-          });
-        }
+      if (space.canWrite) {
+        stored.forEach((pullRequest) => applyPullRequestFields(pullRequest, pullFields(pull)));
+      }
+      const { reviews } = newestPullRequest(stored) ?? {};
+      if (reviews) {
+        Obj.update(preview, (preview) => {
+          preview.reviews = copyReviews(reviews);
+        });
       }
     }
-    return toPullRequest(link, pull);
+    return preview;
   });
 
 const toRepo = ({ owner, url }: GitHubLink, repo: GitHubApi.GitHubRepo): Repo.Repo =>

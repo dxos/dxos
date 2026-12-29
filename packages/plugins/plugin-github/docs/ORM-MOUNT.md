@@ -104,7 +104,7 @@ do yet.
 
 ## Decisions
 
-Rich accepted each proposal on 2026-12-29; `PLUGIN.mdl` records them as D-12 to D-18.
+Rich accepted each proposal on 2026-12-29; `PLUGIN.mdl` records them as D-19 to D-25.
 
 1. Types: repositories, issues, pull requests, users and organizations.
 2. The mount reuses `Repo`, `Issue`, `PullRequest`, `Person` and `Organization` of `@dxos/types`. A space that also

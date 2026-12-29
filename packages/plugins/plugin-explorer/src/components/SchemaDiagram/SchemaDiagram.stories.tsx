@@ -142,8 +142,10 @@ export const Scopes: Story = {
     const person = 'org.dxos.type.person';
     const fitted = await rectOf(person);
     await userEvent.click(await findBox(person));
-    // A framed box is drawn at its true size, which the camera glides to.
-    await waitFor(async () => expect((await rectOf(person))[2]).toBe(BOX_WIDTH), { timeout: 5_000 });
+    // The camera glides to a framed box at its true size; rounded, the width gets there while the box still moves.
+    await waitFor(async () => expect((await findBox(person)).getBoundingClientRect().width).toBeCloseTo(BOX_WIDTH, 2), {
+      timeout: 5_000,
+    });
     const framed = await rectOf(person);
     await expect(framed).not.toEqual(fitted);
 

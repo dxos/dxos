@@ -5,6 +5,7 @@
 import { type Extension } from '@codemirror/state';
 import { createElement } from 'react';
 
+import { pullRequestStateIcon } from '@dxos/react-ui-task';
 import {
   type AnchorTarget,
   AnchorWidget,
@@ -21,8 +22,8 @@ export * from '../github-link.ts';
 /** A link widget's props, with the URL's parts alongside it. */
 export type GitHubLinkProps<TContext = any> = LinkWidgetProps<TContext> & GitHubLink;
 
-/** The chip's leading icon for a pull request, in GitHub's open-state green. */
-export const PULL_REQUEST_ICON = { icon: 'ph--git-pull-request--regular', classNames: 'text-green-500' };
+/** The chip's leading icon for a pull request whose state is not known, which claims none. */
+export const PULL_REQUEST_ICON = pullRequestStateIcon(undefined);
 
 /** The chip icon for a GitHub URL: a pull request's; none for an issue or a repository. */
 export const githubLinkIcon = (url: string): typeof PULL_REQUEST_ICON | undefined =>
@@ -36,7 +37,7 @@ export type PullRequestLinkWatcher = (
 export type GitHubLinksOptions = {
   /** Overrides the default chip's preview trigger. */
   trigger?: 'hover' | 'click';
-  /** Follows a pull request's stored state so its chip icon and colour track merges and closes. */
+  /** Follows a pull request's state and approval so its chip tracks them. */
   watchPullRequest?: PullRequestLinkWatcher;
   /** The inline widget for `[label](https://github.com/…/pull/123)`; the anchor chip by default. */
   link?: WidgetDef<GitHubLinkProps>;

@@ -17,8 +17,9 @@ import { GitHubOperation } from '#types';
 import {
   REFRESH_CRON,
   ensureRefreshTrigger,
-  queryInFlightPullRequests,
-  queryUnboundInFlightPullRequests,
+  queryUnmergedPullRequests,
+  queryUnpolledPullRequests,
+  selectRefresh,
   selectRefreshBatch,
 } from './refresh.ts';
 
@@ -94,19 +95,20 @@ describe('pull request refresh', () => {
     make(3, 'closed');
     make(4, 'merged');
 
-    const inFlight = await run(db, queryInFlightPullRequests());
-    expect(inFlight.map((pullRequest) => pullRequest.number).sort()).toEqual([1, 2]);
+    // A closed one can be reopened; a merged one cannot.
+    const unmerged = await run(db, queryUnmergedPullRequests());
+    expect(unmerged.map((pullRequest) => pullRequest.number).sort()).toEqual([1, 2, 3]);
   });
 
   test('pull requests in a bound repository are left to its sync', async ({ expect }) => {
     const db = await setup();
     const repo = db.add(Repo.make({ owner: 'dxos', name: 'dxos' }));
     const token = db.add(Obj.make(AccessToken.AccessToken, { source: 'github.com', token: 'tok' }));
-    db.add(Cursor.makeExternal({ source: Ref.make(token), target: Ref.make(repo) }));
+    Cursor.advance(db.add(Cursor.makeExternal({ source: Ref.make(token), target: Ref.make(repo) })));
     db.add(PullRequest.make({ owner: 'dxos', repo: 'dxos', number: 1, title: '#1', state: 'open' }));
     db.add(PullRequest.make({ owner: 'dxos', repo: 'edge', number: 2, title: '#2', state: 'open' }));
 
-    const unbound = await run(db, queryUnboundInFlightPullRequests());
+    const unbound = await run(db, queryUnpolledPullRequests());
     expect(unbound.map((pullRequest) => pullRequest.repo)).toEqual(['edge']);
   });
 
@@ -128,6 +130,22 @@ describe('pull request refresh', () => {
     expect(kept.id).toBe(ids[0]);
     const triggers = await db.query(Filter.type(Trigger.Trigger)).run();
     expect(triggers.map((trigger) => trigger.id)).toEqual([ids[0]]);
+  });
+
+  test('every run covers all open pull requests, and closed ones in turn', async ({ expect }) => {
+    const db = await setup();
+    const make = (state: PullRequest.State, count: number) =>
+      Array.from({ length: count }, (_, number) =>
+        db.add(PullRequest.make({ owner: 'dxos', repo: 'dxos', number, title: `#${number}`, state })),
+      );
+    const all = [...make('open', 60), ...make('closed', 120)];
+    const seen = new Set<string>();
+    for (let window = 0; window < 3; window++) {
+      const batch = selectRefresh(all, window);
+      expect(batch.filter(({ state }) => state === 'open')).toHaveLength(60);
+      batch.forEach(({ id }) => seen.add(id));
+    }
+    expect(seen.size).toBe(180);
   });
 
   test('successive runs walk every open pull request in bounded batches', async ({ expect }) => {
