@@ -48,6 +48,7 @@ export const translations = [
         'type-scope.all.label': 'All types',
         'schema.empty.message': 'No types',
         'schema.search.placeholder': 'Search types',
+        'search.reset.label': 'Clear search',
         'operations.title': '{{type}} operations',
         'operations.empty.message': 'No operations',
         'operations.input.label': 'in',

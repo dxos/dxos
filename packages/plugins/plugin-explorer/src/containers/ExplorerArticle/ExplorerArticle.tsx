@@ -221,7 +221,20 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
                 placeholder={t('schema.search.placeholder')}
                 value={search}
                 onChange={({ target }) => setSearch(target.value)}
-                end={<Icon.Icon icon='ph--magnifying-glass--regular' />}
+                end={
+                  search ? (
+                    <Button.Root
+                      variant='ghost'
+                      iconOnly
+                      icon='ph--x--regular'
+                      label={t('search.reset.label')}
+                      data-testid='explorer.schema-search.reset'
+                      onClick={() => setSearch('')}
+                    />
+                  ) : (
+                    <Icon.Icon icon='ph--magnifying-glass--regular' />
+                  )
+                }
                 data-testid='explorer.schema-search'
               />
             ) : selected === 'browser' ? (

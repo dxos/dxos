@@ -8,6 +8,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import React, { type KeyboardEvent, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Entity, type Type } from '@dxos/echo';
+import * as Button from '@dxos/react-ui/Button';
 import * as Focus from '@dxos/react-ui/Focus';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -345,7 +346,24 @@ const SearchInput = ({ value, disabled, debounceMs, onValueChange }: SearchInput
         clearTimeout(timerRef.current);
         timerRef.current = setTimeout(() => onValueChange(target.value), debounceMs);
       }}
-      end={<Icon.Icon icon='ph--magnifying-glass--regular' />}
+      end={
+        text ? (
+          <Button.Root
+            variant='ghost'
+            iconOnly
+            icon='ph--x--regular'
+            label={t('search.reset.label')}
+            data-testid='column-browser.search.reset'
+            onClick={() => {
+              setText('');
+              clearTimeout(timerRef.current);
+              onValueChange('');
+            }}
+          />
+        ) : (
+          <Icon.Icon icon='ph--magnifying-glass--regular' />
+        )
+      }
       data-testid='column-browser.search'
     />
   );

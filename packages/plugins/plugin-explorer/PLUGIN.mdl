@@ -332,6 +332,7 @@ feat F-7: Column Browser
   req F-7.11: A column whose source refuses the query or does not answer says that it cannot be read, and is told from one that has no objects.
   req F-7.12: Rows of a database or web API that is mounted into the space are browsed as its objects are. A ref to a row that cannot be read is left out, and the footer counts those.
   req F-7.14: A card the up and down arrows move to is scrolled wholly into view, with the gap between cards left between it and the edge of the list.
+  req F-7.15: While the search of a column holds text a reset button stands at its end in place of the search icon; it clears the text and the column lists everything again without waiting for the typing pause.
   req F-7.13:
     when: the only selected card of a column, or its selected ref row, is clicked or entered again
     then: the column has no selection, and the columns after it are removed
@@ -386,7 +387,11 @@ feat F-10: Toolbar
   req F-10.6:
     when: text is typed in the search input
     then: the boxes that are found stay bright, the others are dimmed, and the canvas zooms to hold every box that is found
-  req F-10.7: Clearing the text, or pressing Home, shows every box bright and fits the whole diagram.
+  req F-10.7: Home clears the text, shows every box bright and fits the whole diagram.
+  req F-10.8:
+    when: the search input holds text
+    then: a reset button stands at its end in place of the search icon, and clears the text
+  req F-10.9: Clearing the text, by the reset button or by hand, shows every box bright and leaves the pan and zoom as they are.
 ```
 
 ## Acceptance
@@ -1053,6 +1058,14 @@ decision D-57: The operations column is split by a seam the reader drags, the li
   by: user:richburdon
   affects: [F-9.13, OperationList]
   why: The description had a fixed greatest height, so a long one scrolled in a small box while the list above it stood empty.
+```
+
+```mdl
+decision D-58: A search input has a reset button, and clearing the search of the types keeps the pan and zoom.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-7.15, F-10.7, F-10.8, F-10.9, SchemaDiagram, BrowserColumn]
+  why: A reader who clears a search is still looking at what it found, and a fit to the whole diagram takes that place away; Home is the control that fits.
 ```
 
 ## Appendix: Extension Definitions

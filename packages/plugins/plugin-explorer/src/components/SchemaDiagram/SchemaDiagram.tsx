@@ -303,7 +303,7 @@ const HomeFitter = ({ home, focusRef }: { home?: number; focusRef: RefObject<Foc
   return null;
 };
 
-/** Fits the boxes a search found whenever they change, and the whole drawing once nothing is searched for. */
+/** Fits the boxes a search found whenever they change; a search that is cleared leaves the camera where it is. */
 const MatchFitter = ({
   matches,
   focusRef,
@@ -324,8 +324,6 @@ const MatchFitter = ({
     focusRef.current = undefined;
     if (hasMatches) {
       return fitWhenSettled(() => commands.fitNodes(matches));
-    } else if (!matches) {
-      return fitWhenSettled(commands.fit);
     }
   }, [key]);
 

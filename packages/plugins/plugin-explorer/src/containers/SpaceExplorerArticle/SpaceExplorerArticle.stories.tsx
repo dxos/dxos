@@ -175,12 +175,41 @@ export const Search: Story = {
     await waitFor(() => expect(matchOf('org.dxos.type.person')).toBeNull(), LOAD);
     await waitFor(() => expect(matchOf('org.dxos.type.organization')).toBeNull(), LOAD);
 
+    const placeOf = (typename: string) => {
+      const box = canvasElement.querySelector(`[data-typename="${typename}"]`);
+      invariant(box, `no box for ${typename}`);
+      const { x, y, width } = box.getBoundingClientRect();
+      return [Math.round(x), Math.round(y), Math.round(width)].join(' ');
+    };
+    // The camera moves over several frames, so a place counts once it has held for a while.
+    const settle = async () => {
+      let place = placeOf('org.dxos.type.organization');
+      for (let held = 0; held < 6;) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const next = placeOf('org.dxos.type.organization');
+        held = next === place ? held + 1 : 0;
+        place = next;
+      }
+      return place;
+    };
+    const opened = await settle();
+
     // The test id is on the field, which holds the input beside its icon.
     const input = within(canvas.getByTestId('explorer.schema-search')).getByRole('textbox');
     await userEvent.type(input, 'website');
     await waitFor(() => expect(matchOf('org.dxos.type.organization')).toBe('true'));
     await expect(matchOf('org.dxos.type.person')).toBe('false');
 
+    // Reset clears the text and leaves the camera where the search put it.
+    const fitted = await settle();
+    await expect(fitted).not.toBe(opened);
+    await userEvent.click(canvas.getByTestId('explorer.schema-search.reset'));
+    await waitFor(() => expect(matchOf('org.dxos.type.person')).toBeNull());
+    await expect(input).toHaveValue('');
+    await expect(await settle()).toBe(fitted);
+
+    await userEvent.type(input, 'website');
+    await waitFor(() => expect(matchOf('org.dxos.type.organization')).toBe('true'));
     await userEvent.click(canvas.getByTestId('explorer.home'));
     await waitFor(() => expect(matchOf('org.dxos.type.person')).toBeNull());
     await expect(input).toHaveValue('');
