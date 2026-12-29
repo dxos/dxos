@@ -26487,9 +26487,6 @@ importers:
       '@dxos/echo-doc':
         specifier: workspace:*
         version: link:../../core/echo/echo-doc
-      '@dxos/echo-graphql':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-graphql
       '@dxos/echo-orm':
         specifier: workspace:*
         version: link:../../core/echo/echo-orm
@@ -26502,15 +26499,12 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/plugin-github':
+      '@dxos/react-client':
         specifier: workspace:*
-        version: link:../../plugins/plugin-github
+        version: link:../../sdk/react-client
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
-      '@dxos/react-ui-editor':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-editor
       '@dxos/react-ui-form':
         specifier: workspace:*
         version: link:../../ui/react-ui-form
@@ -26520,15 +26514,9 @@ importers:
       '@dxos/react-ui-masonry':
         specifier: workspace:*
         version: link:../../ui/react-ui-masonry
-      '@dxos/react-ui-query':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-query
       '@dxos/react-ui-search':
         specifier: workspace:*
         version: link:../../ui/react-ui-search
-      '@dxos/react-ui-syntax-highlighter':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
@@ -26566,6 +26554,9 @@ importers:
       '@dxos/compute':
         specifier: workspace:*
         version: link:../../core/compute/compute
+      '@dxos/echo-graphql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-graphql
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
@@ -26578,6 +26569,9 @@ importers:
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../../plugins/plugin-explorer
+      '@dxos/plugin-github':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-github
       '@dxos/plugin-openalex':
         specifier: workspace:*
         version: link:../../plugins/plugin-openalex
@@ -26590,9 +26584,15 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
-      '@dxos/react-client':
+      '@dxos/react-ui-editor':
         specifier: workspace:*
-        version: link:../../sdk/react-client
+        version: link:../../ui/react-ui-editor
+      '@dxos/react-ui-query':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-query
+      '@dxos/react-ui-syntax-highlighter':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/sql-sqlite':
         specifier: workspace:*
         version: link:../../common/sql-sqlite
