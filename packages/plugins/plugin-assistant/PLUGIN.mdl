@@ -139,6 +139,26 @@ component TracePanel
 ```
 
 ```mdl
+component SessionInspector
+  desc: |
+    Read-only inspector of a space's agents, their sessions and the threads of each, shown by a devtools
+    plugin through the `AssistantSurface.SessionInspector` role.
+  props:
+    space: Space
+  state:
+    selection: agent, session or thread
+  layout: |
+    ┌──────────────┬──────────────────────────────────────────────┐
+    │ ▾ agent      │ Chat  Details  State  Usage  Context  Events │
+    │   ▾ session  ├──────────────────────────────────────────────┤
+    │     main     │ the selected thread in the verbose view,     │
+    │     light    │ or one of the debug views                    │
+    │     subagent │                                              │
+    │ ▸ no agent   │                                              │
+    └──────────────┴──────────────────────────────────────────────┘
+```
+
+```mdl
 component AssistantSettings
   desc: Settings panel for configuring the AI model provider, model defaults, and chat view.
   props:
@@ -443,6 +463,23 @@ feat F-13: Context window
   req F-13.7: The last request is that of the thread the chat is opened on. A light thread's messages count once it has joined that thread, and a subagent's never do.
   req F-13.8: In code mode, skills whose instructions exceed the engine's budget count by name and description only.
   req F-13.9: An image counts as an image wherever it appears, never as its encoded text.
+```
+
+```mdl
+feat F-14: Session inspector
+  uses: [Chat, Message, SessionInspector]
+
+  req F-14.1: A tree lists the space's agents, each agent's sessions newest first, and each session's threads: main first, then the light, fork and subagent threads in the order they opened. A thread row shows the thread's kind and status.
+  req F-14.2: Sessions no agent owns are in a group of their own.
+  req F-14.3: A turn on main is part of the main thread and has no row. A thread opened inside another belongs to the outer one, and State lists it.
+  req F-14.4: A session's feed is read once its row is opened or selected, and never before.
+  req F-14.5: Chat shows the messages written in the selected thread in the verbose view, with nothing collapsed. Each message of a session is in exactly one thread.
+  req F-14.6: Details shows the ids, URIs and configuration of the selected agent, session or thread, and the stored object. For a thread it adds kind, status, owner, purpose, when it opened, what it waits on, what it opened beside, where it forks and how it merged.
+  req F-14.7: State shows what the agent decides its next step from (queued prompts, alarms, background tools, open turns, self-wakes, model, every thread) and the processes that work for the session on this device.
+  req F-14.8: Usage lists the tokens of each turn and their total, with the input read from the prompt cache. They are summed from the model calls recorded in the turn's messages.
+  req F-14.9: Context shows the context window breakdown of the thread's last request (F-13), the bound skills and objects, and the tools offered where they are known.
+  req F-14.10: Events shows the raw events of the selection as JSON: the latest ones, and earlier ones on demand.
+  req F-14.11: The inspector never writes to the feed or the database, and never starts an agent.
 ```
 
 ## Acceptance
@@ -1810,6 +1847,18 @@ decision D-94: The breakdown covers one thread's request, puts harness notes it 
   for: user:dmaretskyi
   affects: [F-13.6, F-13.7, F-13.9]
   why: Mixing in threads and subagents that the request did not hold, and base64 text, gave shares of nothing the model was sent.
+```
+
+```mdl
+decision D-95: A read-only inspector shows every agent, session and thread of a space, with the thread's conversation in the verbose view and the debug information beside it. plugin-assistant owns it and offers it as a surface role; plugin-devtools shows it as a page.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-14.1, F-14.2, F-14.3, F-14.4, F-14.5, F-14.6, F-14.7, F-14.8, F-14.9, F-14.10, F-14.11, SessionInspector]
+  why: The chat model and the trajectory reducers are plugin-assistant's, and a role lets a debugging plugin show the panel without importing them. plugin-assistant cannot add the debug page itself, since plugin-debug already depends on it through plugin-projects.
+  rejected:
+    - Showing the system prompt. Rendering it runs the operations the bound skills' templates call, which a panel that only reads must not do.
+    - Reading the trajectory through the chat's cached view. It stores checkpoints, which is a write.
 ```
 
 ## Appendix: Extension Definitions

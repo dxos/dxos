@@ -11,6 +11,7 @@ import type * as Agent from '@dxos/compute/Agent';
 import type * as Reducer from '@dxos/compute/Reducer';
 import type * as Trajectory from '@dxos/compute/Trajectory';
 import { type Database } from '@dxos/echo';
+import { type Space } from '@dxos/react-client/echo';
 import { type ThreadCardProps } from '@dxos/react-ui-assistant';
 import { type Message } from '@dxos/types';
 
@@ -63,3 +64,11 @@ export const ChatDetails: Role.Role<{
  * the lane itself and not an object; a plugin replaces the card by contributing a surface on this role.
  */
 export const ThreadCard: Role.Role<ThreadCardProps> = Role.make('org.dxos.plugin.assistant.role.threadCard');
+
+/**
+ * Role token for the read-only inspector of a space's agents, their sessions and the threads of each. It is a surface
+ * so that a debugging plugin can show it without importing the chat's internals.
+ */
+export const SessionInspector: Role.Role<{
+  space: Space;
+}> = Role.make('org.dxos.plugin.assistant.role.sessionInspector');
