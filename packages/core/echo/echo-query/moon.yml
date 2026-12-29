@@ -17,6 +17,15 @@ tasks:
       - src/parser/gen/query.ts
     tags:
       - prebuild
+  prebuild-lezer-oql:
+    command: pnpm exec lezer-generator --typeScript ./src/oql/oql.grammar -o ./src/oql/gen/oql.ts
+    inputs:
+      - src/oql/oql.grammar
+    outputs:
+      - src/oql/gen/oql.terms.ts
+      - src/oql/gen/oql.ts
+    tags:
+      - prebuild
   test:
     deps:
       - ~:#prebuild

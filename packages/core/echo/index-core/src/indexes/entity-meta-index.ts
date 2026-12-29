@@ -129,8 +129,9 @@ export const EntityMeta = Schema.Struct({
    */
   typeDXN: URI.Schema,
   deleted: Schema.Boolean,
-  source: Schema.NullOr(EID.Schema),
-  target: Schema.NullOr(EID.Schema),
+  /** Relation endpoints as written, of any scheme (nullable). */
+  source: Schema.NullOr(URI.Schema),
+  target: Schema.NullOr(URI.Schema),
   /** Parent object id (nullable). */
   parent: Schema.NullOr(EID.Schema),
   /** Caller-supplied domain identity from `meta.convergenceKey` (nullable); duplicates sharing one merge. */

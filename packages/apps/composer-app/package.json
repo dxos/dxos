@@ -145,6 +145,8 @@
     "@dxos/plugin-navtree": "workspace:*",
     "@dxos/plugin-observability": "workspace:*",
     "@dxos/plugin-onboarding": "workspace:*",
+    "@dxos/plugin-openalex": "workspace:*",
+    "@dxos/plugin-orm": "workspace:*",
     "@dxos/plugin-osrm": "workspace:*",
     "@dxos/plugin-payments": "workspace:*",
     "@dxos/plugin-pipeline": "workspace:*",

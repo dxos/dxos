@@ -9,7 +9,7 @@ import * as SchemaTransformation from 'effect/SchemaTransformation';
 import { Database, type Error as EchoError, Obj, Ref, type Type } from '@dxos/echo';
 import { EncodedReference } from '@dxos/echo-protocol';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
-import { EID, EntityId, SpaceId } from '@dxos/keys';
+import { EFK, EID, EntityId, SpaceId } from '@dxos/keys';
 import { trim } from '@dxos/util';
 
 /**
@@ -18,8 +18,8 @@ import { trim } from '@dxos/util';
  *
  * @internal
  */
-const ArtifactURI: Schema.Schema<string> & {
-  toEchoURI: (reference: ArtifactURI, owningSpaceId?: SpaceId) => EID.EID;
+const ArtifactURI: Schema.Codec<string> & {
+  toEchoURI: (reference: ArtifactURI, owningSpaceId?: SpaceId) => EID.EID | EFK.EFK;
   resolve: <S extends Type.AnyEntity>(
     schema: S,
     ref: ArtifactURI,
@@ -44,9 +44,13 @@ const ArtifactURI: Schema.Schema<string> & {
     '@dxn:org.dxos.type.calendar:0.1.0',
   ],
 }) {
-  static toEchoURI(reference: ArtifactURI, owningSpaceId?: SpaceId): EID.EID {
+  static toEchoURI(reference: ArtifactURI, owningSpaceId?: SpaceId): EID.EID | EFK.EFK {
     // Allow @ prefix for compatibility with in-text references.
     const stripped = reference.startsWith('@') ? reference.slice(1) : reference;
+    const address = EFK.tryParse(stripped);
+    if (address !== undefined) {
+      return address;
+    }
     if (stripped.startsWith('echo:') || stripped.startsWith('dxn:')) {
       return EID.parse(stripped);
     } else if (stripped.includes(':')) {
@@ -89,12 +93,16 @@ export const RefFromLLM = ArtifactURI.pipe(
     Ref.Ref(Obj.Unknown),
     SchemaTransformation.transform({
       decode: (fromA) => {
-        const eid = ArtifactURI.toEchoURI(fromA);
+        const uri = ArtifactURI.toEchoURI(fromA);
+        // The space and mount of a mapped row are part of its identity, so it has no local form.
+        if (EFK.isEFK(uri)) {
+          return EncodedReference.fromURI(uri);
+        }
         // Normalize to local form: strip any space authority so the ref resolves within the current
         // space context. The AI commonly sends echo://SPACE/ENTITY format (mirroring what it sees in
         // the database context), but cross-space resolution is not yet supported and the space ID
         // encoded in the URI is always the current space anyway.
-        return EncodedReference.fromURI(EID.toLocal(eid));
+        return EncodedReference.fromURI(EID.toLocal(uri));
       },
       encode: (toI) => EncodedReference.toURI(toI) as never,
     }),

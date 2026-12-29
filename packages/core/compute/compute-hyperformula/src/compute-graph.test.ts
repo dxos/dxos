@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { Trigger } from '@dxos/async';
+// Loads the services host that `TestBuilder` opens, or the first test spends its time limit on loading it.
+import '@dxos/client/testing';
 import * as Operation from '@dxos/compute/Operation';
 import * as Script from '@dxos/compute/Script';
 import { Obj } from '@dxos/echo';

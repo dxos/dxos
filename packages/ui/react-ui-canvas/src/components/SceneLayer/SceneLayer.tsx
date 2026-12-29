@@ -289,6 +289,8 @@ export const SceneLayer = memo(
     const linkWidth = (id: LinkId) => (lines.get(id)?.lineWidth ?? look.styleSet.link.width) * weight;
     // End markers keep the line's own weight whatever the set draws the link as, so an arrowhead stays crisp.
     const markerWidth = LINK_WIDTH * weight;
+    // Each end fills a box of `END_BOX` nominal units, so it scales with the grid and the shapes it joins.
+    const endSize = END_BOX * cell * (look.linkEndScale ?? 1);
     const canvasFill = canvasFillClass(look, 'opaque');
     // Everything but the portal being zoomed into fades with the zoom (see `layerOpacity`).
     const fadeStyle: CSSProperties | undefined = focus && focus.opacity < 1 ? { opacity: focus.opacity } : undefined;
@@ -311,7 +313,7 @@ export const SceneLayer = memo(
                   <Markers
                     key={ink.key}
                     id={`${markerId}-${ink.key}`}
-                    cell={cell}
+                    box={endSize}
                     ink={ink}
                     width={markerWidth}
                     canvasFill={canvasFill}
@@ -388,7 +390,7 @@ export const SceneLayer = memo(
                               dash={strokeDash(lines.get(link.id)?.stroke)}
                               linkId={link.id}
                               ends={linkMarkers(link)}
-                              endSize={END_BOX * cell}
+                              endSize={endSize}
                               markerWidth={markerWidth}
                             />
                           )}
@@ -718,20 +720,19 @@ const END_BOX = 0.25;
 /** The end markers, one per kind and end: a start marker points back along the path, an end marker along it. */
 type MarkersProps = {
   id: string;
-  cell: number;
+  /** An end's nominal size, in scene units. */
+  box: number;
   ink: LineInk;
   width: number;
   /** The canvas colour a hollow end is filled with, so the line stops at its rim. */
   canvasFill: string;
 };
 
-const Markers = ({ id, cell, ink, width, canvasFill }: MarkersProps) => {
+const Markers = ({ id, box, ink, width, canvasFill }: MarkersProps) => {
   const line = ink.classes;
   // A literal colour is set inline, over the default line's classes.
   const stroked: CSSProperties | undefined = ink.css !== undefined ? { stroke: ink.css } : undefined;
   const solid: CSSProperties | undefined = ink.css !== undefined ? { stroke: ink.css, fill: ink.css } : undefined;
-  // Each end fills a box of `END_BOX` nominal units, so it scales with the grid and the shapes it joins.
-  const box = END_BOX * cell;
   const arrow = markerFrame('arrow', box, width);
   const triangle = markerFrame('triangle', box, width);
   const circle = markerFrame('circle', box, width);
