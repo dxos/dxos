@@ -1,6 +1,6 @@
 # GitHub in GraphQL: fewer requests
 
-Status: option A is built; B, C and D are design. It follows [ORM-MOUNT.md](./ORM-MOUNT.md).
+Status: options A and B are built; C and D are design. It follows [ORM-MOUNT.md](./ORM-MOUNT.md).
 
 ## Where we are
 
@@ -110,7 +110,7 @@ paging reports have to be rebuilt for it, and a query that mixes a mounted type 
 
 ## Built
 
-Option A is built, in this PR.
+Options A and B are built, in this PR.
 
 - `@dxos/echo-graphql` answers a derived list field for all the parents of one list with one query (`src/batch.ts`).
   Each parent takes its own children from the answer, with its own `offset` and `limit`.
@@ -119,23 +119,28 @@ Option A is built, in this PR.
   can leave another short.
 - The GitHub profile sends several repositories or owners as one search. GitHub joins a repeated `repo:`, `user:` or
   `org:` by "or"; on the public API two repositories gave the sum of their counts.
+- The web adapter of `@dxos/echo-orm` keeps each record a service gave for 30 seconds (`recordTtl`), and answers a
+  read of the same row by its key from it (`src/http/RecordCache.ts`). A record is kept with the fields it was read
+  with, so a read that asks for more fields goes to the service.
 
-The query above now costs 11 requests: the three searches of issues are one. The cost of a search no longer grows
-with the parents. What is left is the repeated reads, which grow with the objects:
+B is in the adapter and not in the federator. The repeated reads come from separate queries of one GraphQL document
+(the root list, then the nested list that anchors on its rows), and the federator sees one query at a time, so it
+has no rows to pass on. The adapter of a source sees them all.
 
-| Requests | What                               | Why                                             |
-| -------- | ---------------------------------- | ----------------------------------------------- |
-| 1        | `/search/repositories`             | the root field                                  |
-| 1        | `/search/issues?q=… repo:… repo:…` | the issues of all three repositories            |
-| 3        | `/repos/{owner}/{repo}`            | each parent read again to anchor the issues     |
-| 4        | `/repos/{owner}/{repo}/issues/{n}` | each issue read again to anchor its relation    |
-| 2        | `/orgs/{login}`, `/users/{login}`  | each ref target, once                           |
+The query above now costs 4 requests, where it cost 13 and then 11:
+
+| Requests | What                               | Why                                  |
+| -------- | ---------------------------------- | ------------------------------------ |
+| 1        | `/search/repositories`             | the root field                       |
+| 1        | `/search/issues?q=… repo:… repo:…` | the issues of all three repositories |
+| 2        | `/orgs/{login}`, `/users/{login}`  | each ref target, once                |
+
+A row can be 30 seconds old when it is read by its key. A list always asks the service, and renews the records.
 
 ## Next
 
-1. B, in the federator: with it the query above costs 4 requests.
-2. C only if a measured use (the assistant's skill, a view) still spends its rate limit after B.
-3. D not at all, unless a product need for a single request appears.
+1. C only if a measured use (the assistant's skill, a view) still spends its rate limit.
+2. D not at all, unless a product need for a single request appears.
 
 ## Decided
 
@@ -143,3 +148,4 @@ with the parents. What is left is the repeated reads, which grow with the object
 2. A per-parent `limit` is cut here, and a list that fills what was read for it is reported truncated.
 3. Batching changes the echo-graphql spec (F-4.2, F-4.4, D-14) in this PR.
 4. The assistant's GitHub skill has a GraphQL tool.
+5. The repeated reads are skipped in this PR.

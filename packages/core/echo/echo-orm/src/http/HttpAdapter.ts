@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import * as Clock from 'effect/Clock';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
@@ -18,6 +19,7 @@ import * as SourceAdapter from '../SourceAdapter.ts';
 import { type Check, type Compiled, type ValueField, compile, spellKey } from './compile.ts';
 import { makeProbe, refusedValue, unknownNames, without } from './probe.ts';
 import { toRow } from './record.ts';
+import * as RecordCache from './RecordCache.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
 
 export type HttpAdapterOptions = {
@@ -26,22 +28,30 @@ export type HttpAdapterOptions = {
   fetch: (request: Request) => Promise<Response>;
   /** The API key, sent with every request, which must then go over https or to this machine. */
   key?: string;
+  /**
+   * How long, in milliseconds, a record the service gave stands in for a read of it by its key; 30 s unless set, and
+   * 0 asks the service every time. A query that follows a ref of a row a list just held then costs no request.
+   */
+  recordTtl?: number;
 };
 
 /** An adapter over the web API at `baseUrl`, which is read-only. */
-export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter => ({
-  // A web API lists neither its collections nor their fields.
-  introspect: () => Effect.succeed({ tables: [] }),
-  query: (request) => query(options, request),
-  mutate: () => Effect.fail(new SourceAdapter.NotSupportedError({ message: 'A web API source is read-only' })),
-  limits: () => ({
-    maxParams: options.profile.maxKeys,
-    maxStatementBytes: 8_000,
-    maxRowBytes: 1_000_000,
-    maxKeys: Limits.MAX_REQUESTS * keyBatchSize(options.profile),
-  }),
-  joinless: true,
-});
+export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter => {
+  const cache = RecordCache.make(options.recordTtl);
+  return {
+    // A web API lists neither its collections nor their fields.
+    introspect: () => Effect.succeed({ tables: [] }),
+    query: (request) => query(options, cache, request),
+    mutate: () => Effect.fail(new SourceAdapter.NotSupportedError({ message: 'A web API source is read-only' })),
+    limits: () => ({
+      maxParams: options.profile.maxKeys,
+      maxStatementBytes: 8_000,
+      maxRowBytes: 1_000_000,
+      maxKeys: Limits.MAX_REQUESTS * keyBatchSize(options.profile),
+    }),
+    joinless: true,
+  };
+};
 
 /**
  * Checks `mount` on its own, and when it has no issue asks the service whether it takes every collection, field,
@@ -154,6 +164,9 @@ type Context = {
   compiled: Compiled;
   profile: ServiceProfile.ServiceProfile;
   client: Client;
+  cache: RecordCache.RecordCache;
+  /** When the query began, which every record it reads is dated by. */
+  now: number;
 };
 
 type ReadResult = {
@@ -168,6 +181,7 @@ type Read = (window: Window, found: Found[]) => Effect.Effect<ReadResult, ReadEr
 
 const query = (
   options: HttpAdapterOptions,
+  cache: RecordCache.RecordCache,
   request: SourceAdapter.SourceQuery,
 ): Effect.Effect<SourceAdapter.SourceAnswer, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> =>
   Effect.gen(function* () {
@@ -175,7 +189,8 @@ const query = (
     const { profile } = options;
     const compiled = yield* Effect.fromResult(compile(request, profile));
     const { mapping, order, skip, limit } = compiled;
-    const context: Context = { request, compiled, profile, client: makeClient(options, mount.name) };
+    const now = yield* Clock.currentTimeMillis;
+    const context: Context = { request, compiled, profile, client: makeClient(options, mount.name), cache, now };
     const position = request.after && (yield* Effect.fromResult(parsePosition(order, request.after)));
     const { read, ordersHere } = yield* Effect.fromResult(makeRead(context));
 
@@ -265,13 +280,14 @@ const makeRead = (
 /** Reads lists one after another, each page by page. */
 const readList =
   (
-    { request, compiled, profile, client }: Context,
+    { request, compiled, profile, client, cache, now }: Context,
     batches: readonly Batch[],
     order: readonly ServiceProfile.HttpOrder[],
   ): Read =>
   (window, found) =>
     Effect.gen(function* () {
       const { plan, mapping } = compiled;
+      const scope = RecordCache.scopeOf(plan.collection, plan.select);
       const judge = makeJudge(request, compiled, batches);
       // A skip by page number would count the rows that are dropped here.
       const drops = compiled.firstKeyOf !== undefined || compiled.checks.length > 0 || batches.length > 1;
@@ -327,7 +343,10 @@ const readList =
             break;
           }
           const row = toRow(mapping, record);
-          const verdict = yield* readable(request, () => judge(row, batch));
+          const verdict = yield* readable(request, () => {
+            cache.set(scope, spellKey(mapping, Row.keyOf(mapping, row)[0]), record, now);
+            return judge(row, batch);
+          });
           if (verdict !== 'keep') {
             cut ||= verdict === 'hidden';
           } else if (skip > 0) {
@@ -343,10 +362,26 @@ const readList =
 
 /** Reads records by key, in the order of `keys`. */
 const readKeys =
-  ({ request, compiled, profile, client }: Context, keys: readonly string[]): Read =>
+  ({ request, compiled, profile, client, cache, now }: Context, keys: readonly string[]): Read =>
   (window, found) =>
     Effect.gen(function* () {
       const { plan, mapping } = compiled;
+      const scope = RecordCache.scopeOf(plan.collection, plan.select);
+      /** The records of a batch the service gave a moment ago, when it gave them all and nothing filters them. */
+      const recall = (batch: readonly string[]): Record<string, unknown>[] | undefined => {
+        if (plan.filters.length > 0) {
+          return undefined;
+        }
+        const records: Record<string, unknown>[] = [];
+        for (const key of batch) {
+          const record = cache.get(scope, key, now);
+          if (!record) {
+            return undefined;
+          }
+          records.push(record);
+        }
+        return records;
+      };
       const start = yield* Effect.fromResult(resumeKeys(mapping, keys, window.position));
       const token = isAscending(mapping, keys) ? ASCENDING_KEYS_TOKEN : KEYS_TOKEN;
 
@@ -366,7 +401,8 @@ const readKeys =
       let cut = false;
       for (let offset = start; offset < keys.length && found.length < window.wanted; offset += size) {
         const batch = keys.slice(offset, offset + size);
-        const { records, ...read } = yield* readBatch(batch);
+        const recalled = recall(batch);
+        const { records, ...read } = recalled ? { records: recalled } : yield* readBatch(batch);
         // A search that gave up early has not said the rest are absent.
         cut ||= 'cut' in read && read.cut === true;
         const rows = yield* readable(
@@ -374,10 +410,14 @@ const readKeys =
           () =>
             new Map(
               records
-                .map((record) => toRow(mapping, record))
-                .map((row) => ({ row, verdict: judge(row, 0) }))
+                .map((record) => ({ record, row: toRow(mapping, record) }))
+                .map(({ record, row }) => {
+                  const key = spellKey(mapping, Row.keyOf(mapping, row)[0]);
+                  cache.set(scope, key, record, now);
+                  return { key, row, verdict: judge(row, 0) };
+                })
                 .filter(({ verdict }) => verdict !== 'drop')
-                .map((entry) => [spellKey(mapping, Row.keyOf(mapping, entry.row)[0]), entry]),
+                .map(({ key, ...entry }) => [key, entry]),
             ),
         );
         for (const [index, key] of batch.entries()) {

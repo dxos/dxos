@@ -569,8 +569,9 @@ feat F-10: GitHub as a Mounted Source
 
   req F-10.12: The mounted types make a GraphQL schema (`Graphql.makeSchema` of @dxos/echo-graphql) with no change
     to the mount. A root field's `where` and `orderBy` are one GitHub search; a nested list of what references an
-    object (the issues of a repository) is one search for all its parents, and every object a query reaches is
-    read from its own address once.
+    object (the issues of a repository) is one search for all its parents. A row a search gave in the last 30
+    seconds is not read again from its own address; an object no search gave (an organization, an author) is
+    read from its address once.
 ```
 
 ## Acceptance
@@ -1267,4 +1268,13 @@ decision D-24: The assistant's GitHub search skill has a GraphQL tool, the Query
   affects: [F-10.11]
   why: The query tool reads one type at a time, so a question that joins types (the open issues of some repositories, with who opened each) took a call for each; one GraphQL query answers it, and since [D-23] a nested list is one search.
   rejected: A general GraphQL tool for every mounted source first, which leaves GitHub without one meanwhile.
+```
+
+```mdl
+decision D-25: A record GitHub gave in the last 30 seconds answers a read of the same row by its key.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10.12]
+  why: A query that walks a ref read each repository and each issue again by its key right after a search had given them, which was 7 of the 11 requests of the three-repository example; it now costs 4. The records are kept by the web adapter of @dxos/echo-orm, for every service it reads.
+  rejected: Passing the rows from one step of the federator to the next, which saves the same requests inside one query alone and not between the queries of one GraphQL document.
 ```

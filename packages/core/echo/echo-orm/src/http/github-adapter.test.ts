@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as TestClock from 'effect/testing/TestClock';
 
 import { Filter, Order, Query } from '@dxos/echo';
 import { Person } from '@dxos/types';
@@ -297,6 +298,41 @@ describe('github through the http adapter', () => {
         const repos = new Set(answer.objects.map((object) => Reflect.get(object, 'repo')));
         expect(repos).toEqual(new Set(['graph-0', 'server-4']));
       }),
+  );
+
+  it.effect('a row a search just gave is not asked for again by its key, for a while', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup();
+      const pulls = Query.select(Filter.type(Change));
+      const [listed] = (yield* ask(Query.select(Filter.type(Change, { state: 'open' })), { limit: 5 })).objects;
+      const key = `${listed.owner}/${listed.repo}/issues/${listed.number}`;
+      const byKey = { constrain: { keys: [[key]] } };
+      expect(service.requests).toHaveLength(1);
+
+      const [again] = (yield* ask(pulls, byKey)).objects;
+      expect(again).toMatchObject({ id: listed.id, number: listed.number });
+      expect(service.requests).toHaveLength(1);
+
+      // The fields a search leaves out are read from the record itself.
+      const [whole] = (yield* ask(pulls, { ...byKey, detail: true })).objects;
+      expect(whole.additions).toBeDefined();
+      expect(service.requests).toHaveLength(2);
+
+      yield* TestClock.adjust('31 seconds');
+      yield* ask(pulls, byKey);
+      expect(service.requests).toHaveLength(3);
+    }),
+  );
+
+  it.effect('with no time to keep a record, each read by key is a request', ({ expect }) =>
+    Effect.gen(function* () {
+      const { service, ask } = setup({}, {}, { recordTtl: 0 });
+      const [listed] = (yield* ask(Query.select(Filter.type(Repository, { language: 'Go' })), { limit: 1 })).objects;
+      const key = `${listed.owner}/${listed.name}`;
+      yield* ask(Query.select(Filter.type(Repository)), { constrain: { keys: [[key]] } });
+      expect(service.requests).toHaveLength(2);
+      expect(service.requests.at(-1)).toBe(`/repos/${key}`);
+    }),
   );
 
   it.effect('the token is sent in a header, and is in no address and no error', ({ expect }) =>

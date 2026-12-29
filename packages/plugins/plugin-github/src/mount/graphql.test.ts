@@ -137,16 +137,17 @@ describe('GraphQL over the GitHub mount', () => {
     );
   });
 
-  test('a nested query costs one search for each list, and a read of each object it reaches', async ({ expect }) => {
+  test('a nested query costs one search for each list, and a read of each object no list gave', async ({ expect }) => {
     const { service, run } = await setup();
     const { data, extensions } = await run(NESTED);
     const { repo: repos } = Schema.decodeUnknownSync(NestedResult)(data);
     const issues = repos.flatMap((repo) => repo.issueByRepository);
     const authors = new Set(issues.flatMap(({ issueAuthor }) => issueAuthor.map(({ target }) => target.nickname)));
     const owners = new Set(repos.map(({ owner }) => owner));
-    // A search for the root and one for the issues of all of it; then each repository and each issue kept is read
-    // by its key, and each organization and author once.
-    expect(service.requests).toHaveLength(2 + owners.size + repos.length + issues.length + authors.size);
+    // A search for the root and one for the issues of all of it, whose rows are not read again by their keys; an
+    // organization and an author are in no list, so each is read once.
+    expect(service.requests).toHaveLength(2 + owners.size + authors.size);
+    expect(service.requests.filter((request) => request.startsWith('/repos/'))).toEqual([]);
     // The open issues of the three fit the page read for them.
     expect(extensions).toBeUndefined();
   });
