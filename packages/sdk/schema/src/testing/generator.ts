@@ -26,9 +26,9 @@ import { log } from '@dxos/log';
 import { getDeep } from '@dxos/util';
 
 /**
- * Decouples from random.
+ * Decouples from random: a tree of generator functions that a `GeneratorAnnotation` names by dotted path.
  */
-export type ValueGenerator<T = any> = Record<string, () => T>;
+export type ValueGenerator = Record<string, unknown>;
 
 const randomBoolean = (p = 0.5) => Math.random() <= p;
 const randomElement = <T>(elements: T[]): T => elements[Math.floor(Math.random() * elements.length)];

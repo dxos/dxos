@@ -1,0 +1,116 @@
+//
+// Lezer grammar for OQL; the editor reads it to highlight, never to compile.
+//
+
+@precedence { not, and @left, or @left }
+
+@top Statement { Select (SetOperator Select)* }
+
+Select {
+  SELECT DISTINCT? Projection
+  FromClause
+  WhereClause? GroupByClause? OrderByClause? LimitClause? OffsetClause?
+}
+
+SetOperator { UNION | EXCEPT }
+
+Projection { Star | commaSep<projectionItem> }
+
+projectionItem { Aggregate | Path | Alias }
+
+Aggregate {
+  (COUNT "(" Star ")" | (MIN | MAX | SUM) "(" Path ")") (AS Name)?
+}
+
+FromClause { FROM commaSep<FromItem> }
+
+FromItem { source AS? Alias }
+
+source { TypeSource | ANY | Path | Hierarchy | RelationSource }
+
+TypeSource { "/" TypeName }
+
+Hierarchy { (CHILDREN | PARENT) "(" Alias ")" }
+
+RelationSource {
+  Alias (ArrowOpenOut relationLabel? ArrowCloseOut | ArrowOpenIn relationLabel? ArrowCloseIn)
+}
+
+relationLabel { Alias ":" TypeName? | TypeName }
+
+WhereClause { WHERE expr }
+
+GroupByClause { GROUP BY commaSep<Path> }
+
+OrderByClause { ORDER BY commaSep<OrderTerm> }
+
+OrderTerm { (Path | Name) (ASC | DESC)? }
+
+LimitClause { LIMIT Number }
+
+OffsetClause { OFFSET Number }
+
+expr {
+  Or { expr !or OR expr } |
+  And { expr !and AND expr } |
+  Not { !not NOT expr } |
+  Paren { "(" expr ")" } |
+  Comparison { Path CompareOp value } |
+  InSet { Path IN SET "(" commaSep<value> ")" } |
+  InQuery { Path IN "(" Select ")" } |
+  Call { (IS_DEFINED | IS_UNDEFINED) "(" Path ")" | (HAS_TAG | MATCHES) "(" Alias "," String ")" }
+}
+
+value { String | Number | TRUE | FALSE | NULL | Parameter }
+
+Parameter { "$" Number }
+
+Path { Alias ("." PropertyName)+ }
+
+TypeName { Identifier ("." Identifier)* }
+
+Alias { Identifier }
+
+PropertyName { Identifier }
+
+Name { Identifier }
+
+commaSep<content> { content ("," content)* }
+
+@skip { space | LineComment | BlockComment }
+
+// Keywords are case-insensitive, and a keyword is a plain name wherever the grammar takes none.
+@external specialize {Identifier} keyword from "../oql-tokens.ts" {
+  SELECT, DISTINCT, FROM, WHERE, GROUP, ORDER, BY, LIMIT, OFFSET, UNION, EXCEPT, AS, AND, OR, NOT, IN, SET,
+  ASC, DESC, TRUE, FALSE, NULL, ANY, CHILDREN, PARENT, COUNT, MIN, MAX, SUM, IS_DEFINED, IS_UNDEFINED,
+  HAS_TAG, MATCHES
+}
+
+@tokens {
+  Identifier { $[a-zA-Z_] $[a-zA-Z0-9_]* }
+
+  String { "'" (!['] | "''")* "'" }
+
+  Number { "-"? @digit+ ("." @digit+)? }
+
+  LineComment { "--" ![\n]* }
+
+  BlockComment { "/*" blockCommentRest }
+  blockCommentRest { ![*] blockCommentRest | "*" blockCommentAfterStar }
+  blockCommentAfterStar { "/" | "*" blockCommentAfterStar | ![/*] blockCommentRest }
+
+  space { @whitespace+ }
+
+  Star { "*" }
+
+  ArrowOpenOut { "-[" }
+  ArrowCloseOut { "]->" }
+  ArrowOpenIn { "<-[" }
+  ArrowCloseIn { "]-" }
+
+  CompareOp { "=" | "<>" | "!=" | "<=" | ">=" | "<" | ">" }
+
+  "(" ")" "," "." "/" "$" ":"
+
+  @precedence { BlockComment, LineComment, Number, ArrowOpenOut, ArrowOpenIn, ArrowCloseOut, ArrowCloseIn, CompareOp, "/" }
+}

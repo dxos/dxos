@@ -161,7 +161,7 @@ type CompileOptions
     types?: (name: string) → Type | URI | undefined   # resolves `/name` [F-2.2]
     tags?: Tag.Map                                    # resolves a `HAS_TAG` label [F-5.3]
     params?: unknown[]                                # values for `$1`, `$2`, … [F-4.5]
-    scope?: Scope | Scope[]                           # where the query runs [F-7]
+    scope?: Scope[]                                   # where the query runs [F-7]
 ```
 
 ## Services
@@ -202,7 +202,7 @@ component Printer
 ```mdl
 component EditorGrammar
   desc: >
-    A Lezer grammar of the same language, for highlighting in `QueryEditor`. It never produces a
+    A Lezer grammar of the same language, for highlighting in `OqlEditor`. It never produces a
     `Statement`; the `Parser` does.
 ```
 
@@ -291,7 +291,7 @@ feat F-6: Aggregates, order and windows
 
   req F-6.4: A path in `GROUP BY`, in `ORDER BY` or inside an aggregate has one segment. A dotted path there is a compile error.
 
-  req F-6.5: `LIMIT n` maps to `limit`, and `OFFSET n` to `skip`.
+  req F-6.5: `LIMIT n` maps to `limit`, and `OFFSET n` to `skip`. Either one after an aggregate is a compile error.
 
   req F-6.6: `q1 UNION q2` maps to `Query.all`, and `q1 EXCEPT q2` to `Query.without`.
 ```
@@ -329,7 +329,7 @@ feat F-9: Printing
 feat F-10: Editor highlighting
   uses: [EditorGrammar]
 
-  req F-10.1: `QueryEditor` highlights OQL with the `EditorGrammar`. Every text the `Parser` accepts, the grammar parses without an error node.
+  req F-10.1: `OqlEditor` highlights OQL with the `EditorGrammar` and underlines the first error. Every text the `Parser` accepts, the grammar parses without an error node.
 ```
 
 ## Engine limits
@@ -566,4 +566,24 @@ decision D-15: `QueryEditor`'s OQL highlighting is shown in a story that runs qu
   date: 2026-12-28
   by: user:richburdon
   affects: [F-10]
+```
+
+```mdl
+decision D-16: OQL is edited in its own component, `OqlEditor`, which underlines the first parse or compile error. Fills in [D-15].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [EditorGrammar, F-10.1]
+  why: `QueryEditor` is a one-line editor bound to the search-bar language, with tag chips and completions that OQL text does not have.
+  rejected:
+    - A language switch on `QueryEditor`.
+```
+
+```mdl
+decision D-17: `CompileOptions.scope` is a list of scopes, and `LIMIT` or `OFFSET` after an aggregate is a compile error. Fills in [D-11] and [D-13].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CompileOptions, F-6.5]
+  why: A query's `from` takes a list, so one shape needs no branch; an aggregate yields rows the engine does not page.
 ```
