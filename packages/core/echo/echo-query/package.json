@@ -30,7 +30,8 @@
     "@dxos/keys": "workspace:*",
     "@dxos/node-std": "workspace:*",
     "@lezer/common": "catalog:",
-    "@lezer/lr": "catalog:"
+    "@lezer/lr": "catalog:",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@lezer/generator": "catalog:",

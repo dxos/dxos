@@ -29,6 +29,16 @@ export class Product extends Type.makeObject<Product>(DXN.make('com.example.type
   }),
 ) {}
 
+/** One product of an order of the `sales` database. */
+export class OrderItem extends Type.makeObject<OrderItem>(DXN.make('com.example.type.orderItem', '0.1.0'))(
+  Schema.Struct({
+    order: Ref.Ref(Order),
+    product: Ref.Ref(Product),
+    quantity: Schema.Number,
+    unitPrice: Schema.Number,
+  }),
+) {}
+
 const mappedType = (type: Type.AnyEntity) => ({
   typename: Type.getTypename(type),
   version: Type.getVersion(type),
@@ -109,6 +119,18 @@ export const salesMount: Mount.Mount = {
       fields: [
         { kind: 'column', field: 'label', column: 'label' },
         { kind: 'column', field: 'price', column: 'price_cents' },
+      ],
+    },
+    {
+      ...mappedType(OrderItem),
+      table: 'order_items',
+      id: { kind: 'hash', columns: ['order_no', 'product_id'] },
+      writable: false,
+      fields: [
+        { kind: 'ref', field: 'order', columns: ['order_no'], target: Type.getTypename(Order) },
+        { kind: 'ref', field: 'product', columns: ['product_id'], target: Type.getTypename(Product) },
+        { kind: 'column', field: 'quantity', column: 'quantity' },
+        { kind: 'column', field: 'unitPrice', column: 'unit_price_cents' },
       ],
     },
   ],

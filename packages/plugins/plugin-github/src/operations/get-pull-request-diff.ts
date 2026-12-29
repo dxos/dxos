@@ -20,18 +20,19 @@ const handler: Operation.WithHandler<typeof GitHubOperation.GetPullRequestDiff> 
         const { pullRequest, db } = yield* resolvePullRequest(ref);
         const credentials = yield* githubReadCredentials().pipe(Effect.provide(Database.layer(db)));
         const { owner, repo, number } = pullRequest;
-        const [before, diff, after] = yield* Effect.all(
-          [
-            GitHubApi.fetchPullRequest(owner, repo, number),
-            GitHubApi.fetchPullRequestDiff(owner, repo, number),
-            GitHubApi.fetchPullRequest(owner, repo, number),
-          ],
-          { concurrency: 1 },
-        ).pipe(Effect.provide(credentials));
-        // A push between the reads would pair the diff with another commit's line numbers, so the
-        // commit is only reported when the head held still across the diff.
-        const commit = before.head?.sha;
-        return { diff, ...(commit && commit === after.head?.sha ? { commit } : {}) };
+        const readHead = GitHubApi.fetchPullRequest(owner, repo, number).pipe(Effect.map(({ head }) => head?.sha));
+        return yield* Effect.gen(function* () {
+          let commit = yield* readHead;
+          while (true) {
+            const diff = yield* GitHubApi.fetchPullRequestDiff(owner, repo, number);
+            const head = yield* readHead;
+            if (head === commit) {
+              return { diff, ...(commit ? { commit } : {}) };
+            }
+            // GitHub does not say which commit a diff is of, so one read across a push is read again.
+            commit = head;
+          }
+        }).pipe(Effect.provide(credentials));
       }, Effect.provide(FetchHttpClient.layer)),
     ),
   );

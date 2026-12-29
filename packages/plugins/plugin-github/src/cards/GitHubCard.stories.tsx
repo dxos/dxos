@@ -6,15 +6,31 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useMemo } from 'react';
 import { expect, within } from 'storybook/test';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as Capability from '@dxos/app-framework/Capability';
+import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
 import { Obj } from '@dxos/echo';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
+import { PullRequest as PullRequestType } from '@dxos/types';
 
-import { createIssue, createPullRequest, createRepo } from '../testing/index.ts';
+import { translations } from '#translations';
+
+import { copyReviews } from '../pull-request.ts';
+import {
+  APPROVAL_FIXTURES,
+  FIXTURE_HEAD,
+  FIXTURE_UPDATED_AT,
+  createIssue,
+  createPullRequest,
+  createRepo,
+} from '../testing/index.ts';
 import { GitHubCard } from './GitHubCard.tsx';
+import { PullRequestCardIcon } from './PullRequestCard.tsx';
 
 const subjects = {
   repo: createRepo,
@@ -49,7 +65,7 @@ const meta = {
     kind: { control: 'select', options: Object.keys(subjects) },
   },
   decorators: [withTheme(), withLayout({ layout: 'centered' }), withPluginManager()],
-  parameters: { layout: 'centered' },
+  parameters: { layout: 'centered', translations },
 } satisfies Meta<typeof DefaultStory>;
 
 export default meta;
@@ -161,5 +177,58 @@ export const TestPopover: Story = {
     const top = (header?.getBoundingClientRect().top ?? 0) - (cardRect?.top ?? 0);
     const bottom = (cardRect?.bottom ?? 0) - (rows.at(-1)?.getBoundingClientRect().bottom ?? 0);
     await expect(Math.abs(bottom - top)).toBeLessThanOrEqual(2);
+  },
+};
+
+/** Each way a pull request can stand with the people who answered it, beside its state. */
+const ApprovalsStory = () => {
+  const subjects = useMemo(
+    () =>
+      (['none', 'approved', 'outdated', 'changesRequested'] as const).map((approval) => {
+        const pullRequest = createPullRequest();
+        Obj.update(pullRequest, (pullRequest) => {
+          pullRequest.state = approval === 'approved' ? 'merged' : 'open';
+          pullRequest.headSha = FIXTURE_HEAD;
+          pullRequest.updatedAt = FIXTURE_UPDATED_AT;
+          pullRequest.reviews = copyReviews(APPROVAL_FIXTURES[approval]);
+        });
+        return pullRequest;
+      }),
+    [],
+  );
+  return (
+    <Layout.Flex gap='md' align='start' wrap classNames='max-w-[50rem]'>
+      {subjects.map((subject) => (
+        <ObjectCard.Root key={subject.id} classNames='dx-card-popover dx-card-min-width'>
+          <ObjectCard.Header subject={subject}>{Obj.getLabel(subject)}</ObjectCard.Header>
+          <GitHubCard role='card--content' subject={subject} />
+        </ObjectCard.Root>
+      ))}
+    </Layout.Flex>
+  );
+};
+
+export const Approvals: Story = {
+  args: { kind: 'pr' },
+  decorators: [
+    withPluginManager({
+      capabilities: [
+        Capability.contribute(
+          Capabilities.ReactSurface,
+          Surface.create({
+            id: 'pullRequestCardIcon',
+            filter: AppSurface.object(AppSurface.CardIcon, PullRequestType.PullRequest),
+            component: PullRequestCardIcon,
+            props: ({ role, data: { subject } }) => ({ role, subject }),
+          }),
+        ),
+      ],
+    }),
+  ],
+  render: () => <ApprovalsStory />,
+  play: async ({ canvasElement }) => {
+    const tags = await within(canvasElement).findAllByTestId('pull-request.approval');
+    await expect(tags.map((tag) => tag.dataset.approval)).toEqual(['unconfirmed', 'outdated', 'changes_requested']);
+    await expect(within(canvasElement).getByText('merged')).toBeVisible();
   },
 };

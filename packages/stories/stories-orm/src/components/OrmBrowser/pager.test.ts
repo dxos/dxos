@@ -5,12 +5,12 @@
 import { describe, expect, test } from 'vitest';
 
 import { Obj } from '@dxos/echo';
+import { type Projection } from '@dxos/echo-orm';
 import { Organization } from '@dxos/types';
 
-import { type PageRequest, type QueryPage } from '../../orm/index.ts';
 import { makePager } from './pager.ts';
 
-const pageOf = (name: string, next?: string): QueryPage => ({
+const pageOf = (name: string, next?: string): Projection.QueryPage => ({
   objects: [Obj.make(Organization.Organization, { name })],
   next,
   sources: [],
@@ -23,14 +23,14 @@ const pageOf = (name: string, next?: string): QueryPage => ({
 /** A pager whose requests are answered by hand, so that answers can come late and out of order. */
 const setup = () => {
   const requests: {
-    request: PageRequest;
+    request: Projection.PageRequest;
     signal: AbortSignal;
-    resolve: (page: QueryPage) => void;
+    resolve: (page: Projection.QueryPage) => void;
     reject: (cause: Error) => void;
   }[] = [];
   const pager = makePager(
     (request, signal) =>
-      new Promise<QueryPage>((resolve, reject) => requests.push({ request, signal, resolve, reject })),
+      new Promise<Projection.QueryPage>((resolve, reject) => requests.push({ request, signal, resolve, reject })),
     Obj.instanceOf(Organization.Organization),
   );
   return { pager, requests, names: () => pager.getState().objects.map(({ name }) => name) };

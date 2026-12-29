@@ -17,7 +17,15 @@ import * as MountIdStore from './MountIdStore.ts';
 import * as RowId from './RowId.ts';
 import * as SourceAdapter from './SourceAdapter.ts';
 import * as SqliteAdapter from './sqlite/SqliteAdapter.ts';
-import { type FixtureSize, Product, Order as SalesOrder, crmMount, makeSources, salesMount } from './testing/index.ts';
+import {
+  type FixtureSize,
+  OrderItem,
+  Product,
+  Order as SalesOrder,
+  crmMount,
+  makeSources,
+  salesMount,
+} from './testing/index.ts';
 
 const SPACE = SpaceId.random();
 
@@ -45,6 +53,7 @@ const organizations = Query.select(Filter.type(Organization.Organization));
 const people = Query.select(Filter.type(Person.Person));
 const orders = Query.select(Filter.type(SalesOrder));
 const products = Query.select(Filter.type(Product));
+const items = Query.select(Filter.type(OrderItem));
 
 const byId = (...ids: readonly string[]) => Query.select(Filter.id(...ids.map((id) => EntityId.make(id))));
 
@@ -678,6 +687,34 @@ describe('Federator', () => {
       const target = yield* federator.query({ query: byId(entityId ?? '').ast });
       expect(target.rows).toHaveLength(1);
       expect(target.rows[0]['@meta']).toEqual({ keys: [{ source: 'sales', id: 'orders/SO-000007' }] });
+    }),
+  );
+
+  it.effect('rows with a key of two columns are paged, found by id and address, and their refs resolve', () =>
+    Effect.gen(function* () {
+      const { federator, sales } = yield* makeFixture({ spaceId: SPACE });
+      const [{ total }] = yield* sales<{ total: number }>`SELECT count(*) AS total FROM order_items`;
+      const pages = yield* walk(federator, items, 7);
+      const ids = idsOf(pages);
+      expect(ids).toHaveLength(total);
+      expect(new Set(ids).size).toBe(total);
+
+      const [item] = rowsOf(pages);
+      expect((yield* federator.query({ query: byId(item.id).ast })).rows).toEqual([item]);
+      const [, , itemType] = salesMount.types;
+      const [key] = yield* sales<{ order_no: string; product_id: string }>`
+        SELECT order_no, product_id FROM order_items ORDER BY order_no, product_id LIMIT 1
+      `;
+      const address = RowId.address(SPACE, salesMount, itemType, [key.order_no, key.product_id]);
+      expect(address).toBe(`echo-fk:${SPACE}:sales:order_items%2F${key.order_no}%2C${key.product_id}`);
+      expect((yield* federator.read([address])).rows).toEqual([item]);
+
+      const order = yield* federator.query({ query: byId(item.id).reference('order').ast });
+      expect(order.rows.map((row) => row['@meta'])).toEqual([
+        { keys: [{ source: 'sales', id: `orders/${key.order_no}` }] },
+      ]);
+      const product = yield* federator.query({ query: byId(item.id).reference('product').ast });
+      expect(idsOf([product])).toEqual([key.product_id]);
     }),
   );
 

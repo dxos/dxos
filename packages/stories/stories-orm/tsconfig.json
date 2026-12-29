@@ -19,16 +19,31 @@
       "path": "../../common/async"
     },
     {
-      "path": "../../common/context"
+      "path": "../../common/effect"
     },
     {
-      "path": "../../common/effect"
+      "path": "../../common/errors"
     },
     {
       "path": "../../common/keys"
     },
     {
       "path": "../../common/sql-sqlite"
+    },
+    {
+      "path": "../../common/util"
+    },
+    {
+      "path": "../../core/compute/ai"
+    },
+    {
+      "path": "../../core/compute/assistant"
+    },
+    {
+      "path": "../../core/compute/compute"
+    },
+    {
+      "path": "../../core/compute/link"
     },
     {
       "path": "../../core/echo/echo"
@@ -43,13 +58,31 @@
       "path": "../../core/echo/echo-orm"
     },
     {
-      "path": "../../core/echo/echo-protocol"
-    },
-    {
       "path": "../../core/mesh/edge-client"
     },
     {
       "path": "../../core/protocols"
+    },
+    {
+      "path": "../../plugins/plugin-client"
+    },
+    {
+      "path": "../../plugins/plugin-explorer"
+    },
+    {
+      "path": "../../plugins/plugin-openalex"
+    },
+    {
+      "path": "../../plugins/plugin-orm"
+    },
+    {
+      "path": "../../plugins/plugin-testing"
+    },
+    {
+      "path": "../../sdk/app-framework"
+    },
+    {
+      "path": "../../sdk/app-toolkit"
     },
     {
       "path": "../../sdk/react-client"
@@ -77,6 +110,12 @@
     },
     {
       "path": "../../ui/ui-editor"
+    },
+    {
+      "path": "../stories-assistant"
+    },
+    {
+      "path": "../storybook-testing"
     }
   ]
 }

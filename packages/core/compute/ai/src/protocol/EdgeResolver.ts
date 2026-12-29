@@ -44,9 +44,12 @@ export const make = <R = never>(
           return Layer.unwrap(Effect.fail(new AiModelNotAvailableError(model)));
         }
         const base = Layer.succeedContext(context);
+        // EDGE's own catalog can be older than the app's, and its fallback is too small for a model that thinks.
+        const maxOutputTokens = info.characteristics?.maxTokens;
         const client = options.client ? options.client(info).pipe(Layer.provide(base)) : base;
         return AiProtocolClient.layer({
           model,
+          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
           ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
           ...(resolveOptions?.thinking !== undefined ? { thinking: resolveOptions.thinking } : {}),
         }).pipe(Layer.provide(client));

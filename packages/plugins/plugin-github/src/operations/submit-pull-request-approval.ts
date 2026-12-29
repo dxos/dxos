@@ -18,11 +18,12 @@ import { githubWriteCredentials, resolvePullRequest } from './pull-request.ts';
 const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApproval> =
   GitHubOperation.SubmitPullRequestApproval.pipe(
     Operation.withHandler(
-      Effect.fn(function* ({ pullRequest: ref, body }) {
+      Effect.fn(function* ({ pullRequest: ref, body, commit: seen }) {
         const { pullRequest, db } = yield* resolvePullRequest(ref);
         const credentials = yield* githubWriteCredentials().pipe(Effect.provide(Database.layer(db)));
         const { owner, repo, number } = pullRequest;
-        const review = yield* GitHubApi.approvePullRequest(owner, repo, number, body).pipe(
+        const commit = seen ?? pullRequest.headSha;
+        const review = yield* GitHubApi.approvePullRequest(owner, repo, number, { body, commit }).pipe(
           Effect.provide(credentials),
           Effect.asSome,
           // Only a refusal to review becomes a comment; every other failure stays a failure.
@@ -32,9 +33,12 @@ const handler: Operation.WithHandler<typeof GitHubOperation.SubmitPullRequestApp
           return { reviewId: review.value.id, commented: false };
         }
 
-        const comment = yield* GitHubApi.createIssueComment(owner, repo, number, approvalCommentBody(body)).pipe(
-          Effect.provide(credentials),
-        );
+        const comment = yield* GitHubApi.createIssueComment(
+          owner,
+          repo,
+          number,
+          approvalCommentBody(body, commit),
+        ).pipe(Effect.provide(credentials));
         return { commentId: comment.id, url: comment.html_url ?? undefined, commented: true };
       }, Effect.provide(FetchHttpClient.layer)),
     ),

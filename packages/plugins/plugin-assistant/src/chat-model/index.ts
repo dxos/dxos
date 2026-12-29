@@ -3,6 +3,7 @@
 //
 
 export { getBlockInfo, getTurn } from './block-info.ts';
+export { feedTrajectory } from './feed-trajectory.ts';
 export * from './outbox.ts';
 export * from './presets.ts';
 export * from './chat-model.ts';

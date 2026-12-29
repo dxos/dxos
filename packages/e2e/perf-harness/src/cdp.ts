@@ -19,6 +19,8 @@ import { type TargetKind } from './types.ts';
  * Adopted from `composer-app/scripts/memory/measure.mjs`, which hit the same wall first.
  */
 type Pending = {
+  /** The session the request went to; absent for the socket's own target. */
+  sessionId?: string;
   resolve: (value: any) => void;
   reject: (error: Error) => void;
   timer?: ReturnType<typeof setTimeout>;
@@ -62,13 +64,15 @@ export class Cdp {
     });
     const transport: Transport = { ws, nextId: 0, pending: new Map(), listeners: new Map() };
 
-    // Otherwise every in-flight request awaits a socket that will never answer.
-    const fail = (reason: string) => {
-      for (const { reject, timer } of transport.pending.values()) {
-        clearTimeout(timer);
-        reject(new Error(reason));
+    // Otherwise every in-flight request awaits a socket, or a session, that will never answer.
+    const fail = (reason: string, isAffected: (request: Pending) => boolean = () => true) => {
+      for (const [id, request] of transport.pending) {
+        if (isAffected(request)) {
+          transport.pending.delete(id);
+          clearTimeout(request.timer);
+          request.reject(new Error(reason));
+        }
       }
-      transport.pending.clear();
     };
     ws.addEventListener('close', () => fail('CDP socket closed'));
     ws.addEventListener('error', () => fail('CDP socket error'));
@@ -80,6 +84,9 @@ export class Cdp {
         clearTimeout(pending.timer);
         message.error ? pending.reject(new Error(String(message.error.message))) : pending.resolve(message.result);
       } else if (message.method) {
+        if (message.method === 'Target.detachedFromTarget') {
+          fail('CDP session detached', ({ sessionId }) => sessionId === message.params.sessionId);
+        }
         for (const listener of transport.listeners.get(listenerKey(message.sessionId, message.method)) ?? []) {
           listener(message.params);
         }
@@ -138,7 +145,7 @@ export class Cdp {
               pending.delete(id);
               reject(new Error(`CDP ${method} timed out after ${timeoutMs} ms`));
             }, timeoutMs);
-      pending.set(id, { resolve, reject, timer });
+      pending.set(id, { sessionId: this.#sessionId, resolve, reject, timer });
       try {
         ws.send(
           JSON.stringify({

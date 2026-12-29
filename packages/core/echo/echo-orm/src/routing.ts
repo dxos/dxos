@@ -53,7 +53,7 @@ export const filterMappings = (
 };
 
 /** An unversioned type name matches every version. */
-export const matchesType = (mapping: Mount.TypeMapping, typename: string): boolean => {
+export const matchesType = (mapping: Pick<Mount.TypeMapping, 'typename' | 'version'>, typename: string): boolean => {
   const dxn = DXN.tryMake(typename);
   if (!dxn || DXN.getName(dxn) !== mapping.typename) {
     return false;

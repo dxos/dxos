@@ -78,7 +78,8 @@ The code already says _what_ it does; a comment that restates that is noise.
   requested", "changed to…"). State the current invariant as if it always was.
 - Delete a comment that a competent reader gets from the code itself. Prefer a
   clearer name or signature over a comment that compensates for an unclear one.
-- End with a period. JSDoc public functions.
+- End with a period. JSDoc every exported declaration and each public member of it, however obvious
+  (rule `jsdoc-every-exported-api`); one sentence is enough.
 - **Before every commit/PR**, audit the comments in your diff:
   `git diff origin/main | grep -nE '^\+\s*(//|\*|/\*)'`. Re-read each added line
   and cut it to its load-bearing clause — or delete it. A verbose comment is the

@@ -7,20 +7,21 @@ import type * as Scope from 'effect/Scope';
 import { describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
-import { Product, Order as SalesOrder, crmMount } from '@dxos/echo-orm/testing';
+import { Projection } from '@dxos/echo-orm';
+import { OrderItem, Product, Order as SalesOrder, crmMount } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EFK, SpaceId } from '@dxos/keys';
 import { Organization, Person } from '@dxos/types';
 
 import { countRows, mounts, openSources } from '../testing/index.ts';
-import { makeProjection } from './projection.ts';
 
 const refResolver = new StaticRefResolver()
   .addSchema(Organization.Organization)
   .addSchema(Person.Person)
   .addSchema(SalesOrder)
-  .addSchema(Product);
+  .addSchema(Product)
+  .addSchema(OrderItem);
 
 const open = Effect.gen(function* () {
   const { sources, adapters, ids } = yield* openSources({
@@ -29,7 +30,7 @@ const open = Effect.gen(function* () {
     orders: 1_000,
     products: 10,
   });
-  const projection = yield* makeProjection({ mounts, adapters, ids, refResolver });
+  const projection = yield* Projection.make({ mounts, adapters, ids, refResolver });
   return { sources, adapters, ids, projection };
 });
 
@@ -70,6 +71,7 @@ describe('projection', () => {
           ['contacts', 2_000],
           ['orders', 1_000],
           ['products', 10],
+          ['order_items', expect.any(Number)],
         ]);
       }),
     ));
@@ -101,7 +103,7 @@ describe('projection', () => {
       Effect.gen(function* () {
         const { adapters, ids } = yield* openSources({ organizations: 5, contacts: 5, orders: 5, products: 5 });
         const spaceId = SpaceId.random();
-        const projection = yield* makeProjection({ mounts, adapters, ids, refResolver, spaceId });
+        const projection = yield* Projection.make({ mounts, adapters, ids, refResolver, spaceId });
         const address = EFK.make({ spaceId, mount: 'crm', id: 'organizations/2' });
         expect(projection.cachedByAddress(address)).toBeUndefined();
         const organization = yield* projection.loadByAddress(address);
@@ -124,7 +126,7 @@ describe('projection', () => {
         const { adapters, ids } = yield* open;
         const [organizations] = crmMount.types;
         const error = yield* Effect.flip(
-          makeProjection({
+          Projection.make({
             mounts: [{ ...crmMount, types: [{ ...organizations, table: 'companies' }] }],
             adapters,
             ids,
@@ -140,7 +142,7 @@ describe('projection', () => {
       Effect.gen(function* () {
         const { adapters, ids } = yield* open;
         const error = yield* Effect.flip(
-          makeProjection({ mounts: [...mounts, { ...crmMount, tag: 99 }], adapters, ids, refResolver }),
+          Projection.make({ mounts: [...mounts, { ...crmMount, tag: 99 }], adapters, ids, refResolver }),
         );
         expect(error).toMatchObject({ _tag: 'InvalidMountError', message: expect.stringContaining('2.name') });
       }),

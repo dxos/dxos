@@ -36,3 +36,10 @@ export const withLatency = (adapter: SourceAdapter.SourceAdapter, latency: numbe
     limits: () => adapter.limits(),
   };
 };
+
+/** Each of `adapters` behind the same latency. */
+export const withLatencies = (
+  adapters: Readonly<Record<string, SourceAdapter.SourceAdapter>>,
+  latency: number,
+): Record<string, SourceAdapter.SourceAdapter> =>
+  Object.fromEntries(Object.entries(adapters).map(([source, adapter]) => [source, withLatency(adapter, latency)]));

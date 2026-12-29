@@ -6,31 +6,33 @@ import * as Effect from 'effect/Effect';
 import { describe, expect, test } from 'vitest';
 
 import { Filter, Obj, Order, Query } from '@dxos/echo';
-import { HttpAdapter, type Mount, OpenAlex } from '@dxos/echo-orm';
-import { Work, makeOpenAlexService, openAlexMount } from '@dxos/echo-orm/testing';
+import { HttpAdapter, type Mount, OpenAlex, Projection } from '@dxos/echo-orm';
+import { makeOpenAlexService } from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EFK, SpaceId } from '@dxos/keys';
-import { Organization, Person } from '@dxos/types';
+import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
+import * as Publication from '@dxos/plugin-openalex/Publication';
+import { Employer, Organization, Person } from '@dxos/types';
 
 import { authorsOf, openIds, worksOf } from '../testing/index.ts';
-import { makeProjection } from './projection.ts';
 
 const refResolver = new StaticRefResolver()
   .addSchema(Organization.Organization)
   .addSchema(Person.Person)
-  .addSchema(Work);
+  .addSchema(Employer.Employer)
+  .addSchema(Publication.Publication);
 
 const organizations = Query.select(Filter.type(Organization.Organization)).orderBy(Order.property('name', 'asc'));
 
 const connect = (
   fetch: HttpAdapter.HttpAdapterOptions['fetch'],
-  mount: Mount.Mount = openAlexMount,
+  mount: Mount.Mount = OpenAlexMount.mount,
   spaceId?: SpaceId,
 ) =>
   Effect.gen(function* () {
     const adapter = HttpAdapter.make({ baseUrl: 'https://api.openalex.org', profile: OpenAlex.profile, fetch });
-    return yield* makeProjection({
+    return yield* Projection.make({
       mounts: [mount],
       adapters: { [mount.source]: adapter },
       ids: yield* openIds,
@@ -67,6 +69,33 @@ describe('OpenAlex projection', () => {
       }).pipe(Effect.scoped),
     ));
 
+  test('follows a relation from a row named by id, and refuses an anchor with a window', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const { projection } = yield* open;
+        const { objects: rows } = yield* projection.run(organizations.ast, { limit: 1 });
+        const [organization] = rows.filter(Obj.instanceOf(Organization.Organization));
+        const page = yield* projection.run(authorsOf(organization).ast, { limit: 1 });
+        const [person] = page.objects.filter(Obj.instanceOf(Person.Person));
+
+        const anchor = Query.select(Filter.id(person.id));
+        const employers = yield* projection.run(anchor.sourceOf(Employer.Employer).ast);
+        expect(employers.objects.length).toBeGreaterThan(0);
+
+        const refused = yield* projection.run(anchor.limit(0).sourceOf(Employer.Employer).ast).pipe(Effect.flip);
+        expect(refused).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
+
+        // A relation that is live is found by its id, and is none of the deleted ones.
+        const [employer] = employers.objects;
+        const byId = Query.select(Filter.id(employer.id));
+        expect((yield* projection.run(byId.ast)).objects).toEqual([employer]);
+        expect((yield* projection.run(byId.options({ deleted: 'only' }).ast)).objects).toEqual([]);
+
+        const skipped = yield* projection.run(anchor.sourceOf(Employer.Employer).skip(0).ast).pipe(Effect.flip);
+        expect(skipped).toMatchObject({ _tag: 'QueryRefusedError', reason: 'unsupported' });
+      }).pipe(Effect.scoped),
+    ));
+
   test('lists the works of some authors, which the service filters', () =>
     EffectEx.runPromise(
       Effect.gen(function* () {
@@ -82,7 +111,7 @@ describe('OpenAlex projection', () => {
           const { objects, sources } = yield* projection.run(worksOf(some).ast, { limit: 50 });
           expect(service.requests).toHaveLength(asked + 1);
           expect(sources).toMatchObject([{ state: 'ok', truncated: false }]);
-          const works = objects.filter(Obj.instanceOf(Work));
+          const works = objects.filter(Obj.instanceOf(Publication.Publication));
           expect(works.length).toBeGreaterThan(0);
           expect(
             works.every((work) =>
@@ -116,10 +145,10 @@ describe('OpenAlex projection', () => {
   test('refuses a mapping onto the id of an object', () =>
     EffectEx.runPromise(
       Effect.gen(function* () {
-        const [institutions] = openAlexMount.types;
+        const [institutions] = OpenAlexMount.mount.types;
         const error = yield* Effect.flip(
           connect(makeOpenAlexService({ institutions: 1, authors: 0, works: 0 }).fetch, {
-            ...openAlexMount,
+            ...OpenAlexMount.mount,
             types: [{ ...institutions, fields: [{ kind: 'column', field: 'id', column: 'display_name' }] }],
           }),
         );
@@ -133,7 +162,7 @@ describe('OpenAlex projection', () => {
       Effect.gen(function* () {
         const spaceId = SpaceId.random();
         const service = makeOpenAlexService({ institutions: 2, authors: 0, works: 0 });
-        const projection = yield* connect(service.fetch, openAlexMount, spaceId);
+        const projection = yield* connect(service.fetch, OpenAlexMount.mount, spaceId);
         const { objects } = yield* projection.run(organizations.ast, { limit: 1 });
         const address = EFK.parse(Obj.getURI(objects[0]));
         expect(yield* projection.loadByAddress(address)).toBe(objects[0]);
@@ -146,6 +175,44 @@ describe('OpenAlex projection', () => {
           mount: 'openalex',
           state: 'limited',
         });
+      }).pipe(Effect.scoped),
+    ));
+
+  test('completes a detail field of an array whose earlier entry is null', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const [, authors] = OpenAlexMount.mount.types;
+        const projection = yield* connect(
+          makeOpenAlexService({ institutions: 3, authors: 1, works: 0 }).fetch,
+          {
+            ...OpenAlexMount.mount,
+            types: [
+              {
+                ...authors,
+                relations: [],
+                fields: [
+                  { kind: 'column', field: 'fullName', column: 'display_name' },
+                  // The service holds no orcid, so the entry after it moves to the first place.
+                  { kind: 'column', field: 'identities.0.value', column: 'orcid' },
+                  {
+                    kind: 'column',
+                    field: 'identities.1.value',
+                    column: 'last_known_institutions.0.display_name',
+                    detail: true,
+                  },
+                ],
+              },
+            ],
+          },
+          SpaceId.random(),
+        );
+        const { objects } = yield* projection.run(Query.select(Filter.type(Person.Person)).ast, { limit: 1 });
+        const [person] = objects.filter(Obj.instanceOf(Person.Person));
+        expect(person.identities).toBeUndefined();
+
+        const whole = yield* projection.complete(EFK.parse(Obj.getURI(person)), person);
+        expect(whole).toBe(person);
+        expect(person.identities).toEqual([{ value: expect.any(String) }]);
       }).pipe(Effect.scoped),
     ));
 
