@@ -5,9 +5,9 @@
 import * as Result from 'effect/Result';
 
 import { Filter, Query, type QueryAST, Ref, type Tag, type Type } from '@dxos/echo';
+import { findTagByToken, formatTag } from '@dxos/echo-query';
 import { DXN, type URI } from '@dxos/keys';
 
-import { findTagByToken, formatTag } from '../parser/query-builder.ts';
 import {
   type Expr,
   type FromItem,

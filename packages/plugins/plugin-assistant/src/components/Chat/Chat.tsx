@@ -655,7 +655,7 @@ const ChatThread = ({
   const identity = useIdentity();
   // Read-only decorations plugins contribute for rendered markdown, such as pills for their links.
   const renderExtensions = Hooks.useCapabilities(MarkdownCapabilities.RenderExtension);
-  const extensions = useMemo(() => renderExtensions.flat(), [renderExtensions]);
+  const extensions = useMemo(() => renderExtensions.map((provider) => provider({ db })), [renderExtensions, db]);
   // Embedded objects resolve against the chat's database (the fallback one while it is transient).
   const objectImage = useMemo(() => objectCardWidget(db), [db]);
   const resolveObjectLink = useMemo(() => db && createObjectLinkResolver(db), [db]);

@@ -5,11 +5,15 @@
 import { ViewPlugin } from '@codemirror/view';
 import * as Effect from 'effect/Effect';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Project from '@dxos/compute/Project';
 import { type Database, Filter, Obj, Query } from '@dxos/echo';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import { describePullRequest } from '@dxos/react-ui-task';
 import { PullRequest, Repo, TaskSet } from '@dxos/types';
+
+import { GitHubOperation } from '#types';
 
 import { GITHUB_SOURCE } from '../constants.ts';
 import {
@@ -19,7 +23,8 @@ import {
   githubReferences,
   referenceUrl,
 } from '../extensions/index.ts';
-import { pullRequestStateIcon } from '../pull-request.ts';
+import { newestPullRequest, samePullRequest } from '../pull-request.ts';
+import { type PullRequestLookup, createPullRequestLookup } from './pull-request-lookup.ts';
 
 /** `owner/repo` — what `sync` writes as the name of the TaskSet mirroring a repository. */
 const REPO_NAME = /^[\w.-]+\/[\w.-]+$/;
@@ -35,9 +40,38 @@ const REPO_NAME = /^[\w.-]+\/[\w.-]+$/;
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
+    const capabilities = yield* Capability.Service;
+    const lookups = new Map<string, PullRequestLookup>();
+    /** The space's lookup, one for all its editors so that the links they share are read once. */
+    const lookupFor = (db: Database.Database): PullRequestLookup => {
+      const existing = lookups.get(db.spaceId);
+      if (existing) {
+        return existing;
+      }
+      const lookup = createPullRequestLookup({
+        read: async (pullRequests) => {
+          const [invoker] = capabilities.getAll(Capabilities.OperationInvoker);
+          const result = await invoker?.invokePromise(
+            GitHubOperation.GetPullRequestStates,
+            { pullRequests: [...pullRequests] },
+            { spaceId: db.spaceId },
+          );
+          if (result?.error) {
+            throw result.error;
+          }
+          return result?.data?.pullRequests ?? [];
+        },
+        paused: () => document.visibilityState === 'hidden',
+      });
+      lookups.set(db.spaceId, lookup);
+      return lookup;
+    };
+
     return [
-      // Pills for full URLs need no document, so a read-only rendering such as an assistant chat gets them too.
-      Capability.contribute(MarkdownCapabilities.RenderExtension, githubLinks()),
+      // A read-only rendering such as an assistant chat gets pills too, with their state where its space is known.
+      Capability.contribute(MarkdownCapabilities.RenderExtension, ({ db }) =>
+        githubLinks(db && { watchPullRequest: createPullRequestLinkWatcher(db, lookupFor(db)) }),
+      ),
       Capability.contribute(MarkdownCapabilities.ExtensionProvider, [
         ({ document: doc, subject, viewMode }) => {
           // Source view shows the document's own text; a decoration there would hide what it is.
@@ -59,7 +93,7 @@ export default Capability.makeModule(
           // belongs to no project.
           const mirrored = watchMirroredRepos(db);
           return [
-            githubLinks({ watchPullRequest: createPullRequestLinkWatcher(db) }),
+            githubLinks({ watchPullRequest: createPullRequestLinkWatcher(db, lookupFor(db)) }),
             githubReferences({
               resolve: (number) => {
                 const repo = projectRepo(db, object) ?? mirrored.single();
@@ -150,36 +184,54 @@ const watchMirroredRepos = (db: Database.Database) => {
 };
 
 /**
- * Follows the space's stored `PullRequest` for `reference`, falling back to the open-PR glyph until
- * the pull request is in the database and re-colouring the chip whenever its `state` changes.
+ * Follows the space's stored `PullRequest` for a link, whatever letter case the link is written in, and
+ * reports its state and approval on every change. Of several objects for one pull request the newest
+ * counts. One the space does not store is followed through `lookup`, and claims no state until it answers.
  */
 export const createPullRequestLinkWatcher =
-  (db: Database.Database): PullRequestLinkWatcher =>
-  ({ owner, repo, number }, onChange) => {
-    onChange({ icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames });
-    let unsubscribeObject: (() => void) | undefined;
+  (db: Database.Database, lookup?: PullRequestLookup): PullRequestLinkWatcher =>
+  (reference, onChange) => {
+    const showUnknown = () =>
+      onChange({ icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames, badge: null });
+    showUnknown();
+    let unsubscribe: (() => void)[] = [];
+    let stopLookup: (() => void) | undefined;
+    const release = () => {
+      unsubscribe.forEach((stop) => stop());
+      unsubscribe = [];
+    };
     const unsubscribeQuery = db
-      .query(Query.select(Filter.type(PullRequest.PullRequest, { owner, repo, number })))
+      .query(Query.select(Filter.type(PullRequest.PullRequest, { number: reference.number })))
       .subscribe(
         ({ results }) => {
-          unsubscribeObject?.();
-          unsubscribeObject = undefined;
-          const [pullRequest] = results;
-          if (!pullRequest) {
-            onChange({ icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames });
+          release();
+          const stored = results.filter((pullRequest) => samePullRequest(pullRequest, reference));
+          if (stored.length === 0) {
+            // The object it followed may just have been removed, and the lookup may never answer.
+            if (!stopLookup) {
+              showUnknown();
+              stopLookup = lookup?.(reference, (found) =>
+                found ? onChange(describePullRequest(found)) : showUnknown(),
+              );
+            }
             return;
           }
+          stopLookup?.();
+          stopLookup = undefined;
           const report = () => {
-            const { icon, classNames } = pullRequestStateIcon(pullRequest.state);
-            onChange({ icon, iconClassNames: classNames });
+            const newest = newestPullRequest(stored);
+            if (newest) {
+              onChange(describePullRequest(newest));
+            }
           };
-          unsubscribeObject = Obj.subscribe(pullRequest, report);
+          unsubscribe = stored.map((pullRequest) => Obj.subscribe(pullRequest, report));
           report();
         },
         { fire: true },
       );
     return () => {
-      unsubscribeObject?.();
+      release();
+      stopLookup?.();
       unsubscribeQuery();
     };
   };
