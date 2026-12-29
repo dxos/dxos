@@ -8,7 +8,7 @@ import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { styleTags, tags as t } from '@lezer/highlight';
 import * as Result from 'effect/Result';
 
-import { OQL } from '@dxos/echo-query';
+import * as OQL from '@dxos/echo-oql';
 
 import { oqlCompletion } from './oql-completion.ts';
 

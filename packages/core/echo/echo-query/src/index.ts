@@ -3,5 +3,5 @@
 //
 
 export * from './filter/index.ts';
-export * as OQL from './oql/index.ts';
+export { type QueryLanguage } from './language.ts';
 export * from './parser/index.ts';
