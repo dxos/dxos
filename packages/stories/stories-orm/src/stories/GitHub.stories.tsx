@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import type * as Effect from 'effect/Effect';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
@@ -26,6 +26,9 @@ import { useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
+import * as Button from '@dxos/react-ui/Button';
+import * as Input from '@dxos/react-ui/Input';
+import * as Layout from '@dxos/react-ui/Layout';
 import { Loading, withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { TagIndex } from '@dxos/schema';
 import { Event, Issue, Organization, Person, Repo } from '@dxos/types';
@@ -145,13 +148,52 @@ const GITHUB_TOKEN = import.meta.env.VITE_GITHUB_TOKEN || undefined;
 /** Long enough that typing a word costs the public service, which allows thirty searches a minute, one of them. */
 const LIVE_DEBOUNCE_MS = 500;
 
-/** The same connection over the public GitHub, which answers the unfiltered lists to a token alone. */
-const GitHubLiveStory = () =>
-  GITHUB_TOKEN ? (
-    <GitHubPluginStory token={GITHUB_TOKEN} searchDebounceMs={LIVE_DEBOUNCE_MS} />
-  ) : (
-    <Status progress='Start Storybook with VITE_GITHUB_TOKEN set to a GitHub token to read the public GitHub.' />
+type TokenPromptProps = { onSubmit: (token: string) => void };
+
+/** Asks for a token the server's environment did not give; the page holds it until it reloads and keeps it nowhere. */
+const TokenPrompt = ({ onSubmit }: TokenPromptProps) => {
+  const [draft, setDraft] = useState('');
+  const token = draft.trim();
+  return (
+    <Layout.Flex center classNames='size-full'>
+      <form
+        className='flex w-96 flex-col gap-2'
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (token) {
+            onSubmit(token);
+          }
+        }}
+      >
+        <p className='text-fg-muted'>
+          A GitHub token, to read the public GitHub. Starting Storybook with VITE_GITHUB_TOKEN set skips this.
+        </p>
+        <Input.Password
+          aria-label='GitHub token'
+          placeholder='GitHub token'
+          ignorePasswordManagers
+          autoFocus
+          value={draft}
+          onValueChange={setDraft}
+          data-testid='github.token'
+        />
+        <Button.Root type='submit' disabled={!token}>
+          Connect
+        </Button.Root>
+      </form>
+    </Layout.Flex>
   );
+};
+
+/** The same connection over the public GitHub, which answers the unfiltered lists to a token alone. */
+const GitHubLiveStory = () => {
+  const [token, setToken] = useState(GITHUB_TOKEN);
+  if (!token) {
+    return <TokenPrompt onSubmit={setToken} />;
+  }
+
+  return <GitHubPluginStory token={token} searchDebounceMs={LIVE_DEBOUNCE_MS} />;
+};
 
 /** The plugins of a space that mounts GitHub from its connection; `fetch` stands in for the network when given. */
 const withGitHubPlugins = (fetch?: (request: Request) => Promise<Response>) =>
@@ -265,8 +307,8 @@ export const Plugin: StoryObj = {
 };
 
 /**
- * The same connection over the public GitHub, with the token of the server's environment; out of the test runs, which
- * must not depend on the network nor hold a token.
+ * The same connection over the public GitHub, with the token of the server's environment or one typed into the page;
+ * out of the test runs, which must not depend on the network nor hold a token.
  */
 export const Live: StoryObj = {
   tags: ['!test'],
