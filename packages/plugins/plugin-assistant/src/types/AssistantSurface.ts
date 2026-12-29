@@ -2,19 +2,36 @@
 // Copyright 2026 DXOS.org
 //
 
+import type * as Tool from 'effect/ai/Tool';
 import type * as Atom from 'effect/reactivity/Atom';
 
 import * as Role from '@dxos/app-framework/Role';
 import { type AiContext } from '@dxos/assistant';
 import type * as Agent from '@dxos/compute/Agent';
+import type * as Reducer from '@dxos/compute/Reducer';
+import type * as Trajectory from '@dxos/compute/Trajectory';
 import { type Database } from '@dxos/echo';
 import { type ThreadCardProps } from '@dxos/react-ui-assistant';
 import { type Message } from '@dxos/types';
 
+/** A chat's messages with the lanes (turns on main, and threads) they were written in. */
+export type LaneView = {
+  readonly messages: readonly Message.Message[];
+  /** Lanes in the order they opened. */
+  readonly lanes: readonly Reducer.Lane[];
+  /** The lane of each message that belongs to one, by message id. */
+  readonly laneOf: ReadonlyMap<string, string>;
+};
+
 /** Reactive message atoms of an open chat model, read by context-drawer sections without coupling to `ChatModel`. */
 export type ChatDetailsModel = {
-  readonly trajectory: Atom.Atom<{ readonly messages: readonly Message.Message[] }>;
+  readonly trajectory: Atom.Atom<LaneView>;
+  /** Messages streamed since, some of which the trajectory may hold by now. */
   readonly messages: Atom.Atom<readonly Message.Message[]>;
+  /** The thread the chat is opened on; main when absent. */
+  readonly threadId?: Trajectory.ThreadId;
+  /** The tools of the conversation's skills, by name. */
+  readonly getTools?: () => Promise<Record<string, Tool.Any>>;
 };
 
 /**

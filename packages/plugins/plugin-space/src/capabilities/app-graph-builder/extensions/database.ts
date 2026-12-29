@@ -136,6 +136,9 @@ export const createDatabaseExtensions = Effect.fnUntraced(function* () {
             .map((schema) => Type.getURI(schema)),
         );
 
+        // A type the space stores nothing of still holds the mounted rows that were opened.
+        const openedTypeUris = new Set(get(SpaceCapabilities.openedObjects(space.id)).objects.map(({ type }) => type));
+
         const visibleSchemas = userSchemas.filter((schema) => {
           if (Type.getDatabase(schema) != null) {
             return true;
@@ -144,7 +147,7 @@ export const createDatabaseExtensions = Effect.fnUntraced(function* () {
           if (ViewAnnotation.has(schema)) {
             return viewIndex.typeUrisWithNonViewObjects.has(typeUri);
           }
-          return withObjects.has(typeUri) || viewIndex.typeUrisWithViews.has(typeUri);
+          return withObjects.has(typeUri) || viewIndex.typeUrisWithViews.has(typeUri) || openedTypeUris.has(typeUri);
         });
 
         // Sort alphabetically by display name. Static types' labels are `typename.label` translation
@@ -258,8 +261,19 @@ export const createDatabaseExtensions = Effect.fnUntraced(function* () {
           space.db.query(Query.select(Filter.type(typeUri)).from(space.db, { includeFeeds: true })).atom,
         );
 
+        const listed = new Set(objects.map(({ id }) => id));
+        const openedIds = get(SpaceCapabilities.openedObjects(space.id))
+          .objects.filter(({ id, type }) => type === typeUri && !listed.has(id))
+          .map(({ id }) => id);
+        const opened =
+          openedIds.length > 0
+            ? get(space.db.query(Query.select(Filter.id(...openedIds))).atom).filter(
+                (object) => Obj.isObject(object) && Obj.getTypeURI(object) === typeUri,
+              )
+            : [];
+
         return Effect.succeed(
-          objects
+          [...objects, ...opened]
             .filter((object) => !viewIndex.isView(object))
             .map((object) =>
               AppNode.makeObject({

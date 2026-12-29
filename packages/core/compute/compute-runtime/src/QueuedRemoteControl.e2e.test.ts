@@ -7,12 +7,14 @@ import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
@@ -24,6 +26,7 @@ import { SpaceId } from '@dxos/keys';
 import { ProcessNotFoundError } from './errors.ts';
 import * as ProcessManager from './ProcessManager.ts';
 import * as QueuedRemoteControl from './QueuedRemoteControl.ts';
+import * as RemoteProcessHandle from './RemoteProcessHandle.ts';
 import * as RemoteProcessManager from './RemoteProcessManager.ts';
 import { LocalRemoteHost } from './testing/index.ts';
 import * as Verifier from './Verifier.ts';
@@ -195,8 +198,7 @@ describe('queued remote control (e2e against a local host)', () => {
           yield* client.submitInput({ spaceId: SPACE, pid: snapshot.pid, input: 'abandoned' });
           yield* client.terminate({ spaceId: SPACE, pid: snapshot.pid });
 
-          // Nothing to terminate on the host, so nothing should ever be sent there — and the client
-          // forgets it rather than keeping a TERMINATED snapshot only this session could see.
+          // Nothing to terminate on the host, so nothing should ever be sent there, and the process is no longer listed.
           expect(yield* client.pending).toEqual([]);
           expect(yield* client.list({ spaceId: SPACE })).toEqual([]);
 
@@ -206,6 +208,286 @@ describe('queued remote control (e2e against a local host)', () => {
           expect(yield* host.list({ spaceId: SPACE })).toEqual([]);
           expect(yield* host.applied).toEqual([]);
         }),
+      );
+    }),
+  );
+
+  it.live(
+    'a handle terminated before its spawn is delivered ends without asking the host about it',
+    Effect.fn(function* ({ expect }) {
+      yield* withHarness(({ client, link }) =>
+        Effect.gen(function* () {
+          yield* link.cut;
+          const info = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+          const handle = yield* RemoteProcessHandle.RemoteProcessHandle.make({
+            info,
+            control: client,
+            spaceId: SPACE,
+            registry: Registry.make(),
+          });
+
+          // The host never had this process, so reading it back fails; that must not fail the terminate.
+          yield* handle.terminate();
+          expect(handle.status.state).toEqual(Process.State.TERMINATED);
+          expect(yield* client.pending).toEqual([]);
+        }),
+      );
+    }),
+  );
+
+  it.live(
+    'a process terminated before its spawn is delivered is read without asking the host about it',
+    Effect.fn(function* ({ expect }) {
+      yield* withHarness(({ client, link }) =>
+        Effect.gen(function* () {
+          const registry = yield* Registry.AtomRegistry;
+          const { spawn } = RemoteProcessManager.makeControlVerbs(client, registry, tree(registry));
+          yield* link.cut;
+          const handle = yield* spawn({ spaceId: SPACE, key: EchoProcess.key, definition: EchoProcess });
+          // The host dies on a pid it was never given, as EDGE refuses one with a 403 or a 404.
+          yield* link.resume;
+          yield* handle.terminate();
+
+          expect((yield* client.status({ spaceId: SPACE, pid: handle.pid })).state).toEqual(Process.State.TERMINATED);
+          expect(yield* Stream.runCollect(handle.subscribeOutputs())).toEqual([]);
+        }),
+      );
+    }),
+  );
+
+  it.live(
+    'terminating a process while the host is taking its spawn terminates what the host started',
+    Effect.fn(function* ({ expect }) {
+      const taking = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* withHarness(
+        ({ client, host }) =>
+          Effect.gen(function* () {
+            const { pid } = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+            yield* Deferred.await(taking);
+            yield* client.terminate({ spaceId: SPACE, pid });
+            expect((yield* client.status({ spaceId: SPACE, pid })).state).toEqual(Process.State.TERMINATED);
+
+            yield* Deferred.succeed(release, undefined);
+            yield* waitUntil(
+              Effect.map(host.list({ spaceId: SPACE }), (hosted) =>
+                hosted.some((info) => info.state === Process.State.TERMINATED),
+              ),
+            );
+            yield* client.drained;
+            expect((yield* host.list({ spaceId: SPACE })).length).toEqual(1);
+          }),
+        {
+          wrap: (control) => ({
+            ...control,
+            spawn: (request) =>
+              Deferred.succeed(taking, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(control.spawn(request)),
+              ),
+          }),
+        },
+      );
+    }),
+  );
+
+  it.live(
+    'terminating a process whose spawn answer is then lost still terminates what the host started',
+    Effect.fn(function* ({ expect }) {
+      const taken = yield* Deferred.make<void>();
+      const lose = yield* Deferred.make<void>();
+      let lost = false;
+      yield* withHarness(
+        ({ client, host }) =>
+          Effect.gen(function* () {
+            const { pid } = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+            yield* client.submitInput({ spaceId: SPACE, pid, input: 'abandoned' });
+            yield* Deferred.await(taken);
+            yield* client.terminate({ spaceId: SPACE, pid });
+            yield* Deferred.succeed(lose, undefined);
+            yield* waitUntil(Effect.map(client.pending, ([spawn]) => spawn === undefined || spawn.attempts > 0));
+
+            // Terminating again while the spawn waits for its retry must not drop it.
+            yield* client.terminate({ spaceId: SPACE, pid });
+            yield* client.connected;
+            yield* client.drained;
+            const hosted = yield* host.list({ spaceId: SPACE });
+            expect(hosted.map(({ state }) => state)).toEqual([Process.State.TERMINATED]);
+            expect(yield* host.applied).toEqual([]);
+            expect((yield* client.status({ spaceId: SPACE, pid })).state).toEqual(Process.State.TERMINATED);
+          }),
+        {
+          wrap: (control) => ({
+            ...control,
+            spawn: (request) =>
+              control.spawn(request).pipe(
+                Effect.tap(() =>
+                  lost
+                    ? Effect.void
+                    : Effect.gen(function* () {
+                        lost = true;
+                        yield* Deferred.succeed(taken, undefined);
+                        yield* Deferred.await(lose);
+                        return yield* Effect.die(new Error('answer lost'));
+                      }),
+                ),
+              ),
+          }),
+        },
+      );
+    }),
+  );
+
+  it.live(
+    'terminating a process while the host is taking its spawn holds however many others are withdrawn meanwhile',
+    Effect.fn(function* ({ expect }) {
+      const taking = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* withHarness(
+        ({ client, host }) =>
+          Effect.gen(function* () {
+            const { pid } = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+            yield* Deferred.await(taking);
+            yield* client.terminate({ spaceId: SPACE, pid });
+            for (let index = 0; index < 64; index++) {
+              const other = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+              yield* client.terminate({ spaceId: SPACE, pid: other.pid });
+            }
+
+            yield* Deferred.succeed(release, undefined);
+            yield* client.drained;
+            const hosted = yield* host.list({ spaceId: SPACE });
+            expect(hosted.map(({ state }) => state)).toEqual([Process.State.TERMINATED]);
+          }),
+        {
+          wrap: (control) => ({
+            ...control,
+            spawn: (request) =>
+              Deferred.succeed(taking, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(control.spawn(request)),
+              ),
+          }),
+        },
+      );
+    }),
+  );
+
+  it.live(
+    'a terminate that could not drop the queued spawn drops it when repeated',
+    Effect.fn(function* ({ expect }) {
+      let writable = true;
+      yield* withHarness(
+        ({ client, host, link }) =>
+          Effect.gen(function* () {
+            yield* link.cut;
+            const { pid } = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+            // The flusher has made its attempt and sleeps, so only the terminate writes while the store is down.
+            yield* waitUntil(Effect.map(client.pending, ([spawn]) => spawn.attempts > 0));
+
+            writable = false;
+            expect(Exit.isFailure(yield* Effect.exit(client.terminate({ spaceId: SPACE, pid })))).toBe(true);
+            writable = true;
+            yield* client.terminate({ spaceId: SPACE, pid });
+            expect(yield* client.pending).toEqual([]);
+
+            yield* link.resume;
+            yield* client.connected;
+            yield* client.drained;
+            expect(yield* host.list({ spaceId: SPACE })).toEqual([]);
+          }),
+        {
+          wrapStore: (store) => ({
+            ...store,
+            set: (key, value) => (writable ? store.set(key, value) : Effect.die(new Error('disk full'))),
+          }),
+        },
+      );
+    }),
+  );
+
+  it.live(
+    'a terminate queued just after the queue was read for the retry still terminates what the host started',
+    Effect.fn(function* ({ expect }) {
+      const taken = yield* Deferred.make<void>();
+      const lose = yield* Deferred.make<void>();
+      const failed = yield* Deferred.make<void>();
+      const writing = yield* Deferred.make<void>();
+      const write = yield* Deferred.make<void>();
+      const stale = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      let flusher: number | undefined;
+      let holdWrite = false;
+      let holdRead = false;
+      yield* withHarness(
+        ({ client, host }) =>
+          Effect.gen(function* () {
+            const { pid } = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+            yield* Deferred.await(taken);
+            // The terminate finds the spawn on its way; its first write waits until that delivery has failed.
+            holdWrite = true;
+            const terminating = yield* Effect.forkChild(client.terminate({ spaceId: SPACE, pid }));
+            yield* Deferred.await(writing);
+            yield* Deferred.succeed(lose, undefined);
+            yield* Deferred.await(failed);
+            yield* Deferred.succeed(write, undefined);
+            // The flusher has read the queue without the terminate, and acts on it only once the terminate is done.
+            yield* Deferred.await(stale);
+            yield* Fiber.join(terminating);
+            yield* Deferred.succeed(resume, undefined);
+
+            yield* client.connected;
+            yield* client.drained;
+            const hosted = yield* host.list({ spaceId: SPACE });
+            expect(hosted.map(({ state }) => state)).toEqual([Process.State.TERMINATED]);
+          }),
+        {
+          wrap: (control) => ({
+            ...control,
+            spawn: (request) =>
+              control.spawn(request).pipe(
+                Effect.tap(() =>
+                  flusher !== undefined
+                    ? Effect.void
+                    : Effect.gen(function* () {
+                        flusher = yield* Effect.fiberId;
+                        yield* Deferred.succeed(taken, undefined);
+                        yield* Deferred.await(lose);
+                        yield* Deferred.succeed(failed, undefined);
+                        return yield* Effect.die(new Error('answer lost'));
+                      }),
+                ),
+              ),
+          }),
+          wrapStore: (store) => ({
+            ...store,
+            set: (key, value) =>
+              Effect.gen(function* () {
+                if (holdWrite) {
+                  holdWrite = false;
+                  yield* Deferred.succeed(writing, undefined);
+                  yield* Deferred.await(write);
+                }
+                if (holdRead) {
+                  // The terminate is written only after the flusher has read the queue without it.
+                  yield* Deferred.await(stale);
+                }
+                yield* store.set(key, value);
+                holdRead ||=
+                  !Deferred.isDoneUnsafe(stale) && typeof value === 'string' && value.includes('"attempts":1');
+              }),
+            get: (key) =>
+              Effect.gen(function* () {
+                const value = yield* store.get(key);
+                if (holdRead && (yield* Effect.fiberId) === flusher) {
+                  holdRead = false;
+                  yield* Deferred.succeed(stale, undefined);
+                  yield* Deferred.await(resume);
+                }
+                return value;
+              }),
+          }),
+        },
       );
     }),
   );
@@ -500,6 +782,8 @@ const withHarness = (
     backoff?: QueuedRemoteControl.Backoff;
     /** Interposes on the channel between the client and the host. */
     wrap?: (control: RemoteProcessManager.Control) => RemoteProcessManager.Control;
+    /** Interposes on the first client's store. */
+    wrapStore?: (store: KeyValueStore.KeyValueStore) => KeyValueStore.KeyValueStore;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -532,7 +816,7 @@ const withHarness = (
       }).pipe(Effect.provideService(Scope.Scope, clients));
 
     const clientStore = KeyValueStore.prefix(kv, 'client/');
-    const client = yield* makeClient(clientStore);
+    const client = yield* makeClient(options.wrapStore?.(clientStore) ?? clientStore);
 
     return yield* body({ client, host, link, control, clientStore, reload: makeClient }).pipe(
       Effect.ensuring(Scope.close(clients, Exit.void).pipe(Effect.andThen(hostManager.shutdown()))),

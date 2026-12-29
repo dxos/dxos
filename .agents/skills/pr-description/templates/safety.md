@@ -11,7 +11,7 @@ row is answered; `No` is an answer and must be written. The answers are mirrored
 | ------------------------------------------ | ----------------- |
 | Changes existing tests?                    | {{CHANGES_TESTS}} |
 | Adds new tests?                            | {{ADDS_TESTS}}    |
-| Introduces new APIs?                       | {{NEW_APIS}}      |
+| Adds or changes APIs?                      | {{NEW_APIS}}      |
 | Breaking storage change?                   | {{STORAGE}}       |
 | Breaking wire change (p2p or client↔edge)? | {{WIRE}}          |
 | Safely and easily revertable?              | {{REVERTABLE}}    |

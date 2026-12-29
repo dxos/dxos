@@ -14,6 +14,7 @@ import type * as PluginManager from '@dxos/app-framework/PluginManager';
 import { type Space } from '@dxos/client/echo';
 import type * as Operation from '@dxos/compute/Operation';
 import { type Collection, type Database, type Obj, type Type } from '@dxos/echo';
+import * as KvsStore from '@dxos/effect/KvsStore';
 import { type Label } from '@dxos/ui-types/translations';
 import type * as Position from '@dxos/util/Position';
 
@@ -190,3 +191,15 @@ export type CreateObjectCustomPanelProps = {
   /** Abandons the create (closes the dialog); panels render it as their Cancel action. */
   onCancel?: () => void;
 };
+
+/**
+ * The ids and type URIs of the objects a plank was opened on that the type of the object does not list, such as a row of a mount
+ * beyond its first page, by space; the database subtree reads each by its id, after a reload too.
+ */
+export const openedObjects = Atom.family((spaceId: string) =>
+  KvsStore.make({
+    key: `${SpaceNamespace.key}.opened.${spaceId}`,
+    schema: Schema.Struct({ objects: Schema.Array(Schema.Struct({ id: Schema.String, type: Schema.String })) }),
+    defaultValue: () => ({ objects: [] }),
+  }),
+);

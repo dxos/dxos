@@ -18,7 +18,7 @@ import { ObjectPicker } from '../ObjectPicker.tsx';
 import { presentationFor } from '../presentation.tsx';
 import { useRefNavigation } from '../RefNavigationContext.ts';
 import { findRefOption } from './find-ref-option.ts';
-import { useRefCandidates } from './ref-options.ts';
+import { useRefCandidates, useRefOptions } from './ref-options.ts';
 
 export type RefFieldProps = FormFieldRendererProps & RefFieldDataProps & CreateOptions;
 
@@ -50,7 +50,7 @@ export const RefField = ({
     ...props,
     refType: type,
   });
-  const selected = findRefOption(getValue(), options);
+  const selected = findRefOption(getValue(), useRefOptions(getValue(), options));
   // Matched by the id the default options use, as the type icons are (`withEntityIcons`).
   const target = selected && results.find((result) => Entity.getURI(result, { prefer: 'named' }) === selected.id);
   const navigable = !!target && !!navigation?.canNavigate(target);

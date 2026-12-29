@@ -9,8 +9,9 @@
 import type { ReactNode } from 'react';
 
 import type { MenuItem } from '@dxos/react-ui-menu';
+import type * as Avatar from '@dxos/react-ui/Avatar';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import { type Person, type Task } from '@dxos/types';
+import { type Actor, type Person, type Task } from '@dxos/types';
 
 import { type TaskMember } from '../../util/property-menus.ts';
 import { type TaskPlacement } from './hierarchy.ts';
@@ -19,7 +20,7 @@ import { type TaskDescriptionProps } from './TaskDescription.tsx';
 import { type TaskCreateHandler } from './TaskList.tsx';
 import { type TaskSelectModifiers } from './TaskTreeNode.tsx';
 import { type TaskColumn } from './tracks.ts';
-import { type TaskGroup } from './tree-model.ts';
+import { type TaskArrangement, type TaskGroup } from './tree-model.ts';
 
 //
 // Context — a plain `createContext` context from `@dxos/react-hooks` (un-scoped); nesting task lists has no meaning today.
@@ -34,6 +35,8 @@ export type TaskListContextValue = {
   timings?: Readonly<Record<string, TaskTime>>;
   /** The task or step whose subtree is all the list shows. */
   anchor?: string;
+  /** Rearranges the finished tree. */
+  arrange?: TaskArrangement;
   groupByStatus: boolean;
   /** Host-defined groups, rendered as collapsible headers; supersedes `groupByStatus`. */
   groups?: readonly TaskGroup[];
@@ -65,6 +68,7 @@ export type TaskListContextValue = {
   onTaskCreate?: TaskCreateHandler;
   onTaskUpdate?: (task: Task.Task, patch: Task.Edit) => void;
   getTaskActions?: (task: Task.Task) => MenuItem[];
+  getAssigneeHue?: (actor: Actor.Actor) => Avatar.Hue | undefined;
   getDelegateActions?: (task: Task.Task) => MenuItem[];
   /** Selects a task, or clears the selection with `undefined`; defined only when the list is selectable. */
   onTaskSelect?: (task: Task.Task | undefined, modifiers?: TaskSelectModifiers) => void;

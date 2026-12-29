@@ -100,7 +100,7 @@ rule comment-hygiene: Comments state settled reasoning, not noise
 rule jsdoc-every-exported-api: Every exported declaration, and every public member of it, has JSDoc
   A reader meets an API in an editor's tooltip or in a PR's `## API` snippet,
   without the code around it. Give every exported function, constant, type,
-  schema, service, capability, operation and class a JSDoc comment, and every
+  enum, schema, service, capability, operation and class a JSDoc comment, and every
   field, member and option of it one too. Say what a caller cannot read off the
   name and type: the unit, the format, what absent means, when it fails. Keep it
   to one sentence where one is enough.
@@ -114,7 +114,7 @@ rule jsdoc-every-exported-api: Every exported declaration, and every public memb
   files:
     - packages/**/src/**/*.ts
     - packages/**/src/**/*.tsx
-  grep: export (const|type|interface|class|function|abstract)
+  grep: export (const|type|interface|enum|class|function|abstract)
   unit: file
   context: diff
   system-one: on

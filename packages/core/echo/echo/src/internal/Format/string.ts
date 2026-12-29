@@ -51,7 +51,8 @@ export const Text = Schema.String.pipe(FormatAnnotation.set(TypeFormat.Text));
  */
 export const Markdown = Schema.String.pipe(FormatAnnotation.set(TypeFormat.Markdown));
 
-const URL_PATTERN = /^(\w+?:\/\/)?([\da-z.-]+)\.([a-z.]{2,6})([/\w .-]*)*\/?$/i;
+// One repetition of the path class: a repeated group of it backtracks exponentially on a path that does not match.
+const URL_PATTERN = /^(\w+?:\/\/)?([\da-z.-]+)\.([a-z.]{2,6})([/\w .-]*)\/?$/i;
 
 /**
  * https://datatracker.ietf.org/doc/html/rfc3986#section-1.1.3

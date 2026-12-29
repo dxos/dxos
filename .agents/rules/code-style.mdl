@@ -130,7 +130,7 @@ rule operation-capability-service-last-resort: An operation takes `Capability.Se
   scope: repo
   files:
     - packages/**/src/**/*.ts
-  grep: services:[^\n]*Capability\.Service
+  grep: services:[^\]]*Capability\.Service
   context: diff
   severity: warn
   question: Does this change define an operation that lists `Capability.Service` in its `services` although it is not about the open app's own UI or layout?
