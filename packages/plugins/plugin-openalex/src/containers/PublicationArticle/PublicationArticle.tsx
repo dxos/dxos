@@ -20,6 +20,7 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Typography from '@dxos/react-ui/Typography';
 
 import { type Publication } from '#types';
 
@@ -64,11 +65,13 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
                 <Card.Body>
                   <Surface.Surface type={AppSurface.CardContent} data={{ subject }} limit={1} />
                   {abstract && (
-                    <Card.Section title={t('abstract.label')}>
-                      <Card.Row>
-                        <Card.Text>{abstract}</Card.Text>
-                      </Card.Row>
-                    </Card.Section>
+                    // The parts of a read-only row of the form above, so its label reads as theirs.
+                    <Field.Root data-static='' classNames='mt-1'>
+                      <Field.Header>
+                        <Typography.Text truncate>{t('abstract.label')}</Typography.Text>
+                      </Field.Header>
+                      <Card.Text>{abstract}</Card.Text>
+                    </Field.Root>
                   )}
                 </Card.Body>
               </ObjectCard.Root>
