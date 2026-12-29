@@ -7,6 +7,8 @@ import * as Schema from 'effect/Schema';
 import { Annotation, DXN, Obj, Ref } from '@dxos/echo';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 
+import { shortTypename } from '../Visualization/index.ts';
+
 /** The part of an operation's definition that says what it takes and gives. */
 export type OperationSignature = {
   meta: { key: string; name?: string; description?: string; icon?: string };
@@ -48,19 +50,16 @@ export type TypeOperation = {
 
 const typenameOf = (ast: SchemaAST.AST): string | undefined => Annotation.getTypeAnnotation(Schema.make(ast))?.typename;
 
-/** The last part of a typename, which is what a reader knows the type by. */
-const shortName = (typename: string): string => typename.split('.').at(-1) ?? typename;
-
-/** A type as a reader would write it: `string`, `Repo`, `Ref<Repo>`, `Repo[]`; a struct is an `object`. */
+/** A type as a reader would write it: `string`, `Repo`, `Ref<Repo>`, `Repo[]`, with a type named as its box is; a struct is an `object`. */
 export const describeOperationType = (node: SchemaAST.AST, depth = 0): string => {
   const ast = SchemaAST.toType(SchemaAST.isSuspend(node) ? node.thunk() : node);
   const targets = Ref.getReferenceTargets(ast);
   if (targets.length > 0) {
-    return `Ref<${targets.map((uri) => shortName(DXN.isDXN(uri) ? DXN.getName(uri) : uri)).join(' | ')}>`;
+    return `Ref<${targets.map((uri) => shortTypename(DXN.isDXN(uri) ? DXN.getName(uri) : uri)).join(' | ')}>`;
   }
   const typename = typenameOf(ast);
   if (typename) {
-    return shortName(typename);
+    return shortTypename(typename);
   }
   // A type nested this far says no more to a reader than that it is nested.
   if (depth > 2) {
