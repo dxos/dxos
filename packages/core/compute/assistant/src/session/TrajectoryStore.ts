@@ -336,20 +336,31 @@ export const waitForAnswer = (
   feed: Feed.Feed,
   prompt: Trajectory.EventId,
 ): Effect.Effect<'done' | 'failed', never, Database.Service> =>
-  Effect.map(
-    pollView(feed, (view) => {
+  Effect.gen(function* () {
+    const { items, lanes } = yield* pollView(feed, (view) => {
       const item = view.items.find(({ id }) => id === prompt);
       return (
         item !== undefined &&
         item.status !== 'queued' &&
         (item.status !== 'consumed' || item.lane === undefined || hasEnded(view, item.lane))
       );
-    }),
-    ({ items, lanes }) => {
-      const lane = items.find(({ id }) => id === prompt)?.lane;
-      return lanes.some(({ id, status }) => id === lane && status === 'failed') ? 'failed' : 'done';
-    },
-  );
+    });
+    const item = items.find(({ id }) => id === prompt);
+    if (item?.status !== 'consumed') {
+      return 'done';
+    }
+    if (lanes.some(({ id, status }) => id === item.lane && status === 'failed')) {
+      return 'failed';
+    }
+    // A fork outlives its turns, so only the turn's own end says that it failed.
+    const failed = (yield* read(feed)).some(
+      (event) =>
+        event.payload._tag === 'turnEnd' &&
+        event.payload.finishReason === 'error' &&
+        Trajectory.threadOf(event) === item.thread,
+    );
+    return failed ? 'failed' : 'done';
+  });
 
 /** Ends a thread without joining it to main. */
 export const closeThread = (
