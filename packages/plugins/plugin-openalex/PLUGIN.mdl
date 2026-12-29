@@ -108,8 +108,9 @@ feat F-4: Publication article
     site read it. The OpenAlex key is not sent with either request.
   req F-4.3: An answer that is not a PDF is not shown; the article then links to the address at the publisher.
   req F-4.4: A publication that names no PDF opens as any other record.
-  req F-4.5: The article asks plugin-orm for the whole record and shows the abstract below the form once it is read. A
-    list of publications asks OpenAlex for no abstract, and a publication with none shows no abstract section.
+  req F-4.5: The article asks plugin-orm for the whole record and shows the abstract in the card, below the form,
+    once it is read. A list of publications asks OpenAlex for no abstract, and a publication with none shows no
+    abstract section.
 ```
 
 ```mdl
@@ -324,6 +325,13 @@ decision D-16: A publication has an optional abstract, which is read only when t
   by: user:richburdon
   why: OpenAlex holds an abstract as the positions of its words, which is large, so a list of publications leaves it out.
     The mount marks the field `detail`, and the article asks plugin-orm to complete the object it shows.
+```
+
+```mdl
+decision D-17: The abstract is shown inside the publication's card, as a section below its form.
+  date: 2026-12-29
+  by: user:richburdon
+  why: The abstract is a field of the record like its year, so it belongs with them and not beside the PDF.
 ```
 
 ## Appendix: Extension Definitions

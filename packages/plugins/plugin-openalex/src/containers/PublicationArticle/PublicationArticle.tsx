@@ -63,16 +63,15 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
                 <ObjectCard.Header subject={subject} />
                 <Card.Body>
                   <Surface.Surface type={AppSurface.CardContent} data={{ subject }} limit={1} />
+                  {abstract && (
+                    <Card.Section title={t('abstract.label')}>
+                      <Card.Row>
+                        <Card.Text>{abstract}</Card.Text>
+                      </Card.Row>
+                    </Card.Section>
+                  )}
                 </Card.Body>
               </ObjectCard.Root>
-              {abstract && (
-                <Flex column gap='form' classNames='dx-card-max-width'>
-                  <Field.Root>
-                    <Field.Label>{t('abstract.label')}</Field.Label>
-                  </Field.Root>
-                  <p>{abstract}</p>
-                </Flex>
-              )}
               <Flex column gap='form' classNames='dx-card-max-width'>
                 <Field.Root>
                   <Field.Label>{t('pdf.label')}</Field.Label>
