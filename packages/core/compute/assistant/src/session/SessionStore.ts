@@ -29,6 +29,13 @@ export interface PendingState {
   unread: Trajectory.EventId[];
 }
 
+/** What of a chat's pending prompts is this device's. */
+export interface OwnPending {
+  own: Message.Message[];
+  /** Prompts, queued or of open turns, that may be this device's, as the record that tells could not be read. */
+  unread: Trajectory.EventId[];
+}
+
 /**
  * The session state reconstructed from the feed for the next turn.
  */
@@ -88,16 +95,16 @@ export class SessionStore {
     });
   }
 
-  /**
-   * {@link loadPending} without what another device queued, or may have, which that device still runs: what this one
-   * may withdraw.
-   */
-  loadOwn(feed: Feed.Feed): Effect.Effect<Message.Message[], never, Database.Service> {
+  /** What of {@link loadPending} this device may withdraw, as another one still runs what it queued itself. */
+  loadOwn(feed: Feed.Feed): Effect.Effect<OwnPending, never, Database.Service> {
     return Effect.gen({ self: this }, function* () {
-      const { pendingMessages } = yield* this.loadPending(feed);
+      const { pendingMessages, unread } = yield* this.loadPending(feed);
       const { state: session } = yield* TrajectoryStore.load(feed, Reducer.session);
       const origins = yield* Origins.locate(feed, session.queue);
-      return pendingMessages.filter(({ id }) => !Origins.mayBeElsewhere(origins, id));
+      return {
+        own: pendingMessages.filter(({ id }) => !Origins.mayBeElsewhere(origins, id)),
+        unread: [...unread, ...session.queue.filter((id) => origins.unread.has(id))],
+      };
     });
   }
 

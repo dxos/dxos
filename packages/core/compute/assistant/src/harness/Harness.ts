@@ -346,6 +346,18 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     let unreadOriginRetry = UNREAD_ORIGIN_RETRY_MS.first;
 
+    // Prompts to drop if they are this device's, which the record could not tell yet: none runs until it does.
+    let undecided: ReadonlySet<string> = new Set();
+    const loadPending = (options?: Parameters<SessionStore['loadPending']>[1]) =>
+      Effect.map(sessionStore.loadPending(feed, options), (state): PendingState => {
+        const held = state.pendingMessages.filter(({ id }) => undecided.has(id));
+        return {
+          ...state,
+          pendingMessages: state.pendingMessages.filter(({ id }) => !undecided.has(id)),
+          unread: [...state.unread, ...held.map(({ id }) => id)],
+        };
+      });
+
     // Schedules the process alarm from durable state: immediately when work is queued, at the
     // earliest pending alarm otherwise, not at all when idle.
     const reconcileAlarmWith = (state: PendingState): Effect.Effect<void> => {
@@ -371,13 +383,13 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       });
       return delay != null ? arm(delay) : Effect.void;
     };
-    const reconcileAlarm = Effect.flatMap(sessionStore.loadPending(feed), reconcileAlarmWith);
+    const reconcileAlarm = Effect.flatMap(loadPending(), reconcileAlarmWith);
 
     // Hydration: the work is durable (queued prompts and alarms on the feed, undelivered tool
     // results in KV) but the process alarm is not, and a rehydrated process is not handed its
     // pending input events again — so it must re-arm from that durable state here or sit idle
     // with work waiting. What was already pending is also what `onSpawn` decides the fate of.
-    const startupPending = yield* sessionStore.loadPending(feed);
+    const startupPending = yield* loadPending();
     yield* reconcileAlarmWith(startupPending);
 
     // Optional supervisor behaviour: when a strategy is provided, the agent reconciles
@@ -580,11 +592,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         toolCallManager,
       });
 
-    // A turn that ends with an alarm pending leaves the process resident, and the reader is then
+    // A turn that ends with an alarm pending, or a record to read again, leaves the process resident, and the reader is then
     // waiting on the wake rather than on the turn — so the last stage of that turn is no longer
     // what is happening.
     const reportSleeping = (state: PendingState): Effect.Effect<void, never, Trace.TraceService> =>
-      state.pendingAlarms.length > 0 ? Trace.emitRequestPhase('sleeping') : Effect.void;
+      state.pendingAlarms.length > 0 || state.unread.length > 0 ? Trace.emitRequestPhase('sleeping') : Effect.void;
 
     const maybeCompleteWith = (state: PendingState) =>
       Effect.gen(function* () {
@@ -615,7 +627,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             return;
           }
           // A hook may also have queued work itself, through HarnessService Tier B.
-          const after = yield* sessionStore.loadPending(feed);
+          const after = yield* loadPending();
           if (pendingWork(after)) {
             log('agent work enqueued by end-request hook, continuing');
             yield* reconcileAlarmWith(after);
@@ -666,7 +678,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         settle();
       });
 
-    const maybeComplete = Effect.flatMap(sessionStore.loadPending(feed), maybeCompleteWith);
+    const maybeComplete = Effect.flatMap(loadPending(), maybeCompleteWith);
 
     // The reader's prompts queued since the running turn began, which it takes up at its next step boundary. A
     // follow-up this process queued for itself waits for the turn to end, as it asked to.
@@ -676,7 +688,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       Effect.gen(function* () {
         const queued = yield* sessionStore.loadQueued(feed);
         const prompts = queued.filter(
-          (message) => isUserPrompt(message) && !selfQueued.has(message.id) && !ackedEntries.includes(message.id),
+          (message) =>
+            isUserPrompt(message) &&
+            !selfQueued.has(message.id) &&
+            !ackedEntries.includes(message.id) &&
+            !undecided.has(message.id),
         );
         for (const message of prompts) {
           // Read back: the completion check need not wait for it any more.
@@ -1047,23 +1063,19 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       ...startupPending.pendingMessages.map(({ id }) => id),
       ...startupPending.unread,
     ]);
-    // Whether some of it is still to be dropped, once the record tells that it is this device's.
-    let discardOwed = false;
-    const discard = ({ sole }: ChatLock.Hold) =>
-      Effect.gen(function* () {
-        const before = yield* sessionStore.loadPending(feed);
+    // Drops those of `prompts` that are this device's; what the record cannot tell of is left for a later try.
+    const discard = (prompts: ReadonlySet<string>) =>
+      Effect.fnUntraced(function* ({ sole }: ChatLock.Hold) {
         // Read again, as another process may have answered some of them since the harness was built.
-        const own = sole ? yield* sessionStore.loadOwn(feed) : [];
-        const left = own.filter(({ id }) => inherited.has(id));
+        const { own, unread } = sole ? yield* sessionStore.loadOwn(feed) : { own: [], unread: [] };
+        const left = own.filter(({ id }) => prompts.has(id));
         if (left.length > 0) {
           log.info('discarding queue entries left by a previous harness', { count: left.length });
           yield* Effect.forEach(left, (message) => sessionStore.ack(feed, message), { discard: true });
         }
-        const after = yield* sessionStore.loadPending(feed);
-        // On both sides, as the record may become readable, or stop being so, in between.
-        discardOwed = [...before.unread, ...after.unread].some((id) => inherited.has(id));
+        undecided = new Set(unread.filter((id) => prompts.has(id)));
       });
-    const discardInherited = inherited.size > 0 ? Effect.asVoid(unlessRunElsewhere(discard)) : Effect.void;
+    const discardInherited = inherited.size > 0 ? Effect.asVoid(unlessRunElsewhere(discard(inherited))) : Effect.void;
 
     // What another process did with the prompts this one wrote is on the feed, so none of them is waited for any more.
     const seeOtherProcess = Effect.gen(function* () {
@@ -1077,7 +1089,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // Without parallel threads too, as a turn on main may have died, or the setting have changed since.
     const endAbandoned = ({ sole }: ChatLock.Hold) =>
       sole
-        ? Effect.flatMap(sessionStore.loadPending(feed), ({ pendingMessages, unread }) =>
+        ? Effect.flatMap(loadPending(), ({ pendingMessages, unread }) =>
             // One of these may be this device's, whose turn is not over but owed another run.
             unread.length > 0
               ? Effect.void
@@ -1088,11 +1100,14 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // Withdraws what was asked for up to `until`: all of this device's when no other process runs the chat, else only
     // what this process was asked, as the rest may be alive in another tab.
     const withdraw = Effect.fnUntraced(function* ({ sole }: ChatLock.Hold, until: number) {
-      const pending = sole
-        ? yield* sessionStore.loadOwn(feed)
-        : (yield* sessionStore.loadPending(feed)).pendingMessages.filter(
-            ({ id }) => submitted.has(id) || taken.has(id),
-          );
+      let pending: Message.Message[];
+      if (sole) {
+        const { own, unread } = yield* sessionStore.loadOwn(feed);
+        pending = own;
+        undecided = new Set(unread);
+      } else {
+        pending = (yield* loadPending()).pendingMessages.filter(({ id }) => submitted.has(id) || taken.has(id));
+      }
       const left = pending.filter(({ id, created }) => !ackedEntries.includes(id) && Date.parse(created) <= until);
       for (const message of left) {
         // Never ends a turn of another tab that took the prompt first: the feed keeps the first of the two.
@@ -1133,11 +1148,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     const step = Effect.fnUntraced(
       function* (hold: ChatLock.Hold) {
-        if (discardOwed) {
-          yield* discard(hold);
+        if (undecided.size > 0) {
+          yield* discard(undecided)(hold);
         }
         // Running the prompt of an open turn again ends that turn, which may be alive in another tab.
-        const loadPending = sessionStore.loadPending(feed, { interrupted: hold.sole });
+        const readPending = loadPending({ interrupted: hold.sole });
         log('agent onAlarm fired', { backlog: toolResults.length });
         markWork('agent.wake');
 
@@ -1162,7 +1177,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           log('agent onAlarm handling', { tag: toolResult._tag });
           prompt = toolResultPrompt(toolResult);
         } else {
-          const state = yield* loadPending;
+          const state = yield* readPending;
           markWork('agent.pending-loaded');
           // An id still in the pending set has not caught up yet; one that has left it is
           // durably acked and no longer needs remembering.
@@ -1204,7 +1219,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             yield* endAbandoned(hold);
             yield* runLanes(
               {
-                pending: Effect.map(loadPending, ({ pendingMessages }) =>
+                pending: Effect.map(readPending, ({ pendingMessages }) =>
                   pendingMessages.filter(
                     // A message read mid-turn stays pending until that turn ends.
                     (pending) => !ackedEntries.includes(pending.id) && !posts.get(pending.id)?.taken,
@@ -1315,7 +1330,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
               },
               { ...threading, wake },
             );
-            const after = yield* loadPending;
+            const after = yield* readPending;
             yield* reconcileAlarmWith(after);
             yield* maybeCompleteWith(after);
             return;
@@ -1337,7 +1352,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
               yield* sessionStore.ack(feed, dueAlarm);
               ackedEntries = [...ackedEntries, dueAlarm.id];
               yield* AckedEntriesCell.set(ackedEntries);
-              const after = yield* loadPending;
+              const after = yield* readPending;
               yield* reconcileAlarmWith(after);
               yield* maybeCompleteWith(after);
               return;
@@ -1397,7 +1412,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             ? yield* TrajectoryStore.forkOf(feed, dequeued.id)
             : undefined;
         yield* executeTurn({ prompt, dequeued, ...(fork !== undefined ? { thread: fork } : {}) });
-        const after = yield* loadPending;
+        const after = yield* readPending;
 
         // Reconcile outstanding work into linked child processes (supervisor behaviour). The
         // children are linked, so their exits wake `onChildEvent` below.
@@ -1573,7 +1588,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     );
 
     // Arms for the alarms still to come: those that are due belong to the process that runs the chat.
-    const armLater = Effect.flatMap(sessionStore.loadPending(feed), ({ pendingAlarms }) =>
+    const armLater = Effect.flatMap(loadPending(), ({ pendingAlarms }) =>
       reconcileAlarmWith({
         pendingMessages: [],
         pendingAlarms: pendingAlarms.filter(({ wakeAt }) => wakeAt > now()),
