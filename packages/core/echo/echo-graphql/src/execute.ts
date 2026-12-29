@@ -38,10 +38,10 @@ export type QueryOptions = {
   /** Which operation to run, when the text holds several. */
   readonly operationName?: string;
   /**
-   * The fewest objects a derived list field with a `limit` reads for all its parents together, 100 unless set: it
-   * reads the limit of each parent when that is more. A field whose answer fills what was read is named in
-   * `extensions.truncated` of the result, as a parent may then hold fewer children than it has. A field with one
-   * parent reads its own limit and is never named.
+   * The fewest objects a derived list field with a `limit` asks for, for all its parents together; 100 unless set.
+   * It asks for `offset + limit` of each parent when that is more, so `max(parents * (offset + limit), batchLimit)`.
+   * A field whose answer holds that many is named in `extensions.truncated` of the result, as a parent may then
+   * hold fewer children than it has. A field with one parent asks for its own offset and limit and is never named.
    */
   readonly batchLimit?: number;
 };
