@@ -79,6 +79,19 @@ const request = (locks: LockManager, name: string, { wait }: { readonly wait: bo
   };
 };
 
+/** Runs `use` with the answer to a {@link request}, which no interruption can leave without its release. */
+const withRequest = <A, E, R>(
+  locks: LockManager,
+  chat: ChatId,
+  options: { readonly wait: boolean },
+  use: (grant: Grant) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => request(locks, nameOf(chat), options)),
+    (lock) => Effect.flatMap(lock.granted, use),
+    (lock) => lock.release,
+  );
+
 /**
  * Runs `effect` once no other process of this origin runs `chat`, and keeps the others out until it ends. Where locks
  * are unavailable it runs at once, told by its {@link Hold} that it may not be alone.
@@ -94,15 +107,11 @@ export const exclusive = <A, E, R, R2>(
       ? Effect.succeed(done.value)
       : Effect.suspend(() => {
           const locks = lockManager();
-          if (locks === undefined) {
-            return effect({ sole: false });
-          }
-          const lock = request(locks, nameOf(chat), { wait: true });
-          return lock.granted.pipe(
-            Effect.tap(() => onWaited),
-            Effect.flatMap((grant) => effect({ sole: grant === 'granted' })),
-            Effect.ensuring(lock.release),
-          );
+          return locks === undefined
+            ? effect({ sole: false })
+            : withRequest(locks, chat, { wait: true }, (grant) =>
+                Effect.andThen(onWaited, effect({ sole: grant === 'granted' })),
+              );
         }),
   );
 
@@ -113,14 +122,9 @@ export const ifFree = <A, E, R>(
 ): Effect.Effect<Option.Option<A>, E, R> =>
   Effect.suspend(() => {
     const locks = lockManager();
-    if (locks === undefined) {
-      return Effect.asSome(effect({ sole: !mayHaveTabs() }));
-    }
-    const lock = request(locks, nameOf(chat), { wait: false });
-    return lock.granted.pipe(
-      Effect.flatMap((grant) =>
-        grant === 'refused' ? Effect.succeedNone : Effect.asSome(effect({ sole: grant === 'granted' })),
-      ),
-      Effect.ensuring(lock.release),
-    );
+    return locks === undefined
+      ? Effect.asSome(effect({ sole: !mayHaveTabs() }))
+      : withRequest(locks, chat, { wait: false }, (grant) =>
+          grant === 'refused' ? Effect.succeedNone : Effect.asSome(effect({ sole: grant === 'granted' })),
+        );
   });

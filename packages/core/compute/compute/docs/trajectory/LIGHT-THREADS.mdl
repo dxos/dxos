@@ -1392,3 +1392,14 @@ decision D-77: The limit on threads that run at once is one of admission: a thre
   affects: [F-1.4, F-11.4]
   why: Making it wait for a slot again could leave threads waiting for each other's slots, the deadlock the rule removes.
 ```
+
+```mdl
+decision D-78: A stop withdraws what is queued before its tab lets go of the chat, so it ends no turn that another tab begins then.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.3, F-12.5]
+  why: Withdrawing after the lock was free ended a turn that a waiting tab had begun in that time, as both tabs are one device to the record of [D-76].
+  rejected:
+    - Withdrawing after the lock is free, but only what this tab took up, which lets the waiting tab run again the prompt that was stopped.
+```

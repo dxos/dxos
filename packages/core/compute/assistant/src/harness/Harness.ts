@@ -1552,6 +1552,20 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     // How this process holds the chat while it does a step.
     let holding: ChatLock.Hold | undefined;
+    // A stop of the step that runs, which withdraws before it lets go of the chat.
+    let stopping: Deferred.Deferred<Message.Message[]> | undefined;
+
+    // Clears `holding` and takes the stop at once, so a stop that found the step running is always answered.
+    const letGo = (hold: ChatLock.Hold, exit: Exit.Exit<unknown, unknown>) =>
+      Effect.suspend(() => {
+        const asked = stopping;
+        holding = undefined;
+        stopping = undefined;
+        if (asked !== undefined) {
+          return withdraw(hold, Number.POSITIVE_INFINITY).pipe(Deferred.into(asked), Effect.asVoid);
+        }
+        return cancelledAt !== undefined && Exit.hasInterrupts(exit) ? withdrawStopped(hold, cancelledAt) : Effect.void;
+      });
 
     const run = Effect.fnUntraced(function* (limits: RunLimits = {}) {
       const deadline = limits.time === undefined ? undefined : now() + Duration.toMillis(limits.time);
@@ -1568,11 +1582,10 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             if (waited && isLate()) {
               return arm(0);
             }
-            holding = hold;
-            return step(hold).pipe(
-              Effect.onInterrupt(() => (cancelledAt !== undefined ? withdrawStopped(hold, cancelledAt) : Effect.void)),
-              Effect.ensuring(Effect.sync(() => (holding = undefined))),
-            );
+            return Effect.suspend(() => {
+              holding = hold;
+              return step(hold);
+            }).pipe(Effect.onExit((exit) => letGo(hold, exit)));
           });
         let waited = false;
         const claim = Effect.gen(function* () {
@@ -1612,13 +1625,13 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     // Ends what is running and withdraws what no turn has taken, so nothing the person stopped runs later.
     const stop = Effect.gen(function* () {
-      const held = holding;
+      const asked = holding !== undefined ? (stopping ??= Deferred.makeUnsafe()) : undefined;
       yield* Deferred.succeed(stopped, undefined);
       stopped = yield* Deferred.make<void>();
       const withdrawAll = (hold: ChatLock.Hold) => withdraw(hold, Number.POSITIVE_INFINITY);
       const withdrawn =
-        held !== undefined
-          ? yield* withdrawAll(held)
+        asked !== undefined
+          ? yield* Deferred.await(asked)
           : (Option.getOrElse(yield* unlessRunElsewhere(withdrawAll), () => undefined) ??
             (yield* withdrawAll({ sole: false })));
       ackedEntries = [...ackedEntries, ...withdrawn.map((message) => message.id)];

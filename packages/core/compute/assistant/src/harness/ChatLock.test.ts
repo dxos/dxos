@@ -7,6 +7,7 @@ import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
+import * as Scheduler from 'effect/Scheduler';
 import { vi } from 'vitest';
 
 import * as ChatLock from './ChatLock.ts';
@@ -50,6 +51,41 @@ describe('ChatLock', () => {
       expect(yield* ChatLock.exclusive(CHAT, (hold) => Effect.succeed(hold.sole), Effect.void)).toBe(true);
     }),
   );
+
+  for (const [title, take] of [
+    ['one that does not wait', () => ChatLock.ifFree(CHAT, () => Effect.void)],
+    ['one that waits', () => ChatLock.exclusive(CHAT, () => Effect.void, Effect.void)],
+  ] as const) {
+    it.live(`a process interrupted right after its request leaves the chat free: ${title}`, () =>
+      Effect.gen(function* () {
+        const { locks } = navigator;
+        const waits = title === 'one that waits';
+        let requested = false;
+        const request = (name: string, options: LockOptions, granted: LockGrantedCallback<void>) => {
+          // Refused once, so that the process goes on to wait.
+          if (waits && options.ifAvailable) {
+            return Promise.resolve(granted(null));
+          }
+          requested = true;
+          return locks.request(name, options, granted);
+        };
+        vi.stubGlobal('navigator', { locks: { request } });
+        // The fiber gives way at its first step after the request, as one does whose share of the event loop is spent.
+        const scheduler = new Scheduler.MixedScheduler();
+        scheduler.shouldYield = () => requested;
+        const asked = yield* take().pipe(
+          Effect.provideService(Scheduler.Scheduler, scheduler),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        while (!requested) {
+          yield* Effect.yieldNow;
+        }
+        yield* Fiber.interrupt(asked);
+        vi.unstubAllGlobals();
+        expect(yield* sole).toEqual(Option.some(true));
+      }),
+    );
+  }
 
   it.live('a host with no tabs is alone without a lock', () =>
     Effect.gen(function* () {
