@@ -1447,6 +1447,11 @@ export class FeedStore {
       return [];
     }
     const { feedPrivateId } = feed;
+    assertArgument(
+      request.positioned === undefined || (request.branch === 'all' && request.after === undefined),
+      'request.positioned',
+      'only a walk of every branch reads by position, and it starts after a position',
+    );
 
     let after: StoredPredecessor | undefined;
     if (request.after !== undefined) {
@@ -1466,6 +1471,18 @@ export class FeedStore {
 
     // Blocks past the feed's maxAge are hidden from every read until the next trim deletes them.
     const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace, request.now);
+    if (request.positioned !== undefined) {
+      // The unique index on (feedPrivateId, position) gives this order, so a page costs the blocks it returns.
+      const order = request.direction === 'desc' ? sql`DESC` : sql`ASC`;
+      const blocks = yield* sql<Block>`
+          SELECT blocks.*, feeds.feedId, feeds.feedNamespace
+          FROM blocks JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
+          WHERE blocks.feedPrivateId = ${feedPrivateId} AND blocks.position > ${request.positioned.after ?? -1}
+          ${notExpired}
+          ORDER BY blocks.position ${order} ${request.limit === undefined ? sql`` : sql`LIMIT ${request.limit}`}
+        `;
+      return yield* this.#openRows(blocks, request.spaceId, request.feedNamespace);
+    }
     if (request.branch === 'all') {
       // Every branch at once is the store's own local order, so no path is needed and the fork points are already in
       // it; a cursor bounds the read, so a page costs the blocks after it rather than the feed.
@@ -2335,6 +2352,11 @@ export type WalkRequest = {
   branch?: string | null | 'all';
   /** The block id the walk starts after, excluded. */
   after?: string;
+  /**
+   * On a walk of every branch (`'all'`), only the blocks the position authority has placed, in the order of their
+   * positions, and past `after` when given. Takes the place of the walk's own `after`.
+   */
+  positioned?: { after?: number };
   direction: 'asc' | 'desc';
   /** Also gives the base block of each branch that forks at a walked block, right after that block. */
   forks?: boolean;

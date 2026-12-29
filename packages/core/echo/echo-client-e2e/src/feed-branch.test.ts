@@ -371,6 +371,97 @@ describe('feed branches', () => {
       }).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
     });
 
+    test('a walk of every branch by EDGE position gives only positioned items, in that order', async ({ expect }) => {
+      await using peer = await builder.createPeer({
+        types: [Feed.Feed, TestSchema.Person],
+        assignQueuePositions: true,
+      });
+      const db = await peer.createDatabase();
+
+      await Effect.gen(function* () {
+        const { feedUri } = yield* setup;
+        const { feedStore } = peer.host;
+        const feedNamespace = FeedProtocol.WellKnownNamespaces.data;
+        const { blocks } = yield* Effect.promise(() =>
+          peer.runInHost(feedStore.query({ spaceId: db.spaceId, feedNamespace })),
+        );
+        // A1 becomes the newest by position, though it is the first in local order.
+        const [{ feedId = '', actorId, sequence }] = blocks;
+        yield* Effect.promise(() =>
+          peer.runInHost(
+            feedStore.setPosition({
+              spaceId: db.spaceId,
+              blocks: [{ feedId, feedNamespace, actorId, sequence, position: 10 }],
+            }),
+          ),
+        );
+        const page = (order: 'asc' | 'desc', limit: number, begin?: Feed.Cursor) =>
+          Database.query(
+            Query.select(Filter.and(Filter.type(TestSchema.Person), Filter.feedCursor({ begin, positions: 'edge' })))
+              .from(Scope.feed(feedUri, { walk: { branch: 'all' } }))
+              .orderBy(Order.natural(order))
+              .limit(limit),
+          ).run;
+
+        const [newest] = yield* page('desc', 1);
+        expect(newest?.name).toEqual('A1');
+        const forward = yield* page('asc', 10);
+        expect(names(forward)).toEqual(['A2', 'B1', 'A3', 'B2', 'A1']);
+        expect(names(yield* page('asc', 10, Feed.getCursor(forward[2])))).toEqual(['B2', 'A1']);
+      }).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
+    });
+
+    test.for(['asc', 'desc'] as const)(
+      'an %s walk by EDGE position places an edited item at its edit, whatever the page size',
+      async (order, { expect }) => {
+        await using peer = await builder.createPeer({
+          types: [Feed.Feed, TestSchema.Person],
+          assignQueuePositions: true,
+        });
+        const db = await peer.createDatabase();
+
+        await Effect.gen(function* () {
+          const feed = yield* Database.add(Feed.make({ name: 'walk' }));
+          const people = Array.from({ length: 12 }, (_, index) => Obj.make(TestSchema.Person, { name: `P${index}` }));
+          for (const person of people) {
+            yield* Feed.append(feed, [person]);
+          }
+          for (const index of [0, 5]) {
+            Obj.update(people[index], (person) => {
+              person.name = `${person.name} edited`;
+            });
+            yield* Database.flush();
+          }
+          const feedUri = Feed.getFeedUri(feed)?.toString() ?? '';
+          const page = (limit: number, begin?: Feed.Cursor) =>
+            Database.query(
+              Query.select(Filter.and(Filter.type(TestSchema.Person), Filter.feedCursor({ begin, positions: 'edge' })))
+                .from(Scope.feed(feedUri, { walk: { branch: 'all' } }))
+                .orderBy(Order.natural(order))
+                .limit(limit),
+            ).run;
+
+          const expected = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11].map((index) => `P${index}`);
+          expected.push('P0 edited', 'P5 edited');
+          if (order === 'desc') {
+            expected.reverse();
+          }
+          for (const limit of [1, 2, 5, 12]) {
+            expect(names(yield* page(limit))).toEqual(expected.slice(0, limit));
+          }
+          if (order === 'asc') {
+            const read: (string | undefined)[] = [];
+            let begin: Feed.Cursor | undefined;
+            for (let items = yield* page(5); items.length > 0; items = yield* page(5, begin)) {
+              read.push(...names(items));
+              begin = Feed.getCursor(items[items.length - 1]);
+            }
+            expect(read).toEqual(expected);
+          }
+        }).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
+      },
+    );
+
     test('a live walk of every branch sees an append to any branch', async ({ expect }) => {
       await using peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person] });
       const db = await peer.createDatabase();
