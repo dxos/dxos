@@ -53,6 +53,8 @@ export const translations = [
         'operations.input.label': 'in',
         'operations.output.label': 'out',
         'operations.inputs.label': 'Input',
+        'operations.key.label': 'Key',
+        'operations.plugin.label': 'Plugin',
         'operations.outputs.label': 'Output',
         'home.label': 'Home',
         'schema.object-count.label_one': '{{count}} object',

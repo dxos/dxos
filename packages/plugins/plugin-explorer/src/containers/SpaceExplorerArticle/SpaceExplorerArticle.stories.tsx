@@ -140,6 +140,33 @@ export const Operations: Story = {
   },
 };
 
+/** An arrow key moves the selection to the box that lies that way, and stays where none does. */
+export const Keyboard: Story = {
+  play: async ({ canvasElement }) => {
+    const boxOf = (typename: string) => {
+      const box = canvasElement.querySelector<HTMLElement>(`[data-typename="${typename}"]`);
+      invariant(box, `no box for ${typename}`);
+      return box;
+    };
+    await waitFor(() => boxOf('org.dxos.type.organization'), LOAD);
+    const person = await waitFor(() => boxOf('org.dxos.type.person'), LOAD);
+    await userEvent.click(person);
+    await waitFor(() => expect(person).toHaveFocus());
+
+    // Whichever side the layout put the other box on is the side the key is for.
+    const toOrganization =
+      boxOf('org.dxos.type.organization').getBoundingClientRect().x > person.getBoundingClientRect().x
+        ? '{ArrowRight}'
+        : '{ArrowLeft}';
+    await userEvent.keyboard(toOrganization);
+    await waitFor(() => expect(boxOf('org.dxos.type.organization')).toHaveFocus());
+    await userEvent.keyboard(toOrganization);
+    await expect(boxOf('org.dxos.type.organization')).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}');
+    await expect(boxOf('org.dxos.type.organization')).toHaveFocus();
+  },
+};
+
 /** Searching the types dims the boxes that are not found, and Home clears the search. */
 export const Search: Story = {
   play: async ({ canvasElement }) => {

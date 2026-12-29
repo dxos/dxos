@@ -5,6 +5,7 @@
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Schema from 'effect/Schema';
 import React, {
+  type KeyboardEvent,
   type MouseEvent,
   type RefObject,
   createContext,
@@ -47,7 +48,14 @@ import {
   layoutSchema,
   visibleFields,
 } from './schema-layout.ts';
-import { type SchemaEntity, type SchemaField, createSchemaModel, searchEntities } from './schema-model.ts';
+import {
+  type Direction,
+  type SchemaEntity,
+  type SchemaField,
+  createSchemaModel,
+  nextBox,
+  searchEntities,
+} from './schema-model.ts';
 
 const EntityNode = Schema.Struct({ kind: Schema.Literal(ENTITY_KIND), ...nodeBase });
 
@@ -83,6 +91,15 @@ const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
   </Flex>
 );
 
+const ENTITY_TEST_ID = 'schema-diagram.entity';
+
+const ARROWS: Readonly<Record<string, Direction | undefined>> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
+
 const EntityView = ({ node }: NodeViewProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const { entities, badges, counts, detailed, onOpen, onFocus, selected, onSelect, matches } =
@@ -96,11 +113,44 @@ const EntityView = ({ node }: NodeViewProps) => {
   const { fields, hidden } = visibleFields(entity.fields);
   const badge = badges[typename];
   const count = counts?.[typename] ?? 0;
-  const handleFrame = () => {
-    onFocus?.(node.id);
-    navigation.fitNodes([node.id]);
-    if (kind !== 'missing') {
-      onSelect?.(typename);
+  const frame = (id: string) => {
+    const target = entities.get(id);
+    if (!target) {
+      return;
+    }
+    onFocus?.(id);
+    navigation.fitNodes([id]);
+    if (target.kind !== 'missing') {
+      onSelect?.(target.typename);
+    }
+  };
+  const handleFrame = () => frame(node.id);
+  // Measured as drawn, so the key moves to the box the reader sees that way.
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const direction = ARROWS[event.key];
+    if (!direction) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        handleFrame();
+      }
+      return;
+    }
+    event.preventDefault();
+    const drawn = [
+      ...(event.currentTarget.closest('[data-testid="scene-view"]') ?? document).querySelectorAll<HTMLElement>(
+        `[data-testid="${ENTITY_TEST_ID}"]`,
+      ),
+    ];
+    const boxes = drawn.flatMap((element) => {
+      const id = element.dataset.entity;
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return id ? [{ id, x, y, width, height }] : [];
+    });
+    const next = nextBox(boxes, node.id, direction);
+    if (next) {
+      // The camera brings the box into view; a scroll of the page to it would fight that.
+      drawn.find((element) => element.dataset.entity === next)?.focus({ preventScroll: true });
+      frame(next);
     }
   };
   const handleOpen = (event: MouseEvent) => {
@@ -119,10 +169,13 @@ const EntityView = ({ node }: NodeViewProps) => {
       )}
       data-match={matches ? matches.has(node.id) : undefined}
       title={[typename, ...entity.fields.map(({ name }) => name)].join('\n')}
-      data-testid='schema-diagram.entity'
+      data-testid={ENTITY_TEST_ID}
+      data-entity={node.id}
       data-typename={typename}
       data-kind={kind}
+      tabIndex={0}
       onClick={handleFrame}
+      onKeyDown={handleKeyDown}
     >
       <Flex gap='xs' align='center' classNames='shrink-0 px-2' style={{ height: HEADER_HEIGHT }}>
         <Icon.Icon icon={icon ?? (kind === 'relation' ? 'ph--link--regular' : 'ph--cube--regular')} hue={hue} />
@@ -220,6 +273,17 @@ const FocusKeeper = ({ focusRef }: { focusRef: RefObject<Focus | undefined> }) =
   return null;
 };
 
+/**
+ * Fits once the canvas has the size it will keep: Home also closes the column beside it, and a fit to the old size is
+ * followed by a second move to the new one.
+ */
+const fitWhenSettled = (fit: () => void): (() => void) => {
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(fit);
+  });
+  return () => cancelAnimationFrame(frame);
+};
+
 /** Fits the whole drawing whenever `home` changes, and lets go of the box that was framed. */
 const HomeFitter = ({ home, focusRef }: { home?: number; focusRef: RefObject<Focus | undefined> }) => {
   const { commands } = useCanvasNavigation('SchemaDiagram');
@@ -228,7 +292,7 @@ const HomeFitter = ({ home, focusRef }: { home?: number; focusRef: RefObject<Foc
     if (shownRef.current !== home) {
       shownRef.current = home;
       focusRef.current = undefined;
-      commands.fit();
+      return fitWhenSettled(commands.fit);
     }
   }, [home]);
 
@@ -255,7 +319,7 @@ const MatchFitter = ({
     if (matches && matches.size > 0) {
       commands.fitNodes(matches);
     } else if (!matches) {
-      commands.fit();
+      return fitWhenSettled(commands.fit);
     }
   }, [key]);
 

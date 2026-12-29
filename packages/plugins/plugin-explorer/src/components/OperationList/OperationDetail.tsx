@@ -1,0 +1,76 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import React, { Fragment } from 'react';
+
+import { Form } from '@dxos/react-ui-form';
+import * as Hooks from '@dxos/react-ui/Hooks';
+
+import { ExplorerNamespace } from '../../namespace.ts';
+import { type OperationField, type TypeOperation } from '../SchemaDiagram/index.ts';
+
+export type OperationDetailProps = {
+  operation: TypeOperation;
+};
+
+/** What an operation is and what it takes and gives, laid out as a form that is only read. */
+export const OperationDetail = ({ operation }: OperationDetailProps) => {
+  const { t } = Hooks.useTranslation(ExplorerNamespace.key);
+  const { key, name, plugin, description, inputs, outputs, inputType, outputType } = operation;
+  return (
+    <Form.Root readonly>
+      <Form.Viewport width='full'>
+        <Form.Content>
+          <Form.FieldSet label={name} description={description} data-testid='operation-detail'>
+            <Form.Field label={t('operations.key.label')}>
+              {/* A key is one word to a reader, so it is cut short rather than broken over lines. */}
+              <span className='truncate font-mono text-xs' title={key} data-testid='operation-detail.key'>
+                {key}
+              </span>
+            </Form.Field>
+            {plugin && (
+              <Form.Field label={t('operations.plugin.label')}>
+                <span className='truncate'>{plugin}</span>
+              </Form.Field>
+            )}
+          </Form.FieldSet>
+          <Signature label={t('operations.inputs.label')} fields={inputs} type={inputType} />
+          <Signature label={t('operations.outputs.label')} fields={outputs} type={outputType} />
+        </Form.Content>
+      </Form.Viewport>
+    </Form.Root>
+  );
+};
+
+OperationDetail.displayName = 'OperationDetail';
+
+/** A type of the space or a ref to one is told from a plain value by its colour. */
+const typeColor = (type: string): string => (/^(Ref<|[A-Z])/.test(type) ? 'text-violet-text' : 'text-green-text');
+
+/** One side of an operation: its fields, each beside its type, or its one type; nothing when it takes or gives nothing. */
+const Signature = ({ label, fields, type }: { label: string; fields: readonly OperationField[]; type: string }) => {
+  if (fields.length === 0 && type === 'void') {
+    return null;
+  }
+
+  return (
+    <Form.FieldSet label={label}>
+      {fields.length === 0 ? (
+        <span className={`font-mono text-xs ${typeColor(type)}`}>{type}</span>
+      ) : (
+        // Two columns, name then type, so a reader runs down the types as down a signature.
+        <dl className='grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 font-mono text-xs'>
+          {fields.map(({ name, type, optional }) => (
+            <Fragment key={name}>
+              <dt className='truncate text-sky-text'>{optional ? `${name}?` : name}</dt>
+              <dd className={`truncate text-end ${typeColor(type)}`} title={type}>
+                {type}
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+    </Form.FieldSet>
+  );
+};

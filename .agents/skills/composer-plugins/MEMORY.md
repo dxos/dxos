@@ -6,6 +6,10 @@ Session-logged rules for agents. Append a dated section per session (newest firs
 
 ## 2026-12-29 — plugin-explorer, plugin-connector, plugin-github (ORM mount)
 
+- A read-only detail panel is `Form.Root readonly` > `Form.Viewport width='full'` > `Form.Content` > `Form.FieldSet label=…` (the title) with `Form.Field label=…` rows; a name/type signature inside it stays a two-column grid (`<dl>`), not one `Form.Field` per field. Do not give a child of a `Form.FieldSet` `col-span-full`: it runs into the gutter rails.
+- A detail panel gets its own component and story (`OperationDetail`), not markup inside the list that shows it.
+- A side column whose subject is already marked in the main view carries no header repeating it.
+
 - A per-space navtree node with no stored object: `AppGraphBuilder.createExtension` with `match: AppNodeMatcher.whenSpace` and `url: { key, kind: 'singleton', path: [] }`; its surface filters on `AppSurface.literal(AppSurface.Article, <node type>)` and reads the space from `data.properties.space` (plugin-explorer's `spaceExplorer`).
 - `Position.first` is shared by a space's Home, its Settings section and any node added beside them, so their order is extension load order, not a pinned one.
 - Operations of the active plugins: `Hooks.useCapabilities(Capabilities.OperationHandler)` then `set.definitions()`; each has `meta`, `input` and `output`. This is a capability hook, so it lives in a container, with the matching done by a pure helper a component can import (`getTypeOperations`).

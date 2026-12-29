@@ -11,16 +11,16 @@ import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Status from '@dxos/react-ui/Status';
 import * as Tag from '@dxos/react-ui/Tag';
-import * as Toolbar from '@dxos/react-ui/Toolbar';
 import type * as Util from '@dxos/react-ui/Util';
 
 import { ExplorerNamespace } from '../../namespace.ts';
-import { type OperationField, type TypeOperation } from '../SchemaDiagram/index.ts';
+import { type TypeOperation } from '../SchemaDiagram/index.ts';
+import { OperationDetail } from './OperationDetail.tsx';
 
 const DEFAULT_ICON = 'ph--function--regular';
 
 export type OperationListProps = Util.ThemedClassName<{
-  /** Names the type the operations are of, in the header. */
+  /** Names the type the operations are of, to a screen reader. */
   title: string;
   operations: readonly TypeOperation[];
 }>;
@@ -46,11 +46,6 @@ export const OperationList = ({ classNames, title, operations }: OperationListPr
 
   return (
     <Panel.Root classNames={classNames} data-testid='operation-list'>
-      <Panel.Header>
-        <Toolbar.Root>
-          <Toolbar.Text classNames='truncate'>{t('operations.title', { type: title })}</Toolbar.Text>
-        </Toolbar.Root>
-      </Panel.Header>
       <Panel.Body>
         {items.length === 0 ? (
           <Status.Empty classNames='h-full' data-testid='operation-list.empty'>
@@ -87,15 +82,9 @@ export const OperationList = ({ classNames, title, operations }: OperationListPr
       </Panel.Body>
       {chosen && (
         <Panel.Footer classNames='border-t border-separator'>
-          <ScrollArea.Root classNames='max-h-64'>
+          <ScrollArea.Root classNames='max-h-80' data-testid='operation-list.detail'>
             <ScrollArea.Viewport>
-              <Flex column gap='sm' classNames='p-2 text-sm' data-testid='operation-list.detail'>
-                <span className='font-mono text-xs text-description break-all'>{chosen.key}</span>
-                {chosen.plugin && <span className='text-xs text-description'>{chosen.plugin}</span>}
-                {chosen.description && <span>{chosen.description}</span>}
-                <Fields label={t('operations.inputs.label')} fields={chosen.inputs} type={chosen.inputType} />
-                <Fields label={t('operations.outputs.label')} fields={chosen.outputs} type={chosen.outputType} />
-              </Flex>
+              <OperationDetail operation={chosen} />
             </ScrollArea.Viewport>
           </ScrollArea.Root>
         </Panel.Footer>
@@ -105,25 +94,3 @@ export const OperationList = ({ classNames, title, operations }: OperationListPr
 };
 
 OperationList.displayName = 'OperationList';
-
-/** One side of an operation: its fields, name beside type, or its one type; nothing when it takes or gives nothing. */
-const Fields = ({ label, fields, type }: { label: string; fields: readonly OperationField[]; type: string }) => {
-  if (fields.length === 0 && type === 'void') {
-    return null;
-  }
-
-  return (
-    <Flex column>
-      <span className='text-xs text-description'>{label}</span>
-      {fields.length === 0 && <span className='font-mono text-xs'>{type}</span>}
-      {fields.map(({ name, type, optional }) => (
-        <Flex key={name} gap='sm' justify='between'>
-          <span className='shrink-0'>{optional ? `${name}?` : name}</span>
-          <span className='truncate font-mono text-xs text-description' title={type}>
-            {type}
-          </span>
-        </Flex>
-      ))}
-    </Flex>
-  );
-};
