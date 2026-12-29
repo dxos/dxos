@@ -260,13 +260,16 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
         </div>
 
         <div className='flex flex-col gap-2 p-2 overflow-hidden'>
-          <div className={error ? 'text-sm text-error-text' : 'text-sm text-description'} data-testid='oql-status'>
+          <div
+            className={error ? 'px-2 text-sm text-error-text' : 'px-2 text-sm text-description'}
+            data-testid='oql-status'
+          >
             {error ?? `${rows.length} results`}
           </div>
 
           <Listbox.Root items={items} selectionMode='none'>
             <Listbox.Viewport>
-              <Listbox.Content aria-label='Results' data-testid='oql-results'>
+              <Listbox.Content gutter='none' aria-label='Results' data-testid='oql-results'>
                 {items.map((item) => (
                   <Listbox.Item key={item.value} item={item} />
                 ))}
