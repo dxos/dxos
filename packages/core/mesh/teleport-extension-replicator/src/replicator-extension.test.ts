@@ -68,14 +68,41 @@ describe('ReplicatorExtension', () => {
 
     const feed2B = await agent2.createWriteFeed(10);
     replicator2.addHypercore(feed2B);
-    const feed1B = await agent2.createReadFeed(feed2B.key);
-    replicator1.addHypercore(feed2B);
+    const feed1B = await agent1.createReadFeed(feed2B.key);
+    replicator1.addHypercore(feed1B);
 
     // Wait for events to be processed.
     await Event.wrap(feed1B, 'download').waitForCondition(() => feed1B.length === 10);
     await sleep(5);
 
     expect(feed2A.length).toEqual(0);
+  });
+
+  test('acceptor does not upload data when its upload is off', async () => {
+    const builder = new TestBuilder();
+    const agent1 = builder.createAgent();
+    const agent2 = builder.createAgent();
+
+    const { replicator1, replicator2 } = await createReplicatorPair();
+
+    replicator1.setOptions({ upload: true });
+    replicator2.setOptions({ upload: false });
+
+    const feed2B = await agent2.createWriteFeed(10);
+    replicator2.addHypercore(feed2B);
+    const feed1B = await agent1.createReadFeed(feed2B.key);
+    replicator1.addHypercore(feed1B);
+
+    const feed1A = await agent1.createWriteFeed(10);
+    replicator1.addHypercore(feed1A);
+    const feed2A = await agent2.createReadFeed(feed1A.key);
+    replicator2.addHypercore(feed2A);
+
+    // Wait for events to be processed.
+    await Event.wrap(feed2A, 'download').waitForCondition(() => feed2A.length === 10);
+    await sleep(5);
+
+    expect(feed1B.length).toEqual(0);
   });
 
   test('add another feed mid replication', async () => {
@@ -97,8 +124,8 @@ describe('ReplicatorExtension', () => {
 
     const feed2B = await agent2.createWriteFeed(10);
     replicator2.addHypercore(feed2B);
-    const feed1B = await agent2.createReadFeed(feed2B.key);
-    replicator1.addHypercore(feed2B);
+    const feed1B = await agent1.createReadFeed(feed2B.key);
+    replicator1.addHypercore(feed1B);
 
     await Event.wrap(feed1B, 'download').waitForCondition(() => feed1B.length === 10);
   });
@@ -148,8 +175,8 @@ describe('ReplicatorExtension', () => {
 
     const feed2B = await agent2.createWriteFeed(10);
     replicator2.addHypercore(feed2B);
-    const feed1B = await agent2.createReadFeed(feed2B.key);
-    replicator1.addHypercore(feed2B);
+    const feed1B = await agent1.createReadFeed(feed2B.key);
+    replicator1.addHypercore(feed1B);
 
     // Wait for events to be processed.
     await Event.wrap(feed1B, 'download').waitForCondition(() => feed1B.length === 10);
