@@ -1,0 +1,347 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Schema from 'effect/Schema';
+import React, {
+  type MouseEvent,
+  type RefObject,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
+
+import { type Type } from '@dxos/echo';
+import {
+  Canvas,
+  type CreateProps,
+  type NodeViewProps,
+  createNodeRegistry,
+  defaultNodePrototypes,
+  defaultNodeTypes,
+  useCanvasDocument,
+  useCanvasNavigation,
+} from '@dxos/react-ui-canvas';
+import * as Button from '@dxos/react-ui/Button';
+import * as Card from '@dxos/react-ui/Card';
+import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Icon from '@dxos/react-ui/Icon';
+import { Flex } from '@dxos/react-ui/Layout';
+import * as Tag from '@dxos/react-ui/Tag';
+import type * as Util from '@dxos/react-ui/Util';
+import { type Node, nodeBase } from '@dxos/scene';
+import { mx } from '@dxos/ui-theme';
+
+import { ExplorerNamespace } from '../../namespace.ts';
+import { shortTypename } from '../Visualization/index.ts';
+import {
+  ENTITY_KIND,
+  HEADER_HEIGHT,
+  LANE,
+  ROW_HEIGHT,
+  isDetailed,
+  layoutSchema,
+  visibleFields,
+} from './schema-layout.ts';
+import { type SchemaEntity, type SchemaField, createSchemaModel } from './schema-model.ts';
+
+const EntityNode = Schema.Struct({ kind: Schema.Literal(ENTITY_KIND), ...nodeBase });
+
+const createEntityNode = (props: CreateProps): Node => ({ kind: ENTITY_KIND, ...props });
+
+/** Node views get no host props, so the boxes' data reaches them through context. */
+const EntityContext = createContext<{
+  entities: ReadonlyMap<string, SchemaEntity>;
+  badges: Readonly<Record<string, string>>;
+  /** Absent where the objects are not counted, so no box says how many it has. */
+  counts?: Readonly<Record<string, number>>;
+  /** Whether boxes list their fields. */
+  detailed: boolean;
+  onOpen?: (typename: string) => void;
+  /** Called with the box that a click frames. */
+  onFocus?: (id: string) => void;
+}>({ entities: new Map(), badges: {}, detailed: true });
+
+const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
+  <Flex asChild gap='sm' align='center' justify='between' classNames='px-2 text-xs' style={{ height: ROW_HEIGHT }}>
+    <li data-testid='schema-diagram.field'>
+      <span className='truncate'>{name}</span>
+      <span className='shrink-0 text-description'>
+        {target ? shortTypename(target) : kind}
+        {many && (keyed ? '{}' : '[]')}
+      </span>
+    </li>
+  </Flex>
+);
+
+const EntityView = ({ node }: NodeViewProps) => {
+  const { t } = Hooks.useTranslation(ExplorerNamespace.key);
+  const { entities, badges, counts, detailed, onOpen, onFocus } = useContext(EntityContext);
+  const { commands: navigation } = useCanvasNavigation('SchemaDiagram');
+  const entity = entities.get(node.id);
+  if (!entity) {
+    return null;
+  }
+  const { kind, typename, label, icon, hue } = entity;
+  const { fields, hidden } = visibleFields(entity.fields);
+  const badge = badges[typename];
+  const count = counts?.[typename] ?? 0;
+  const handleFrame = () => {
+    onFocus?.(node.id);
+    navigation.fitNodes([node.id]);
+  };
+  const handleOpen = (event: MouseEvent) => {
+    event.stopPropagation();
+    onOpen?.(typename);
+  };
+  return (
+    <Card.Root
+      classNames={mx(
+        'dx-cover gap-0 overflow-hidden border-separator p-0',
+        // The canvas is no surface level of its own, so the card's relative level alone paints it as the canvas.
+        kind === 'missing' ? 'border-dashed' : 'bg-card-surface',
+      )}
+      title={[typename, ...entity.fields.map(({ name }) => name)].join('\n')}
+      data-testid='schema-diagram.entity'
+      data-typename={typename}
+      data-kind={kind}
+      onClick={handleFrame}
+    >
+      <Flex gap='xs' align='center' classNames='shrink-0 px-2' style={{ height: HEADER_HEIGHT }}>
+        <Icon.Icon icon={icon ?? (kind === 'relation' ? 'ph--link--regular' : 'ph--cube--regular')} hue={hue} />
+        <Card.Title truncate classNames='grow text-sm'>
+          {label}
+        </Card.Title>
+        {badge !== undefined && (
+          <Tag.Tag hue='info' data-testid='schema-diagram.badge'>
+            {badge}
+          </Tag.Tag>
+        )}
+        {onOpen && kind === 'object' && (
+          <Button.Root
+            variant='ghost'
+            iconOnly
+            icon='ph--caret-circle-right--regular'
+            label={t('schema.browse.label')}
+            data-testid='schema-diagram.browse'
+            onClick={handleOpen}
+          />
+        )}
+      </Flex>
+      {detailed && (
+        <ul className='border-t border-separator'>
+          {fields.map((field) => (
+            <FieldRow key={field.name} {...field} />
+          ))}
+          {hidden > 0 && (
+            <li className='px-2 text-xs text-description'>{t('schema.more-fields.label', { count: hidden })}</li>
+          )}
+          {kind === 'missing' && <li className='px-2 text-xs text-description'>{t('schema.missing-type.label')}</li>}
+        </ul>
+      )}
+      {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
+      {count > 0 && (
+        <Flex
+          align='center'
+          // Held at the foot of the box, whatever the number of fields above it.
+          classNames={mx('mt-auto shrink-0 px-2 text-xs text-description', detailed && 'border-t border-separator')}
+          style={{ height: ROW_HEIGHT }}
+          data-testid='schema-diagram.count'
+        >
+          {t('schema.object-count.label', { count })}
+        </Flex>
+      )}
+    </Card.Root>
+  );
+};
+
+/** The box a click framed, and where the camera then held it: its zoom and the point of the view its centre is at. */
+type Focus = { id: string; zoom?: number; x?: number; y?: number };
+
+/**
+ * Holds the framed box where it is when the set of types changes, which is another drawing with another arrangement.
+ * Without one, or when the box is not in the new drawing, the canvas fits the drawing as it does at first.
+ */
+const FocusKeeper = ({ focusRef }: { focusRef: RefObject<Focus | undefined> }) => {
+  const { draw } = useCanvasDocument('SchemaDiagram');
+  const { atoms, commands } = useCanvasNavigation('SchemaDiagram');
+  const scene = useAtomValue(draw.scene);
+  const camera = useAtomValue(atoms.camera);
+  const restoredRef = useRef(false);
+
+  // The canvas places its camera once it is mounted, which is after this is; so the box is put back a frame later.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const focus = focusRef.current;
+      const node = focus && scene.nodes[focus.id];
+      if (!node) {
+        focusRef.current = undefined;
+      } else if (focus.zoom !== undefined && focus.x !== undefined && focus.y !== undefined) {
+        commands.moveTo(
+          { zoom: focus.zoom, x: focus.x - node.center.x * focus.zoom, y: focus.y - node.center.y * focus.zoom },
+          0,
+        );
+      }
+      restoredRef.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    const focus = focusRef.current;
+    const node = focus && scene.nodes[focus.id];
+    if (restoredRef.current && node) {
+      focusRef.current = {
+        id: focus.id,
+        zoom: camera.zoom,
+        x: node.center.x * camera.zoom + camera.x,
+        y: node.center.y * camera.zoom + camera.y,
+      };
+    }
+  }, [scene, camera]);
+
+  return null;
+};
+
+/** Where a viewer left each drawing of the diagram, as another set of types is another arrangement. */
+export const SchemaDiagramView = Schema.Struct({
+  cameras: Schema.optional(
+    Schema.Record(Schema.String, Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })),
+  ),
+});
+export type SchemaDiagramView = Schema.Schema.Type<typeof SchemaDiagramView>;
+
+/** A space draws a few sets of types while it loads, and a viewer a few more by the toolbar. */
+const MAX_CAMERAS = 8;
+
+/** A short name for a drawing, whose ids together are long. */
+const hashOf = (text: string): string => {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index++) {
+    hash = (hash * 33 + text.charCodeAt(index)) >>> 0;
+  }
+  return hash.toString(36);
+};
+
+/** The canvas's node types with the box of a type among them. */
+export const schemaNodes = createNodeRegistry(
+  {
+    ...defaultNodeTypes,
+    [ENTITY_KIND]: {
+      name: 'Type',
+      icon: 'ph--cube--regular',
+      schema: EntityNode,
+      component: EntityView,
+      create: createEntityNode,
+      defaultSize: { width: 3, height: 3 },
+      resizable: false,
+      palette: false,
+      portsPerSide: 1,
+      bare: true,
+    },
+  },
+  defaultNodePrototypes,
+);
+
+/** Parallel links run a lane apart, so full-size crow's feet beside each other overlap. */
+const LINK_END_SCALE = 0.5;
+
+const NO_BADGES: Readonly<Record<string, string>> = {};
+
+export type SchemaDiagramProps = Util.ThemedClassName<{
+  /** The object and relation types to draw. */
+  types: readonly Type.AnyEntity[];
+  /** A short label shown on a type's box, by typename. */
+  badges?: Readonly<Record<string, string>>;
+  /** How many objects there are of each type, by typename. */
+  counts?: Readonly<Record<string, number>>;
+  /** Puts a button on each object type's box. */
+  onOpen?: (typename: string) => void;
+  /** Where the diagram opens; read when it mounts, and reported as the viewer moves. */
+  view?: SchemaDiagramView;
+  onViewChange?: (view: SchemaDiagramView) => void;
+}>;
+
+/**
+ * An entity-relationship diagram of a set of types, laid out in memory whenever they change and drawn read-only on a
+ * canvas that pans and zooms.
+ */
+export const SchemaDiagram = ({
+  classNames,
+  types,
+  badges = NO_BADGES,
+  counts,
+  onOpen,
+  view,
+  onViewChange,
+}: SchemaDiagramProps) => {
+  const { t } = Hooks.useTranslation(ExplorerNamespace.key);
+  const model = useMemo(() => createSchemaModel(types), [types]);
+  const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
+  // Kept outside the canvas, which is made again for another set of types.
+  const focusRef = useRef<Focus>(undefined);
+  const drawing = useMemo(() => model.entities.map(({ id }) => id).join(), [model]);
+  const cameraKey = useMemo(() => hashOf(drawing), [drawing]);
+  const handleCameraChange = useCallback(
+    (camera: { x: number; y: number; zoom: number }) => {
+      const { [cameraKey]: _, ...others } = view?.cameras ?? {};
+      const kept = Object.entries(others).slice(1 - MAX_CAMERAS);
+      onViewChange?.({
+        cameras: { ...Object.fromEntries(kept), [cameraKey]: { x: camera.x, y: camera.y, zoom: camera.zoom } },
+      });
+    },
+    [cameraKey, view, onViewChange],
+  );
+  const context = useMemo(
+    () => ({
+      entities: new Map(model.entities.map((entity) => [entity.id, entity])),
+      badges,
+      counts,
+      detailed: isDetailed(model.entities),
+      onOpen,
+      onFocus: (id: string) => {
+        focusRef.current = { id };
+      },
+    }),
+    [model, badges, counts, onOpen],
+  );
+
+  if (model.entities.length === 0) {
+    return (
+      <Flex center classNames={mx('h-full text-description', classNames)} role='status'>
+        {t('schema.empty.message')}
+      </Flex>
+    );
+  }
+
+  return (
+    <EntityContext.Provider value={context}>
+      <Canvas.Root
+        // The canvas fits a drawing once, when it mounts, and another set of types is another drawing.
+        key={drawing}
+        classNames={classNames}
+        document={document}
+        nodes={schemaNodes}
+        grid={LANE}
+        margin={0.5}
+        theme='flat'
+        backgroundGrid='none'
+        linkEndScale={LINK_END_SCALE}
+        // The canvas restores a camera only where it does not fit the drawing.
+        initialDisplay={{ snap: false, guides: false, fit: !view?.cameras?.[cameraKey] }}
+        initialCamera={view?.cameras?.[cameraKey]}
+        onCameraChange={onViewChange && handleCameraChange}
+        readonly
+      >
+        <Canvas.Viewport />
+        <FocusKeeper focusRef={focusRef} />
+      </Canvas.Root>
+    </EntityContext.Provider>
+  );
+};
+
+SchemaDiagram.displayName = 'SchemaDiagram';

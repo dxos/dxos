@@ -53,7 +53,10 @@ export const EMPTY_VIEW: TrajectoryView = {
  * fork shows main up to the message it forks at, then its own messages; a subagent's thread shows only its own. Lanes
  * are those of the selection.
  */
-export const selectThread = (view: TrajectoryView, thread?: Trajectory.ThreadId): TrajectoryView => {
+export const selectThread = <V extends Pick<TrajectoryView, 'messages' | 'lanes' | 'laneOf'>>(
+  view: V,
+  thread?: Trajectory.ThreadId,
+): V => {
   // A fork merged whole is part of main now; any other fork stays out of it.
   const forks = new Set(
     view.lanes.filter((lane) => lane.kind === 'fork' && lane.merged !== 'raw').map((lane) => lane.id),
@@ -160,7 +163,8 @@ export type CachedViewProps = {
 /**
  * A {@link TrajectoryView} that starts from cached checkpoints and folds only the items after them, so opening a long
  * chat reads what is new since the device last folded it rather than the whole feed. Until the checkpoints load it is
- * empty. A legacy record after them (whose conversion needs the whole feed) loads them again.
+ * empty; if they do not load, it folds the whole feed, legacy records included. A legacy record after them (whose
+ * conversion needs the whole feed) loads them again.
  */
 export const makeCachedTrajectoryView = ({ load, follow }: CachedViewProps): Atom.Atom<TrajectoryView> => {
   const base = Atom.make((get): Loaded | undefined => {
@@ -170,7 +174,13 @@ export const makeCachedTrajectoryView = ({ load, follow }: CachedViewProps): Ato
     });
     void load().then(
       (loaded) => open && get.setSelf({ base: loaded, tail: follow(loaded.cursor) }),
-      (error) => log.catch(error),
+      (error) => {
+        log.catch(error);
+        // The checkpoints only save work, and a view that is kept would stay empty for every chat that opens it.
+        if (open && Option.getOrUndefined(get.self<Loaded | undefined>()) === undefined) {
+          get.setSelf({ base: EMPTY_BASE, tail: follow(undefined) });
+        }
+      },
     );
     // A reload keeps showing what the view had until the new checkpoints arrive.
     return Option.getOrUndefined(get.self<Loaded>());
@@ -181,6 +191,10 @@ export const makeCachedTrajectoryView = ({ load, follow }: CachedViewProps): Ato
       return undefined;
     }
     const tail = get(current.tail);
+    // From the empty base the tail is the whole feed, which is what converting a legacy record needs.
+    if (current.base === EMPTY_BASE) {
+      return { base: current.base, items: tail.filter(isItem) };
+    }
     if (tail.some(Legacy.isRecord)) {
       get.refresh(base);
     }

@@ -167,20 +167,28 @@ const settled = (page: Page): Promise<void> =>
 const openChat = async (page: Page, path: string, answer: string, timeout: number): Promise<void> => {
   await invokeInPage(page, 'org.dxos.operation.appToolkit.open', { subject: [path] });
   await page.waitForFunction(
-    ({ path, answer }) =>
-      new Promise<boolean>((resolve) =>
-        requestAnimationFrame(() => {
-          const plank = [...document.querySelectorAll('[data-testid="deck.plank"]')].find(
-            (element) => element.getAttribute('data-attendable-id') === path,
-          );
-          resolve(
-            [...(plank?.querySelectorAll('[role="listitem"]') ?? [])].some((row) => {
-              const { top, height } = row.getBoundingClientRect();
-              return height > 0 && top < innerHeight && !!row.textContent?.includes(answer);
-            }),
-          );
-        }),
-      ),
+    // Not a promise: `waitForFunction` takes the promise itself for the answer, and it is always truthy.
+    ({ path, answer }) => {
+      const plank = [...document.querySelectorAll('[data-testid="deck.plank"]')].find(
+        (element) => element.getAttribute('data-attendable-id') === path,
+      );
+      const holds = (element: Element) => !!element.textContent?.includes(answer);
+      return [...(plank?.querySelectorAll('[role="listitem"]') ?? [])].filter(holds).some((row) => {
+        let line = row;
+        for (let inner: Element | undefined = row; inner; inner = [...inner.children].find(holds)) {
+          line = inner;
+        }
+        const { top, bottom, height } = line.getBoundingClientRect();
+        // The row is mounted before the thread scrolls to it, so every element that clips the line must show it whole.
+        for (let clip = line.parentElement; clip; clip = clip.parentElement) {
+          const view = clip.getBoundingClientRect();
+          if (getComputedStyle(clip).overflowY !== 'visible' && (top < view.top - 1 || bottom > view.bottom + 1)) {
+            return false;
+          }
+        }
+        return height > 0 && top >= 0 && bottom <= innerHeight;
+      });
+    },
     { path, answer },
     { timeout, polling: 'raf' },
   );

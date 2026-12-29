@@ -3,7 +3,6 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 import { describe, test, vi } from 'vitest';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -14,12 +13,11 @@ import { RealtimeKitSessionImpl } from '@dxos/av';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { invariant } from '@dxos/invariant';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
-import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import { ClientPlugin } from '@dxos/plugin-client/testing';
 import * as Harness from '@dxos/plugin-testing/Harness';
-import { Config } from '@dxos/react-client';
+import { Client, Config } from '@dxos/react-client';
 
 import { CallsCapabilities } from '#types';
 
@@ -36,6 +34,11 @@ const config = new Config({
 });
 
 await Harness.preload({ plugins: [ClientPlugin.make({ config })] });
+
+// The first client to start imports the service host, which can take longer on a busy machine than a test may.
+const firstClient = new Client({ config });
+await firstClient.initialize();
+await firstClient.destroy();
 
 describe('CallTransport', () => {
   test('joins at once for a user with a display name', async ({ expect }) => {
@@ -127,16 +130,13 @@ const setup = async ({ displayName }: { displayName?: string }) => {
     Plugin.make,
   );
   const harness = await Harness.createComposerTestApp({
-    plugins: [
-      ClientPlugin.make({
-        config,
-        onClientInitialized: ({ client }) => Effect.asVoid(initializeIdentity(client, { displayName })),
-      }),
-      TestPlugin(),
-    ],
+    plugins: [ClientPlugin.make({ config }), TestPlugin()],
   });
-  const identity = await harness.waitForCapability(ClientCapabilities.IdentityService);
-  await vi.waitFor(() => invariant(Option.isSome(identity.getSnapshot()), 'no identity yet'), { timeout: 10_000 });
+  await harness.get(ClientCapabilities.Client).waitUntilInitialized();
+  const identity = harness.get(ClientCapabilities.IdentityService);
+  await EffectEx.runPromise(identity.create({ displayName }));
+  // Ends once the modules of the event, the transport among them, have contributed.
+  await harness.fire(ClientEvents.Initialized);
 
   const session = new RealtimeKitSessionImpl(() => Promise.reject(new Error('no meeting in this test')));
   const manager = new CallManager({
@@ -157,7 +157,7 @@ const setup = async ({ displayName }: { displayName?: string }) => {
     join,
     manager,
     toasts,
-    provider: await harness.waitForCapability(CallsCapabilities.CallTransportProvider),
+    provider: harness.get(CallsCapabilities.CallTransportProvider),
     roomId: () => harness.registry.get(manager.roomIdAtom),
     [Symbol.asyncDispose]: () => harness.dispose(),
   };

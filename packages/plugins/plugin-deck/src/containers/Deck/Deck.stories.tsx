@@ -985,6 +985,8 @@ export const DialogReturnsFocus: Story = {
     await waitFor(() => expect(document.activeElement).toBe(body.getByTestId('story.dialog.input')), {
       timeout: 5_000,
     });
+    // The field takes focus before the dialog listens for keys; the dialog marks the page inert as it starts listening.
+    await waitFor(() => expect(document.body).toHaveAttribute('data-inert'));
 
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(body.queryByTestId('story.dialog.input')).toBeNull());

@@ -26,6 +26,13 @@ declare module '@dxos/app-framework/Devtools' {
 }
 
 declare global {
+  /** An event of a chat's feed, narrowed to what tells which turn took a prompt and when the turn ended. */
+  type DebugFeedEvent = {
+    id: string;
+    created: string;
+    payload: { _tag: string; message?: unknown; blocks?: readonly { _tag: string; text?: string }[] };
+  };
+
   /** A space, narrowed to the database members the perf specs use. */
   type DebugSpace = {
     id: string;
@@ -41,6 +48,7 @@ declare global {
        */
       makeRef: (uri: string) => unknown;
       appendToFeed: (feed: unknown, objects: readonly unknown[]) => Promise<void>;
+      query: (query: unknown) => { run: () => Promise<DebugFeedEvent[]> };
 
       /** Drains pending head updates, so a sync state read after it is not built on stale heads. */
       flush: () => Promise<void>;
@@ -89,6 +97,13 @@ declare global {
         /** ECHO's namespaces, with which `perf-open-long-chat` makes the events it seeds. */
         Obj?: { make: (type: unknown, props: Record<string, unknown>) => { id: string } };
         Type?: { getTypename: (type: unknown) => string | undefined };
+        Query?: { select: (filter: unknown) => { from: (scope: unknown) => unknown } };
+        Filter?: { type: (type: unknown, props?: Record<string, unknown>) => unknown; gt: (value: unknown) => unknown };
+        Feed?: {
+          getFeedUri: (feed: unknown) => { toString: () => string } | undefined;
+          /** The branch an event is written on, which is its turn's; none for the main branch. */
+          getBranch: (event: unknown) => string | undefined;
+        };
         /** `scripts/memory/peer-lanes.ts` asks the worker's SQLite connection whether it still answers. */
         client?: {
           graph?: { registry: { list: () => readonly unknown[] } };

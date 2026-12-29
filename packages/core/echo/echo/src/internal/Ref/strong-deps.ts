@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { DXN, EID, type SpaceId, type URI } from '@dxos/keys';
+import { DXN, EFK, EID, type SpaceId, type URI } from '@dxos/keys';
 
 import { EntityKind } from '../common/types/entity.ts';
 import { MetaId, RelationSourceDXNId, RelationTargetDXNId } from '../common/types/model-symbols.ts';
@@ -108,7 +108,8 @@ export const getStrongDependencies = (entity: unknown): URI.URI[] => {
 
   // The entity's own space qualifies any relative dependency URIs it carries.
   const selfUri = getObjectEchoUri(entity);
-  const owningSpaceId = selfUri != null ? EID.getSpaceId(selfUri) : undefined;
+  const owningSpaceId =
+    selfUri == null ? undefined : EFK.isEFK(selfUri) ? EFK.getSpaceId(selfUri) : EID.getSpaceId(selfUri);
 
   return getStrongDependencyUris(
     {

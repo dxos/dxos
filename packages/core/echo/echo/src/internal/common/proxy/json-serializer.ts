@@ -3,9 +3,9 @@
 //
 
 import { invariant } from '@dxos/invariant';
-import { EID } from '@dxos/keys';
 import { deepMapValues, encodeUint8ArrayToJson } from '@dxos/util';
 
+import { isEntityAddress } from '../../Entity/util.ts';
 import { Ref } from '../../Ref/index.ts';
 import {
   ATTR_RELATION_SOURCE,
@@ -66,12 +66,12 @@ export const typedJsonSerializer = function (this: any) {
 
   if (this[RelationSourceDXNId]) {
     const sourceDXN = this[RelationSourceDXNId];
-    invariant(EID.isEID(sourceDXN));
+    invariant(isEntityAddress(sourceDXN));
     result[ATTR_RELATION_SOURCE] = sourceDXN;
   }
   if (this[RelationTargetDXNId]) {
     const targetDXN = this[RelationTargetDXNId];
-    invariant(EID.isEID(targetDXN));
+    invariant(isEntityAddress(targetDXN));
     result[ATTR_RELATION_TARGET] = targetDXN;
   }
 

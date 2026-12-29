@@ -132,6 +132,7 @@ export const FormFieldRow = <T,>({
       invalid={!!error}
       required={!!required}
       readOnly={readonly}
+      data-static={resolved.isStatic ? '' : undefined}
       // Focus leaving the row (not moving between its segments, steppers or triggers) marks it touched, so controls need
       // no onBlur of their own.
       onBlur={
