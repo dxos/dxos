@@ -12,11 +12,11 @@ import * as Focus from '@dxos/react-ui/Focus';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
-import { Flex } from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as ScrollContainer from '@dxos/react-ui/ScrollContainer';
 import * as Select from '@dxos/react-ui/Select';
+import * as Status from '@dxos/react-ui/Status';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Util from '@dxos/react-ui/Util';
 
@@ -190,16 +190,15 @@ export const BrowserColumn = ({
       <ColumnContext.Provider value={tileContext}>
         <Panel.Body classNames='relative'>
           {!page || page.entities.length === 0 ? (
-            <Flex
-              center
-              classNames='h-full p-4 text-center text-description'
+            <Status.Empty
+              classNames='h-full'
               role={page?.failed ? 'alert' : 'status'}
               data-testid='column-browser.message'
             >
               {page?.failed && page.reason
                 ? t('column-browser.failed-reason.message', { reason: page.reason })
                 : t(getMessage(page))}
-            </Flex>
+            </Status.Empty>
           ) : (
             <CardList
               classNames='h-full'
