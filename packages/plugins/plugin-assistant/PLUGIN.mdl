@@ -473,7 +473,7 @@ feat F-14: Session inspector
   req F-14.2: Sessions no agent owns are in a group of their own.
   req F-14.3: A turn on main is part of the main thread and has no row. A thread opened inside another belongs to the outer one, and State lists it.
   req F-14.4: A session's feed is read once its row is opened or selected, and never before.
-  req F-14.5: Chat shows the messages written in the selected thread in the verbose view, with nothing collapsed. Each message of a session is in exactly one thread.
+  req F-14.5: Chat shows the messages written in the selected thread in the verbose view, with nothing collapsed. Each message of a session is in exactly one thread. The options the agent offered are shown and cannot be chosen, and an embedded object is shown by name, type and URI, since its own card may edit it.
   req F-14.6: Details shows the ids, URIs and configuration of the selected agent, session or thread, and the stored object. For a thread it adds kind, status, owner, purpose, when it opened, what it waits on, what it opened beside, where it forks and how it merged.
   req F-14.7: State shows what the agent decides its next step from (queued prompts, alarms, background tools, open turns, self-wakes, model, every thread) and the processes that work for the session on this device.
   req F-14.8: Usage lists the tokens of each turn and their total, with the input read from the prompt cache. They are summed from the model calls recorded in the turn's messages.

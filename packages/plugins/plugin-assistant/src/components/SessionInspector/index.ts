@@ -3,6 +3,7 @@
 //
 
 export * from './DataTable.tsx';
+export * from './InspectedObject.tsx';
 export * from './session-inspector.ts';
 export * from './SessionEvents.tsx';
 export * from './SessionState.tsx';

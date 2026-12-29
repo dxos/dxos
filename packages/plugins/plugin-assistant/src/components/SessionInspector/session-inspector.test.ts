@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { describe, it } from '@effect/vitest';
+import { describe, it, test } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
@@ -28,29 +28,7 @@ import {
 
 const TestLayer = TestDatabaseLayer({ types: [Feed.Feed, Message.Message, Trajectory.Event] });
 
-/** A seeded session, folded as the panel folds it. */
-const readSeeded = Effect.gen(function* () {
-  const registry = AtomRegistry.make();
-  const feed = yield* Database.add(Feed.make());
-  const threads = yield* seedSessionThreads(feed);
-  const items: readonly Obj.Unknown[] = yield* TrajectoryStore.read(feed);
-  const trajectory = makeSessionTrajectory(Atom.make(items));
-  return {
-    ...threads,
-    events: registry.get(trajectory.events),
-    session: registry.get(trajectory.session),
-    thread: registry.get(trajectory.thread),
-    view: registry.get(trajectory.view),
-  };
-});
-
-const texts = (messages: readonly Message.Message[]) =>
-  messages.map((message) => Message.extractText(message)).filter((text) => text.length > 0);
-
 const labels: InspectorLabels = { unowned: 'Unowned', main: 'Main', thread: (kind) => kind };
-
-const shape = (node: InspectorNode): unknown =>
-  node.children ? { [node.label]: node.children.map(shape) } : node.label;
 
 describe('threads', () => {
   it.effect('lists main and the threads opened from it, but no turns', ({ expect }) =>
@@ -151,7 +129,7 @@ describe('computeUsage', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
-  it('reads the usage on the end of a turn only when its messages report none', ({ expect }) => {
+  test('reads the usage on the end of a turn only when its messages report none', ({ expect }) => {
     const turn = (name: string, blocks: Trajectory.Message['blocks']) => {
       const thread = Trajectory.ThreadId.make(name);
       const event = (payload: Trajectory.Payload) =>
@@ -172,7 +150,7 @@ describe('computeUsage', () => {
     ]);
   });
 
-  it('a call recorded outside any turn is counted apart', ({ expect }) => {
+  test('a call recorded outside any turn is counted apart', ({ expect }) => {
     const { turns, total } = computeUsage([
       Trajectory.make({
         payload: { _tag: 'message', blocks: [{ _tag: 'stats', usage: { inputTokens: 3, outputTokens: 1 } }] },
@@ -186,7 +164,7 @@ describe('computeUsage', () => {
 });
 
 describe('buildInspectorTree', () => {
-  it('nests sessions under their agent, newest first, and groups the others', ({ expect }) => {
+  test('nests sessions under their agent, newest first, and groups the others', ({ expect }) => {
     const root = buildInspectorTree({
       agents: [
         { id: 'b', label: 'Bea' },
@@ -220,7 +198,7 @@ describe('buildInspectorTree', () => {
     expect(root.children?.at(-1)?.id).toBe(UNOWNED_GROUP_ID);
   });
 
-  it('has no group when every session has an agent', ({ expect }) => {
+  test('has no group when every session has an agent', ({ expect }) => {
     const root = buildInspectorTree({
       agents: [{ id: 'a', label: 'Ada' }],
       sessions: [{ id: '1', label: 'first', agent: 'a' }],
@@ -230,3 +208,25 @@ describe('buildInspectorTree', () => {
     expect(shape(root)).toEqual({ '': [{ Ada: ['first'] }] });
   });
 });
+
+/** A seeded session, folded as the panel folds it. */
+const readSeeded = Effect.gen(function* () {
+  const registry = AtomRegistry.make();
+  const feed = yield* Database.add(Feed.make());
+  const threads = yield* seedSessionThreads(feed);
+  const items: readonly Obj.Unknown[] = yield* TrajectoryStore.read(feed);
+  const trajectory = makeSessionTrajectory(Atom.make(items));
+  return {
+    ...threads,
+    events: registry.get(trajectory.events),
+    session: registry.get(trajectory.session),
+    thread: registry.get(trajectory.thread),
+    view: registry.get(trajectory.view),
+  };
+});
+
+const texts = (messages: readonly Message.Message[]) =>
+  messages.map((message) => Message.extractText(message)).filter((text) => text.length > 0);
+
+const shape = (node: InspectorNode): unknown =>
+  node.children ? { [node.label]: node.children.map(shape) } : node.label;

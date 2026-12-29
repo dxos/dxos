@@ -15,7 +15,7 @@ import { getBlockInfo, getTurn } from '../../chat-model/block-info.ts';
 import { projectThread } from '../../chat-model/thread.ts';
 import { type TrajectoryView } from '../../chat-model/trajectory-view.ts';
 import { AssistantNamespace } from '../../namespace.ts';
-import { objectCardWidget } from '../Chat/ObjectCardWidget.tsx';
+import { inspectedObjectWidget } from './InspectedObject.tsx';
 import { type InspectorSelection, selectThreadMessages } from './session-inspector.ts';
 
 /** Props of {@link SessionTranscript}. */
@@ -41,7 +41,7 @@ export const SessionTranscript = ({ view, thread, db, classNames }: SessionTrans
     [view, thread],
   );
   const model = useFeedModel(messages, { stops: 'prompt' });
-  const objectImage = useMemo(() => objectCardWidget(db), [db]);
+  const objectImage = useMemo(() => inspectedObjectWidget(db), [db]);
   if (messages.length === 0) {
     return <Status.Empty>{t('inspector.no-messages.message')}</Status.Empty>;
   }

@@ -51,7 +51,10 @@ const seed = Effect.gen(function* () {
 
   const looseFeed = yield* Database.add(Feed.make());
   yield* Database.add(Agent.makeSession({ name: LOOSE_SESSION, feed: Ref.make(looseFeed) }));
-  yield* TrajectoryStore.appendExchange(looseFeed, { prompt: 'Remember the shears.', reply: 'Noted.' });
+  yield* TrajectoryStore.appendExchange(looseFeed, {
+    prompt: 'Remember the shears.',
+    reply: `Noted.\n\n![Agent](${Obj.getURI(agent)})`,
+  });
   yield* Database.flush();
 });
 
@@ -172,5 +175,18 @@ export const TestSelect: Story = {
     await userEvent.click(await row(LOOSE_SESSION));
     await openTab('events');
     await shows('events', 'Remember the shears.');
+
+    // An embedded object is named, and none of its fields can be edited.
+    const [, looseMain] = await waitFor(async () => {
+      const rows = canvas.getAllByText('Main', { selector: '.dx-tree-item-text' });
+      await expect(rows).toHaveLength(2);
+      return rows;
+    });
+    await userEvent.click(looseMain);
+    await openTab('chat');
+    await shows('chat', 'Noted.');
+    const card = await canvas.findByTestId('assistant.inspector.object');
+    await waitFor(() => expect(card.textContent ?? '').toContain(AGENT));
+    await expect(card.querySelectorAll('input, textarea, button')).toHaveLength(0);
   },
 };
