@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type QueryAST } from '@dxos/echo';
+import { type Entity, Filter, type QueryAST } from '@dxos/echo';
 import { type URI } from '@dxos/keys';
 
 import { type Edge, type Entry, type Field, type Model } from './model.ts';
@@ -69,7 +69,15 @@ const whereFilter = (
   return all(filters);
 };
 
-const orderOf = (args: ListArgs): QueryAST.Order[] =>
+/** `offset` and `limit` as every list reads them: a negative one is zero. */
+const pageOf = (args: ListArgs): { offset?: number; limit?: number } => ({
+  offset: typeof args.offset === 'number' ? Math.max(args.offset, 0) : undefined,
+  limit: typeof args.limit === 'number' ? Math.max(args.limit, 0) : undefined,
+});
+
+type PropertyOrder = Extract<QueryAST.Order, { kind: 'property' }>;
+
+const orderOf = (args: ListArgs): PropertyOrder[] =>
   (Array.isArray(args.orderBy) ? args.orderBy : []).filter(isRecord).flatMap((item) =>
     typeof item.field === 'string'
       ? [
@@ -89,11 +97,12 @@ const paginate = (query: QueryAST.Query, args: ListArgs): QueryAST.Query => {
   if (order.length > 0) {
     result = { type: 'order', query: result, order };
   }
-  if (typeof args.offset === 'number') {
-    result = { type: 'skip', query: result, skip: args.offset };
+  const { offset, limit } = pageOf(args);
+  if (offset !== undefined) {
+    result = { type: 'skip', query: result, skip: offset };
   }
-  if (typeof args.limit === 'number') {
-    result = { type: 'limit', query: result, limit: args.limit };
+  if (limit !== undefined) {
+    result = { type: 'limit', query: result, limit };
   }
   return result;
 };
@@ -132,25 +141,48 @@ export const edgeQuery = (model: Model, edge: Edge, id: string, args: ListArgs):
   return paginate(filtered, args);
 };
 
-/**
- * The query that filters and orders the objects a list of references names; undefined when the arguments ask
- * for neither, and the list stands as stored.
- */
-export const refsQuery = (entry: Entry, ids: readonly string[], args: ListArgs): QueryAST.Query | undefined => {
-  const order = orderOf(args);
-  if (!isRecord(args.where) && order.length === 0) {
-    return undefined;
+const compare = (first: unknown, second: unknown): number => {
+  if (first === second) {
+    return 0;
   }
-  const listed: QueryAST.Filter = { type: 'object', typename: entry.uri, id: [...ids], props: {} };
-  const filter: QueryAST.Filter = isRecord(args.where)
-    ? { type: 'and', filters: [listed, whereFilter(entry.fields, entry.uri, args.where)] }
-    : listed;
-  const query: QueryAST.Query = { type: 'select', filter };
-  return order.length > 0 ? { type: 'order', query, order } : query;
+  // A missing value sorts last, whatever the direction.
+  if (first === undefined || first === null) {
+    return 1;
+  }
+  if (second === undefined || second === null) {
+    return -1;
+  }
+  return typeof first === 'string' && typeof second === 'string'
+    ? first.localeCompare(second)
+    : Number(first) - Number(second);
 };
 
-/** Applies `offset` and `limit` to a list already read. */
-export const page = <Item>(items: readonly Item[], args: ListArgs): Item[] => {
-  const start = typeof args.offset === 'number' ? Math.max(args.offset, 0) : 0;
-  return items.slice(start, typeof args.limit === 'number' ? start + Math.max(args.limit, 0) : undefined);
+/**
+ * Applies the list arguments to the targets of a list of references. They are read in memory, since a query
+ * would drop a target in another space and a target the list names twice.
+ */
+export const selectRefs = <Target extends Entity.Unknown>(
+  entry: Entry,
+  targets: readonly Target[],
+  args: ListArgs,
+): Target[] => {
+  const matches = isRecord(args.where)
+    ? Filter.toPredicate(Filter.fromAst(whereFilter(entry.fields, entry.uri, args.where)))
+    : undefined;
+  const selected = matches ? targets.filter((target) => matches(target)) : [...targets];
+  const order = orderOf(args);
+  if (order.length > 0) {
+    selected.sort((first, second) => {
+      for (const { property, direction } of order) {
+        const [left, right] = [Reflect.get(first, property), Reflect.get(second, property)];
+        const result = compare(left, right);
+        if (result !== 0) {
+          return direction === 'desc' && left != null && right != null ? -result : result;
+        }
+      }
+      return 0;
+    });
+  }
+  const { offset = 0, limit } = pageOf(args);
+  return selected.slice(offset, limit === undefined ? undefined : offset + limit);
 };

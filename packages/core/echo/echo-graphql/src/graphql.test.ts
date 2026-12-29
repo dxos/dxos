@@ -30,10 +30,17 @@ const Tree: Schema.Codec<Tree> = Schema.Struct({
   children: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => Tree)),
 });
 
+type Nest = readonly Nest[];
+const Nest: Schema.Codec<Nest> = Schema.suspend(() => Schema.Array(Nest));
+
+const Payload = Schema.Struct({ id: Schema.String, value: Schema.String });
+
 class Sample extends Type.makeObject<Sample>(DXN.make('com.example.type.sample', '0.1.0'))(
   Schema.Struct({
     _code: Schema.optional(Schema.String),
-    payload: Schema.optional(Schema.Struct({ id: Schema.String, value: Schema.String })),
+    payload: Schema.optional(Payload),
+    backup: Schema.optional(Payload),
+    nest: Schema.optional(Nest),
     opaque: Schema.optional(Schema.Struct({ 'not-a-name': Schema.String })),
     tree: Schema.optional(Tree),
     grid: Schema.optional(Schema.Array(Schema.Array(Ref.Ref(TestSchema.Person)))),
@@ -46,6 +53,10 @@ class PersonWhere extends Type.makeObject<PersonWhere>(DXN.make('com.example.typ
 
 class Logical extends Type.makeObject<Logical>(DXN.make('com.example.type.logical', '0.1.0'))(
   Schema.Struct({ OR: Schema.String }),
+) {}
+
+class Keyword extends Type.makeObject<Keyword>(DXN.make('com.example.type.keyword', '0.1.0'))(
+  Schema.Struct({ true: Schema.String }),
 ) {}
 
 class Sourced extends Type.makeRelation<Sourced>(DXN.make('com.example.type.sourced', '0.1.0'))({
@@ -94,6 +105,9 @@ describe('schema', () => {
     expect(text).toMatch(/type SamplePayload \{\n  id: String\n  value: String\n\}/);
     expect(text).toMatch(/input SamplePayloadWhere \{\n  id: StringFilter\n  value: StringFilter\n/);
     expect(text).toMatch(/type Sample \{[^}]*\n  opaque: JSON/);
+    // One schema under two fields is a type per field, and a list of itself ends at JSON.
+    expect(text).toMatch(/type SampleBackup \{\n  id: String\n  value: String\n\}/);
+    expect(text).toMatch(/type Sample \{[^}]*\n  nest: \[JSON\]/);
     expect(text).toMatch(/type SampleTree \{\n  label: String\n  children: \[SampleTree\]\n\}/);
     expect(text).toMatch(/type Sample \{[^}]*\n  grid: \[\[Person\]\]/);
   });
@@ -103,6 +117,7 @@ describe('schema', () => {
     expect(rejection([Logical])).toContain('a property named OR');
     expect(rejection([TestSchema.Person, Sourced])).toContain('a property named source');
     expect(rejection([])).toContain('Query');
+    expect(rejection([Keyword])).toContain('true');
   });
 });
 
@@ -210,6 +225,9 @@ describe('execute', () => {
         subTasks: [Ref.make(child), Ref.make(review)],
       }),
     );
+    db.add(
+      Obj.make(TestSchema.Task, { title: 'Twice', subTasks: [Ref.make(review), Ref.make(child), Ref.make(child)] }),
+    );
     db.add(Obj.make(Sample, { grid: [[Ref.make(ada)], [Ref.make(bob), Ref.make(cyd)]] }));
     await db.flush({ indexes: true });
   });
@@ -276,6 +294,21 @@ describe('execute', () => {
     expect(await subTasks('offset: 1')).toEqual([{ title: 'Review it' }]);
     expect(await subTasks('where: { title: { eq: "Review it" } }')).toEqual([{ title: 'Review it' }]);
     expect(await subTasks('orderBy: [{ field: title }], limit: 1')).toEqual([{ title: 'Review it' }]);
+    expect(await subTasks('orderBy: [{ field: title, direction: DESC }], limit: 1')).toEqual([
+      { title: 'Write parser' },
+    ]);
+    expect(await subTasks('limit: -1')).toEqual([]);
+    expect(await run('{ person(limit: -1) { name } }')).toEqual({ person: [] });
+  });
+
+  test('a filtered list of references keeps its order and its repeats', async ({ expect }) => {
+    const stored = [{ title: 'Review it' }, { title: 'Write parser' }, { title: 'Write parser' }];
+    const subTasks = async (args: string) =>
+      (await run(`{ task(where: { title: { eq: "Twice" } }) { subTasks${args} { title } } }`)).task[0].subTasks;
+    expect(await subTasks('')).toEqual(stored);
+    expect(await subTasks('(where: {})')).toEqual(stored);
+    expect(await subTasks('(where: {}, orderBy: [])')).toEqual(stored);
+    expect(await subTasks('(orderBy: [{ field: title, direction: DESC }])')).toEqual([...stored].reverse());
   });
 
   test('references in nested lists are loaded', async ({ expect }) => {

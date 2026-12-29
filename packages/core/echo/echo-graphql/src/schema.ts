@@ -24,11 +24,11 @@ import {
   validateSchema,
 } from 'graphql';
 
-import { type Database, Query, Ref, Relation, type Type } from '@dxos/echo';
+import { type Database, Entity, Query, Ref, Relation, type Type } from '@dxos/echo';
 
 import { SchemaError } from './errors.ts';
 import { type Entry, type Field, type Model, type Shape, SORTABLE, makeModel } from './model.ts';
-import { edgeQuery, page, refsQuery, rootQuery } from './plan.ts';
+import { edgeQuery, rootQuery, selectRefs } from './plan.ts';
 
 /**
  * What a resolver needs to answer: the database the queries run against.
@@ -94,7 +94,9 @@ const loadRefs = async (value: unknown, shape: Shape): Promise<unknown> => {
     return loadRef(value);
   }
   if (shape.kind === 'list') {
-    return Promise.all((Array.isArray(value) ? value : []).map((item) => loadRefs(item, shape.element)));
+    const items = await Promise.all((Array.isArray(value) ? value : []).map((item) => loadRefs(item, shape.element)));
+    // A reference whose target is gone is left out, as in a list of references that is not nested.
+    return shape.element.kind === 'ref' ? items.filter((item) => item !== undefined) : items;
   }
   return value;
 };
@@ -104,6 +106,13 @@ const loadRefs = async (value: unknown, shape: Shape): Promise<unknown> => {
  * that lists it with `where`, `orderBy`, `limit` and `offset`.
  */
 export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema, SchemaError> =>
+  // graphql-js throws on a name it rejects, such as an enum value `true`, wherever the type is built.
+  Result.try({
+    try: () => buildSchema(options),
+    catch: (error) => new SchemaError({ message: error instanceof Error ? error.message : String(error) }),
+  }).pipe(Result.flatMap((built) => built));
+
+const buildSchema = (options: SchemaOptions): Result.Result<GraphQLSchema, SchemaError> =>
   Result.flatMap(makeModel(options.types), (model) => {
     const outputs = new Map<string, GraphQLObjectType<unknown, Context>>();
     const wheres = new Map<string, GraphQLInputObjectType>();
@@ -138,25 +147,11 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
         return {
           type: listOf(target.name),
           args: listArgs(target),
-          resolve: async (source, args, { db }) => {
+          resolve: async (source, args) => {
             const refs = read(source, name);
             const loaded = await Promise.all((Array.isArray(refs) ? refs : []).map(loadRef));
             // A reference whose target is gone has nothing to return.
-            const targets = loaded.filter((item) => item !== undefined);
-            const ids = targets.flatMap((item) => {
-              const id = read(item, 'id');
-              return typeof id === 'string' ? [id] : [];
-            });
-            const query = ids.length > 0 ? refsQuery(target, ids, args) : undefined;
-            if (!query) {
-              return page(targets, args);
-            }
-            const found = await db.query(Query.fromAst(query)).run();
-            // Without `orderBy` the list keeps the order it is stored in.
-            const ordered = Array.isArray(args.orderBy)
-              ? found
-              : [...found].sort((first, second) => ids.indexOf(first.id) - ids.indexOf(second.id));
-            return page(ordered, args);
+            return selectRefs(target, loaded.filter(Entity.isEntity), args);
           },
         };
       }
@@ -316,20 +311,14 @@ export const makeSchema = (options: SchemaOptions): Result.Result<GraphQLSchema,
         resolve: (_source, args, { db }) => db.query(Query.fromAst(rootQuery(entry, args))).run(),
       };
     }
-    // The constructor throws on two types with one name, which the model rules out but a caller's types may not.
-    const built = Result.try({
-      try: () =>
-        new GraphQLSchema({ query: new GraphQLObjectType<unknown, Context>({ name: 'Query', fields: roots }) }),
-      catch: (error) => new SchemaError({ message: error instanceof Error ? error.message : String(error) }),
+    const schema = new GraphQLSchema({
+      query: new GraphQLObjectType<unknown, Context>({ name: 'Query', fields: roots }),
     });
-    if (Result.isFailure(built)) {
-      return Result.fail(built.failure);
-    }
     // No types, or none with a field GraphQL can show, leaves a schema no query can be checked against.
-    const [invalid] = validateSchema(built.success);
+    const [invalid] = validateSchema(schema);
     if (invalid) {
       return Result.fail(new SchemaError({ message: invalid.message }));
     }
-    models.set(built.success, model);
-    return Result.succeed(built.success);
+    models.set(schema, model);
+    return Result.succeed(schema);
   });

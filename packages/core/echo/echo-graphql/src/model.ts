@@ -135,17 +135,24 @@ export const makeModel = (types: readonly Type.AnyEntity[]): Result.Result<Model
     claimed.set(name, owner);
   };
 
-  // A struct is entered here before its fields are read, so a schema that contains itself links back to it.
+  // Holds a struct only while its fields are read, so a schema that contains itself links back to it and
+  // a schema used by two fields is named after each.
   const structs = new Map<SchemaAST.AST, { kind: 'struct'; name: string; fields: Field[] }>();
 
-  const shapeOf = (ast: SchemaAST.AST, name: string, depth: number): Shape | undefined => {
+  /** `suspended` holds the suspends followed since the last struct; meeting one again is a list of itself. */
+  const shapeOf = (
+    ast: SchemaAST.AST,
+    name: string,
+    depth: number,
+    suspended: ReadonlySet<SchemaAST.AST> = new Set(),
+  ): Shape | undefined => {
     if (SchemaAST.isSuspend(ast)) {
-      return shapeOf(ast.thunk(), name, depth);
+      return suspended.has(ast) ? { kind: 'json' } : shapeOf(ast.thunk(), name, depth, new Set([...suspended, ast]));
     }
     if (SchemaAST.isUnion(ast)) {
       const members = ast.types.filter((member) => !isAbsent(member));
       if (members.length === 1) {
-        return shapeOf(members[0], name, depth);
+        return shapeOf(members[0], name, depth, suspended);
       }
       const kinds = new Set(
         members.map((member) => (SchemaAST.isLiteral(member) ? literalKind(member.literal) : 'json')),
@@ -175,7 +182,7 @@ export const makeModel = (types: readonly Type.AnyEntity[]): Result.Result<Model
       if (ast.elements.length > 0 || ast.rest.length !== 1) {
         return { kind: 'json' };
       }
-      const element = shapeOf(ast.rest[0], name, depth);
+      const element = shapeOf(ast.rest[0], name, depth, suspended);
       return element === undefined ? undefined : { kind: 'list', element };
     }
     if (SchemaAST.isObjects(ast) && ast.indexSignatures.length === 0 && depth < MAX_DEPTH) {
@@ -186,9 +193,9 @@ export const makeModel = (types: readonly Type.AnyEntity[]): Result.Result<Model
       const struct = { kind: 'struct' as const, name, fields: new Array<Field>() };
       structs.set(ast, struct);
       struct.fields.push(...fieldsOf(ast, name, depth + 1, false));
+      structs.delete(ast);
       if (struct.fields.length === 0) {
         // GraphQL rejects a type with no fields.
-        structs.delete(ast);
         return { kind: 'json' };
       }
       claim(name, `the struct ${name}`);
