@@ -1027,7 +1027,7 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
   const { chat, event, steps } = useChatContext(CHAT_TASK_LIST_NAME);
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
 
-  const { tasks, timings, done, total } = useChatTasks(chat, steps);
+  const { tasks, timings, arrange, done, total } = useChatTasks(chat, steps);
 
   // The same primitive the task commands use, so the parent edge and the refs cannot diverge.
   const handleCreate = useCallback(
@@ -1100,6 +1100,7 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
       tasks={tasks}
       steps={steps.steps}
       timings={timings}
+      arrange={arrange}
       hierarchical
       // The prompt frames the list, and its rows are too narrow for who holds a task or its reference.
       flush

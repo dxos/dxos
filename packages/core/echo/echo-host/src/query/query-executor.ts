@@ -177,7 +177,7 @@ type QueryItem = {
 
   /**
    * The place of the item on a walk, which the natural order of a walk scope sorts by: the index of its
-   * first block on the path read forward, so a descending order gives the backward walk.
+   * first block on the path read forward (of its last one by position), so a descending order gives the backward walk.
    */
   walkIndex?: number;
 
@@ -1351,8 +1351,9 @@ export class QueryExecutor extends Resource {
   /**
    * The current items of the store-read feeds `refs` names, one per object id at its latest block.
    * A partial block (a removal tombstone) keeps the body of the block before it, as the index does.
+   * With `objectIds`, only those items are read, though items of a sealed feed can come beside them.
    */
-  async #readStoreFeedItems(refs: readonly QueueRef[]): Promise<QueryItem[]> {
+  async #readStoreFeedItems(refs: readonly QueueRef[], objectIds?: readonly string[]): Promise<QueryItem[]> {
     const feedStore = this.#feedStore;
     if (!feedStore) {
       return [];
@@ -1363,12 +1364,13 @@ export class QueryExecutor extends Resource {
       if (!feed || (ref.spaceId !== undefined && ref.spaceId !== feed.spaceId) || !EntityId.isValid(ref.queueId)) {
         continue;
       }
-      const { blocks } = await this._runInRuntime(
-        feedStore.query({
-          spaceId: feed.spaceId,
-          feedNamespace: feed.feedNamespace,
-          query: { feedIds: [ref.queueId] },
-        }),
+      const { spaceId, feedNamespace } = feed;
+      const blocks = await this._runInRuntime(
+        objectIds !== undefined
+          ? feedStore.queryItems({ spaceId, feedNamespace, feedId: ref.queueId, itemIds: objectIds })
+          : feedStore
+              .query({ spaceId, feedNamespace, query: { feedIds: [ref.queueId] } })
+              .pipe(Effect.map(({ blocks }) => blocks)),
       );
       const byId = new Map<string, QueryItem>();
       for (const block of [...blocks].sort((left, right) => (left.insertionId ?? 0) - (right.insertionId ?? 0))) {
@@ -1403,7 +1405,8 @@ export class QueryExecutor extends Resource {
    * page costs the blocks it reads rather than the feed. Each item comes once, at the first of its blocks the page
    * holds, with the content of its latest; an item changed after the cursor comes again, since whether it started
    * before the cursor is only known by reading the blocks there [D-75]. A backward walk with a limit reads pages from
-   * the end until the selector keeps enough.
+   * the end until the selector keeps enough. An `edge` cursor reads only positioned blocks and places each item at the
+   * last of its blocks, so its cursor is its place on the walk and does not depend on where a page starts.
    */
   async #walkAll(
     scope: QueryAST.FeedScope,
@@ -1418,13 +1421,18 @@ export class QueryExecutor extends Resource {
     if (!feedStore || ref === undefined || feed === undefined) {
       return { selected: [], read: 0 };
     }
-    if (range?.end !== undefined || range?.positions === 'edge') {
-      throw new QueryError({
-        message: 'A walk starts after a local cursor and has no end cursor.',
-        context: { query: null },
-      });
+    if (range?.end !== undefined) {
+      throw new QueryError({ message: 'A walk has no end cursor.', context: { query: null } });
     }
-    const after = range?.begin ? parseLocalCursor(range.begin)?.block : undefined;
+    const byPosition = range?.positions === 'edge';
+    const start = byPosition
+      ? { positioned: range?.begin ? { after: parseCursor(range.begin, Number.MAX_SAFE_INTEGER) } : {} }
+      : range?.begin
+        ? { after: parseLocalCursor(range.begin).block }
+        : {};
+    // An edge cursor is the position of an item's last block, a local one resumes after its first.
+    const placeOf = ({ first, last }: { first: FeedProtocol.Block; last: FeedProtocol.Block }): number =>
+      (byPosition ? last.position : first.insertionId) ?? 0;
     const read = (pageLimit: number | undefined) =>
       this._runInRuntime(
         feedStore.walk({
@@ -1433,7 +1441,7 @@ export class QueryExecutor extends Resource {
           feedId: ref.queueId,
           branch: 'all',
           direction,
-          ...(after !== undefined ? { after } : {}),
+          ...start,
           ...(pageLimit !== undefined ? { limit: pageLimit } : {}),
         }),
       );
@@ -1453,8 +1461,7 @@ export class QueryExecutor extends Resource {
       // In the walk's direction: the step cuts its limit before any ordering, so the first items must be the ones
       // the walk reaches first.
       const ordered = [...items.entries()].sort(
-        ([, left], [, right]) =>
-          (direction === 'desc' ? -1 : 1) * ((left.first.insertionId ?? 0) - (right.first.insertionId ?? 0)),
+        ([, left], [, right]) => (direction === 'desc' ? -1 : 1) * (placeOf(left) - placeOf(right)),
       );
       return ordered.flatMap(([objectId, { first, last, data }]): QueryItem[] =>
         data === null || !EntityId.isValid(objectId)
@@ -1472,7 +1479,7 @@ export class QueryExecutor extends Resource {
                 createdAt: first.timestamp,
                 updatedAt: last.timestamp,
                 position: last.position,
-                walkIndex: first.insertionId ?? 0,
+                walkIndex: placeOf({ first, last }),
               },
             ],
       );
@@ -1771,7 +1778,8 @@ export class QueryExecutor extends Resource {
     }
     const queues = scopedQueues.filter((scope) => !isStoreFeed(scope));
     if (storeRefs.size > 0) {
-      const storeItems = selectStoreItems(step, await this.#readStoreFeedItems([...storeRefs.values()]));
+      const objectIds = step.selector._tag === 'IdSelector' ? step.selector.objectIds : undefined;
+      const storeItems = selectStoreItems(step, await this.#readStoreFeedItems([...storeRefs.values()], objectIds));
       workingSet.push(...storeItems);
       trace.documentsLoaded += storeItems.length;
       if (queues.length === 0 && spaces.length === 0) {

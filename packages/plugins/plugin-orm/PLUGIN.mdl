@@ -160,7 +160,8 @@ decision D-5: A view reads the fields of a completed object when `complete` ends
   by: agent:claude-code
   for: user:richburdon
   why: A mapped object is plain data that `Obj.fromJSON` makes, with no subscribers, so setting a field on it
-    re-renders nothing. In Composer the abstract was read and set, and the article did not show it. Amends F-3.2.
+    re-renders nothing. In Composer the abstract was read and set, and the article did not show it. Fills in [D-4].
+    Amends F-3.2.
 ```
 
 ## Appendix: Extension Definitions

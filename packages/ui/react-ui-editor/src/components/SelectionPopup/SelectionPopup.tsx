@@ -16,8 +16,11 @@ export type SelectionPopupProps = Util.ThemedClassName<
     'content': HTMLElement;
     /** The element that scrolls the text; the popup hides while the selection is scrolled out of it. */
     'scroller': HTMLElement;
-    /** Whether text the popup can act on is selected; read as the selection changes, so it need not be stable. */
-    'hasSelection': () => boolean;
+    /**
+     * The editor's own selection as a value that is `===` until another one is made, or undefined when no text the popup
+     * can act on is selected; read as the selection changes, so the function need not be stable.
+     */
+    'getSelection': () => unknown;
     'data-testid'?: string;
   }>
 >;
@@ -34,15 +37,15 @@ const getSelectionRect = (content: HTMLElement): DOMRect | undefined => {
 
 /**
  * A popup beside the selected text of an editor of any kind: it reads the browser's own selection. It waits for the end
- * of a drag, and closes on Escape, when the selection empties and when the focus leaves the text. A press on it leaves
- * the focus, and so the selection, in the editor.
+ * of a drag, and closes on Escape (until another selection is made), when the selection empties and when the focus
+ * leaves the text. A press on it leaves the focus, and so the selection, in the editor.
  */
 export const SelectionPopup = ({
   classNames,
   children,
   content,
   scroller,
-  hasSelection,
+  getSelection,
   'data-testid': testId,
 }: SelectionPopupProps) => {
   const [open, setOpen] = useState(false);
@@ -50,27 +53,28 @@ export const SelectionPopup = ({
   const [position, setPosition] = useState<{ left: number; top: number }>();
 
   // Read through a ref: following them would restart the effect below, which would forget an Escape as the popup closes.
-  const latest = useRef({ element, hasSelection });
-  latest.current = { element, hasSelection };
+  const latest = useRef({ element, getSelection });
+  latest.current = { element, getSelection };
 
   useEffect(() => {
     const document = content.ownerDocument;
     let frame = 0;
     let pressed = false;
-    let dismissed = false;
+    // The selection Escape was pressed on: an editor that redraws as it gains the focus sets the same one again.
+    let dismissed: unknown;
     // A frame later: an editor takes the browser's selection into its own state after the event.
     const schedule = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const { element, hasSelection } = latest.current;
+        const { element, getSelection } = latest.current;
         const active = document.activeElement;
         const focused = active === content || !!element?.contains(active);
-        setOpen(!pressed && !dismissed && focused && hasSelection());
+        const selection = getSelection();
+        if (selection !== dismissed) {
+          dismissed = undefined;
+        }
+        setOpen(!pressed && focused && selection !== undefined && dismissed === undefined);
       });
-    };
-    const handleSelectionChange = () => {
-      dismissed = false;
-      schedule();
     };
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button === 0 && event.target instanceof Node && content.contains(event.target)) {
@@ -87,7 +91,7 @@ export const SelectionPopup = ({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        dismissed = true;
+        dismissed = latest.current.getSelection();
         // Its buttons go away with it, and the focus with them.
         if (latest.current.element?.contains(document.activeElement)) {
           content.focus({ preventScroll: true });
@@ -97,7 +101,7 @@ export const SelectionPopup = ({
     };
 
     schedule();
-    document.addEventListener('selectionchange', handleSelectionChange);
+    document.addEventListener('selectionchange', schedule);
     document.addEventListener('focusin', schedule);
     document.addEventListener('focusout', schedule);
     document.addEventListener('pointerdown', handlePointerDown, true);
@@ -106,7 +110,7 @@ export const SelectionPopup = ({
     document.addEventListener('keydown', handleKeyDown, true);
     return () => {
       cancelAnimationFrame(frame);
-      document.removeEventListener('selectionchange', handleSelectionChange);
+      document.removeEventListener('selectionchange', schedule);
       document.removeEventListener('focusin', schedule);
       document.removeEventListener('focusout', schedule);
       document.removeEventListener('pointerdown', handlePointerDown, true);

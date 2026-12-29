@@ -97,6 +97,32 @@ rule comment-hygiene: Comments state settled reasoning, not noise
 ```
 
 ```mdl
+rule jsdoc-every-exported-api: Every exported declaration, and every public member of it, has JSDoc
+  A reader meets an API in an editor's tooltip or in a PR's `## API` snippet,
+  without the code around it. Give every exported function, constant, type,
+  enum, schema, service, capability, operation and class a JSDoc comment, and every
+  field, member and option of it one too. Say what a caller cannot read off the
+  name and type: the unit, the format, what absent means, when it fails. Keep it
+  to one sentence where one is enough.
+  Flag an exported declaration, or a public member of one, that the change adds
+  or whose contract it changes and that has no JSDoc. NOT violations: code the
+  change does not touch, a re-export, the `export type X = typeof X.Type` that
+  repeats a documented schema of the same name, the default export of a module
+  the framework loads (a capability module, an operation handler), and tests and
+  stories.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+    - packages/**/src/**/*.tsx
+  grep: export (const|type|interface|enum|class|function|abstract)
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+  question: Does this change add or change an exported declaration, or a public field of one, that has no JSDoc comment?
+```
+
+```mdl
 rule jsdoc-non-obvious-identifiers: Document a parameter, field, or handle whose meaning isn't obvious from its name
   An id/handle-typed parameter, an opaque handle, or a schema field needs
   a doc comment saying what it actually refers to when the name and type
@@ -107,9 +133,9 @@ rule jsdoc-non-obvious-identifiers: Document a parameter, field, or handle whose
   declaration whose implementing class has JSDoc that wasn't carried
   over; a reimplementation of prior logic (e.g. a serialization format)
   that drops the original's documentation.
-  Do not flag: a field whose name and type together already fully convey
-  its meaning (`readonly id: ObjectId` needs nothing more), or an
-  internal/private field not part of any public contract.
+  Do not flag: an internal or private field whose name and type together
+  already convey its meaning. A public one needs JSDoc in any case
+  (`jsdoc-every-exported-api`).
   Source: 11 review comments across 9 PRs, e.g.
   https://github.com/dxos/dxos/pull/9896#discussion_r2392070069.
   scope: repo

@@ -73,6 +73,18 @@ describe('Steps', () => {
     expect(spent(view, 's1', 100)).toBe(20);
   });
 
+  test('a status keeps the time it last changed, whatever else of the step does', ({ expect }) => {
+    const view = fold(
+      step(0, 's1', 'todo'),
+      step(10, 's1', 'done'),
+      step(50, 's1', 'done', 'other'),
+      step(60, 's2', 'todo'),
+      task(70, 'T1', 'started'),
+      task(80, 'T1', 'done'),
+    );
+    expect(view.changed).toEqual({ s1: START + 10_000, s2: START + 60_000, T1: START + 80_000 });
+  });
+
   test('a task is timed from its status and from the steps under it', ({ expect }) => {
     const view = fold(
       task(0, 'T1', 'started'),
@@ -104,6 +116,72 @@ describe('Steps', () => {
     const view = fold(task(0, finished.id, 'started'));
     expect(spent(view, finished.id, 100)).toBe(100);
     expect(spent(Steps.withTasks(view, [finished]), finished.id, 100)).toBe(40);
+    expect(Steps.withTasks(view, [finished]).changed).toEqual({ [finished.id]: START + 40_000 });
+  });
+
+  test.for([
+    { name: 'started, never logged', from: 'started', logged: false, change: undefined },
+    { name: 'todo, never logged', from: 'todo', logged: false, change: undefined },
+    { name: 'started, logged only then', from: 'started', logged: true, change: undefined },
+    { name: 'never recorded, logged as started', from: undefined, logged: true, change: undefined },
+    { name: 'started, found later with the old date', from: 'started', logged: true, change: { at: START } },
+    {
+      name: 'todo, found later with the date it started',
+      from: 'todo',
+      logged: true,
+      change: { at: START + 60_000, dated: false },
+    },
+  ] as const)(
+    'a status set with no entry in the log has no known time ($name)',
+    ({ from, logged, change }, { expect }) => {
+      const finished = Task.make({
+        title: 'Task',
+        status: 'done',
+        ...(logged
+          ? {
+              history: [
+                {
+                  event: 'updated',
+                  date: new Date(START).toISOString(),
+                  description: 'Status changed from todo to started.',
+                },
+              ],
+            }
+          : {}),
+      });
+      const events = from ? [task(0, finished.id, from)] : [];
+      if (change) {
+        events.push(event(3_600, Steps.TASK_EVENT_TYPE, { id: finished.id, status: 'done', ...change }));
+      }
+      const view = Steps.withTasks(fold(...events), [finished]);
+      // One found on resume counts from then, so that its row does leave in the end.
+      expect(view.changed).toEqual(change ? { [finished.id]: START + 3_600_000 } : {});
+      expect(view.timings).toEqual(from === 'started' ? { [finished.id]: { spent: 0 } } : {});
+    },
+  );
+
+  test('a task done again while no agent ran changed at its last completion', ({ expect }) => {
+    const again = Task.make({ title: 'Task', status: 'started' });
+    const date = (seconds: number) => new Date(START + seconds * 1_000).toISOString();
+    Task.setStatus(again, 'done', { date: date(10) });
+    const before = [task(0, again.id, 'started'), task(10, again.id, 'done')];
+    const once = fold(...before);
+    expect(Steps.withTasks(once, [again])).toBe(once);
+
+    Task.setStatus(again, 'started', { date: date(100) });
+    Task.setStatus(again, 'done', { date: date(200) });
+    const changed = { [again.id]: START + 200_000 };
+    expect(Steps.withTasks(once, [again]).changed).toEqual(changed);
+
+    // An edit of the title is not a completion.
+    Task.update(again, { title: 'Renamed' }, { date: date(300) });
+    expect(Steps.withTasks(once, [again]).changed).toEqual(changed);
+
+    const found = event(400, Steps.TASK_EVENT_TYPE, { id: again.id, status: 'done', at: START + 200_000 });
+    const recorded = fold(...before, found, found, task(500, again.id, 'done'));
+    expect(recorded.changed).toEqual(changed);
+    expect(recorded.timings).toEqual(once.timings);
+    expect(Steps.withTasks(recorded, [again])).toBe(recorded);
   });
 
   test('goals written before the rename are read as steps', ({ expect }) => {

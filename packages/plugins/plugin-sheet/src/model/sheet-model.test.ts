@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 
 import { Trigger, sleep } from '@dxos/async';
+// Loads the services host that `TestBuilder` opens, or the first test spends its time limit on loading it.
+import '@dxos/client/testing';
 import { type CellScalarValue, addressFromA1Notation, isFormula } from '@dxos/compute-hyperformula';
 import { TestBuilder, testFunctionPlugins } from '@dxos/compute-hyperformula/testing';
 import * as Operation from '@dxos/compute/Operation';

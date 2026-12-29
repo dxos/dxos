@@ -178,6 +178,44 @@ describe('OpenAlex projection', () => {
       }).pipe(Effect.scoped),
     ));
 
+  test('completes a detail field of an array whose earlier entry is null', () =>
+    EffectEx.runPromise(
+      Effect.gen(function* () {
+        const [, authors] = OpenAlexMount.mount.types;
+        const projection = yield* connect(
+          makeOpenAlexService({ institutions: 3, authors: 1, works: 0 }).fetch,
+          {
+            ...OpenAlexMount.mount,
+            types: [
+              {
+                ...authors,
+                relations: [],
+                fields: [
+                  { kind: 'column', field: 'fullName', column: 'display_name' },
+                  // The service holds no orcid, so the entry after it moves to the first place.
+                  { kind: 'column', field: 'identities.0.value', column: 'orcid' },
+                  {
+                    kind: 'column',
+                    field: 'identities.1.value',
+                    column: 'last_known_institutions.0.display_name',
+                    detail: true,
+                  },
+                ],
+              },
+            ],
+          },
+          SpaceId.random(),
+        );
+        const { objects } = yield* projection.run(Query.select(Filter.type(Person.Person)).ast, { limit: 1 });
+        const [person] = objects.filter(Obj.instanceOf(Person.Person));
+        expect(person.identities).toBeUndefined();
+
+        const whole = yield* projection.complete(EFK.parse(Obj.getURI(person)), person);
+        expect(whole).toBe(person);
+        expect(person.identities).toEqual([{ value: expect.any(String) }]);
+      }).pipe(Effect.scoped),
+    ));
+
   test('says why the service did not answer', () =>
     EffectEx.runPromise(
       Effect.gen(function* () {

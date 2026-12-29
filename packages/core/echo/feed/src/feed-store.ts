@@ -18,11 +18,13 @@ import { Feed } from '@dxos/echo';
 import * as SpanAttributes from '@dxos/effect/SpanAttributes';
 import { assertArgument, invariant } from '@dxos/invariant';
 import { type SpaceId } from '@dxos/keys';
+import { log } from '@dxos/log';
 import { FeedProtocol } from '@dxos/protocols';
 
 import { type Cypher, CypherError } from './cypher.ts';
 import { MIGRATIONS, MIGRATIONS_TABLE } from './migrations/index.ts';
 import { selectAllBranches } from './select-all-branches.ts';
+import { ITEM_KEY, selectItems } from './select-items.ts';
 
 type AppendRequest = FeedProtocol.AppendRequest;
 type AppendResponse = FeedProtocol.AppendResponse;
@@ -1424,6 +1426,63 @@ export class FeedStore {
     });
 
   /**
+   * The opened blocks of the items `itemIds` names in one feed, of every branch, in local order. Blocks whose item the
+   * index does not know come beside them, and the caller matches the id: every sealed block, and JSON nested too deep
+   * for SQLite to parse. A sealed block that cannot be opened fails the read. A plaintext block that is not JSON is
+   * left out, with one warning per block.
+   *
+   * @performance Finds the blocks by the index of item ids, so a read costs the blocks of the items, plus the sealed
+   * ones and those that SQLite cannot parse.
+   */
+  queryItems = Effect.fn('FeedStore.queryItems')(
+    { self: this },
+    function* (
+      this: FeedStore,
+      request: { spaceId: string; feedNamespace: string; feedId: string; itemIds: readonly string[] },
+    ) {
+      const sql = yield* SqlClient.SqlClient;
+      const [feed] = yield* sql<{ feedPrivateId: number }>`
+        SELECT feedPrivateId FROM feeds
+        WHERE spaceId = ${request.spaceId} AND feedId = ${request.feedId} AND feedNamespace = ${request.feedNamespace}
+      `;
+      if (feed === undefined || request.itemIds.length === 0) {
+        return [];
+      }
+      const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
+      const rows = yield* selectItems(sql, { feedPrivateId: feed.feedPrivateId, itemIds: request.itemIds, notExpired });
+      const readable: Block[] = [];
+      const damaged: Block[] = [];
+      for (const { isJson, ...block } of rows) {
+        // Checked before the blocks are opened, since an opened one no longer tells that it was sealed.
+        const reads = isJson || block.encryptionKeyId != null || (yield* isJsonPayload(block.data));
+        (reads ? readable : damaged).push(block);
+      }
+      this.#warnDamaged(request, damaged);
+      return yield* this.#openRows(readable, request.spaceId, request.feedNamespace);
+    },
+  );
+
+  /** The damaged blocks already warned of, by `insertionId`, so repeated reads do not flood the log. */
+  readonly #warnedDamaged = new Set<number>();
+
+  #warnDamaged(feed: { spaceId: string; feedNamespace: string; feedId: string }, damaged: readonly Block[]): void {
+    const found = damaged.filter(({ insertionId }) => insertionId != null && !this.#warnedDamaged.has(insertionId));
+    if (found.length === 0) {
+      return;
+    }
+    found.forEach(({ insertionId }) => insertionId != null && this.#warnedDamaged.add(insertionId));
+    log.warn('skipped feed blocks that are not JSON', {
+      spaceId: feed.spaceId,
+      feedNamespace: feed.feedNamespace,
+      feedId: feed.feedId,
+      blocks: found.map(({ actorId, sequence, position }) => ({
+        blockId: FeedProtocol.formatBlockId(actorId, sequence),
+        position,
+      })),
+    });
+  }
+
+  /**
    * Walks one feed along the path from the root branch to a target branch, in local order: each branch
    * on the path up to the fork point of the next, then the target. A backward walk gives the same blocks
    * in reverse. With `forks`, the base block of each branch that forks at a walked block follows that
@@ -1447,6 +1506,11 @@ export class FeedStore {
       return [];
     }
     const { feedPrivateId } = feed;
+    assertArgument(
+      request.positioned === undefined || (request.branch === 'all' && request.after === undefined),
+      'request.positioned',
+      'only a walk of every branch reads by position, and it starts after a position',
+    );
 
     let after: StoredPredecessor | undefined;
     if (request.after !== undefined) {
@@ -1466,6 +1530,18 @@ export class FeedStore {
 
     // Blocks past the feed's maxAge are hidden from every read until the next trim deletes them.
     const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace, request.now);
+    if (request.positioned !== undefined) {
+      // The unique index on (feedPrivateId, position) gives this order, so a page costs the blocks it returns.
+      const order = request.direction === 'desc' ? sql`DESC` : sql`ASC`;
+      const blocks = yield* sql<Block>`
+          SELECT blocks.*, feeds.feedId, feeds.feedNamespace
+          FROM blocks JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
+          WHERE blocks.feedPrivateId = ${feedPrivateId} AND blocks.position > ${request.positioned.after ?? -1}
+          ${notExpired}
+          ORDER BY blocks.position ${order} ${request.limit === undefined ? sql`` : sql`LIMIT ${request.limit}`}
+        `;
+      return yield* this.#openRows(blocks, request.spaceId, request.feedNamespace);
+    }
     if (request.branch === 'all') {
       // Every branch at once is the store's own local order, so no path is needed and the fork points are already in
       // it; a cursor bounds the read, so a page costs the blocks after it rather than the feed.
@@ -2335,6 +2411,11 @@ export type WalkRequest = {
   branch?: string | null | 'all';
   /** The block id the walk starts after, excluded. */
   after?: string;
+  /**
+   * On a walk of every branch (`'all'`), only the blocks the position authority has placed, in the order of their
+   * positions, and past `after` when given. Takes the place of the walk's own `after`.
+   */
+  positioned?: { after?: number };
   direction: 'asc' | 'desc';
   /** Also gives the base block of each branch that forks at a walked block, right after that block. */
   forks?: boolean;
@@ -2352,12 +2433,12 @@ export type WalkRequest = {
   now?: number;
 };
 
-/**
- * The `id` of a block's JSON payload, as migration 0007 indexes it; SQLite uses the index only for this exact
- * expression. A payload that is not JSON (a sealed one) has none.
- */
-const ITEM_KEY =
-  "CASE WHEN json_valid(CAST(blocks.data AS TEXT)) THEN json_extract(CAST(blocks.data AS TEXT), '$.id') END";
+/** Whether `JSON.parse` accepts a plaintext payload, as a reader decodes it. */
+const isJsonPayload = (data: Uint8Array): Effect.Effect<boolean> =>
+  Effect.sync(() => JSON.parse(new TextDecoder().decode(data))).pipe(
+    Effect.as(true),
+    Effect.catchDefect((defect) => (defect instanceof SyntaxError ? Effect.succeed(false) : Effect.die(defect))),
+  );
 
 /** True when a block's `id` is a JSON string; `json_extract` returns an array or object id as JSON text too. */
 const ITEM_KEY_IS_TEXT = "json_type(CAST(blocks.data AS TEXT), '$.id') = 'text'";

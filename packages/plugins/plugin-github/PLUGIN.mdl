@@ -30,6 +30,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `op`        | `org.dxos.mdl.op@1.1`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
 | `decision`  | `org.dxos.mdl.decision@1.0`   |
+| `rule`      | `org.dxos.mdl.rule@1.0`       |
 
 ## Types
 
@@ -1136,6 +1137,15 @@ decision D-20: QA-5 names the Explorer's view of the types Ontology, as plugin-e
   date: 2026-12-29
   by: user:richburdon
   affects: [QA-5]
+```
+
+```mdl
+decision D-21: The Extensions table names the `rule` block type, which the Rules section already uses.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: []
+  why: The spec lint refuses a block type the table does not name, and the `rule` block came in without its row.
 ```
 
 ## Appendix: Extension Definitions
