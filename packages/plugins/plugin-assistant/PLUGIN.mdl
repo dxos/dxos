@@ -1861,6 +1861,17 @@ decision D-95: A read-only inspector shows every agent, session and thread of a 
     - Reading the trajectory through the chat's cached view. It stores checkpoints, which is a write.
 ```
 
+```mdl
+decision D-96: The inspector's Chat shows what the agent offered with every answer disabled, and an embedded object by name, type and URI rather than by its card.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-14.5, F-14.11, SessionInspector]
+  why: The inspector only reads. Nothing there handles an answer, and the card a plugin gives an object may be a form that saves to it.
+  rejected:
+    - Making the cards read-only. Read-only is a capability of the whole app, not of a part of it.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
