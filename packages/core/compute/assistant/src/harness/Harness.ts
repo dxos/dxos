@@ -592,8 +592,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         toolCallManager,
       });
 
-    // A turn that ends with an alarm pending, or a record to read again, leaves the process resident, and the reader is then
-    // waiting on the wake rather than on the turn — so the last stage of that turn is no longer
+    // A turn that ends with an alarm pending, or a record to read again, leaves the process resident, and the
+    // reader is then waiting on the wake rather than on the turn — so the last stage of that turn is no longer
     // what is happening.
     const reportSleeping = (state: PendingState): Effect.Effect<void, never, Trace.TraceService> =>
       state.pendingAlarms.length > 0 || state.unread.length > 0 ? Trace.emitRequestPhase('sleeping') : Effect.void;

@@ -69,7 +69,7 @@ const makeHarnessWith = Effect.fnUntraced(function* (
   const phases: string[] = [];
   const traced = Context.add(given, Trace.TraceService, {
     write: (event, payload) => {
-      const written = { type: event.key, data: payload };
+      const written = { type: event.key, data: payload, timestamp: 0 };
       if (Trace.isOfType(Trace.RequestPhase, written)) {
         phases.push(written.data.phase);
       }
@@ -101,7 +101,10 @@ const makeHarness = makeHarnessWith({});
 /** A producer whose turns run `body` with the text they answer, in place of a model. */
 const scripted =
   (
-    body: (asked: string, steer: Effect.Effect<readonly Message.Message[]>) => Effect.Effect<unknown>,
+    body: (
+      asked: string,
+      steer: Effect.Effect<readonly Message.Message[], never, Database.Service>,
+    ) => Effect.Effect<unknown, never, Database.Service>,
   ): MakeTurnProducer =>
   ({ feed }) =>
     Effect.succeed({
