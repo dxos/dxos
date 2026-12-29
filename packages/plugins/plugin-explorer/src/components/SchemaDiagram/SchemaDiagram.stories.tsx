@@ -138,12 +138,25 @@ export const Scopes: Story = {
       const { x, y, width } = (await findBox(typename)).getBoundingClientRect();
       return [x, y, width].map(Math.round);
     };
+    /** Waits until the camera has stopped, which moves the box by a pixel or two after it looks full size. */
+    const waitForRest = (typename: string) =>
+      waitFor(
+        async () => {
+          const box = await findBox(typename);
+          const before = box.getBoundingClientRect();
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const after = box.getBoundingClientRect();
+          await expect([after.x, after.y, after.width]).toEqual([before.x, before.y, before.width]);
+        },
+        { timeout: 5_000 },
+      );
 
     const person = 'org.dxos.type.person';
     const fitted = await rectOf(person);
     await userEvent.click(await findBox(person));
     // A framed box is drawn at its true size, which the camera glides to.
     await waitFor(async () => expect((await rectOf(person))[2]).toBe(BOX_WIDTH), { timeout: 5_000 });
+    await waitForRest(person);
     const framed = await rectOf(person);
     await expect(framed).not.toEqual(fitted);
 
