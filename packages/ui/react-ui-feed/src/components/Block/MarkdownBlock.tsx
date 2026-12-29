@@ -22,9 +22,12 @@ import { diffRange, syncChange } from './diff-range.ts';
 import { type BlockMarkdownOptions, createBlockExtensions } from './extensions.ts';
 import { type HighlightRange, setHighlights } from './highlight.ts';
 import { useSelectionGroup } from './selection-group.ts';
+import { WidgetDataProvider } from './widget-data.tsx';
 
 export type MarkdownBlockProps = Util.ThemedClassName<{
   text: string;
+  /** Values the text's widgets read by index through {@link useWidgetData}. */
+  data?: readonly unknown[];
   /**
    * Drip appended text in per frame (the typewriter) instead of dispatching whole deltas. The
    * source's chunk size is whatever the transport delivered — often a whole block — and painting
@@ -62,6 +65,7 @@ export const MarkdownBlock = memo(
   ({
     classNames,
     text: textProp,
+    data,
     stream,
     editable = false,
     markdown,
@@ -288,9 +292,11 @@ export const MarkdownBlock = memo(
         {/* No query container here: a prompt's bubble is sized by this element's text, which
             inline-size containment would stop contributing. */}
         <div className={mx(classNames)} ref={rootRef} />
-        {widgets.map(({ Component, root, id, props }) => (
-          <div key={id}>{createPortal(<Component view={view ?? undefined} {...props} />, root)}</div>
-        ))}
+        <WidgetDataProvider data={data}>
+          {widgets.map(({ Component, root, id, props }) => (
+            <div key={id}>{createPortal(<Component view={view ?? undefined} {...props} />, root)}</div>
+          ))}
+        </WidgetDataProvider>
       </>
     );
   },

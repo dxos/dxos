@@ -41,7 +41,7 @@ runs in. To land (merge) an existing PR, use the `land` skill.
    branch is converted to a draft anyway (`draft-on-open.yml`). Add the `preview` label only when the
    user asks for a preview deploy: each push to a labeled PR builds one. Title uses `scope: description`. Write the
    description with the `pr-description` skill: pick every template that
-   applies (summary and safety always), and link any Linear issue as
+   applies (summary, API and safety always), and link any Linear issue as
    `closes DX-123` or `part of DX-123`. Apply the Safety labels it specifies
    (`risk: …` always, plus any `breaking:`/`api:`/`tests:`/`revert:`/`perf:`).
    If this work builds on another open PR (or the user asked for a stack), see

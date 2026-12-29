@@ -7,12 +7,13 @@ import * as Hash from 'effect/Hash';
 import * as Schema from 'effect/Schema';
 import { describe, expect, test } from 'vitest';
 
-import { DXN, EID, EntityId, SpaceId } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, SpaceId } from '@dxos/keys';
 
 import * as Type from '../../Type.ts';
 import { EchoObjectSchema, getObjectEchoUri } from '../Entity/index.ts';
 import { toEffectSchema, toJsonSchema } from '../JsonSchema/index.ts';
-import { createObject } from '../Obj/index.ts';
+import { createObject, objectFromJSON, objectToJSON } from '../Obj/index.ts';
+import { RefArray } from './ref-array.ts';
 import {
   Ref,
   StaticRefResolver,
@@ -21,6 +22,7 @@ import {
   getSchemaReferenceTargets,
   setRefResolver,
 } from './ref.ts';
+import { getStrongDependencies } from './strong-deps.ts';
 
 const Task = Schema.Struct({
   title: Schema.optional(Schema.String),
@@ -157,6 +159,55 @@ describe('Ref', () => {
     const decode = Schema.decodeUnknownSync(Schema.Struct({ task: Ref(Task) }));
 
     expect(() => decode({ task: { '/': uri } })).toThrow(`Invalid echo URI: ${uri}`);
+  });
+
+  describe('echo-fk address', () => {
+    const spaceId = SpaceId.random();
+    const address = EFK.make({ spaceId, mount: 'crm', id: 'tasks/12' });
+
+    test('Ref.make of an object that carries an echo-fk address names it by the address', async ({ expect }) => {
+      const row = await objectFromJSON(objectToJSON(createObject(Task, { title: 'Row' })), { uri: address });
+
+      expect(Ref.make(row).uri).toBe(address);
+      expect(Ref.make(createObject(Task, { title: 'Local' })).uri).toMatch(/^echo:\/\/\//);
+    });
+
+    test('a ref field refuses a second spelling of an echo-fk address', ({ expect }) => {
+      const decode = Schema.decodeUnknownSync(Ref(Task));
+
+      expect(decode({ '/': address }).uri).toBe(address);
+      expect(() => decode({ '/': address.replace('%2F', '%2f') })).toThrow('Invalid echo-fk URI');
+    });
+
+    test('the space of an echo-fk address qualifies the dependencies of its object', async ({ expect }) => {
+      const entityId = EntityId.random();
+      const json = { ...objectToJSON(createObject(Task, { title: 'Row' })), '@type': EID.make({ entityId }) };
+      const row = await objectFromJSON(json, { uri: address });
+
+      expect(getStrongDependencies(row)).toEqual([EID.make({ spaceId, entityId })]);
+    });
+
+    test('a ref to a row has the entity id of its loaded target', async ({ expect }) => {
+      const row = await objectFromJSON(objectToJSON(createObject(Task, { title: 'Row' })), { uri: address });
+      const other = createObject(Task, { title: 'Other' });
+
+      expect(Ref.hasEntityId(row.id)(Ref.make(row))).toBe(true);
+      expect(Ref.hasEntityId(other.id)(Ref.make(row))).toBe(false);
+      expect(Ref.hasEntityId(row.id)(Ref.fromURI(address))).toBe(false);
+
+      const refs = [Ref.make(other), Ref.make(row)];
+      RefArray.removeById(refs, row.id);
+      expect(refs.map((ref) => ref.uri)).toEqual([Ref.make(other).uri]);
+    });
+
+    test('StaticRefResolver finds an added row by its address', async ({ expect }) => {
+      const row = await objectFromJSON(objectToJSON(createObject(Task, { title: 'Row' })), { uri: address });
+      const resolver = new StaticRefResolver().addObject(row);
+
+      expect(resolver.resolveSync(Ref.make(row).uri, false)).toBe(row);
+      expect(resolver.resolveSync(EID.make({ entityId: row.id }), false)).toBe(row);
+      expect(resolver.resolveSync(EFK.make({ spaceId, mount: 'crm', id: 'tasks/13' }), false)).toBeUndefined();
+    });
   });
 
   // A rejection message is what a remote caller gets back: `InvalidOperationInput` interpolates it

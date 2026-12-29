@@ -551,6 +551,13 @@
     font-size: var(--dx-label-font-size);
     line-height: var(--dx-label-line-height);
   }
+  /* A static row holds text, not a control, so its label sits on the value with no control-tall row between them. */
+  .dx-field[data-static] > .dx-field-header {
+    min-height: 0;
+  }
+  .dx-field[data-static] > .dx-field-header > .dx-typography {
+    padding-block: 0;
+  }
   /* A trailing Block matches an icon-only Button's visible box and block-sized cell, so static and interactive icons align. */
   .dx-field-header > .dx-block {
     width: var(--dx-control-size);

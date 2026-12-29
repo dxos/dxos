@@ -10,7 +10,8 @@ import { type ContentBlock, type Message } from '@dxos/types';
  * or to a caller-supplied component.
  */
 export type ItemContent =
-  | { kind: 'markdown'; text: string }
+  /** `data` holds the values the text's tags refer to by index, for a payload too large to parse as markdown. */
+  | { kind: 'markdown'; text: string; data?: readonly unknown[] }
   | { kind: 'html'; html: string }
   | { kind: 'custom'; key: string; data?: unknown };
 

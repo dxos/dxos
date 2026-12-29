@@ -35,3 +35,31 @@ export const uniqueArray = <T>(values: T[] | (() => T), n: number): T[] => {
     return Array.from(results);
   }
 };
+
+export type UniqueOptions = {
+  /** Fresh draws to try before a number is appended to a value already issued. */
+  attempts?: number;
+};
+
+/**
+ * Wraps a generator so it never issues the same string twice.
+ * A generator with a small pool keeps working: once fresh draws run out, a counter is appended (`Acme 2`).
+ */
+export const unique = (generate: () => string, { attempts = 4 }: UniqueOptions = {}): (() => string) => {
+  const issued = new Set<string>();
+  const counters = new Map<string, number>();
+  return () => {
+    let value = generate();
+    for (let attempt = 1; attempt < attempts && issued.has(value); attempt++) {
+      value = generate();
+    }
+    const base = value;
+    while (issued.has(value)) {
+      const count = (counters.get(base) ?? 1) + 1;
+      counters.set(base, count);
+      value = `${base} ${count}`;
+    }
+    issued.add(value);
+    return value;
+  };
+};

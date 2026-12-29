@@ -54,45 +54,38 @@ export const FeedReadAnnotation = Annotation.make({
   schema: Feed.Cursor,
 });
 
-/** How many of a feed's newest items {@link feedHeadCursorAtom} reads first, past local writes still pending. */
-const PENDING_WINDOW = 16;
-
 /** The later of two cursors in append order. */
 const laterCursor = (left: Feed.Cursor, right: Feed.Cursor): Feed.Cursor =>
   Feed.compareCursors(left, right) >= 0 ? left : right;
 
 /**
- * The cursor of the feed's newest positioned item on any branch, or {@link Feed.START} while it has none. EDGE stamps a
- * position onto an item after it is written, which changes the item but not which item is newest, so this follows the
- * items as well as the query. Local writes wait for a position, so this reads the newest few items and takes the latest
- * cursor among them, reading eight times as many while every item read is pending. While a wider read loads, it keeps
- * the last cursor it had.
+ * The greatest position any item of the feed holds, on any branch, or {@link Feed.START} while none has one. An edit
+ * moves its item to the position the edit gets, and a deletion takes its item out, each once it has a position. Local
+ * writes wait for EDGE to give them one, so this asks only for positioned items: however many are pending, it reads the
+ * same few blocks.
  */
 export const feedHeadCursorAtom = Atom.family((feed: Feed.Feed): Atom.Atom<Feed.Cursor> => {
   const db = Obj.getDatabase(feed);
   if (!db) {
     return Atom.make(Feed.START);
   }
-  const scope = Scope.feed(Obj.getURI(feed, { prefer: 'absolute' }).toString(), { walk: { branch: 'all' } });
-  const windows: ReturnType<typeof db.query>[] = [];
-  const newest = (index: number) =>
-    (windows[index] ??= db.query(
-      Query.select(Filter.everything())
-        .from(scope)
-        .orderBy(Order.natural('desc'))
-        .limit(PENDING_WINDOW * 8 ** index),
-    ));
+  const newest = db.query(
+    Query.select(Filter.feedCursor({ positions: 'edge' }))
+      .from(Scope.feed(Obj.getURI(feed, { prefer: 'absolute' }).toString(), { walk: { branch: 'all' } }))
+      .orderBy(Order.natural('desc'))
+      .limit(1),
+  );
   return Atom.make((get) => {
-    for (let index = 0; ; index++) {
-      const items = get(newest(index).atom);
-      const cursors = items.flatMap((item) => Feed.getCursor(get(Entity.atom(item))) ?? []);
-      if (cursors.length > 0) {
-        return cursors.reduce(laterCursor);
-      }
-      if (items.length < PENDING_WINDOW * 8 ** index) {
-        return Option.getOrElse(get.self<Feed.Cursor>(), () => Feed.START);
-      }
-    }
+    const items = get(newest.atom);
+    // The object can hold a newer block than the query read, one still without a position, so both are asked.
+    const read = newest.entries.flatMap(({ resolution }) =>
+      resolution?.version?.kind === 'feed' ? [Feed.Cursor.make(String(resolution.version.insertionId))] : [],
+    );
+    const held = items.flatMap((item) => Feed.getCursor(get(Entity.atom(item))) ?? []);
+    const cursors = [...read, ...held];
+    return cursors.length > 0
+      ? cursors.reduce(laterCursor)
+      : Option.getOrElse(get.self<Feed.Cursor>(), () => Feed.START);
   });
 });
 

@@ -24,6 +24,7 @@ import { fillWalkthrough } from '../walkthrough/fill.ts';
 import { SYSTEM_PROMPT, buildPrompt } from '../walkthrough/prompt.ts';
 import { fetchPullRequest, parsePullRequestUrl } from './github.ts';
 
+/** Not the operation's model: the `edge-remote` testing preset serves only Claude. */
 const MODEL = 'com.anthropic.model.claude-sonnet-5.default';
 
 type Phase = 'idle' | 'fetching' | 'generating' | 'filling' | 'done';

@@ -217,6 +217,11 @@ feat F-4: Show threads in the chat
     when: a thread's title is shown in the chat
     then: it is the agent's latest non-empty status message; until the first one arrives it is the start of the
       request; a finished thread keeps its last title
+
+  req F-4.6:
+    when: a lane's title comes from its request
+    then: it is the start of what the person wrote, on one line: text the system added is left out, and a link shows
+      as its label
 ```
 
 ```mdl
@@ -1294,7 +1299,16 @@ decision D-68: Threads are no longer told apart by a coloured left gutter; the l
 ```
 
 ```mdl
-decision D-69: Threads never deadlock: no set of threads may wait for each other, directly or through others.
+decision D-69: A lane's title leaves out text the system wrote and shows a link as its label. Fills in [F-4.2].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.6]
+  why: The mode note comes before every request, and an image's address fills the title's 80 characters, so neither told two threads apart.
+```
+
+```mdl
+decision D-70: Threads never deadlock: no set of threads may wait for each other, directly or through others.
   date: 2026-12-27
   by: user:dmaretskyi
   affects: [F-11]
@@ -1302,7 +1316,7 @@ decision D-69: Threads never deadlock: no set of threads may wait for each other
 ```
 
 ```mdl
-decision D-70: A wait that would close a circle is refused, and of waits recorded at once the latest gives way. A turn waits for one thread at a time, a thread nothing works on for five seconds counts as ended, and a waiting thread takes no slot. Fills in [D-69].
+decision D-71: A wait that would close a circle is refused, and of waits recorded at once the latest gives way. A turn waits for one thread at a time, a thread nothing works on for five seconds counts as ended, and a waiting thread takes no slot. Fills in [D-70].
   date: 2026-12-27
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1314,7 +1328,7 @@ decision D-70: A wait that would close a circle is refused, and of waits recorde
 ```
 
 ```mdl
-decision D-71: A tab holds a lock on a chat while it runs the chat's queue. One that finds it held waits if it was sent something, and otherwise does nothing. Where there are no tabs, nothing is locked.
+decision D-72: A tab holds a lock on a chat while it runs the chat's queue. One that finds it held waits if it was sent something, and otherwise does nothing. Where there are no tabs, nothing is locked.
   date: 2026-12-27
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1327,7 +1341,7 @@ decision D-71: A tab holds a lock on a chat while it runs the chat's queue. One 
 ```
 
 ```mdl
-decision D-72: Turns and threads left open are ended when the chat is stopped, opened or revived, by a process that holds its lock.
+decision D-73: Turns and threads left open are ended when the chat is stopped, opened or revived, by a process that holds its lock.
   date: 2026-12-27
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1338,7 +1352,7 @@ decision D-72: Turns and threads left open are ended when the chat is stopped, o
 ```
 
 ```mdl
-decision D-73: The title of the thread waited for is cut to a fixed width, and a narrow row drops the words "Waiting for", which the hourglass says.
+decision D-74: The title of the thread waited for is cut to a fixed width, and a narrow row drops the words "Waiting for", which the hourglass says.
   date: 2026-12-27
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1347,7 +1361,7 @@ decision D-73: The title of the thread waited for is cut to a fixed width, and a
 ```
 
 ```mdl
-decision D-74: A process ends what looks abandoned only when it holds the chat's lock. A browser without locks counts as one where another tab may be at work, a server as one where none is.
+decision D-75: A process ends what looks abandoned only when it holds the chat's lock. A browser without locks counts as one where another tab may be at work, a server as one where none is.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1359,7 +1373,7 @@ decision D-74: A process ends what looks abandoned only when it holds the chat's
 ```
 
 ```mdl
-decision D-75: Each device keeps a record of the prompts, turns and threads it began, in the store of the browser that its tabs share. What is open and not in it is another device's, and is left alone.
+decision D-76: Each device keeps a record of the prompts, turns and threads it began, in the store of the browser that its tabs share. What is open and not in it is another device's, and is left alone.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1371,7 +1385,7 @@ decision D-75: Each device keeps a record of the prompts, turns and threads it b
 ```
 
 ```mdl
-decision D-76: The limit on threads that run at once is one of admission: a thread whose wait is over goes on without a slot.
+decision D-77: The limit on threads that run at once is one of admission: a thread whose wait is over goes on without a slot.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi

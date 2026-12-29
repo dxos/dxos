@@ -516,6 +516,8 @@ const StoryPlugin = Plugin.define<StoryPluginOptions>(
           {
             name: agentOptions.name ?? 'Default',
             instructions: agentOptions.instructions ?? '',
+            // An agent's chat runs on EDGE unless told otherwise; the harness runs its agents in the story.
+            remote: false,
           },
           AgentSkill.make(),
         ).pipe(
@@ -531,10 +533,6 @@ const StoryPlugin = Plugin.define<StoryPluginOptions>(
         }
         const chat = yield* Agent.loadSession(agent).pipe(Effect.provide(Database.layer(space.db)));
         invariant(chat, 'Agent chat not found.');
-        // An agent's chat runs on EDGE unless told otherwise; the harness runs its agents in the story.
-        Obj.update(chat, (chat) => {
-          chat.remote = false;
-        });
         yield* Effect.tryPromise(() => space.db.flush({ indexes: true }));
 
         if (onChatCreated) {

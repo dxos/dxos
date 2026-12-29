@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+export * from './offered-tools.ts';
 export * from './thread-scheduler.ts';
 export * from './turn-producer.ts';
 export * as Harness from './Harness.ts';

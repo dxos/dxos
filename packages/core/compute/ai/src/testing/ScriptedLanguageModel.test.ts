@@ -5,8 +5,10 @@
 import { describe, it, test } from '@effect/vitest';
 import * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
+import * as TestClock from 'effect/testing/TestClock';
 
 import { getWorkMarks, resetWorkMarks } from '@dxos/util';
 
@@ -214,6 +216,31 @@ describe('ScriptedLanguageModel', () => {
       },
       // An empty script fails every call as exhausted.
       Effect.provide(layer([])),
+    ),
+  );
+
+  it.effect(
+    'a paced text arrives in pieces, one each interval',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const received: string[] = [];
+        const run = yield* LanguageModel.streamText({ prompt: 'write' }).pipe(
+          Stream.runForEach((part) =>
+            Effect.sync(() => {
+              if (part.type === 'text-delta') {
+                received.push(part.delta);
+              }
+            }),
+          ),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* TestClock.adjust('1 second');
+        expect(received).toEqual(['abc']);
+        yield* TestClock.adjust('2 seconds');
+        yield* Fiber.join(run);
+        expect(received).toEqual(['abc', 'def', 'g']);
+      },
+      Effect.provide(layer([{ parts: [text('abcdefg')], pace: { chars: 3, every: '1 second' } }])),
     ),
   );
 

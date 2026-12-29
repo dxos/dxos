@@ -27,11 +27,10 @@ import { SYSTEM_PROMPT, buildPrompt } from '../src/walkthrough/prompt.ts';
  *     evals/walkthrough/13288-large --mode=chaptered
  *
  * The same code paths the operation uses, minus ECHO and GitHub: the prompts, the plan, and the
- * fill. What it adds is the model call, so an eval measures what ships rather than what a subagent
- * would have written.
+ * fill. The model differs, so an eval compares prompts and not the walkthroughs a reviewer receives.
  */
 
-/** The model the operation pins today, so a scored run matches what a reviewer would receive. */
+/** Not the operation's model, which is a Gemini this script's Anthropic client cannot call. */
 const DEFAULT_MODEL = 'claude-sonnet-5';
 
 const ask = async (client: Anthropic, model: string, prompt: string): Promise<{ text: string; tokens: number }> => {
