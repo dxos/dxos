@@ -9,8 +9,10 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 
-import { ExplorerArticle, NeighborhoodCompanion } from '#containers';
+import { ExplorerArticle, NeighborhoodCompanion, SpaceExplorerArticle } from '#containers';
 import { Graph } from '#types';
+
+import { SPACE_EXPLORER_NODE_TYPE } from '../constants.ts';
 
 export default Capability.makeModule(() =>
   Effect.succeed(
@@ -24,6 +26,12 @@ export default Capability.makeModule(() =>
         ),
         component: ExplorerArticle,
         props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
+      }),
+      Surface.create({
+        id: 'spaceExplorer',
+        filter: AppSurface.literal(AppSurface.Article, SPACE_EXPLORER_NODE_TYPE),
+        component: SpaceExplorerArticle,
+        props: ({ role, data: { attendableId, properties } }) => ({ role, attendableId, db: properties?.space?.db }),
       }),
       // Neighborhood companion offered on any ECHO object; `companionTo` is the active node.
       Surface.create({

@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Entity, Obj } from '@dxos/echo';
+import { type Database, Entity, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
@@ -57,18 +57,23 @@ const VIEWS = [SCHEMA_VIEW, BROWSER_VIEW, ...VARIANTS, HYPERCUBE_VIEW];
 const isView = (value: unknown): value is ExplorerArticleView =>
   value === HYPERCUBE_VIEW.value || value === SCHEMA_VIEW.value || value === BROWSER_VIEW.value || isVariant(value);
 
-export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph>;
+export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph> & {
+  /** The database to explore, for a graph that is stored in none. */
+  db?: Database.Database;
+  /** Keys the view state that is kept, for a graph whose own id does not last. */
+  viewStateId?: string;
+};
 
-export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps) => {
+export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateId }: ExplorerArticleProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [graph] = useObject(subject);
   // The saved query decides which objects are in the graph; a typed query only greys out the rest.
   const saved = useQueryBuilder(graph?.query.raw);
-  const db = graph && Obj.getDatabase(graph);
+  const db = dbProp ?? (graph && Obj.getDatabase(graph));
   const model = useGraphModel(db, saved);
   const [matches, setMatches] = useState<ReadonlySet<string>>();
 
-  const [view, updateView] = useExplorerViewState(Entity.getURI(subject));
+  const [view, updateView] = useExplorerViewState(viewStateId ?? Entity.getURI(subject));
   const setSelected = useCallback(
     (selected: ExplorerArticleView) => updateView((state) => ({ ...state, view: selected })),
     [updateView],

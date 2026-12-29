@@ -112,7 +112,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
         </Dialog.CloseTrigger>
       </Dialog.Header>
       <Dialog.Body>
-        <Dialog.Description>
+        <Dialog.Description classNames='pb-4'>
           {t('sync-targets-dialog.description', {
             targets: connector?.sync?.targetsLabel ?? t('sync-targets.label'),
           })}

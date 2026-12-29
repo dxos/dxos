@@ -27,6 +27,7 @@ export const translations = [
       },
       [ExplorerNamespace.key]: {
         'plugin.name': 'Explorer',
+        'space-explorer.label': 'Explorer',
         'object-title.label': 'Title',
         'neighborhood-companion.label': 'Graph',
         'depth.label_one': '{{count}} hop',

@@ -336,6 +336,18 @@ feat F-7: Column Browser
     then: the column has no selection, and the columns after it are removed
 ```
 
+```mdl
+feat F-8: Space Explorer
+  uses: [ExplorerArticle]
+
+  req F-8.1: Each space has an Explorer node in the navigation tree, between its Home and its Settings.
+  req F-8.2:
+    when: the Explorer node is opened
+    then: an ExplorerArticle shows the whole space, over a Graph that is made for the article and stored nowhere
+  req F-8.3: The node needs no Graph object in the space, and creates none.
+  req F-8.4: The view and the columns that were chosen are kept for the node, as they are for a stored Graph.
+```
+
 ## Acceptance
 
 ```mdl
@@ -897,6 +909,16 @@ decision D-45: The view that shows the types of a space is labelled Ontology. Am
   date: 2026-12-29
   by: user:richburdon
   affects: [ExplorerArticle, F-5, T-8]
+```
+
+```mdl
+decision D-46: Each space has an Explorer node between Home and Settings, which shows an explorer over a Graph that is not stored.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-8, ExplorerArticle]
+  why: A space can be explored with no Graph created first. The node is a sibling of Home, not an object of the space.
+  rejected:
+    - creating a Graph object in each space, which would add an object nobody asked for and sync it to every peer
 ```
 
 ## Appendix: Extension Definitions
