@@ -7539,7 +7539,13 @@ importers:
       '@lezer/lr':
         specifier: ^1.4.10
         version: 1.4.10
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
     devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../echo-client
       '@lezer/generator':
         specifier: 'catalog:'
         version: 1.8.0
@@ -29732,6 +29738,9 @@ importers:
 
   packages/ui/react-ui-query:
     dependencies:
+      '@codemirror/autocomplete':
+        specifier: 'catalog:'
+        version: 6.20.3
       '@codemirror/language':
         specifier: 'catalog:'
         version: 6.12.4
@@ -29772,6 +29781,9 @@ importers:
         specifier: 'catalog:'
         version: 2.2.3
     devDependencies:
+      '@dxos/random':
+        specifier: workspace:*
+        version: link:../../common/random
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
@@ -29781,6 +29793,9 @@ importers:
       '@dxos/react-ui-syntax-highlighter':
         specifier: workspace:*
         version: link:../react-ui-syntax-highlighter
+      '@dxos/schema':
+        specifier: workspace:*
+        version: link:../../sdk/schema
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
