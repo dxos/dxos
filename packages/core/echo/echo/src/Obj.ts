@@ -917,7 +917,8 @@ export const getParent = (entity: Unknown | Snapshot): Unknown | undefined => {
  * one leaves the child reachable only by index query (no graph path reaches it), and the child
  * would not read as owned content of the parent.
  */
-const parentRefsChild = (parent: Any, childId: EntityId): boolean => {
+const parentRefsChild = (parent: Any, child: Unknown): boolean => {
+  const childUri = getURI(child);
   let found = false;
   const visit = (value: unknown, recurse: (value: unknown) => unknown): unknown => {
     if (found) {
@@ -925,7 +926,7 @@ const parentRefsChild = (parent: Any, childId: EntityId): boolean => {
     }
     if (Ref.isRef(value)) {
       const eid = EID.tryParse(value.uri);
-      if (eid && EID.getEntityId(eid) === childId) {
+      if (value.uri === childUri || (eid && EID.getEntityId(eid) === child.id)) {
         found = true;
       }
       return value;
@@ -953,7 +954,7 @@ const parentRefsChild = (parent: Any, childId: EntityId): boolean => {
 export const setParent = (entity: Unknown, parent: Any | undefined) => {
   assertArgument(isObject(entity), 'Expected an object');
   assertArgument(parent === undefined || isObject(parent), 'Expected an object');
-  if (parent !== undefined && !parentRefsChild(parent, entity.id)) {
+  if (parent !== undefined && !parentRefsChild(parent, entity)) {
     log.warn('parent edge without a ref from parent to child', {
       child: internal.getTypename(entity),
       parent: internal.getTypename(parent),

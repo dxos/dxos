@@ -5,6 +5,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 import * as SqlClient from 'effect/sql/SqlClient';
 
 import * as Reducer from '@dxos/compute/Reducer';
@@ -15,6 +16,7 @@ import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { layerMemory } from '@dxos/sql-sqlite/Platform';
 import { Message } from '@dxos/types';
 
+import * as Steps from '../harness/Steps.ts';
 import * as TrajectoryCache from './TrajectoryCache.ts';
 import * as TrajectoryStore from './TrajectoryStore.ts';
 
@@ -79,6 +81,36 @@ describe('TrajectoryCache', () => {
       const { state, count } = yield* TrajectoryCache.load(feed, Reducer.session);
       expect(count).toBe(2);
       expect(state.queue).toHaveLength(1);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('steps folded before their changes were dated are folded again', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      const data = { id: 's1', title: 'Step', status: 'done', refs: [] };
+      const event = Trajectory.make({
+        created: '2026-01-01T00:00:00.000Z',
+        payload: { _tag: 'custom', type: Steps.EVENT_TYPE, visible: false, data },
+        sender: { role: 'assistant' },
+      });
+      yield* TrajectoryStore.append(feed, [event]);
+      const { changed: _, ...undated } = Steps.View.fields;
+      const before: Reducer.Durable<Omit<Steps.View, 'changed'>> = {
+        id: 'steps@1',
+        schema: Schema.Struct(undated),
+        initial: { steps: [], tasks: [], timings: {} },
+        step: (view, event) => {
+          const { changed: _, ...next } = Steps.reducer.step({ ...view, changed: {} }, event);
+          return next;
+        },
+      };
+      yield* TrajectoryCache.load(feed, before);
+      expect(yield* storedCount(feed, before)).toBe(1);
+
+      TrajectoryCache.forget(db);
+      const { state } = yield* TrajectoryCache.load(feed, Steps.reducer);
+      expect(state.changed).toEqual({ s1: Date.parse(event.created) });
     }).pipe(Effect.provide(TestLayer)),
   );
 

@@ -191,9 +191,10 @@ export type AnyInput = Unknown | Snapshot;
 
 /**
  * Get the canonical URI of an entity (object, relation, or type). Returns `URI.URI` —
- * an `EID` for object/relation instances and persisted types, or a typename
- * `DXN` for static type entities; narrow with `EID.parse(uri)` or
- * `DXN.tryMake(uri)` at the point of use.
+ * an `EID` for object/relation instances and persisted types, an `EFK` for a row
+ * of a mounted external source, or a typename `DXN` for static type entities;
+ * narrow with `EID.isEID(uri)`, `EID.tryParse(uri)` or `DXN.tryMake(uri)` at the
+ * point of use.
  *
  * @param options.prefer - Controls the URI form (see {@link internal.GetURIOptions}).
  *

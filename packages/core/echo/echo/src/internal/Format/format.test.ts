@@ -95,3 +95,18 @@ describe('GeoPoint', () => {
     expect(decode([200, 100])).toEqual([180, 90]);
   });
 });
+
+describe('URL', () => {
+  const isUrl = Schema.is(Format.URL);
+
+  test('accepts a host, with or without a scheme and a path', ({ expect }) => {
+    expect(isUrl('example.com')).toBe(true);
+    expect(isUrl('https://www.example.com/a/b-c/d.html')).toBe(true);
+  });
+
+  test('rejects a long path with a character outside the pattern at once', ({ expect }) => {
+    const started = performance.now();
+    expect(isUrl(`https://www.example.com/${'department-of-research/'.repeat(8)}#top`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+});

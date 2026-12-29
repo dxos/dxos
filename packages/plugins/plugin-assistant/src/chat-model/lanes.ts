@@ -8,7 +8,7 @@ import { EntityId } from '@dxos/keys';
 import { type LaneLine, type ThreadLane, laneTag } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
 
-import { collapseToolRuns } from './thread.ts';
+import { collapseProseRuns, collapseToolRuns } from './thread.ts';
 
 /** Gutter colours, in the order lanes take them; distinct from one another at a glance. */
 export const LANE_HUES = ['sky', 'amber', 'emerald', 'fuchsia', 'rose', 'indigo', 'lime', 'orange'] as const;
@@ -270,7 +270,7 @@ export const arrangeLanes = ({
       if (!placed.has(group)) {
         placed.add(group);
         // Each run was folded in feed order, where the other requests' rows split it.
-        arranged.push(...group.flatMap((member) => collapseToolRuns(shownRows(member))));
+        arranged.push(...group.flatMap((member) => collapseProseRuns(collapseToolRuns(shownRows(member)))));
       }
     } else if (!lane || shownRows(lane).includes(message)) {
       arranged.push(message);

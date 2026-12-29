@@ -155,6 +155,14 @@ export class RemoteCommandQueue {
     );
   }
 
+  /** Drops the inputs queued for a process that is being terminated, so none starts a turn first. */
+  dropInputs(localPid: Process.ID): Effect.Effect<void> {
+    return this.#modify((commands) => [
+      commands.filter((entry) => entry.localPid !== localPid || entry.payload._tag !== 'submitInput'),
+      undefined,
+    ]);
+  }
+
   /** The host's pid for a client-minted one, once its spawn has been acknowledged. */
   alias(localPid: Process.ID): Effect.Effect<Process.ID | undefined> {
     return this.aliases().pipe(Effect.map((aliases) => aliases[localPid]));

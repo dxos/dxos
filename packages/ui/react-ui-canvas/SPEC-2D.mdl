@@ -968,6 +968,8 @@ feat F-17: Link ends
     shows past or through it, in every theme, link style and width.
   req F-17.2: The other ends sit the same way: a triangle's point and a circle's far side at the connection point, the
     line stopping under the end.
+  req F-17.3: A canvas can draw its links' ends at a multiple of their default size; at any size they meet the shape's
+    edge as in [F-17.1] and [F-17.2].
 ```
 
 ## Planned
@@ -2072,6 +2074,25 @@ decision D-101: A proportional corner resize follows the axis whose scale change
   why: The larger scale keeps the frame's corner at or past the pointer on both axes, as Figma and Illustrator do; following the longer move would leave the pointer outside a shorter side.
   rejected:
     - The axis the pointer moved further, as [D-95] read: on a frame that is not square it lags the pointer on the shorter side.
+```
+
+```mdl
+decision D-102: A link end can be drawn smaller than the default.
+  date: 2026-12-28
+  by: user:richburdon
+  affects: [F-17.3]
+```
+
+```mdl
+decision D-103: The size is one multiple for the whole canvas, `linkEndScale` on `Canvas.Root`, and the default without it. Fills in [D-102].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-17.3]
+  why: How dense a drawing is belongs to the host that draws it, and the document stays the same for every other view of it.
+  rejected:
+    - A smaller default: every other drawing would change.
+    - A size on each link: it would be stored in the document, and no drawing needs ends of two sizes.
 ```
 
 ## Appendix: Extension Definitions

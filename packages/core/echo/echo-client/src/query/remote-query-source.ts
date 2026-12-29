@@ -34,6 +34,9 @@ export interface RemoteQuerySource {
   /** Whether the current query's stream failed. */
   isFailed(): boolean;
 
+  /** What went wrong with the current query's stream, where the source can say. */
+  failure?(): string | undefined;
+
   /** Whether the latest answer left out paths or manifests over its budget, so some entries cannot be revalidated. */
   isTruncated(): boolean;
 

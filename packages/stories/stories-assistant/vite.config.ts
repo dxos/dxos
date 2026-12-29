@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from '../../../vite.base.config.ts';
 
 const config = defineConfig({
+  entry: { testing: 'src/testing.ts' },
   jsx: 'react',
   // The scripted delegation stories drive a full supervisor -> sub-agent -> result round trip and
   // their own findByText bounds already total well past the default, so the test timeout has to

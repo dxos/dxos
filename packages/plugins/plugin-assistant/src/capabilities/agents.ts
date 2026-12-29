@@ -29,6 +29,9 @@ export default Capability.makeModule(
         respond: respondToConsent,
       }),
       ...(options?.codeModeTurnProducer ? [Capability.contribute(AssistantCapabilities.CodeModeAvailable, true)] : []),
+      ...(options?.codeModeRequest
+        ? [Capability.contribute(AssistantCapabilities.CodeModeRequest, options.codeModeRequest)]
+        : []),
     ];
   }),
 );
