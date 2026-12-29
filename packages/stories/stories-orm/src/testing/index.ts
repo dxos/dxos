@@ -6,3 +6,4 @@ export * from './github.ts';
 export * from './openalex.ts';
 export * from './seed.ts';
 export * from './sources.ts';
+export * from './SourceLayout.tsx';

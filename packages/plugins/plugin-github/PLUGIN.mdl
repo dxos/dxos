@@ -898,7 +898,7 @@ test QA-5: Browse GitHub as a mounted source
   status: unverified
   automated:
     - plugin-github:GitHubMount.test.ts
-    - stories-orm:GitHubPlugin.stories.tsx#Default
+    - stories-orm:Orm.stories.tsx#PluginGitHub
   given:
     - an identity exists, and a space that holds no GitHub connection
     - the GitHub, ORM, Connector and Explorer plugins are enabled (Plugins › Labs)
@@ -1121,6 +1121,14 @@ decision D-18: The plugin's dependencies on `@dxos/echo-orm` and `@dxos/echo-cli
   affects: [F-10.1]
   why: Fills in [D-12]. The slice of a connector plugin may not see the ORM, and the mount must live with the
     connector whose connection it reads; the other choice was a second package for the mount alone.
+```
+
+```mdl
+decision D-19: The story of the mount is `Plugin (GitHub)` among the ORM stories, in the layout those stories share: a toolbar of tabs over the schema and the column browser.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [QA-5]
+  why: One layout for every story of a mounted source; the schema and the browser each take the whole page, where side by side each had a third.
 ```
 
 ## Appendix: Extension Definitions
