@@ -143,8 +143,6 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
-
 const TIMEOUT = { timeout: 20_000 };
 
 type Canvas = { getAllByTestId: (id: string) => HTMLElement[] };
@@ -169,6 +167,15 @@ const findCard = async (canvas: Canvas, index: number) => {
 
 const ORGANIZATIONS = `type:${Type.getTypename(Organization.Organization)}`;
 const PEOPLE = `incoming:${Type.getTypename(Person.Person)}#organization`;
+
+/** Ends once the objects are listed: the objects of a story that ended before are still being added in the next. */
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await findCard(canvas, 0);
+    await expect(readColumns(canvas)).toEqual([{ source: ORGANIZATIONS, count: String(ORGANIZATION_COUNT) }]);
+  },
+};
 
 /** Goes from an organization to its people, and from one of them back to the organization by the row of the ref. */
 export const Navigated: Story = {
