@@ -265,7 +265,7 @@ feat F-1: AI Chat
   req F-1.10:
     when: a message's text spells out a tag that the thread draws widgets from, such as `<toolkit>`
     then: it shows as text; only the message's own tool calls, cards and requests are drawn as such, and what the
-      reader copies holds the plain tag names [D-90]
+      reader copies holds the plain tag names [D-95]
 ```
 
 ```mdl
