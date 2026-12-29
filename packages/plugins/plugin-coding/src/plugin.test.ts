@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
@@ -19,14 +20,18 @@ import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as ProjectCapabilities from '@dxos/plugin-projects/ProjectCapabilities';
+import * as ProjectsEvents from '@dxos/plugin-projects/ProjectsEvents';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import * as SpacePlugin from '@dxos/plugin-space/SpacePlugin';
 import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
+import { toPublicKey } from '@dxos/protocols/buf';
 import { ContentBlock } from '@dxos/types';
 
 import * as CodingPlugin from '#meta';
+import { CodingCapabilities } from '#types';
 
 import * as Workspace from './Workspace.ts';
 
@@ -90,4 +95,43 @@ describe('CodingPlugin', () => {
       expect(Workspace.hostPath(Workspace.get(project), DEVICE)).toBe('/project');
     });
   }
+
+  test("a project's folder field stores this device's folder on the project, and drops the old one", async ({
+    expect,
+  }) => {
+    await using harness = await Harness.createComposerTestApp({ plugins: [...composer(), CodingPlugin.make()] });
+    const client = harness.get(ClientCapabilities.Client);
+    await EffectEx.runAndForwardErrors(initializeIdentity(client));
+    await harness.waitForEvent(ClientEvents.SpacesAvailable);
+    await harness.fire(ProjectsEvents.Start);
+    const space = AppSpace.getDefaultSpace(client);
+    invariant(space, 'Expected a default space.');
+    const device = toPublicKey(client.halo.device?.deviceKey)?.toHex();
+    invariant(device, 'Expected a device key.');
+
+    const registry = harness.get(Capabilities.AtomRegistry);
+    const stateAtom = harness.get(CodingCapabilities.State);
+    const project = space.db.add(Project.make({ name: 'Code' }));
+    Workspace.setHostPath(project, DEVICE, '/elsewhere');
+    registry.mount(stateAtom);
+    registry.set(stateAtom, { repositories: { [project.id]: '/old', another: '/another' } });
+
+    const field = harness
+      .getAll(ProjectCapabilities.ConfigGroup)
+      .flatMap(({ fields }) => fields)
+      .find(({ key }) => key === 'folder');
+    invariant(field, 'Expected the folder field.');
+    const folder = field.value(project);
+    registry.mount(folder);
+    expect(registry.get(folder)).toBe('/old');
+
+    registry.set(folder, ' /chosen ');
+    expect(registry.get(folder)).toBe('/chosen');
+    expect(Workspace.hostPath(Workspace.get(project), device)).toBe('/chosen');
+    expect(registry.get(stateAtom).repositories).toEqual({ another: '/another' });
+
+    registry.set(folder, undefined);
+    expect(registry.get(folder)).toBeUndefined();
+    expect(Workspace.hostPath(Workspace.get(project), DEVICE)).toBe('/elsewhere');
+  });
 });

@@ -158,6 +158,24 @@ describe('dev shell operations', () => {
       expect(result.stdout).to.eq(`${folder}\n`);
     });
 
+    test('bash called from the feed of a session runs in its folder, also when the feed names no owner', async ({
+      expect,
+    }) => {
+      for (const owned of [true, false]) {
+        const fromFeed = Effect.gen(function* () {
+          const feed = yield* Database.add(Feed.make());
+          const session = yield* Database.add(Agent.makeSession({ feed: Ref.make(feed) }));
+          Workspace.setHostPath(session, DEVICE, folder);
+          if (!owned) {
+            Obj.setParent(feed, undefined);
+          }
+          return Obj.getURI(feed);
+        });
+        const result = await invoke(DevShellOperation.Bash, { script: 'pwd' }, fromFeed);
+        expect(result.stdout, `owned: ${owned}`).to.eq(`${folder}\n`);
+      }
+    });
+
     test('bash refuses to run when the folder is on another device', async ({ expect }) => {
       const session = makeSession();
       Workspace.setHostPath(session, 'another-device', folder);
