@@ -3,6 +3,7 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
@@ -57,7 +58,7 @@ const prompt = (content: string) => ({
 
 /** A harness on a fresh conversation, or on `session`'s, stepped by the test in place of a process. */
 const makeHarnessWith = Effect.fnUntraced(function* (
-  options: Pick<Harness.HarnessOptions, 'makeTurnProducer' | 'threading'>,
+  options: Pick<Harness.HarnessOptions, 'delegationStrategy' | 'makeTurnProducer' | 'threading'>,
   conversation?: AgentService.SessionHandle,
   store?: SqlService.Service,
 ) {
@@ -443,6 +444,41 @@ describe('Harness lifecycle', () => {
         const wake = yield* agent.run();
         expect(yield* replies(feed)).toEqual(['Reply 1.', 'Reply 2.']);
         expect(wake).toEqual({ settled: true });
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a prompt that lands as a turn ends is due at once, not at the alarm set for later',
+    Effect.fnUntraced(
+      function* (_) {
+        let landing: Effect.Effect<unknown> = Effect.void;
+        // Asked once the turn has ended and the queue was read.
+        const agent = yield* makeHarnessWith({
+          delegationStrategy: {
+            reconcile: () => Effect.suspend(() => landing).pipe(Effect.as([])),
+            onComplete: () => Effect.void,
+          },
+        });
+        const { feed } = agent;
+        yield* new SessionStore().setAlarm(feed, {
+          wakeAt: (yield* Clock.currentTimeMillis) + 60 * 60_000,
+          message: 'much later',
+        });
+        yield* agent.submit(prompt('first'));
+        landing = Effect.suspend(() => {
+          landing = Effect.void;
+          return agent.submit(prompt('second'));
+        });
+
+        const wake = yield* agent.run({ steps: 1 });
+        expect(yield* replies(feed)).toEqual(['Reply 1.']);
+        expect(wake.at).toBeLessThanOrEqual(yield* Clock.currentTimeMillis);
+        yield* agent.run();
+        expect(yield* replies(feed)).toEqual(['Reply 1.', 'Reply 2.']);
       },
       Effect.provide(layer()),
       TestHelpers.provideTestContext,

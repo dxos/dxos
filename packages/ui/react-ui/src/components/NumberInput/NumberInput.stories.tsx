@@ -5,7 +5,7 @@
 import '../../theme/index.css';
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { translations } from '#translations';
@@ -14,6 +14,7 @@ import { SIZES } from '../../sizes.ts';
 import { GEOMETRY, byTestId, controlSize, expectEndCell, expectScoped, sizeRow } from '../../testing/geometry.ts';
 import { withLayout, withTheme } from '../../testing/index.ts';
 import { SIZE_ARG_TYPES, type SizeArgs, withSizes } from '../../testing/stories.tsx';
+import { Button } from '../Button/Button.tsx';
 import * as Field from '../Field/Field.tsx';
 import { Input } from '../Input/Input.tsx';
 import { NumberInput } from './NumberInput.tsx';
@@ -290,3 +291,56 @@ export const TypingTest: Story = {
     }
   },
 };
+
+/** Holds each typed value until `Echo` is pressed, as a parent that renders slower than the person types. */
+const LateEchoStory = () => {
+  const [value, setValue] = useState('');
+  const typed = useRef<string[]>([]);
+  return (
+    <>
+      <Field.Root>
+        <Field.Label>Width</Field.Label>
+        <NumberInput value={value} onValueChange={(next) => typed.current.push(next)} />
+      </Field.Root>
+      <Button label='Echo' onClick={() => setValue(typed.current.shift() ?? value)} />
+      <Button label='Reset' onClick={() => setValue('7')} />
+    </>
+  );
+};
+
+/**
+ * Test:
+ * 1. A value the parent gives back for an earlier key leaves the later digits and the caret alone.
+ * 2. A value the parent sets itself still replaces the text.
+ */
+export const LateEchoTest: Story = {
+  render: LateEchoStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole<HTMLInputElement>('spinbutton', { name: 'Width' });
+    const echo = async (value: string) => {
+      // Not a pointer press, which would blur the input.
+      canvas.getByRole('button', { name: 'Echo' }).click();
+      await waitFor(() => expect(input).toHaveAttribute('aria-valuenow', value));
+      // The machine writes the text back a frame after the effect that follows the render.
+      await nextFrame();
+      await nextFrame();
+    };
+
+    await userEvent.type(input, '64');
+    await echo('6');
+    await expect(input).toHaveValue('64');
+    await userEvent.keyboard('2');
+    await echo('64');
+    await userEvent.keyboard('0');
+    await echo('642');
+    await echo('6420');
+    await expect(input).toHaveValue('6420');
+    await expect(input.selectionStart).toBe(4);
+
+    canvas.getByRole('button', { name: 'Reset' }).click();
+    await waitFor(() => expect(input).toHaveValue('7'));
+  },
+};
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));

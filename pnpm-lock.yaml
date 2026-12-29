@@ -1849,7 +1849,7 @@ patchedDependencies:
   '@vitest/browser@5.1.2': 9787b00792ab2aa1690d4107ec6d0543bc0d385eaf2d6224c2722a5d56856ab4
   '@zag-js/combobox@1.43.3': 4ccbf617d5f103328400ac8e06fb4f2595ead7ac83b8b2e29cb4bcd84505f3f7
   '@zag-js/interact-outside@1.43.3': 0b72739f108f1f1867ebfb20ae51542b0477108cc75d2acba2916ad714ea91e2
-  '@zag-js/number-input@1.43.3': 116a2ea31dbc671bec305f6dc0ceab22b0a87536d5d837c6977c5757f442a4ac
+  '@zag-js/number-input@1.43.3': 44a3b2982f3a996efd95241fd848a017b69f4ae36d2d07b9083ffd86e5b87ef4
   '@zag-js/presence@1.43.3': 724f6c5627fd9aad233fda4bfddc2accd0c9751bd1395affac5beee6b05e9f58
   dfx@1.0.15: 4897179d9f91b09100d74728fdca0db2f7d33a64e06f2b3dbd2fa4fb061b5325
   js-clipper@1.0.1: 6e8fe7b88ba3126ee7a494d4017254238f1096e1b213e331bb151f1bac54bf3f
@@ -52522,7 +52522,7 @@ snapshots:
       '@zag-js/marquee': 1.43.3
       '@zag-js/menu': 1.43.3
       '@zag-js/navigation-menu': 1.43.3
-      '@zag-js/number-input': 1.43.3(patch_hash=116a2ea31dbc671bec305f6dc0ceab22b0a87536d5d837c6977c5757f442a4ac)
+      '@zag-js/number-input': 1.43.3(patch_hash=44a3b2982f3a996efd95241fd848a017b69f4ae36d2d07b9083ffd86e5b87ef4)
       '@zag-js/pagination': 1.43.3
       '@zag-js/password-input': 1.43.3
       '@zag-js/pin-input': 1.43.3
@@ -64942,7 +64942,7 @@ snapshots:
       '@zag-js/types': 1.43.3
       '@zag-js/utils': 1.43.3
 
-  '@zag-js/number-input@1.43.3(patch_hash=116a2ea31dbc671bec305f6dc0ceab22b0a87536d5d837c6977c5757f442a4ac)':
+  '@zag-js/number-input@1.43.3(patch_hash=44a3b2982f3a996efd95241fd848a017b69f4ae36d2d07b9083ffd86e5b87ef4)':
     dependencies:
       '@internationalized/number': 3.6.7
       '@zag-js/anatomy': 1.43.3
