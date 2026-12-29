@@ -456,6 +456,19 @@ describe('execute', () => {
     expect(cut.extensions).toEqual({ truncated: ['organization.personByEmployer'] });
   });
 
+  test('a field of a fragment that is cut is reported at every place it is asked', async ({ expect }) => {
+    const text = `
+      query {
+        first: organization(orderBy: [{ field: name }], limit: 1) { ...People }
+        second: organization(orderBy: [{ field: name, direction: DESC }], limit: 1) { ...People }
+      }
+      fragment People on Organization { personByEmployer(limit: 1) { name } }
+    `;
+    const cut = await EffectEx.runPromise(execute(schema, db, text, { batchLimit: 1 }));
+    expect(cut.errors).toBeUndefined();
+    expect(cut.extensions).toEqual({ truncated: ['first.personByEmployer', 'second.personByEmployer'] });
+  });
+
   test('a bad query is a result with errors, not a failure', async ({ expect }) => {
     const result = await EffectEx.runPromise(execute(schema, db, '{ person { nam } }'));
     expect(result.data).toBeUndefined();

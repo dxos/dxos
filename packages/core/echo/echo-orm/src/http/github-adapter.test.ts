@@ -318,7 +318,11 @@ describe('github through the http adapter', () => {
       expect(whole.additions).toBeDefined();
       expect(service.requests).toHaveLength(2);
 
-      yield* TestClock.adjust('31 seconds');
+      // A read that the kept record answered does not renew it.
+      yield* TestClock.adjust('20 seconds');
+      yield* ask(pulls, byKey);
+      expect(service.requests).toHaveLength(2);
+      yield* TestClock.adjust('11 seconds');
       yield* ask(pulls, byKey);
       expect(service.requests).toHaveLength(3);
     }),

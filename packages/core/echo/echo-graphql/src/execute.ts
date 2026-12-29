@@ -38,8 +38,10 @@ export type QueryOptions = {
   /** Which operation to run, when the text holds several. */
   readonly operationName?: string;
   /**
-   * The most objects one derived list field reads for all its parents together. A field that reaches it is named in
-   * `extensions.truncated` of the result, as a parent may then hold fewer children than it has.
+   * The fewest objects a derived list field with a `limit` reads for all its parents together, 100 unless set: it
+   * reads the limit of each parent when that is more. A field whose answer fills what was read is named in
+   * `extensions.truncated` of the result, as a parent may then hold fewer children than it has. A field with one
+   * parent reads its own limit and is never named.
    */
   readonly batchLimit?: number;
 };
@@ -203,8 +205,9 @@ export const execute = (
     return Effect.succeed({ errors: document.failure });
   }
   const model = getModel(schema);
-  const batcher = model && makeBatcher(model, options.batchLimit);
   return Effect.promise(async () => {
+    // Made for each run, so that a second run of the effect does not report what the first cut.
+    const batcher = model && makeBatcher(model, options.batchLimit);
     const result = await executeDocument({
       schema,
       document: document.success,

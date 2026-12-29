@@ -22,7 +22,8 @@ type Batch = {
   owner: Database.Database;
   edge: Edge;
   args: ListArgs;
-  path: string;
+  /** Every place of the result the field is asked at: a fragment gives one field several. */
+  paths: Set<string>;
   waiters: Waiter[];
 };
 
@@ -77,7 +78,7 @@ export const makeBatcher = (model: Model, limit: number = DEFAULT_BATCH_LIMIT): 
   const truncated = new Set<string>();
   let scheduled = false;
 
-  const run = async ({ owner, edge, args, path, waiters }: Batch): Promise<void> => {
+  const run = async ({ owner, edge, args, paths, waiters }: Batch): Promise<void> => {
     const parents = new Map(waiters.map(({ parent }) => [parent.id, parent]));
     const ids = [...parents.keys()];
     const { offset = 0, limit: size } = pageOf(args);
@@ -96,12 +97,17 @@ export const makeBatcher = (model: Model, limit: number = DEFAULT_BATCH_LIMIT): 
       return;
     }
     if (most !== undefined && read.length >= most) {
-      truncated.add(path);
+      paths.forEach((path) => truncated.add(path));
     }
     const groups = new Map<string, Entity.Unknown[]>();
     for (const child of read) {
       for (const name of new Set(parentsOf(edge, child))) {
-        groups.set(name, [...(groups.get(name) ?? []), child]);
+        const group = groups.get(name);
+        if (group) {
+          group.push(child);
+        } else {
+          groups.set(name, [child]);
+        }
       }
     }
     for (const { parent, resolve } of waiters) {
@@ -125,8 +131,9 @@ export const makeBatcher = (model: Model, limit: number = DEFAULT_BATCH_LIMIT): 
       new Promise((resolve, reject) => {
         const byOwner = pending.get(node) ?? new Map<Database.Database, Batch>();
         pending.set(node, byOwner);
-        const batch = byOwner.get(owner) ?? { owner, edge, args, path, waiters: [] };
+        const batch = byOwner.get(owner) ?? { owner, edge, args, paths: new Set<string>(), waiters: [] };
         byOwner.set(owner, batch);
+        batch.paths.add(path);
         batch.waiters.push({ parent, resolve, reject });
         if (!scheduled) {
           scheduled = true;

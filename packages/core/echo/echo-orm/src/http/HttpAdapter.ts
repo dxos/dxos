@@ -413,7 +413,10 @@ const readKeys =
                 .map((record) => ({ record, row: toRow(mapping, record) }))
                 .map(({ record, row }) => {
                   const key = spellKey(mapping, Row.keyOf(mapping, row)[0]);
-                  cache.set(scope, key, record, now);
+                  // A record that was recalled keeps its date, or reads close together would keep it for ever.
+                  if (!recalled) {
+                    cache.set(scope, key, record, now);
+                  }
                   return { key, row, verdict: judge(row, 0) };
                 })
                 .filter(({ verdict }) => verdict !== 'drop')

@@ -169,7 +169,7 @@ feat F-4: Execution
 
   req F-4.2: A root field runs one query. A derived list field runs one query for all the parents of one list, and each parent takes its own children from the answer, with its own `offset` and `limit`. A reference field loads its target per parent.
 
-  req F-4.4: A derived list field with a `limit` reads, for all its parents together, the limit of each or `batchLimit` (100 unless the caller sets it), whichever is more. When the answer fills that, the field's path is in `extensions.truncated` of the result, as a parent may then hold fewer children than it has. A field with no `limit` is read whole.
+  req F-4.4: A derived list field with a `limit` and more than one parent reads, for all its parents together, the limit of each or `batchLimit` (100 unless the caller sets it), whichever is more. When the answer fills that, every path the field is asked at is in `extensions.truncated` of the result, as a parent may then hold fewer children than it has. A field with no `limit` is read whole. A field with one parent reads its own `limit` and is not reported.
 
   req F-4.3: A `mutation` or `subscription` is an error.
 ```
@@ -331,7 +331,7 @@ decision D-13: A row is named by the first text the query selects, a relation by
 ```
 
 ```mdl
-decision D-14: A derived list field is answered for all the parents of one list by one query, and a list with a `limit` that fills what was read for it is reported in `extensions.truncated`. Replaces [D-6] for derived lists.
+decision D-14: A derived list field is answered for all the parents of one list by one query, and a list with a `limit` that fills what was read for it is reported in `extensions.truncated`; a field with one parent keeps its own query. Replaces [D-6] for derived lists.
   date: 2026-12-29
   by: user:richburdon
   affects: [F-4.2, F-4.4, T-5]
