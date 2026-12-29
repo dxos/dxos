@@ -68,8 +68,8 @@
       "optional": true
     }
   },
-  "slice": "runtime-shared",
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "runtime-shared"
 }
