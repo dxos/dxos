@@ -8,7 +8,8 @@ import { type ContentBlock, Message } from '@dxos/types';
 
 import { keptTurnsFrom } from './compaction.ts';
 
-const message = (role: 'user' | 'assistant', ...blocks: ContentBlock.Any[]) => Message.make({ sender: { role }, blocks });
+const message = (role: 'user' | 'assistant', ...blocks: ContentBlock.Any[]) =>
+  Message.make({ sender: { role }, blocks });
 
 const turn = (index: number) => [
   message('user', { _tag: 'text', text: `Request ${index}.` }),
