@@ -788,7 +788,7 @@ const fieldExpression = (
 ): Result.Result<Fragment, UnreadableFieldError> => {
   switch (field.kind) {
     case 'column':
-      return field.codec === 'json' || field.codec === 'bytes'
+      return Row.isOpaque(field.codec)
         ? Result.fail(new UnreadableFieldError({ field: field.field }))
         : Result.succeed({ sql: decodedColumn(columnOf(mapping, field.column), field.codec), params: [] });
     case 'enum':
@@ -810,7 +810,7 @@ const fieldExpression = (
  * A column's value as `Row` decodes it, with a boolean as 0 or 1 and a time in milliseconds.
  * It is null for a stored value outside the grammar of the codec, which `Row` leaves out.
  */
-const decodedColumn = (column: string, codec: Exclude<Mount.Codec, 'json' | 'bytes'> | undefined): string => {
+const decodedColumn = (column: string, codec: Exclude<Mount.Codec, Row.OpaqueCodec> | undefined): string => {
   switch (codec) {
     case 'string':
       return textOf(column);

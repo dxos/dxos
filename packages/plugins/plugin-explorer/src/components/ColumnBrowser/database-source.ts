@@ -18,8 +18,12 @@ import {
   Query,
   type QueryResult,
   Ref,
+  Tag,
   Type,
+  URI,
 } from '@dxos/echo';
+import { log } from '@dxos/log';
+import { Tagging, TagIndex } from '@dxos/schema';
 
 import { getEntityTitle } from '../ObjectCard/index.ts';
 import { type SchemaRef, findType, getTypeRefs, readRefTargets, readSecrets } from '../SchemaDiagram/index.ts';
@@ -29,6 +33,7 @@ import {
   type BrowserPageAtom,
   type BrowserPageOptions,
   type BrowserSource,
+  type BrowserStars,
 } from './browser-source.ts';
 
 const EMPTY_PAGE: BrowserPage = { entities: [], truncated: false };
@@ -40,7 +45,7 @@ const SETTLE_INTERVAL = '50 millis';
 export type DatabaseSourceOptions = {
   /**
    * Finds the ids of the rows that addresses of a mounted source name, by address. The database reads a row by its
-   * address alone, one request each, but many by their ids in one.
+   * address alone, one request each, but many by their ids in one; so this reads each row unless told a cheaper way.
    */
   resolveAddresses?: (addresses: readonly string[]) => Effect.Effect<ReadonlyMap<string, string>>;
 };
@@ -49,7 +54,7 @@ export type DatabaseSourceOptions = {
 export const createDatabaseSource = (
   db: Database.Database,
   types: readonly Type.AnyEntity[],
-  { resolveAddresses = () => Effect.succeed(new Map()) }: DatabaseSourceOptions = {},
+  { resolveAddresses = loadAddresses(db) }: DatabaseSourceOptions = {},
 ): BrowserSource => {
   // A query made inside an atom that recomputes must be the same one each time, or each run leaks a subscription.
   const byIds = Atom.family((key: string): Atom.Atom<Answer | undefined> =>
@@ -85,19 +90,9 @@ export const createDatabaseSource = (
   return {
     types,
 
-    counts: Atom.map(
-      db.query(Query.select(Filter.everything()).aggregate({ type: Aggregate.type(), count: Aggregate.count() })).atom,
-      (records) => {
-        const counts: Record<string, number> = {};
-        for (const { type, count } of records) {
-          const typename = type && DXN.isDXN(type) ? DXN.getName(type) : undefined;
-          if (typename) {
-            counts[typename] = (counts[typename] ?? 0) + count;
-          }
-        }
-        return counts;
-      },
-    ),
+    stars: createStars(db),
+
+    counts: countTypes(db),
 
     query: (typename, options) => {
       const type = findType(types, typename);
@@ -122,7 +117,7 @@ export const createDatabaseSource = (
         });
         const unique = [...new Set(uris)];
         if (unique.length === 0) {
-          return owners.failed ? FAILED_PAGE : EMPTY_PAGE;
+          return owners.failed ? { ...FAILED_PAGE, ...(owners.reason && { reason: owners.reason }) } : EMPTY_PAGE;
         }
         // Each target is a row to fetch, so those past the page are not asked for.
         const wanted = unique.slice(0, options.limit);
@@ -137,12 +132,13 @@ export const createDatabaseSource = (
         }
         const missing = wanted.filter((uri) => !ids.has(uri)).length + known.length - found.entities.length;
         return {
-          // An owner that was not read may hold targets too.
+          // An owner that was not read may hold targets too; a target that was not is counted as missing instead.
           ...matchAnswer(
             {
               entities: inOrder(found.entities, known),
-              cut: unique.length > wanted.length || owners.cut || found.cut,
+              cut: unique.length > wanted.length || owners.entities.length < new Set(anchors.map(({ id }) => id)).size,
               failed: owners.failed || found.failed,
+              reason: owners.reason ?? found.reason,
             },
             options,
             get,
@@ -204,6 +200,45 @@ export const createDatabaseSource = (
       }),
   };
 };
+
+/**
+ * How many objects the space holds of each type, by typename, or by the type's address for a type the space stores;
+ * the rows a query source mounts are not among them.
+ */
+export const countTypes = (db: Database.Database): Atom.Atom<Readonly<Record<string, number>>> =>
+  Atom.map(
+    db.query(Query.select(Filter.everything()).aggregate({ type: Aggregate.type(), count: Aggregate.count() })).atom,
+    (records) => {
+      const counts: Record<string, number> = {};
+      for (const { type, count } of records) {
+        // A type that the space stores is named by its address, and one in code by its name over every version.
+        const key = type && DXN.isDXN(type) ? DXN.getName(type) : type ? String(type) : undefined;
+        if (key) {
+          counts[key] = (counts[key] ?? 0) + count;
+        }
+      }
+      return counts;
+    },
+  );
+
+/** How many rows are read by their address at once. */
+const ADDRESS_CONCURRENCY = 8;
+
+/** The id of each row the database can read by its address; one it cannot read is left out, and counted as missing. */
+const loadAddresses =
+  (db: Database.Database) =>
+  (addresses: readonly string[]): Effect.Effect<ReadonlyMap<string, string>> =>
+    Effect.forEach(
+      addresses,
+      (address) =>
+        URI.isURI(address)
+          ? Effect.tryPromise(() => db.makeRef(address).load()).pipe(
+              Effect.map((entity): [string, string][] => [[address, entity.id]]),
+              Effect.orElseSucceed((): [string, string][] => []),
+            )
+          : Effect.succeed([]),
+      { concurrency: ADDRESS_CONCURRENCY },
+    ).pipe(Effect.map((entries) => new Map(entries.flat())));
 
 /**
  * The id of the object of the database's space that a URI names; undefined for one held elsewhere, such as a mounted
@@ -290,6 +325,8 @@ type Answer = {
   cut: boolean;
   /** A source refused the query or did not answer. */
   failed: boolean;
+  /** What the source that failed said went wrong. */
+  reason?: string;
 };
 
 /** How much larger each read of the hits of a search is than the one before it. */
@@ -366,6 +403,73 @@ const pageOf = (
   });
 };
 
+const STARRED_KEY = { source: Tag.CANONICAL_ORIGIN, id: 'starred' };
+
+/** Stars are memberships of the space's tag index, by the id of the object, so a mounted row can have one. */
+const createStars = (db: Database.Database): BrowserStars => {
+  const indexes = db.query(Query.select(Filter.type(TagIndex.TagIndex))).atom;
+  const tags = db.query(Query.select(Filter.foreignKeys(Tag.Tag, [STARRED_KEY]))).atom;
+  // Its subscriptions end with its last reader, so a card that leaves holds none.
+  const starred = Atom.family((id: string) =>
+    Atom.make<boolean>((get) => {
+      // Two members who each star first make a tag and an index each, so a star is in any of them.
+      const uris = get(tags).map((tag) => Obj.getURI(tag).toString());
+      const all = spaceIndexes(get(indexes));
+      if (!Obj.ID.isValid(id)) {
+        return false;
+      }
+      const read = () => all.some((index) => uris.some((uri) => TagIndex.bind(index).objects(uri).includes(id)));
+      let previous = read();
+      for (const index of all) {
+        get.addFinalizer(
+          Obj.subscribe(index, () => {
+            const next = read();
+            if (next !== previous) {
+              previous = next;
+              get.setSelf(next);
+            }
+          }),
+        );
+      }
+      return previous;
+    }),
+  );
+
+  // The index and the tag are made by the first star, so a space that is only read gets neither.
+  const set = async (entity: Entity.Unknown, value: boolean) => {
+    if (!Obj.isObject(entity)) {
+      return;
+    }
+    const { all, uris } = await (preparing ??= prepare().finally(() => (preparing = undefined)));
+    if (value) {
+      Tagging.set(entity, uris[0], { index: all[0] });
+    } else {
+      all.forEach((index) => uris.forEach((uri) => Tagging.unset(entity, uri, { index })));
+    }
+  };
+
+  /** One for the stars set at the same time, so that the first of them makes one index and one tag. */
+  let preparing: Promise<{ all: TagIndex.TagIndex[]; uris: string[] }> | undefined;
+  const prepare = async () => {
+    const found = spaceIndexes(await db.query(Query.select(Filter.type(TagIndex.TagIndex))).run());
+    const all = found.length > 0 ? found : [db.add(TagIndex.make())];
+    const made = await Tag.findOrCreate(db, { key: STARRED_KEY, label: 'Starred', hue: 'amber' });
+    const others = await db.query(Query.select(Filter.foreignKeys(Tag.Tag, [STARRED_KEY]))).run();
+    return { all, uris: [...new Set([made, ...others].map((tag) => Obj.getURI(tag).toString()))] };
+  };
+
+  return {
+    starred,
+    set: (entity, value) => {
+      set(entity, value).catch((error) => log.catch(error));
+    },
+  };
+};
+
+/** The indexes the space owns: one with a parent, as a mailbox's, is deleted with that parent. */
+const spaceIndexes = (indexes: readonly TagIndex.TagIndex[]): TagIndex.TagIndex[] =>
+  indexes.filter((index) => Obj.getParent(index) === undefined);
+
 const unionPages = (pages: BrowserPageAtom[], limit: number): BrowserPageAtom => {
   const [only] = pages;
   if (pages.length === 1) {
@@ -382,6 +486,7 @@ const unionPages = (pages: BrowserPageAtom[], limit: number): BrowserPageAtom =>
       entities: [...byId.values()].slice(0, limit),
       truncated: byId.size > limit || known.some(({ truncated }) => truncated),
       ...(known.some(({ failed }) => failed) && { failed: true }),
+      ...reasonOf(known.find(({ reason }) => reason)?.reason),
     };
   });
 };
@@ -406,9 +511,18 @@ const live = (query: QueryResult.QueryResult<Entity.Unknown>): Atom.Atom<Answer 
               // Of a query whose sources have all answered, this says that one left rows out.
               cut: !pending && query.completeness === 'merged',
               failed: query.sources.some(({ state }) => state === 'failed'),
+              reason: query.sources.find(({ state, message }) => state === 'failed' && message)?.message,
             };
-      if (next?.entities === current?.entities && next?.cut === current?.cut && next?.failed === current?.failed) {
+      if (
+        next?.entities === current?.entities &&
+        next?.cut === current?.cut &&
+        next?.failed === current?.failed &&
+        next?.reason === current?.reason
+      ) {
         return;
+      }
+      if (next?.failed && !current?.failed) {
+        log.warn('a source did not answer a column', { reason: next.reason });
       }
       current = next;
       if (started) {
@@ -431,10 +545,16 @@ const live = (query: QueryResult.QueryResult<Entity.Unknown>): Atom.Atom<Answer 
     return current;
   });
 
-const toPage = ({ entities, cut, failed }: Answer, { limit }: Pick<BrowserPageOptions, 'limit'>): BrowserPage => ({
+const reasonOf = (reason: string | undefined): Pick<BrowserPage, 'reason'> => (reason ? { reason } : {});
+
+const toPage = (
+  { entities, cut, failed, reason }: Answer,
+  { limit }: Pick<BrowserPageOptions, 'limit'>,
+): BrowserPage => ({
   entities: entities.slice(0, limit),
   truncated: cut || entities.length > limit,
   ...(failed && { failed }),
+  ...reasonOf(reason),
 });
 
 /**
@@ -442,7 +562,7 @@ const toPage = ({ entities, cut, failed }: Answer, { limit }: Pick<BrowserPageOp
  * object through its atom, so that a change to its text is a change to the page.
  */
 const matchAnswer = (
-  { entities, cut, failed }: Answer,
+  { entities, cut, failed, reason }: Answer,
   { filter, limit }: BrowserPageOptions,
   get: Atom.AtomContext,
 ): BrowserPage => {
@@ -459,6 +579,7 @@ const matchAnswer = (
     truncated: cut || matching.length > limit,
     ...(cut && words.length > 0 && { searchedFirst: true }),
     ...(failed && { failed: true }),
+    ...reasonOf(reason),
   };
 };
 

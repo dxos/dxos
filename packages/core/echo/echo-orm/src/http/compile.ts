@@ -8,6 +8,7 @@ import type { QueryAST } from '@dxos/echo-protocol';
 
 import type * as Mount from '../Mount.ts';
 import { matchesType, toListedRefs } from '../routing.ts';
+import * as Row from '../Row.ts';
 import type * as RowId from '../RowId.ts';
 import {
   type Context,
@@ -115,12 +116,14 @@ export const compile = (
     const cut = where.unsent || where.anyElement || skip > profile.maxOffset;
     const { filters, checks, keys, firstKeyOf, truncated } = cut ? { ...NONE, truncated: true } : where;
     const limit = Math.max(0, Math.trunc(Math.min(request.limit, selection.limit ?? request.limit)));
+    // A row is checked and ordered here by these fields, so a partial read holds them too.
+    const read = new Set([...checks, ...order].flatMap(({ field }) => (field ? [field.field] : [])));
 
     return {
       mapping,
       plan: {
         collection: mapping.table,
-        select: selectOf(mapping),
+        select: selectOf(mapping, request.detail, read),
         filters,
         order: order.map(({ param, direction }) => ({ param, direction })),
         page: { kind: 'first' },
@@ -223,7 +226,7 @@ const compileOrder = (
     // The service orders by code and ECHO by literal, so a merge with other sources would be wrong.
     return unsupported(`Query order names an enum field: ${property}`);
   }
-  if (field?.kind === 'ref' || (field?.kind === 'column' && (field.codec === 'json' || field.codec === 'bytes'))) {
+  if (field?.kind === 'ref' || (field?.kind === 'column' && Row.isOpaque(field.codec))) {
     // The row shows the ref or the encoded value, which has no order that the service or another source shares.
     return unsupported(`Query order names a field with no order of its own: ${property}`);
   }
@@ -333,7 +336,7 @@ const compileProperty = (filter: QueryAST.Filter, field: Mount.FieldMapping, con
 /** Compares a field with ECHO values; a value the field can never show matches no row. */
 const compileValues = (
   field: Mount.FieldMapping,
-  op: Exclude<ServiceProfile.HttpFilter['op'], 'neq' | 'search'>,
+  op: Exclude<ServiceProfile.HttpFilter['op'], 'neq' | 'search' | 'prefix'>,
   values: readonly unknown[],
   context: Context,
 ): Predicate => {
@@ -355,7 +358,7 @@ const compileValues = (
       : compileRefValues(field, field.filter, 'eq', values, context);
   }
   // The codes of an enum have an order that ECHO does not see.
-  if (field.kind === 'enum' ? !isMembership : field.codec === 'json' || field.codec === 'bytes') {
+  if (field.kind === 'enum' ? !isMembership : Row.isOpaque(field.codec)) {
     return UNSENT;
   }
   // With no codec the row shows what the service stores, whose type is not known; it never shows null.
@@ -452,13 +455,19 @@ const compileTextSearch = (
   if (!('fields' in target)) {
     return searchField(target, text);
   }
-  const candidates = target.fields
+  const named = target.fields.filter(namesSearch);
+  // With no field to search, the text is looked for in none of them.
+  const candidates = (named.length > 0 ? named : target.fields)
     .map((candidate) => searchField(candidate, text))
     .filter((predicate) => !isNone(predicate));
   const found = candidates.find((predicate) => !predicate.unsent);
   // Two filters would both have to hold, so rows that match only in another field are missing.
   return found ? { ...found, truncated: candidates.length > 1 } : UNSENT;
 };
+
+/** A mount names the text fields a search of its service covers, and a search of a row is one of those fields. */
+const namesSearch = (field: Mount.FieldMapping): boolean =>
+  (field.kind !== 'column' && field.kind !== 'concat') || field.search !== undefined || field.prefix !== undefined;
 
 /** Finds text in what one field shows. */
 const searchField = (field: Mount.FieldMapping, text: string): Predicate => {
@@ -470,7 +479,7 @@ const searchField = (field: Mount.FieldMapping, text: string): Predicate => {
     case 'const':
       return typeof field.value === 'string' && field.value.toLowerCase().includes(text.toLowerCase()) ? UNSENT : NONE;
     case 'concat':
-      return searchPaths(field.search, field.columns, text);
+      return searchPaths(field, field.columns, text);
     case 'column':
       switch (field.codec) {
         case 'number':
@@ -480,17 +489,23 @@ const searchField = (field: Mount.FieldMapping, text: string): Predicate => {
           return NONE;
         case 'string':
         case undefined:
-          return searchPaths(field.search, [field.column], text);
+          return searchPaths(field, [field.column], text);
         default:
           return UNSENT;
       }
   }
 };
 
-const searchPaths = (param: string | undefined, paths: readonly string[], text: string): Predicate =>
-  param === undefined || paths.some(picksElement)
+const searchPaths = (
+  { search, prefix }: { search?: string; prefix?: string },
+  paths: readonly string[],
+  text: string,
+): Predicate => {
+  const param = prefix ?? search;
+  return param === undefined || paths.some(picksElement)
     ? UNSENT
-    : { ...ALL, filters: [{ param, op: 'search', values: [text] }] };
+    : { ...ALL, filters: [{ param, op: prefix === undefined ? 'search' : 'prefix', values: [text] }] };
+};
 
 const isNone = ({ keys }: Predicate): boolean => keys?.size === 0;
 

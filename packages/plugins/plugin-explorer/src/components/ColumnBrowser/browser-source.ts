@@ -17,6 +17,8 @@ export type BrowserPage = {
   searchedFirst?: boolean;
   /** Whether a source refused the query or did not answer; what others answered with is listed still. */
   failed?: boolean;
+  /** What the source that failed said went wrong. */
+  reason?: string;
   /** How many objects that belong here could not be read. */
   missing?: number;
 };
@@ -32,6 +34,13 @@ export type BrowserPageOptions = {
 
 /** An object a column starts from. Where it is held shows in its URI, which is what refs to it name. */
 export type BrowserAnchor = { id: string; uri: URI.URI };
+
+/** Marks on objects that are kept apart from them, so that an object of another system's database has them too. */
+export type BrowserStars = {
+  /** Whether the object of that id has a star. */
+  starred(id: string): Atom.Atom<boolean>;
+  set(entity: Entity.Unknown, starred: boolean): void;
+};
 
 /** What a browser reads from, so that it does not depend on where the objects are held. */
 export interface BrowserSource {
@@ -59,4 +68,6 @@ export interface BrowserSource {
   ): BrowserPageAtom;
   /** The titles of the objects that those listed refer to by a ref of their own that is not a list, by the URI of the ref. */
   titles(entities: readonly Entity.Unknown[]): Atom.Atom<Readonly<Record<string, string>>>;
+  /** Absent where the objects cannot be starred. */
+  readonly stars?: BrowserStars;
 }

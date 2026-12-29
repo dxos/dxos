@@ -6,8 +6,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 import { Obj, Type } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { Work } from '@dxos/echo-orm/testing';
 import { proxyFetchLegacy } from '@dxos/edge-client/cors-proxy';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Form, type FormFieldMap, InputEditor } from '@dxos/react-ui-form';
 import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -41,9 +41,9 @@ export type Notes = {
   presence?: Pick<DataExtensionsProps<Text.Text>, 'messenger' | 'identity'>;
 };
 
-const isWork = Obj.instanceOf(Work);
+const isWork = Obj.instanceOf(Publication.Publication);
 
-export type Detail = Organization.Organization | Person.Person | Work;
+export type Detail = Organization.Organization | Person.Person | Publication.Publication;
 
 export type DetailFormProps = {
   detail?: Detail;
@@ -218,8 +218,8 @@ export const PdfViewer = ({ url, title }: PdfViewerProps) => {
 const typeOf = (detail?: Detail) =>
   Obj.instanceOf(Organization.Organization, detail)
     ? Organization.Organization
-    : Obj.instanceOf(Work, detail)
-      ? Work
+    : Obj.instanceOf(Publication.Publication, detail)
+      ? Publication.Publication
       : Person.Person;
 
 /** Left out of the form: the id is in the footer, a work's PDF is shown, and its authors are ids with no names. */

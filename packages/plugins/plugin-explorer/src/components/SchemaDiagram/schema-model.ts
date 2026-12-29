@@ -383,7 +383,9 @@ const kindOf = (ast: SchemaAST.AST): string => {
   }
 };
 
-export type RelationEnd = 'source' | 'target';
+export const RELATION_ENDS = ['source', 'target'] as const;
+
+export type RelationEnd = (typeof RELATION_ENDS)[number];
 
 /** One step from an object towards the refs in it; `entries` leaves out the properties the schema declares by name. */
 type RefStep =

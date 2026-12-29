@@ -48,9 +48,27 @@ export const createRenderer = (
     const infos = verbose && !isPrompt(message) && !isHostRow(message) ? getBlockInfo?.(message) : undefined;
     const infoOf = (index: number): BlockInfo => infos?.[index] ?? { created: message.created };
     // Indexed before filtering, since the info lines up with every block of the message.
-    const blocks = message.blocks.flatMap((block, index) =>
+    const visible = message.blocks.flatMap((block, index) =>
       isBlockVisible(viewType, block) ? [{ block, index }] : [],
     );
+    // A provider splits one answer into a text block per cited span, and a blank line between them breaks a list;
+    // the verbose view heads each block with its info, so there they stay apart.
+    const joins = !verbose && !isPrompt(message) && !isHostRow(message) && !isErrorRow(message);
+    // A hidden block between two texts still parts them, so only blocks that follow one another join.
+    let last = -1;
+    const blocks = visible.reduce<typeof visible>((merged, entry) => {
+      const previous = merged[merged.length - 1];
+      if (joins && previous && entry.index === last + 1 && isProse(previous.block) && isProse(entry.block)) {
+        merged[merged.length - 1] = {
+          index: previous.index,
+          block: { ...entry.block, text: previous.block.text + entry.block.text },
+        };
+      } else {
+        merged.push(entry);
+      }
+      last = entry.index;
+      return merged;
+    }, []);
     const segments: string[] = [];
     const runs: ToolkitBlock[][] = [];
     let run: ToolkitBlock[] = [];
@@ -207,6 +225,10 @@ const isBlockVisible = (viewType: ChatView | undefined, block: ContentBlock.Any)
       return true;
   }
 };
+
+/** A text block the model wrote as prose, which reads on from the text block before it. */
+const isProse = (block: ContentBlock.Any): block is ContentBlock.Text =>
+  block._tag === 'text' && block.disposition !== 'synthetic';
 
 const blockToMarkdown = (
   message: Message.Message,

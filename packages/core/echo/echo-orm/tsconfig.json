@@ -7,6 +7,12 @@
   ],
   "references": [
     {
+      "path": "../../../common/async"
+    },
+    {
+      "path": "../../../common/context"
+    },
+    {
       "path": "../../../common/effect"
     },
     {

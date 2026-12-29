@@ -19,9 +19,6 @@
       "path": "../../common/async"
     },
     {
-      "path": "../../common/context"
-    },
-    {
       "path": "../../common/effect"
     },
     {
@@ -46,6 +43,9 @@
       "path": "../../core/compute/compute"
     },
     {
+      "path": "../../core/compute/link"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -58,9 +58,6 @@
       "path": "../../core/echo/echo-orm"
     },
     {
-      "path": "../../core/echo/echo-protocol"
-    },
-    {
       "path": "../../core/mesh/edge-client"
     },
     {
@@ -71,6 +68,15 @@
     },
     {
       "path": "../../plugins/plugin-explorer"
+    },
+    {
+      "path": "../../plugins/plugin-openalex"
+    },
+    {
+      "path": "../../plugins/plugin-orm"
+    },
+    {
+      "path": "../../plugins/plugin-testing"
     },
     {
       "path": "../../sdk/app-framework"

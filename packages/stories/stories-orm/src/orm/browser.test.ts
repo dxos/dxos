@@ -12,31 +12,39 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { Entity, Obj, Ref, Type } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
-import { HttpAdapter, type Mount, OpenAlex, type SourceAdapter } from '@dxos/echo-orm';
+import { HttpAdapter, type Mount, OpenAlex, Projection, ProjectionMount, type SourceAdapter } from '@dxos/echo-orm';
 import {
   type OpenAlexService,
   OrderItem,
   Product,
   Order as SalesOrder,
-  Work,
   makeOpenAlexService,
-  openAlexMount,
 } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
-import { Organization, Person } from '@dxos/types';
+import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
+import * as Publication from '@dxos/plugin-openalex/Publication';
+import { Employer, Organization, Person } from '@dxos/types';
 
 import { mounts, openIds, openSources } from '../testing/index.ts';
 import { makeAddressResolver } from './addresses.ts';
-import { mountProjection } from './mount.ts';
-import { makeProjection } from './projection.ts';
+import { withLatencies } from './latency.ts';
 
-const TYPES = [Organization.Organization, Person.Person, SalesOrder, Product, OrderItem, Work];
+const TYPES = [
+  Organization.Organization,
+  Person.Person,
+  SalesOrder,
+  Product,
+  OrderItem,
+  Publication.Publication,
+  Employer.Employer,
+];
 const ORGANIZATION = Type.getTypename(Organization.Organization);
 const PERSON = Type.getTypename(Person.Person);
 const ORDER = Type.getTypename(SalesOrder);
 const ITEM = Type.getTypename(OrderItem);
-const WORK = Type.getTypename(Work);
+const WORK = Type.getTypename(Publication.Publication);
+const EMPLOYER = Type.getTypename(Employer.Employer);
 
 /** The column browser over a mounted source, which is what its stories show. */
 describe('column browser over a mount', () => {
@@ -58,11 +66,15 @@ describe('column browser over a mount', () => {
     await builder.close();
   });
 
-  const read = async (atom: Atom.Atom<ColumnBrowser.Page | undefined>): Promise<ColumnBrowser.Page> => {
+  /** A page grows as each source answers, so one that is read for what a later source holds names it in `holds`. */
+  const read = async (
+    atom: Atom.Atom<ColumnBrowser.Page | undefined>,
+    holds: (page: ColumnBrowser.Page) => boolean = () => true,
+  ): Promise<ColumnBrowser.Page> => {
     const unmount = registry.mount(atom);
     const page = await vi.waitFor(() => {
       const page = registry.get(atom);
-      if (!page) {
+      if (!page || !holds(page)) {
         throw new Error('Still reading');
       }
       return page;
@@ -79,15 +91,14 @@ describe('column browser over a mount', () => {
     latency = 0,
   ) =>
     Effect.gen(function* () {
-      const projection = yield* makeProjection({
+      const projection = yield* Projection.make({
         mounts: mounted,
-        adapters,
+        adapters: withLatencies(adapters, latency),
         ids: yield* openIds,
         refResolver: db.graph.createRefResolver({ context: { space: db.spaceId } }),
         spaceId: db.spaceId,
-        latency,
       });
-      yield* mountProjection(db, projection);
+      yield* ProjectionMount.mount(db, projection);
       return ColumnBrowser.createDatabaseSource(db, TYPES, {
         resolveAddresses: makeAddressResolver(mounted, db.spaceId),
       });
@@ -188,8 +199,12 @@ describe('column browser over a mount', () => {
         Obj.make(Person.Person, { fullName: 'Grace Local', organization: Ref.fromURI(Entity.getURI(mapped)) }),
       );
       await db.flush({ indexes: true, secondaryIndexes: true });
-      const people = await read(source.incoming([local, mapped].map(anchorOf), PERSON, 'organization', all));
-      const ids = people.entities.map(({ id }) => id);
+      const idsOf = ({ entities }: ColumnBrowser.Page) => entities.map(({ id }) => id);
+      const people = await read(
+        source.incoming([local, mapped].map(anchorOf), PERSON, 'organization', all),
+        (page) => [ada.id, grace.id].every((id) => idsOf(page).includes(id)) && page.entities.length > 2,
+      );
+      const ids = idsOf(people);
       expect(ids).toContain(ada.id);
       expect(ids).toContain(grace.id);
       expect(ids.length).toBeGreaterThan(2);
@@ -207,8 +222,8 @@ describe('column browser over a mount', () => {
     const open = () => {
       service = makeOpenAlexService({ institutions: 33, authors: 1_000, works: 1_000 });
       return EffectEx.runPromise(
-        openSource([openAlexMount], {
-          [openAlexMount.source]: HttpAdapter.make({
+        openSource([OpenAlexMount.mount], {
+          [OpenAlexMount.mount.source]: HttpAdapter.make({
             baseUrl: 'https://api.openalex.org',
             profile: OpenAlex.profile,
             fetch: service.fetch,
@@ -251,12 +266,38 @@ describe('column browser over a mount', () => {
       expect(service.requests.length - before).toBeLessThanOrEqual(2);
     });
 
+    test('an institution leads to every author it employs by the relation, and each relation to its author', async ({
+      expect,
+    }) => {
+      const source = await open();
+      const all = { filter: '', limit: 100 };
+      const [institution] = (await read(source.query(ORGANIZATION, all))).entities;
+      const first = await read(source.incoming([anchorOf(institution)], PERSON, 'organization', all));
+      const employed = await read(source.relations([anchorOf(institution)], EMPLOYER, 'target', all));
+      expect(employed.failed).toBeUndefined();
+      // The ref of a person holds the first institution alone.
+      expect(employed.entities.length).toBeGreaterThan(first.entities.length);
+
+      const shown = employed.entities.slice(0, 5);
+      const people = await read(source.targets(shown.map(anchorOf), '@source', all));
+      expect(people.failed).toBeUndefined();
+      expect(people.entities).toHaveLength(shown.length);
+      expect(people.entities.every((entity) => Obj.instanceOf(Person.Person, entity))).toBe(true);
+
+      const employers = await read(source.relations([anchorOf(people.entities[0])], EMPLOYER, 'source', all));
+      expect(employers.entities.length).toBeGreaterThan(1);
+      const institutions = await read(source.targets(employers.entities.map(anchorOf), '@target', all));
+      expect(institutions.entities).toHaveLength(employers.entities.length);
+      expect(new Set(institutions.entities.map(({ id }) => id)).size).toBe(employers.entities.length);
+    });
+
     test('a refused request shows as one, not as an empty list', async ({ expect }) => {
       const source = await open();
       service.refuse(500);
       expect(await read(source.query(ORGANIZATION, { filter: '', limit: 10 }))).toMatchObject({
         entities: [],
         failed: true,
+        reason: expect.stringContaining('500'),
       });
     });
   });

@@ -39,6 +39,16 @@ describe('selectOf', () => {
     ).toEqual(['id', 'display_name', 'last_known_institutions', 'ids']);
   });
 
+  test('leaves out a detail field, unless the read is whole or the field is kept', () => {
+    const fields: Mount.FieldMapping[] = [
+      { kind: 'column', field: 'name', column: 'display_name' },
+      { kind: 'column', field: 'summary', column: 'abstract', detail: true },
+    ];
+    expect(selectOf(mapping(fields))).toEqual(['id', 'display_name']);
+    expect(selectOf(mapping(fields), true)).toEqual(['id', 'display_name', 'abstract']);
+    expect(selectOf(mapping(fields), false, new Set(['summary']))).toEqual(['id', 'display_name', 'abstract']);
+  });
+
   test('covers every mapping kind and the row version, each segment once', () => {
     const fields: Mount.FieldMapping[] = [
       { kind: 'concat', field: 'fullName', columns: ['names.given', 'names.family'], separator: ' ' },

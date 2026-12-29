@@ -5,7 +5,8 @@
 import * as Effect from 'effect/Effect';
 
 import { Filter, Obj, Order, Query, Ref, Type } from '@dxos/echo';
-import { Work } from '@dxos/echo-orm/testing';
+import { type Projection } from '@dxos/echo-orm';
+import * as Publication from '@dxos/plugin-openalex/Publication';
 import { Organization, Person } from '@dxos/types';
 
 import {
@@ -13,7 +14,6 @@ import {
   type PredicateDefinition,
   type SearchPredicate,
 } from '../components/PredicateSearch/index.ts';
-import { type Projection } from '../orm/index.ts';
 
 /** The most authors one `author:` or `organization:` stands for; the service takes 100 values in a filter. */
 export const MAX_AUTHORS = 25;
@@ -69,7 +69,7 @@ export const publicationPredicates = (suggest?: SuggestNames): PredicateDefiniti
 
 export type PublicationSearch = {
   /** Absent when the search is in error, a source failed, or nothing can match. */
-  query?: Query.Query<Work>;
+  query?: Query.Query<Publication.Publication>;
   /** What is wrong with the search as written; the rows of a search in error would not be its answer. */
   errors: string[];
   /** Which names could not be looked up as a source did not answer; the same search may work later. */
@@ -81,7 +81,7 @@ export type PublicationSearch = {
 };
 
 export type PublicationSearchOptions = {
-  projection: Pick<Projection, 'run'>;
+  projection: Pick<Projection.Projection, 'run'>;
   /** The ids of the starred objects, read only for `has:star`. */
   starredIds: readonly string[];
 };
@@ -96,7 +96,7 @@ const isOrganization = Obj.instanceOf(Organization.Organization);
 const refOf = (object: Obj.Unknown) => Ref.fromURI(Obj.getURI(object));
 
 /** Reads up to `limit` rows, and says whether there are more, or why the source did not answer. */
-const readRows = (projection: Pick<Projection, 'run'>, query: Query.Any, limit: number) =>
+const readRows = (projection: Pick<Projection.Projection, 'run'>, query: Query.Any, limit: number) =>
   projection.run(query.ast, { limit: limit + 1 }).pipe(
     Effect.map(({ objects, sources, errors }) => {
       const failed = sources.find(({ state }) => state !== 'ok');
@@ -129,7 +129,7 @@ const authorsAt = (organizations: readonly Organization.Organization[]) =>
 
 /** The authors an `author:` or `organization:` stands for. */
 const resolveAuthors = (
-  projection: Pick<Projection, 'run'>,
+  projection: Pick<Projection.Projection, 'run'>,
   { name, value }: SearchPredicate,
 ): Effect.Effect<Resolved> =>
   Effect.gen(function* () {
@@ -164,7 +164,9 @@ const resolveAuthors = (
 const writtenBy = (authors: readonly Person.Person[]): Filter.Any =>
   Filter.or(
     ...authors.map((author) =>
-      Filter.type(Type.getURI(Work), { authors: Filter.contains(refOf(author).noInline().encode()) }),
+      Filter.type(Type.getURI(Publication.Publication), {
+        authors: Filter.contains(refOf(author).noInline().encode()),
+      }),
     ),
   );
 
@@ -190,7 +192,8 @@ const numberFilter = (value: string, negated: boolean): Filter.Any | undefined =
   }
 };
 
-const titleFilter = (text: string): Filter.Any => Filter.type(Type.getURI(Work), { title: Filter.text(text) });
+const titleFilter = (text: string): Filter.Any =>
+  Filter.type(Type.getURI(Publication.Publication), { title: Filter.text(text) });
 
 const compilePredicate = (
   predicate: SearchPredicate,
@@ -206,7 +209,7 @@ const compilePredicate = (
       case 'citations': {
         const filter = numberFilter(value, negated);
         return filter
-          ? { filter: Filter.type(Type.getURI(Work), { [name]: filter }) }
+          ? { filter: Filter.type(Type.getURI(Publication.Publication), { [name]: filter }) }
           : { error: `${label}: a range cannot be excluded` };
       }
       case 'has':
@@ -274,14 +277,14 @@ export const compilePublications = (
 
     const filtered = parts.reduce(
       (query, { filter }) => (filter ? query.select(filter) : query),
-      Query.select(Filter.type(Work)),
+      Query.select(Filter.type(Publication.Publication)),
     );
     return { query: filtered.orderBy(Order.property('citations', 'desc')), errors, failures, cuts };
   });
 
 /** The names that hold `prefix`, for the box to offer. */
 export const suggestNames = (
-  projection: Pick<Projection, 'run'>,
+  projection: Pick<Projection.Projection, 'run'>,
   kind: 'author' | 'organization',
   prefix: string,
 ): Effect.Effect<string[]> =>

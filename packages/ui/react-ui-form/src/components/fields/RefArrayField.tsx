@@ -24,7 +24,7 @@ import { type CreateOptions, type FormFieldRendererProps, type RefFieldDataProps
 import { ObjectMultiPicker, ObjectPicker } from '../ObjectPicker.tsx';
 import { presentationFor } from '../presentation.tsx';
 import { findRefOption } from './find-ref-option.ts';
-import { TAG_TYPENAME, useRefCandidates } from './ref-options.ts';
+import { TAG_TYPENAME, useRefCandidates, useRefOptions } from './ref-options.ts';
 
 /**
  * How an array of refs is presented: its `ArrayPresentationAnnotation`, else (and per option) chips for Tag refs and
@@ -74,8 +74,9 @@ export const RefArrayField = ({
     refType: elementType,
   });
   const { display, ordered, description } = getArrayPresentation(type, typename);
+  const held = useRefOptions(getValue(), options);
   const refs = (getValue() ?? []).filter(Ref.isRef).flatMap((ref) => {
-    const id = findRefOption(ref, options)?.id;
+    const id = findRefOption(ref, held)?.id;
     return id ? [{ id, ref }] : [];
   });
   const ids = refs.map(({ id }) => id);
@@ -108,7 +109,7 @@ export const RefArrayField = ({
       <TitleRows
         label={label}
         ids={ids}
-        options={options}
+        options={held}
         targets={new Map(refs.map(({ id, ref }) => [id, ref.peek()]))}
         icon={entity && Option.getOrUndefined(Annotation.IconAnnotation.get(Type.getSchema(entity)))}
         description={description}
@@ -139,7 +140,7 @@ export const RefArrayField = ({
   }
 
   if (isStatic) {
-    const selected = ids.flatMap((id) => options.find((option) => option.id === id) ?? []);
+    const selected = ids.flatMap((id) => held.find((option) => option.id === id) ?? []);
     return selected.length === 0 ? (
       <Typography.Text tone='muted'>{t('empty-readonly-ref-field.label')}</Typography.Text>
     ) : (
@@ -157,6 +158,7 @@ export const RefArrayField = ({
     <ObjectMultiPicker
       {...pickerProps}
       value={ids}
+      held={held}
       ordered={ordered}
       placeholder={placeholder || label}
       data-testid={jsonPath}

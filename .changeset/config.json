@@ -359,6 +359,8 @@
       "@dxos/plugin-observability",
       "@dxos/plugin-onboarding",
       "@dxos/plugin-ontology",
+      "@dxos/plugin-openalex",
+      "@dxos/plugin-orm",
       "@dxos/plugin-osrm",
       "@dxos/plugin-payments",
       "@dxos/plugin-pipeline",

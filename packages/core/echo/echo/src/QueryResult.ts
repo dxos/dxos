@@ -81,6 +81,8 @@ export type SourceState = {
   state: 'pending' | 'answered' | 'failed';
   /** Answers integrated for the current query, including re-runs that left the result unchanged. */
   answers: number;
+  /** What a failed source said went wrong, where it says. */
+  message?: string;
 };
 
 /**

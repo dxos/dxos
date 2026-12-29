@@ -11,7 +11,9 @@ import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Block, Grid } from '@dxos/react-ui/Layout';
+import * as Menu from '@dxos/react-ui/Menu';
 import * as Util from '@dxos/react-ui/Util';
+import { osTranslations } from '@dxos/ui-theme';
 
 import { ExplorerNamespace } from '../../namespace.ts';
 import { type CardModelOptions, type CardRef, createCardModel, createUntypedCardModel } from './card-model.ts';
@@ -52,6 +54,13 @@ export type ObjectCardProps = Util.ThemedClassName<
     onSelect?: (event: { additive: boolean }) => void;
     /** Also called for the selected row when it is clicked again, so that the owner can clear it. */
     onRefSelect?: (path: string) => void;
+    /** Leaves the name of the type out, where the list says it already. */
+    hideType?: boolean;
+    starred?: boolean;
+    /** Puts an entry in the card's menu that sets and clears its star, which the card's owner keeps. */
+    onStarredChange?: (starred: boolean) => void;
+    /** Puts an entry in the card's menu that opens the object as a place of its own. */
+    onOpen?: () => void;
   }
 >;
 
@@ -61,7 +70,23 @@ export type ObjectCardProps = Util.ThemedClassName<
  */
 export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 'classNames'>>(
   (
-    { object, types, refLabels, selected, current, selectedRef, onSelect, onRefSelect, onClick, children: _, ...props },
+    {
+      object,
+      types,
+      refLabels,
+      selected,
+      current,
+      selectedRef,
+      hideType,
+      starred = false,
+      onSelect,
+      onRefSelect,
+      onStarredChange,
+      onOpen,
+      onClick,
+      children: _,
+      ...props
+    },
     forwardedRef,
   ) => {
     const { t } = Hooks.useTranslation(ExplorerNamespace.key);
@@ -103,9 +128,38 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
             <Icon.Icon icon={icon ?? DEFAULT_ICON} hue={hue} />
           </Block>
           <Card.Title truncate>{model.label}</Card.Title>
-          <Card.Text variant='muted' classNames='shrink-0 px-2'>
-            {name}
-          </Card.Text>
+          {!hideType && (
+            <Card.Text variant='muted' classNames='shrink-0 px-2'>
+              {name}
+            </Card.Text>
+          )}
+          {starred && (
+            <Block>
+              <Icon.Icon icon='ph--star--fill' data-testid='object-card.starred' />
+            </Block>
+          )}
+          {(onOpen || onStarredChange) && (
+            <Card.Menu label={t('toolbar-menu.label', { ns: osTranslations })}>
+              {onOpen && (
+                <Menu.Item
+                  item={{ value: 'open', label: t('object-card.open.label'), icon: 'ph--arrow-square-out--regular' }}
+                  data-testid='object-card.open'
+                  onClick={onOpen}
+                />
+              )}
+              {onStarredChange && (
+                <Menu.Item
+                  item={{
+                    value: 'star',
+                    label: t(starred ? 'object-card.unstar.label' : 'object-card.star.label'),
+                    icon: starred ? 'ph--star--fill' : 'ph--star--regular',
+                  }}
+                  data-testid='object-card.star'
+                  onClick={() => onStarredChange(!starred)}
+                />
+              )}
+            </Card.Menu>
+          )}
         </Card.Header>
         {model.fields.length > 0 && (
           <Card.Body>
@@ -115,7 +169,7 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
                   <Card.Text variant='muted' truncate title={label}>
                     {label}
                   </Card.Text>
-                  <Card.Text lines={2} classNames='wrap-anywhere'>
+                  <Card.Text truncate title={value}>
                     {value}
                   </Card.Text>
                 </Grid>

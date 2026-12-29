@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
 
 import { ScriptedScene } from '@dxos/ai/testing';
+import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
 import {
   type ChatModuleData,
   StoryRole,
@@ -15,7 +16,7 @@ import {
 } from '@dxos/stories-assistant/testing';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 
-import { OPENALEX_FIXTURE, openAlexTypes } from '../testing/research/openalex.ts';
+import { OPENALEX_FIXTURE } from '../testing/research/openalex.ts';
 import { ResearchPlugin } from '../testing/research/research-plugin.ts';
 import { RESEARCH_QUESTION, research } from '../testing/research/research-script.ts';
 import { ResearchSkill } from '../testing/research/research.ts';
@@ -46,7 +47,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   tags: ['!test'],
   decorators: createDecorators(() => ({
-    types: openAlexTypes,
+    types: OpenAlexMount.types,
     plugins: [ResearchPlugin({ key: OPENALEX_API_KEY })],
     skills: [ResearchSkill.key],
   })),
@@ -59,7 +60,7 @@ export const Default: Story = {
 export const ResearchTest: Story = {
   // A function, as a scripted conversation plays once and each mount needs its own.
   decorators: createDecorators(() => ({
-    types: openAlexTypes,
+    types: OpenAlexMount.types,
     plugins: [ResearchPlugin({ fixture: OPENALEX_FIXTURE })],
     skills: [ResearchSkill.key],
     scripted: ScriptedScene.play(research),

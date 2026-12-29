@@ -5,21 +5,21 @@
 import React, { type PropsWithChildren, useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { type Obj, type Query } from '@dxos/echo';
+import { type Projection } from '@dxos/echo-orm';
 import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { type PageRequest, type QueryPage } from '../../orm/index.ts';
 import { type PagerState, makePager } from './pager.ts';
 import { formatCount } from './styles.ts';
 
 /** Runs one page of an ECHO query against the mounted databases; the signal tells that its answer is not wanted. */
 export type RunQuery = (
   query: Query.Query<Obj.Unknown>,
-  request: PageRequest,
+  request: Projection.PageRequest,
   signal?: AbortSignal,
-) => Promise<QueryPage>;
+) => Promise<Projection.QueryPage>;
 
 export type PagedQuery<T extends Obj.Unknown> = PagerState<T> & {
   hasMore: boolean;
