@@ -898,7 +898,7 @@ test QA-5: Browse GitHub as a mounted source
   status: unverified
   automated:
     - plugin-github:GitHubMount.test.ts
-    - stories-orm:Orm.stories.tsx#PluginGitHub
+    - stories-orm:GitHub.stories.tsx#Plugin
   given:
     - an identity exists, and a space that holds no GitHub connection
     - the GitHub, ORM, Connector and Explorer plugins are enabled (Plugins › Labs)
@@ -1124,7 +1124,7 @@ decision D-18: The plugin's dependencies on `@dxos/echo-orm` and `@dxos/echo-cli
 ```
 
 ```mdl
-decision D-19: The story of the mount is `Plugin (GitHub)` among the ORM stories, in the layout those stories share: a toolbar of tabs over the schema and the column browser.
+decision D-19: The stories of the mount are the `GitHub` stories of stories-orm, which holds one set of stories for each kind of source; `Plugin` and `Browser` use the layout those stories share, a toolbar of tabs over the schema and the column browser.
   date: 2026-12-29
   by: user:richburdon
   affects: [QA-5]

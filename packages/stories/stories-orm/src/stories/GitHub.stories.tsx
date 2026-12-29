@@ -1,0 +1,235 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import type * as Effect from 'effect/Effect';
+import React, { useCallback, useMemo } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import * as Hooks from '@dxos/app-framework/Hooks';
+import { withPluginManager } from '@dxos/app-framework/testing';
+import { Obj, Ref, Tag, Type } from '@dxos/echo';
+import { type GitHubSize, makeGitHubService } from '@dxos/echo-orm/testing';
+import { AccessToken, Connection } from '@dxos/link';
+import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
+import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
+import * as GitHubMount from '@dxos/plugin-github/GitHubMount';
+import * as GitHubPlugin from '@dxos/plugin-github/GitHubPlugin';
+import { translations as gitHubTranslations } from '@dxos/plugin-github/translations';
+import * as OrmCapabilities from '@dxos/plugin-orm/OrmCapabilities';
+import * as OrmPlugin from '@dxos/plugin-orm/OrmPlugin';
+import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
+import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
+import { useSpaces } from '@dxos/react-client/echo';
+import { withClientProvider } from '@dxos/react-client/testing';
+import { translations as formTranslations } from '@dxos/react-ui-form/translations';
+import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
+import { Loading, withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
+import { TagIndex } from '@dxos/schema';
+import { Event, Issue, Organization, Person, Repo } from '@dxos/types';
+
+import { StatusRow } from '../components/OrmBrowser/index.ts';
+import { ConnectionsPanel, SourceLayout, gitHub } from '../testing/index.ts';
+import {
+  COLUMN_TIMEOUT,
+  type LatencyArgs,
+  LatencyStatus,
+  type SchemaSource,
+  SchemaStory,
+  Status,
+  drive,
+  formatCount,
+  openColumns,
+  useScoped,
+} from './common.tsx';
+
+/** As many as GitHub sends in one answer. */
+const GITHUB_LIMIT = 100;
+
+/** Browses repositories, issues, pull requests, users and organizations of a GitHub in the page, in the same columns. */
+const GitHubColumnsStory = ({ orgs, users, repositories, issues, latency }: GitHubSize & LatencyArgs) => {
+  const [space] = useSpaces();
+  const open = useMemo(
+    () =>
+      space &&
+      openColumns(space, gitHub({ orgs, users, repositories, issues }), {
+        mounted: [GitHubMount.mount],
+        types: GitHubMount.types,
+        latency,
+      }),
+    [space, orgs, users, repositories, issues, latency],
+  );
+  const { value: source, error } = useScoped(open);
+  if (!source) {
+    return <Status error={error} progress='Opening GitHub…' />;
+  }
+
+  return (
+    <SourceLayout
+      source={source}
+      types={GitHubMount.types}
+      typename={REPO}
+      limit={GITHUB_LIMIT}
+      status={
+        <StatusRow data-testid='orm.fixture'>
+          <LatencyStatus latency={latency} /> · A web API with the query syntax of GitHub, answered in this page:{' '}
+          {formatCount(orgs)} organizations, {formatCount(users)} users, {formatCount(repositories)} repositories and{' '}
+          {formatCount(issues)} issues and pull requests.
+        </StatusRow>
+      }
+    />
+  );
+};
+
+/** Rows of the GitHub in the page, which takes the requests of the public service and uses no network. */
+const GITHUB_PLUGIN_FIXTURE = { orgs: 6, users: 40, repositories: 120, issues: 1_500 };
+
+/** Names no account: the service of the page answers to it alone, which shows the mount sends it. */
+const PLACEHOLDER_TOKEN = 'not-a-real-token';
+
+/**
+ * The space's connections beside plugin-explorer's views of it: adding a GitHub connection mounts GitHub into the
+ * space, and deleting it takes GitHub out.
+ */
+const GitHubPluginStory = () => {
+  const [space] = useSpaces();
+  const mounted = Hooks.useOptionalAtomCapability(OrmCapabilities.Mounted) ?? [];
+  const db = space?.db;
+  const source = useMemo(() => db && ColumnBrowser.createDatabaseSource(db, GitHubMount.types), [db]);
+  // The Connections settings add the same objects after an OAuth flow.
+  const handleAdd = useCallback(() => {
+    const accessToken = Obj.make(AccessToken.AccessToken, { source: 'github.com', token: PLACEHOLDER_TOKEN });
+    db?.add(
+      Obj.make(Connection.Connection, {
+        name: 'GitHub',
+        connectorId: GitHubMount.CONNECTOR_ID,
+        accessToken: Ref.make(accessToken),
+      }),
+    );
+  }, [db]);
+  if (!space || !db || !source) {
+    return <Loading data={{ space: !!space }} />;
+  }
+
+  return (
+    <SourceLayout
+      source={source}
+      types={GitHubMount.types}
+      typename={REPO}
+      aside={
+        <ConnectionsPanel
+          db={db}
+          connectorId={GitHubMount.CONNECTOR_ID}
+          mounted={mounted.some(({ spaceId }) => spaceId === space.id)}
+          onAdd={handleAdd}
+          data-testid='github.mounted'
+        />
+      }
+    />
+  );
+};
+const REPO = Type.getTypename(Repo.Repo);
+const ISSUE = Type.getTypename(Issue.Issue);
+
+/** The GitHub in the page, small: the schema shows types and no rows. */
+const SCHEMA_SOURCE: SchemaSource<Effect.Error<ReturnType<typeof gitHub>>> = {
+  mounts: [GitHubMount.mount],
+  types: GitHubMount.types,
+  connect: gitHub({ orgs: 2, users: 10, repositories: 10, issues: 100 }),
+};
+
+const meta = {
+  title: 'stories/stories-orm/GitHub',
+  render: GitHubColumnsStory,
+  decorators: [withTheme(), withLayout({ layout: 'fullscreen' }), withRegistry],
+  parameters: {
+    layout: 'fullscreen',
+    translations: [...searchTranslations, ...formTranslations, ...explorerTranslations],
+  },
+  argTypes: {
+    latency: { control: { type: 'range', min: 0, max: 2_000, step: 50 } },
+  },
+} satisfies Meta<GitHubSize & LatencyArgs>;
+
+export default meta;
+
+/** The column browser over a GitHub in the page: a repository of the account, its issues, and the repository again. */
+export const Browser: StoryObj<GitHubSize & LatencyArgs> = {
+  args: { orgs: 6, users: 40, repositories: 120, issues: 1_500, latency: 250 },
+  decorators: [withClientProvider({ types: GitHubMount.types, createIdentity: true, createSpace: true })],
+  play: async ({ canvasElement }) => {
+    const { findCard, pick, clickRef } = drive(canvasElement);
+    await userEvent.click(await findCard(0, `type:${REPO}`, 'Repo'));
+    await pick(1, /Issue via Repository/);
+    await clickRef(await findCard(1, `incoming:${ISSUE}#repository`, 'Issue'), 'repository');
+    await findCard(2, 'ref:repository', 'Repo');
+  },
+};
+
+/**
+ * The types of a space as a diagram, before and after GitHub is mounted into it. A badge names the mount that feeds a
+ * type, whether the space had the type already or the mount brought it.
+ */
+export const Schema: StoryObj = {
+  render: () => <SchemaStory source={SCHEMA_SOURCE} />,
+  decorators: [
+    withClientProvider({
+      types: [Organization.Organization, Person.Person, Event.Event, Repo.Repo],
+      createIdentity: true,
+      createSpace: true,
+    }),
+  ],
+};
+
+/** A connection attaches the mount and deleting it detaches it, over a recorded GitHub in the page. */
+export const Plugin: StoryObj = {
+  render: GitHubPluginStory,
+  decorators: [
+    withPluginManager({
+      plugins: [
+        ...CorePlugins.make(),
+        StorybookPlugin.make({}),
+        ClientPlugin.make({
+          types: [...GitHubMount.types, Connection.Connection, AccessToken.AccessToken, Tag.Tag, TagIndex.TagIndex],
+          onClientInitialized: ({ client }) => initializeIdentity(client),
+        }),
+        GitHubPlugin.make({
+          fetch: makeGitHubService(GITHUB_PLUGIN_FIXTURE, { token: PLACEHOLDER_TOKEN }).fetch,
+        }),
+        OrmPlugin.make(),
+      ],
+    }),
+  ],
+  parameters: {
+    translations: [...gitHubTranslations, ...explorerTranslations],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { findCard } = drive(canvasElement);
+    const cards = () => canvasElement.querySelectorAll('[data-testid="object-card"]');
+    const status = await canvas.findByTestId('github.mounted', undefined, COLUMN_TIMEOUT);
+    await expect(status).toHaveTextContent('Not mounted');
+    await expect(cards()).toHaveLength(0);
+
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add connection' }));
+    await waitFor(() => expect(status).toHaveTextContent('Mounted into the space'), COLUMN_TIMEOUT);
+    // The first column is the repositories of the account, which the service answers only to the token.
+    await userEvent.click(await findCard(0, `type:${REPO}`, 'Repo'));
+    // A repository's owner is a row of GitHub too, which the browser reads by its address.
+    await waitFor(() => expect(canvas.getAllByTestId('column-browser.column')).toHaveLength(2));
+
+    // A type's box of the schema opens the browser at that type.
+    await userEvent.click(canvas.getByTestId('source-layout.tab.schema'));
+    const buttons = await canvas.findAllByTestId('schema-diagram.browse', undefined, COLUMN_TIMEOUT);
+    const [issue] = buttons.filter((button) => button.closest(`[data-typename="${ISSUE}"]`));
+    await userEvent.click(issue);
+    await expect(canvas.getByTestId('source-layout.tab.browser')).toHaveAttribute('aria-selected', 'true');
+    await findCard(0, `type:${ISSUE}`, 'Issue');
+
+    await userEvent.click(await canvas.findByRole('button', { name: 'Delete connection' }));
+    await waitFor(() => expect(status).toHaveTextContent('Not mounted'), COLUMN_TIMEOUT);
+    await waitFor(() => expect(cards()).toHaveLength(0), COLUMN_TIMEOUT);
+  },
+};
