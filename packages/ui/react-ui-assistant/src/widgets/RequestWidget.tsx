@@ -19,14 +19,18 @@ import { translationKey } from '../translations.ts';
 
 const decodeRequest = Schema.decodeUnknownOption(ContentBlock.Request);
 
-export type RequestWidgetProps = WidgetProps<{ message?: unknown }>;
+/** Props of {@link RequestWidget}. */
+export type RequestWidgetProps = WidgetProps<{ message?: unknown }> & {
+  /** Shows the options without letting the reader choose one. */
+  readOnly?: boolean;
+};
 
 /**
  * An agent waiting for permission, as a card with the options it offered. A choice is reported
  * through the thread's delegated `respond` action, like the select and suggestion widgets' `submit`.
  * Once answered (or abandoned) the card shows the outcome instead of the buttons.
  */
-export const RequestWidget = ({ children, message }: RequestWidgetProps) => {
+export const RequestWidget = ({ children, message, readOnly }: RequestWidgetProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const request = useMemo(() => decodeRequest(safeParseJson(getXmlTextChild(children ?? []) ?? '')), [children]);
   if (request._tag === 'None' || typeof message !== 'string') {
@@ -53,6 +57,7 @@ export const RequestWidget = ({ children, message }: RequestWidgetProps) => {
             {options.map((option) => (
               <Button.Root
                 key={option.id}
+                disabled={readOnly}
                 variant={option.kind.startsWith('allow') ? 'primary' : 'default'}
                 data-action='respond'
                 data-message={message}
