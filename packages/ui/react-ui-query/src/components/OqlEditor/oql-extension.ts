@@ -10,6 +10,8 @@ import * as Result from 'effect/Result';
 
 import { OQL } from '@dxos/echo-query';
 
+import { oqlCompletion } from './oql-completion.ts';
+
 export type OqlDiagnostic = {
   /** Document offsets of the text at fault. */
   from: number;
@@ -20,15 +22,18 @@ export type OqlDiagnostic = {
 export type OqlOptions = {
   /** Reports what is wrong with the text; the range is underlined. Parse errors are reported without it. */
   diagnose?: (text: string) => OqlDiagnostic | undefined;
+  /** Keyword completion: ghost text taken with `Tab`, and a list on `Ctrl-Space` (default true). */
+  completion?: boolean;
 };
 
 /**
- * CodeMirror extension for OQL: syntax highlighting and an underline on the first error.
+ * CodeMirror extension for OQL: syntax highlighting, keyword completion and an underline on the first error.
  */
-export const oql = ({ diagnose = diagnoseSyntax }: OqlOptions = {}): Extension => [
+export const oql = ({ diagnose = diagnoseSyntax, completion = true }: OqlOptions = {}): Extension => [
   new LanguageSupport(oqlLanguage),
   syntaxHighlighting(oqlHighlightStyle),
   diagnostics(diagnose),
+  completion ? oqlCompletion() : [],
 ];
 
 /**

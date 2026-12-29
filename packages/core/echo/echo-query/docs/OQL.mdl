@@ -330,6 +330,8 @@ feat F-10: Editor highlighting
   uses: [EditorGrammar]
 
   req F-10.1: `OqlEditor` highlights OQL with the `EditorGrammar` and underlines the first error. Every text the `Parser` accepts, the grammar parses without an error node.
+  req F-10.2: `OqlEditor` completes keywords. While a keyword is being typed, the rest of the most likely one shows ghosted after the caret and `Tab` inserts it. `Ctrl-Space` opens a list of the keywords to choose from.
+  req F-10.3: A keyword is offered only where the `Parser` accepts it, and in the letter case of the typed word. None is offered in a string, a comment, a type name or a property name.
 ```
 
 ## Engine limits
@@ -586,4 +588,22 @@ decision D-17: `CompileOptions.scope` is a list of scopes, and `LIMIT` or `OFFSE
   for: user:richburdon
   affects: [CompileOptions, F-6.5]
   why: A query's `from` takes a list, so one shape needs no branch; an aggregate yields rows the engine does not page.
+```
+
+```mdl
+decision D-18: `OqlEditor` completes keywords: the completion shows ghosted inline and `Tab` takes it, and `Ctrl-Space` opens a selector.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10.2]
+```
+
+```mdl
+decision D-19: A keyword is offered only where the `Parser` accepts it, in the letter case of the typed word, and the ghost is the first of them in clause order. Fills in [D-18].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10.2, F-10.3]
+  why: Asking the `Parser` keeps completion in step with the grammar with no second table of what follows what.
+  rejected:
+    - A hand-written table of the keywords that may follow each keyword.
 ```

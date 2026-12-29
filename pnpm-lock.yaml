@@ -29592,6 +29592,9 @@ importers:
 
   packages/ui/react-ui-query:
     dependencies:
+      '@codemirror/autocomplete':
+        specifier: 'catalog:'
+        version: 6.20.3
       '@codemirror/language':
         specifier: 'catalog:'
         version: 6.12.4
