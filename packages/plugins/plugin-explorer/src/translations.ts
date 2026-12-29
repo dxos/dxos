@@ -51,6 +51,7 @@ export const translations = [
         'operations.title': '{{type}} operations',
         'operations.empty.message': 'No operations',
         'operations.input.label': 'in',
+        'operations.resize.label': 'Resize the operation detail',
         'operations.output.label': 'out',
         'operations.inputs.label': 'Input',
         'operations.key.label': 'Key',

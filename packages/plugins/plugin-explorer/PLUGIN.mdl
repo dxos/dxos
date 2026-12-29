@@ -367,6 +367,7 @@ feat F-9: Operations of a Type
   req F-9.10: The column has no header of its own; the selected box names the type.
   req F-9.11: With a box in focus, an arrow key selects and frames the nearest box that lies that way, a box off the line of travel counting as further; where no box lies that way the selection stays. Enter or Space selects the box in focus.
   req F-9.8: Escape, or choosing the row again, puts the description away.
+  req F-9.13: A seam between the list and the description is dragged, or moved with the arrow keys, to give either more of the column; each keeps a least height, and the list keeps its scroll when the description opens.
   req F-9.4: A type that no operation names shows the column with a message that there are none.
   req F-9.5: The operations are those of the plugins that are active; a box for a type that is not in the set selects nothing.
 ```
@@ -1044,6 +1045,14 @@ decision D-56: In an operation's field table the name keeps its width and a long
   by: user:richburdon
   affects: [F-9.12, OperationDetail]
   why: With the type column sized first, one long union took the whole row and every field lost its name.
+```
+
+```mdl
+decision D-57: The operations column is split by a seam the reader drags, the list above and the description below.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.13, OperationList]
+  why: The description had a fixed greatest height, so a long one scrolled in a small box while the list above it stood empty.
 ```
 
 ## Appendix: Extension Definitions
