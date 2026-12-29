@@ -41,7 +41,7 @@ const menu = useMenuBuilder((get) => …, deps, { onAction, caller, iconSize });
 
 - `ActionToolbar` is a whole `Toolbar.Root` whose children are driven from `MenuActions`: an action
   renders `Toolbar.IconButton` / `Toolbar.Button` / a switch, a dropdown group an `ActionMenu` with a
-  toolbar trigger, a toggle group `Toolbar.ToggleGroup`, a separator `Toolbar.Separator`. Its own
+  toolbar trigger, a toggle group `Toolbar.ToggleGroup`, a group break `Toolbar.Gap`. Its own
   `children` render after the graph items (the 5 mixed sites all append; the 2 that prepend are
   adjusted). `attendableId` is fine at this layer — the package sits at the app level and already
   depends on `react-ui-attention` — and becomes `Toolbar.Root disabled` underneath.

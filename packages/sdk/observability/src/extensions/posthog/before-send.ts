@@ -25,7 +25,8 @@ export const dropBenignExceptions: BeforeSendFn = (capture) => {
   return benign ? null : capture;
 };
 
-const INVITATION_PARAM = 'spaceInvitationCode';
+/** What an invitation link carries: its codes, and the address the account is for. */
+const INVITATION_PARAMS = ['accountInvitationCode', 'email', 'spaceInvitationCode'];
 
 const redactUrl = (value: string): string => {
   if (!value.includes('?')) {
@@ -37,10 +38,11 @@ const redactUrl = (value: string): string => {
   } catch {
     return value;
   }
-  if (!url.searchParams.has(INVITATION_PARAM)) {
+  const present = INVITATION_PARAMS.filter((param) => url.searchParams.has(param));
+  if (present.length === 0) {
     return value;
   }
-  url.searchParams.delete(INVITATION_PARAM);
+  present.forEach((param) => url.searchParams.delete(param));
   return url.toString();
 };
 

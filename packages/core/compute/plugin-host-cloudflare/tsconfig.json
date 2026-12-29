@@ -27,6 +27,9 @@
       "path": "../../../common/log"
     },
     {
+      "path": "../../../common/permission"
+    },
+    {
       "path": "../../../sdk/app-framework"
     },
     {

@@ -344,6 +344,51 @@ describe('AiProtocolClient', () => {
     }),
   );
 
+  it.effect('says that the connection closed when the body of a stream fails', () =>
+    Effect.gen(function* () {
+      const dropped = () =>
+        new Response(
+          new ReadableStream({
+            pull: (controller) => controller.error(new TypeError('Load failed')),
+          }),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        );
+      const error = yield* Effect.gen(function* () {
+        const model = yield* LanguageModel.LanguageModel;
+        return yield* model.streamText({ prompt: 'hello' }).pipe(Stream.runDrain);
+      }).pipe(Effect.provide(modelLayer([], dropped)), Effect.flip);
+      expect(reasonOf(error)).toBe('NetworkError');
+      expect(String(error)).toContain('The connection closed before the answer was complete.');
+    }),
+  );
+
+  it.effect('ignores the comments that keep a silent stream open', () =>
+    Effect.gen(function* () {
+      const events: AiProtocol.StreamEvent[] = [
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', delta: 'hi' },
+        { type: 'text-end', id: '0' },
+        { type: 'finish', reason: 'stop', usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
+      ];
+      const parts = yield* Effect.gen(function* () {
+        const model = yield* LanguageModel.LanguageModel;
+        return yield* model.streamText({ prompt: 'hello' }).pipe(Stream.runCollect);
+      }).pipe(
+        Effect.provide(
+          modelLayer(
+            [],
+            () =>
+              new Response(events.map((event) => `: keepalive\n\n${AiProtocol.formatSseEvent(event)}`).join(''), {
+                status: 200,
+                headers: { 'content-type': 'text/event-stream' },
+              }),
+          ),
+        ),
+      );
+      expect(Array.from(parts).map((part) => part.type)).toEqual(['text-start', 'text-delta', 'text-end', 'finish']);
+    }),
+  );
+
   it.effect('reads the protocol body of a status the HTTP client rejected', () =>
     Effect.gen(function* () {
       const error = yield* Effect.gen(function* () {

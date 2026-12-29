@@ -21,6 +21,12 @@ export const translations = [
         'trace.label': 'Trace',
         'trace-processes.label': 'Processes',
         'trace-details.label': 'Details',
+        'trace-sessions.label': 'Sessions',
+
+        'session-companion.label': 'Companion',
+        'session-context.label': 'Context',
+        'session-task.label': 'Task',
+        'sessions-empty.message': 'No sessions',
 
         'trace-filter.menu': 'Filter processes',
         'trace-clear-selection.label': 'Clear process selection',

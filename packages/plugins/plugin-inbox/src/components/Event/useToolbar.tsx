@@ -60,7 +60,7 @@ export const useEventToolbarActions = ({
             disabled: editing,
           }),
         )
-        .separator()
+        .spacer()
         .menu('more', (b) => {
           // Actions contributed by other plugins.
           b.subgraph(graphActions(graph, get, nodeId, { filter: isToolbarAction, rootId: 'more' }));

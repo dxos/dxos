@@ -168,7 +168,11 @@ const READ_FIELDS: readonly string[] = ['frame', ...DERIVED_NODE_FIELDS];
 const unscaled = (node: Node): Pick<Scene.Element2D, 'center' | 'size' | 'scale'> => {
   const frame = nodeFrame(node);
   if (!frame || frame.width <= 0 || frame.height <= 0) {
-    return { center: node.center, size: node.size };
+    // Field by field: a legacy record may hold a whole box as its size, and ECHO refuses the extra fields.
+    return {
+      center: { x: node.center.x, y: node.center.y },
+      size: { width: node.size.width, height: node.size.height },
+    };
   }
   const scale = { x: node.size.width / frame.width, y: node.size.height / frame.height };
   return {

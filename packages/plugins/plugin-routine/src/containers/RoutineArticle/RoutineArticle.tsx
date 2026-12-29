@@ -331,7 +331,7 @@ const useArticleMenuActions = ({
           { variant: 'custom', label: ['tabs.label', { ns: RoutineNamespace.key }], render: () => tabs },
           () => {},
         )
-        .separator('gap');
+        .spacer();
       if (readonly) {
         return leading.build();
       }

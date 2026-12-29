@@ -96,7 +96,7 @@ export const EdgeToolbar = () => {
         </Select.Content>
       </Select.Root>
       <EdgeStatusIndicator />
-      <Toolbar.Separator variant='gap' />
+      <Toolbar.Spacer />
       <Button.Root icon='ph--trash--regular' label='Reset' onClick={() => void handleReset()} />
     </Toolbar.Root>
   );

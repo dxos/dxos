@@ -5,9 +5,9 @@
 import * as Schema from 'effect/Schema';
 import { describe, expect, test } from 'vitest';
 
-import { type EntityStructure } from '@dxos/echo-protocol';
+import { EncodedReference, type EntityStructure } from '@dxos/echo-protocol';
 import { invariant } from '@dxos/invariant';
-import { DXN, EID, EntityId, URI } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, SpaceId, URI } from '@dxos/keys';
 
 import * as Obj from '../../Obj.ts';
 import * as Relation from '../../Relation.ts';
@@ -424,6 +424,18 @@ describe('objectStructureFromJson', () => {
       meta: { keys: [{ source: 'test', id: '1' }], tags: ['t'] },
       data: { title: 'a', blob: new Uint8Array([1, 2, 3]), nested: { link: ref(), list: [new Uint8Array([4])] } },
     };
+    expect(roundTrip(structure)).toEqual(structure);
+  });
+
+  test('objectStructureToJson keeps an echo-fk endpoint', ({ expect }) => {
+    const address = EFK.make({ spaceId: SpaceId.random(), mount: 'crm', id: 'organizations/12' });
+    const structure: EntityStructure = {
+      system: { kind: EntityKind.Relation, type, source: ref(), target: EncodedReference.fromURI(address) },
+      meta: { keys: [] },
+      data: {},
+    };
+    const json = objectStructureToJson(EntityId.random(), structure);
+    expect(json['@relationTarget']).toBe(address);
     expect(roundTrip(structure)).toEqual(structure);
   });
 

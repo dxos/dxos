@@ -10,10 +10,11 @@ import { bulletList, heading, orderedList } from 'wordgard/schema';
 import { GardState } from 'wordgard/state';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Obj, Query } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { useQuery, useResolveRef } from '@dxos/echo-react';
+import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
 import {
   DocumentEditor,
   type DocumentEditorController,
@@ -33,6 +34,7 @@ import {
   objects as objectExtensions,
   revealAnchor,
   revealComment,
+  tableEditor,
   useSuggestions,
 } from '@dxos/react-ui-document';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -40,7 +42,7 @@ import { Organization, Person } from '@dxos/types';
 
 import { DocumentMenu } from '#components';
 import { useContextMenuActions, useGrammarChecker, useProofing } from '#hooks';
-import { Markdown, MarkdownCapabilities, type Settings } from '#types';
+import { Markdown, MarkdownCapabilities } from '#types';
 
 import { proofingDocument } from '../../extensions/proofing/index.ts';
 
@@ -62,10 +64,8 @@ const iconOf = (object: Obj.Unknown): string =>
 export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Document, { id?: string }> & {
   readOnly?: boolean;
   toolbar?: boolean;
-  /** Underlines misspellings and linkable mentions while the document is edited. */
-  proofing?: boolean;
-  /** Which engine underlines grammar mistakes; off by default. */
-  grammar?: Settings.GrammarEngine;
+  /** The user's proofing settings, which the document's own `spellcheck` and `grammarCheck` override. */
+  settings?: Pick<Markdown.Settings, 'proofing' | 'grammar'>;
 };
 
 /**
@@ -73,10 +73,7 @@ export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Do
  * commands and `@` to link the space's people, organizations and documents.
  */
 export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticleProps>(
-  (
-    { role, subject, id, attendableId, readOnly = false, toolbar = true, proofing = true, grammar: grammarEngine },
-    forwardedRef,
-  ) => {
+  ({ role, subject, id, attendableId, readOnly = false, toolbar = true, settings }, forwardedRef) => {
     const text = useResolveRef(subject.content);
     const db = Obj.getDatabase(subject);
     const people = useQuery(db, Query.type(Person.Person));
@@ -118,9 +115,15 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
     );
 
     const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
-    // The proofing prop turns off the checks, not the right-click menu.
-    const grammar = useGrammarChecker(grammarEngine, db?.spaceId);
-    const proofingState = useProofing({ db, enabled: proofing, grammar });
+    // The settings and the document turn off checks, not the right-click menu.
+    const [spellcheck] = useObject(subject, 'spellcheck');
+    const [grammarCheck] = useObject(subject, 'grammarCheck');
+    const grammar = useGrammarChecker(settings?.grammar, db?.spaceId);
+    const proofingState = useProofing({
+      db,
+      checks: Markdown.getChecks({ spellcheck, grammarCheck }, settings),
+      grammar,
+    });
     const contextMenuActions = useContextMenuActions({
       subject: Obj.getURI(subject),
       document: Obj.getURI(subject),
@@ -148,7 +151,8 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
         accessor
           ? [
               commentsCompartment.of([]),
-              createBasicExtensions(),
+              createBasicExtensions({ tables: true }),
+              tableEditor(),
               documentLayout(),
               objectExtensions(),
               automerge(accessor),
@@ -183,6 +187,12 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
     }, [editor, accessor, richEditors, attendableId, documentId]);
     const initialValue = useMemo(() => accessor && automergeDoc(accessor), [accessor]);
 
+    const [upload] = Hooks.useCapabilities(AppCapabilities.FileUploader);
+    const handleImageUpload = useMemo(
+      () => (db && upload ? async (file: File) => (await upload(db, file))?.url : undefined),
+      [db, upload],
+    );
+
     if (!accessor) {
       return <Panel.Root role={role} ref={forwardedRef} />;
     }
@@ -197,6 +207,7 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
           )}
           <Panel.Body classNames='flex flex-col'>
             <DocumentEditor.View
+              onImageUpload={handleImageUpload}
               ref={setController}
               extensions={extensions}
               initialValue={initialValue}
@@ -206,6 +217,7 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
           </Panel.Body>
         </Panel.Root>
         <SuggestionPopover {...popoverProps} />
+        {menuEnabled && <DocumentEditor.SelectionToolbar />}
         <DocumentMenu
           menu={proofingState.menu}
           checker={proofingState.checker}

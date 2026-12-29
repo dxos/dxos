@@ -118,8 +118,8 @@ export const translations = [
         'convert-to-task.menu': 'Convert to task',
         'convert-to-view.menu': 'Convert to view',
 
-        'mention.hint': '↵ to ask',
-        'mention-pending.message': '{{name}} is working…',
+        'assign-to-agent.menu': 'Assign to {{name}}',
+        'assign-pending.message': '{{name}} is working…',
 
         'view-empty.message': 'No results',
         'view-results.label': 'Results',

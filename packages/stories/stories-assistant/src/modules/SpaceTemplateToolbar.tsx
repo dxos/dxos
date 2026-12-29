@@ -45,7 +45,7 @@ import { exportProfileArchive, pickProfileArchive, stageProfileImport } from './
 export const SpaceTemplateToolbar = () => (
   <Toolbar.Root>
     <TemplateSelect />
-    <Toolbar.Separator variant='gap' />
+    <Toolbar.Spacer />
     <ProfileControls />
   </Toolbar.Root>
 );

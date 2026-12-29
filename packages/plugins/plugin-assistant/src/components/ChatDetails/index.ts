@@ -3,3 +3,5 @@
 //
 
 export * from './ChatDetails.tsx';
+export * from './context-window.ts';
+export * from './ContextWindowGraphic.tsx';

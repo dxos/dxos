@@ -9,8 +9,8 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as MissingPlugin from '@dxos/app-toolkit/MissingPlugin';
 import * as ToolkitObjectCard from '@dxos/app-toolkit/ObjectCard';
-import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
 import { Obj, Type } from '@dxos/echo';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import { Masonry } from '@dxos/react-ui-masonry';
@@ -23,8 +23,6 @@ import {
   isToolbarAction,
   useMenuBuilder,
 } from '@dxos/react-ui-menu';
-import * as Banner from '@dxos/react-ui/Banner';
-import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -54,7 +52,7 @@ export const RecordArticle = ({ role, subject, attendableId }: AppSurface.Object
           .find((t) => Type.getTypename(t) === typename)
       : undefined);
   const icon = schema && Type.getDatabase(schema) != null ? 'ph--cube--regular' : undefined;
-  const onFindPlugin = useFindPlugin(schema);
+  const pluginMissing = usePluginMissing(schema);
 
   // Keyed by the record, not this article, so the Related companion shares the same filter.
   const relatedObjects = useRelatedObjects(db, subject, { references: true, relations: true });
@@ -69,16 +67,10 @@ export const RecordArticle = ({ role, subject, attendableId }: AppSurface.Object
       <Panel.Body asChild>
         <ScrollArea.Root orientation='vertical'>
           <ScrollArea.Viewport classNames='p-4 space-y-4'>
-            {onFindPlugin && (
-              <Banner.Root valence='info' icon='ph--puzzle-piece--regular'>
-                <Banner.Title>{t('plugin-disabled.title')}</Banner.Title>
-                <Banner.Body>{t('plugin-disabled.message')}</Banner.Body>
-                <Layout.Flex>
-                  <Button.Root variant='primary' onClick={onFindPlugin} data-testid='spacePlugin.findPlugin'>
-                    {t('find-plugin.label')}
-                  </Button.Root>
-                </Layout.Flex>
-              </Banner.Root>
+            {pluginMissing && (
+              <MissingPlugin.Root plugin={typename && MissingPlugin.getPluginKey(typename)}>
+                {t('plugin-disabled.message')}
+              </MissingPlugin.Root>
             )}
             <ToolkitObjectCard.Root>
               <ToolkitObjectCard.Header subject={subject} icon={icon} />
@@ -125,11 +117,10 @@ export const RecordArticle = ({ role, subject, attendableId }: AppSurface.Object
 //
 
 /**
- * Opens the plugin registry filtered by the type's name when the type is static but no enabled plugin
- * contributes it (the registry keeps a disabled plugin's types); undefined otherwise.
+ * True when the type is static but no enabled plugin contributes it (the registry keeps a disabled plugin's types), in
+ * an app whose plugins the user can change.
  */
-const useFindPlugin = (schema: Type.AnyEntity | undefined): (() => void) | undefined => {
-  const { invokePromise } = AppHooks.useOperationInvoker();
+const usePluginMissing = (schema: Type.AnyEntity | undefined): boolean => {
   const registryAvailable = ToolkitHooks.usePluginRegistryAvailable();
   const contributed = AppHooks.useCapabilities(AppCapabilities.Schema);
   const missing = useMemo(() => {
@@ -139,14 +130,7 @@ const useFindPlugin = (schema: Type.AnyEntity | undefined): (() => void) | undef
     const uri = Type.getURI(schema);
     return !contributed.flat().some((type) => Type.getURI(type) === uri);
   }, [schema, contributed]);
-  const typename = schema ? Type.getTypename(schema) : undefined;
-  const onFindPlugin = useCallback(() => {
-    if (typename) {
-      void invokePromise(SettingsOperation.OpenPluginRegistry, { filter: typename.split('.').at(-1) ?? typename });
-    }
-  }, [invokePromise, typename]);
-
-  return missing && registryAvailable ? onFindPlugin : undefined;
+  return missing && registryAvailable;
 };
 
 /**

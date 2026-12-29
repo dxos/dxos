@@ -12,7 +12,9 @@ import { SessionDelegate } from './definitions.ts';
 const handler: Operation.WithHandler<typeof SessionDelegate> = SessionDelegate.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ task, purpose }) {
-      const { session } = yield* Agent.delegate({ target: { kind: 'session' }, task, purpose }).pipe(Effect.orDie);
+      const { session } = yield* Agent.delegateCurrent({ target: { kind: 'session' }, task, purpose }).pipe(
+        Effect.orDie,
+      );
       return `Started session ${session} ("${purpose}"). It works the task on its own and marks it done; there is nothing to wait for.`;
     }),
   ),

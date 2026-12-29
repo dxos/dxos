@@ -16,42 +16,73 @@ const NOT_SOLID = new Set(['link', 'label', 'group', 'score', 'edge', 'face']);
 const UNIT: Scene.Vec3 = { x: 1, y: 1, z: 1 };
 const ZERO: Scene.Vec3 = { x: 0, y: 0, z: 0 };
 
+/** What an element has of its own placing, taken away. */
+const UNPLACED = { center: ZERO, rotation: ZERO };
+
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
-/** A point scaled, turned by Euler degrees (x, then y, then z) and moved, as Manifold places a primitive. */
-const place = (element: Resolved3D, [x, y, z]: readonly [number, number, number]): [number, number, number] => {
+/** A point scaled, turned by Euler degrees (z, then x, then y) and moved, as the renderer places every item. */
+export const placePoint = (
+  element: Pick<Resolved3D, 'center' | 'rotation' | 'scale'>,
+  { x, y, z }: Scene.Vec3,
+): Scene.Vec3 => {
   const scale = element.scale ?? UNIT;
   const rotation = element.rotation ?? ZERO;
   const center = element.center ?? ZERO;
   let [px, py, pz] = [x * scale.x, y * scale.y, z * scale.z];
   const [ax, ay, az] = [radians(rotation.x), radians(rotation.y), radians(rotation.z)];
+  [px, py] = [px * Math.cos(az) - py * Math.sin(az), px * Math.sin(az) + py * Math.cos(az)];
   [py, pz] = [py * Math.cos(ax) - pz * Math.sin(ax), py * Math.sin(ax) + pz * Math.cos(ax)];
   [px, pz] = [px * Math.cos(ay) + pz * Math.sin(ay), -px * Math.sin(ay) + pz * Math.cos(ay)];
-  [px, py] = [px * Math.cos(az) - py * Math.sin(az), px * Math.sin(az) + py * Math.cos(az)];
-  return [px + center.x, py + center.y, pz + center.z];
+  return { x: px + center.x, y: py + center.y, z: pz + center.z };
+};
+
+/** Triangles as placed by a scale, which turns them inside out where it mirrors them. */
+const placedTriangles = (positions: number[], indices: number[], scale: Scene.Vec3 = UNIT): Triangles => {
+  if (scale.x * scale.y * scale.z >= 0) {
+    return { positions, indices };
+  }
+  const turned: number[] = [];
+  for (let corner = 0; corner < indices.length; corner += 3) {
+    turned.push(indices[corner], indices[corner + 2], indices[corner + 1]);
+  }
+  return { positions, indices: turned };
 };
 
 /** An element's triangles in its layout's coordinates: a mesh's own, or Manifold's for primitives and solids. */
-const trianglesOf = (elements: Readonly<Record<string, Resolved3D>>, id: string, wasm: ManifoldToplevel): Triangles => {
+export const trianglesOf = (
+  elements: Readonly<Record<string, Resolved3D>>,
+  id: string,
+  wasm: ManifoldToplevel,
+): Triangles => {
   const element = elements[id];
   const mesh = element?.kind === 'mesh' ? meshProps(element.props) : undefined;
   if (element && mesh) {
     const positions: number[] = [];
     for (let vertex = 0; vertex < mesh.positions.length; vertex += 3) {
-      positions.push(
-        ...place(element, [mesh.positions[vertex], mesh.positions[vertex + 1], mesh.positions[vertex + 2]]),
-      );
+      const { x, y, z } = placePoint(element, {
+        x: mesh.positions[vertex],
+        y: mesh.positions[vertex + 1],
+        z: mesh.positions[vertex + 2],
+      });
+      positions.push(x, y, z);
     }
-    return { positions, indices: mesh.indices };
+    return placedTriangles(positions, [...mesh.indices], element.scale);
   }
-  const solid = solidManifold(elements, id, wasm);
+  // Built about its layout's origin and placed below: Manifold turns a body about the axes in another order.
+  const scale = element?.kind === 'solid' ? element.scale : undefined;
+  const solid = solidManifold(element ? { ...elements, [id]: { ...element, ...UNPLACED } } : elements, id, wasm);
   try {
     const { vertProperties, triVerts, numProp } = solid.getMesh();
     const positions: number[] = [];
     for (let vertex = 0; vertex < vertProperties.length; vertex += numProp) {
-      positions.push(vertProperties[vertex], vertProperties[vertex + 1], vertProperties[vertex + 2]);
+      const { x, y, z } = placePoint(
+        { center: element?.center, rotation: element?.rotation, scale },
+        { x: vertProperties[vertex], y: vertProperties[vertex + 1], z: vertProperties[vertex + 2] },
+      );
+      positions.push(x, y, z);
     }
-    return { positions, indices: Array.from(triVerts) };
+    return placedTriangles(positions, Array.from(triVerts), scale);
   } finally {
     solid.delete();
   }

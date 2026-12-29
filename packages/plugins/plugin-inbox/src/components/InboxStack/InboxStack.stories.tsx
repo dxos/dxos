@@ -3,6 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { expect, userEvent, waitFor } from 'storybook/test';
 
@@ -173,6 +174,17 @@ export const WithMessages: Story = {
   args: {
     id: 'story',
     count: 100,
+  },
+};
+
+const STATUS_ATOM = Atom.make(() => ({ label: 'Reply drafted', icon: 'ph--pencil-simple-line--regular' }));
+
+/** Each card ends in a row saying how far work on its message has come. */
+export const WithStatus: Story = {
+  args: {
+    id: 'story',
+    count: 100,
+    statusAtom: () => STATUS_ATOM,
   },
 };
 

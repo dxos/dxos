@@ -192,6 +192,35 @@ export const Images: Story = {
   },
 };
 
+/**
+ * Test:
+ * 1. Hovering an image draws the resize handle in its corner and moves nothing, whether the image is as wide as the
+ *    page, in the middle of a line, or centered.
+ */
+export const ImageHover: Story = {
+  tags: ['test'],
+  args: {
+    initialValue: `<p><img src="${BACKGROUNDS}/cards/echo-1x.svg" alt="Page-wide"></p>${content.images}`,
+  },
+  play: async ({ canvasElement }) => {
+    const images = () => [...canvasElement.querySelectorAll<HTMLImageElement>('wg-content img')];
+    const boxes = () => images().map((image) => JSON.stringify(image.getBoundingClientRect()));
+    await waitFor(() => expect(images()).toHaveLength(5));
+    await waitFor(() => expect(images().every((image) => image.complete && image.clientWidth > 0)).toBe(true));
+    const before = boxes();
+    for (const index of images().keys()) {
+      await userEvent.hover(images()[index]);
+      await waitFor(() => expect(images()[index].closest('.wg-resize-hover')).not.toBeNull());
+      await expect(boxes()).toEqual(before);
+      const image = images()[index].getBoundingClientRect();
+      const handle = canvasElement.querySelector('.wg-resize-handle')?.getBoundingClientRect();
+      await expect(handle && Math.abs(image.right - handle.right)).toBeLessThan(3);
+      await expect(handle && Math.abs(image.bottom - handle.bottom)).toBeLessThan(3);
+      await expect(handle?.height).toBeCloseTo(20, 0);
+    }
+  },
+};
+
 /** Tables with cell selection, merging and the toolbar's table menu. */
 export const Tables: Story = {
   args: {

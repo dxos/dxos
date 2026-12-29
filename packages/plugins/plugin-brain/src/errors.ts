@@ -9,3 +9,6 @@ export class FactLookupOffError extends BaseError.extend(
   'FactLookupOffError',
   'Fact extraction is turned off for this chat, so its assistant cannot look up facts.',
 ) {}
+
+/** An open document or outline could not be read. */
+export class ArticleNotReadError extends BaseError.extend('ArticleNotReadError', 'The article could not be read.') {}

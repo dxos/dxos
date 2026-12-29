@@ -17,13 +17,13 @@ import * as SpaceSchema from '@dxos/plugin-space/SpaceSchema';
 import { Channel, DraftMessage, Message, Thread } from '@dxos/types';
 import * as Position from '@dxos/util/Position';
 
+import { isArticle } from '../article-text.ts';
 import {
-  FACTS_COMPANION_VARIANT,
+  INSIGHTS_COMPANION_VARIANT,
   MEMORY_COMPANION_ID,
   MEMORY_SECTION_ID,
   MEMORY_SECTION_TYPE,
   PIPELINE_COMPANION_ID,
-  PIPELINE_COMPANION_VARIANT,
 } from '../constants.ts';
 import { BrainNamespace } from '../namespace.ts';
 
@@ -88,36 +88,21 @@ export default Capability.makeModule(
           ]),
       }),
       AppGraphBuilder.createExtension({
-        id: 'factsCompanion',
+        id: 'insightsCompanion',
         relation: AppNode.companion,
         match: (node, get) =>
           isConversation(node.data) ||
+          isArticle(node.data) ||
           (Obj.isObject(node.data) && get(commentConfigsAtom).some(({ id }) => id === Obj.getTypename(node.data)))
             ? Option.some(node)
             : Option.none(),
         connector: () =>
           Effect.succeed([
             AppNode.makeCompanion({
-              variant: FACTS_COMPANION_VARIANT,
-              label: ['facts-companion.label', { ns: BrainNamespace.key }],
-              icon: 'ph--graph--regular',
-              data: FACTS_COMPANION_VARIANT,
-              position: Position.last,
-            }),
-          ]),
-      }),
-      AppGraphBuilder.createExtension({
-        id: 'chatPipelineCompanion',
-        relation: AppNode.companion,
-        // Not beside an email, which is read as part of its whole mailbox.
-        match: (node) => (isChat(node.data) ? Option.some(node) : Option.none()),
-        connector: () =>
-          Effect.succeed([
-            AppNode.makeCompanion({
-              variant: PIPELINE_COMPANION_VARIANT,
-              label: ['pipeline-companion.label', { ns: BrainNamespace.key }],
-              icon: 'ph--flow-arrow--regular',
-              data: PIPELINE_COMPANION_VARIANT,
+              variant: INSIGHTS_COMPANION_VARIANT,
+              label: ['insights-companion.label', { ns: BrainNamespace.key }],
+              icon: 'ph--lightbulb--regular',
+              data: INSIGHTS_COMPANION_VARIANT,
               position: Position.last,
             }),
           ]),

@@ -8,8 +8,8 @@ import { useCallback, useMemo, useRef } from 'react';
 import { type NodeKind, type Size } from '@dxos/scene';
 
 import { type CanvasAtoms, type CanvasHistory, type DrawScene, type HistoryState } from '../../engine/index.ts';
-import { type Capabilities, type NodeRegistry } from '../../model/index.ts';
-import { arrangeScene, createId, nominalSize, screenToScene } from '../../utils/index.ts';
+import { type Capabilities, type NodeRegistry, nodeDef } from '../../model/index.ts';
+import { arrangeScene, createId, nominalSize, screenToScene, snapElements } from '../../utils/index.ts';
 import { type useRegistry } from '../useRegistry.ts';
 import { type PointerMachine } from './usePointerMachine.ts';
 
@@ -23,6 +23,8 @@ export type DocumentCommands = {
   create: (kind: NodeKind) => void;
   /** Lays out the selection of two or more, else the board. */
   layout: () => void;
+  /** Puts the selection on the drawing's grid: each shape's corner on a line, and its size a whole number of steps. */
+  snapToGrid: () => void;
 };
 
 export type UseDocumentCommandsOptions = {
@@ -35,6 +37,8 @@ export type UseDocumentCommandsOptions = {
   capabilities: Capabilities;
   /** Scene px of one nominal unit (the model's major grid cell), which a new node's default size is counted in. */
   cell: number;
+  /** The drawing's own minor grid in scene px, whatever level the zoom draws. */
+  grid: number;
   viewport: Size;
   snap: (value: number) => number;
 } & Pick<PointerMachine, 'createdNode' | 'commitCreated'>;
@@ -49,6 +53,7 @@ export const useDocumentCommands = ({
   nodeRegistry,
   capabilities,
   cell,
+  grid,
   viewport,
   snap,
   createdNode,
@@ -73,9 +78,25 @@ export const useDocumentCommands = ({
     }
   };
 
+  const snapSelection = () => {
+    if (!capabilities.move) {
+      return;
+    }
+    draw.apply(
+      snapElements([...registry.get(atoms.selection)], grid, (node) => {
+        const def = nodeDef(nodeRegistry, node);
+        return {
+          resizable: capabilities.resize === true && def?.resizable === true,
+          minSize: def?.minSize ?? { width: cell, height: cell },
+          maxSize: def?.maxSize,
+        };
+      }),
+    );
+  };
+
   // Read when a command runs, so the commands keep their identity while the view moves and the scene is edited.
-  const latestRef = useRef({ onUndo, onRedo, createAtCentre, draw });
-  latestRef.current = { onUndo, onRedo, createAtCentre, draw };
+  const latestRef = useRef({ onUndo, onRedo, createAtCentre, snapSelection, draw });
+  latestRef.current = { onUndo, onRedo, createAtCentre, snapSelection, draw };
   return useMemo<DocumentCommands>(
     () => ({
       undo: () => latestRef.current.onUndo(),
@@ -87,6 +108,7 @@ export const useDocumentCommands = ({
         const selection = registry.get(atoms.selection);
         latestRef.current.draw.apply(arrangeScene(selection.size > 1 ? [...selection] : undefined));
       },
+      snapToGrid: () => latestRef.current.snapSelection(),
     }),
     [registry, atoms.selection, history.state],
   );

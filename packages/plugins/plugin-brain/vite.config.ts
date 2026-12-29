@@ -15,6 +15,7 @@ export default defineConfig({
     containers: 'src/containers/index.ts',
     BrainCapabilities: 'src/types/BrainCapabilities.ts',
     BrainEvents: 'src/types/BrainEvents.ts',
+    ArticleInsights: 'src/types/ArticleInsights.ts',
     BrainOperation: 'src/types/BrainOperation.ts',
     BrainSettings: 'src/types/BrainSettings.ts',
     BrainSurface: 'src/types/BrainSurface.ts',

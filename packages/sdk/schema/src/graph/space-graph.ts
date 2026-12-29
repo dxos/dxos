@@ -8,7 +8,7 @@ import * as GraphEdge from '@dxos/graph/GraphEdge';
 import * as GraphModel from '@dxos/graph/GraphModel';
 import * as GraphNode from '@dxos/graph/GraphNode';
 import { invariant } from '@dxos/invariant';
-import { EID } from '@dxos/keys';
+import { EID, type EntityId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { visitValues } from '@dxos/util';
 
@@ -209,11 +209,18 @@ export class SpaceGraphModel extends GraphModel.AbstractGraphModel<SpaceGraphNod
 
       // Relations.
       if (Relation.isRelation(object)) {
+        // A row of a mounted source has no node here for an edge to end on.
+        const source = getEntityId(Relation.getSourceURI(object));
+        const target = getEntityId(Relation.getTargetURI(object));
+        if (!source || !target) {
+          return;
+        }
+
         const edge: SpaceGraphEdge = {
           id: object.id,
           type: 'relation',
-          source: EID.getEntityId(EID.parse(Relation.getSourceURI(object)))!,
-          target: EID.getEntityId(EID.parse(Relation.getTargetURI(object)))!,
+          source,
+          target,
           data: {
             object,
           },
@@ -288,6 +295,8 @@ export class SpaceGraphModel extends GraphModel.AbstractGraphModel<SpaceGraphNod
     this.setGraph({ nodes: newNodes, edges: newEdges });
   }
 }
+
+const getEntityId = (uri: URI.URI): EntityId | undefined => (EID.isEID(uri) ? EID.getEntityId(uri) : undefined);
 
 const getOutgoingReferences = (object: Obj.Unknown): Array<{ ref: Ref.Unknown; property?: string }> => {
   const refs: Array<{ ref: Ref.Unknown; property?: string }> = [];

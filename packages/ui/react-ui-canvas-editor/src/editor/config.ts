@@ -229,6 +229,14 @@ export type DimensionSolids = {
   ) => { intent: LayoutIntent; select: readonly string[] } | undefined;
 };
 
+/**
+ * Puts a selection on the dimension's grid as a layout edit; undefined when nothing in it moves. Loaded before it is
+ * asked, as 3D measures a solid with its geometry kernel.
+ */
+export type SnapToGrid = () => Promise<
+  (document: Scene.SceneDocument, layout: string, selection: readonly string[]) => LayoutIntent | undefined
+>;
+
 export type Dimension = {
   navigation: EditorNavigation;
   selection: EditorSelection;
@@ -256,6 +264,8 @@ export type Dimension = {
   grouping?: DimensionGrouping;
   /** Group and Ungroup's layout edits, tried before the model's group. */
   solids?: DimensionSolids;
+  /** Snap to grid's layout edit, where the dimension's engine does not run the command itself (`edits`). */
+  snapToGrid?: SnapToGrid;
   /** The aids as the engine draws them; without them the display panel shows the host's display. */
   aids?: DimensionAids;
   /**

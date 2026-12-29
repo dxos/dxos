@@ -507,6 +507,22 @@ feat F-2: Membership and Sharing
   req F-2.2: MembersContainer shows all current members with their presence status.
   req F-2.3: User can generate single-use or multi-use invitation links.
   req F-2.4: User can get a direct shareable link to a space or object via op:SpaceOperation.GetShareLink.
+  req F-2.5:
+    when: a member enters an email address in the members settings
+    then: they get a single-use link that admits its holder as an editor; when the address has no account, the link also carries an account invitation and the address
+  req F-2.6:
+    when: someone without an account opens a link that carries both invitations
+    then: they confirm or change the address, the account is created, and only then do they join the space. If creating
+          the account fails after their identity exists, they can continue without one, which also joins the space
+  req F-2.7:
+    when: someone opens several links that each wait for an account
+    then: each is held until there is an account or they go without one for that link, and their join dialogs open one after another
+  req F-2.8:
+    when: the account invitation for an email address cannot be issued
+    then: the space invitation made for its link is cancelled
+  req F-2.9:
+    when: that space invitation cannot be cancelled either
+    then: the inviter is told that it is still active and where to remove it
 ```
 
 ```mdl
@@ -2330,6 +2346,70 @@ decision D-154: A View opens in ViewEditor on its own, as a card and as properti
   for: user:dmaretskyi
   affects: [ViewEditor, F-7.4]
   why: An outline links a View directly, and its card fell back to raw JSON.
+```
+
+```mdl
+decision D-155: A member invites someone who has no account by entering their email address, and gets one link to copy that carries both the space invitation and an account invitation. Emailing the link from Hub comes later.
+  date: 2026-12-26
+  by: user:wittjosiah
+  affects: [MembersContainer, F-2.5]
+  why: The address travels with the invitation, so Hub accounts keep a required email.
+```
+
+```mdl
+decision D-156: The guest confirms the address before anything is redeemed, and joins the space only once the account exists. A link made from an email address is single-use and admits an editor.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.5, F-2.6]
+  why: A copied link does not prove who holds the mailbox, and EDGE replicates nothing to an identity without an account.
+```
+
+```mdl
+decision D-157: A link that carries both invitations offers sign-up by email only. Atmosphere sign-up stays everywhere else, and can be added here later.
+  date: 2026-12-26
+  by: user:wittjosiah
+  affects: [F-2.6]
+  why: An Atmosphere sign-up finishes in another tab, and until it does the two tabs cannot tell it from a sign-up yet to start.
+```
+
+```mdl
+decision D-158: The guest confirms the address before anything is redeemed, and joins the space once the account exists. A guest whose sign-up fails after their identity was created can continue without an account, which also joins the space. A link made from an email address is single-use and admits an editor.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  supersedes: D-156
+  affects: [F-2.5, F-2.6]
+  why: An identity whose account cannot be created would otherwise leave its owner stuck on the welcome screen.
+```
+
+```mdl
+decision D-159: Builds on [D-155] and [D-158]. Links that wait for an account are held side by side. Creating the account answers all of them; continuing without one answers only the link it was offered for. Their join dialogs open in turn.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.6, F-2.7]
+  why: With room for one link, a second one opened during a sign-up replaced the first, whose space was never joined.
+  rejected: Holding only the newest link. For the confirmation [D-158] asks for, redeeming on open with the address the sender typed, which could tie the account to someone else's mailbox.
+```
+
+```mdl
+decision D-160: Builds on [D-155]. The space invitation is made before the account invitation, and cancelled when the account invitation cannot be issued.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.5, F-2.8]
+  why: An issued account invitation cannot be taken back, while a space invitation nobody received would still admit an editor.
+  rejected: Issuing the account invitation first.
+```
+
+```mdl
+decision D-161: Builds on [D-159] and [D-160]. A link that arrives while another dialog is open waits for that dialog to close. An inviter whose unused space invitation could not be cancelled is told to remove it from the list of invitations.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.7, F-2.9]
+  why: Asking about the new link at once replaced the join dialog of the one before it, whose invitation was already used up. An invitation left active admits an editor.
 ```
 
 ## Appendix: Extension Definitions

@@ -4,10 +4,12 @@
 
 import { describe, it } from '@effect/vitest';
 import * as AiError from 'effect/ai/AiError';
+import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
+import { vi } from 'vitest';
 
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
@@ -17,7 +19,8 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
-import { Database, Feed, Ref } from '@dxos/echo';
+import * as Trajectory from '@dxos/compute/Trajectory';
+import { Database, Feed, Query, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
@@ -107,7 +110,12 @@ const providerFailure = (description: string) => ({
 const setup = Effect.fn(function* ({
   skills = [],
   decorateAgent,
-}: { skills?: Skill.Skill[]; decorateAgent?: (service: Agent.ServiceApi) => Agent.ServiceApi } = {}) {
+  reportStruggles,
+}: {
+  skills?: Skill.Skill[];
+  decorateAgent?: (service: Agent.ServiceApi) => Agent.ServiceApi;
+  reportStruggles?: boolean;
+} = {}) {
   const feed = yield* Database.add(Feed.make());
   const chat = yield* Database.add(Agent.makeSession({ name: 'Test', feed: Ref.make(feed) }));
   const runtime = yield* Effect.context<Database.Service>();
@@ -122,6 +130,7 @@ const setup = Effect.fn(function* ({
   const chatModel = new LiveChatModel(session, yield* makeTestRuntime, feed, spaceLayer, {
     chat: Ref.make(chat),
     observableRegistry: registry,
+    reportStruggles,
   });
   // Same options the chat model resolves with, so this is the session it drives rather than a rival.
   const agent = yield* AgentService.bindSession(chat, { location: 'local' });
@@ -172,6 +181,92 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         );
       },
       Effect.provide(testLayer([{ delay: '50 millis', parts: [text('Hello world.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a prompt still being sent when its chat closes reaches the agent',
+    Effect.fn(
+      function* ({ expect }) {
+        // Reporting struggles binds a skill before the request, which reads the session's bindings.
+        const { chatModel, recorder } = yield* setup({ reportStruggles: true });
+        yield* awaitPromise(() => chatModel.conversation.close());
+        chatModel.send({ message: 'Hello?' });
+        yield* awaitPromise(() => recorder.until((state) => state.thread === 'user[read]:"Hello?" | assistant:"Hi."'));
+        expect(recorder.values('error')).toEqual(['-']);
+      },
+      Effect.provide(testLayer([{ parts: [text('Hi.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a prompt follows the skill turned off before it, though the session still opens',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chat, feed } = yield* setup({ skills: [GateSkill] });
+        const runtime = yield* Effect.context<Database.Service>();
+        const events = Feed.query(feed, Query.type(Trajectory.Event));
+
+        // The opening session's own view of the database, whose first query waits for the test.
+        const { db } = yield* Database.Service;
+        const read = yield* Deferred.make<void>();
+        let reading = false;
+        const heldDb = new Proxy(db, {
+          get: (target, key) => {
+            if (key === 'query' && !reading) {
+              return (query: Query.Any) => {
+                reading = true;
+                const result = target.query(query);
+                const run = result.run.bind(result);
+                vi.spyOn(result, 'run').mockImplementationOnce(() =>
+                  EffectEx.runPromise(Deferred.await(read)).then(() => run()),
+                );
+                return result;
+              };
+            }
+            const value = Reflect.get(target, key, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+
+        const session = new AiSession.Session({
+          feed,
+          runtime: Context.make(Database.Service, Database.makeService(heldDb)),
+        });
+        const opening = session.open();
+        yield* awaitPromise(() => vi.waitFor(() => expect(reading).toBe(true)));
+        const registry = yield* AtomRegistry.AtomRegistry;
+        const chatModel = new LiveChatModel(session, yield* makeTestRuntime, feed, yield* makeSpaceLayer, {
+          chat: Ref.make(chat),
+          observableRegistry: registry,
+        });
+        const unbinding = session.context.unbind({ skills: [Skill.makeRef(GateSkill)] });
+        // The read is released only once the prompt waits for the edit, so the order does not depend on timing.
+        const waiting = vi.spyOn(session.context, 'whenWritten');
+        chatModel.send({ message: 'Hello?' });
+        yield* awaitPromise(() => vi.waitFor(() => expect(waiting).toHaveBeenCalled()));
+        yield* Deferred.succeed(read, undefined);
+        yield* awaitPromise(() => Promise.all([opening, unbinding]));
+
+        const order = yield* awaitPromise(() =>
+          vi.waitFor(async () => {
+            const written = await EffectEx.runPromise(events.run.pipe(Effect.provide(runtime)));
+            const steps = written.flatMap(({ payload, sender }) =>
+              payload._tag === 'contextUnbind' || (payload._tag === 'message' && sender.role === 'user')
+                ? [payload._tag]
+                : [],
+            );
+            expect(steps).toHaveLength(2);
+            return steps;
+          }),
+        );
+        expect(order).toEqual(['contextUnbind', 'message']);
+        yield* awaitPromise(() => vi.waitFor(() => expect(registry.get(chatModel.active)).toBe(false)));
+        yield* awaitPromise(() => session.close());
+      },
+      Effect.provide(testLayer([{ parts: [text('Hi.')] }])),
       TestHelpers.provideTestContext,
     ),
   );
@@ -633,10 +728,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           skills: [GateSkill],
           decorateAgent: (service) => ({
             ...service,
-            submitPrompt: (session, prompt, options) =>
-              JSON.stringify(prompt).includes('Second.')
+            sendEvent: (event, options) =>
+              JSON.stringify(event.content).includes('Second.')
                 ? Effect.die(new Error('offline'))
-                : service.submitPrompt(session, prompt, options),
+                : service.sendEvent(event, options),
           }),
         });
         const { started, release } = yield* makeGate;
@@ -666,10 +761,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           skills: [GateSkill],
           decorateAgent: (service) => ({
             ...service,
-            submitPrompt: (session, prompt, options) =>
-              JSON.stringify(prompt).includes('Second.')
+            sendEvent: (event, options) =>
+              JSON.stringify(event.content).includes('Second.')
                 ? Effect.die(new Error('offline'))
-                : service.submitPrompt(session, prompt, options),
+                : service.sendEvent(event, options),
           }),
         });
         const { started, release } = yield* makeGate;
@@ -696,10 +791,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           skills: [GateSkill],
           decorateAgent: (service) => ({
             ...service,
-            submitPrompt: (session, prompt, options) =>
-              JSON.stringify(prompt).includes('Third.')
+            sendEvent: (event, options) =>
+              JSON.stringify(event.content).includes('Third.')
                 ? Effect.die(new Error('offline'))
-                : service.submitPrompt(session, prompt, options),
+                : service.sendEvent(event, options),
           }),
         });
         // Read throughout, as the chat does; an atom nobody reads is reset, which would hide a stale value.

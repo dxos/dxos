@@ -22,21 +22,31 @@ import { createPortal } from 'react-dom';
 import { Wordgard } from 'wordgard/editor';
 import { GardSelection } from 'wordgard/state';
 
+import { SearchPanelPortal, SelectionPopup } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
+import { type SearchPanel } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
 import {
   type DialogRequest,
   type MountedWidget,
+  canCreateComment,
   createBasicExtensions,
   dialogs,
   getWidgetHost,
   mapDialogRequest,
+  search,
 } from '../../extensions/index.ts';
 import { type UseDocumentEditorProps, useDocumentEditor } from '../../hooks/index.ts';
 import { toHtml } from '../../util/index.ts';
-import { DocumentToolbar, type DocumentToolbarProps, type DocumentToolbarState } from '../DocumentToolbar/index.ts';
+import {
+  type DocumentFormat,
+  DocumentToolbar,
+  type DocumentToolbarProps,
+  type DocumentToolbarState,
+} from '../DocumentToolbar/index.ts';
+import { type ImageUpload } from '../ImagePicker/index.ts';
 import { DialogPopover } from './DialogPopover.tsx';
 
 //
@@ -95,6 +105,8 @@ type DocumentEditorViewProps = Util.ThemedClassName<
   Omit<UseDocumentEditorProps, 'themeMode'> & {
     /** Called with the document as HTML whenever it changes. */
     onChange?: (html: string) => void;
+    /** Stores an image picked in the image form; without it the form takes an address only. */
+    onImageUpload?: ImageUpload;
   }
 >;
 
@@ -103,7 +115,7 @@ type DocumentEditorViewProps = Util.ThemedClassName<
  * Follows the Composer light/dark mode from the theme context; inside a `Root`, it feeds the toolbar.
  */
 const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorViewProps>(
-  ({ classNames, extensions, onChange, onUpdate, ...props }, forwardedRef) => {
+  ({ classNames, extensions, onChange, onUpdate, onImageUpload, ...props }, forwardedRef) => {
     const themeMode = Hooks.useThemeMode();
     const context = useContext(DocumentEditorContext);
     const registry = useContext(RegistryContext);
@@ -115,9 +127,11 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
     // The open form's range, moved through every change made while it is open (e.g., a peer's): the form applies to
     // it, while it shows what it opened with, so a change elsewhere does not reset what is being typed in it.
     const range = useRef<DialogRequest | undefined>(undefined);
+    const [searchPanel, setSearchPanel] = useState<SearchPanel>();
     const allExtensions = useMemo(
       () => [
         extensions ?? createBasicExtensions(),
+        search({ onPanel: setSearchPanel }),
         dialogs({
           onRequest: (request) => {
             range.current = request;
@@ -220,11 +234,13 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
           editor={editor}
           request={request}
           getRange={() => range.current}
+          onImageUpload={onImageUpload}
           onClose={() => {
             range.current = undefined;
             setRequest(undefined);
           }}
         />
+        <SearchPanelPortal panel={searchPanel} />
         {widgets.map(({ key, dom, element }) => createPortal(element, dom, key))}
       </>
     );
@@ -249,6 +265,66 @@ const DocumentEditorToolbar = (props: DocumentEditorToolbarProps) => {
 DocumentEditorToolbar.displayName = 'DocumentEditor.Toolbar';
 
 //
+// SelectionToolbar
+//
+
+const selectionFormats: readonly DocumentFormat[] = ['strong', 'emphasis', 'link'];
+
+type DocumentEditorSelectionToolbarProps = Util.ThemedClassName<{}>;
+
+/**
+ * The actions for selected text, in a popup beside it: comment (in an editor with `comments()`), bold, italic and link.
+ * Not shown while the editor is read-only, nor for a selected node (an image, a chip).
+ */
+const DocumentEditorSelectionToolbar = ({ classNames }: DocumentEditorSelectionToolbarProps) => {
+  const { editor, state } = useDocumentEditorContext(DocumentEditorSelectionToolbar.displayName);
+  if (!editor) {
+    return null;
+  }
+
+  return (
+    <SelectionPopup
+      content={editor.contentDOM}
+      scroller={editor.scrollDOM}
+      hasSelection={() => {
+        const { readOnly, selection } = editor.state;
+        return !readOnly && selection instanceof GardSelection.Text && !selection.empty;
+      }}
+      data-testid='document.selection-toolbar'
+    >
+      <SelectionActions classNames={classNames} editor={editor} state={state} />
+    </SelectionPopup>
+  );
+};
+
+DocumentEditorSelectionToolbar.displayName = 'DocumentEditor.SelectionToolbar';
+
+/** Mounted as the popup opens, so it asks the editor then whether it takes comments. */
+const SelectionActions = ({
+  classNames,
+  editor,
+  state,
+}: DocumentEditorSelectionToolbarProps & { editor: Wordgard } & Pick<DocumentEditorContextValue, 'state'>) => {
+  const getEditor = useCallback(() => editor, [editor]);
+  return (
+    <DocumentToolbar
+      alwaysActive
+      classNames={classNames}
+      state={state}
+      getEditor={getEditor}
+      showComment={canCreateComment(editor.state)}
+      showBlocks={false}
+      showFormatting={selectionFormats}
+      showLists={false}
+      showTables={false}
+      showImage={false}
+      showHistory={false}
+      showSearch={false}
+    />
+  );
+};
+
+//
 // DocumentEditor
 //
 
@@ -256,6 +332,12 @@ export const DocumentEditor = {
   Root: DocumentEditorRoot,
   View: DocumentEditorView,
   Toolbar: DocumentEditorToolbar,
+  SelectionToolbar: DocumentEditorSelectionToolbar,
 };
 
-export type { DocumentEditorRootProps, DocumentEditorToolbarProps, DocumentEditorViewProps };
+export type {
+  DocumentEditorRootProps,
+  DocumentEditorSelectionToolbarProps,
+  DocumentEditorToolbarProps,
+  DocumentEditorViewProps,
+};

@@ -7,12 +7,13 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
+import { layerCurrentProcess } from '@dxos/compute-runtime/testing';
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
-import { Database, Obj, Ref } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import { Annotation, Database, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { AccessToken } from '@dxos/link';
 import * as AgentChannels from '@dxos/plugin-agent/AgentChannels';
@@ -51,9 +52,18 @@ const recordingBot = (posters: string[]) =>
     findMembers: () => Effect.succeed([]),
   });
 
-/** The agent service of `agent`'s turn, or of a caller in none: all the handler reads of it is the agent. */
+/** The process of `agent`'s turn, or of a caller in none, beside the agent service, of which the handler reads nothing. */
 const runningAgent = (agent: Agent.Agent | undefined) =>
-  Layer.mock(Agent.Service, { currentAgent: Effect.succeed(Option.fromUndefinedOr(agent)) });
+  Layer.merge(
+    Layer.mock(Agent.Service, {}),
+    layerCurrentProcess(
+      Annotation.buildDictionary((dictionary) => {
+        if (agent) {
+          Annotation.setDictionary(dictionary, Process.AgentAnnotation, Obj.getURI(agent));
+        }
+      }),
+    ),
+  );
 
 const TestLayer = TestDatabaseLayer({
   types: [

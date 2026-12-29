@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { type PropsWithChildren, useMemo } from 'react';
 
 import * as ObjectCombobox from '@dxos/app-toolkit/ObjectCombobox';
@@ -15,10 +17,14 @@ import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Theme from '@dxos/react-ui/Theme';
 import type * as Util from '@dxos/react-ui/Util';
+import { type Message } from '@dxos/types';
 
 import { getSkillId, useActiveSkills, useContextObjects, useSkillHandlers } from '#hooks';
+import { type AssistantSurface } from '#types';
 
 import { AssistantNamespace } from '../../namespace.ts';
+import { type ContextWindowBreakdown, computeContextWindow, formatContextWindowSummary } from './context-window.ts';
+import { ContextWindowGraphic } from './ContextWindowGraphic.tsx';
 
 const DEFAULT_OBJECT_ICON = 'ph--cube--regular';
 
@@ -55,16 +61,71 @@ export const ChatDetailsSection = ({
 const SECTION = 'section';
 
 export type ChatContextSectionProps = {
+  chat?: Agent.Session;
   db: Database.Database;
   context: AiContext.Binder;
+  chatModel?: AssistantSurface.ChatDetailsModel;
+  messages?: readonly Message.Message[];
 };
 
-export const ChatContextSection = ({ db, context }: ChatContextSectionProps) => {
+const useContextWindowBreakdown = ({
+  chat,
+  objects,
+  skills,
+  chatModel,
+  messages,
+}: {
+  chat?: Agent.Session;
+  objects: readonly Obj.Unknown[];
+  skills: readonly Skill.Skill[];
+  chatModel?: AssistantSurface.ChatDetailsModel;
+  messages?: readonly Message.Message[];
+}): ContextWindowBreakdown => {
+  const breakdownAtom = useMemo(
+    () =>
+      Atom.make((get) => {
+        const session = chat ? get(Obj.atom(chat)) : undefined;
+        const instructionsDoc = session?.instructions ? get(Obj.atom(session.instructions)) : undefined;
+        const instructionsBody = instructionsDoc?.text ? get(Obj.atom(instructionsDoc.text))?.content : undefined;
+        const commandLines = (instructionsDoc?.commands ?? []).map(
+          ({ sentinel, description, prompt }) =>
+            `- \`${sentinel}\`${description ? ` (${description})` : ''}: ${prompt}`,
+        );
+        const instructions = [instructionsBody, ...commandLines].filter((line): line is string =>
+          Boolean(line && line.trim()),
+        );
+        const skillInputs = skills.map((skill) => ({
+          text: skill.instructions?.source ? get(Obj.atom(skill.instructions.source))?.content : undefined,
+          toolCount: skill.tools.length,
+        }));
+        const objectLines = objects.map((object) => {
+          const snapshot = get(Obj.atom(object));
+          const label = snapshot ? Obj.getLabel(snapshot) : Obj.getLabel(object);
+          return `- ${Obj.getTypename(object)} ${Obj.getURI(object)}${label ? ` ${JSON.stringify(label)}` : ''}`;
+        });
+        const activeMessages =
+          messages ?? (chatModel ? [...get(chatModel.trajectory).messages, ...get(chatModel.messages)] : []);
+
+        return computeContextWindow({
+          model: session?.session?.model,
+          instructions,
+          skills: skillInputs,
+          objects: objectLines,
+          messages: activeMessages,
+        });
+      }),
+    [chat, objects, skills, chatModel, messages],
+  );
+  return useAtomValue(breakdownAtom);
+};
+
+export const ChatContextSection = ({ chat, db, context, chatModel, messages }: ChatContextSectionProps) => {
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
   const { objects, onUpdateObject } = useContextObjects({ db, context });
   const activeSkills = useActiveSkills({ context });
   const { onUpdateSkill } = useSkillHandlers({ context });
   const skills = useMemo(() => [...activeSkills.values()], [activeSkills]);
+  const breakdown = useContextWindowBreakdown({ chat, objects, skills, chatModel, messages });
 
   const contextItems = useMemo(
     () => [
@@ -124,6 +185,14 @@ export const ChatContextSection = ({ db, context }: ChatContextSectionProps) => 
           </Listbox.Content>
         </Listbox.Root>
       </ChatDetailsSection>
+      <ChatDetailsSection
+        icon='ph--chart-bar-horizontal--regular'
+        title={t('details.context-window.title')}
+        count={formatContextWindowSummary(breakdown)}
+        testId='assistant.details.context-window'
+      >
+        <ContextWindowGraphic breakdown={breakdown} />
+      </ChatDetailsSection>
     </>
   );
 };
@@ -132,10 +201,20 @@ export type ChatContextPanelProps = {
   chat: Agent.Session;
   db?: Database.Database;
   context?: AiContext.Binder;
+  chatModel?: AssistantSurface.ChatDetailsModel;
+  messages?: readonly Message.Message[];
 };
 
-export const ChatContextPanel = ({ chat, db = Obj.getDatabase(chat), context }: ChatContextPanelProps) =>
-  db && context ? <ChatContextSection db={db} context={context} /> : null;
+export const ChatContextPanel = ({
+  chat,
+  db = Obj.getDatabase(chat),
+  context,
+  chatModel,
+  messages,
+}: ChatContextPanelProps) =>
+  db && context ? (
+    <ChatContextSection chat={chat} db={db} context={context} chatModel={chatModel} messages={messages} />
+  ) : null;
 
 type ContextRowProps = {
   id: string;

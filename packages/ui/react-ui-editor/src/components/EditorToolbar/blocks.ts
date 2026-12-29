@@ -5,7 +5,7 @@
 import { type EditorView } from '@codemirror/view';
 
 import type { ActionGroupBuilderFn, ToolbarMenuActionGroupProperties } from '@dxos/react-ui-menu';
-import { addBlockquote, addCodeblock, insertTable, removeBlockquote, removeCodeblock } from '@dxos/ui-editor';
+import { insertTable, toggleBlockquote, toggleCodeblock } from '@dxos/ui-editor';
 
 import { translationKey } from '#translations';
 
@@ -15,7 +15,6 @@ import { type EditorToolbarState } from './types.ts';
 const blockTypes = {
   blockquote: 'ph--quotes--regular',
   codeblock: 'ph--code-block--regular',
-  table: 'ph--table--regular',
 };
 
 export type BlocksOptions = {
@@ -40,18 +39,14 @@ export const addBlocks =
       } as ToolbarMenuActionGroupProperties,
       (group) => {
         for (const [type, icon] of Object.entries(blockTypes)) {
-          if (type === 'table' && !table) {
-            continue;
-          }
           const checked = type === value;
           group.action(
             type,
             {
               label: [`block.${type}.label`, { ns: translationKey }],
+              testId: `editor.toolbar.${type}`,
               checked,
-              // A table replaces the line it lands on, so it is offered on a blank one and withheld
-              // where it would clobber content — the condition was inverted.
-              disabled: isReadonly(state) || (type === 'table' && !state.blankLine),
+              disabled: isReadonly(state),
               icon,
             },
             () => {
@@ -60,15 +55,13 @@ export const addBlocks =
                 return;
               }
 
+              // Toggled by the editor's own state, which the toolbar's follows with a delay.
               switch (type) {
                 case 'blockquote':
-                  checked ? removeBlockquote(view) : addBlockquote(view);
+                  toggleBlockquote(view);
                   break;
                 case 'codeblock':
-                  checked ? removeCodeblock(view) : addCodeblock(view);
-                  break;
-                case 'table':
-                  insertTable(view);
+                  toggleCodeblock(view);
                   break;
               }
             },
@@ -76,4 +69,18 @@ export const addBlocks =
         }
       },
     );
+    if (table) {
+      builder.action(
+        'table',
+        {
+          label: ['block.table.label', { ns: translationKey }],
+          testId: 'editor.toolbar.table',
+          icon: 'ph--table--regular',
+          iconOnly: true,
+          // A table takes no other table in its cells.
+          disabled: isReadonly(state) || state.blockType === 'tablecell',
+        },
+        () => insertTable(getView()),
+      );
+    }
   };

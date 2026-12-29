@@ -312,7 +312,7 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
                 {t('show-all.label')}
               </Tabs.Trigger>
             </Tabs.List>
-            <Toolbar.Separator variant='gap' />
+            <Toolbar.Spacer />
             {/* A subscription covers the subject's own threads, not those on the scope's other objects. */}
             {identity && !targets && (
               <Button.Root

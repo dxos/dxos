@@ -21,7 +21,7 @@ import {
 } from '@dxos/echo/internal';
 import { TestSchema } from '@dxos/echo/testing';
 import { EntityMetaIndex, type IndexerObject, ObjectSnapshotIndex, ReverseRefIndex } from '@dxos/index-core';
-import { DXN, EID, EntityId, SpaceId, type URI } from '@dxos/keys';
+import { DXN, EFK, EID, EntityId, SpaceId, type URI } from '@dxos/keys';
 
 import { QueryPlanner } from '../query-planner.ts';
 import { compilePlan, planDeclinedByCompiler } from './compile.ts';
@@ -277,6 +277,7 @@ const seedChains = Effect.gen(function* () {
     'orphan',
     'orphanChild',
     'relToOrphanChild',
+    'relToForeign',
     'brokenTag',
     'taggedBroken',
     'liveTag',
@@ -310,6 +311,10 @@ const seedChains = Effect.gen(function* () {
       [ATTR_RELATION_SOURCE]: at(ids.c11),
       [ATTR_RELATION_TARGET]: at(ids.orphanChild),
     }),
+    doc(ids.relToForeign, HAS_MANAGER, {
+      [ATTR_RELATION_SOURCE]: at(ids.c11),
+      [ATTR_RELATION_TARGET]: EFK.make({ spaceId, mount: 'crm', id: 'organizations/12' }),
+    }),
     doc(ids.brokenTag, TAG, { [ATTR_PARENT]: at(ids.orphan) }),
     doc(ids.taggedBroken, TASK, tags(ids.brokenTag)),
     doc(ids.liveTag, TAG),
@@ -329,6 +334,44 @@ const seedChains = Effect.gen(function* () {
 });
 
 describe('SqlPlanCompiler', () => {
+  it.effect('a referrer in another space counts only when its ref names the anchor space', () =>
+    Effect.gen(function* () {
+      const fixture = yield* seed;
+      const sqlClient = yield* SqlClient.SqlClient;
+      const [localRef, qualifiedRef] = [EntityId.random(), EntityId.random()];
+      const otherSpaceId = SpaceId.random();
+      const referrer = (id: EntityId, target: EID.EID): IndexerObject => ({
+        spaceId: otherSpaceId,
+        documentId: `doc-${id}`,
+        queueId: null,
+        queueNamespace: null,
+        queuePosition: null,
+        recordId: null,
+        createdAt: 1000,
+        updatedAt: 2000,
+        data: { id, [ATTR_TYPE]: TASK, [ATTR_DELETED]: false, assignee: { '/': target } },
+        heads: [`heads-${id}`],
+      });
+      const objects = [
+        referrer(localRef, EID.make({ entityId: fixture.ids.alice })),
+        referrer(qualifiedRef, EID.make({ spaceId: fixture.spaceId, entityId: fixture.ids.alice })),
+      ];
+      const meta = new EntityMetaIndex(sqlClient);
+      yield* meta.update(objects);
+      yield* meta.lookupRecordIds(objects);
+      yield* new ObjectSnapshotIndex(sqlClient).update(objects);
+      yield* new ReverseRefIndex(sqlClient).update(objects);
+
+      const { rows } = yield* run(
+        fixture,
+        Query.select(Filter.id(fixture.ids.alice))
+          .referencedBy(TestSchema.Task, 'assignee')
+          .from([{ _tag: 'space' as const, spaceId: fixture.spaceId }]),
+      );
+      expect(rows.map((row) => row.objectId).sort()).toEqual([fixture.ids.t1, fixture.ids.t3, qualifiedRef].sort());
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('cascades deletion and withholds broken dependencies along chains, to the executor depth', () =>
     Effect.gen(function* () {
       const fixture = yield* seedChains;
@@ -337,13 +380,13 @@ describe('SqlPlanCompiler', () => {
       // c1..c10 reach the deleted c0 within ten hops; c11 does not. `mid` and both leaves descend
       // from the deleted root, and `relToLeaf` from a cascade-deleted endpoint. `orphan` has a
       // missing parent, which withholds its child, the relation to that child, and the tag (and the
-      // object tagged with it) parented under it.
+      // object tagged with it) parented under it. `relToForeign` ends at a row the host does not hold.
       expect(
         names(
           fixture,
           live.rows.map((row) => row.objectId),
         ).sort(),
-      ).toEqual(['c11', 'liveTag', 'taggedLive'].sort());
+      ).toEqual(['c11', 'liveTag', 'relToForeign', 'taggedLive'].sort());
 
       const deleted = yield* run(fixture, Query.select(Filter.everything()).from(scope).options({ deleted: 'only' }));
       expect(

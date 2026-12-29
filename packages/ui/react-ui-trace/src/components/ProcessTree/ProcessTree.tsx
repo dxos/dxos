@@ -3,7 +3,6 @@
 //
 
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
-import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import React, { useCallback, useContext, useMemo, useRef } from 'react';
 
@@ -19,6 +18,7 @@ import * as Util from '@dxos/react-ui/Util';
 import { Unit } from '@dxos/util';
 
 import { translationKey } from '../../translations.ts';
+import { StatusIcon } from './StatusIcon.tsx';
 import {
   type ProcessOrigin,
   type ProcessRun,
@@ -361,29 +361,6 @@ const OriginMarker = ({ origin }: { origin: ProcessOrigin }) => {
         classNames='text-fg-muted'
         icon={remote ? 'ph--cloud--regular' : 'ph--clock-counter-clockwise--regular'}
         data-testid={remote ? 'process-tree.remote' : 'process-tree.traced'}
-      />
-    </Tooltip.Trigger>
-  );
-};
-
-const StatusIcon = ({ state, lost }: { state: Process.State; lost: boolean }) => {
-  const { t } = Hooks.useTranslation(translationKey);
-  return (
-    <Tooltip.Trigger content={lost ? t('process-lost.label') : state.toString()}>
-      <Icon.Icon
-        size='md'
-        spin={state === Process.State.RUNNING}
-        valence={state === Process.State.FAILED ? 'error' : state === Process.State.SUCCEEDED ? 'success' : undefined}
-        icon={Match.value(state).pipe(
-          Match.when(Process.State.RUNNING, () => 'ph--spinner-gap--regular'),
-          Match.when(Process.State.SUCCEEDED, () => 'ph--check-circle--regular'),
-          Match.when(Process.State.FAILED, () => 'ph--warning--regular'),
-          Match.when(Process.State.HYBERNATING, () => 'ph--spinner--regular'),
-          Match.when(Process.State.IDLE, () => 'ph--moon-stars--regular'),
-          Match.when(Process.State.TERMINATING, () => 'ph--x-circle--regular'),
-          Match.when(Process.State.TERMINATED, () => 'ph--x-circle--regular'),
-          Match.orElse(() => 'ph--spinner-gap--regular'),
-        )}
       />
     </Tooltip.Trigger>
   );

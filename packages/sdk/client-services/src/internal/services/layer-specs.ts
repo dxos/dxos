@@ -113,7 +113,7 @@ import {
   CrossDeviceSpaceSynchronizerLayer,
   CrossDeviceSpaceSynchronizerService,
 } from './cross-device-space-synchronizer.ts';
-import { FeedSyncerLayer, FeedSyncerService } from './feed-syncer.ts';
+import { FeedSyncerLayer, FeedSyncerService, type SpaceMembership } from './feed-syncer.ts';
 import { NetworkLifecycleLayer, SwarmNetworkManagerLayer } from './network-lifecycle.ts';
 import {
   type ServiceStackServices,
@@ -532,21 +532,64 @@ export const EdgeSubductionReplicatorRegistrationSpec = Service.sideEffect(
   },
 );
 
-export const FeedSyncerSpec = Service.provide(FeedSyncerService, {
-  lifecycle: 'application',
-  requires: [Hook.Controller, SqlClient.SqlClient, EchoHostService, EdgeConnectionService],
-  eager: true,
-  make: () =>
-    FeedSyncerLayer({
-      peerId: '',
-      syncNamespaces: [
-        FeedProtocol.WellKnownNamespaces.data,
-        FeedProtocol.WellKnownNamespaces.trace,
-        // A space's memory replicates through its fact feed, which EDGE's memory follows as a replica.
-        FeedProtocol.WellKnownNamespaces.facts,
-      ],
-    }),
+const feedSyncerOptions = {
+  peerId: '',
+  syncNamespaces: [
+    FeedProtocol.WellKnownNamespaces.data,
+    FeedProtocol.WellKnownNamespaces.trace,
+    // A space's memory replicates through its fact feed, which EDGE's memory follows as a replica.
+    FeedProtocol.WellKnownNamespaces.facts,
+  ],
+};
+
+/** Reads the managers on each call, since a client gets its identity and spaces after its services. */
+const createSpaceMembership = (
+  identityManager: IdentityContract.Manager,
+  spaceManager: SpacesContract.Manager,
+): SpaceMembership => ({
+  get identityKey() {
+    return identityManager.identity?.identityKey;
+  },
+  getMemberRole: (spaceId, identityKey) => {
+    // The HALO space is not among the data spaces, but its feeds sync the same way.
+    const haloSpace = identityManager.identity?.space;
+    const spaceState =
+      haloSpace?.id === spaceId
+        ? haloSpace.spaceState
+        : [...spaceManager.spaces.values()].find((space) => space.id === spaceId)?.inner.spaceState;
+    return spaceState?.getMemberRole(identityKey);
+  },
 });
+
+/** Syncs feeds through the relay when a test passes one, else through EDGE. */
+export const FeedSyncerSpec = ({ feedRelay }: ServiceStackServices) =>
+  feedRelay
+    ? Service.provide(FeedSyncerService, {
+        lifecycle: 'application',
+        requires: [
+          Hook.Controller,
+          SqlClient.SqlClient,
+          EchoHostService,
+          IdentityContract.ManagerService,
+          SpacesContract.ManagerService,
+        ],
+        eager: true,
+        make: () =>
+          FeedSyncerLayer(
+            Effect.gen(function* () {
+              const identityManager = yield* IdentityContract.ManagerService;
+              const spaceManager = yield* SpacesContract.ManagerService;
+              return feedRelay.connect(createSpaceMembership(identityManager, spaceManager));
+            }),
+            feedSyncerOptions,
+          ),
+      })
+    : Service.provide(FeedSyncerService, {
+        lifecycle: 'application',
+        requires: [Hook.Controller, SqlClient.SqlClient, EchoHostService, EdgeConnectionService],
+        eager: true,
+        make: () => FeedSyncerLayer(EdgeConnectionService, feedSyncerOptions),
+      });
 
 //
 // RPC services. Each handler keeps its own tag, and its registration with the router is a separate
@@ -914,7 +957,7 @@ export const clientServiceSpecs = (options: ServiceStackServices): Service.AnyPr
   ...(options.disableP2pReplication ? [] : [MeshReplicatorSpec, MeshReplicatorRegistrationSpec]),
   ...(subductionEnabled(options) ? [EdgeSubductionReplicatorSpec, EdgeSubductionReplicatorRegistrationSpec] : []),
   ...(options.edgeAvailable ? [IdentityEdgeServicesSpec(options)] : []),
-  FeedSyncerSpec,
+  FeedSyncerSpec(options),
 
   RpcRouterSpec,
   SystemServiceSpec,

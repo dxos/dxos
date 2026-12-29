@@ -15,7 +15,7 @@ import type {
 import { translationKey } from '#translations';
 
 import type { ActionGraphProps } from './hooks/index.ts';
-import { MenuSeparatorType } from './types.ts';
+import { type MenuSeparator, MenuSeparatorType } from './types.ts';
 import { createMenuAction, createMenuItemGroup } from './util.ts';
 
 /** Default trigger for toolbar overflow (⋮) dropdown menus. */
@@ -67,8 +67,11 @@ export interface ActionGroupBuilder {
   /** Merge pre-built nodes and edges, or build a subgraph via callback scoped to the current group. Falsy values are ignored. */
   subgraph(subgraphOrCb: ActionGraphProps | ActionGroupBuilderFn | false | null | undefined): this;
 
-  /** Add a separator. */
-  separator(variant?: 'gap' | 'line'): this;
+  /** Part the groups before and after: with a rule in a framed toolbar or a menu, and with a short space elsewhere. */
+  gap(): this;
+
+  /** Push what follows to the toolbar's end; a rule in a menu. */
+  spacer(): this;
 }
 
 /** Top-level builder that creates the root group and produces the final action graph. */
@@ -168,7 +171,15 @@ class MenuBuilderImpl implements MenuBuilder {
     return this;
   }
 
-  separator(variant: 'gap' | 'line' = 'gap'): this {
+  gap(): this {
+    return this._separator('gap');
+  }
+
+  spacer(): this {
+    return this._separator('spacer');
+  }
+
+  private _separator(variant: MenuSeparator['properties']['variant']): this {
     const id = this._nextSeparatorId();
     this._data.nodes.push({
       id,

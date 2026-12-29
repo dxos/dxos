@@ -106,9 +106,10 @@ module live-items
 ```mdl
 module item-request
   desc: |
-    Enter on an item that mentions one of the given names hands the item to the host and continues below it.
+    Hands an item to the host to work on, and shows it as pending until the host is done.
   api:
-    itemRequests: (options) => Extension       # { names, onRequest, hint?, pending? }
+    itemRequests: (options) => Extension       # { pending }
+    requestItem: (view, onRequest) => boolean  # whether the item was sent
 ```
 
 ## Features
@@ -258,12 +259,12 @@ feat F-8: Item requests
   uses: [item-request]
 
   req F-8.1:
-    when: Enter is pressed on an item that mentions a given name and says something more
-    then: the host gets the item's text and cursors on its first and last characters, the item is not split, and a new item opens below it
+    when: the host requests the current item, and it has text
+    then: the host gets the item's text and cursors on its first and last characters; the text and the caret do not change
 
   req F-8.2:
     when: the host has not settled the request
-    then: the item shows as pending, wherever edits move it, and Enter on it does not send it again
+    then: the item shows as pending, wherever edits move it, and requesting it again does nothing
 ```
 
 ## Acceptance
@@ -359,6 +360,13 @@ decision D-3: An item with no text yet can be indented; only a line break is ref
   by: user:dmaretskyi
   affects: [F-4.1]
   why: Tab right after Enter is how a nested item is started, and it did nothing.
+```
+
+```mdl
+decision D-4: The host sends an item with a command, such as one in the item menu; a mention and Enter no longer do. Replaces the trigger of [D-2], and the item still stays in place, marked as pending.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-8.1, F-8.2]
 ```
 
 ## Appendix: Extension Definitions

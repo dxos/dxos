@@ -1,0 +1,60 @@
+{
+  "meta": {
+    "count": 101725326,
+    "page": 1,
+    "per_page": 2
+  },
+  "results": [
+    {
+      "id": "https://openalex.org/A5146805289",
+      "display_name": "Royal Botanic Garden Edinburgh",
+      "orcid": null,
+      "works_count": 4416848,
+      "cited_by_count": 5,
+      "last_known_institutions": [
+        {
+          "id": "https://openalex.org/I167261309",
+          "ror": "https://ror.org/0349vqz63",
+          "display_name": "Royal Botanic Garden Edinburgh",
+          "country_code": "GB",
+          "type": "facility",
+          "lineage": ["https://openalex.org/I167261309"]
+        }
+      ]
+    },
+    {
+      "id": "https://openalex.org/A5066405480",
+      "display_name": "Leho Tedersoo",
+      "orcid": "https://orcid.org/0000-0002-1635-1249",
+      "works_count": 2384212,
+      "cited_by_count": 75797,
+      "last_known_institutions": [
+        {
+          "id": "https://openalex.org/I28022161",
+          "ror": "https://ror.org/02f81g417",
+          "display_name": "King Saud University",
+          "country_code": "SA",
+          "type": "education",
+          "lineage": ["https://openalex.org/I28022161"]
+        },
+        {
+          "id": "https://openalex.org/I4210140967",
+          "ror": "https://ror.org/049h10h83",
+          "display_name": "University of Tartu Natural History Museum and Botanical Garden",
+          "country_code": "EE",
+          "type": "archive",
+          "lineage": ["https://openalex.org/I4210140967", "https://openalex.org/I56085075"]
+        },
+        {
+          "id": "https://openalex.org/I56085075",
+          "ror": "https://ror.org/03z77qz90",
+          "display_name": "University of Tartu",
+          "country_code": "EE",
+          "type": "education",
+          "lineage": ["https://openalex.org/I56085075"]
+        }
+      ]
+    }
+  ],
+  "group_by": []
+}

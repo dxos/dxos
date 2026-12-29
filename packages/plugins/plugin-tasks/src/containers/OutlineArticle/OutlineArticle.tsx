@@ -6,11 +6,12 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as AppHooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
-import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as Agent from '@dxos/compute/Agent';
 import { Filter, Obj, Query, Ref, Type, View } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
@@ -104,14 +105,16 @@ export const OutlineArticle = ({
     [db, outline],
   );
 
-  // An item can mention the assistant, where one is installed to answer.
+  // An item can be assigned to the assistant, where one is installed.
   const { invokePromise } = AppHooks.useOperationInvoker();
-  const [runner] = AppHooks.useCapabilities(AppCapabilities.CompanionAgentRunner);
+  const hasAgents = AppHooks.useCapabilities(Capabilities.ServiceProvider).some(
+    ({ tag }) => tag.key === Agent.Service.key,
+  );
   const [agent = AgentIdentity.DEFAULT_AGENT_IDENTITY] = AppHooks.useCapabilities(AgentIdentity.AgentIdentity);
-  const handleRequest = useCallback(
+  const handleAssign = useCallback(
     async (item: string) => {
       const { error } = await invokePromise(
-        OutlineOperation.AnswerMention,
+        OutlineOperation.AssignItem,
         { outline: Ref.make(outline), item },
         { spaceId: db?.spaceId },
       );
@@ -238,8 +241,8 @@ export const OutlineArticle = ({
           readonly={readonly}
           onConvertToTask={taskSet ? handleConvertToTask : undefined}
           onConvertToView={readonly ? undefined : handleConvertToView}
-          agentName={runner && agent.name}
-          onRequest={readonly ? undefined : handleRequest}
+          agentName={hasAgents ? agent.name : undefined}
+          onAssign={readonly ? undefined : handleAssign}
           onConvertibleChange={setConvertible}
           onSelectLink={handleSelectLink}
           resolveLinkLabel={resolveLinkLabel}

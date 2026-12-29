@@ -4,11 +4,11 @@
 
 import { deleteCharBackward, deleteCharForward, deleteGroupBackward } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { forceParsing } from '@codemirror/language';
+import { forceParsing, syntaxTree } from '@codemirror/language';
 import { Compartment, EditorState, StateEffect } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import * as Schema from 'effect/Schema';
-import { describe, onTestFinished, test } from 'vitest';
+import { describe, onTestFinished, test, vi } from 'vitest';
 
 import { type WidgetState, widgetHost, widgetRebuildEffect } from '../../widgets/index.ts';
 import { insertTable } from './formatting.ts';
@@ -235,6 +235,26 @@ describe('table editor', () => {
     peer(FRUIT.join('\n'), [...turned, '|       | Fig   | 12  |'].join('\n'));
     expect(editTable(view, fruit.tableId, draft(fruit, 2, 2, 'late'))).toBe(true);
     expect(text()).toBe(TEXT.replace(FRUIT.join('\n'), [...turned, '| late  | Fig   | 12  |'].join('\n')));
+  });
+
+  test('what is typed in a cell is written to it when the parse of a change stops before its table', ({ expect }) => {
+    const { view, drawn, text, peer } = createEditor(TEXT);
+    const [fruit, keys] = drawn();
+    // Each look at the clock spends the parser's time budget, as a loaded machine does.
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1_000));
+    onTestFinished(() => clock.mockRestore());
+    peer('Fruit.', 'Fruits.');
+    expect(syntaxTree(view.state).length).toBeLessThan(view.state.doc.length);
+    expect(editTable(view, fruit.tableId, draft(fruit, 2, 2, 'late'))).toBe(true);
+    expect(editTable(view, keys.tableId, draft(keys, 1, 1, '2'))).toBe(true);
+    clock.mockRestore();
+    forceParsing(view, view.state.doc.length, 5_000);
+    view.dispatch({ effects: widgetRebuildEffect.of(null) });
+    expect(drawn().map(({ tableId }) => tableId)).toEqual([fruit.tableId, keys.tableId]);
+    expect(text()).toBe(
+      TEXT.replace('Fruit.', 'Fruits.').replace(FRUIT[3], '| Fig   | 12  | late |').replace('| 1     |', '| 2     |'),
+    );
   });
 
   test('what is typed in a row is dropped when the row is not there to write it to', ({ expect }) => {

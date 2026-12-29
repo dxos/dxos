@@ -17,7 +17,12 @@ const getMenu: UseEditorMenuProps['getMenu'] = ({ text }): EditorMenuGroup[] => 
   createMenuGroup({ id: 'test', filter: text, items: ['Hello world', 'Hello DXOS', 'Goodbye world'] }),
 ];
 
-type Menu = { view: EditorView; labels: () => EditorMenuItem['label'][]; cancel: () => void };
+type Menu = {
+  view: EditorView;
+  labels: () => EditorMenuItem['label'][];
+  cancel: () => void;
+  highlight: (label: string) => void;
+};
 
 const MenuEditor = ({
   onReady,
@@ -26,7 +31,7 @@ const MenuEditor = ({
   onReady: (menu: Menu) => void;
   getMenu?: UseEditorMenuProps['getMenu'];
 }) => {
-  const { groupsRef, extension, onCancel } = useEditorMenu({
+  const { groupsRef, extension, onCancel, onHighlight } = useEditorMenu({
     trigger: '@',
     multiWordTriggers: ['@'],
     getMenu: getMenuProp,
@@ -38,9 +43,15 @@ const MenuEditor = ({
         view,
         labels: () => groupsRef.current.flatMap((group) => group.items.map((item) => item.label)),
         cancel: () => onCancel?.({ view }),
+        highlight: (label) => {
+          const item = groupsRef.current.flatMap((group) => group.items).find((item) => item.label === label);
+          if (item) {
+            onHighlight?.(item);
+          }
+        },
       });
     }
-  }, [view, groupsRef, onCancel, onReady]);
+  }, [view, groupsRef, onCancel, onHighlight, onReady]);
 
   return <div ref={parentRef} />;
 };
@@ -106,6 +117,16 @@ describe('useEditorMenu', () => {
     await act(async () => press(view, 'Enter'));
     expect(view.state.doc.toString()).toBe('Hello world');
     expect(view.state.field(popoverStateField)).toBeNull();
+  });
+
+  test('Enter picks the row the pointer moved onto', async ({ expect }) => {
+    const { view, labels, highlight } = await mountMenuEditor();
+    await act(async () => type(view, '@hello'));
+    await vi.waitFor(() => expect(labels()).toEqual(['Add object', 'Hello world', 'Hello DXOS']));
+
+    await act(async () => highlight('Hello DXOS'));
+    await act(async () => press(view, 'Enter'));
+    expect(view.state.doc.toString()).toBe('Hello DXOS');
   });
 
   test('moving the cursor out of a multi-word query ends it', async ({ expect }) => {

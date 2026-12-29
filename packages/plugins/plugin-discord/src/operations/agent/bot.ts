@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 
 import * as Agent from '@dxos/compute/Agent';
+import * as Process from '@dxos/compute/Process';
 import { Database, Filter, Query, type Ref } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 import * as AgentChannels from '@dxos/plugin-agent/AgentChannels';
@@ -13,13 +14,15 @@ import { type Channel, Person } from '@dxos/types';
 
 import { DiscordBot, DiscordChannel } from '#types';
 
-/** The agent named, else the agent that is running, which `Agent.Service` names when the caller runs in one's turn. */
+/** The agent named, else the agent that is running, which the calling process names when it runs in one's turn. */
 const actingAgent = Effect.fnUntraced(function* (agentRef: Ref.Ref<Agent.Agent> | undefined) {
   if (agentRef !== undefined) {
     return yield* Database.load(agentRef);
   }
-  const service = yield* Effect.serviceOption(Agent.Service);
-  const running = Option.isSome(service) ? yield* service.value.currentAgent : Option.none<Agent.Agent>();
+  const manager = yield* Effect.serviceOption(Process.ManagerService);
+  const running = Option.isSome(manager)
+    ? yield* Agent.currentAgent.pipe(Effect.provideService(Process.ManagerService, manager.value))
+    : Option.none<Agent.Agent>();
   if (Option.isNone(running)) {
     return yield* Effect.fail(new DiscordBot.DiscordBotError({ message: 'No agent is running here: pass `agent`.' }));
   }

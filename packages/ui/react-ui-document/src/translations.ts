@@ -10,6 +10,8 @@ export const translations = [
   {
     'en-US': {
       [translationKey]: {
+        'comment.label': 'Add comment',
+
         'block.label': 'Block style',
         'block.paragraph.label': 'Paragraph',
         'block.heading1.label': 'Heading 1',
@@ -28,7 +30,8 @@ export const translations = [
         'list.label': 'Lists',
         'list.bullet.label': 'Bullet list',
         'list.ordered.label': 'Numbered list',
-        'list.blockquote.label': 'Quote',
+        'list.blockquote.label': 'Block quote',
+        'list.codeblock.label': 'Code block',
 
         'table.label': 'Table',
         'table.insert.label': 'Insert table',
@@ -41,6 +44,8 @@ export const translations = [
         'table.header.label': 'Toggle header cell',
 
         'image.label': 'Insert image',
+        'image.upload.label': 'Upload image',
+        'search.label': 'Search',
         'undo.label': 'Undo',
         'redo.label': 'Redo',
       },

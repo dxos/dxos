@@ -115,6 +115,14 @@ describe('migrateSceneDrawing', () => {
     return db.add(Drawing.make({ name: 'Legacy', canvas }));
   };
 
+  const rootLayout = (canvas: Canvas.Canvas): Scene.Layout2D => {
+    const layout = openScene(canvas)?.layout.target;
+    if (!Obj.instanceOf(Scene.Layout2D, layout)) {
+      throw new Error('A migrated canvas opens a 2D layout.');
+    }
+    return layout;
+  };
+
   const migratedCanvas = (drawing: Drawing.Drawing): Canvas.Canvas => {
     const canvas = drawing.canvas.target;
     if (!Canvas.isCanvas(canvas)) {
@@ -364,14 +372,6 @@ describe('migrateSceneDrawing', () => {
     const reconcile = (drawing: Drawing.Drawing) =>
       EffectEx.runPromise(reconcileMigrations(drawing).pipe(Effect.provide(Database.layer(db))));
 
-    const rootLayout = (canvas: Canvas.Canvas): Scene.Layout2D => {
-      const layout = openScene(canvas)?.layout.target;
-      if (!Obj.instanceOf(Scene.Layout2D, layout)) {
-        throw new Error('A migrated canvas opens a 2D layout.');
-      }
-      return layout;
-    };
-
     /** Two peers migrate one legacy drawing: the drawing keeps the first canvas, the second is a loser. */
     const migratedTwice = async () => {
       const tree = createSquareTree();
@@ -552,6 +552,33 @@ describe('migrateSceneDrawing', () => {
 
       expect(await pass()).toEqual({ migrated: 0, reconciled: 0, restaged: 0, adopted: 0 });
       expect(await db.query(Filter.type(Canvas.Canvas)).run()).toEqual([migratedCanvas(drawing)]);
+    });
+
+    // Records written by an old resize handler hold the whole box as the size.
+    test('a node whose stored size holds a whole box migrates with its width and height', async () => {
+      const tree = createSquareTree();
+      const [node] = Object.values(tree.views[0].nodes);
+      Reflect.set(node, 'size', { x: 16, y: 32, ...node.size });
+      const drawing = legacyDrawing(tree.views, tree.root);
+      await db.flush();
+
+      expect(await pass()).toMatchObject({ migrated: 1 });
+      const { width, height } = node.size;
+      expect(rootLayout(migratedCanvas(drawing)).elements[node.id].size).toEqual({ width, height });
+    });
+
+    test('a drawing that cannot be migrated is left as it was, and the others still migrate', async () => {
+      const broken = createSquareTree();
+      const [node] = Object.values(broken.views[0].nodes);
+      Reflect.set(node, 'extent', { x: 0, y: 0, width: 1, height: 1, unknown: true });
+      const brokenDrawing = legacyDrawing(broken.views, broken.root);
+      const tree = createSquareTree();
+      const drawing = legacyDrawing(tree.views, tree.root);
+      await db.flush();
+
+      expect(await pass()).toMatchObject({ migrated: 1 });
+      expect(Canvas.isCanvas(brokenDrawing.canvas.target)).toBe(false);
+      expect(Canvas.isCanvas(drawing.canvas.target)).toBe(true);
     });
 
     test('an animation that staged the legacy canvas is restaged on the migrated scene, its tracks at element paths', async () => {

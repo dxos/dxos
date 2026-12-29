@@ -21,6 +21,9 @@
   ],
   "references": [
     {
+      "path": "../../common/effect"
+    },
+    {
       "path": "../../common/graph"
     },
     {
@@ -40,6 +43,12 @@
     },
     {
       "path": "../../core/echo/echo"
+    },
+    {
+      "path": "../../core/echo/echo-client"
+    },
+    {
+      "path": "../../core/echo/echo-orm"
     },
     {
       "path": "../../core/echo/echo-react"
@@ -67,6 +76,9 @@
     },
     {
       "path": "../../ui/react-ui"
+    },
+    {
+      "path": "../../ui/react-ui-canvas"
     },
     {
       "path": "../../ui/react-ui-explorer"

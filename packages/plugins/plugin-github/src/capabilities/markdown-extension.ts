@@ -9,10 +9,17 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Project from '@dxos/compute/Project';
 import { type Database, Filter, Obj, Query } from '@dxos/echo';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
-import { Repo, TaskSet } from '@dxos/types';
+import { PullRequest, Repo, TaskSet } from '@dxos/types';
 
 import { GITHUB_SOURCE } from '../constants.ts';
-import { githubLinks, githubReferences, referenceUrl } from '../extensions/index.ts';
+import {
+  PULL_REQUEST_ICON,
+  type PullRequestLinkWatcher,
+  githubLinks,
+  githubReferences,
+  referenceUrl,
+} from '../extensions/index.ts';
+import { pullRequestStateIcon } from '../pull-request.ts';
 
 /** `owner/repo` — what `sync` writes as the name of the TaskSet mirroring a repository. */
 const REPO_NAME = /^[\w.-]+\/[\w.-]+$/;
@@ -52,7 +59,7 @@ export default Capability.makeModule(
           // belongs to no project.
           const mirrored = watchMirroredRepos(db);
           return [
-            githubLinks(),
+            githubLinks({ watchPullRequest: createPullRequestLinkWatcher(db) }),
             githubReferences({
               resolve: (number) => {
                 const repo = projectRepo(db, object) ?? mirrored.single();
@@ -141,6 +148,41 @@ const watchMirroredRepos = (db: Database.Database) => {
     },
   };
 };
+
+/**
+ * Follows the space's stored `PullRequest` for `reference`, falling back to the open-PR glyph until
+ * the pull request is in the database and re-colouring the chip whenever its `state` changes.
+ */
+export const createPullRequestLinkWatcher =
+  (db: Database.Database): PullRequestLinkWatcher =>
+  ({ owner, repo, number }, onChange) => {
+    onChange({ icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames });
+    let unsubscribeObject: (() => void) | undefined;
+    const unsubscribeQuery = db
+      .query(Query.select(Filter.type(PullRequest.PullRequest, { owner, repo, number })))
+      .subscribe(
+        ({ results }) => {
+          unsubscribeObject?.();
+          unsubscribeObject = undefined;
+          const [pullRequest] = results;
+          if (!pullRequest) {
+            onChange({ icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames });
+            return;
+          }
+          const report = () => {
+            const { icon, classNames } = pullRequestStateIcon(pullRequest.state);
+            onChange({ icon, iconClassNames: classNames });
+          };
+          unsubscribeObject = Obj.subscribe(pullRequest, report);
+          report();
+        },
+        { fire: true },
+      );
+    return () => {
+      unsubscribeObject?.();
+      unsubscribeQuery();
+    };
+  };
 
 const isMirrored = (taskSet: TaskSet.TaskSet): boolean =>
   Obj.getMeta(taskSet).keys.some(({ source }) => source === GITHUB_SOURCE);

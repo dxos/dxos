@@ -71,15 +71,22 @@ const nameMatcher = (name: string): RegExp => {
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${words}(?![\\p{L}\\p{M}\\p{N}])`, 'iu');
 };
 
-/**
- * Finds the space's people and organizations that a text names, so that a fact about one is stored under its object and
- * type. Only those are shown to the model, since an address book can hold thousands.
- */
-export const makeEntityFinder = Effect.fnUntraced(function* (people: readonly Person.Person[]) {
-  const organizations = yield* Database.query(Filter.type(Organization.Organization)).run;
+/** Finds which of these people and organizations a text names. */
+export const entityFinder = (
+  people: readonly Person.Person[],
+  organizations: readonly Organization.Organization[],
+): ((text: string) => KnownEntity[]) => {
   const entities = [...people.map(personEntity), ...organizations.map(organizationEntity)].flatMap((entity) =>
     entity ? [{ entity, matchers: [entity.label, ...(entity.aliases ?? [])].map(nameMatcher) }] : [],
   );
   return (text: string): KnownEntity[] =>
     entities.filter(({ matchers }) => matchers.some((matcher) => matcher.test(text))).map(({ entity }) => entity);
+};
+
+/**
+ * Finds the space's people and organizations that a text names, so that a fact about one is stored under its object and
+ * type. Only those are shown to the model, since an address book can hold thousands.
+ */
+export const makeEntityFinder = Effect.fnUntraced(function* (people: readonly Person.Person[]) {
+  return entityFinder(people, yield* Database.query(Filter.type(Organization.Organization)).run);
 });

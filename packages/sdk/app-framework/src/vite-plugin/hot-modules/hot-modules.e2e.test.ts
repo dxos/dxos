@@ -140,6 +140,8 @@ describe.skipIf(!hasBrowser)('hot module replacement', { timeout: 120_000 }, () 
 
     server = await createServer({
       root: dir,
+      // Not under the linked `node_modules`, where servers running at once overwrite each other's dependencies.
+      cacheDir: path.join(dir, '.vite'),
       configFile: false,
       logLevel: 'error',
       plugins: [hotModulesPlugin()],

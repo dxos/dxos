@@ -199,6 +199,9 @@
       "path": "packages/core/echo/echo-native/tsconfig.json"
     },
     {
+      "path": "packages/core/echo/echo-orm/tsconfig.json"
+    },
+    {
       "path": "packages/core/echo/echo-panproto/tsconfig.json"
     },
     {
@@ -275,6 +278,9 @@
     },
     {
       "path": "packages/core/compute/functions-testing/tsconfig.json"
+    },
+    {
+      "path": "packages/apps/github-redirect-crx/tsconfig.json"
     },
     {
       "path": "packages/common/graph/tsconfig.json"
@@ -1073,6 +1079,9 @@
     },
     {
       "path": "packages/stories/stories-meeting/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-orm/tsconfig.json"
     },
     {
       "path": "packages/stories/stories-projects/tsconfig.json"

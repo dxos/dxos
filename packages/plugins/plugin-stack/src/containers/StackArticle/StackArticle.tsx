@@ -147,7 +147,7 @@ export const StackArticle = ({ attendableId, subject: collection }: StackArticle
             data-testid='stack.addSection'
             onClick={handleAddSection}
           />
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <ActionMenu actions={optionsMenu}>
             <Button.Root
               icon='ph--dots-three-vertical--regular'

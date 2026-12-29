@@ -250,6 +250,7 @@ export const recipes = {
   toolbarGap: () => 'dx-toolbar-gap',
   toolbarLink: () => `dx-toolbar-link ${FOCUS_RING}`,
   toolbarScroll: () => 'dx-toolbar-scroll',
+  toolbarSpacer: () => 'dx-toolbar-spacer',
   toolbarText: () => 'dx-toolbar-text',
   tooltipContent: () => 'dx-tooltip',
   tooltipPositioner: () => 'dx-tooltip-positioner',

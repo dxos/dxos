@@ -11,6 +11,7 @@ import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { ClientPlugin } from '@dxos/plugin-client/testing';
 import * as PreviewCapabilities from '@dxos/plugin-preview/PreviewCapabilities';
 import * as PreviewEvents from '@dxos/plugin-preview/PreviewEvents';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
@@ -127,7 +128,7 @@ const meta = {
     // No PreviewPlugin: its popover module would answer the anchors too, through the deck's layout
     // operation, which has no handler here. The start event alone activates this plugin's resolver.
     withPluginManager({
-      plugins: [...CorePlugins.make(), GitHubPlugin.make(), FixtureLinkSourcePlugin()],
+      plugins: [...CorePlugins.make(), ClientPlugin.make({}), GitHubPlugin.make(), FixtureLinkSourcePlugin()],
       setupEvents: [PreviewEvents.Start],
     }),
   ],

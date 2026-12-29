@@ -17,6 +17,7 @@ import {
   toMarkdownTable,
 } from '../model/index.ts';
 import { createBasicExtensions } from './basic.ts';
+import { createEmptyTable, tablePlacement } from './table.ts';
 
 const firstTable = (html: string): Plot => {
   const state = GardState.create({ doc: html, config: createBasicExtensions({ tables: true }) });
@@ -48,6 +49,31 @@ const html = [
 ].join('');
 
 describe('table', () => {
+  test('a new table goes after the top-level block of the caret, or in place of an empty paragraph', ({ expect }) => {
+    const place = (doc: string, anchor: number) => {
+      const state = GardState.create({
+        doc,
+        selection: { anchor },
+        config: createBasicExtensions({ tables: true }),
+      });
+      const starts = state.doc.content.reduce<number[]>(
+        (starts, node, index) => {
+          return [...starts, starts[index] + node.length];
+        },
+        [0],
+      );
+      const { from, to } = tablePlacement(state);
+      const inserted = state.update({ changes: { from, to, insert: [createEmptyTable(state)] } }).state.doc;
+      return [starts.indexOf(from), starts.indexOf(to), ...inserted.content.map((node) => node.name)];
+    };
+    const doc = '<h1>Title</h1><ul><li><p>One</p></li><li><p>Two</p></li></ul><p>Last</p>';
+    expect(place(doc, 1)).toEqual([1, 1, 'Heading', 'Table', 'BulletList', 'Paragraph']);
+    // In the first item of the list.
+    expect(place(doc, 11)).toEqual([2, 2, 'Heading', 'BulletList', 'Table', 'Paragraph']);
+    expect(place('<p>Only</p>', 2)).toEqual([1, 1, 'Paragraph', 'Table']);
+    expect(place('<p></p>', 1)).toEqual([0, 1, 'Table']);
+  });
+
   test('table as markdown', ({ expect }) => {
     expect(toMarkdownTable(firstTable(html))).toEqual({
       header: ['Crop', 'Season'],

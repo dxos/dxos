@@ -41,7 +41,8 @@ export default Capability.makeModule(
       }),
     );
 
-    return [];
+    // The actions follow the agents through `manager`; the empty contribution covers the declared capability.
+    return Capability.contributeAll(TasksCapabilities.TaskAction, []);
   }),
 );
 

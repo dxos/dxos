@@ -7,6 +7,7 @@ import { getChunks } from '@codemirror/merge';
 import {
   type ChangeDesc,
   EditorSelection,
+  type EditorState,
   type Extension,
   StateEffect,
   StateField,
@@ -427,7 +428,7 @@ const handleCommentClick = EditorView.domEventHandlers({
     // Select the clicked thread in the editor (moves the caret into the range so the proximity tracker
     // keeps it current) and notify the app for deliberate-click behaviour (e.g. reveal in a companion).
     scrollCommentIntoView(view, id);
-    view.state.facet(optionsFacet).onActivate?.(id);
+    view.state.facet(optionsFacet)?.onActivate?.(id);
     return true;
   },
 });
@@ -580,7 +581,13 @@ const restoreCommentEffect = StateEffect.define<TrackedComment>({
   map: mapTrackedComment,
 });
 
-const optionsFacet = singleValueFacet<CommentsOptions>();
+const optionsFacet = singleValueFacet<CommentsOptions, CommentsOptions | undefined>();
+
+/** Whether `createComment` can make a comment here: the editor has `comments()`, which takes new ones. */
+export const canCreateComment = (state: EditorState): boolean => {
+  const options = state.facet(optionsFacet);
+  return !!options?.onCreate && !options.readonly;
+};
 
 /**
  * Create comment thread action.
@@ -588,7 +595,7 @@ const optionsFacet = singleValueFacet<CommentsOptions>();
 export const createComment: Command = (view) => {
   const options = view.state.facet(optionsFacet);
   // Comment creation is prohibited on this surface (e.g. a suggestion branch).
-  if (options.readonly) {
+  if (!options || options.readonly) {
     return false;
   }
 

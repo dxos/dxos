@@ -159,7 +159,13 @@ const config: Plugin.PluginConfig<ClientOptions.ClientPluginOptions> = Plugin.co
         () => import('./src/capabilities/react-context.tsx', { with: { type: 'module-url' } }),
       ),
       AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
-        roles: [AppSurface.Article, AppSurface.ContactPicker, AppSurface.Dialog, AppSurface.SpaceInvitation],
+        roles: [
+          AppSurface.Article,
+          AppSurface.ContactPicker,
+          AppSurface.Dialog,
+          AppSurface.EmailInvitation,
+          AppSurface.SpaceInvitation,
+        ],
       }),
       // Swarm-backed remote trace source (DX-1125). Collected when the process-manager runtime is built.
       Capability.lazyModule(

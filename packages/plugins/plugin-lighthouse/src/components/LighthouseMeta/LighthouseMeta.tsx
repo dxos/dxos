@@ -748,7 +748,7 @@ export const LighthouseMeta = ({
                 </Tabs.Trigger>
               ))}
             </Tabs.List>
-            <Toolbar.Separator variant='gap' />
+            <Toolbar.Spacer />
             {tab !== 'storage' && (
               <Input.Root
                 placeholder={t('meta-filter.placeholder')}

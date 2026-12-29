@@ -3,7 +3,7 @@
 //
 
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
-import * as Effect from 'effect/Effect';
+import * as Context from 'effect/Context';
 import * as Layer from 'effect/Layer';
 import { useContext, useEffect, useMemo, useState } from 'react';
 
@@ -14,17 +14,14 @@ import { AiSession } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import * as SqlService from '@dxos/compute/SqlService';
 import type * as Trajectory from '@dxos/compute/Trajectory';
-import { Database, Obj, Ref, Registry } from '@dxos/echo';
-import { useObject } from '@dxos/echo-react';
-import * as EffectEx from '@dxos/effect/EffectEx';
+import { Database, Filter, Obj, Ref, Registry } from '@dxos/echo';
+import { useObject, useQuery } from '@dxos/echo-react';
 import { log } from '@dxos/log';
-import * as UiHooks from '@dxos/react-ui/Hooks';
 
 import { Assistant } from '#types';
 
-import { type AiServicePreset, LiveChatModel } from '../chat-model/index.ts';
+import { type AiServicePreset, LiveChatModel, feedTrajectory } from '../chat-model/index.ts';
 
 export type UseChatModelProps = {
   db?: Database.Database;
@@ -61,28 +58,28 @@ export const useChatModel = ({
   const feed = Obj.getReactiveOrUndefined(feedSnapshot);
 
   const [session, setSession] = useState<AiSession.Session>();
-  UiHooks.useAsyncEffect(async () => {
+  useEffect(() => {
     if (!db || !chat || !feed) {
       return;
     }
 
-    const runtime = await EffectEx.runAndForwardErrors(
-      Effect.context<Database.Service>().pipe(Effect.provide(Database.layer(db))),
-    );
     const session = new AiSession.Session({
       feed,
-      runtime,
+      runtime: Context.make(Database.Service, Database.makeService(db)),
       registry: observableRegistry,
     });
-    const openedAt = performance.now();
-    await session.open();
-    log('session opened', { chat: chat.id, duration: Math.round(performance.now() - openedAt) });
+    // Used while it opens: the thread does not need the session's bindings, and what does need them waits.
     setSession(session);
+    const openedAt = performance.now();
+    const opening = session.open().then(
+      () => log('session opened', { chat: chat.id, duration: Math.round(performance.now() - openedAt) }),
+      (error) => log.catch(error),
+    );
     return () => {
-      void session.close();
       setSession(undefined);
+      void opening.then(() => session.close());
     };
-  }, [db, chat, feed]);
+  }, [db, chat, feed, observableRegistry]);
 
   const serviceBroker = Hooks.useCapability(Capabilities.ServiceBroker);
   // Primitives rather than the object, so an inline `sender` literal does not rebuild the chat model each render.
@@ -104,9 +101,6 @@ export const useChatModel = ({
       Registry.Service,
       OpaqueToolkit.OpaqueToolkitProvider,
     ).pipe(Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)));
-    const sqlLayer = ServiceBroker.provide({ space: db.spaceId }, SqlService.SqlService).pipe(
-      Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)),
-    );
 
     log('creating chat model', { preset, model: preset?.model, settings });
     return new LiveChatModel(session, runtime, feed, spaceLayer, {
@@ -121,15 +115,18 @@ export const useChatModel = ({
           ? { ...(senderName ? { name: senderName } : {}), ...(senderDid ? { identityDid: senderDid } : {}) }
           : undefined,
       reportStruggles,
-      sqlLayer,
+      trajectory: feedTrajectory(feed, serviceBroker),
       ...(thread !== undefined ? { thread } : {}),
     });
   }, [runtime, session, registry, preset, chat, feed, db?.spaceId, senderName, senderDid, reportStruggles, thread]);
 
   // A remount (e.g. the user navigated to another page mid-turn) gets a fresh chat model whose
   // active/streaming state starts empty, while the agent process for the feed keeps running;
-  // adopting it restores the running indicator and the streamed blocks.
-  useEffect(() => (readonly ? undefined : chatModel?.adopt()), [chatModel, readonly]);
+  // adopting it restores the running indicator and the streamed blocks. A companion shows its chat before it is saved,
+  // and a chat has no process to adopt until then.
+  const [savedChat] = useQuery(db, chat ? Filter.id(chat.id) : Filter.nothing());
+  const saved = savedChat !== undefined;
+  useEffect(() => (readonly || !saved ? undefined : chatModel?.adopt()), [chatModel, readonly, saved]);
 
   return chatModel;
 };

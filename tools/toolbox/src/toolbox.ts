@@ -252,6 +252,7 @@ export class Toolbox {
       '@dxos/composer-app',
       '@dxos/composer-crx',
       '@dxos/docs',
+      '@dxos/github-redirect-crx',
       '@dxos/todomvc',
       'tasks',
       '@dxos/testbench-app',

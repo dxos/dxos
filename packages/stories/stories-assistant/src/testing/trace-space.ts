@@ -12,6 +12,7 @@ import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Stream from 'effect/Stream';
 
+import { AiContext } from '@dxos/assistant';
 import { AgentOperation } from '@dxos/assistant-toolkit';
 import { FeedTraceSink, makeProcessSnapshot } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
@@ -292,6 +293,16 @@ const addChat = Effect.fnUntraced(function* (name: string, agent?: Agent.Agent) 
   );
 });
 
+const bindContext = Effect.fnUntraced(function* (chat: Agent.Session, ...objects: Obj.Unknown[]) {
+  const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
+  const runtime = yield* Effect.context<Database.Service>();
+  yield* Effect.promise(() =>
+    new AiContext.Binder({ feed, runtime }).use((binder: AiContext.Binder) =>
+      binder.bind({ objects: objects.map((object) => Ref.make(object)) }),
+    ),
+  );
+});
+
 const addMailbox = (name: string) => Database.add(Mailbox.make({ name }));
 
 // Triggers stay disabled, since the story's own dispatcher would fire them.
@@ -349,6 +360,20 @@ export const agentSessions: TraceScenario = Effect.fnUntraced(function* (trace) 
   trace.call(delegated, MarkdownOperation.Update, { ago: 3 * SECOND });
   const landlord = trace.session(standalone, { ago: 25 * SECOND, state: Process.State.HYBERNATING });
   trace.call(landlord, InboxOperation.DraftEmail, { ago: 4 * SECOND });
+});
+
+/** Two sessions holding one document, each its own way, and a session that holds nothing. */
+export const sessionObjects: TraceScenario = Effect.fnUntraced(function* (trace) {
+  const offsite = yield* Database.add(Project.make({ name: 'Lisbon offsite' }));
+  const companion = yield* addChat('Plan the Lisbon offsite');
+  Agent.linkCompanion({ session: companion, subject: offsite });
+  yield* Agent.addTask(companion, 'Book the venue');
+  const budget = yield* addChat('Budget review');
+  yield* bindContext(budget, offsite, yield* addMailbox('Receipts'));
+  yield* addChat('Reply to the landlord');
+
+  trace.session(companion, { ago: 20 * SECOND });
+  trace.session(budget, { ago: 4 * MINUTE, state: Process.State.IDLE });
 });
 
 /** Script pipelines and the nightly analysis of two mailboxes. */

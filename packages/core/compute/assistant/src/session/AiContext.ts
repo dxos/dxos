@@ -222,6 +222,12 @@ export class Binder extends Resource {
 
   #bindingsQuery: QueryResult.QueryResult<Obj.Unknown> | undefined;
 
+  /** Settles once the first read of the feed's bindings ends; undefined while it does not run. */
+  #reading: Promise<void> | undefined;
+
+  /** Writes that were asked for and have not ended, a failed one included until it ends. */
+  readonly #writing = new Set<Promise<void>>();
+
   /** {@link bindingWriteCount} at the last read of the bindings query. */
   #readWrites = 0;
 
@@ -318,7 +324,41 @@ export class Binder extends Resource {
       this.#pending = [];
       return;
     }
-    await this._follow();
+    const following = this._follow();
+    const done = () => {
+      this.#reading = undefined;
+    };
+    // The caller of `open` gets the failure; a write needs only that the read is over.
+    this.#reading = following.then(done, done);
+    await following;
+  }
+
+  /**
+   * Settles once the bindings the feed already holds are read, if the binder is opening, and at once otherwise. It does
+   * not fail when that read does: `open` reports the failure, and the binder then has only what it is given. A write
+   * waits for it, since the read would otherwise fold over what the write put in the atoms.
+   */
+  async whenRead(): Promise<void> {
+    await this.#reading;
+  }
+
+  /**
+   * Settles once every binding asked for before the call is in the feed, and at once if there is none. It does not fail
+   * when a write does: whoever asked for the write gets that. A prompt waits for it, since its agent reads the feed.
+   */
+  async whenWritten(): Promise<void> {
+    await Promise.allSettled(this.#writing);
+  }
+
+  /** Runs a write after the first read of the feed's bindings, or at once when none runs, and tracks it until it ends. */
+  #track(write: () => Promise<void>): Promise<void> {
+    const writing = this.#reading ? this.#reading.then(write) : write();
+    this.#writing.add(writing);
+    const done = () => {
+      this.#writing.delete(writing);
+    };
+    void writing.then(done, done);
+    return writing;
   }
 
   /**
@@ -517,7 +557,11 @@ export class Binder extends Resource {
     this._registry.set(this._connections, new Map());
   }
 
-  async bind({ skills, objects }: BindingProps): Promise<void> {
+  async bind(props: BindingProps): Promise<void> {
+    await this.#track(() => this.#bind(props));
+  }
+
+  async #bind({ skills, objects }: BindingProps): Promise<void> {
     const currentSkills = this._registry.get(this._skills);
     const currentObjects = this._registry.get(this._objects);
 
@@ -544,11 +588,14 @@ export class Binder extends Resource {
     });
   }
 
-  async unbind({ skills, objects }: BindingProps): Promise<void> {
-    if (!skills?.length && !objects?.length) {
+  async unbind(props: BindingProps): Promise<void> {
+    if (!props.skills?.length && !props.objects?.length) {
       return;
     }
+    await this.#track(() => this.#unbind(props));
+  }
 
+  async #unbind({ skills, objects }: BindingProps): Promise<void> {
     (skills ?? []).forEach((ref) => this.#bound.skills.delete(refKey(ref.uri)));
     (objects ?? []).forEach((ref) => this.#bound.objects.delete(refKey(ref.uri)));
 
@@ -579,6 +626,10 @@ export class Binder extends Resource {
 
   /** Turns a connection's MCP server on or off for this conversation. */
   async setConnection(connection: Ref.Ref<Obj.Unknown>, enabled: boolean): Promise<void> {
+    await this.#track(() => this.#setConnection(connection, enabled));
+  }
+
+  async #setConnection(connection: Ref.Ref<Obj.Unknown>, enabled: boolean): Promise<void> {
     const key = refKey(connection.uri);
     if (this.getConnections().get(key) === enabled) {
       return;
@@ -838,7 +889,7 @@ const refKey = (uri: URI.URI): URI.URI => {
 };
 
 /** Services the current-session helpers below read the session through. */
-type CurrentSessionServices = Agent.Service | Process.ManagerService | Database.Service;
+type CurrentSessionServices = Process.ManagerService | Database.Service;
 
 /**
  * Runs `use` with a {@link Binder} open on the feed of the session the calling process works for.

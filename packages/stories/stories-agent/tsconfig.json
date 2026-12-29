@@ -22,6 +22,9 @@
       "path": "../../common/effect"
     },
     {
+      "path": "../../common/errors"
+    },
+    {
       "path": "../../common/invariant"
     },
     {
@@ -44,6 +47,12 @@
     },
     {
       "path": "../../core/compute/link"
+    },
+    {
+      "path": "../../core/compute/pipeline"
+    },
+    {
+      "path": "../../core/compute/pipeline-support"
     },
     {
       "path": "../../core/echo/echo"
@@ -88,6 +97,9 @@
       "path": "../../plugins/plugin-illustrator"
     },
     {
+      "path": "../../plugins/plugin-inbox"
+    },
+    {
       "path": "../../plugins/plugin-presenter"
     },
     {
@@ -124,6 +136,9 @@
       "path": "../../sdk/client"
     },
     {
+      "path": "../../sdk/client-services"
+    },
+    {
       "path": "../../sdk/react-client"
     },
     {
@@ -136,6 +151,9 @@
       "path": "../../ui/react-ui"
     },
     {
+      "path": "../../ui/react-ui-dnd"
+    },
+    {
       "path": "../../ui/react-ui-attention"
     },
     {
@@ -143,6 +161,18 @@
     },
     {
       "path": "../../ui/react-ui-form"
+    },
+    {
+      "path": "../../ui/react-ui-list"
+    },
+    {
+      "path": "../../ui/react-ui-menu"
+    },
+    {
+      "path": "../../ui/react-ui-task"
+    },
+    {
+      "path": "../../ui/react-ui-trace"
     },
     {
       "path": "../../ui/ui-editor"

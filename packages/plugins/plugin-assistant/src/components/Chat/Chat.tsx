@@ -993,7 +993,12 @@ const ChatContextDrawer = () => {
   const { chat, db, chatModel } = useChatContext(CHAT_CONTEXT_DRAWER_NAME);
   return (
     <div className='flex flex-col gap-1 p-1' data-testid='assistant.details'>
-      {chat && <Surface.Surface type={AssistantSurface.ChatDetails} data={{ chat, db, context: chatModel?.context }} />}
+      {chat && (
+        <Surface.Surface
+          type={AssistantSurface.ChatDetails}
+          data={{ chat, db, context: chatModel?.context, chatModel }}
+        />
+      )}
     </div>
   );
 };

@@ -125,7 +125,7 @@ export const Toolbar = ({
             <Icon.Icon icon='ph--users--regular' />
             <div>{participants}</div>
           </Layout.Flex>
-        )) || <UiToolbar.Separator variant='gap' />}
+        )) || <UiToolbar.Spacer />}
         {invite}
 
         {inRoom && (

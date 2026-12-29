@@ -81,6 +81,51 @@ describe('githubLinks', () => {
     expect(found[0]._label).toBe('the fix');
   });
 
+  test('a watched pull request chip updates its icon as the pull request state changes', ({ expect }) => {
+    let listener: ((target: { icon?: string; iconClassNames?: string }) => void) | undefined;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: 'Merged: [#14914](https://github.com/dxos/dxos/pull/14914)',
+        extensions: [
+          createMarkdownExtensions(),
+          githubLinks({
+            watchPullRequest: (reference, onChange) => {
+              expect(reference).toEqual({ owner: 'dxos', repo: 'dxos', number: 14914 });
+              listener = onChange;
+              onChange({ icon: 'ph--git-pull-request--regular', iconClassNames: 'text-green-text' });
+              return () => {};
+            },
+          }),
+        ],
+      }),
+      parent: document.createElement('div'),
+    });
+    forceParsing(view, view.state.doc.length, 5_000);
+
+    let anchorWidget: AnchorWidget | undefined;
+    for (const source of view.state.facet(EditorView.decorations)) {
+      const set = typeof source === 'function' ? source(view) : source;
+      if (!set) {
+        continue;
+      }
+      for (const { value } of decorationSetToArray(set)) {
+        if (value.spec?.widget instanceof AnchorWidget) {
+          anchorWidget = value.spec.widget;
+        }
+      }
+    }
+    if (!anchorWidget) {
+      throw new Error('Expected AnchorWidget decoration.');
+    }
+    const dom = anchorWidget.toDOM(view);
+    expect(dom.querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--git-pull-request--regular');
+
+    listener?.({ icon: 'ph--git-merge--regular', iconClassNames: 'text-purple-text' });
+    expect(dom.querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--git-merge--regular');
+    expect(dom.querySelector('dx-icon')?.getAttribute('class')).toContain('text-purple-text');
+    view.destroy();
+  });
+
   test('a host-provided link widget receives the parsed parts with the link props', ({ expect }) => {
     const found = widgets<TestWidget>('Fixed in [#7](https://github.com/dxos/dxos/issues/7).', {
       factory: (props) => new TestWidget(props),

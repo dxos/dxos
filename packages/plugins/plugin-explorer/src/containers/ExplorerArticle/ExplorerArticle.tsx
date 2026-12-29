@@ -28,15 +28,25 @@ import { useGraphModel } from '#hooks';
 import { type Graph } from '#types';
 
 import { ExplorerNamespace } from '../../namespace.ts';
+import { SpaceBrowser } from './SpaceBrowser.tsx';
+import { SpaceSchema } from './SpaceSchema.tsx';
 
-/** The article's views: the SVG layouts plus the hypercube, which renders cards rather than a projector. */
-export type ExplorerArticleView = ExplorerArticleVariant | 'hypercube';
+/**
+ * The article's views: the SVG layouts, the hypercube, which renders cards rather than a projector, the schema, which
+ * draws the types of the space rather than its objects, and the browser, which lists the objects in columns.
+ */
+export type ExplorerArticleView = ExplorerArticleVariant | 'hypercube' | 'schema' | 'browser';
 
 const HYPERCUBE_VIEW = { value: 'hypercube', icon: 'ph--cube--regular', label: 'Hypercube' } as const;
 
-const VIEWS = [...VARIANTS, HYPERCUBE_VIEW];
+const SCHEMA_VIEW = { value: 'schema', icon: 'ph--tree-structure--regular', label: 'ERD' } as const;
 
-const isView = (value: unknown): value is ExplorerArticleView => value === HYPERCUBE_VIEW.value || isVariant(value);
+const BROWSER_VIEW = { value: 'browser', icon: 'ph--columns--regular', label: 'Browser' } as const;
+
+const VIEWS = [...VARIANTS, HYPERCUBE_VIEW, SCHEMA_VIEW, BROWSER_VIEW];
+
+const isView = (value: unknown): value is ExplorerArticleView =>
+  value === HYPERCUBE_VIEW.value || value === SCHEMA_VIEW.value || value === BROWSER_VIEW.value || isVariant(value);
 
 export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph>;
 
@@ -135,7 +145,15 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
           </Toolbar.Root>
         </Panel.Header>
       )}
-      {selected === 'hypercube' ? (
+      {selected === 'schema' ? (
+        <Panel.Body>
+          <SpaceSchema db={db} classNames='dx-base-surface h-full' />
+        </Panel.Body>
+      ) : selected === 'browser' ? (
+        <Panel.Body>
+          <SpaceBrowser db={db} classNames='dx-base-surface h-full' />
+        </Panel.Body>
+      ) : selected === 'hypercube' ? (
         <Panel.Body>
           <HypercubeView
             classNames='dx-base-surface h-full'

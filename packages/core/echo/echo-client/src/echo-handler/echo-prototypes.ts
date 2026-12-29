@@ -109,7 +109,7 @@ import {
   toEffectSchema,
 } from '@dxos/echo/internal';
 import { invariant } from '@dxos/invariant';
-import { EID, EntityId, type URI } from '@dxos/keys';
+import { EFK, EID, EntityId, type URI } from '@dxos/keys';
 import { deepMapValues, defaultMap } from '@dxos/util';
 
 import * as Doc from '../automerge/Doc.ts';
@@ -544,11 +544,13 @@ const toJSON = (self: ProxyTarget): ObjectJSON => {
 
   const sourceRef = target[symbolInternals].getSource();
   if (sourceRef) {
-    obj[ATTR_RELATION_SOURCE] = EID.tryParse(EncodedReference.toURI(sourceRef));
+    const sourceUri = EncodedReference.toURI(sourceRef);
+    obj[ATTR_RELATION_SOURCE] = EID.tryParse(sourceUri) ?? EFK.tryParse(sourceUri);
   }
   const targetRef = target[symbolInternals].getTarget();
   if (targetRef) {
-    obj[ATTR_RELATION_TARGET] = EID.tryParse(EncodedReference.toURI(targetRef));
+    const targetUri = EncodedReference.toURI(targetRef);
+    obj[ATTR_RELATION_TARGET] = EID.tryParse(targetUri) ?? EFK.tryParse(targetUri);
   }
 
   Object.assign(

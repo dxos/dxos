@@ -79,7 +79,7 @@ export const Transport = ({ playback, chapters, downloads, onFullscreen, hasVide
               ))}
             </Select.Content>
           </Select.Root>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root
             variant='ghost'
             icon={playback.muted || playback.volume === 0 ? 'ph--speaker-x--regular' : 'ph--speaker-high--regular'}
@@ -105,7 +105,7 @@ export const Transport = ({ playback, chapters, downloads, onFullscreen, hasVide
           />
         </>
       )}
-      {downloads.length > 0 && <Toolbar.Separator />}
+      {downloads.length > 0 && <Toolbar.Gap />}
       {downloads.map((download) => (
         <Toolbar.Link
           key={download.href}

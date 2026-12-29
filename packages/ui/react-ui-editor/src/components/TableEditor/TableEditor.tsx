@@ -565,7 +565,7 @@ const TableEditorToolbar = ({ classNames, actions }: TableEditorToolbarProps) =>
             }
           },
         )
-        .separator('line')
+        .gap()
         .group(
           'align',
           {

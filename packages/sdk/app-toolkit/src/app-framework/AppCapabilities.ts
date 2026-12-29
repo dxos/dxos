@@ -509,7 +509,7 @@ export const CommentScope = Capability$.make<CommentScope>()('org.dxos.app-frame
  * the text of the turn's final reply (absent when the turn produced none), which the review plugin posts to the thread.
  * Contributed by the assistant, so the review plugin owns threads without depending on any AI stack.
  */
-export type CommentAgentRunner = Readonly<{
+export type CommentsAgentRunner = Readonly<{
   run: (input: {
     thread: Thread.Thread;
     subject: Obj.Unknown;
@@ -522,8 +522,8 @@ export type CommentAgentRunner = Readonly<{
 /**
  * @category Capability
  */
-export const CommentAgentRunner = Capability$.make<CommentAgentRunner>()(
-  'org.dxos.app-framework.capability.commentAgentRunner',
+export const CommentsAgentRunner = Capability$.make<CommentsAgentRunner>()(
+  'org.dxos.app-framework.capability.commentsAgentRunner',
 );
 
 /**
@@ -548,29 +548,6 @@ export type ChatAgentRunner = Readonly<{
     onStatus?: (status: string) => void;
   }) => Effect$.Effect<string | undefined, Error, Capability$.Service>;
 }>;
-
-/**
- * Asks an object's companion chat something on the user's behalf, starting that chat when the object has none, and
- * returns once the turn has settled. The answer is in the chat, and in whatever the agent changed. Contributed by the
- * assistant, so a surface that takes requests in its own content does not depend on any AI stack.
- */
-export type CompanionAgentRunner = Readonly<{
-  run: (input: {
-    /** The object whose companion chat is asked. */
-    subject: Obj.Unknown;
-    /** What the user wrote, which the chat shows. */
-    prompt: string;
-    /** Where and how to answer, which the chat keeps folded away. */
-    context?: string;
-  }) => Effect$.Effect<void, Error, Capability$.Service>;
-}>;
-
-/**
- * @category Capability
- */
-export const CompanionAgentRunner = Capability$.make<CompanionAgentRunner>()(
-  'org.dxos.app-framework.capability.companionAgentRunner',
-);
 
 export type ChatAgentMessage = Readonly<{ author?: string; text: string }>;
 

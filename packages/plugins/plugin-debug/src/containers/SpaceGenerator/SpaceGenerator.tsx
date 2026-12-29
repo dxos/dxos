@@ -295,7 +295,7 @@ const useSpaceGeneratorMenu = ({
           { label: 'Collect garbage', icon: 'ph--recycle--regular', testId: 'spaceGenerator.collectGarbage' },
           handleCollectGarbage,
         )
-        .separator('gap')
+        .spacer()
         .build(),
     [updateInfo, handleReset, handleCollectGarbage],
   );

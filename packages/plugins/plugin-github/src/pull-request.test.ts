@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { PullRequest } from '@dxos/types';
 
-import { pullRequestChanges, toPullRequestProps } from './pull-request.ts';
+import { pullRequestChanges, pullRequestStateIcon, toPullRequestProps } from './pull-request.ts';
 import { type GitHubApi } from './services/index.ts';
 
 const reference = { owner: 'dxos', repo: 'dxos', number: 13031 };
@@ -55,6 +55,25 @@ describe('pullRequestChanges', () => {
 
   test('a field the payload leaves out is kept, not cleared', () => {
     expect(pullRequestChanges(stored('Stored description.'), pull({ body: null }))).toEqual({});
+  });
+
+  test('maps pull request state to its matching glyph and colour', () => {
+    expect(pullRequestStateIcon('open')).toEqual({
+      icon: 'ph--git-pull-request--regular',
+      classNames: 'text-green-text',
+    });
+    expect(pullRequestStateIcon('draft')).toEqual({
+      icon: 'ph--git-pull-request--regular',
+      classNames: 'text-fg-muted',
+    });
+    expect(pullRequestStateIcon('merged')).toEqual({
+      icon: 'ph--git-merge--regular',
+      classNames: 'text-purple-text',
+    });
+    expect(pullRequestStateIcon('closed')).toEqual({
+      icon: 'ph--x-circle--regular',
+      classNames: 'text-red-text',
+    });
   });
 });
 

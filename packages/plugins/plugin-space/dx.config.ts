@@ -159,6 +159,7 @@ const config: Plugin.PluginConfig<SpaceSchema.SpacePluginOptions> = Plugin.confi
       roles: [
         SpaceSurface.SpaceHomeContent,
         AppSurface.Article,
+        AppSurface.CardContent,
         AppSurface.CardMasonry,
         // Not MEMBERS_COMPANION_ID: importing it would pull ECHO into the config.
         AppSurface.deckCompanion('members'),
