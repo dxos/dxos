@@ -98,6 +98,7 @@ const GITHUB_SYNC_CRON = '*/3 * * * *';
 
 const sync: ConnectorSpec.ConnectorEntry['sync'] = {
   operation: GitHubOperation.SyncGitHubRepositories,
+  targetsLabel: 'repositories',
   getTargets: GitHubOperation.GetGitHubRepositories,
   materializeTarget: GitHubOperation.MaterializeGitHubTarget,
   optionsSchema: GitHubOperation.SyncOptions,

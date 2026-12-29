@@ -15,13 +15,14 @@ import { log } from '@dxos/log';
 import * as Button from '@dxos/react-ui/Button';
 import * as Dialog from '@dxos/react-ui/Dialog';
 import * as UiHooks from '@dxos/react-ui/Hooks';
-import * as Layout from '@dxos/react-ui/Layout';
+import * as Icon from '@dxos/react-ui/Icon';
 import * as Listbox from '@dxos/react-ui/Listbox';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Status from '@dxos/react-ui/Status';
 import * as SystemButton from '@dxos/react-ui/SystemButton';
 import { osTranslations } from '@dxos/ui-theme';
 
+import { useConnector } from '#hooks';
 import { ConnectorCoordination, ConnectorSpec } from '#types';
 
 import { ConnectorNamespace } from '../../namespace.ts';
@@ -44,6 +45,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
   const { t } = UiHooks.useTranslation(ConnectorNamespace.key);
   const { invokePromise } = Hooks.useOperationInvoker();
   const manager = PluginManagerProvider.usePluginManager();
+  const connector = useConnector(connection.connectorId);
 
   const db = Obj.getDatabase(connection);
   const allCursors = useQuery(db, Filter.type(Cursor.Cursor));
@@ -60,7 +62,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     [availableTargets, bound, t],
   );
 
-  const { getEdits, selected, select, selectAll, selectNone } = useTargetEdits(targets, bound);
+  const { getEdits, selected, select } = useTargetEdits(targets, bound);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
@@ -110,25 +112,18 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
         </Dialog.CloseTrigger>
       </Dialog.Header>
       <Dialog.Body>
-        <Dialog.Description>{t('sync-targets-dialog.description')}</Dialog.Description>
-
-        {targets.length > 0 && (
-          <Layout.Flex gap='sm' classNames='py-form-gap'>
-            <Button.Root onClick={selectAll} disabled={submitting}>
-              {t('select-all.label')}
-            </Button.Root>
-            <Button.Root onClick={selectNone} disabled={submitting}>
-              {t('select-none.label')}
-            </Button.Root>
-          </Layout.Flex>
-        )}
+        <Dialog.Description>
+          {t('sync-targets-dialog.description', {
+            targets: connector?.sync?.targetsLabel ?? t('sync-targets.label'),
+          })}
+        </Dialog.Description>
 
         {targets.length === 0 ? (
           <Status.Empty>{t('no-available-targets.message')}</Status.Empty>
         ) : (
           <ScrollArea.Root>
             <ScrollArea.Viewport>
-              {/* A multiple-selection listbox: each row toggles its target and shows a check while selected. */}
+              {/* A multiple-selection listbox: each row toggles its target; the leading circle is checked while selected. */}
               <Listbox.Root
                 items={targetItems}
                 selectionMode='multiple'
@@ -139,7 +134,13 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
                 <Listbox.Content aria-label={t('sync-targets-dialog.title')}>
                   {targetItems.map((item) => (
                     <Listbox.Item key={item.value} item={item}>
-                      <Listbox.ItemIndicator />
+                      <Listbox.ItemIcon>
+                        {selected.includes(item.value) ? (
+                          <Icon.Icon icon='ph--check-circle--regular' valence='success' />
+                        ) : (
+                          <Icon.Icon icon='ph--circle--regular' tone='subtle' />
+                        )}
+                      </Listbox.ItemIcon>
                       <Listbox.ItemText />
                       {item.description && <Listbox.ItemDescription />}
                     </Listbox.Item>
