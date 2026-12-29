@@ -4,7 +4,16 @@
 
 import { Compartment, type Extension } from '@codemirror/state';
 import * as Result from 'effect/Result';
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { type Query } from '@dxos/echo';
 import { OQL } from '@dxos/echo-query';
@@ -40,7 +49,8 @@ export const OqlEditor = forwardRef<EditorController, OqlEditorProps>(
     // The view reads these through refs, since rebuilding its extensions recreates it and drops the edited text.
     const optionsRef = useRef(options);
     const onQueryChangeRef = useRef(onQueryChange);
-    useEffect(() => {
+    // A layout effect, so an edit a parent makes from its own layout effect reaches the committed callback.
+    useLayoutEffect(() => {
       onQueryChangeRef.current = onQueryChange;
     }, [onQueryChange]);
 
@@ -81,14 +91,13 @@ export const OqlEditor = forwardRef<EditorController, OqlEditorProps>(
 
     // The same text can compile differently, or fail, against new options.
     useEffect(() => {
-      if (optionsRef.current === options) {
+      // Recorded only once there is a view, so options that change before it exists are still reported.
+      if (!view || optionsRef.current === options) {
         return;
       }
       optionsRef.current = options;
-      if (view) {
-        view.dispatch({ effects: refreshDiagnostics.of(null) });
-        onQueryChangeRef.current?.(OQL.toQuery(view.state.doc.toString(), options));
-      }
+      view.dispatch({ effects: refreshDiagnostics.of(null) });
+      onQueryChangeRef.current?.(OQL.toQuery(view.state.doc.toString(), options));
     }, [view, options]);
 
     return (

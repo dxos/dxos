@@ -187,7 +187,7 @@ const createValue = <S extends Type.AnyObj>(
     } = typeof annotation === 'string' ? { generator: annotation } : annotation;
     if (!property.isOptional || force || randomBoolean(probability)) {
       const fn = getDeep<(...args: any[]) => any>(generator, generatorName.split('.'));
-      if (!fn) {
+      if (typeof fn !== 'function') {
         log.warn('unknown generator', { generatorName });
       } else {
         return fn(...args);

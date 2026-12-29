@@ -370,7 +370,7 @@ class Parser {
     }
     if (token.kind === 'number') {
       this.#next();
-      return { kind: 'literal', value: Number(token.text), span: token.span };
+      return { kind: 'literal', value: this.#finite(token), span: token.span };
     }
     if (token.kind === 'keyword' && (token.text === 'TRUE' || token.text === 'FALSE')) {
       this.#next();
@@ -463,7 +463,21 @@ class Parser {
       this.#fail(['non-negative integer'], token);
     }
     this.#next();
-    return Number(token.text);
+    return this.#finite(token);
+  }
+
+  /** The token's value; digits past the double range read as infinity, which no text can spell back. */
+  #finite(token: Token): number {
+    const value = Number(token.text);
+    if (!Number.isFinite(value)) {
+      throw new ParseError({
+        message: 'the number is too large',
+        expected: [],
+        found: this.#raw(token),
+        span: token.span,
+      });
+    }
+    return value;
   }
 
   #nested<T>(token: Token, parse: () => T): T {

@@ -396,8 +396,13 @@ const toId = (value: Value, options: CompileOptions): string => {
 /** The filter a predicate puts on its property; undefined for a predicate that is not on a property. */
 const leafOf = (expr: Expr, options: CompileOptions): QueryAST.Filter | undefined => {
   switch (expr.kind) {
-    case 'compare':
+    case 'compare': {
+      // The engine's matcher compares references by identity for every operator but `=`.
+      if (expr.operator !== 'eq' && expr.value.kind === 'param' && Ref.isRef(options.params?.[expr.value.index - 1])) {
+        fail('a reference parameter supports = only', expr.value.span);
+      }
       return { type: 'compare', operator: expr.operator, value: resolveValue(expr.value, options) };
+    }
     case 'in-set':
       return { type: 'in', values: expr.values.map((value) => resolveValue(value, options)) };
     case 'in-query': {
