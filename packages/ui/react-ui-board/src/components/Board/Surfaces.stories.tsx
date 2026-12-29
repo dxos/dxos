@@ -282,3 +282,36 @@ export const Test: Story = {
     await expect(await restingPosition(diagramTile)).toEqual(position);
   },
 };
+
+/** The caret stays at the pointer where the browser reports a selection only after the editor's own update, 10 ms in. */
+export const LateSelectionTest: Story = {
+  play: async ({ canvasElement }) => {
+    const late = (event: Event) => {
+      if (event.isTrusted) {
+        event.stopImmediatePropagation();
+        setTimeout(() => document.dispatchEvent(new Event('selectionchange')), 60);
+      }
+    };
+    window.addEventListener('selectionchange', late, true);
+    try {
+      const documentTile = tile(canvasElement, 'document');
+      const step = await within(documentTile).findByText(/Step 3:/);
+      // Selected first, as that moves the text under the pointer.
+      await userEvent.click(documentTile);
+      await restingPosition(documentTile);
+      const { left, top } = step.getBoundingClientRect();
+      await userEvent.pointer({
+        target: documentTile,
+        keys: '[MouseLeft][MouseLeft]',
+        coords: { clientX: left + 1, clientY: top + 8 },
+      });
+      const editor = documentTile.querySelector<HTMLElement>('.cm-content');
+      await expect(editor).toHaveFocus();
+      // Past both the editor's update and the late event.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await expect(step.contains(document.getSelection()?.anchorNode ?? null)).toBe(true);
+    } finally {
+      window.removeEventListener('selectionchange', late, true);
+    }
+  },
+};

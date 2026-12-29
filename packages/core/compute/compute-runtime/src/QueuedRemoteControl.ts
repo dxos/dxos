@@ -37,8 +37,8 @@ const DEFAULT_BACKOFF: Backoff = { initial: Duration.seconds(1), max: Duration.m
 /** How long the flusher sits on an empty queue before re-reading it, absent a wake-up. */
 const IDLE_POLL = Duration.seconds(5);
 
-/** Failed processes kept for reads after the host refused their spawn; bounded since nothing else evicts them. */
-const MAX_REJECTED = 64;
+/** Processes kept for reads after they ended here rather than on the host; bounded since nothing else evicts them. */
+const MAX_ENDED = 64;
 
 /** The host's refusal carried by `cause`, as opposed to a failure to reach it. */
 const rejectionOf = (cause: Cause.Cause<unknown>): Error | undefined => {
@@ -114,7 +114,9 @@ export interface Queued extends RemoteProcessManager.Control {
  *   rather than starting a second one.
  * - `submitInput` buffers the (already encoded) input in the queue, in order.
  * - `terminate` publishes `TERMINATING` at once. If the process's own spawn has not been delivered
- *   yet the whole group is dropped instead — there is nothing on the host to terminate.
+ *   yet the whole group is dropped instead — there is nothing on the host to terminate — and the process
+ *   reads as TERMINATED. A spawn on its way to the host at that moment may have started the process, so it
+ *   stays queued with the terminate behind it; repeating it is safe, and yields the pid to terminate.
  * - Reads (`status`, `list`, `readEvents`) answer from the host and fall back to the local view when
  *   it is unreachable, with the local view taking precedence for a process whose queued command the
  *   host has not seen yet.
@@ -139,8 +141,20 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
     /** Local pid -> host pid, mirrored from the durable alias map so reads can resolve synchronously. */
     const aliases = new Map<Process.ID, Process.ID>();
     const localPids = new Map<Process.ID, Process.ID>();
-    /** Processes whose spawn the host refused, or that it lost, by local pid: a FAILED snapshot and the reason. */
-    const rejected = new Map<Process.ID, { readonly snapshot: RemoteProcessManager.Snapshot; readonly error: Error }>();
+    /**
+     * Processes that ended without the host saying so, by local pid: its final snapshot, and why an input is refused.
+     * FAILED when the host refused the spawn or lost the process, TERMINATED when the spawn was withdrawn undelivered.
+     */
+    const ended = new Map<Process.ID, { readonly snapshot: RemoteProcessManager.Snapshot; readonly error: Error }>();
+    const recordEnd = (snapshot: RemoteProcessManager.Snapshot, error: Error): void => {
+      ended.set(snapshot.pid, { snapshot, error });
+      if (ended.size > MAX_ENDED) {
+        const [oldest] = ended.keys();
+        ended.delete(oldest);
+      }
+    };
+    /** The command the flusher is delivering: the host may have applied it, whatever comes back. */
+    let delivering: string | undefined;
     /** The last snapshot the host reported for each live process, so one the host loses is failed in place. */
     const lastKnown = new Map<Process.ID, RemoteProcessManager.Snapshot>();
     /**
@@ -180,6 +194,9 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
       wake = yield* Deferred.make<void>();
       yield* Deferred.succeed(current, undefined);
     });
+
+    const enqueue = (localPid: Process.ID, id: string, payload: Command['payload']): Effect.Effect<void> =>
+      queue.enqueue({ id, localPid, payload }).pipe(Effect.andThen(signal));
 
     const setAlias = (localPid: Process.ID, remotePid: Process.ID): Effect.Effect<void> =>
       Effect.sync(() => {
@@ -233,7 +250,7 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
         return snapshot;
       });
 
-    /** Keeps a process's failure for reads after it is forgotten, bounded since nothing else evicts it. */
+    /** Keeps a process's failure for reads after it is forgotten. */
     const recordFailure = (base: RemoteProcessManager.Snapshot, error: Error): RemoteProcessManager.Snapshot => {
       const snapshot = {
         ...base,
@@ -241,11 +258,7 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
         error: ErrorCodec.encode(error),
         completedAt: Option.some(Date.now()),
       };
-      rejected.set(base.pid, { snapshot, error });
-      if (rejected.size > MAX_REJECTED) {
-        const [oldest] = rejected.keys();
-        rejected.delete(oldest);
-      }
+      recordEnd(snapshot, error);
       return snapshot;
     };
 
@@ -312,6 +325,18 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
       }
     }
 
+    /** Publishes TERMINATING and queues the terminate. */
+    const queueTerminate = (localPid: Process.ID, spaceId: SpaceId, pid: Process.ID): Effect.Effect<void> => {
+      const existing = overlay.get(localPid);
+      overlay.set(localPid, {
+        ...(existing ?? startingSnapshot(localPid, { spaceId, key: 'unknown' })),
+        pid,
+        state: Process.State.TERMINATING,
+      });
+      // Keyed by process: terminating twice is one command, however often it is asked for.
+      return enqueue(localPid, `terminate:${localPid}`, { _tag: 'terminate', spaceId, pid });
+    };
+
     const deliver = (command: Command): Effect.Effect<void> => {
       switch (command.payload._tag) {
         case 'spawn': {
@@ -373,6 +398,10 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
         });
         switch (command.payload._tag) {
           case 'spawn': {
+            if (ended.has(command.localPid)) {
+              // Already terminated here, so only the terminate queued behind it is left to drop.
+              return yield* forget(command.localPid);
+            }
             const payload = command.payload;
             const starting =
               overlay.get(command.localPid) ??
@@ -420,7 +449,18 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
         const earliest = Math.min(...commands.map((entry) => retryAt.get(entry.localPid) ?? 0));
         return yield* waitFor(latch, Duration.millis(Math.max(0, earliest - now)));
       }
+      if (
+        command.payload._tag === 'spawn' &&
+        ended.has(command.localPid) &&
+        // Read again: a terminate is queued before the end is recorded, so the first read can miss one that this cannot.
+        !hasCommand(yield* queue.list(), command.localPid, 'terminate')
+      ) {
+        // Withdrawn after this queue was read, or its purge failed.
+        return yield* queue.complete(command.id);
+      }
+      delivering = command.id;
       const exit = yield* deliver(command).pipe(Effect.exit);
+      delivering = undefined;
       if (Exit.isSuccess(exit)) {
         retryAt.delete(command.localPid);
         if (command.payload._tag === 'submitInput') {
@@ -449,9 +489,6 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
 
     yield* Effect.forkScoped(Effect.forever(step));
 
-    const enqueue = (localPid: Process.ID, id: string, payload: Command['payload']): Effect.Effect<void> =>
-      queue.enqueue({ id, localPid, payload }).pipe(Effect.andThen(signal));
-
     return {
       spawn: (request: RemoteProcessManager.SpawnRequest) =>
         Effect.gen(function* () {
@@ -460,7 +497,7 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
           // one that matches" answer survives a reload: the same key addresses the same process.
           const localPid = toProcessId(`local:${id}`);
           // A spawn re-issued after a refusal asks the host again; it may host the key by now.
-          rejected.delete(localPid);
+          ended.delete(localPid);
           const queued = overlay.get(localPid);
           if (queued) {
             return queued;
@@ -490,9 +527,9 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
         // Counted before the enqueue, since the flusher may deliver (and uncount) the command before
         // this fiber resumes; uncounted again if the durable write dies.
         Effect.suspend(() => {
-          const refused = rejected.get(localPidOf(pid));
-          // An input for a process the host refused to start could never be applied.
-          return refused !== undefined ? Effect.die(refused.error) : Effect.sync(() => countInput(localPidOf(pid), 1));
+          const final = ended.get(localPidOf(pid));
+          // An input for a process that has ended could never be applied.
+          return final !== undefined ? Effect.die(final.error) : Effect.sync(() => countInput(localPidOf(pid), 1));
         }).pipe(
           Effect.andThen(
             enqueue(localPidOf(pid), newId(), { _tag: 'submitInput', spaceId, pid, value: input }).pipe(
@@ -504,41 +541,44 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
       terminate: ({ spaceId, pid }) =>
         Effect.gen(function* () {
           const localPid = localPidOf(pid);
-          if (rejected.has(localPid)) {
-            // Already terminal: the host refused to start it, so there is nothing to stop.
+          const pending = yield* queue.list();
+          const spawn = pending.find((command) => command.localPid === localPid && command.payload._tag === 'spawn');
+          if (spawn === undefined && ended.has(localPid)) {
+            // Already terminal, so there is nothing to stop.
             return;
           }
-          const pending = yield* queue.list();
-          const spawnPending = pending.some(
-            (command) => command.localPid === localPid && command.payload._tag === 'spawn',
-          );
-          if (spawnPending) {
+          // An alias means the host took the spawn while the queue was read, so there is a process to terminate.
+          if (spawn !== undefined && !aliases.has(localPid)) {
+            const base = overlay.get(localPid) ?? startingSnapshot(localPid, { spaceId, key: 'unknown' });
+            const end = Effect.sync(() =>
+              recordEnd(
+                { ...base, state: Process.State.TERMINATED, completedAt: Option.some(Date.now()) },
+                new ProcessNotFoundError({ message: 'The process was terminated before the host started it.' }),
+              ),
+            );
+            if (delivering === spawn.id || hasCommand(pending, localPid, 'terminate')) {
+              // The host may have started it. Queued before the end is recorded, or the flusher would drop the spawn.
+              yield* queue.dropInputs(localPid);
+              pendingInputs.delete(localPid);
+              return yield* queueTerminate(localPid, spaceId, pid).pipe(Effect.andThen(end));
+            }
             // The host has never heard of this process, so there is nothing to terminate there —
             // dropping the group is both the correct end state and the only one that does not leak
             // a process the caller has already abandoned.
             //
-            // The local view is dropped with it rather than left reading TERMINATED: the queue is
-            // the only durable record, so a snapshot kept in memory here would be a state this
-            // client reports until it reloads and then never again. A process that never reached
-            // the host is simply not one, and both halves of that answer now agree.
-            return yield* forget(localPid);
+            // It leaves the list, since a process that never reached the host is simply not one. A handle on it still
+            // reads its state, which has to be answered here: the host would refuse a pid it was never given.
+            return yield* end.pipe(Effect.andThen(forget(localPid)));
           }
-          const existing = overlay.get(localPid);
-          overlay.set(localPid, {
-            ...(existing ?? startingSnapshot(localPid, { spaceId, key: 'unknown' })),
-            pid,
-            state: Process.State.TERMINATING,
-          });
-          // Keyed by process: terminating twice is one command, however often it is asked for.
-          yield* enqueue(localPid, `terminate:${localPid}`, { _tag: 'terminate', spaceId, pid });
+          yield* queueTerminate(localPid, spaceId, pid);
         }),
 
       status: ({ spaceId, pid }) =>
         Effect.gen(function* () {
           const localPid = localPidOf(pid);
-          const refused = rejected.get(localPid);
-          if (refused !== undefined) {
-            return refused.snapshot;
+          const final = ended.get(localPid);
+          if (final !== undefined) {
+            return final.snapshot;
           }
           const local = overlay.get(localPid);
           if (local !== undefined && !aliases.has(localPid) && localPid === pid) {
@@ -579,10 +619,10 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
       readEvents: ({ spaceId, pid, cursor }) =>
         Effect.gen(function* () {
           const localPid = localPidOf(pid);
-          const refused = rejected.get(localPid);
-          if (refused !== undefined) {
-            // The host never ran it: no events, and a terminal state that ends the caller's read.
-            return { events: [], cursor, truncated: false, snapshot: refused.snapshot };
+          const final = ended.get(localPid);
+          if (final !== undefined) {
+            // The host has nothing more for it: no events, and a terminal state that ends the caller's read.
+            return { events: [], cursor, truncated: false, snapshot: final.snapshot };
           }
           const local = overlay.get(localPid);
           if (local !== undefined && !aliases.has(localPid) && localPid === pid) {
@@ -617,3 +657,6 @@ export const make = (options: Options): Effect.Effect<Queued, never, Scope.Scope
       }),
     } satisfies Queued;
   });
+
+const hasCommand = (commands: readonly Command[], localPid: Process.ID, tag: Command['payload']['_tag']): boolean =>
+  commands.some((command) => command.localPid === localPid && command.payload._tag === tag);

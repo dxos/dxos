@@ -1,5 +1,4 @@
 ---
-# multiple-changesets: echo-graphql.md is the changeset of #14996, whose branch is merged here until that lands
 '@dxos/plugin-github': minor
 '@dxos/echo-orm': minor
 '@dxos/echo-graphql': minor
