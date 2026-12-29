@@ -66,7 +66,7 @@ same unit of contribution a tab uses.
 - **D6 — worker module bodies are chunks of the worker's own build.** `pluginConfigPlugin({ workerHost })`
   runs in both the page's build and the dedicated worker's (`worker.plugins`). In the worker's build it reads
   the `dx.config.ts` of each of the app's dependencies (from disk: Vite builds the worker while transforming
-  `main.tsx`, before the page has loaded any config), and adds a dynamic `import()` of every `plugin-worker`
+  `main.tsx`, before the page has loaded any config), and adds a dynamic `import()` of every `app-worker`
   body to the worker entry (on a global, so it survives tree-shaking), making it a chunk of that build with
   all its exports. Not an extra entry: Vite takes the build's first output chunk as the worker. The bodies
   share chunks with the worker entry, so the worker holds one instance of `effect`, `@dxos/rpc` and every
@@ -84,7 +84,7 @@ same unit of contribution a tab uses.
     A plugin built elsewhere still bundles its own copies: sharing with it needs a shared-module registry.
 
 - **D7 — a worker-only module is decided at build time, by its environment.** `Capability.workerModule` is a
-  `lazyModule` that activates on `WorkerEvents.Startup` in the `plugin-worker` environment alone. The page's
+  `lazyModule` that activates on `WorkerEvents.Startup` in the `app-worker` environment alone. The page's
   manifests list only `browser` modules, so the page never contains it; the stub carries its entry as data.
   The plugin definition stays the one place the module is declared (per review: "same plugin, additional
   module"). Rejected: activation by event alone (worker-only by convention, and the page still built the

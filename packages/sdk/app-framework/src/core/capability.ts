@@ -552,7 +552,7 @@ export interface Module<Options = void> {
 
 /**
  * A package.json export/import condition a module loads under, via {@link ModuleSpec}'s
- * `environments` — `'browser'`, `'tauri'`, `'node'`, `'workerd'` and `'plugin-worker'` ({@link workerModule}) in this repo.
+ * `environments` — `'browser'`, `'tauri'`, `'node'`, `'workerd'` and `'app-worker'` ({@link workerModule}) in this repo.
  *
  * Deliberately an open string rather than a union: conditions are defined by whichever build tool
  * resolves the package, so the framework has no business enumerating them (a consumer targeting
@@ -676,7 +676,7 @@ export const inlineModule = <
 
 /**
  * Helper to define a module that runs only in the plugin worker (`@dxos/plugin-host-worker`):
- * a {@link lazyModule} activating on `WorkerEvents.Startup`, in the `plugin-worker` environment
+ * a {@link lazyModule} activating on `WorkerEvents.Startup`, in the `app-worker` environment
  * alone. The environment is what keeps it out of the page: a plugin's manifest lists only the modules
  * for its build's target, and the plugin's lazy stub carries the module's entry as data, which the tab
  * sends to the worker (see `workerHost` in `pluginConfigPlugin`).
@@ -693,8 +693,7 @@ export const workerModule = <
   name: string,
   spec: Omit<ModuleSpec<Provides, Requires, Props, Options>, 'activatesOn' | 'environments'>,
   loader: LoadModule<Props, Requires, Provides>,
-): Module<Options> =>
-  lazyModule(name, { ...spec, activatesOn: WorkerStartup, environments: ['plugin-worker'] }, loader);
+): Module<Options> => lazyModule(name, { ...spec, activatesOn: WorkerStartup, environments: ['app-worker'] }, loader);
 
 /**
  * Options accepted by makers built with {@link moduleMaker}.

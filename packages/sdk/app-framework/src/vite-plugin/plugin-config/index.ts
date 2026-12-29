@@ -211,8 +211,8 @@ export type PluginConfigPluginOptions = {
   /** Called with each config a library build emits, so a caller can map module bodies to the chunks they become. */
   onLibraryManifest?: (manifest: { configFile: string; modules: readonly LibraryModule[] }) => void;
   /**
-   * The app's plugin-worker entry (relative to the project root), whose build hosts every
-   * `plugin-worker` module of the app's plugins as a dynamically imported chunk, so a module the tab
+   * The app's worker entry (relative to the project root), whose build hosts every
+   * `app-worker` module of the app's plugins as a dynamically imported chunk, so a module the tab
    * sends shares the worker's chunks. Pass the same options to the instance in `worker.plugins`. Without it
    * the app has no plugin worker, and its plugins' stubs carry no worker modules.
    */
@@ -220,7 +220,7 @@ export type PluginConfigPluginOptions = {
 };
 
 /** The runtime a worker module runs in (see `Capability.workerModule`). */
-const WORKER_ENVIRONMENT = 'plugin-worker';
+const WORKER_ENVIRONMENT = 'app-worker';
 
 /**
  * Output file of each module body built into the worker host's build, recorded by that build for the
@@ -252,7 +252,7 @@ const findWorkerConfigs = (root: string): string[] => {
   const { dependencies = {}, devDependencies = {} } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   return [...Object.keys(dependencies), ...Object.keys(devDependencies)]
     .map((name) => join(root, 'node_modules', name, 'dx.config.ts'))
-    .filter((file) => existsSync(file) && /workerModule|plugin-worker/.test(readFileSync(file, 'utf8')))
+    .filter((file) => existsSync(file) && /workerModule|app-worker/.test(readFileSync(file, 'utf8')))
     .map((file) => realpathSync(file));
 };
 

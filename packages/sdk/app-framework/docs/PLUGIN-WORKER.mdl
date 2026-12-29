@@ -46,7 +46,7 @@ Each worker has an environment, and runs the modules that list it:
 
 | Worker         | Environment      | Started by      | Modules it runs                                              |
 | -------------- | ---------------- | --------------- | ------------------------------------------------------------ |
-| main worker    | `plugin-worker`  | the leader tab  | what every tab needs before it can open: the client services |
+| main worker    | `app-worker`     | the leader tab  | what every tab needs before it can open: the client services |
 | compute worker | `compute-worker` | the main worker | skills, and the services operations use; handlers are data [F-4] |
 
 ## Interface
@@ -315,4 +315,11 @@ decision D-13: `@dxos/app-framework` holds what a plugin needs to add to a worke
   affects: [PluginWorker]
   why: Running a worker needs the config, rpc and worker packages, which the repository's layering does not let the framework depend on.
   rejected: An exception to the layering, whose list of exceptions may only shrink.
+```
+
+```mdl
+decision D-14: The environment of a module that runs in the main worker is named `app-worker`.
+  date: 2026-12-29
+  by: user:dmaretskyi
+  affects: [PluginWorker]
 ```
