@@ -12,11 +12,26 @@ import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as SqlService from '@dxos/compute/SqlService';
 import { Database, Feed, Filter, Obj, Order, Query, Scope } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { type URI } from '@dxos/keys';
 
 import { EMPTY_VIEW, type TrajectoryView, loadViewBase, makeCachedTrajectoryView } from './trajectory-view.ts';
 
 /** What {@link TrajectoryView} folds: the agent's events and the records older chats hold. */
 const trajectoryItems = Filter.or(...TrajectoryStore.types.map((type) => Filter.type(type)));
+
+/** The feed's items a trajectory is folded from, live and in local order: those after `cursor`, or all without one. */
+export const trajectoryItemsAtom = (
+  db: Database.Database,
+  feedUri: URI.URI,
+  cursor?: Feed.LocalCursor,
+): Atom.Atom<readonly Obj.Unknown[]> =>
+  db.query(
+    Query.select(
+      cursor === undefined ? trajectoryItems : Filter.and(trajectoryItems, Filter.feedCursor({ begin: cursor })),
+    )
+      .from(Scope.feed(feedUri.toString(), { walk: { branch: 'all' } }))
+      .orderBy(Order.natural('asc')),
+  ).atom;
 
 /**
  * The feed of a chat folded into what the chat renders, live; empty while the feed is not stored. `store` holds the
@@ -44,14 +59,7 @@ export const makeFeedTrajectory = (
       );
     },
     // Held until the view loads its checkpoints again: a query's atom is memoized per result, so the query must be too.
-    follow: (cursor) =>
-      db.query(
-        Query.select(
-          cursor === undefined ? trajectoryItems : Filter.and(trajectoryItems, Filter.feedCursor({ begin: cursor })),
-        )
-          .from(Scope.feed(feedUri.toString(), { walk: { branch: 'all' } }))
-          .orderBy(Order.natural('asc')),
-      ).atom,
+    follow: (cursor) => trajectoryItemsAtom(db, feedUri, cursor),
   });
 };
 
