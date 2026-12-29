@@ -34,7 +34,7 @@ import { TagIndex } from '@dxos/schema';
 import { Event, Issue, Organization, Person, Repo } from '@dxos/types';
 
 import { StatusRow } from '../components/OrmBrowser/index.ts';
-import { ConnectionsPanel, SourceLayout, gitHub } from '../testing/index.ts';
+import { ConnectionsPanel, type GraphqlExample, SourceLayout, gitHub } from '../testing/index.ts';
 import {
   COLUMN_TIMEOUT,
   type LatencyArgs,
@@ -50,6 +50,25 @@ import {
 
 /** As many as GitHub sends in one answer. */
 const GITHUB_LIMIT = 100;
+
+/** What GraphQL asks of GitHub through the mount: a filter and an order are a search, and each nested list one more. */
+const GRAPHQL_EXAMPLES: GraphqlExample[] = [
+  {
+    label: 'Search',
+    query:
+      '# A filter and an order are one GitHub search.\n{\n  repo(\n    where: { language: { eq: "TypeScript" }, stars: { gte: 100 } }\n    orderBy: [{ field: stars, direction: DESC }]\n    limit: 5\n  ) {\n    owner\n    name\n    stars\n  }\n}',
+  },
+  {
+    label: 'Reference',
+    query:
+      '# Each issue with the repository its reference points at.\n{\n  issue(where: { state: { eq: "open" } }, limit: 5) {\n    number\n    title\n    repository {\n      name\n      stars\n    }\n  }\n}',
+  },
+  {
+    label: 'Nested',
+    query:
+      '# The other way: the open issues of each repository, and who opened them.\n{\n  repo(where: { language: { eq: "TypeScript" } }, limit: 3) {\n    owner\n    name\n    organization {\n      name\n    }\n    issueByRepository(where: { state: { eq: "open" } }, limit: 2) {\n      number\n      title\n      issueAuthor {\n        target {\n          nickname\n        }\n      }\n    }\n  }\n}',
+  },
+];
 
 /** Browses repositories, issues, pull requests, users and organizations of a GitHub in the page, in the same columns. */
 const GitHubColumnsStory = ({ orgs, users, repositories, issues, latency }: GitHubSize & LatencyArgs) => {
@@ -75,6 +94,7 @@ const GitHubColumnsStory = ({ orgs, users, repositories, issues, latency }: GitH
       types={GitHubMount.types}
       typename={REPO}
       limit={GITHUB_LIMIT}
+      graphql={space && { db: space.db, examples: GRAPHQL_EXAMPLES }}
       status={
         <StatusRow data-testid='orm.fixture'>
           <LatencyStatus latency={latency} /> · A web API with the query syntax of GitHub, answered in this page:{' '}
@@ -130,6 +150,7 @@ const GitHubPluginStory = ({ token, searchDebounceMs }: GitHubPluginStoryProps) 
       typename={REPO}
       limit={GITHUB_LIMIT}
       searchDebounceMs={searchDebounceMs}
+      graphql={{ db, examples: GRAPHQL_EXAMPLES }}
       aside={
         <ConnectionsPanel
           db={db}
@@ -252,6 +273,18 @@ export const Browser: Story = {
     await pick(1, /Issue via Repository/);
     await clickRef(await findCard(1, `incoming:${ISSUE}#repository`, 'Issue'), 'repository');
     await findCard(2, 'ref:repository', 'Repo');
+  },
+};
+
+/** The same GitHub asked in GraphQL: the first example runs as the view opens, and its answer is a tree. */
+export const Graphql: Story = {
+  ...Default,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTestId('source-layout.tab.graphql', undefined, COLUMN_TIMEOUT));
+    const result = await canvas.findByTestId('graphql-view.result', undefined, COLUMN_TIMEOUT);
+    await waitFor(() => expect(result).toHaveTextContent('"stars"'), COLUMN_TIMEOUT);
+    await expect(canvas.getByTestId('graphql-view.status')).toHaveTextContent(/\d+ ms/);
   },
 };
 

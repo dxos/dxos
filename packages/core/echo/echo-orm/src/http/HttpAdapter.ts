@@ -40,6 +40,7 @@ export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter =
     maxRowBytes: 1_000_000,
     maxKeys: Limits.MAX_REQUESTS * keyBatchSize(options.profile),
   }),
+  joinless: true,
 });
 
 /**

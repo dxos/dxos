@@ -547,6 +547,11 @@ feat F-10: GitHub as a Mounted Source
 
   req F-10.11: GitHubMountSkill (`org.dxos.skill.github.search`) gives the assistant the space's query tool and
     names the mounted types, the whole-word match, the account-only unfiltered query and the 1,000-result cap.
+
+  req F-10.12: The mounted types make a GraphQL schema (`Graphql.makeSchema` of @dxos/echo-graphql) with no change
+    to the mount. A root field's `where` and `orderBy` are one GitHub search; a nested list of what references an
+    object (the issues of a repository) is one search for each parent, and every object a query reaches is read
+    from its own address once.
 ```
 
 ## Acceptance
@@ -897,11 +902,13 @@ test QA-4: Import a pull request from the search dialog
 test QA-5: Browse GitHub as a mounted source
   desc: A space with a GitHub connection shows GitHub's own rows in the Explorer, read live and stored nowhere.
   actors: human
-  covers: [F-10.1, F-10.2, F-10.3, F-10.4, F-10.5]
+  covers: [F-10.1, F-10.2, F-10.3, F-10.4, F-10.5, F-10.12]
   status: unverified
   automated:
     - plugin-github:GitHubMount.test.ts
+    - plugin-github:graphql.test.ts
     - stories-orm:GitHub.stories.tsx#Plugin
+    - stories-orm:GitHub.stories.tsx#Graphql
   given:
     - an identity exists, and a space that holds no GitHub connection and no stored Repository
     - the GitHub, ORM, Connector and Explorer plugins are enabled (Plugins › Labs)
@@ -1148,6 +1155,14 @@ decision D-21: A filter on a mounted type is always a search, the owner of a rep
   for: user:richburdon
   affects: [F-10.4, QA-5]
   why: The list of an account's repositories holds the public ones alone, so a filter on the owner hid the private repositories the token can read; GitHub reads a day with no time as the whole day, which holds times that sort after the day itself. QA-5 now asks for what its steps need: a repository an organization owns, and a space with no stored Repository.
+```
+
+```mdl
+decision D-22: GitHub is asked in GraphQL through the mount, with @dxos/echo-graphql over the mounted types; the web adapter of echo-orm says it follows no ref, so the federator joins a repository to its issues as it joins two sources.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10.12, QA-5]
+  why: A GraphQL schema over ECHO types needs nothing of the mount but a query that walks a ref backwards, which a web API cannot answer in one request. The cost is a request for each object reached, which a client of GitHub's own GraphQL API would make in one; that adapter is a design of its own.
 ```
 
 ## Appendix: Extension Definitions

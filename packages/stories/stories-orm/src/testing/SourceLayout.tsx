@@ -16,7 +16,9 @@ import * as Panel from '@dxos/react-ui/Panel';
 import * as Tabs from '@dxos/react-ui/Tabs';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-const VIEWS = ['schema', 'browser'] as const;
+import { type GraphqlExample, GraphqlView } from './GraphqlView.tsx';
+
+const VIEWS = ['schema', 'browser', 'graphql'] as const;
 
 export type SourceView = (typeof VIEWS)[number];
 
@@ -34,6 +36,8 @@ export type SourceLayoutProps = {
   aside?: ReactNode;
   /** Under the views. */
   status?: ReactNode;
+  /** Adds a view that asks the source in GraphQL, of the database the source is mounted into. */
+  graphql?: { db: Database.Database; examples: readonly GraphqlExample[] };
 } & Pick<ColumnBrowser.RootProps, 'limit' | 'searchDebounceMs'>;
 
 /**
@@ -47,6 +51,7 @@ export const SourceLayout = ({
   defaultView = 'browser',
   aside,
   status,
+  graphql,
   limit,
   searchDebounceMs,
 }: SourceLayoutProps) => {
@@ -67,6 +72,7 @@ export const SourceLayout = ({
             <Tabs.List aria-label='View'>
               <Tabs.Trigger value='schema' label='Ontology' data-testid='source-layout.tab.schema' />
               <Tabs.Trigger value='browser' label='Browser' data-testid='source-layout.tab.browser' />
+              {graphql && <Tabs.Trigger value='graphql' label='GraphQL' data-testid='source-layout.tab.graphql' />}
             </Tabs.List>
           </Toolbar.Root>
         </Panel.Header>
@@ -83,6 +89,11 @@ export const SourceLayout = ({
               searchDebounceMs={searchDebounceMs}
             />
           </Tabs.Content>
+          {graphql && (
+            <Tabs.Content value='graphql' classNames='contents'>
+              <GraphqlView db={graphql.db} types={types} examples={graphql.examples} />
+            </Tabs.Content>
+          )}
         </Panel.Body>
         {status && <Panel.Footer classNames='border-t border-separator'>{status}</Panel.Footer>}
       </Panel.Root>

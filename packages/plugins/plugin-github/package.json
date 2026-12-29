@@ -189,6 +189,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@dxos/echo-graphql": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
     "@effect/atom-react": "catalog:",
