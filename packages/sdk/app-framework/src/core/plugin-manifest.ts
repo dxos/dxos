@@ -13,6 +13,7 @@ import * as Struct from 'effect/Struct';
 import { BaseError } from '@dxos/errors';
 import { DXN } from '@dxos/keys';
 import { Config2, PLUGIN_ENTRY_FILENAME, PluginManifestSchema } from '@dxos/protocols';
+import type { buf } from '@dxos/protocols/buf';
 
 import type * as Plugin from './plugin.ts';
 
@@ -69,6 +70,19 @@ const ManifestModuleSchema = Schema.Struct({
   adapter: Schema.optional(Schema.Struct({ url: Schema.String, args: Schema.optional(Schema.Unknown) })),
   environments: Schema.optional(Schema.Array(Schema.String)),
 });
+
+/** A `Plugin.Manifest` as JSON, as a tab passes it to its app's plugin worker. */
+const Definition = Schema.Struct({ plugin: Config2.Plugin, modules: Schema.Array(ManifestModuleSchema) });
+
+/** Reads a definition that crossed to another realm as JSON; the inverse of {@link serializeDefinition}. */
+export const parseDefinition = (value: unknown): Effect.Effect<Plugin.Manifest, PluginManifestError> =>
+  Schema.decodeUnknownEffect(Definition)(value).pipe(
+    Effect.mapError((cause) => new PluginManifestError({ context: { reason: 'invalid' }, cause })),
+  );
+
+/** A definition as plain JSON, for a channel that carries only that; undefined fields are dropped. */
+export const serializeDefinition = (definition: Plugin.Manifest): buf.JsonObject =>
+  JSON.parse(JSON.stringify(definition));
 
 export const Manifest = Schema.Struct({
   // Reuse the build manifest field definitions from `@dxos/protocols` (the shape `composerPlugin`

@@ -616,24 +616,19 @@ const LazyTag: unique symbol = Symbol.for('@dxos/app-framework/Plugin/Lazy');
 export type LazyLoader<T = void> = () => Promise<{ default: PluginFactory<T> }>;
 
 /** Internal: payload carried on a lazy stub. */
-type LazyPayload = { loader: LazyLoader<any>; options: unknown; workerModules: readonly WorkerModule[] };
+type LazyPayload = { loader: LazyLoader<any>; options: unknown; workerManifest?: Manifest };
 
 /** What a lazy stub carries besides its loader, all of it readable before the plugin loads. */
 export type LazyOptions = {
   /**
-   * The plugin's modules that run in its app's plugin worker, as data: the tab sends the enabled
-   * plugins' entries to that worker (see {@link getWorkerModules}), and the page never loads them.
+   * The plugin's manifest for its app's plugin worker: the modules that run there, whose bodies the page
+   * never loads. The tab passes it to that worker (see {@link getStartupWorkerManifests}).
    */
-  workerModules?: readonly WorkerModule[];
+  workerManifest?: Manifest;
 };
 
 const isLazyPayload = (value: unknown): value is LazyPayload =>
-  typeof value === 'object' &&
-  value !== null &&
-  'loader' in value &&
-  typeof value.loader === 'function' &&
-  'workerModules' in value &&
-  Array.isArray(value.workerModules);
+  typeof value === 'object' && value !== null && 'loader' in value && typeof value.loader === 'function';
 
 /**
  * Defines a lazy plugin whose body is loaded on first enable.
@@ -665,12 +660,12 @@ export function lazy<T = void>(meta: Meta, loader: LazyLoader<T>, lazyOptions?: 
 export function lazy<T = void>(
   meta: Meta,
   loader: LazyLoader<T>,
-  { workerModules = [] }: LazyOptions = {},
+  { workerManifest }: LazyOptions = {},
 ): ((options: T) => Plugin) & { meta: Meta } {
   const factory = (options?: T): Plugin => {
     const stub = new PluginImpl(meta, []);
     Object.defineProperty(stub, LazyTag, {
-      value: { loader, options, workerModules } satisfies LazyPayload,
+      value: { loader, options, workerManifest } satisfies LazyPayload,
       enumerable: false,
     });
     return stub;
@@ -683,13 +678,10 @@ export function lazy<T = void>(
  */
 export const isLazy = (plugin: Plugin): boolean => LazyTag in plugin;
 
-/**
- * The modules a lazy plugin runs in its app's plugin worker, recorded by the build on the stub so
- * the tab can send them before the plugin loads; none for any other plugin.
- */
-export const getWorkerModules = (plugin: Plugin): readonly WorkerModule[] => {
+/** The manifest a lazy plugin's build recorded for its app's plugin worker; none when nothing of it runs there. */
+export const getWorkerManifest = (plugin: Plugin): Manifest | undefined => {
   const payload: unknown = Reflect.get(plugin, LazyTag);
-  return isLazyPayload(payload) ? payload.workerModules : [];
+  return isLazyPayload(payload) ? payload.workerManifest : undefined;
 };
 
 /**
@@ -770,44 +762,6 @@ export type ManifestModule = {
 };
 
 /**
- * A module that runs in its app's plugin worker, as its build records it for the tab. Every such
- * module activates on the worker's startup event (see `Capability.workerModule`), so the entry
- * carries no activation spec.
- */
-export type WorkerModule = Pick<ManifestModule, 'id' | 'url' | 'requires' | 'provides'>;
-
-/** A {@link WorkerModule} named by its plugin's key, as an app sends it to its plugin worker. */
-export type PluginWorkerModule = WorkerModule & { plugin: string };
-
-/**
- * The worker modules of the plugins an app starts with: its core (`system`-tagged) plugins, those
- * in `enabled`, and what they depend on, which is the set its plugin manager enables at startup.
- */
-export const getStartupWorkerModules = (
-  plugins: readonly Plugin[],
-  enabled: readonly string[],
-): PluginWorkerModule[] => {
-  const byKey = new Map(plugins.map((plugin) => [plugin.meta.profile.key, plugin]));
-  const pending = [
-    ...plugins.filter(({ meta }) => meta.profile.tags?.includes('system')).map(({ meta }) => meta.profile.key),
-    ...enabled,
-  ];
-  const started = new Set<string>();
-  for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
-    const plugin = byKey.get(key);
-    if (!plugin || started.has(key)) {
-      continue;
-    }
-    started.add(key);
-    pending.push(...(plugin.meta.profile.dependsOn ?? []));
-  }
-  return [...started].flatMap((key) => {
-    const plugin = byKey.get(key);
-    return plugin ? getWorkerModules(plugin).map((module) => ({ ...module, plugin: key })) : [];
-  });
-};
-
-/**
  * Static loaders for a manifest's URLs, keyed by URL. A library build passes them so downstream
  * bundlers (e.g. a worker's) can follow each body; an app build omits them and loads by URL.
  */
@@ -818,6 +772,33 @@ export type ManifestLoaders = Readonly<Record<string, () => Promise<unknown>>>;
  * environment, so the app loads only data plus the module bodies it activates.
  */
 export type Manifest = Config2.Config & { modules: readonly ManifestModule[] };
+
+/**
+ * The worker manifests of the plugins an app starts with: its core (`system`-tagged) plugins, those in
+ * `enabled`, and what they depend on, which is the set its plugin manager enables at startup.
+ */
+export const getStartupWorkerManifests = (plugins: readonly Plugin[], enabled: readonly string[]): Manifest[] => {
+  const byKey = new Map(plugins.map((plugin) => [plugin.meta.profile.key, plugin]));
+  const pending = [
+    ...plugins.filter(({ meta }) => meta.profile.tags?.includes('system')).map(({ meta }) => meta.profile.key),
+    ...enabled,
+  ];
+  const started = new Set<string>();
+  const manifests: Manifest[] = [];
+  for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
+    const plugin = byKey.get(key);
+    if (!plugin || started.has(key)) {
+      continue;
+    }
+    started.add(key);
+    pending.push(...(plugin.meta.profile.dependsOn ?? []));
+    const manifest = getWorkerManifest(plugin);
+    if (manifest) {
+      manifests.push(manifest);
+    }
+  }
+  return manifests;
+};
 
 type ModuleBody = { default: (props: unknown) => Effect.Effect<any, Error, any> };
 type ModuleAdapter = { default: (loaded: unknown, args: unknown) => unknown };
@@ -837,24 +818,6 @@ export const fromManifest = <T = void>(
   loaders: ManifestLoaders = {},
 ): Pick<PluginConfig<T>, 'plugin' | 'meta' | 'make'> => {
   const meta = getMetaFromConfig(data);
-  return {
-    plugin: data.plugin,
-    meta,
-    make: fromModules<T>(
-      meta,
-      modules.map((module) => fromManifestModule(module, loaders)),
-    ),
-  };
-};
-
-/**
- * The lazy module a {@link ManifestModule} describes: its body loads on activation, through
- * `loaders` when the build supplied static imports, otherwise from its URL.
- */
-export const fromManifestModule = (
-  { id, url, css, activatesOn, requires, provides, adapter, environments }: ManifestModule,
-  loaders: ManifestLoaders = {},
-): Capability.Module<any> => {
   const toTags = (tags: readonly ManifestTag[]) =>
     tags.map(({ identifier, arity }) => Capability.fromIdentifier(identifier, arity));
   // Stylesheets first, as a bundler's own dynamic import orders them, so a body never renders unstyled.
@@ -869,22 +832,31 @@ export const fromManifestModule = (
     }
     return loaders[url]?.() ?? import(/* @vite-ignore */ url);
   };
-  return Capability.lazyModule(
-    id,
-    { activatesOn, requires: toTags(requires), provides: toTags(provides), environments },
-    async () => {
-      const loaded = await load(url, css);
-      if (!adapter) {
-        invariant(isModuleBody(loaded), `Module ${id} at ${url} has no default export.`);
-        return loaded;
-      }
-      const adapterModule = await load(adapter.url, adapter.css);
-      invariant(isModuleAdapter(adapterModule), `Adapter at ${adapter.url} has no default export.`);
-      const adapted = adapterModule.default(loaded, adapter.args);
-      invariant(isModuleBody(adapted), `Adapter at ${adapter.url} returned no module body.`);
-      return adapted;
-    },
-  );
+  return {
+    plugin: data.plugin,
+    meta,
+    make: fromModules<T>(
+      meta,
+      modules.map(({ id, url, css, activatesOn, requires, provides, adapter, environments }) =>
+        Capability.lazyModule(
+          id,
+          { activatesOn, requires: toTags(requires), provides: toTags(provides), environments },
+          async () => {
+            const loaded = await load(url, css);
+            if (!adapter) {
+              invariant(isModuleBody(loaded), `Module ${id} at ${url} has no default export.`);
+              return loaded;
+            }
+            const adapterModule = await load(adapter.url, adapter.css);
+            invariant(isModuleAdapter(adapterModule), `Adapter at ${adapter.url} has no default export.`);
+            const adapted = adapterModule.default(loaded, adapter.args);
+            invariant(isModuleBody(adapted), `Adapter at ${adapter.url} returned no module body.`);
+            return adapted;
+          },
+        ),
+      ),
+    ),
+  };
 };
 
 /**

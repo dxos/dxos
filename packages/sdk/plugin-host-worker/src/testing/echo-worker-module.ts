@@ -5,15 +5,15 @@
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as Capability from '@dxos/app-framework/Capability';
+import * as WorkerCapabilities from '@dxos/app-framework/WorkerCapabilities';
+import * as WorkerEvents from '@dxos/app-framework/WorkerEvents';
 import * as Service from '@dxos/compute/Service';
 import { ConfigService } from '@dxos/config';
 import * as Hook from '@dxos/effect/Hook';
 import { RpcRouter } from '@dxos/rpc';
 
-import * as Capabilities from '../../common/capabilities.ts';
-import * as Capability from '../../core/capability.ts';
-import * as WorkerCapabilities from '../WorkerCapabilities.ts';
-import * as WorkerEvents from '../WorkerEvents.ts';
 import { EchoRpcs } from './echo-rpcs.ts';
 
 /** A worker module reached by URL: serves {@link EchoRpcs} and counts sessions off the hook bus. */

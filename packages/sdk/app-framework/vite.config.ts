@@ -44,7 +44,6 @@ export default defineConfig({
     'cli': 'src/cli/index.ts',
     'testing': 'src/testing/index.ts',
     'testing/react': 'src/testing/react.tsx',
-    'worker/PluginWorker': 'src/worker/PluginWorker.ts',
     'worker/WorkerCapabilities': 'src/worker/WorkerCapabilities.ts',
     'worker/WorkerEvents': 'src/worker/WorkerEvents.ts',
     'core/capability-manager': 'src/core/capability-manager.ts',
@@ -58,13 +57,5 @@ export default defineConfig({
     'plugin-process-manager/history/undo-registry': 'src/plugin-process-manager/history/undo-registry.ts',
   },
   jsx: 'react',
-  test: {
-    node: { environment: 'jsdom' },
-    // Only suites that need a real Worker; the rest are jsdom-safe and stay in the node project.
-    browser: {
-      browsers: ['chromium'],
-      include: ['**/src/**/*.browser.test.ts'],
-    },
-    storybook: true,
-  },
+  test: { node: { environment: 'jsdom' }, storybook: true },
 });

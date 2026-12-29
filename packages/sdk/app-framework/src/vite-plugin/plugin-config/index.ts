@@ -407,8 +407,8 @@ export const pluginConfigPlugin = ({
       const query = new URLSearchParams(id.split('?')[1] ?? '');
       // An app boots with each plugin's metadata only; its module list loads when the plugin is enabled.
       if (!library && !query.has(MODULES_PARAM)) {
-        // Data only: the tab sends these to its plugin worker, and the page never loads their bodies. An app
-        // with no worker host has no plugin worker to send them to.
+        // Data only: the tab passes these to its plugin worker, and the page never loads their bodies. An app
+        // with no worker host has no plugin worker to pass them to.
         const workerModules: string[] = [];
         for (const module of workerHost ? config.modules : []) {
           if (!module?.environments?.includes(WORKER_ENVIRONMENT)) {
@@ -424,7 +424,7 @@ export const pluginConfigPlugin = ({
           // In a build the body is a chunk of the worker host's build, named once that build has run.
           const path = this.environment.mode === 'build' ? placeholderFor(body) : `/@fs${body}`;
           workerModules.push(
-            `{ id: ${JSON.stringify(name)}, url: workerModuleUrl(${JSON.stringify(path)}), requires: ${JSON.stringify(toManifestTags(module.requires))}, provides: ${JSON.stringify(toManifestTags(module.provides))} }`,
+            `{ id: ${JSON.stringify(name)}, url: workerModuleUrl(${JSON.stringify(path)}), activatesOn: ${JSON.stringify(module.activatesOn)}, requires: ${JSON.stringify(toManifestTags(module.requires))}, provides: ${JSON.stringify(toManifestTags(module.provides))} }`,
           );
         }
         return [
@@ -436,7 +436,9 @@ export const pluginConfigPlugin = ({
             ? ['const workerModuleUrl = (path) => new URL(path, import.meta.url).href;']
             : []),
           // Relative, so the dev server's hot-module transform takes the module list for the plugin's definition.
-          `export const make = Plugin.lazy(meta, () => import(${JSON.stringify(`./${basename(file)}?${MODULES_PARAM}`)}), { workerModules: [${workerModules.join(', ')}] });`,
+          `export const make = Plugin.lazy(meta, () => import(${JSON.stringify(`./${basename(file)}?${MODULES_PARAM}`)}), ${
+            workerModules.length > 0 ? `{ workerManifest: { plugin, modules: [${workerModules.join(', ')}] } }` : '{}'
+          });`,
           'export default { plugin, meta, make };',
           // An edit re-creates the plugin through its module list; its importers keep the `make` they hold.
           ...(this.environment.mode === 'dev' ? ['if (import.meta.hot) { import.meta.hot.accept(); }'] : []),

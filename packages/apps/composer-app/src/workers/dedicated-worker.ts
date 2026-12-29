@@ -4,13 +4,13 @@
 
 import * as Effect from 'effect/Effect';
 
-import * as PluginWorker from '@dxos/app-framework/PluginWorker';
 import { IdentityContract } from '@dxos/client-services';
 import { STORAGE_LOCK_KEY } from '@dxos/client/lock-key';
 import { log } from '@dxos/log';
 import { IdbLogStore } from '@dxos/log-store-idb';
 import * as ObservabilityClientProvider from '@dxos/observability/ObservabilityClientProvider';
 import * as ObservabilityExtension from '@dxos/observability/ObservabilityExtension';
+import { PluginWorker } from '@dxos/plugin-host-worker';
 import { TRACE_PROCESSOR } from '@dxos/tracing';
 import { isTauri } from '@dxos/util';
 
@@ -47,7 +47,7 @@ let observability: ReturnType<typeof initializeObservability> | undefined;
 // while the tab is still booting; `onBeforeStart` awaits the same memoized init, which surfaces a failure.
 void initEchoHostWasm().catch((err) => log.verbose('early wasm init failed; retried on init', { err }));
 
-// The services this worker serves come from the plugin modules the tab sends in `runtime.client.workerModules`
+// The services this worker serves come from the plugins whose manifests the tab passes in `runtime.client.pluginManifests`
 // (see main.tsx); observability stays here, set up before any plugin loads.
 PluginWorker.run({
   isNativeApp: __DX_TAURI__,

@@ -35,7 +35,7 @@ projects:
     tasks: .agents/projects/worker-plugins/TASKS.md
     design: .agents/projects/worker-plugins/DESIGN.md
     prs: [13538]
-    resume: 'PR #13538 open: base worker (@dxos/app-framework/worker), plugin-client worker plugin, Composer switched (observability as a worker plugin). Dev boot verified; CI e2e runs the production bundle. NEXT: green CI, then the TASKS.md follow-ups.'
+    resume: 'PR #13538 open: base worker (@dxos/plugin-host-worker), plugin-client worker plugin, Composer switched (observability as a worker plugin). Merged with main on worktree-worker-compute, where the tab passes plugin manifests; dev and production boots verified. NEXT: green CI, then the TASKS.md follow-ups.'
   - name: diagram-dsl
     status: active
     user: burdon

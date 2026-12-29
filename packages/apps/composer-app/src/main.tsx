@@ -22,6 +22,7 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import '@dxos/react-ui/theme.css';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginAssetCache from '@dxos/app-framework/PluginAssetCache';
+import * as PluginManifest from '@dxos/app-framework/PluginManifest';
 import * as Registry from '@dxos/app-framework/Registry';
 import * as UrlLoader from '@dxos/app-framework/UrlLoader';
 import { LEADER_LOCK_KEY } from '@dxos/client/lock-key';
@@ -594,7 +595,7 @@ const main = async () => {
   const conf: PluginConfig = {
     appKey: APP_KEY,
     config,
-    // Read on activation: the list is built before the services, so the worker gets the modules it lists.
+    // Read on activation: the list is built before the services, so the worker gets their manifests.
     client: () => client,
     observability,
     logStore,
@@ -624,12 +625,12 @@ const main = async () => {
   // `getPlugins` is synchronous: each plugin's main entry exposes only `meta` + a `Plugin.lazy(...)`
   // stub, so building the plugin array doesn't pull any plugin's body. The plugin manager loads the
   // real plugin (separate Rollup chunk) on first `enable`. Built ahead of the services because the
-  // worker serves the worker modules of the plugins the app starts with, which the stubs list.
+  // worker runs the plugins the app starts with, from the worker manifests their stubs carry.
   const builtinPlugins = getPlugins(conf);
   const defaults = getDefaults(conf);
   // The mocked scene needs its own plugin set, which a profile's saved list would replace.
   const cacheEnabled = conf.scriptedModel !== 'service-discovery';
-  const workerModules = Plugin.getStartupWorkerModules(
+  const workerManifests = Plugin.getStartupWorkerManifests(
     builtinPlugins,
     Hooks.readEnabled({ plugins: builtinPlugins, defaults, recentDefaults: RECENT_DEFAULTS, cacheEnabled, safeMode }),
   );
@@ -647,14 +648,10 @@ const main = async () => {
           // the Linux desktop app. Nothing survives a reload; for demos and automated runs only.
           storage: {
             sqliteMode: defs.Runtime_Client_Storage_SqliteMode.OPFS,
-            ...(import.meta.env.VITE_DX_STORAGE === 'memory' ? { persistent: false } : {}),
+            persistent: import.meta.env.VITE_DX_STORAGE !== 'memory',
           },
-          // What the dedicated worker serves: it loads each of these modules by URL.
-          workerModules: workerModules.map(({ requires, provides, ...module }) => ({
-            ...module,
-            requires: [...requires],
-            provides: [...provides],
-          })),
+          // What the dedicated worker runs: it loads the modules these list, the client services among them.
+          pluginManifests: workerManifests.map(PluginManifest.serializeDefinition),
         },
       },
     },

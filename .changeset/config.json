@@ -330,6 +330,7 @@
       "@dxos/plugin-heygen",
       "@dxos/plugin-higgsfield",
       "@dxos/plugin-host-cloudflare",
+      "@dxos/plugin-host-worker",
       "@dxos/plugin-ibkr",
       "@dxos/plugin-ideogram",
       "@dxos/plugin-illustrator",

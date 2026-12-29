@@ -17,22 +17,33 @@ import * as RpcServer from 'effect/rpc/RpcServer';
 import * as Scope from 'effect/Scope';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import type * as Plugin from '@dxos/app-framework/Plugin';
+import * as PluginManifest from '@dxos/app-framework/PluginManifest';
+import * as WorkerCapabilities from '@dxos/app-framework/WorkerCapabilities';
+import * as WorkerEvents from '@dxos/app-framework/WorkerEvents';
 import { Trigger } from '@dxos/async';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as Client from '@dxos/worker-framework/Client';
 import * as Coordinator from '@dxos/worker-framework/Coordinator';
 
-import * as Capabilities from '../common/capabilities.ts';
 import { EchoRpcs, TabRpcs } from './testing/echo-rpcs.ts';
-import * as WorkerCapabilities from './WorkerCapabilities.ts';
 
-/** The echo module as a tab sends it: the worker loads its body by URL. */
-const echoModule = {
-  plugin: 'org.dxos.test.echoWorker',
-  id: 'Echo',
-  url: new URL('./testing/echo-worker-module.ts', import.meta.url).href,
-  requires: [{ identifier: WorkerCapabilities.Host.identifier, arity: WorkerCapabilities.Host.arity }],
-  provides: [{ identifier: Capabilities.ServiceProvider.identifier, arity: Capabilities.ServiceProvider.arity }],
+/**
+ * The echo plugin as a tab passes it: the worker loads its module's body by URL. It depends on a plugin that
+ * runs only in the tab, whose manifest is therefore not passed.
+ */
+const echoManifest: Plugin.Manifest = {
+  plugin: { key: 'org.dxos.test.echoWorker', name: 'Echo', dependsOn: ['org.dxos.test.tabOnly'] },
+  modules: [
+    {
+      id: 'Echo',
+      url: new URL('./testing/echo-worker-module.ts', import.meta.url).href,
+      activatesOn: WorkerEvents.Startup,
+      requires: [{ identifier: WorkerCapabilities.Host.identifier, arity: WorkerCapabilities.Host.arity }],
+      provides: [{ identifier: Capabilities.ServiceProvider.identifier, arity: Capabilities.ServiceProvider.arity }],
+    },
+  ],
 };
 
 /** A client for the worker's echo RPCs over the tab's forward port. */
@@ -47,7 +58,7 @@ const makeEchoClient = Effect.fnUntraced(function* (port: MessagePort) {
 
 type EchoClient = Effect.Success<ReturnType<typeof makeEchoClient>>;
 
-/** Connects a tab to a fresh plugin worker whose only module is the echo module, loaded by URL. */
+/** Connects a tab to a fresh plugin worker given only the echo plugin's manifest. */
 const connect = async (org: string): Promise<EchoClient> => {
   const scope = Effect.runSync(Scope.make());
   const client = new Trigger<EchoClient>();
@@ -62,7 +73,9 @@ const connect = async (org: string): Promise<EchoClient> => {
           }),
       }),
     leaderLockKey: 'app-framework/test/plugin-worker-leader',
-    config: { runtime: { app: { org }, client: { workerModules: [echoModule] } } },
+    config: {
+      runtime: { app: { org }, client: { pluginManifests: [PluginManifest.serializeDefinition(echoManifest)] } },
+    },
     onConnect: async ({ clientToWorker, workerToClient }) => {
       const sessionScope = await EffectEx.runPromise(Scope.fork(scope));
       // Served before the client opens: the worker's session waits on its reverse-channel handshake.
@@ -89,7 +102,7 @@ const connect = async (org: string): Promise<EchoClient> => {
 
 describe('PluginWorker', () => {
   // The worker boots a plugin manager and imports the module's body over the dev server.
-  test('serves the RPCs a module loaded by URL registers on the router', { timeout: 20_000 }, async () => {
+  test('serves the RPCs a plugin passed by manifest registers on the router', { timeout: 20_000 }, async () => {
     const echo = await connect('test-org');
     // The config the tab sent reaches the module's layer through the base's ConfigService.
     expect(await EffectEx.runPromise(echo['echo.echo']({ text: 'hello' }))).toBe('test-org:hello');

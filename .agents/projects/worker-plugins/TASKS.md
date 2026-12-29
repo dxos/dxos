@@ -4,9 +4,9 @@ Design: [`./DESIGN.md`](./DESIGN.md). Branch `dm/zen-hawking-92843m`.
 
 ## Phase 1 — base worker
 
-- [x] `runtime.client.worker_modules` proto field (module entries the tab sends).
+- [x] `runtime.client.plugin_manifests` proto field (plugin manifests the tab passes).
 - [x] `@dxos/app-framework/{PluginWorker,WorkerEvents,WorkerCapabilities}`.
-- [x] Browser test: toy plugin by URL contributes a LayerSpec + RPC group; tab calls it.
+- [x] Browser test: toy plugin by URL contributes a service provider + RPC group; tab calls it.
 
 ## Phase 2 — client services as a plugin
 

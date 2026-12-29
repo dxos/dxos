@@ -12,22 +12,20 @@ import * as RpcClient from 'effect/rpc/RpcClient';
 import * as RpcServer from 'effect/rpc/RpcServer';
 import * as Scope from 'effect/Scope';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as Plugin from '@dxos/app-framework/Plugin';
+import * as PluginManager from '@dxos/app-framework/PluginManager';
+import * as PluginManifest from '@dxos/app-framework/PluginManifest';
+import * as WorkerCapabilities from '@dxos/app-framework/WorkerCapabilities';
+import * as WorkerEvents from '@dxos/app-framework/WorkerEvents';
 import { LayerStack } from '@dxos/compute-runtime';
 import { Config, ConfigService } from '@dxos/config';
 import * as Hook from '@dxos/effect/Hook';
 import { BaseError } from '@dxos/errors';
-import { DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { RpcRouter } from '@dxos/rpc';
 import { markMilestone } from '@dxos/util';
 import * as Worker from '@dxos/worker-framework/Worker';
-
-import * as Capabilities from '../common/capabilities.ts';
-import type * as Capability from '../core/capability.ts';
-import * as PluginManager from '../core/plugin-manager/index.ts';
-import * as Plugin from '../core/plugin.ts';
-import * as WorkerCapabilities from './WorkerCapabilities.ts';
-import * as WorkerEvents from './WorkerEvents.ts';
 
 export class WorkerPluginLoadError extends BaseError.extend(
   'WorkerPluginLoadError',
@@ -39,7 +37,7 @@ export type RunOptions = {
   storageLockKey: string;
   /** Whether the app is a native one, which the worker cannot tell: Tauri's globals do not reach it. */
   isNativeApp?: boolean;
-  /** Plugins compiled into the worker entry; the modules the tab sends in `runtime.client.workerModules` join them. */
+  /** Plugins compiled into the worker entry; the tab's, passed as manifests in `runtime.client.pluginManifests`, join them. */
   plugins?: readonly Plugin.Plugin[];
   /** Runs once the tab's config arrives, before any plugin loads: the place for process-wide setup such as telemetry. */
   onBeforeStart?: (config: Config) => Effect.Effect<void>;
@@ -51,52 +49,29 @@ export type RunOptions = {
   onStart?: (stack: LayerStack.LayerStack) => Effect.Effect<void, unknown>;
 };
 
-/** The worker modules the tab sent, as sent: one per module, each naming its plugin. */
-type WorkerModuleEntry = NonNullable<NonNullable<Config['values']['runtime']>['client']>['workerModules'];
-
-const toArity = (arity: string | undefined): Capability.Arity | undefined =>
-  arity === 'single' || arity === 'multi' ? arity : undefined;
-
-const toTags = (
-  tags: readonly { identifier?: string; arity?: string }[] = [],
-): Effect.Effect<Plugin.ManifestTag[], WorkerPluginLoadError> =>
-  Effect.forEach(tags, ({ identifier, arity }) => {
-    const parsed = toArity(arity);
-    return identifier && parsed
-      ? Effect.succeed({ identifier, arity: parsed })
-      : Effect.fail(new WorkerPluginLoadError({ context: { identifier, arity } }));
-  });
-
 /**
- * One plugin per plugin key the tab's entries name, holding just those modules. Each activates on
- * {@link WorkerEvents.Startup}: an entry carries no activation spec, since `Capability.workerModule`
- * fixes it.
+ * The plugins the tab's manifests describe. A dependency that was not sent runs nothing in this worker, so
+ * it is dropped rather than left for the manager to fail on.
  */
-const pluginsFromEntries = (entries: WorkerModuleEntry = []): Effect.Effect<Plugin.Plugin[], WorkerPluginLoadError> =>
-  Effect.gen(function* () {
-    const modules = new Map<string, Capability.Module<any>[]>();
-    for (const { plugin, id, url, requires, provides } of entries) {
-      if (!plugin || !id || !url) {
-        return yield* Effect.fail(new WorkerPluginLoadError({ context: { plugin, id, url } }));
-      }
-      const module = Plugin.fromManifestModule({
-        id,
-        url,
-        activatesOn: WorkerEvents.Startup,
-        requires: yield* toTags(requires),
-        provides: yield* toTags(provides),
-      });
-      modules.set(plugin, [...(modules.get(plugin) ?? []), module]);
-    }
-    return [...modules].map(([key, pluginModules]) =>
-      Plugin.make(
-        pluginModules.reduce(
-          (builder, module) => Plugin.addModule(module)(builder),
-          Plugin.define(Plugin.makeMeta({ key: DXN.make(key), name: key })),
-        ),
-      )(),
-    );
-  });
+const pluginsFromManifests = (
+  values: readonly unknown[],
+  builtIn: readonly Plugin.Plugin[],
+): Effect.Effect<Plugin.Plugin[], WorkerPluginLoadError> =>
+  Effect.forEach(values, PluginManifest.parseDefinition).pipe(
+    Effect.mapError((cause) => new WorkerPluginLoadError({ cause })),
+    Effect.map((manifests) => {
+      const present = new Set([
+        ...builtIn.map(({ meta }) => meta.profile.key),
+        ...manifests.map(({ plugin }) => plugin.key),
+      ]);
+      return manifests.map(({ plugin, ...manifest }) =>
+        Plugin.fromManifest({
+          ...manifest,
+          plugin: { ...plugin, dependsOn: plugin.dependsOn?.filter((key) => present.has(key)) },
+        }).make(),
+      );
+    }),
+  );
 
 /**
  * Runs a dedicated worker whose content is plugins. The worker itself provides only a hook bus
@@ -125,9 +100,11 @@ export const run = ({
           yield* onBeforeStart(config);
         }
 
-        const entries = config.values.runtime?.client?.workerModules;
-        log('plugin-worker: loading modules', { modules: entries?.map(({ plugin, id }) => `${plugin}/${id}`) });
-        const plugins = [...builtIn, ...(yield* pluginsFromEntries(entries))];
+        const plugins = [
+          ...builtIn,
+          ...(yield* pluginsFromManifests(config.values.runtime?.client?.pluginManifests ?? [], builtIn)),
+        ];
+        log('plugin-worker: loading plugins', { plugins: plugins.map(({ meta }) => meta.profile.key) });
         const manager = PluginManager.make({
           pluginLoader: (id) =>
             Effect.fromNullishOr(plugins.find((plugin) => plugin.meta.profile.key === id)).pipe(
@@ -145,10 +122,9 @@ export const run = ({
         manager.capabilities.contribute({
           interface: WorkerCapabilities.Host,
           implementation: {
-            config,
+            config: config.values,
             isNativeApp,
             hooks,
-            router,
             requestShutdown: (reason) => Effect.sync(() => requestShutdown(reason)),
             closeStack: Scope.close(stackScope, Exit.void),
             reportStatus,

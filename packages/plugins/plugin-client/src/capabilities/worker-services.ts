@@ -12,6 +12,7 @@ import * as WorkerCapabilities from '@dxos/app-framework/WorkerCapabilities';
 import * as WorkerEvents from '@dxos/app-framework/WorkerEvents';
 import { makeRtcServiceClientOverProtocol } from '@dxos/client-protocol';
 import { Events, ServiceStack, SqliteStorage, WorkerRuntime } from '@dxos/client-services';
+import { Config } from '@dxos/config';
 import * as Hook from '@dxos/effect/Hook';
 import { log } from '@dxos/log';
 import { RtcTransportProxyFactory } from '@dxos/network-manager';
@@ -23,7 +24,7 @@ import { layerMemory } from '@dxos/sql-sqlite/Platform';
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     const host = yield* WorkerCapabilities.Host;
-    const { config } = host;
+    const config = new Config(host.config);
     const scope = yield* Effect.scope;
 
     // A profile that must not persist (a webview whose OPFS cannot hand out sync handles) keeps

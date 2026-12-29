@@ -6,29 +6,29 @@ same unit of contribution a tab uses.
 
 ## Shape
 
-- **Base worker** — `@dxos/app-framework/PluginWorker` (`PluginWorker.run`; events and the host capability are `./WorkerEvents` and `./WorkerCapabilities`), on top of
+- **Base worker** — `@dxos/plugin-host-worker` (`PluginWorker.run`; events and the host capability are `@dxos/app-framework/WorkerEvents` and `/WorkerCapabilities`), on top of
   `@dxos/worker-framework/Worker`. It provides, and nothing else:
   - the hook bus: one `Hook.Controller` for the worker's life;
   - the RPC router: one `RpcRouter`, attached to every tab session's forward port;
   - `ConfigService` from the tab's `init` config;
   - a `PluginManager` running the worker modules the tab sends, and a `LayerStack` built from the
-    `Capabilities.LayerSpec` they contribute.
+    `Capabilities.ServiceProvider` they contribute.
 - **Worker modules** are modules of the app's ordinary plugins, declared with `Capability.workerModule`
   in the plugin's `dx.config.ts`. They activate on `WorkerEvents.Startup` and reach the base through the
   `WorkerCapabilities.Host` capability (hooks, router, config, shutdown, stack teardown).
 - **plugin-client** adds a `WorkerServices` module to `ClientPlugin` itself — one plugin, with a
   module only the worker activates (its event, `WorkerEvents.Startup`, is never fired in a tab, and the
-  tab's events are never fired in the worker). It contributes the client-services `LayerSpec`s (plus
+  tab's events are never fired in the worker). It contributes the client-services providers (plus
   SQLite) and subscribes to the base's hooks for the client-specific wiring (stack open, WebRTC
   through the owner tab, delayed networking, reset).
 
 ## Lifecycle
 
 1. `init` arrives: base builds `Config`, the hook controller and the router.
-2. Base groups the entries in `runtime.client.workerModules` by plugin key, makes one plugin per key
-   whose modules `import()` their body URL on activation, runs a `PluginManager` over them and fires
-   `WorkerEvents.Startup`.
-3. Base collects `Capabilities.LayerSpec` once (decision 3a: a snapshot, like both existing
+2. Base reads the plugin manifests in `runtime.client.pluginManifests`, makes a plugin from each with
+   `Plugin.fromManifest`, whose modules `import()` their body URL on activation, runs a `PluginManager`
+   over them and fires `WorkerEvents.Startup`.
+3. Base collects `Capabilities.ServiceProvider` once (decision 3a: a snapshot, like both existing
    `LayerStack` consumers) and builds the stack with the ambient services
    `ConfigService | Hook.Controller | RpcRouter`, then `stack.init()` (eager specs register RPCs).
 4. Base emits `WorkerEvents.StackReady` (serial) and only then admits sessions.
@@ -38,19 +38,20 @@ same unit of contribution a tab uses.
 
 ## Decisions
 
-- **D1 — the tab sends module entries (supersedes "plugins by URL").** The plugin list exists only in
-  the tab. The build records each plugin's worker modules on its lazy stub as data (id, body URL,
-  requires/provides; `Plugin.getWorkerModules`), so reading them loads no plugin code. Composer builds its
+- **D1 — the tab passes plugin manifests (supersedes "module entries").** The plugin list exists only in
+  the tab. The build records each plugin's worker manifest on its lazy stub (its config and the modules that
+  run in the worker; `Plugin.getWorkerManifest`), so reading it loads no plugin code. Composer builds its
   plugin list before its services, takes the plugins the app starts with (core, the enabled set
-  `Hooks.readEnabled` reads from localStorage, and their dependencies: `Plugin.getStartupWorkerModules`) and
-  sends their entries in `runtime.client.workerModules`. One message, no protocol change: the enabled set is
+  `Hooks.readEnabled` reads from localStorage, and their dependencies: `Plugin.getStartupWorkerManifests`) and
+  passes their manifests in `runtime.client.pluginManifests`. One message, no protocol change: the enabled set is
   synchronous, so the services handshake still overlaps plugin loading. A module that fails to load fails
   `init`: the worker cannot serve a tab without its services. A plugin enabled after startup reaches the
   worker on its next start. Plugin options never reach a worker module (a manifest cannot carry them); it
   reads what it needs from the config.
-- **D2 — base lives in app-framework.** It needs `PluginManager`; app-framework may depend on
-  worker-framework/rpc/config without a cycle. Worker code imports subpaths only, never the root
-  barrel (React/UI).
+- **D2 — the contract is in app-framework, the host is its own package.** A plugin declares a worker module
+  with `Capability.workerModule` and reaches the host through `WorkerEvents` and `WorkerCapabilities`, all in
+  app-framework. What runs them needs `config`, `rpc` and `worker-framework`, which the app-framework slice may
+  not depend on (`pnpm check-slices`), so it is `@dxos/plugin-host-worker`, beside `@dxos/plugin-host-cloudflare`.
 - **D3 — the router is ambient.** `clientServiceSpecs({ externalRouter: true })` omits
   `RpcRouterSpec`, so service registrations land on the base router the sessions attach to. HOST
   mode keeps its own router.

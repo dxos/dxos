@@ -63,9 +63,9 @@ service PluginWorker
 
 ```mdl
 type PluginSet
-  desc: What a worker cannot know from its own build, which holds the modules and their manifests [F-3.1].
+  desc: What a tab passes to the worker. The worker's build holds the module bodies, and the manifests say which to load [F-3.1].
   fields:
-    enabled: PluginKey[]
+    manifests: Manifest[]              # of the enabled plugins with a module for a worker, listing only those modules
     tabOnly: PluginCatalog             # `PluginProtocol.Catalog` records of the plugins only a tab can load [F-3.3]
     settings: Record<PluginKey, Json>  # a worker cannot read `localStorage`, where settings are kept
 ```
@@ -76,8 +76,9 @@ type PluginSet
 feat F-1: The framework owns the workers
   req F-1.1:
     when: a tab becomes the leader
-    then: the framework starts the main worker with the app's config and plugin set. It admits tabs once the
-          modules of its environment are active and its stack is built
+    then: the framework starts the main worker with the app's config and plugin set. The worker loads its
+          modules from the manifests in the set, the client services among them, and admits tabs once the
+          modules are active and its stack is built
   req F-1.2:
     when: a module of the main worker needs a worker of its own
     then: it asks the framework for a child by environment; the child gets the same base, the config, the
@@ -108,9 +109,9 @@ feat F-2: Keeping the plugin set in step
 feat F-3: Module code
   req F-3.1:
     when: the app is built
-    then: each worker's build holds the bodies and manifests of the modules of its environment, as chunks. The
-          worker holds one copy of `effect` and every other shared package, and the page's boot graph gains no
-          module code
+    then: each worker's build holds the bodies of the modules of its environment, as chunks. The worker holds
+          one copy of `effect` and every other shared package. The page's build holds their manifests, whose
+          URLs point at those chunks, and its boot graph gains no module code
   req F-3.2:
     when: a plugin is defined
     then: a module says where it runs by its `environments`. The shared makers for skills, service providers and
@@ -287,4 +288,31 @@ decision D-10: `operations.json` has the shape of the `operations` of EDGE's plu
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [ManifestCapabilities]
+```
+
+```mdl
+decision D-11: The framework owns the worker, and the tab passes it the plugin manifests. The worker loads its modules from them, including the client services.
+  date: 2026-12-29
+  by: user:dmaretskyi
+  supersedes: D-4
+  affects: [PluginSet, F-1.1]
+```
+
+```mdl
+decision D-12: A plugin's build records its worker manifest on the stub the page already loads, so the tab can pass it before the plugin itself loads. A plugin with nothing for a worker is not passed, and a dependency on one is ignored there. Fills in [D-11].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PluginSet, F-3.1]
+  why: The worker starts before any plugin loads, so its manifests cannot wait for one.
+```
+
+```mdl
+decision D-13: `@dxos/app-framework` holds what a plugin needs to add to a worker, and the code that runs the worker is its own package, `@dxos/plugin-host-worker`. Fills in [D-11].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PluginWorker]
+  why: Running a worker needs the config, rpc and worker packages, which the repository's layering does not let the framework depend on.
+  rejected: An exception to the layering, whose list of exceptions may only shrink.
 ```

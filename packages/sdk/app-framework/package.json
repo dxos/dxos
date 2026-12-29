@@ -130,11 +130,6 @@
       "types": "./dist/types/src/core/plugin-manifest.d.ts",
       "import": "./dist/lib/core/plugin-manifest.mjs"
     },
-    "./PluginWorker": {
-      "source": "./src/worker/PluginWorker.ts",
-      "types": "./dist/types/src/worker/PluginWorker.d.ts",
-      "import": "./dist/lib/worker/PluginWorker.mjs"
-    },
     "./ProcessManagerPlugin": {
       "source": "./src/plugin-process-manager/ProcessManagerPlugin.ts",
       "types": "./dist/types/src/plugin-process-manager/ProcessManagerPlugin.d.ts",
@@ -219,7 +214,6 @@
     "@dxos/async": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/compute-runtime": "workspace:*",
-    "@dxos/config": "workspace:*",
     "@dxos/context": "workspace:*",
     "@dxos/debug": "workspace:*",
     "@dxos/echo": "workspace:*",
@@ -234,12 +228,10 @@
     "@dxos/protocols": "workspace:*",
     "@dxos/react-error-boundary": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
-    "@dxos/rpc": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@dxos/util": "workspace:*",
     "@dxos/web-context": "workspace:*",
     "@dxos/web-context-react": "workspace:*",
-    "@dxos/worker-framework": "workspace:*",
     "babel-preset-solid": "catalog:",
     "cjs-module-lexer": "catalog:",
     "esbuild": "catalog:",
@@ -252,7 +244,6 @@
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@effect/atom-react": "catalog:",
-    "@effect/platform-browser": "catalog:",
     "@effect/vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@testing-library/react": "catalog:",

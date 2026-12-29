@@ -120,6 +120,7 @@
     "@dxos/plugin-handpan": "workspace:*",
     "@dxos/plugin-heygen": "workspace:*",
     "@dxos/plugin-higgsfield": "workspace:*",
+    "@dxos/plugin-host-worker": "workspace:*",
     "@dxos/plugin-ibkr": "workspace:*",
     "@dxos/plugin-ideogram": "workspace:*",
     "@dxos/plugin-illustrator": "workspace:*",

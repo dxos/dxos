@@ -589,6 +589,9 @@
       "path": "packages/core/compute/plugin-host-cloudflare/tsconfig.json"
     },
     {
+      "path": "packages/sdk/plugin-host-worker/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-ibkr/tsconfig.json"
     },
     {
