@@ -85,7 +85,9 @@ sequenceDiagram
    client-side `AiSession.Session` over the chat's `Feed` (used only for context binding /
    system-prompt preview — the turn itself runs elsewhere, see 3) and a _space layer_
    (`ServiceBroker.provide(Database, Credentials, AiService, AgentService, Registry, OpaqueToolkitProvider)`)
-   that every chat model effect is provided with.
+   that every chat model effect is provided with. The model shows its thread while the session
+   opens. The thread is folded by `feedTrajectory`, one live view per feed that every mount shares
+   and that outlives the last of them by five minutes, so reopening a chat does not rebuild it.
 
 2. **`Chat.Prompt`** (CodeMirror editor) emits `{ type: 'submit', text }` on the `Chat.Root`
    event bus. `Chat.Root` awaits `onSubmit` (lets a transient chat persist its feed first),

@@ -96,6 +96,8 @@
     "@dxos/plugin-messenger": ["@dxos/client", "@dxos/client-protocol"],
     "@dxos/plugin-modelcontextprotocol": ["@dxos/edge-client"],
     "@dxos/plugin-ontology": ["@dxos/client-protocol"],
+    "@dxos/plugin-openalex": ["@dxos/echo-client", "@dxos/echo-orm", "@dxos/edge-client"],
+    "@dxos/plugin-orm": ["@dxos/client", "@dxos/echo-client"],
     "@dxos/plugin-payments": ["@dxos/edge-client"],
     "@dxos/plugin-presenter": ["@dxos/echo-doc"],
     "@dxos/plugin-progress": ["@dxos/compute-runtime"],

@@ -9,6 +9,7 @@ import * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Prompt from 'effect/ai/Prompt';
 import * as Response from 'effect/ai/Response';
 import * as Telemetry from 'effect/ai/Telemetry';
+import * as Array from 'effect/Array';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -103,6 +104,8 @@ export type ScriptedTurn =
        * toolkit lacks, or with parameters it rejects, fails the whole batch of parts it arrived in.
        */
       readonly emitToolCalls?: boolean;
+      /** Streams each text in deltas of `chars` characters, one `every` interval, as a provider sends a long answer. */
+      readonly pace?: { readonly chars: number; readonly every: Duration.Input };
       /** Held before the turn's first part, so a UI driven by the script sees a turn in flight. */
       readonly delay?: Duration.Input;
       /** Held until it resolves, before the turn's first part, so a test can observe the state the turn changes. */
@@ -300,6 +303,21 @@ const encodeStreamTurn = (
   return out;
 };
 
+/** Splits the text deltas of `parts` into chunks of `chars` characters and sends one each `every`. */
+const paced = <E, R>(
+  parts: Stream.Stream<Response.StreamPartEncoded, E, R>,
+  { chars, every }: { readonly chars: number; readonly every: Duration.Input },
+): Stream.Stream<Response.StreamPartEncoded, E, R> =>
+  parts.pipe(
+    Stream.flatMap((part): Stream.Stream<Response.StreamPartEncoded> =>
+      part.type === 'text-delta'
+        ? Stream.fromIterable(Array.chunksOf(part.delta, chars)).pipe(
+            Stream.mapEffect((chunk) => Effect.as(Effect.sleep(every), { ...part, delta: chunk.join('') })),
+          )
+        : Stream.succeed(part),
+    ),
+  );
+
 const annotate = (span: LanguageModel.ProviderOptions['span']): void =>
   Telemetry.addGenAIAnnotations(span, {
     provider: { name: 'scripted' },
@@ -429,7 +447,7 @@ export const makeScriptedLanguageModel = (script: Script): Effect.Effect<Languag
             if (turn.gate) {
               yield* Effect.promise(turn.gate);
             }
-            return Stream.fromIterable(
+            const encoded = Stream.fromIterable(
               encodeStreamTurn(
                 turn.parts.map((part) => resolvePart(part, request)),
                 index,
@@ -441,6 +459,7 @@ export const makeScriptedLanguageModel = (script: Script): Effect.Effect<Languag
                 },
               ),
             );
+            return turn.pace ? paced(encoded, turn.pace) : encoded;
           }),
         ),
     });

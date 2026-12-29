@@ -455,7 +455,7 @@ const makeToolResultPart = (
     // holds one. Normalized here so a history written before the parser guard still replays.
     result: result === undefined ? null : result,
     isFailure,
-    providerExecuted: false,
+    providerExecuted: block.providerExecuted,
   });
 
 /**
@@ -670,7 +670,7 @@ const fixMissingToolResults = (prompt: Prompt.Prompt): Prompt.Prompt => {
       const part = message.content[partIndex];
       if (part.type === 'tool-call' && !part.providerExecuted) {
         unsatisfiedToolCalls.push(part);
-      } else if (part.type === 'tool-result' && !part.providerExecuted) {
+      } else if (part.type === 'tool-result') {
         const idx = unsatisfiedToolCalls.findIndex((call) => call.id === part.id);
         if (idx !== -1) {
           unsatisfiedToolCalls.splice(idx, 1);
@@ -758,11 +758,9 @@ const fixMissingToolResults = (prompt: Prompt.Prompt): Prompt.Prompt => {
 };
 
 /**
- * Removes tool-result parts that reference no tool-call id (in prior messages or the same
- * message), and drops duplicate tool results for the same id (keeps the first in conversation order).
- *
- * Tool-call ids in the current message are collected up front so a `tool-result` is still kept
- * when it appears before its matching `tool-call` in the part list (e.g. provider web_search blocks).
+ * Removes tool-result parts that follow no tool-call with their id, and drops duplicate tool results for the same id
+ * (keeps the first in conversation order). Provider-run results are included: a provider can return the same web search
+ * results again later in a turn, where no call precedes them in their own message.
  */
 const fixDuplicateToolResults = (prompt: Prompt.Prompt): Prompt.Prompt => {
   const seenToolCallIds = new Set<string>();
@@ -776,7 +774,7 @@ const fixDuplicateToolResults = (prompt: Prompt.Prompt): Prompt.Prompt => {
       return part;
     }
     if (part.type === 'tool-result') {
-      if (!part.providerExecuted && (!seenToolCallIds.has(part.id) || seenToolResultIds.has(part.id))) {
+      if (!seenToolCallIds.has(part.id) || seenToolResultIds.has(part.id)) {
         return undefined;
       }
       seenToolResultIds.add(part.id);
@@ -849,16 +847,16 @@ const fixDuplicateToolResults = (prompt: Prompt.Prompt): Prompt.Prompt => {
   return Prompt.fromMessages(result);
 };
 
+/** Removes provider-run tool calls whose result never arrived, since the provider rejects a history that holds one. */
 const removeUnsatisfiedServerToolCalls = (prompt: Prompt.Prompt): Prompt.Prompt => {
   const seeToolResultIds = new Set<string>();
 
-  //1. Scan all assistant message and collect all tool-result ids that are not provider-executed.
   for (const message of prompt.content) {
     if (message.role !== 'assistant') {
       continue;
     }
     for (const part of message.content) {
-      if (part.type === 'tool-result' && !part.providerExecuted) {
+      if (part.type === 'tool-result') {
         seeToolResultIds.add(part.id);
       }
     }

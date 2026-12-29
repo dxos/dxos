@@ -24,6 +24,7 @@ import { SpaceId } from '@dxos/keys';
 import { ProcessNotFoundError } from './errors.ts';
 import * as ProcessManager from './ProcessManager.ts';
 import * as QueuedRemoteControl from './QueuedRemoteControl.ts';
+import * as RemoteProcessHandle from './RemoteProcessHandle.ts';
 import * as RemoteProcessManager from './RemoteProcessManager.ts';
 import { LocalRemoteHost } from './testing/index.ts';
 import * as Verifier from './Verifier.ts';
@@ -205,6 +206,29 @@ describe('queued remote control (e2e against a local host)', () => {
           yield* client.drained;
           expect(yield* host.list({ spaceId: SPACE })).toEqual([]);
           expect(yield* host.applied).toEqual([]);
+        }),
+      );
+    }),
+  );
+
+  it.live(
+    'a handle terminated before its spawn is delivered ends without asking the host about it',
+    Effect.fn(function* ({ expect }) {
+      yield* withHarness(({ client, link }) =>
+        Effect.gen(function* () {
+          yield* link.cut;
+          const info = yield* client.spawn({ spaceId: SPACE, key: EchoProcess.key });
+          const handle = yield* RemoteProcessHandle.RemoteProcessHandle.make({
+            info,
+            control: client,
+            spaceId: SPACE,
+            registry: Registry.make(),
+          });
+
+          // The host never had this process, so reading it back fails; that must not fail the terminate.
+          yield* handle.terminate();
+          expect(handle.status.state).toEqual(Process.State.TERMINATED);
+          expect(yield* client.pending).toEqual([]);
         }),
       );
     }),

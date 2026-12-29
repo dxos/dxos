@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { type Attached } from '../cdp.ts';
+import { settlesWithin } from '../deadline.ts';
 import { type RealmCpu } from '../types.ts';
 
 /**
@@ -29,11 +30,15 @@ export type ProfileSession = {
   beginStage: (label: string, targets: Attached[]) => Promise<void>;
   /**
    * Stops the stage's profile, writes one file per realm, and returns both the paths and the CPU
-   * each realm actually spent.
+   * each realm actually spent. Waits `timeoutMs` (absent: without limit) for the realms still being
+   * added and as long again for the profiles; the realms that took longer are left out, as `unanswered`.
    */
-  endStage: () => Promise<{ files: string[]; cpu: RealmCpu[] }>;
-  /** Starts profiling a realm that appeared mid-stage, such as a worker a page load spawned. */
-  add: (target: Attached) => Promise<void>;
+  endStage: (options?: { timeoutMs?: number }) => Promise<{ files: string[]; cpu: RealmCpu[]; unanswered: Attached[] }>;
+  /**
+   * Starts profiling a realm that appeared mid-stage, such as a worker a page load spawned. False when it is not
+   * profiled: the stage has ended, or the realm has no profiler.
+   */
+  add: (target: Attached) => Promise<boolean>;
 };
 
 /**
@@ -91,28 +96,30 @@ export const startProfiling = (outputDir: string): ProfileSession => {
   let label = 'unstarted';
   const started: Attached[] = [];
   // A worker can enroll while the stage ends; its profiler must be recorded before the stop pass or it is lost.
-  const enrolling = new Set<Promise<void>>();
+  const enrolling = new Map<Promise<boolean>, Attached>();
   let accepting = false;
 
-  const enroll = async (target: Attached) => {
+  const enroll = async (target: Attached): Promise<boolean> => {
     const enabled = await target.cdp.trySend('Profiler.enable');
     if (enabled === undefined) {
-      return;
+      return false;
     }
     await target.cdp.trySend('Profiler.setSamplingInterval', { interval: SAMPLING_INTERVAL_US });
-    if ((await target.cdp.trySend('Profiler.start')) !== undefined) {
-      started.push(target);
+    if ((await target.cdp.trySend('Profiler.start')) === undefined) {
+      return false;
     }
+    started.push(target);
+    return true;
   };
 
-  const add = async (target: Attached) => {
+  const add = async (target: Attached): Promise<boolean> => {
     if (!accepting) {
-      return;
+      return false;
     }
     const enrollment = enroll(target);
-    enrolling.add(enrollment);
+    enrolling.set(enrollment, target);
     try {
-      await enrollment;
+      return await enrollment;
     } finally {
       enrolling.delete(enrollment);
     }
@@ -126,15 +133,26 @@ export const startProfiling = (outputDir: string): ProfileSession => {
     }
   };
 
-  const end = async (): Promise<{ files: string[]; cpu: RealmCpu[] }> => {
+  const end: ProfileSession['endStage'] = async ({ timeoutMs } = {}) => {
     accepting = false;
-    await Promise.all(enrolling);
+    await settlesWithin(Promise.all(enrolling.keys()), timeoutMs);
+    const unanswered = [...enrolling.values()];
+    // Asked together, so that one realm that never answers does not use up the time of the others.
+    const stopped = await Promise.all(
+      started.map(async (target) => {
+        const stopping = target.cdp.trySend<{ profile: CpuProfile }>('Profiler.stop');
+        if (await settlesWithin(stopping, timeoutMs)) {
+          return { target, result: await stopping };
+        }
+        unanswered.push(target);
+        return { target };
+      }),
+    );
     const files: string[] = [];
     const cpu: RealmCpu[] = [];
     // Two workers from one script share a name; only the later ones are numbered, so a realm lines up across runs.
     const seen = new Map<string, number>();
-    for (const target of started) {
-      const result = await target.cdp.trySend<{ profile: CpuProfile }>('Profiler.stop');
+    for (const { target, result } of stopped) {
       if (!result?.profile) {
         continue;
       }
@@ -146,7 +164,7 @@ export const startProfiling = (outputDir: string): ProfileSession => {
       files.push(file);
       cpu.push({ kind: target.kind, name: target.name, ...sampledCpuMs(result.profile) });
     }
-    return { files, cpu };
+    return { files, cpu, unanswered };
   };
 
   return {

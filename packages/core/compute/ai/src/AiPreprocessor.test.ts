@@ -430,7 +430,7 @@ describe('AiPreprocessor.preprocessPrompt', () => {
           name: 'test',
           result: 'Testing',
           isFailure: false,
-          providerExecuted: false,
+          providerExecuted: true,
         }),
       ]);
     }),
@@ -607,6 +607,79 @@ describe('AiPreprocessor.preprocessPrompt', () => {
   );
 
   it.effect(
+    'keeps a web search paired with its result once the conversation continues',
+    Effect.fn(function* ({ expect }) {
+      const input = yield* AiPreprocessor.preprocessPrompt([
+        makeMessage('user', [{ _tag: 'text', text: 'What is new?' }]),
+        makeMessage('assistant', [searchCall('search_1'), searchResult('search_1'), { _tag: 'text', text: 'This.' }]),
+        makeMessage('user', [{ _tag: 'text', text: 'Tell me more.' }]),
+      ]);
+
+      expect(toolParts(input)).toEqual([
+        ['assistant', 'tool-call', 'search_1', true],
+        ['assistant', 'tool-result', 'search_1', true],
+      ]);
+    }),
+  );
+
+  it.effect(
+    'drops web search results the provider returned again later in the turn',
+    Effect.fn(function* ({ expect }) {
+      const input = yield* AiPreprocessor.preprocessPrompt([
+        makeMessage('user', [{ _tag: 'text', text: 'What is new?' }]),
+        makeMessage('assistant', [
+          searchCall('search_1'),
+          searchCall('search_2'),
+          searchResult('search_1'),
+          searchResult('search_2'),
+          { _tag: 'toolCall', toolCallId: 'call_1', name: 'calculator', input: '{}', providerExecuted: false },
+        ]),
+        makeMessage('tool', [
+          { _tag: 'toolResult', toolCallId: 'call_1', name: 'calculator', result: '10', providerExecuted: false },
+        ]),
+        makeMessage('assistant', [searchResult('search_1'), searchResult('search_2'), { _tag: 'text', text: 'This.' }]),
+        makeMessage('user', [{ _tag: 'text', text: 'Tell me more.' }]),
+      ]);
+
+      expect(toolParts(input)).toEqual([
+        ['assistant', 'tool-call', 'search_1', true],
+        ['assistant', 'tool-call', 'search_2', true],
+        ['assistant', 'tool-result', 'search_1', true],
+        ['assistant', 'tool-result', 'search_2', true],
+        ['assistant', 'tool-call', 'call_1', false],
+        ['tool', 'tool-result', 'call_1', false],
+      ]);
+    }),
+  );
+
+  it.effect(
+    'a web search result that follows another tool call does not mark that call as unanswered',
+    Effect.fn(function* ({ expect }) {
+      const input = yield* AiPreprocessor.preprocessPrompt([
+        makeMessage('assistant', [
+          searchCall('search_1'),
+          { _tag: 'toolCall', toolCallId: 'call_1', name: 'calculator', input: '{}', providerExecuted: false },
+          searchResult('search_1'),
+        ]),
+        makeMessage('tool', [
+          { _tag: 'toolResult', toolCallId: 'call_1', name: 'calculator', result: '10', providerExecuted: false },
+        ]),
+      ]);
+
+      expect(input.content.map((message) => message.role)).toEqual(['assistant', 'tool']);
+      expect(input.content[1].content).toEqual([
+        Prompt.makePart('tool-result', {
+          id: 'call_1',
+          name: 'calculator',
+          result: 10,
+          isFailure: false,
+          providerExecuted: false,
+        }),
+      ]);
+    }),
+  );
+
+  it.effect(
     'fails gracefully when a tool-result has malformed JSON in the result field',
     Effect.fn(function* ({ expect }) {
       const messages = [
@@ -745,7 +818,7 @@ describe('AiPreprocessor.preprocessPrompt', () => {
           name: 'web_search',
           result: 'rate limited',
           isFailure: true,
-          providerExecuted: false,
+          providerExecuted: true,
         }),
       );
     }),
@@ -918,6 +991,34 @@ describe('AiPreprocessor.estimateTokens', () => {
     }),
   );
 });
+
+const searchCall = (toolCallId: string): ContentBlock.ToolCall => ({
+  _tag: 'toolCall',
+  toolCallId,
+  name: 'AnthropicWebSearch',
+  input: '{"query":"news"}',
+  providerExecuted: true,
+});
+
+const searchResult = (toolCallId: string): ContentBlock.ToolResult => ({
+  _tag: 'toolResult',
+  toolCallId,
+  name: 'AnthropicWebSearch',
+  result: JSON.stringify([{ type: 'web_search_result', url: 'https://example.com' }]),
+  providerExecuted: true,
+});
+
+/** Every tool call and result in prompt order, as `[role, type, id, providerExecuted]`. */
+const toolParts = (prompt: Prompt.Prompt) =>
+  prompt.content.flatMap((message) =>
+    typeof message.content === 'string'
+      ? []
+      : message.content.flatMap((part) =>
+          part.type === 'tool-call' || part.type === 'tool-result'
+            ? [[message.role, part.type, part.id, part.providerExecuted]]
+            : [],
+        ),
+  );
 
 const makeMessage = (role: 'user' | 'assistant' | 'tool', blocks: ContentBlock.Any[]): Message.Message => {
   return Obj.make(Message.Message, {
