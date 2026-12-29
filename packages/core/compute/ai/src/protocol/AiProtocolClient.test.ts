@@ -16,7 +16,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import { Obj } from '@dxos/echo';
-import { Message } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import * as AiParser from '../AiParser.ts';
 import * as AiPreprocessor from '../AiPreprocessor.ts';
@@ -121,7 +121,7 @@ describe('AiProtocolClient', () => {
 
   // Gemini rejects a conversation whose call lost its signature.
   it.effect(
-    'sends the signature a tool call was stored with before the protocol, and none for a call without one',
+    'sends the signature a tool call was stored with before the protocol, and the marker for a call without one',
     () =>
       Effect.gen(function* () {
         const recorded: Recorded[] = [];
@@ -171,7 +171,7 @@ describe('AiProtocolClient', () => {
         );
         expect(signatures).toEqual([
           ['signed', signature.google],
-          ['other-model', undefined],
+          ['other-model', { thoughtSignature: 'skip_thought_signature_validator' }],
           ['before-the-protocol', { thoughtSignature: 'sig-0' }],
         ]);
       }),
@@ -236,6 +236,67 @@ describe('AiProtocolClient', () => {
         ['call_1', signature],
         ['call_2', {}],
       ]);
+    }),
+  );
+
+  it.effect('marks a call without a signature for Gemini, once per step, and leaves other models alone', () =>
+    Effect.gen(function* () {
+      const call = (toolCallId: string, providerMetadata?: ContentBlock.ToolCall['providerMetadata']) => ({
+        _tag: 'toolCall' as const,
+        toolCallId,
+        name: 'look',
+        input: '{}',
+        providerExecuted: false,
+        ...(providerMetadata ? { providerMetadata } : {}),
+      });
+      const signature = { google: { thoughtSignature: 'sig-1' } };
+      const prompt = yield* AiPreprocessor.preprocessPrompt(
+        [
+          [call('call_1'), call('call_2')],
+          [call('call_3', signature), call('call_4')],
+          [call('call_5', { google: { other: 'kept' } })],
+        ].flatMap((calls) => [
+          Obj.make(Message.Message, { created: EPOCH, sender: { role: 'assistant' }, blocks: calls }),
+          Obj.make(Message.Message, {
+            created: EPOCH,
+            sender: { role: 'tool' },
+            blocks: calls.map(({ toolCallId, name }) => ({
+              _tag: 'toolResult' as const,
+              toolCallId,
+              name,
+              result: '"ok"',
+              providerExecuted: false,
+            })),
+          }),
+        ]),
+      );
+      const sentTo = (model?: string) =>
+        Effect.gen(function* () {
+          const recorded: Recorded[] = [];
+          yield* streamBlocks(prompt).pipe(
+            Effect.provide(
+              lookLayer(
+                recorded,
+                () => sse([{ type: 'finish', reason: 'stop', usage: { inputTokens: {}, outputTokens: {} } }]),
+                model,
+              ),
+            ),
+          );
+          return Schema.decodeUnknownSync(AiProtocol.GenerateRequest)(recorded[0].body).prompt.flatMap(({ content }) =>
+            typeof content === 'string'
+              ? []
+              : content.flatMap((part) => (part.type === 'tool-call' ? [part.options?.google] : [])),
+          );
+        });
+      const unsigned = { thoughtSignature: 'skip_thought_signature_validator' };
+      expect(yield* sentTo(GEMINI)).toEqual([
+        unsigned,
+        undefined,
+        signature.google,
+        undefined,
+        { other: 'kept', ...unsigned },
+      ]);
+      expect(yield* sentTo()).toEqual([undefined, undefined, signature.google, undefined, { other: 'kept' }]);
     }),
   );
 

@@ -688,7 +688,7 @@ decision D-19: Functions and hosted agents on EDGE resolve every model with `Edg
 ```
 
 ```mdl
-decision D-20: A cache count the provider did not report stays absent, from the wire to the usage records, and is never written as zero. The totals in a stored `Pipeline.State` are the exception: they are zero, since a reader that requires the fields would skip the whole state.
+decision D-22: A cache count the provider did not report stays absent, from the wire to the usage records, and is never written as zero. The totals in a stored `Pipeline.State` are the exception: they are zero, since a reader that requires the fields would skip the whole state.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -703,4 +703,13 @@ decision D-21: A Gemini tool call's older signature is read where stored message
   for: user:dmaretskyi
   affects: [F-2.8]
   why: Without its own signature the call needs Google's placeholder, and in a synthetic history where every call carried that placeholder each new turn read only 12-22% of the prompt from the cache.
+```
+
+```mdl
+decision D-20: `EdgeResolver` sends the catalog's `maxTokens` as `maxOutputTokens`, and each Gemini model has one, 64,000, which covers its thinking and its reply.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [GenerateRequest, EdgeResolver]
+  why: EDGE's catalog can be older than the caller's, and its fallback of 8,192 ended Gemini's turns in the middle of a thought, with no reply.
 ```

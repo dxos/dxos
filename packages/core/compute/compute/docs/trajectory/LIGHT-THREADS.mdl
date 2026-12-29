@@ -216,6 +216,11 @@ feat F-4: Show threads in the chat
     when: a thread's title is shown in the chat
     then: it is the agent's latest non-empty status message; until the first one arrives it is the start of the
       request; a finished thread keeps its last title
+
+  req F-4.6:
+    when: a lane's title comes from its request
+    then: it is the start of what the person wrote, on one line: text the system added is left out, and a link shows
+      as its label
 ```
 
 ```mdl
@@ -1255,7 +1260,16 @@ decision D-68: Threads are no longer told apart by a coloured left gutter; the l
 ```
 
 ```mdl
-decision D-69: Each thread measures and compacts its own prompt, and a summary holds for every thread that has its whole range.
+decision D-69: A lane's title leaves out text the system wrote and shows a link as its label. Fills in [F-4.2].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.6]
+  why: The mode note comes before every request, and an image's address fills the title's 80 characters, so neither told two threads apart.
+```
+
+```mdl
+decision D-70: Each thread measures and compacts its own prompt, and a summary holds for every thread that has its whole range.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1268,7 +1282,7 @@ decision D-69: Each thread measures and compacts its own prompt, and a summary h
 ```
 
 ```mdl
-decision D-70: The prompt state keeps compacted entries whole and puts the summaries in place when a prompt is read.
+decision D-71: The prompt state keeps compacted entries whole and puts the summaries in place when a prompt is read.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1277,7 +1291,7 @@ decision D-70: The prompt state keeps compacted entries whole and puts the summa
 ```
 
 ```mdl
-decision D-71: One compaction of a conversation runs at a time in a process. Fills in [D-69].
+decision D-72: One compaction of a conversation runs at a time in a process. Fills in [D-70].
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1288,7 +1302,7 @@ decision D-71: One compaction of a conversation runs at a time in a process. Fil
 ```
 
 ```mdl
-decision D-72: The summary is shown to the reader as an item of the turn that made it, and nothing else in the chat changes.
+decision D-73: The summary is shown to the reader as an item of the turn that made it, and nothing else in the chat changes.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi

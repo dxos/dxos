@@ -30,7 +30,7 @@ import { githubReadCredentials } from './pull-request.ts';
  * reasoning as well as its answer, so an unbounded diff yields a response that is all reasoning and
  * no walkthrough. See `DEFAULT_MAX_DIFF_CHARS`.
  */
-const MODEL = 'com.anthropic.model.claude-sonnet-5.default';
+const MODEL = 'com.google.model.gemini-4-carbon.default';
 
 /**
  * Generate a walkthrough of a pull request.
