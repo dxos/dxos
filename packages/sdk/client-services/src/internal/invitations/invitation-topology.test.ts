@@ -159,6 +159,18 @@ describe('InvitationTopology', () => {
     expect(await topology.onOffer(admitted)).toBe(false);
   });
 
+  test('a guest refuses the offers of a host it retired, and accepts those of other hosts', async () => {
+    const { topology, offer, closeSession } = setup(InvitationOptions_Role.GUEST);
+    const [failed, other] = [PublicKey.random(), PublicKey.random()];
+
+    expect(await offer(failed)).toBe(true);
+    topology.retire(failed);
+    closeSession(failed);
+
+    expect(await offer(failed)).toBe(false);
+    expect(await offer(other)).toBe(true);
+  });
+
   test('a guest never dials', () => {
     const { connect, join, openSession, closeSession } = setup(InvitationOptions_Role.GUEST);
     const host = PublicKey.random();

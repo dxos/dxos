@@ -69,6 +69,12 @@ export const buildTaskGroups = (groups: readonly TaskGroup[], hierarchical = tru
     })),
 });
 
+/**
+ * Rearranges a finished tree, returning one with the same root: a host's own order of the rows, or some left out. It
+ * must be pure, since the list may run it more than once, and a new function when its outcome changes.
+ */
+export type TaskArrangement = (root: TaskNode) => TaskNode;
+
 /** Synthetic root; the tree renders its children. */
 export const TASK_TREE_ROOT_ID = 'tasks';
 
@@ -169,6 +175,8 @@ export type TaskTreeModelOptions = {
   steps?: readonly TaskStep[];
   /** Show only the subtree at this task or step; hierarchy only, as `steps` is. */
   anchor?: string;
+  /** Rearranges the finished tree: the order of its rows, and which of them show. */
+  arrange?: TaskArrangement;
 };
 
 /** Every task as a root: the flat list, expressed as a tree of depth one. */
@@ -203,19 +211,20 @@ export const buildTaskTree = (
     hierarchical = true,
     steps,
     anchor,
-  }: Pick<TaskTreeModelOptions, 'groups' | 'groupByStatus' | 'hierarchical' | 'steps' | 'anchor'> = {},
+    arrange = (root) => root,
+  }: Pick<TaskTreeModelOptions, 'groups' | 'groupByStatus' | 'hierarchical' | 'steps' | 'anchor' | 'arrange'> = {},
 ): TaskNode => {
   if (groups) {
-    return buildTaskGroups(groups, hierarchical);
+    return arrange(buildTaskGroups(groups, hierarchical));
   }
   if (groupByStatus) {
-    return buildStatusGroups(tasks, groupByStatus);
+    return arrange(buildStatusGroups(tasks, groupByStatus));
   }
   if (!hierarchical) {
-    return buildFlatList(tasks);
+    return arrange(buildFlatList(tasks));
   }
   const forest = buildTaskForest(tasks, steps);
-  return anchor === undefined ? forest : anchorTree(forest, anchor);
+  return arrange(anchor === undefined ? forest : anchorTree(forest, anchor));
 };
 
 /** A task's or a step's title, a group's label or translated status, or the synthetic root's id. */
@@ -245,9 +254,18 @@ const groupLabel = (node: TaskNode, translationKey?: string): Label => {
  */
 export const createTaskTreeModel = (
   tasks: readonly Task.Task[],
-  { collapsed, groups, groupByStatus, translationKey, hierarchical = true, steps, anchor }: TaskTreeModelOptions = {},
+  {
+    collapsed,
+    groups,
+    groupByStatus,
+    translationKey,
+    hierarchical = true,
+    steps,
+    anchor,
+    arrange,
+  }: TaskTreeModelOptions = {},
 ): StaticTreeModel<TaskNode> =>
-  createStaticTreeModel(buildTaskTree(tasks, { groups, groupByStatus, hierarchical, steps, anchor }), {
+  createStaticTreeModel(buildTaskTree(tasks, { groups, groupByStatus, hierarchical, steps, anchor, arrange }), {
     getChildren: (node) => node.children,
     getProps: (node) => ({
       label: groupLabel(node, translationKey),

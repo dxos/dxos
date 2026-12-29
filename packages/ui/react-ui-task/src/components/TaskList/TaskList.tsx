@@ -55,7 +55,14 @@ import {
 } from './TaskRowCells.tsx';
 import { type TaskItemProps, type TaskSelectModifiers, TaskTreeNode } from './TaskTreeNode.tsx';
 import { DEFAULT_COLUMNS, type TaskColumn, TRACK, spanFromTitle } from './tracks.ts';
-import { type TaskGroup, buildTaskGroups, buildTaskTree, flattenVisibleTasks, taskGroupNodeId } from './tree-model.ts';
+import {
+  type TaskArrangement,
+  type TaskGroup,
+  buildTaskGroups,
+  buildTaskTree,
+  flattenVisibleTasks,
+  taskGroupNodeId,
+} from './tree-model.ts';
 import { usePreviewAnchor } from './usePreviewAnchor.ts';
 
 /** Shared empty set, so a list with nothing in flight does not allocate one per render. */
@@ -103,6 +110,12 @@ type TaskListRootProps = PropsWithChildren<{
   steps?: readonly TaskStep[];
   /** Show only the subtree at this task or step, its own row first; `hierarchical` only. */
   anchor?: string;
+  /**
+   * Rearranges the finished tree, for a host with an order of its own or rows it leaves out. A task's ordinal is then
+   * its position in `tasks`, not its place among the rows, so it still names the task. Keep the function's identity
+   * stable while its outcome is the same.
+   */
+  arrange?: TaskArrangement;
   /**
    * Ids of the branches whose sub-tasks are hidden (controlled). Collapsed rather than expanded
    * ids, because a branch is open by default: tracking the expanded set would render a task's new
@@ -227,6 +240,7 @@ const TaskListRoot = ({
   steps = EMPTY_STEPS,
   timings,
   anchor,
+  arrange,
   groupByStatus = true,
   groups,
   showGroupLabels = true,
@@ -324,6 +338,7 @@ const TaskListRoot = ({
       steps={steps}
       timings={timings}
       anchor={anchor}
+      arrange={arrange}
       cells={cells}
       columns={columns}
       // Not gated on `!hierarchical` any more: the tree expresses a status group as a `group` node,
@@ -451,6 +466,7 @@ const TaskListContent = (_props: TaskListContentProps) => {
     tasks,
     steps,
     anchor,
+    arrange,
     groupByStatus,
     groups,
     hierarchical,
@@ -486,18 +502,20 @@ const TaskListContent = (_props: TaskListContentProps) => {
   const grouping = !groups && !hierarchical && groupByStatus && showGroupLabels ? STATUS_ORDER : undefined;
 
   // Numbered down the list as rendered, 1..N. Flat either way: an ordinal names a task ("run 3"),
-  // where a `1.2.1` path would renumber a whole branch.
+  // where a `1.2.1` path would renumber a whole branch. An arranged list keeps the numbers of the stored one.
   const ordinals = useMemo(() => {
-    const ordered = groups
-      ? flattenVisibleTasks(buildTaskGroups(groups, hierarchical), collapsed)
-      : grouping
-        ? grouping.flatMap((status) => tasks.filter((task) => (task.status ?? 'todo') === status))
-        : hierarchical
-          ? flattenVisibleTasks(buildTaskTree(tasks, { steps, anchor }), collapsed)
-          : tasks;
+    const ordered = arrange
+      ? tasks
+      : groups
+        ? flattenVisibleTasks(buildTaskGroups(groups, hierarchical), collapsed)
+        : grouping
+          ? grouping.flatMap((status) => tasks.filter((task) => (task.status ?? 'todo') === status))
+          : hierarchical
+            ? flattenVisibleTasks(buildTaskTree(tasks, { steps, anchor }), collapsed)
+            : tasks;
     // Past 99 the number outgrows the gutter, so it is dropped rather than shrunk.
     return new Map(ordered.flatMap((task, index) => (index < MAX_ORDINAL ? [[task.id, index + 1] as const] : [])));
-  }, [tasks, steps, anchor, collapsed, groups, grouping, hierarchical]);
+  }, [tasks, steps, anchor, arrange, collapsed, groups, grouping, hierarchical]);
 
   // One path: every mode renders through `Tree`. A flat list is a tree of depth one, and a status
   // group is a `group` node the machine splices out of its own topology.
@@ -510,6 +528,7 @@ const TaskListContent = (_props: TaskListContentProps) => {
       tasks={tasks}
       steps={steps}
       anchor={anchor}
+      arrange={arrange}
       collapsed={collapsed}
       toggle={hierarchical || !!groups}
       columns={columns}

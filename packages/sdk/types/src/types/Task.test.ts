@@ -648,6 +648,31 @@ describe('statusChangedAt', () => {
   });
 });
 
+describe('statusDatedAt', () => {
+  const DATE = '2026-01-01T12:00:00.000Z';
+
+  test('dates only the status the last entry names', ({ expect }) => {
+    const task = Task.make({ title: 'A' });
+    Task.setStatus(task, 'started', { date: DATE });
+    expect(Task.statusDatedAt(task)).toBe(DATE);
+    Task.update(task, { title: 'B' });
+    Task.update(task, { priority: 'high' });
+    expect(Task.statusDatedAt(task)).toBe(DATE);
+
+    Obj.update(task, (task) => {
+      task.status = 'failed';
+    });
+    expect(Task.statusDatedAt(task)).toBeUndefined();
+    expect(Task.statusChangedAt(task)).toBe(DATE);
+  });
+
+  test('a creation does not say which status it gave', ({ expect }) => {
+    const history: Task.HistoryEntry[] = [{ date: DATE, event: 'created', description: 'Created this task' }];
+    expect(Task.statusDatedAt(Task.make({ title: 'A', history }))).toBeUndefined();
+    expect(Task.statusDatedAt(Task.make({ title: 'A', status: 'done', history }))).toBeUndefined();
+  });
+});
+
 describe('legacy history', () => {
   it.effect('loads change entries logged before entries carried ids', () =>
     Effect.gen(function* () {

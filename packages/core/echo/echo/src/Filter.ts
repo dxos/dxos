@@ -512,7 +512,8 @@ export type FeedCursorRange = {
   /**
    * The order the cursors are positions in: `edge`, the position the authority assigned
    * ({@link Feed.getCursor}), or `local`, a walk's local cursor ({@link Feed.getLocalCursor}).
-   * Defaults to `local` in a walk scope and `edge` elsewhere.
+   * Defaults to `local` in a walk scope and `edge` elsewhere. In a walk of every branch, `edge` gives only the items
+   * with a position, in position order.
    */
   positions?: 'local' | 'edge';
 };

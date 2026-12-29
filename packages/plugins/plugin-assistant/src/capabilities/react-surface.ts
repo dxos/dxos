@@ -18,13 +18,13 @@ import { EID } from '@dxos/keys';
 import * as SpaceSurface from '@dxos/plugin-space/SpaceSurface';
 import * as Position from '@dxos/util/Position';
 
-import { ChatContextPanel } from '#components';
 import {
   AgentArticle,
   AgentProperties,
   ChatArticle,
   ChatCard,
   ChatCompanion,
+  ChatContext,
   ChatDialog,
   IntegrationPrompt,
   ObjectCardSurface,
@@ -67,7 +67,7 @@ export default Capability.makeModule(() =>
       Surface.create({
         id: 'chatContext',
         filter: Surface.makeFilter(AssistantSurface.ChatDetails),
-        component: ToolkitHooks.unlessReadOnly(ChatContextPanel),
+        component: ToolkitHooks.unlessReadOnly(ChatContext),
         props: ({ data: { chat, db, context, chatModel } }) => ({ chat, db, context, chatModel }),
         position: Position.first,
       }),

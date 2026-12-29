@@ -430,6 +430,21 @@ feat F-12: Tasks and steps
   req F-12.6: Each task and step that was worked on shows the time spent on it (`org.dxos.assistant.harness#Timing`). The time counts up every second while the item runs, and holds still once the item is finished or waits.
 ```
 
+```mdl
+feat F-13: Context window
+  uses: [Chat, ChatPanel]
+
+  req F-13.1: The context drawer shows what fills the model's context window as a bar and a legend: instructions, skills, context, messages, tools, other, and what is free.
+  req F-13.2: The total is the provider's reported count of the last request and its reply, plus an estimate of what was written since.
+  req F-13.3: Tools is the definitions of the tools the request offers the model, counted from those definitions.
+  req F-13.4: Tool calls, their results, and earlier calls kept as text count as messages. A line under the legend says how much of the messages they are.
+  req F-13.5: The categories are estimates. When they exceed the reported count they are scaled down to it; when they fall short of it, the rest is shown as Other.
+  req F-13.6: A note of the harness that belongs to no other category, such as a mode note, counts as context.
+  req F-13.7: The last request is that of the thread the chat is opened on. A light thread's messages count once it has joined that thread, and a subagent's never do.
+  req F-13.8: In code mode, skills whose instructions exceed the engine's budget count by name and description only.
+  req F-13.9: An image counts as an image wherever it appears, never as its encoded text.
+```
+
 ## Acceptance
 
 ```mdl
@@ -1750,6 +1765,51 @@ decision D-89: A panel attaches to its chat's session once the chat is saved, no
   for: user:dmaretskyi
   affects: [F-2.2]
   why: An unsaved chat has no session to attach to, so a turn started from elsewhere, such as an outline item, ran beside a panel that looked idle.
+```
+
+```mdl
+decision D-90: In the context window graphic, Tools means tool definitions, and tool calls and results count as messages.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-13.3, F-13.4]
+```
+
+```mdl
+decision D-91: The messages keep one color, and a line under the legend says how much of them is tool calls and results. Fills in [D-90].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13.4]
+  why: Calls and results are most of a long chat, and a reader looking for what fills the window must still find them.
+  rejected:
+    - A category of their own: they are messages.
+```
+
+```mdl
+decision D-92: The harness and the engine say which tools they offer: the harness from the steps, supervisor and threads settings, a tool-calling session from its skills, and code mode through the host's `codeModeRequest`, with its budget for skill instructions. An engine or agent that does not say leaves its tools to Other. Fills in [D-90].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13.3, F-13.8]
+  why: A guessed size per tool counted skill operations that code mode never sends as tools.
+```
+
+```mdl
+decision D-93: What the provider counted beyond the estimates is its own category, Other, rather than spread over the rest.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13.5]
+  why: Part of a request, such as code mode's own prompt, is not estimated, and spreading it makes every category look larger than it is.
+```
+
+```mdl
+decision D-94: The breakdown covers one thread's request, puts harness notes it does not recognise under context, and counts an image as an image.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13.6, F-13.7, F-13.9]
+  why: Mixing in threads and subagents that the request did not hold, and base64 text, gave shares of nothing the model was sent.
 ```
 
 ## Appendix: Extension Definitions
