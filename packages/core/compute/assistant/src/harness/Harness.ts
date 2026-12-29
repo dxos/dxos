@@ -325,6 +325,21 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // execution path are stale after reload and would cause onAlarm to drop them.
     yield* toolCallManager.reconcileWithInputQueue(toolResults);
 
+    // Queue entries this incarnation wrote but has not yet read back. A hosted process's queue
+    // read is served by the space INDEX, which is eventually consistent: the agent appends a
+    // prompt and, milliseconds later, its own read returns empty — the index catches up a beat
+    // afterwards, but by then the agent has already concluded there is no work and gone idle,
+    // and nothing looks again. Locally the same read is served from the resident feed handle, so
+    // this never happens off a hosted runtime. Counted rather than flagged so a burst of prompts
+    // is not mistaken for one.
+    // Held by id, not counted: a resumed process can dequeue an OLDER entry it did not write,
+    // and a bare count would treat that as its own write becoming visible — zeroing the budget
+    // while this incarnation's prompt is still unread, so the next empty read completes the
+    // process and drops it. In memory because it describes this incarnation's writes only; a
+    // later one re-reads the feed from scratch.
+    const unseenWriteIds = new Set<string>();
+    let unseenWriteWakes = 0;
+
     // Alarms written by this incarnation, keyed by id, until a read confirms the index has them.
     // `wakes` counts reads that did not show the alarm, which is what distinguishes an index
     // still catching up from one that is gone — a due time cannot: an alarm set for an instant
@@ -345,7 +360,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         ...[...unseenAlarms.values()].map(({ wakeAt }) => wakeAt),
       ];
       const delay = computeAlarmDelay({
-        hasPendingWork: toolResults.length > 0 || state.pendingMessages.length > 0,
+        hasPendingWork:
+          toolResults.length > 0 ||
+          state.pendingMessages.length > 0 ||
+          // A prompt written since `state` was read asked for a wake now, which a later alarm would replace.
+          (unseenWriteIds.size > 0 && unseenWriteWakes < MAX_UNSEEN_WRITE_WAKES),
         wakeAt: wakeAts.length > 0 ? Math.min(...wakeAts) : null,
         now: now(),
       });
@@ -531,21 +550,6 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // continued by a hook gets its own hooks when it ends. A rehydrated process with background
     // hooks still running has already fired them.
     let endHooksFired = asyncHooks.length > 0;
-
-    // Queue entries this incarnation wrote but has not yet read back. A hosted process's queue
-    // read is served by the space INDEX, which is eventually consistent: the agent appends a
-    // prompt and, milliseconds later, its own read returns empty — the index catches up a beat
-    // afterwards, but by then the agent has already concluded there is no work and gone idle,
-    // and nothing looks again. Locally the same read is served from the resident feed handle, so
-    // this never happens off a hosted runtime. Counted rather than flagged so a burst of prompts
-    // is not mistaken for one.
-    // Held by id, not counted: a resumed process can dequeue an OLDER entry it did not write,
-    // and a bare count would treat that as its own write becoming visible — zeroing the budget
-    // while this incarnation's prompt is still unread, so the next empty read completes the
-    // process and drops it. In memory because it describes this incarnation's writes only; a
-    // later one re-reads the feed from scratch.
-    const unseenWriteIds = new Set<string>();
-    let unseenWriteWakes = 0;
 
     const pendingWork = (state: PendingState): boolean =>
       isAgentWorkPending({
