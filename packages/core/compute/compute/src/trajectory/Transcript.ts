@@ -25,13 +25,17 @@ export type Thread = {
 /** Characters a thread's title keeps. */
 const TITLE_TEXT = 80;
 
+/**
+ * A Markdown link: a label that may hold a pair of brackets, an address that may hold a pair of parentheses, and a title.
+ * One recorded before links were labelled may be cut inside the address or the title. A label ends at an unclosed
+ * bracket, so that text full of them is not read to its end from each.
+ */
+const LINK =
+  /!?\[((?:[^[\]]|\[[^[\]]*\])*)\]\((?:[^()\s]|\([^()\s]*(?:\)|$))*(?:\s+(?:"[^"]*(?:"|…$)|'[^']*(?:'|…$)))?\s*(?:\)|…?$)/g;
+
 /** `text` as a title: one line, a link as its label, cut to length. */
 export const toTitle = (text: string): string | undefined => {
-  const title = text
-    // An address may hold a pair of parentheses, and a title recorded before links were labelled may end inside one.
-    .replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*(?:\)|$))*(?:\)|$)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const title = text.replace(LINK, '$1').replace(/\s+/g, ' ').trim();
   return title.length === 0 ? undefined : title.length > TITLE_TEXT ? `${title.slice(0, TITLE_TEXT - 1)}…` : title;
 };
 
