@@ -13,7 +13,8 @@ import { random } from '@dxos/random';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { type EditorController } from '@dxos/react-ui-editor';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
-import * as Button from '@dxos/react-ui/Button';
+import * as Panel from '@dxos/react-ui/Panel';
+import * as Select from '@dxos/react-ui/Select';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { createObjectFactory, createRelationFactory } from '@dxos/schema/testing';
@@ -146,6 +147,8 @@ const EXAMPLES: { label: string; query: string }[] = [
   },
 ];
 
+const EXAMPLE_OPTIONS = EXAMPLES.map(({ label }) => ({ value: label, label }));
+
 /** One line for a result: an object, a relation with its ends, or an aggregate row. */
 const describe = (value: unknown): { kind: string; text: string } => {
   if (Relation.isRelation(value)) {
@@ -210,43 +213,59 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
 
   const error = result && Result.isFailure(result) ? OQL.formatError(result.failure) : failure;
   return (
-    <div className='flex flex-col gap-2 p-2 overflow-hidden h-full'>
-      <Toolbar.Root classNames='flex-wrap'>
-        {EXAMPLES.map(({ label, query }) => (
-          <Button.Root key={label} onClick={() => handleSelect(query)}>
-            {label}
-          </Button.Root>
-        ))}
-      </Toolbar.Root>
+    <Panel.Root>
+      <Panel.Header>
+        <Toolbar.Root>
+          <Select.Root
+            items={EXAMPLE_OPTIONS}
+            defaultValue={[EXAMPLES[example].label]}
+            onValueChange={({ value: [label] }) => {
+              const selected = EXAMPLES.find((candidate) => candidate.label === label);
+              if (selected) {
+                handleSelect(selected.query);
+              }
+            }}
+          >
+            <Select.Trigger placeholder='Example' aria-label='Example' data-testid='oql-example' />
+            <Select.Content>
+              {EXAMPLE_OPTIONS.map((item) => (
+                <Select.Item key={item.value} item={item} />
+              ))}
+            </Select.Content>
+          </Select.Root>
+        </Toolbar.Root>
+      </Panel.Header>
+      <Panel.Body classNames='grid grid-cols-2 divide-x divide-separator overflow-hidden'>
+        <div className='flex flex-col gap-2 p-2 overflow-hidden'>
+          <div className='border border-separator rounded-sm p-2 min-h-32' data-testid='oql-editor'>
+            <OqlEditor ref={editorRef} autoFocus value={initial} options={options} onChange={setText} />
+          </div>
 
-      <div className='border border-separator rounded-sm p-2 min-h-32' data-testid='oql-editor'>
-        <OqlEditor ref={editorRef} autoFocus value={initial} options={options} onChange={setText} />
-      </div>
+          <div className={error ? 'text-sm text-error-text' : 'text-sm text-description'} data-testid='oql-status'>
+            {error ?? `${rows.length} results`}
+          </div>
 
-      <div className={error ? 'text-sm text-error-text' : 'text-sm text-description'} data-testid='oql-status'>
-        {error ?? `${rows.length} results`}
-      </div>
+          <ul className='overflow-y-auto text-sm dx-grow' data-testid='oql-results'>
+            {rows.map((row, index) => {
+              const { kind, text } = describe(row);
+              return (
+                <li key={index} className='flex gap-2 py-0.5'>
+                  <span className='truncate'>{text}</span>
+                  <span className='text-description text-xs shrink-0'>{kind}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
 
-      <div className='grid grid-cols-2 gap-2 dx-grow'>
-        <ul className='overflow-y-auto text-sm' data-testid='oql-results'>
-          {rows.map((row, index) => {
-            const { kind, text } = describe(row);
-            return (
-              <li key={index} className='flex gap-2 py-0.5'>
-                <span className='truncate'>{text}</span>
-                <span className='text-description text-xs shrink-0'>{kind}</span>
-              </li>
-            );
-          })}
-        </ul>
-        <div className='overflow-y-auto'>
+        <div className='overflow-y-auto p-2' data-testid='oql-json'>
           <JsonHighlighter
             data={result && Result.isSuccess(result) ? result.success.ast : undefined}
             classNames='text-xs'
           />
         </div>
-      </div>
-    </div>
+      </Panel.Body>
+    </Panel.Root>
   );
 };
 
@@ -269,7 +288,7 @@ const meta = {
   render: (args: DefaultStoryProps) => <DefaultStory {...args} />,
   decorators: [
     withTheme(),
-    withLayout({ layout: 'column' }),
+    withLayout({ layout: 'fullscreen' }),
     withClientProvider({
       types: TYPES,
       createIdentity: true,
