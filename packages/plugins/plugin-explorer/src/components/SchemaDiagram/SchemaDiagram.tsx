@@ -390,6 +390,9 @@ const SCHEMA_THEMES = createThemeRegistry({
   styleSets: { [FLAT_STYLE_SET.id]: { ...FLAT_STYLE_SET, link: { ...FLAT_STYLE_SET.link, width: 1 } } },
 });
 
+/** The gap a fit leaves round the drawing, in the canvas's major cells; the same on screen whatever the lane is. */
+const FIT_MARGIN = 10 / LANE;
+
 /** Parallel links run a lane apart, so full-size crow's feet beside each other overlap. */
 const LINK_END_SCALE = 0.5;
 
@@ -489,7 +492,7 @@ export const SchemaDiagram = ({
         document={document}
         nodes={schemaNodes}
         grid={LANE}
-        margin={0.5}
+        margin={FIT_MARGIN}
         themes={SCHEMA_THEMES}
         theme='flat'
         backgroundGrid='none'

@@ -291,6 +291,7 @@ feat F-5: Schema Diagram
   req F-5.12: A box has the surface of a card, and a dashed box has the surface of the canvas.
   req F-5.13: A box of a listed type names the type in full at its foot, without `dxn:` or a version, in a subdued colour and cut short where it is wider than the box, with space under it; a box shows no title on hover.
   req F-5.14: A link is drawn one pixel wide.
+  req F-5.15: Links that share a gutter run side by side inside it; none runs over a box or along its edge.
 ```
 
 ```mdl
@@ -1084,6 +1085,14 @@ decision D-60: A link of the schema diagram is one pixel wide.
   by: user:richburdon
   affects: [F-5.14, SchemaDiagram]
   why: At the canvas's own width of three pixels the links of a space with many types ran together where several share a gutter.
+```
+
+```mdl
+decision D-61: Links in one gutter stand 12 pixels apart, in place of 20.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.15, SchemaDiagram]
+  why: At 20 pixels the fifth link of a gutter 80 pixels wide stood exactly on the edge of the boxes beside it, and ran along them; 12 pixels holds seven links with space either side.
 ```
 
 ## Appendix: Extension Definitions

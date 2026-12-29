@@ -6,6 +6,10 @@ Session-logged rules for agents. Append a dated section per session (newest firs
 
 ## 2026-12-29 — plugin-explorer, plugin-connector, plugin-github (ORM mount)
 
+- Canvas links sharing a gutter are nudged `grid` px apart (`Nudge.nudge` in `react-ui-canvas/src/utils/route.ts`); pick a `grid` of which no whole number is half the gutter, or the outer links ride the box edges.
+- A link's width comes from the style set, not `GraphModel` edge `overrides` (the content handler keeps only colour and stroke); pass `themes={createThemeRegistry({ styleSets })}` to `Canvas.Root`.
+- A read-only `Canvas.Root` draws no background grid (`ViewportBackground`).
+- No `title` attribute on canvas node cards; show the full typename as a subdued, truncated row at the foot, without `dxn:` or a version.
 - A read-only detail panel is `Form.Root readonly` > `Form.Viewport width='full'` > `Form.Content` > `Form.FieldSet label=…` (the title) with `Form.Field label=…` rows; a name/type signature inside it stays a two-column grid (`<dl>`), not one `Form.Field` per field. Do not give a child of a `Form.FieldSet` `col-span-full`: it runs into the gutter rails.
 - A detail panel gets its own component and story (`OperationDetail`), not markup inside the list that shows it.
 - A side column whose subject is already marked in the main view carries no header repeating it.
