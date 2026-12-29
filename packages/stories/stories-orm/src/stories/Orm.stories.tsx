@@ -13,13 +13,21 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Annotation, Scope as EchoScope, Filter, Obj, Query, Ref, Relation, Tag, Type } from '@dxos/echo';
 import { type Mount, Projection, ProjectionMount } from '@dxos/echo-orm';
-import { type FixtureSize, type OpenAlexSize, OrderItem, Product, Order as SalesOrder } from '@dxos/echo-orm/testing';
+import {
+  type FixtureSize,
+  type GitHubSize,
+  type OpenAlexSize,
+  OrderItem,
+  Product,
+  Order as SalesOrder,
+} from '@dxos/echo-orm/testing';
 import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type SpaceId } from '@dxos/keys';
 import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
 import * as SchemaDiagram from '@dxos/plugin-explorer/SchemaDiagram';
 import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
+import * as GitHubMount from '@dxos/plugin-github/GitHubMount';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
 import * as Publication from '@dxos/plugin-openalex/Publication';
 import { requirePublicKey } from '@dxos/protocols/buf';
@@ -33,7 +41,7 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { TagIndex, Text } from '@dxos/schema';
-import { Event, HasSubject, Organization, Person, Repo } from '@dxos/types';
+import { Event, HasSubject, Issue, Organization, Person, Repo } from '@dxos/types';
 
 import {
   type Annotations,
@@ -52,6 +60,7 @@ import {
   type Sources,
   authorsOf,
   countRows,
+  gitHub,
   mounts,
   openAlex,
   openSources,
@@ -771,6 +780,45 @@ const OpenAlexColumnsFixtureStory = ({ institutions, authors, works, latency }: 
   return <OpenAlexColumnsStory fixture={fixture} latency={latency} />;
 };
 
+/** As many as GitHub sends in one answer. */
+const GITHUB_LIMIT = 100;
+
+/** Browses repositories, issues, pull requests, users and organizations of a GitHub in the page, in the same columns. */
+const GitHubColumnsStory = ({ orgs, users, repositories, issues, latency }: GitHubSize & LatencyArgs) => {
+  const [space] = useSpaces();
+  const open = useMemo(
+    () =>
+      space &&
+      openColumns(space, gitHub({ orgs, users, repositories, issues }), {
+        mounted: [GitHubMount.mount],
+        types: GitHubMount.types,
+        latency,
+      }),
+    [space, orgs, users, repositories, issues, latency],
+  );
+  const { value: source, error } = useScoped(open);
+  if (!source) {
+    return <Status error={error} progress='Opening GitHub…' />;
+  }
+
+  return (
+    <Panel.Root>
+      <Panel.Body>
+        <ColumnBrowser.Root classNames='h-full' source={source} typename={REPO} limit={GITHUB_LIMIT} />
+      </Panel.Body>
+      <Panel.Footer classNames='border-t border-separator'>
+        <StatusRow data-testid='orm.fixture'>
+          <LatencyStatus latency={latency} /> · A web API with the query syntax of GitHub, answered in this page:{' '}
+          {formatCount(orgs)} organizations, {formatCount(users)} users, {formatCount(repositories)} repositories and{' '}
+          {formatCount(issues)} issues and pull requests.
+        </StatusRow>
+      </Panel.Footer>
+    </Panel.Root>
+  );
+};
+
+const REPO = Type.getTypename(Repo.Repo);
+const ISSUE = Type.getTypename(Issue.Issue);
 const ORGANIZATION = Type.getTypename(Organization.Organization);
 const PERSON = Type.getTypename(Person.Person);
 
@@ -996,4 +1044,19 @@ export const BrowserOpenAlexLive: StoryObj<LatencyArgs> = {
   render: (args) => <OpenAlexColumnsStory {...args} />,
   args: { latency: 0 },
   decorators: [withClientProvider({ types: OpenAlexMount.types, createIdentity: true, createSpace: true })],
+};
+
+/** The column browser over a GitHub in the page: a repository of the account, its issues, and the repository again. */
+export const BrowserGitHub: StoryObj<GitHubSize & LatencyArgs> = {
+  name: 'Browser (GitHub)',
+  render: GitHubColumnsStory,
+  args: { orgs: 6, users: 40, repositories: 120, issues: 1_500, latency: 250 },
+  decorators: [withClientProvider({ types: GitHubMount.types, createIdentity: true, createSpace: true })],
+  play: async ({ canvasElement }) => {
+    const { findCard, pick, clickRef } = drive(canvasElement);
+    await userEvent.click(await findCard(0, `type:${REPO}`, 'Repo'));
+    await pick(1, /Issue via Repository/);
+    await clickRef(await findCard(1, `incoming:${ISSUE}#repository`, 'Issue'), 'repository');
+    await findCard(2, 'ref:repository', 'Repo');
+  },
 };
