@@ -228,6 +228,17 @@ describe('execute', () => {
     db.add(
       Obj.make(TestSchema.Task, { title: 'Twice', subTasks: [Ref.make(review), Ref.make(child), Ref.make(child)] }),
     );
+    // A second space of the same peer, whose objects `db` reaches only through references.
+    const other = await peer.createDatabase();
+    const remote = other.add(Obj.make(TestSchema.Task, { title: 'Remote task' }));
+    other.add(Obj.make(TestSchema.Task, { title: 'Remote parent', subTasks: [Ref.make(remote)] }));
+    await other.flush({ indexes: true });
+    db.add(
+      Obj.make(TestSchema.Task, {
+        title: 'Mixed',
+        subTasks: [Ref.make(child), Ref.fromURI(Obj.getURI(remote, { prefer: 'absolute' }))],
+      }),
+    );
     db.add(Obj.make(Sample, { grid: [[Ref.make(ada)], [Ref.make(bob), Ref.make(cyd)]] }));
     await db.flush({ indexes: true });
   });
@@ -309,6 +320,25 @@ describe('execute', () => {
     expect(await subTasks('(where: {})')).toEqual(stored);
     expect(await subTasks('(where: {}, orderBy: [])')).toEqual(stored);
     expect(await subTasks('(orderBy: [{ field: title, direction: DESC }])')).toEqual([...stored].reverse());
+  });
+
+  test('a target in another space stays in the list, with its own edges', async ({ expect }) => {
+    const subTasks = async (args: string) =>
+      (
+        await run(
+          `{ task(where: { title: { eq: "Mixed" } }) { subTasks${args} { title taskBySubTasks(orderBy: [{ field: title }]) { title } } } }`,
+        )
+      ).task[0].subTasks;
+    const local = {
+      title: 'Write parser',
+      taskBySubTasks: [{ title: 'Mixed' }, { title: 'Ship it' }, { title: 'Twice' }],
+    };
+    // The edge is read in the target's own space, which also knows the reference from this one.
+    const remote = { title: 'Remote task', taskBySubTasks: [{ title: 'Mixed' }, { title: 'Remote parent' }] };
+    expect(await subTasks('')).toEqual([local, remote]);
+    expect(await subTasks('(where: {})')).toEqual([local, remote]);
+    expect(await subTasks('(orderBy: [{ field: title }])')).toEqual([remote, local]);
+    expect(await subTasks('(where: { title: { eq: "Remote task" } })')).toEqual([remote]);
   });
 
   test('references in nested lists are loaded', async ({ expect }) => {

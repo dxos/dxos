@@ -24,7 +24,7 @@ import {
   validateSchema,
 } from 'graphql';
 
-import { type Database, Entity, Query, Ref, Relation, type Type } from '@dxos/echo';
+import { type Database, Entity, Obj, Query, Ref, Relation, type Type } from '@dxos/echo';
 
 import { SchemaError } from './errors.ts';
 import { type Entry, type Field, type Model, type Shape, SORTABLE, makeModel } from './model.ts';
@@ -292,7 +292,9 @@ const buildSchema = (options: SchemaOptions): Result.Result<GraphQLSchema, Schem
               resolve: (source, args, { db }) => {
                 const id = read(source, 'id');
                 const query = typeof id === 'string' ? edgeQuery(model, edge, id, args) : undefined;
-                return query ? db.query(Query.fromAst(query)).run() : [];
+                // An object reached through a reference may live in another space, where its edges are.
+                const owner = (Entity.isEntity(source) ? Obj.getDatabase(source) : undefined) ?? db;
+                return query ? owner.query(Query.fromAst(query)).run() : [];
               },
             };
           }

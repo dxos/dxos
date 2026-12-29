@@ -141,20 +141,24 @@ export const edgeQuery = (model: Model, edge: Edge, id: string, args: ListArgs):
   return paginate(filtered, args);
 };
 
+const isAbsent = (value: unknown): boolean => value === undefined || value === null;
+
 const compare = (first: unknown, second: unknown): number => {
-  if (first === second) {
+  if (first === second || (isAbsent(first) && isAbsent(second))) {
     return 0;
   }
   // A missing value sorts last, whatever the direction.
-  if (first === undefined || first === null) {
+  if (isAbsent(first)) {
     return 1;
   }
-  if (second === undefined || second === null) {
+  if (isAbsent(second)) {
     return -1;
   }
-  return typeof first === 'string' && typeof second === 'string'
-    ? first.localeCompare(second)
-    : Number(first) - Number(second);
+  // Code-unit order for strings, as the engine sorts them, so a list pages the same either way.
+  if (typeof first === 'string' && typeof second === 'string') {
+    return first < second ? -1 : 1;
+  }
+  return Number(first) - Number(second);
 };
 
 /**
@@ -177,7 +181,7 @@ export const selectRefs = <Target extends Entity.Unknown>(
         const [left, right] = [Reflect.get(first, property), Reflect.get(second, property)];
         const result = compare(left, right);
         if (result !== 0) {
-          return direction === 'desc' && left != null && right != null ? -result : result;
+          return direction === 'desc' && !isAbsent(left) && !isAbsent(right) ? -result : result;
         }
       }
       return 0;
