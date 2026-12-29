@@ -78,6 +78,7 @@ export const translations = [
         'swarm.label': 'Swarm',
         'network.label': 'Network',
         'agent.label': 'Agent',
+        'sessions.label': 'Sessions',
         'dashboard.label': 'Dashboard',
         'search.label': 'Search',
         'edge.label': 'EDGE',

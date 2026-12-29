@@ -7,6 +7,7 @@
 import React, { type ComponentType, useCallback } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as Surface from '@dxos/app-framework/Surface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
@@ -14,6 +15,7 @@ import { InvocationTraceContainer, SpaceInfoArticle, SpaceListArticle, TestingAr
 import { Feed } from '@dxos/echo';
 import { useResolveRef } from '@dxos/echo-react';
 import { log } from '@dxos/log';
+import * as AssistantSurface from '@dxos/plugin-assistant/AssistantSurface';
 import * as DebugSurface from '@dxos/plugin-debug/DebugSurface';
 import * as ScriptOperation from '@dxos/plugin-script/ScriptOperation';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
@@ -36,6 +38,11 @@ export const ActiveSpacePanel = ({ role, Panel }: ActiveSpacePanelProps) => {
 
   return space ? <Panel role={role} space={space} /> : null;
 };
+
+/** Agents, their sessions and threads: plugin-assistant's inspector, and nothing while that plugin is off. */
+export const SessionInspectorPanel = ({ space }: { space: Space }) => (
+  <Surface.Surface type={AssistantSurface.SessionInspector} data={{ space }} limit={1} />
+);
 
 export type NavigableSurfaceProps = {
   role?: string;
