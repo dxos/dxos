@@ -10,10 +10,20 @@ import { mx } from '@dxos/ui-theme';
 import { AssistantNamespace } from '../../namespace.ts';
 
 /** One named value; a row with no value is left out. */
-export type Fact = { readonly label: string; readonly value: ReactNode };
+export type Fact = {
+  /** What the value is. */
+  readonly label: string;
+  /** The value; unset or empty hides the row. */
+  readonly value: ReactNode;
+};
 
 /** Props of {@link Facts}. */
-export type FactsProps = { facts: readonly Fact[]; testId?: string };
+export type FactsProps = {
+  /** The values, in the order shown. */
+  facts: readonly Fact[];
+  /** Test id of the table. */
+  testId?: string;
+};
 
 /** Named values, one per line, leaving out those that are not set. */
 export const Facts = ({ facts, testId }: FactsProps) => (
@@ -23,7 +33,7 @@ export const Facts = ({ facts, testId }: FactsProps) => (
         .filter(({ value }) => value !== undefined && value !== null && value !== '')
         .map(({ label, value }) => (
           <tr key={label} className='align-top'>
-            <th scope='row' className='w-40 px-2 py-1 text-left font-normal text-fg-muted'>
+            <th scope='row' className='w-40 px-2 py-1 text-start font-normal text-fg-muted'>
               {label}
             </th>
             <td className='px-2 py-1 font-mono break-all'>{value}</td>
@@ -39,9 +49,11 @@ Facts.displayName = 'Facts';
 export type DataTableProps = {
   /** Column headings; `numeric` ones align their cells to the right. */
   columns: readonly { readonly label: string; readonly numeric?: boolean }[];
+  /** One row per item; `cells` line up with `columns`. */
   rows: readonly { readonly id: string; readonly cells: readonly ReactNode[] }[];
   /** A last row that sums up the others. */
   footer?: readonly ReactNode[];
+  /** Test id of the table, or of the line shown in its place. */
   testId?: string;
 };
 
@@ -57,7 +69,7 @@ export const DataTable = ({ columns, rows, footer, testId }: DataTableProps) => 
   }
 
   const cellClass = (index: number) =>
-    mx('px-2 py-1', columns[index]?.numeric ? 'text-right tabular-nums' : 'text-left break-all');
+    mx('px-2 py-1', columns[index]?.numeric ? 'text-end tabular-nums' : 'text-start break-all');
   return (
     <table className='w-full text-xs border-collapse' data-testid={testId}>
       <thead>

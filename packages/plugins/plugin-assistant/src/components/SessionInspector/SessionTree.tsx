@@ -13,11 +13,15 @@ import { ThreadStatusTag } from './ThreadStatusTag.tsx';
 
 /** Props of {@link SessionTree}. */
 export type SessionTreeProps = {
+  /** The tree, whose root is not drawn. */
   root: InspectorNode;
+  /** The selected row. */
   selection?: InspectorSelection;
   /** Whether a row shows its children. */
   isOpen: (node: InspectorNode) => boolean;
+  /** Called when a row is opened or closed. */
   onOpenChange: (node: InspectorNode, open: boolean) => void;
+  /** Called when a row that shows something is selected. */
   onSelect: (selection: InspectorSelection) => void;
 };
 

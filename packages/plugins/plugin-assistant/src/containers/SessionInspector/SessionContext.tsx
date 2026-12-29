@@ -32,8 +32,11 @@ const NOT_STREAMED = Atom.make<readonly Message.Message[]>([]);
 
 /** Props of {@link SessionContext}. */
 export type SessionContextProps = {
+  /** The session's space. */
   space: Space;
+  /** The session whose context is shown. */
   session: Agent.Session;
+  /** The session's feed as read. */
   trajectory: SessionTrajectory;
   /** The thread whose last request is broken down; main when absent. */
   thread?: Trajectory.ThreadId;

@@ -17,6 +17,7 @@ import { InspectionTabs } from './InspectionTabs.tsx';
 
 /** Props of {@link AgentInspection}. */
 export type AgentInspectionProps = {
+  /** The selected agent. */
   agent: Agent.Agent;
   /** The space's sessions, among which the agent's own are counted. */
   sessions: readonly Agent.Session[];

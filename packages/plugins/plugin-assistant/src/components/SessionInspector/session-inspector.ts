@@ -24,23 +24,39 @@ export type ThreadRowStatus = Reducer.LaneStatus | 'idle';
 export type ThreadRow = {
   /** Absent for the main thread. */
   readonly id?: Trajectory.ThreadId;
+  /** The main thread, or how the thread was opened. */
   readonly kind: 'main' | Trajectory.ThreadMode;
+  /** How the thread is doing. */
   readonly status: ThreadRowStatus;
   /** What the thread was opened for, when its opener said so. */
   readonly purpose?: string;
 };
 
 /** An agent as the tree lists it. */
-export type InspectorAgent = { readonly id: string; readonly label: string };
+export type InspectorAgent = {
+  /** Entity id of the agent. */
+  readonly id: string;
+  /** The agent's name. */
+  readonly label: string;
+};
 
 /** A session as the tree lists it; one with no `agent` goes in the group of sessions no agent owns. */
-export type InspectorSession = { readonly id: string; readonly label: string; readonly agent?: string };
+export type InspectorSession = {
+  /** Entity id of the session. */
+  readonly id: string;
+  /** The session's name. */
+  readonly label: string;
+  /** Entity id of the agent that owns the session. */
+  readonly agent?: string;
+};
 
 /** A row of the inspector's tree. */
 export type InspectorNode = {
   /** Unique in the whole tree. */
   readonly id: string;
+  /** What the row stands for. */
   readonly kind: 'root' | 'group' | 'agent' | 'session' | 'thread';
+  /** Text of the row. */
   readonly label: string;
   /** What selecting the row shows; absent on rows that only group others. */
   readonly selection?: InspectorSelection;
@@ -68,8 +84,11 @@ export const selectionNodeId = (selection: InspectorSelection): string => {
 
 /** The text of the rows that no object names. */
 export type InspectorLabels = {
+  /** The group of sessions no agent owns. */
   readonly unowned: string;
+  /** The main thread. */
   readonly main: string;
+  /** A thread whose opener gave no purpose, by its kind. */
   readonly thread: (kind: ThreadRow['kind']) => string;
 };
 
@@ -207,9 +226,13 @@ export const selectThreadEvents = (
 
 /** Tokens a provider counted; `cacheRead` and `cacheWrite` are parts of `input`. */
 export type TokenUsage = {
+  /** Input tokens, those read from the cache included. */
   readonly input: number;
+  /** Output tokens. */
   readonly output: number;
+  /** Input tokens read from the prompt cache. */
   readonly cacheRead: number;
+  /** Input tokens written to the prompt cache. */
   readonly cacheWrite: number;
   /** Model calls that reported usage. */
   readonly calls: number;
@@ -221,9 +244,11 @@ export type TurnUsage = TokenUsage & {
   readonly turn?: Trajectory.ThreadId;
   /** The model that answered, or the one the turn was started on. */
   readonly model?: string;
+  /** When the turn began, as an ISO timestamp. */
   readonly started?: string;
   /** How the turn ended; absent while it runs. */
   readonly finishReason?: string;
+  /** Why the turn failed. */
   readonly error?: string;
 };
 

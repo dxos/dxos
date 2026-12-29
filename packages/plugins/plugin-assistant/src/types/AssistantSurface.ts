@@ -70,5 +70,6 @@ export const ThreadCard: Role.Role<ThreadCardProps> = Role.make('org.dxos.plugin
  * so that a debugging plugin can show it without importing the chat's internals.
  */
 export const SessionInspector: Role.Role<{
+  /** The space whose agents and sessions are listed. */
   space: Space;
 }> = Role.make('org.dxos.plugin.assistant.role.sessionInspector');

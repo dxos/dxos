@@ -51,7 +51,9 @@ export type ThreadScope = { readonly thread?: Trajectory.ThreadId };
 
 /** Props of {@link SessionInspection}. */
 export type SessionInspectionProps = {
+  /** The session's space. */
   space: Space;
+  /** The selected session, or the one the selected thread is in. */
   session: Agent.Session;
   /** The session's feed as read; `undefined` until the feed resolves. */
   trajectoryAtom: Atom.Atom<SessionTrajectory | undefined>;
