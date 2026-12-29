@@ -10,7 +10,6 @@ import * as AppHooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
-import { useObject } from '@dxos/echo-react';
 import { proxyFetchLegacy } from '@dxos/edge-client';
 import * as Preview from '@dxos/plugin-file/Preview';
 import * as OrmCapabilities from '@dxos/plugin-orm/OrmCapabilities';
@@ -21,6 +20,7 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Typography from '@dxos/react-ui/Typography';
 
 import { type Publication } from '#types';
 
@@ -64,16 +64,17 @@ export const PublicationArticle = ({ role, subject, attendableId }: PublicationA
                 <ObjectCard.Header subject={subject} />
                 <Card.Body>
                   <Surface.Surface type={AppSurface.CardContent} data={{ subject }} limit={1} />
+                  {abstract && (
+                    // The parts of a read-only row of the form above, so its label reads as theirs.
+                    <Field.Root data-static='' classNames='mt-1'>
+                      <Field.Header>
+                        <Typography.Text truncate>{t('abstract.label')}</Typography.Text>
+                      </Field.Header>
+                      <Card.Text>{abstract}</Card.Text>
+                    </Field.Root>
+                  )}
                 </Card.Body>
               </ObjectCard.Root>
-              {abstract && (
-                <Flex column gap='form' classNames='dx-card-max-width'>
-                  <Field.Root>
-                    <Field.Label>{t('abstract.label')}</Field.Label>
-                  </Field.Root>
-                  <p>{abstract}</p>
-                </Flex>
-              )}
               <Flex column gap='form' classNames='dx-card-max-width'>
                 <Field.Root>
                   <Field.Label>{t('pdf.label')}</Field.Label>
@@ -109,15 +110,18 @@ PublicationArticle.displayName = 'PublicationArticle';
 
 /** The abstract, which a list of publications leaves out, so the whole record is asked for here. */
 const useAbstract = (subject: Publication.Publication): string | undefined => {
-  const [abstract] = useObject(subject, 'abstract');
+  // A mapped object tells no view that it changed, so the abstract is held here once the record is read.
+  const [abstract, setAbstract] = useState(subject.abstract);
   // Absent where no source is mounted, as in a story.
   const [complete] = AppHooks.useCapabilities(OrmCapabilities.Complete);
   useEffect(() => {
+    setAbstract(subject.abstract);
     if (!complete) {
       return;
     }
     const fiber = Effect.runFork(
       complete(subject).pipe(
+        Effect.tap(() => Effect.sync(() => setAbstract(subject.abstract))),
         Effect.tapError((error) => Effect.logWarning('The whole publication was not read', error)),
         Effect.ignore,
       ),

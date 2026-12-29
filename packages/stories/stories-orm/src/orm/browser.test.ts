@@ -66,11 +66,15 @@ describe('column browser over a mount', () => {
     await builder.close();
   });
 
-  const read = async (atom: Atom.Atom<ColumnBrowser.Page | undefined>): Promise<ColumnBrowser.Page> => {
+  /** A page grows as each source answers, so one that is read for what a later source holds names it in `holds`. */
+  const read = async (
+    atom: Atom.Atom<ColumnBrowser.Page | undefined>,
+    holds: (page: ColumnBrowser.Page) => boolean = () => true,
+  ): Promise<ColumnBrowser.Page> => {
     const unmount = registry.mount(atom);
     const page = await vi.waitFor(() => {
       const page = registry.get(atom);
-      if (!page) {
+      if (!page || !holds(page)) {
         throw new Error('Still reading');
       }
       return page;
@@ -195,8 +199,12 @@ describe('column browser over a mount', () => {
         Obj.make(Person.Person, { fullName: 'Grace Local', organization: Ref.fromURI(Entity.getURI(mapped)) }),
       );
       await db.flush({ indexes: true, secondaryIndexes: true });
-      const people = await read(source.incoming([local, mapped].map(anchorOf), PERSON, 'organization', all));
-      const ids = people.entities.map(({ id }) => id);
+      const idsOf = ({ entities }: ColumnBrowser.Page) => entities.map(({ id }) => id);
+      const people = await read(
+        source.incoming([local, mapped].map(anchorOf), PERSON, 'organization', all),
+        (page) => [ada.id, grace.id].every((id) => idsOf(page).includes(id)) && page.entities.length > 2,
+      );
+      const ids = idsOf(people);
       expect(ids).toContain(ada.id);
       expect(ids).toContain(grace.id);
       expect(ids.length).toBeGreaterThan(2);

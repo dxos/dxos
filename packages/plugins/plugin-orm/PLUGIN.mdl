@@ -78,7 +78,8 @@ feat F-3: Whole objects
 
   req F-3.1: An object that a query returns may be partial: a source leaves out the fields its mapping marks `detail`.
   req F-3.2: `OrmCapabilities.Complete` reads the whole row of a mapped object from the source attached to its space,
-    and sets the left-out fields on that same object, so every view of it follows.
+    and sets the left-out fields on that same object. A mapped object tells no view that it changed, so a view reads
+    the fields when the read ends.
   req F-3.3: It gives nothing for an object that no attached source holds, and a row is read whole once.
 ```
 
@@ -151,6 +152,15 @@ decision D-4: A query may return partial objects, and one verb, `complete`, read
   by: user:richburdon
   why: Some fields are too large to read with every row of a list, as the abstract of a publication is. A view that
     shows one object asks for the rest, and the object is changed in place so that it stays the one object of its row.
+```
+
+```mdl
+decision D-5: A view reads the fields of a completed object when `complete` ends, and is not told of the change.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  why: A mapped object is plain data that `Obj.fromJSON` makes, with no subscribers, so setting a field on it
+    re-renders nothing. In Composer the abstract was read and set, and the article did not show it. Amends F-3.2.
 ```
 
 ## Appendix: Extension Definitions

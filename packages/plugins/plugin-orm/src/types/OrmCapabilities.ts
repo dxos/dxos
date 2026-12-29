@@ -19,7 +19,8 @@ export type AttachOptions = { key?: string };
 
 /**
  * Gives a mapped object the fields that only its whole row holds, which a query for a list leaves out. The object is
- * changed in place; undefined for an object that is no row of the mount, or whose row is gone.
+ * changed in place and tells no view of it, so a view reads the fields when this ends; undefined for an object that is
+ * no row of the mount, or whose row is gone.
  */
 export type Complete = (object: Obj.Unknown) => Effect.Effect<Obj.Unknown | undefined, unknown>;
 

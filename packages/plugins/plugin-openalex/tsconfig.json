@@ -40,9 +40,6 @@
       "path": "../../core/echo/echo-orm"
     },
     {
-      "path": "../../core/echo/echo-react"
-    },
-    {
       "path": "../../core/mesh/edge-client"
     },
     {

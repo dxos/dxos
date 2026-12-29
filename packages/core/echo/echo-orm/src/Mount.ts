@@ -54,7 +54,10 @@ export const FieldMapping = Schema.Union([
     column: Schema.String,
     codec: Schema.optional(Codec),
     writable: Schema.optional(Schema.Boolean),
-    /** Read only with the whole row, which a query for a list leaves out; a source may read it always. */
+    /**
+     * Read only with the whole row, which a query for a list leaves out; a source may read it always. Its field is
+     * optional in the type, or no row of a list fits the type.
+     */
     detail: Schema.optional(Schema.Boolean),
     ...requestParams,
   }),
