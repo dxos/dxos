@@ -92,3 +92,21 @@ export const resolveSavedPlugins = ({
   const added = defaults.filter((key) => !before.has(key) && !saved.enabled.includes(key) && !needsTurnedOff(key));
   return { enabled: added.length > 0 ? [...saved.enabled, ...added] : saved.enabled, offered };
 };
+
+export type ReadEnabledOptions = Omit<ResolveSavedPluginsOptions, 'saved'> & {
+  cacheEnabled?: boolean;
+  safeMode?: boolean;
+};
+
+/**
+ * The non-core plugins an app starts with enabled, as `useApp` resolves them. Synchronous, so a host
+ * can act on the set (e.g. start its plugin worker) before rendering.
+ */
+export const readEnabled = ({ cacheEnabled = false, safeMode = false, ...options }: ReadEnabledOptions): string[] => {
+  if (safeMode) {
+    return [];
+  }
+  return [
+    ...(cacheEnabled ? resolveSavedPlugins({ saved: readSavedPlugins(), ...options }).enabled : options.defaults),
+  ];
+};

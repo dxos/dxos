@@ -511,7 +511,8 @@ export const createConfig = (
         },
         worker: {
           format: 'es',
-          plugins: () => [slimWasmPlugin(), wasm()],
+          // A `?module-url` bundle is built as a worker entry, with its exports kept by this plugin.
+          plugins: () => [slimWasmPlugin(), wasm(), ModuleUrlPlugin()],
         },
         plugins: [
           //
