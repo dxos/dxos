@@ -23,7 +23,7 @@ space, where they can be edited and pushed back. The mount reads all of GitHub, 
 ## Changes to the HTTP adapter
 
 The profile already builds each `Request`, so it can choose the endpoint, spell `q` and set the header with no change
-to shared code. Three things it cannot express today, and each becomes a part of `ServiceProfile` that any service
+to shared code. Three things it could not express, and each becomes a part of `ServiceProfile` that any service
 can use:
 
 1. **A cut answer.** `HttpRecords` gains `cut`: records that match remain, and the service will not give them. The
@@ -31,8 +31,12 @@ can use:
    `incomplete_results`, and on a list that holds a part of what matches (see "An unfiltered list").
 2. **The request an answer belongs to.** `response` takes the `Request` as a second argument. GitHub reads the page
    it asked for from it, which it needs to tell the last page of a search from the cap.
-3. **No `select`.** GitHub returns whole records, so the profile ignores `plan.select`; nothing changes in the
-   adapter. A `detail` field is one that only the record's own address returns.
+3. **Inclusive bounds.** The shared compiler never sent `gte` or `lte` on a decimal or a date, as OpenAlex has
+   exclusive bounds alone. A profile now says `inclusiveBounds`, and GitHub's `stars:>=100` is sent as it is.
+
+GitHub returns whole records and ignores `plan.select`, which needs no change. A `detail` field is then one that
+only the record's own address returns, such as the additions of a pull request; the body of an issue comes with
+every list.
 
 The `Link` header needs no change: the profile reads `rel="next"` and returns the next page as the cursor. The
 cursor also holds the page size, since a page number means nothing at another size.
@@ -60,8 +64,8 @@ only, no redirect followed, and the key cut out of every error.
 | GitHub        | Type                         | Key                    | Fields                                                                       |
 | ------------- | ---------------------------- | ---------------------- | ---------------------------------------------------------------------------- |
 | repository    | `Repo` (`@dxos/types`)       | `owner/name`           | name, owner, url, description, defaultBranch, organization → `Organization`  |
-| issue         | `Issue` (`@dxos/types`)      | `owner/name/issues/n`  | number, title, url, state, author, description (detail), labels              |
-| pull request  | `PullRequest` (`@dxos/types`)| `owner/name/issues/n`  | number, title, url, state, author, description (detail), repository → `Repo` |
+| issue         | `Issue` (`@dxos/types`)      | `owner/name/issues/n`  | number, title, url, state, author, description, labels              |
+| pull request  | `PullRequest` (`@dxos/types`)| `owner/name/issues/n`  | number, title, url, state, author, description, repository → `Repo`; additions, deletions and branches (detail) |
 | user          | `Person` (`@dxos/types`)     | login                  | fullName (detail), nickname, image                                           |
 | organization  | `Organization` (`@dxos/types`)| login                 | name, description, image, website (detail)                                   |
 
