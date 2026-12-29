@@ -96,6 +96,9 @@ const ORDERED_CODECS: ReadonlySet<Mount.Codec> = new Set(['number', 'unix-ms', '
 /** The codecs whose stored values are all integers; the `number` codec also reads decimals. */
 const INTEGER_CODECS: ReadonlySet<Mount.Codec> = new Set(['unix-ms', 'unix-s']);
 
+/** Where a filter is compiled, and what the service can compare. */
+type HttpContext = Context & { readonly inclusiveBounds: boolean };
+
 const ALL: Predicate = { filters: [], checks: [], truncated: false };
 const NONE: Predicate = { filters: [], checks: [], keys: new Set(), truncated: false };
 
@@ -108,7 +111,8 @@ export const compile = (
   profile: ServiceProfile.ServiceProfile,
 ): Result.Result<Compiled, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
-    const selection = yield* compileSelection(request.query, request);
+    const context: HttpContext = { ...request, inclusiveBounds: profile.inclusiveBounds === true };
+    const selection = yield* compileSelection(request.query, context);
     const { mapping, order, skip } = selection;
     const constraint = yield* compileConstraint(request.constrain, mapping, request);
     const where = and([selection.where, constraint]);
@@ -159,7 +163,7 @@ export const spellKey = (mapping: Mount.TypeMapping, key: string | bigint): stri
 
 const compileSelection = (
   query: QueryAST.Query,
-  context: Context,
+  context: HttpContext,
 ): Result.Result<Selection, SourceAdapter.UnsupportedQueryError> =>
   Result.gen(function* () {
     switch (query.type) {
@@ -268,7 +272,7 @@ const compileConstraint = (
   return Result.succeed(compileRef(field, field.filter, 'in', targets));
 };
 
-const compileFilter = (filter: QueryAST.Filter, mapping: Mount.TypeMapping, context: Context): Predicate => {
+const compileFilter = (filter: QueryAST.Filter, mapping: Mount.TypeMapping, context: HttpContext): Predicate => {
   switch (filter.type) {
     case 'object': {
       if (filter.typename !== null && !matchesType(mapping, filter.typename)) {
@@ -299,7 +303,7 @@ const compileFilter = (filter: QueryAST.Filter, mapping: Mount.TypeMapping, cont
   }
 };
 
-const compileProperty = (filter: QueryAST.Filter, field: Mount.FieldMapping, context: Context): Predicate => {
+const compileProperty = (filter: QueryAST.Filter, field: Mount.FieldMapping, context: HttpContext): Predicate => {
   switch (filter.type) {
     case 'compare': {
       // The service has no predicate for an absent field.
@@ -338,7 +342,7 @@ const compileValues = (
   field: Mount.FieldMapping,
   op: Exclude<ServiceProfile.HttpFilter['op'], 'neq' | 'search' | 'prefix'>,
   values: readonly unknown[],
-  context: Context,
+  context: HttpContext,
 ): Predicate => {
   const isMembership = op === 'eq' || op === 'in';
   // The row shows an array, which ECHO never finds equal to a ref.
@@ -378,7 +382,8 @@ const compileValues = (
   }
   const codec = field.kind === 'column' ? field.codec : undefined;
   // A service with exclusive bounds alone could only shift these, which would let decimals and times of day through.
-  if ((codec === 'number' || codec === 'iso-date') && (op === 'gte' || op === 'lte')) {
+  const isInclusive = op === 'gte' || op === 'lte';
+  if ((codec === 'number' || codec === 'iso-date') && isInclusive && !context.inclusiveBounds) {
     return UNSENT;
   }
   const isInteger = codec !== undefined && INTEGER_CODECS.has(codec);

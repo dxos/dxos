@@ -314,6 +314,7 @@ const readList =
         }
         // The service also counts the rows that are dropped here.
         total = drops ? undefined : answer.total;
+        cut ||= answer.cut === true;
         const token = tokenOf(batch, page);
         for (const [index, record] of answer.records.entries()) {
           if (index < drop) {
@@ -640,6 +641,9 @@ const readable = <T>(
 ): Effect.Effect<T, SourceAdapter.SourceError> =>
   Effect.try({ try: read, catch: (cause) => toSourceError(mount, cause) });
 
+/** A request as the profile built it, and its answer. */
+type Exchange = { request: Request; response: Response };
+
 type Client = {
   /** No request is left. */
   isSpent(): boolean;
@@ -668,7 +672,7 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
   const build = <T>(collection: string, make: () => T) =>
     Effect.try({ try: make, catch: () => toError(collection, 'the request cannot be built') });
 
-  const send = (collection: string, request: Request) =>
+  const send = (collection: string, request: Request): Effect.Effect<Exchange, ReadError> =>
     Effect.gen(function* () {
       if (key !== undefined && !isPrivate(new URL(request.url))) {
         return yield* Effect.fail(toError(collection, 'an API key is sent over https alone'));
@@ -682,10 +686,13 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       // It can be temporary, or the whole service can have moved, so it does not say that a record is gone.
       return key !== undefined && isRedirect(response)
         ? yield* Effect.fail(toError(collection, 'the service redirected, which a request with a key does not follow'))
-        : response;
+        : { request, response };
     });
-  const read = (collection: string, response: Response): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
-    profile.response(response).pipe(
+  const read = (
+    collection: string,
+    { request, response }: Exchange,
+  ): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
+    profile.response(response, request).pipe(
       Effect.mapError(({ message }) => toError(collection, message)),
       Effect.flatMap((answer) => (answer === 'limited' ? Effect.fail(new LimitedError()) : Effect.succeed(answer))),
     );
@@ -698,15 +705,16 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
 
   return {
     isSpent: () => sent >= Limits.MAX_REQUESTS,
-    list: (plan) => sendPlan(plan).pipe(Effect.flatMap((response) => read(plan.collection, response))),
+    list: (plan) => sendPlan(plan).pipe(Effect.flatMap((exchange) => read(plan.collection, exchange))),
     probe: (plan) =>
       Effect.gen(function* () {
-        const response = yield* sendPlan(plan);
+        const exchange = yield* sendPlan(plan);
+        const { request, response } = exchange;
         if (response.status !== 400 && response.status !== 404) {
-          yield* read(plan.collection, response);
+          yield* read(plan.collection, exchange);
           return undefined;
         }
-        return yield* profile.response(response).pipe(
+        return yield* profile.response(response, request).pipe(
           Effect.as(undefined),
           Effect.catchTag('SourceError', ({ message }) => Effect.succeed(redact(message, key, profile.keyName))),
         );
@@ -714,8 +722,8 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
     one: (collection, id, select) =>
       Effect.gen(function* () {
         const request = yield* build(collection, () => profile.requestOne(baseUrl, collection, id, select, key));
-        const response = yield* send(collection, request);
-        return response.status === 404 ? { records: [] } : yield* read(collection, response);
+        const exchange = yield* send(collection, request);
+        return exchange.response.status === 404 ? { records: [] } : yield* read(collection, exchange);
       }),
   };
 };
