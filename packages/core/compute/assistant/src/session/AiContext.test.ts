@@ -88,6 +88,95 @@ describe('AiContext.Binder', () => {
       .pipe(Effect.runPromise);
   });
 
+  test('a binding made while the binder opens follows the ones it reads', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const first = yield* Database.add(Obj.make(TypeA, {}));
+      const second = yield* Database.add(Obj.make(TypeB, {}));
+
+      const writer = new AiContext.Binder({ feed, runtime });
+      yield* Effect.promise(() => writer.open());
+      yield* Effect.promise(() => writer.bind({ objects: [Ref.make(first)] }));
+      yield* Effect.promise(() => writer.close());
+
+      const binder = new AiContext.Binder({ feed, runtime });
+      const opening = binder.open();
+      // `open` starts reading a microtask later.
+      yield* Effect.promise(() => Promise.resolve());
+      yield* Effect.promise(() => binder.bind({ objects: [Ref.make(first), Ref.make(second)] }));
+      yield* Effect.promise(() => opening);
+      expect(binder.getObjects().map((object) => object.id)).toEqual([first.id, second.id]);
+      yield* Effect.promise(() => binder.close());
+
+      // What the feed already bound is not written again.
+      const events = yield* bindingEvents(feed);
+      expect(
+        events.map(({ payload }) => (payload._tag === 'contextBind' ? payload.objects?.length : undefined)),
+      ).toEqual([1, 1]);
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
+  test('a binding made while the first read of the feed fails is still written', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const object = yield* Database.add(Obj.make(TypeA, {}));
+
+      // The binder's query is private; any query result shares its prototype, which is where `run` lives.
+      const probe = yield* Effect.promise(() =>
+        RuntimeProvider.runPromise(Effect.succeed(runtime))(Feed.query(feed, Query.type(Trajectory.Event))),
+      );
+      const run = vi
+        .spyOn(Object.getPrototypeOf(probe), 'run')
+        .mockRejectedValueOnce(new Error('Timeout [30,000ms]: index query'));
+      const binder = new AiContext.Binder({ feed, runtime });
+      const opening = binder.open().then(
+        () => true,
+        () => false,
+      );
+      // `open` starts reading a microtask later.
+      yield* Effect.promise(() => Promise.resolve());
+      yield* Effect.promise(() => binder.bind({ objects: [Ref.make(object)] }));
+      const opened = yield* Effect.promise(() => opening);
+      run.mockRestore();
+
+      expect(opened).toBe(false);
+      expect(binder.getObjects().map(({ id }) => id)).toEqual([object.id]);
+      expect(yield* bindingEvents(feed)).toHaveLength(1);
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
+  test('whenWritten waits for the edits asked for while the binder opens', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const object = yield* Database.add(Obj.make(TypeA, {}));
+      const ref = Ref.make(object);
+
+      const binder = new AiContext.Binder({ feed, runtime });
+      const opening = binder.open();
+      // `open` starts reading a microtask later.
+      yield* Effect.promise(() => Promise.resolve());
+      const edits = [
+        binder.bind({ objects: [ref] }),
+        binder.setConnection(ref, false),
+        binder.unbind({ objects: [ref] }),
+      ];
+      yield* Effect.promise(() => binder.whenWritten());
+      expect(yield* bindingEvents(feed)).toHaveLength(3);
+
+      yield* Effect.promise(() => Promise.all([opening, ...edits]));
+      yield* Effect.promise(() => binder.close());
+    })
+      .pipe(Effect.provide(TestLayer))
+      .pipe(Effect.runPromise);
+  });
+
   test('a holding binder writes its bindings only when flushed', async ({ expect }) => {
     await Effect.gen(function* () {
       const feed = Feed.make();

@@ -15,6 +15,9 @@
       "path": "../../common/keys"
     },
     {
+      "path": "../../common/random"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -22,6 +25,9 @@
     },
     {
       "path": "../../sdk/react-client"
+    },
+    {
+      "path": "../../sdk/schema"
     },
     {
       "path": "../../sdk/types"

@@ -1,0 +1,4 @@
+{
+  "error": "Invalid query parameters error.",
+  "message": "no_such_field is not a valid select field. Valid fields for select are: id, ror, display_name, relevance_score, country_code, type, type_id, lineage, homepage_url, image_url, image_thumbnail_url, display_name_acronyms, display_name_alternatives, repositories, works_count, works_count_with_children, works_count_with_children_and_predecessors, cited_by_count, summary_stats, ids, geo, international, associated_institutions, counts_by_year, roles, topics, topic_share, x_concepts, is_super_system, status, works_api_url, awards_count, awards_api_url, updated_date, created_date."
+}

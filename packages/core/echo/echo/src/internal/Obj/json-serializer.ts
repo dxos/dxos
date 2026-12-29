@@ -7,7 +7,7 @@ import * as Schema from 'effect/Schema';
 import { raise } from '@dxos/debug';
 import { type EncodedReference, EntityStructure, isEncodedReference } from '@dxos/echo-protocol';
 import { assertArgument, invariant } from '@dxos/invariant';
-import { EID, EntityId, URI } from '@dxos/keys';
+import { EFK, EID, EntityId, URI } from '@dxos/keys';
 import {
   assumeType,
   decodeUint8ArrayFromJson,
@@ -308,8 +308,8 @@ export const objectStructureToJson = (objectId: EntityId, structure: EntityStruc
     [ATTR_TYPE]: typeRef ? URI.make(typeRef) : undefined,
     [ATTR_DELETED]: EntityStructure.isDeleted(structure),
     [ATTR_PARENT]: parent !== undefined ? EID.tryParse(parent) : undefined,
-    [ATTR_RELATION_SOURCE]: source !== undefined ? EID.tryParse(source) : undefined,
-    [ATTR_RELATION_TARGET]: target !== undefined ? EID.tryParse(target) : undefined,
+    [ATTR_RELATION_SOURCE]: source !== undefined ? (EID.tryParse(source) ?? EFK.tryParse(source)) : undefined,
+    [ATTR_RELATION_TARGET]: target !== undefined ? (EID.tryParse(target) ?? EFK.tryParse(target)) : undefined,
   };
 };
 

@@ -1,0 +1,210 @@
+---
+id: org.dxos.plugin.orm
+name: OrmPlugin
+version: 0.1.0
+---
+
+Mounts external sources into a space. A plugin describes a source: the types of its rows, the connector whose
+connection stands for it, and how to attach it to a database with `@dxos/echo-orm`. This plugin attaches each source
+to each open space that holds such a connection, and takes it out when the connection goes. It also gives the shape of
+the skill that tells an assistant how to read a mounted source. It has no view and no type of its own.
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term        | URI                            |
+|-------------|--------------------------------|
+| `type`      | `org.dxos.mdl.type@1.0`       |
+| `feat`      | `org.dxos.mdl.feat@1.0`       |
+| `scenario`  | `org.dxos.mdl.scenario@1.0`   |
+| `component` | `org.dxos.mdl.component@1.0`  |
+| `test`      | `org.dxos.mdl.test@1.0`       |
+| `step`      | `org.dxos.mdl.step@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
+
+## Types
+
+```mdl
+type Source
+  desc: An external source that a plugin describes, contributed as `OrmCapabilities.Source`.
+  fields:
+    id: string
+    name: string
+    connectorId: string
+    types: Type[]
+    attach: (db, { key? }) => Effect<{ complete }>
+```
+
+```mdl
+type Mount
+  desc: A source that is attached to a space now; the list is the atom `OrmCapabilities.Mounted`.
+  fields:
+    source: string
+    spaceId: SpaceId
+```
+
+## Features
+
+```mdl
+feat F-1: Mounting
+  uses: [Source, Mount]
+
+  req F-1.1: A source is attached to a space while the space is open and holds a connection whose connector is the
+    source's.
+  req F-1.2: The access token of that connection, where it has one, is given to the source as its key.
+  req F-1.3: A space holds one mount of a source: a second connection adds no rows.
+  req F-1.4: The mount is taken out when the connection is deleted, the space closes or the source is no longer
+    contributed, and the old mount is gone before a new one answers.
+  req F-1.5: The types of a source are registered with the client before the source is attached.
+  req F-1.6: A source that cannot be attached is logged by its id and space, and the other mounts are not affected.
+```
+
+```mdl
+feat F-2: Skill for a source
+  uses: [Source]
+
+  req F-2.1: `MountSkill.make` builds the skill of a source from its name, what it is and the types of its rows.
+  req F-2.2: The skill adds no operation. Its one tool is the space's object query, which reaches a mount when it is
+    given a typename.
+  req F-2.3: The instructions name each typename, say that a typename is needed, and say to ask the source before a
+    web search.
+```
+
+```mdl
+feat F-3: Whole objects
+  uses: [Source]
+
+  req F-3.1: An object that a query returns may be partial: a source leaves out the fields its mapping marks `detail`.
+  req F-3.2: `OrmCapabilities.Complete` reads the whole row of a mapped object from the source attached to its space,
+    and sets the left-out fields on that same object. A mapped object tells no view that it changed, so a view reads
+    the fields when the read ends.
+  req F-3.3: It gives nothing for an object that no attached source holds, and a row is read whole once.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: A source follows its connection
+  given: a plugin that contributes a source, and a space with no connection
+  then: adding a connection of the source's connector lists the mount in `Mounted`, and deleting it removes the mount
+```
+
+## QA
+
+```mdl
+test QA-1: A source's mount follows its connection
+  desc: The one journey the plugin has, shown with the source that plugin-openalex contributes.
+  actors: human
+  covers: [F-1.1, F-1.4]
+  status: unverified
+  given:
+    - an identity exists, and a space that holds no OpenAlex connection
+    - plugin-orm, plugin-openalex, plugin-connector and plugin-explorer are enabled
+  steps:
+    - name: Add the connection
+      do: Open the space's Settings -> Connections, add a connection, choose OpenAlex and save with no key.
+      expect: the space's connections list OpenAlex
+      note: NO `invoke`; the plugin has no operation.
+    - name: See the mount
+      do: Open an Explorer graph in the space, choose the Browser view and the Organization type.
+      expect: the first column lists institutions of OpenAlex
+    - name: Delete the connection
+      do: Open the space's Settings -> Connections and delete the OpenAlex connection this test added.
+      expect: the Browser view lists no institution of OpenAlex
+```
+
+## Changelog
+
+```mdl
+decision D-1: The mounting of a source into spaces, and the skill that explains a mounted source, are a plugin of
+  their own, and a source's plugin contributes a `Source` to it.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: The user asked for a base plugin that plugin-openalex depends on, after its skill was in place. Both parts are
+    the same for any source: only the types, the connector and the adapter differ.
+```
+
+```mdl
+decision D-2: The package's slice is `plugin-features`, and its uses of `@dxos/client` and `@dxos/echo-client` are
+  entries of the dependency baseline.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: A source's plugin is in `plugin-integrations`, which may depend on `plugin-features`. The module follows the
+    client's spaces and hands a source the space's database, as plugin-openalex did before this plugin took that over.
+```
+
+```mdl
+decision D-3: The spec has a QA test, of a source's mount following its connection.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:richburdon
+  why: A new plugin's spec holds the journey a person can run in the app; the test is unverified until it is run. The
+    removal of the mount is a step, not cleanup, because a partial run skips cleanup and the check with it.
+```
+
+```mdl
+decision D-4: A query may return partial objects, and one verb, `complete`, reads the whole of one.
+  date: 2026-12-28
+  by: user:richburdon
+  why: Some fields are too large to read with every row of a list, as the abstract of a publication is. A view that
+    shows one object asks for the rest, and the object is changed in place so that it stays the one object of its row.
+```
+
+```mdl
+decision D-5: A view reads the fields of a completed object when `complete` ends, and is not told of the change.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  why: A mapped object is plain data that `Obj.fromJSON` makes, with no subscribers, so setting a field on it
+    re-renders nothing. In Composer the abstract was read and set, and the article did not show it. Fills in [D-4].
+    Amends F-3.2.
+```
+
+## Appendix: Extension Definitions
+
+Extension block types used in this document are defined below using
+the core `ext` primitive — the only construct the base language provides.
+
+```mdl
+ext type
+  uri: org.dxos.mdl.type@1.0
+  desc: A named data structure with typed fields and optional literals.
+  fields:
+    desc?: Prose
+    fields?: FieldMap        # name[?]: TypeExpr  (# inline comment)
+    literals?: UnionList     # a | b | c
+    extends?: TypeRef[]
+```
+
+```mdl
+ext feat
+  uri: org.dxos.mdl.feat@1.0
+  desc: A named feature grouping one or more requirements.
+  fields:
+    desc?: Prose
+    req: RequirementList
+  nesting: self              # feat blocks may contain feat blocks
+```
+
+```mdl
+ext scenario
+  uri: org.dxos.mdl.scenario@1.0
+  desc: An acceptance scenario expressed as given / when / then steps.
+  fields:
+    given?: Step | Step[]
+    when?: Step | Step[]
+    then: Step | Step[]
+    tags?: TagList
+```
+
+```mdl
+ext component
+  uri: org.dxos.mdl.component@1.0
+  desc: A UI component with a described purpose.
+  fields:
+    desc?: Prose
+```
