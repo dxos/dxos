@@ -399,7 +399,7 @@ const leafOf = (expr: Expr, options: CompileOptions): QueryAST.Filter | undefine
     case 'compare': {
       // The engine's matcher compares references by identity for every operator but `=`.
       if (expr.operator !== 'eq' && expr.value.kind === 'param' && Ref.isRef(options.params?.[expr.value.index - 1])) {
-        fail('a reference parameter supports = only', expr.value.span);
+        fail('a reference parameter supports = and IN SET only', expr.value.span);
       }
       return { type: 'compare', operator: expr.operator, value: resolveValue(expr.value, options) };
     }

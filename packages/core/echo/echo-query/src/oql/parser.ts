@@ -386,7 +386,7 @@ class Parser {
         this.#fail(['parameter number'], index);
       }
       this.#next();
-      return { kind: 'param', index: Number(index.text), span: this.#spanFrom(token) };
+      return { kind: 'param', index: this.#finite(index), span: this.#spanFrom(token) };
     }
     return this.#fail(['string', 'number', 'TRUE', 'FALSE', 'NULL', '$'], token);
   }

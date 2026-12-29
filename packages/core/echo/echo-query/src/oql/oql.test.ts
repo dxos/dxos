@@ -121,7 +121,11 @@ describe('OQL parser', () => {
 
   test('a number past the double range is a parse error', ({ expect }) => {
     const digits = '9'.repeat(400);
-    for (const text of [`SELECT p FROM /Person p WHERE p.x = ${digits}`, `SELECT p FROM /Person p LIMIT ${digits}`]) {
+    for (const text of [
+      `SELECT p FROM /Person p WHERE p.x = ${digits}`,
+      `SELECT p FROM /Person p WHERE p.x = $${digits}`,
+      `SELECT p FROM /Person p LIMIT ${digits}`,
+    ]) {
       const error = Result.getOrThrowWith(Result.flip(parse(text)), () => new Error(`parsed: ${text}`));
       expect(error.message).toEqual('the number is too large');
     }
@@ -359,7 +363,11 @@ describe('OQL compiler', () => {
     );
     expect(
       failure('SELECT p FROM /Person p WHERE p.employer <> $1', { params: [Ref.make(organization)] }).message,
-    ).toEqual('a reference parameter supports = only');
+    ).toEqual('a reference parameter supports = and IN SET only');
+    expect(ast('SELECT p FROM /Person p WHERE p.employer IN SET($1)', { params: [Ref.make(organization)] })).toEqual(
+      Query.select(Filter.type(TestSchema.Person, { employer: Filter.in(Ref.make(organization).noInline().encode()) }))
+        .ast,
+    );
     expect(failure(text, { params: [{ name: 'DXOS' }] }).message).toEqual(
       'parameter $1 is an object; pass a string, number, boolean, null or reference',
     );

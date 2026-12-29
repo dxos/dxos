@@ -263,7 +263,7 @@ feat F-4: WHERE
 
   req F-4.4: `a.x IN (SELECT b.y FROM …)` maps to `Filter.in(Query.project(subquery, 'y'))`. The subquery projects exactly one single-segment path.
 
-  req F-4.5: `$n` is replaced by `CompileOptions.params[n - 1]` when compiling. A parameter with no value is a compile error. A reference is compared as the engine stores it and supports `=` only; any other object is a compile error.
+  req F-4.5: `$n` is replaced by `CompileOptions.params[n - 1]` when compiling. A parameter with no value is a compile error. A reference is compared as the engine stores it and supports `=` and `IN SET` only; any other object is a compile error.
 
   req F-4.6: `a.id = '…'` and `a.id IN SET(…)` map to `Filter.id`. Any other operator on `id` is a compile error.
 ```
@@ -633,4 +633,14 @@ decision D-22: Nesting deeper than 100 levels, and a number past the double rang
   for: user:richburdon
   affects: [F-1.3]
   why: The first overflowed the stack past the error result, and the second read as infinity, which the printer cannot write back.
+```
+
+```mdl
+decision D-23: A reference parameter is also allowed in `IN SET`.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-21
+  affects: [F-4.5]
+  why: The engine compares the members of a set as it compares `=`, so the result is right; only the other operators compare by identity.
 ```
