@@ -46,8 +46,8 @@ turn's prompt does not change under it.
   events after the head in local order and folds them onto the stored state. If the head is gone or the state no
   longer decodes, it refolds the whole feed. The process also keeps the last checkpoint it folded, so a load reads
   only the new events and decodes nothing, with or without SQLite. Saving encodes the whole state, so it is batched: a
-  checkpoint is saved once 64 events have been folded since the last save, and a restarted process refolds at most
-  those.
+  checkpoint is saved once 64 events, or an eighth of those it was last saved with if that is more, have been folded
+  since the last save. A restarted process refolds at most those.
 - **The agent and the chat share one cache.** SQLite is the device's, served by the client services host. An agent
   process takes it as an optional service, and the chat view loads its `thread` and `session` checkpoints from it
   with `TrajectoryCache.loadAt`, then follows the feed with a live walk from the cursor they stop at. So a chat whose
