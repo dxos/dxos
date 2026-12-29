@@ -235,21 +235,21 @@ const DefaultStory = ({ example = 0 }: DefaultStoryProps) => {
           </Select.Root>
         </Toolbar.Root>
       </Panel.Header>
-      <Panel.Body classNames='grid grid-cols-2 divide-x divide-separator overflow-hidden'>
-        <div className='flex flex-col gap-2 p-2 overflow-hidden'>
+      <Panel.Body classNames='grid grid-cols-2 grid-rows-[minmax(0,1fr)] divide-x divide-separator overflow-hidden'>
+        <div className='flex flex-col gap-2 p-2 min-h-0 overflow-hidden'>
           <div className='border border-separator rounded-sm p-2 min-h-32' data-testid='oql-editor'>
             <OqlEditor ref={editorRef} autoFocus value={initial} options={options} onChange={setText} />
           </div>
 
-          <div className='overflow-y-auto dx-grow' data-testid='oql-json'>
-            <JsonHighlighter
-              data={result && Result.isSuccess(result) ? result.success.ast : undefined}
-              classNames='text-xs'
-            />
-          </div>
+          {/* The highlighter is its own scroll area, so it takes the rest of the column and scrolls inside it. */}
+          <JsonHighlighter
+            data={result && Result.isSuccess(result) ? result.success.ast : undefined}
+            classNames='text-xs dx-grow'
+            testId='oql-json'
+          />
         </div>
 
-        <div className='flex flex-col gap-2 p-2 overflow-hidden'>
+        <div className='flex flex-col gap-2 p-2 min-h-0 overflow-hidden'>
           <div className={error ? 'text-sm text-error-text' : 'text-sm text-description'} data-testid='oql-status'>
             {error ?? `${rows.length} results`}
           </div>
