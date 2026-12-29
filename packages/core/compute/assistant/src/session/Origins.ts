@@ -28,11 +28,17 @@ const recorded = new WeakMap<object, Set<string>>();
 /** Stores already migrated: a migration takes a transaction, which every other user of the database waits for. */
 const stores = new WeakSet<SqlService.Service>();
 
-/** Where prompts and threads come from; one in neither set is unknown, as this device keeps no record of its own. */
+/** Where prompts and threads come from; one in none of the sets is unknown, as this host keeps no record. */
 export type Origins = {
   readonly here: ReadonlySet<string>;
   readonly elsewhere: ReadonlySet<string>;
+  /** Those the record could not be read for: they may be another device's, until a later read tells. */
+  readonly unread: ReadonlySet<string>;
 };
+
+/** Whether `id` is another device's as far as `origins` tells, and so not for this one to end, withdraw or run again. */
+export const mayBeElsewhere = ({ elsewhere, unread }: Origins, id: string): boolean =>
+  elsewhere.has(id) || unread.has(id);
 
 /**
  * Records that the prompts and threads `ids` come from this device. The feed does not say who runs a thread, and several
@@ -64,9 +70,9 @@ export const locate = Effect.fnUntraced(function* (
   const own = recorded.get(db);
   const known = ids.filter((id) => own?.has(id));
   const others = ids.filter((id) => !own?.has(id));
-  const stored =
+  const stored: Stored<ReadonlySet<string>> =
     others.length === 0
-      ? Option.none()
+      ? { _tag: 'none' }
       : yield* withStore(
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
@@ -77,13 +83,20 @@ export const locate = Effect.fnUntraced(function* (
             return new Set(rows.map(({ id }) => id));
           }),
         );
-  return Option.match(stored, {
-    onNone: () => ({ here: new Set(known), elsewhere: new Set() }),
-    onSome: (found) => ({
-      here: new Set([...known, ...found]),
-      elsewhere: new Set(others.filter((id) => !found.has(id))),
-    }),
-  });
+  switch (stored._tag) {
+    case 'none':
+      return { here: new Set(known), elsewhere: new Set(), unread: new Set() };
+    case 'failed':
+      return { here: new Set(known), elsewhere: new Set(), unread: new Set(others) };
+    case 'done': {
+      const found = stored.value;
+      return {
+        here: new Set([...known, ...found]),
+        elsewhere: new Set(others.filter((id) => !found.has(id))),
+        unread: new Set(),
+      };
+    }
+  }
 });
 
 /** Drops the record of the prompts and threads of `feed` that are `over`, as nobody asks about them again. */
@@ -112,27 +125,28 @@ export const forget = (db: object): void => {
   recorded.delete(db);
 };
 
-/** Runs `effect` over the store; none without a store, or when it fails. */
-const withStore = <A>(
-  effect: Effect.Effect<A, SqlError.SqlError, SqlClient.SqlClient>,
-): Effect.Effect<Option.Option<A>> =>
+/** What the store answered: `none` where the host has no store, `failed` where it has one that did not answer. */
+type Stored<A> = { readonly _tag: 'done'; readonly value: A } | { readonly _tag: 'none' } | { readonly _tag: 'failed' };
+
+/** Runs `effect` over the store. */
+const withStore = <A>(effect: Effect.Effect<A, SqlError.SqlError, SqlClient.SqlClient>): Effect.Effect<Stored<A>> =>
   Effect.gen(function* () {
     const service = yield* Effect.serviceOption(SqlService.SqlService);
     if (Option.isNone(service)) {
-      return Option.none();
+      return { _tag: 'none' as const };
     }
     const migrated = stores.has(service.value)
       ? Effect.void
       : Effect.tap(migrate, () => Effect.sync(() => stores.add(service.value)));
     return yield* Effect.andThen(migrated, effect).pipe(
-      Effect.map(Option.some),
+      Effect.map((value) => ({ _tag: 'done' as const, value })),
       Effect.provide(SqlService.database({ name: DATABASE })),
       Effect.provideService(SqlService.SqlService, service.value),
-      // Without its record a device ends less, never more, so a conversation goes on.
+      // A conversation goes on without its record; its readers then end less, never more.
       Effect.catchTag('SqlError', (error) =>
         Effect.sync(() => {
           log.warn('record of own prompts and threads unavailable', { error });
-          return Option.none();
+          return { _tag: 'failed' as const };
         }),
       ),
     );

@@ -502,8 +502,10 @@ export const waitForThread = Effect.fnUntraced(function* (
   if (own === target) {
     return 'A thread cannot wait for itself.';
   }
+  // Every twin names the lane that took the request up first, so two twins of one lane are told by it.
+  const firstOf = (lane: Reducer.Lane) => lane.twinOf ?? lane.id;
   const ownLane = initial.lanes.find((lane) => lane.id === own);
-  if (targetLane.twinOf === own || ownLane?.twinOf === target) {
+  if (ownLane !== undefined && firstOf(ownLane) === firstOf(targetLane)) {
     return `Thread ${target} answers the same request as this one. ${WHAT_INSTEAD}`;
   }
   const waiters = own === undefined ? [] : waitersOf(initial, own);

@@ -22,6 +22,11 @@ export interface PendingState {
   pendingMessages: Message.Message[];
   /** Alarms that have neither fired nor been cancelled, earliest `wakeAt` first. */
   pendingAlarms: Alarm.Alarm[];
+  /**
+   * Prompts of open turns left out of `pendingMessages`, as the record of what this device began could not be read
+   * (see `Origins`): they may be owed a reply, which a later read tells.
+   */
+  unread: Trajectory.EventId[];
 }
 
 /**
@@ -60,11 +65,13 @@ export class SessionStore {
       const queued = new Map(thread.items.map((item) => [item.id, item]));
       // A message whose turn never ended (its process died mid-turn) is owed a reply, so it stays pending.
       // One another device began is that device's to answer.
-      const { elsewhere } = yield* Origins.locate(feed, withInterrupted ? session.turns : []);
-      const open = new Set(session.turns.filter((turn) => !elsewhere.has(turn)));
-      const interrupted = thread.items.filter(
-        (item) => item.status === 'consumed' && item.thread !== undefined && open.has(item.thread),
-      );
+      const origins = yield* Origins.locate(feed, withInterrupted ? session.turns : []);
+      const promptsOf = (turns: readonly Trajectory.ThreadId[]) =>
+        thread.items.filter(
+          (item) => item.status === 'consumed' && item.thread !== undefined && turns.includes(item.thread),
+        );
+      const interrupted = promptsOf(session.turns.filter((turn) => !Origins.mayBeElsewhere(origins, turn)));
+      const unread = promptsOf(session.turns.filter((turn) => origins.unread.has(turn))).map(({ id }) => id);
       const pendingMessages = [
         ...(withInterrupted ? interrupted.map(toQueuedMessage) : []),
         ...session.queue.flatMap((id) => {
@@ -77,19 +84,20 @@ export class SessionStore {
           Obj.make(Alarm.Alarm, { id: alarm.id, wakeAt: alarm.wakeAt, message: alarm.message, created: '' }),
         )
         .sort((left, right) => left.wakeAt - right.wakeAt);
-      return { pendingMessages, pendingAlarms };
+      return { pendingMessages, pendingAlarms, unread };
     });
   }
 
   /**
-   * {@link loadPending} without what another device queued, which that device still runs: what this one may withdraw.
+   * {@link loadPending} without what another device queued, or may have, which that device still runs: what this one
+   * may withdraw.
    */
   loadOwn(feed: Feed.Feed): Effect.Effect<Message.Message[], never, Database.Service> {
     return Effect.gen({ self: this }, function* () {
       const { pendingMessages } = yield* this.loadPending(feed);
       const { state: session } = yield* TrajectoryStore.load(feed, Reducer.session);
-      const { elsewhere } = yield* Origins.locate(feed, session.queue);
-      return pendingMessages.filter(({ id }) => !elsewhere.has(id));
+      const origins = yield* Origins.locate(feed, session.queue);
+      return pendingMessages.filter(({ id }) => !Origins.mayBeElsewhere(origins, id));
     });
   }
 

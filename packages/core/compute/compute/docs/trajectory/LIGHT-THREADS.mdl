@@ -394,6 +394,11 @@ feat F-12: One process runs a chat's threads
   req F-12.6:
     when: a process cannot tell whether another tab runs the chat, as the browser has no locks or refuses them
     then: it ends no turn or thread it finds open and does not run its prompt again; a new prompt still gets its answer
+
+  req F-12.7:
+    when: a device cannot read its record of what it began
+    then: it ends and runs again only what this process began, and looks again until the record can be read; then its own
+      cut-off prompts run, or are dropped where the chat was opened anew
 ```
 
 ## Scenarios
@@ -1402,4 +1407,16 @@ decision D-78: A stop withdraws what is queued before its tab lets go of the cha
   why: Withdrawing after the lock was free ended a turn that a waiting tab had begun in that time, as both tabs are one device to the record of [D-76].
   rejected:
     - Withdrawing after the lock is free, but only what this tab took up, which lets the waiting tab run again the prompt that was stopped.
+```
+
+```mdl
+decision D-79: Where the record of [D-76] fails to answer, a turn that this process did not begin may be another device's and is left alone until a later read. A host that keeps no record goes on with every open turn.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.5, F-12.7]
+  why: A failed read counted every open turn as this device's, so the prompt of a turn alive elsewhere ran again and ended it. A host without a record is alone with the chat and must resume its own turn after a restart.
+  rejected:
+    - Treating a host without a record alike, which would leave a hosted agent's cut-off turn for good.
+    - Looking a fixed number of times, after which this device's own prompt would wait for the next one.
 ```

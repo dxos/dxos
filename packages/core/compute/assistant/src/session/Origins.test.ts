@@ -77,16 +77,17 @@ describe('Origins', () => {
   );
 
   for (const [title, layer] of [
-    ['without a store', Echo],
-    ['when the store fails', Layer.merge(Echo, SqlService.notAvailable)],
+    ['on a host that keeps no record', Echo],
+    ['while the record cannot be read', Layer.merge(Echo, SqlService.notAvailable)],
   ] as const) {
-    it.effect(`a thread this process did not begin is unknown ${title}`, () =>
+    it.effect(`tells a thread this process did not begin as unknown ${title}`, () =>
       Effect.gen(function* () {
         const { feed } = yield* makeFeed;
         yield* Origins.record(feed, [one]);
-        const { here, elsewhere } = yield* Origins.locate(feed, [one, two]);
+        const { here, elsewhere, unread } = yield* Origins.locate(feed, [one, two]);
         expect([...here]).toEqual([one]);
         expect([...elsewhere]).toEqual([]);
+        expect([...unread]).toEqual(layer === Echo ? [] : [two]);
       }).pipe(Effect.provide(layer)),
     );
   }

@@ -219,6 +219,12 @@ const resultPreview = (value: unknown): string | undefined => {
 
 const MAX_UNSEEN_WRITE_WAKES = 20;
 
+/**
+ * How long to wait before asking again whether an open turn is this device's, after the record of that could not be
+ * read: doubled each time up to the longest, as a store that fails for good must not keep the process busy.
+ */
+const UNREAD_ORIGIN_RETRY_MS = { first: 1_000, longest: 60_000 };
+
 /** `SpaceProperties` (`@dxos/client-protocol`), by typename: the space's hook settings are on it. */
 const SPACE_PROPERTIES_TYPENAME = 'org.dxos.type.spaceProperties';
 
@@ -238,6 +244,10 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
 const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<Harness, never, Services> =>
   Effect.gen(function* () {
     const { chat, feed, instructions, host } = options;
+    // Read time from the ambient Effect Clock so alarm scheduling and the due-check stay
+    // consistent (and both honor a TestClock under tests).
+    const clock = yield* Clock.Clock;
+    const now = () => clock.currentTimeMillisUnsafe();
     let closed = false;
     // Completed by `stop`, which ends whatever `run` is doing.
     let stopped = yield* Deferred.make<void>();
@@ -324,11 +334,6 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     const toolCallManager = new ToolCallManager(storageService);
     yield* toolCallManager.load();
 
-    // Read time from the ambient Effect Clock so alarm scheduling and the due-check stay
-    // consistent (and both honor a TestClock under tests).
-    const clock = yield* Clock.Clock;
-    const now = () => clock.currentTimeMillisUnsafe();
-
     // Queued tool results were never consumed by onAlarm — reported flags from the synchronous
     // execution path are stale after reload and would cause onAlarm to drop them.
     yield* toolCallManager.reconcileWithInputQueue(toolResults);
@@ -338,6 +343,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // still catching up from one that is gone — a due time cannot: an alarm set for an instant
     // already past reads as "due" on the very first look, before the index has had any chance.
     const unseenAlarms = new Map<string, { wakeAt: number; wakes: number }>();
+
+    let unreadOriginRetry = UNREAD_ORIGIN_RETRY_MS.first;
 
     // Schedules the process alarm from durable state: immediately when work is queued, at the
     // earliest pending alarm otherwise, not at all when idle.
@@ -351,7 +358,12 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       const wakeAts = [
         ...(observed != null ? [observed] : []),
         ...[...unseenAlarms.values()].map(({ wakeAt }) => wakeAt),
+        ...(state.unread.length > 0 ? [now() + unreadOriginRetry] : []),
       ];
+      unreadOriginRetry =
+        state.unread.length > 0
+          ? Math.min(unreadOriginRetry * 2, UNREAD_ORIGIN_RETRY_MS.longest)
+          : UNREAD_ORIGIN_RETRY_MS.first;
       const delay = computeAlarmDelay({
         hasPendingWork: toolResults.length > 0 || state.pendingMessages.length > 0,
         wakeAt: wakeAts.length > 0 ? Math.min(...wakeAts) : null,
@@ -559,6 +571,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     let unseenWriteWakes = 0;
 
     const pendingWork = (state: PendingState): boolean =>
+      state.unread.length > 0 ||
       isAgentWorkPending({
         toolResults,
         pendingMessages: state.pendingMessages,
@@ -1030,9 +1043,15 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // is gone for good: stopped by the person, or dead. Redelivering it would re-run a prompt they stopped, and
     // the next thing they type would queue behind it.
     // While another process runs the chat, what is pending is its work and nothing was left behind.
-    const discardPending = unlessRunElsewhere(({ sole }) =>
+    const inherited = new Set<string>([
+      ...startupPending.pendingMessages.map(({ id }) => id),
+      ...startupPending.unread,
+    ]);
+    // Whether some of it is still to be dropped, once the record tells that it is this device's.
+    let discardOwed = false;
+    const discard = ({ sole }: ChatLock.Hold) =>
       Effect.gen(function* () {
-        const inherited = new Set(startupPending.pendingMessages.map(({ id }) => id));
+        const before = yield* sessionStore.loadPending(feed);
         // Read again, as another process may have answered some of them since the harness was built.
         const own = sole ? yield* sessionStore.loadOwn(feed) : [];
         const left = own.filter(({ id }) => inherited.has(id));
@@ -1040,9 +1059,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           log.info('discarding queue entries left by a previous harness', { count: left.length });
           yield* Effect.forEach(left, (message) => sessionStore.ack(feed, message), { discard: true });
         }
-      }),
-    ).pipe(Effect.asVoid);
-    const discardInherited = startupPending.pendingMessages.length > 0 ? discardPending : Effect.void;
+        const after = yield* sessionStore.loadPending(feed);
+        // On both sides, as the record may become readable, or stop being so, in between.
+        discardOwed = [...before.unread, ...after.unread].some((id) => inherited.has(id));
+      });
+    const discardInherited = inherited.size > 0 ? Effect.asVoid(unlessRunElsewhere(discard)) : Effect.void;
 
     // What another process did with the prompts this one wrote is on the feed, so none of them is waited for any more.
     const seeOtherProcess = Effect.gen(function* () {
@@ -1056,8 +1077,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // Without parallel threads too, as a turn on main may have died, or the setting have changed since.
     const endAbandoned = ({ sole }: ChatLock.Hold) =>
       sole
-        ? Effect.flatMap(sessionStore.loadPending(feed), ({ pendingMessages }) =>
-            TrajectoryStore.endAbandonedThreads(feed, { pending: pendingMessages, policy: threadPolicy }),
+        ? Effect.flatMap(sessionStore.loadPending(feed), ({ pendingMessages, unread }) =>
+            // One of these may be this device's, whose turn is not over but owed another run.
+            unread.length > 0
+              ? Effect.void
+              : TrajectoryStore.endAbandonedThreads(feed, { pending: pendingMessages, policy: threadPolicy }),
           )
         : Effect.void;
 
@@ -1109,6 +1133,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     const step = Effect.fnUntraced(
       function* (hold: ChatLock.Hold) {
+        if (discardOwed) {
+          yield* discard(hold);
+        }
         // Running the prompt of an open turn again ends that turn, which may be alive in another tab.
         const loadPending = sessionStore.loadPending(feed, { interrupted: hold.sole });
         log('agent onAlarm fired', { backlog: toolResults.length });
@@ -1547,7 +1574,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     // Arms for the alarms still to come: those that are due belong to the process that runs the chat.
     const armLater = Effect.flatMap(sessionStore.loadPending(feed), ({ pendingAlarms }) =>
-      reconcileAlarmWith({ pendingMessages: [], pendingAlarms: pendingAlarms.filter(({ wakeAt }) => wakeAt > now()) }),
+      reconcileAlarmWith({
+        pendingMessages: [],
+        pendingAlarms: pendingAlarms.filter(({ wakeAt }) => wakeAt > now()),
+        unread: [],
+      }),
     );
 
     // How this process holds the chat while it does a step.

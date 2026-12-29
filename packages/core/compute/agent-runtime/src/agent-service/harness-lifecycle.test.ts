@@ -3,11 +3,13 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import { expect } from 'vitest';
 
@@ -17,17 +19,21 @@ import {
   ChatLock,
   Harness,
   type MakeTurnProducer,
+  Origins,
   SessionStore,
   TrajectoryStore,
   makeAiSessionTurnProducer,
 } from '@dxos/assistant';
 import { storageServiceLayer } from '@dxos/compute-runtime';
+import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
-import { type Feed } from '@dxos/echo';
+import * as Trajectory from '@dxos/compute/Trajectory';
+import { Database, Feed, Filter } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
+import { layerMemory } from '@dxos/sql-sqlite/Platform';
 import { Message } from '@dxos/types';
 
 import { AssistantTestLayer } from '../testing/index.ts';
@@ -50,13 +56,15 @@ const prompt = (content: string) => ({
 
 /** A harness on a fresh conversation, or on `session`'s, stepped by the test in place of a process. */
 const makeHarnessWith = Effect.fnUntraced(function* (
-  options: Pick<Harness.HarnessOptions, 'makeTurnProducer'>,
+  options: Pick<Harness.HarnessOptions, 'makeTurnProducer' | 'threading'>,
   conversation?: AgentService.SessionHandle,
+  store?: SqlService.Service,
 ) {
   const session = conversation ?? (yield* AgentService.createSession());
   // The cells a process would be given, here for the one harness of the test.
   const storage = storageServiceLayer(yield* KeyValueStore.KeyValueStore, 'harness/');
-  const services = yield* Effect.context<Exclude<Harness.Services, StorageService.StorageService>>();
+  const given = yield* Effect.context<Exclude<Harness.Services, StorageService.StorageService>>();
+  const services = store ? Context.add(given, SqlService.SqlService, store) : given;
   const provide = <A, E>(effect: Effect.Effect<A, E, Harness.Services>) =>
     effect.pipe(Effect.provideService(StorageService.StorageService, storage), Effect.provide(services), Effect.orDie);
   const harness = yield* provide(Harness.make({ chat: session.chat, feed: session.feed, host, ...options }));
@@ -65,6 +73,7 @@ const makeHarnessWith = Effect.fnUntraced(function* (
     feed: session.feed,
     submit: (input: Harness.Input) => provide(harness.submit(input)),
     run: (limits?: Harness.RunLimits) => provide(harness.run(limits)),
+    discardInherited: provide(harness.discardInherited),
     stop: provide(harness.stop),
     /** {@link stop}, reading the checkpoints of the feed from `store`. */
     stopWith: (store: SqlService.Service) =>
@@ -79,7 +88,7 @@ const makeHarness = makeHarnessWith({});
 
 /** A producer whose turns run `body` with the text they answer, in place of a model. */
 const scripted =
-  (body: (asked: string) => Effect.Effect<void>): MakeTurnProducer =>
+  (body: (asked: string) => Effect.Effect<unknown>): MakeTurnProducer =>
   ({ feed }) =>
     Effect.succeed({
       getSkills: () => [],
@@ -122,7 +131,177 @@ const holdChat = Effect.fnUntraced(function* (feed: Feed.Feed) {
   return Effect.andThen(Deferred.succeed(release, undefined), Fiber.join(holder));
 });
 
+const POEM = 'Write a poem.';
+
+/** A chat whose page went away in the middle of the turn that answers {@link POEM}, beside a turn of another device. */
+const cutOff = Effect.fnUntraced(function* (store?: SqlService.Service) {
+  const session = yield* AgentService.createSession();
+  const { db } = yield* Database.Service;
+  const mine = prompt(POEM).message;
+  const here = Effect.gen(function* () {
+    yield* new SessionStore().enqueueMessage(session.feed, mine);
+    const turn = yield* TrajectoryStore.beginTurn(session.feed);
+    yield* TrajectoryStore.append(session.feed, TrajectoryStore.promptEvents(mine, turn, { message: mine.id }));
+    return turn;
+  });
+  const turn = yield* store ? here.pipe(Effect.provideService(SqlService.SqlService, store)) : here;
+
+  const theirs = Trajectory.make({
+    payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'Asked on the other device.' }] },
+    sender: { role: 'user' },
+  });
+  yield* TrajectoryStore.append(session.feed, [theirs]);
+  const [at] = yield* Feed.walk(session.feed, Filter.type(Trajectory.Event), { branch: null, order: 'desc' }).run;
+  const alive = Trajectory.ThreadId.make(
+    yield* Feed.fork(
+      session.feed,
+      [Trajectory.make({ payload: { _tag: 'turnBegin' }, sender: { role: 'assistant' } })],
+      { at },
+    ),
+  );
+  yield* TrajectoryStore.append(session.feed, [
+    Trajectory.make({
+      payload: { _tag: 'promptConsume', message: theirs.id },
+      sender: { role: 'assistant' },
+      thread: alive,
+    }),
+  ]);
+  Origins.forget(db);
+  return { session, turn, alive };
+});
+
+/** The device's store, whose record of what the device began fails to answer the next `failures` requests. */
+const unreliable = Effect.gen(function* () {
+  const context = yield* Layer.build(SqlService.layerGuarded.pipe(Layer.provide(layerMemory), Layer.orDie));
+  const store = Context.get(context, SqlService.SqlService);
+  const none = yield* SqlService.SqlService.pipe(Effect.provide(SqlService.notAvailable));
+  const state = { failures: 0 };
+  const answering = (database: string) => {
+    if (database !== 'origins' || state.failures === 0) {
+      return store;
+    }
+    state.failures--;
+    return none;
+  };
+  const service: SqlService.Service = {
+    ...store,
+    execute: (request) => Effect.suspend(() => answering(request.database).execute(request)),
+    begin: (request) => Effect.suspend(() => answering(request.database).begin(request)),
+  };
+  return { state, service };
+});
+
+const openTurns = (feed: Feed.Feed) =>
+  Effect.map(TrajectoryStore.load(feed, Reducer.session), ({ state }) => state.turns);
+
 describe('Harness lifecycle', () => {
+  it.live(
+    'while the record of what this device began cannot be read, no open turn is run again; ours is once it can',
+    Effect.fnUntraced(
+      function* (_) {
+        const { state, service } = yield* unreliable;
+        const { session, turn, alive } = yield* cutOff(service);
+        const took: string[] = [];
+        const makeTurnProducer = scripted((asked) => Effect.sync(() => took.push(asked)));
+
+        state.failures = Number.POSITIVE_INFINITY;
+        const agent = yield* makeHarnessWith({ makeTurnProducer }, session, service);
+        yield* agent.run();
+        yield* agent.submit(prompt('Hello.'));
+        const wake = yield* agent.run();
+        expect(took).toEqual(['Hello.']);
+        expect(yield* openTurns(session.feed)).toEqual([turn, alive]);
+        // It asks the host to look again, and is not done.
+        expect(wake.at).toBeGreaterThan(Date.now());
+        expect(wake.settled).toBe(false);
+
+        state.failures = 0;
+        const done = yield* agent.run();
+        expect(took).toEqual(['Hello.', POEM]);
+        expect(yield* openTurns(session.feed)).toEqual([alive]);
+        expect(done).toEqual({ settled: true });
+      },
+      Effect.scoped,
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a turn whose record is read only after the prompts were is not ended as abandoned, and its prompt runs',
+    Effect.fnUntraced(
+      function* (_) {
+        const { state, service } = yield* unreliable;
+        const { session, alive } = yield* cutOff(service);
+        const took: string[] = [];
+        // The read as the harness is built, and the one its cleanup begins with.
+        state.failures = 2;
+        const agent = yield* makeHarnessWith(
+          { makeTurnProducer: scripted((asked) => Effect.sync(() => took.push(asked))) },
+          session,
+          service,
+        );
+        while (state.failures > 0) {
+          yield* Effect.yieldNow;
+        }
+        yield* agent.run();
+        expect(took).toEqual([POEM]);
+        expect(yield* openTurns(session.feed)).toEqual([alive]);
+      },
+      Effect.scoped,
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a prompt a new process should drop is dropped once the record tells that it is ours',
+    Effect.fnUntraced(
+      function* (_) {
+        const { state, service } = yield* unreliable;
+        const { session, turn, alive } = yield* cutOff(service);
+        const took: string[] = [];
+        const makeTurnProducer = scripted((asked) => Effect.sync(() => took.push(asked)));
+
+        state.failures = Number.POSITIVE_INFINITY;
+        const agent = yield* makeHarnessWith({ makeTurnProducer }, session, service);
+        yield* agent.discardInherited;
+        expect(yield* openTurns(session.feed)).toEqual([turn, alive]);
+
+        state.failures = 0;
+        yield* agent.run();
+        expect(took).toEqual([]);
+        expect(yield* openTurns(session.feed)).toEqual([alive]);
+      },
+      Effect.scoped,
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a host that keeps no record goes on with the turn that was cut off',
+    Effect.fnUntraced(
+      function* (_) {
+        const { session, turn } = yield* cutOff();
+        const took: string[] = [];
+        const agent = yield* makeHarnessWith(
+          { makeTurnProducer: scripted((asked) => Effect.sync(() => took.push(asked))) },
+          session,
+        );
+        yield* agent.run();
+        expect(took).toContain(POEM);
+        expect(yield* openTurns(session.feed)).not.toContain(turn);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
   it.effect(
     'submit runs no turn, and run takes entries until none is due',
     Effect.fnUntraced(
@@ -325,6 +504,32 @@ describe('Harness lifecycle', () => {
         yield* other.submit(prompt('fourth'));
         yield* other.run();
         expect(took).toEqual(['fourth']);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a cancellation while the harness is built counts from when it came',
+    Effect.fnUntraced(
+      function* (_) {
+        const cancelled = new AbortController();
+        const asked = prompt('first');
+        const idle = scripted(() => Effect.void);
+        const makeTurnProducer: MakeTurnProducer = (context) =>
+          Effect.suspend(() => {
+            cancelled.abort();
+            return idle(context);
+          });
+        const agent = yield* makeHarnessWith({
+          makeTurnProducer: idle,
+          threading: { tenants: [{ name: 'other', makeTurnProducer }] },
+        }).pipe(Effect.provideService(Cancellation.Service, { signal: cancelled.signal }));
+        yield* agent.submit(asked);
+        yield* agent.close;
+        expect((yield* new SessionStore().loadPending(agent.feed)).pendingMessages).toEqual([]);
       },
       Effect.provide(layer()),
       TestHelpers.provideTestContext,

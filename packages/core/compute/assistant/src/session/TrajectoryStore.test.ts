@@ -76,7 +76,7 @@ describe('TrajectoryStore', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
-  it.live('two processes that took up the same request do not wait for each other', () =>
+  it.live('processes that took up the same request do not wait for each other', () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service;
       const feed = db.add(Feed.make());
@@ -85,7 +85,7 @@ describe('TrajectoryStore', () => {
         sender: { role: 'user' },
       });
       yield* Feed.append(feed, [prompt]);
-      const [first, twin] = yield* Effect.forEach(['first', 'twin'], (purpose) =>
+      const [first, twin, third] = yield* Effect.forEach(['first', 'twin', 'third'], (purpose) =>
         Effect.gen(function* () {
           const thread = yield* TrajectoryStore.openLightThread(feed, { purpose });
           const turn = yield* TrajectoryStore.beginTurn(feed, { thread });
@@ -97,6 +97,8 @@ describe('TrajectoryStore', () => {
       for (const [turn, on] of [
         [first, twin],
         [twin, first],
+        [twin, third],
+        [third, twin],
       ]) {
         expect(yield* TrajectoryStore.waitForThread(feed, { turn, on })).toContain('answers the same request');
       }
