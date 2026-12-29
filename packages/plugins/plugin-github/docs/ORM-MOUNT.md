@@ -102,16 +102,26 @@ do yet.
 - `plugin-github/src/mount/GitHubMount.test.ts`: the mount against the fake, through a space's own query.
 - A story in `stories-orm` with the plugin, a space and the fake in the page.
 
-## Open questions
+## Decisions
 
-1. Which types first. Proposed: the five above.
-2. Reuse or add types. Proposed: reuse the five existing types. The cost is that a space which also syncs a
-   repository shows it twice in a view of `Repo` or `PullRequest`, once stored and once mounted.
-3. The missing links and fields. Proposed: add optional fields to `@dxos/types`, with no change of version:
-   `Issue.repository` (as `PullRequest` has), `Repo.stars` and `Repo.language`, and `createdAt` and `updatedAt` on
-   `Issue`. The author stays a login, and a new relation `AuthoredBy` of this plugin links an issue or pull request to
-   its `Person`.
-4. The 1,000 cap. Proposed: the answer is reported as truncated with no total, and the skill tells the assistant to
-   narrow the query. No view says "first 1,000 of n".
-5. An unfiltered list. Proposed: the connection's own, as in the table above.
-6. The App connector. Proposed: a follow-up.
+Rich accepted each proposal on 2026-12-29; `PLUGIN.mdl` records them as D-12 to D-18.
+
+1. Types: repositories, issues, pull requests, users and organizations.
+2. The mount reuses `Repo`, `Issue`, `PullRequest`, `Person` and `Organization` of `@dxos/types`. A space that also
+   syncs a repository shows it twice in a view of `Repo` or `PullRequest`, once stored and once mounted.
+3. `@dxos/types` gains optional fields, with no change of version: `Issue.repository` (as `PullRequest` has),
+   `Issue.createdAt` and `Issue.updatedAt`, `Repo.stars` and `Repo.language`. The author stays a login, and two
+   relations of this plugin link to its `Person`: `IssueAuthor` and `PullRequestAuthor`. A relation has one type at
+   each end, and the Explorer follows a relation only from an end that names a type, so one relation for both would
+   be followed from neither.
+4. The 1,000 cap: the answer is reported as truncated with no total, and the skill tells the assistant to narrow the
+   query. No view says "first 1,000 of n".
+5. An unfiltered list is the connection's own, as in the table above.
+6. Only the person's own connector (`github`) mounts GitHub. The App connector stores a placeholder for a token that
+   EDGE mints, which the mount refuses with `GitHubMountTokenError`; mounting from it is a follow-up.
+
+## Not done
+
+- A pull request's `state` is `open` or `closed`, as a search gives it; `merged` and `draft` are not derived.
+- `labels` of an issue cannot be filtered on.
+- A repository that a user owns holds an `organization` ref that resolves to nothing.

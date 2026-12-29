@@ -48,6 +48,11 @@
       "import": "./dist/lib/index.mjs"
     },
     "./assets/PLUGIN.mdl": "./PLUGIN.mdl",
+    "./Authorship": {
+      "source": "./src/types/Authorship.ts",
+      "types": "./dist/types/src/types/Authorship.d.ts",
+      "import": "./dist/lib/Authorship.mjs"
+    },
     "./Extensions": {
       "source": "./src/Extensions.ts",
       "types": "./dist/types/src/Extensions.d.ts",
@@ -62,6 +67,11 @@
       "source": "./src/types/GitHubEvents.ts",
       "types": "./dist/types/src/types/GitHubEvents.d.ts",
       "import": "./dist/lib/GitHubEvents.mjs"
+    },
+    "./GitHubMount": {
+      "source": "./src/mount/GitHubMount.ts",
+      "types": "./dist/types/src/mount/GitHubMount.d.ts",
+      "import": "./dist/lib/GitHubMount.mjs"
     },
     "./GitHubOperation": {
       "source": "./src/types/GitHubOperation.ts",
@@ -103,6 +113,12 @@
       "GitHubEvents": [
         "dist/types/src/types/GitHubEvents.d.ts"
       ],
+      "Authorship": [
+        "dist/types/src/types/Authorship.d.ts"
+      ],
+      "GitHubMount": [
+        "dist/types/src/mount/GitHubMount.d.ts"
+      ],
       "GitHubOperation": [
         "dist/types/src/types/GitHubOperation.d.ts"
       ],
@@ -131,7 +147,9 @@
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/echo-client": "workspace:*",
     "@dxos/echo-doc": "workspace:*",
+    "@dxos/echo-orm": "workspace:*",
     "@dxos/echo-query": "workspace:*",
     "@dxos/echo-react": "workspace:*",
     "@dxos/effect": "workspace:*",
@@ -146,6 +164,7 @@
     "@dxos/plugin-connector": "workspace:*",
     "@dxos/plugin-crx": "workspace:*",
     "@dxos/plugin-document": "workspace:*",
+    "@dxos/plugin-orm": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
     "@dxos/plugin-search": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
@@ -162,6 +181,7 @@
     "@dxos/react-ui-menu": "workspace:*",
     "@dxos/react-ui-query": "workspace:*",
     "@dxos/schema": "workspace:*",
+    "@dxos/sql-sqlite": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/ui-editor": "workspace:*",
     "@dxos/ui-types": "workspace:*",
@@ -169,7 +189,6 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@dxos/echo-client": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
     "@effect/atom-react": "catalog:",
