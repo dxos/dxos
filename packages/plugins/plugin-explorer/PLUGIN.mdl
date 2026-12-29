@@ -331,6 +331,7 @@ feat F-7: Column Browser
   req F-7.10: A column that is still reading says so, and is told from one that has no objects.
   req F-7.11: A column whose source refuses the query or does not answer says that it cannot be read, and is told from one that has no objects.
   req F-7.12: Rows of a database or web API that is mounted into the space are browsed as its objects are. A ref to a row that cannot be read is left out, and the footer counts those.
+  req F-7.14: A card the up and down arrows move to is scrolled wholly into view, with the gap between cards left between it and the edge of the list.
   req F-7.13:
     when: the only selected card of a column, or its selected ref row, is clicked or entered again
     then: the column has no selection, and the columns after it are removed
@@ -981,6 +982,14 @@ decision D-49: The toolbar begins with a Home button, and shows the query input 
   by: user:richburdon
   affects: [F-10, ExplorerArticle]
   why: A view that was panned or drilled into needs one way back. An input that changes nothing in the Ontology view or the Browser reads as broken.
+```
+
+```mdl
+decision D-52: A card reached with the arrow keys is shown whole, a card's gap clear of the list's edge.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-7.14, ColumnBrowser]
+  why: A card flush with the edge sits under the fade that marks more cards beyond it, and reads as cut off.
 ```
 
 ```mdl

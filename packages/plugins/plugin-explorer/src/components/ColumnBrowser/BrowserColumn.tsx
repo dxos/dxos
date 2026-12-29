@@ -415,7 +415,8 @@ const CardList = Util.composable<HTMLDivElement, CardListProps>(
         ref={forwardedRef}
       >
         <ScrollArea.Root orientation='vertical'>
-          <ScrollArea.Viewport classNames='px-2' ref={setViewport}>
+          {/* The scroll padding is the gap between cards, so a card the arrow keys move to is shown whole, clear of the edge. */}
+          <ScrollArea.Viewport classNames='px-2 scroll-py-2' ref={setViewport}>
             <div role='none' className='relative w-full' style={{ height: virtualizer.getTotalSize() }}>
               {virtualizer.getVirtualItems().map(({ key, index, start }) => (
                 <div
