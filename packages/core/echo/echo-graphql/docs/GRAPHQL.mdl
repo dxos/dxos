@@ -178,7 +178,7 @@ feat F-5: Editor
 
   req F-5.1: `GraphqlEditor` highlights a query and underlines the name at the line and column of the first error its `diagnose` callback reports.
 
-  req F-5.2: A story beside the `OqlEditor` story has the same layout over the same seeded graph: examples in the toolbar, the editor above the ECHO queries, and the result beside them.
+  req F-5.2: A story beside the `OqlEditor` story has the same layout over the same seeded graph: examples in the toolbar, the editor above the ECHO queries, and beside them the result in the same format, a list with one row per entity.
 ```
 
 ## Acceptance
@@ -302,4 +302,21 @@ decision D-11: A schema whose names GraphQL cannot keep apart is a `SchemaError`
   affects: [F-2.2, F-2.7]
   why: A hidden property or a filter that means something else is found only when a query returns the wrong rows.
   rejected: Renaming the colliding definition, which changes the name a client already wrote.
+```
+
+```mdl
+decision D-12: The GraphQL story shows its result as the OQL story does, a list with one row per entity.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.2]
+  supersedes: D-8
+```
+
+```mdl
+decision D-13: A row is named by the first text the query selects, a relation by the text of its two ends; the root field and the other selected values are its second line. Fills in [D-12].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.2]
+  why: A GraphQL row holds only what the query selected, so it has no label of its own to show.
 ```
