@@ -296,11 +296,14 @@ export const make = ({
         const give = (target: Obj.Unknown, source: Obj.Unknown) => {
           if (target !== source && fields.length > 0) {
             Obj.update(target, (target) => {
-              // A segment of digits is an index into an array.
-              const pathOf = (field: string) =>
-                field.split('.').map((segment) => (/^\d+$/.test(segment) ? Number(segment) : segment));
-              for (const path of fields.map(pathOf)) {
-                Obj.setValue(target, path, Obj.getValue(source, path));
+              // An array closes up over a null column, so a mapping's index names no entry: it is given whole.
+              const pathOf = (field: string) => {
+                const segments = field.split('.');
+                const index = segments.findIndex((segment) => /^\d+$/.test(segment));
+                return index === -1 ? field : segments.slice(0, index).join('.');
+              };
+              for (const path of new Set(fields.map(pathOf))) {
+                Obj.setValue(target, path.split('.'), Obj.getValue(source, path.split('.')));
               }
             });
           }
