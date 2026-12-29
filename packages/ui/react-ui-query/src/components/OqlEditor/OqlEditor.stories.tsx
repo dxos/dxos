@@ -339,6 +339,9 @@ export const Invalid: Story = {
   args: { example: 9 },
   play: async ({ canvasElement }) => {
     const status = () => canvasElement.querySelector('[data-testid="oql-status"]')?.textContent;
-    await waitFor(() => expect(status()).toContain('MATCHES is allowed only on the first alias'));
+    // The status line exists only once the seeded space has loaded.
+    await waitFor(() => expect(status()).toContain('MATCHES is allowed only on the first alias'), {
+      timeout: 10_000,
+    });
   },
 };
