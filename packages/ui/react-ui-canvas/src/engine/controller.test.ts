@@ -11,7 +11,7 @@ import { ViewBuilder, type ViewElement, type ViewTree } from '../builder/index.t
 import { defaultNodeRegistry } from '../components/index.ts';
 import { type BackgroundGrid } from '../model/index.ts';
 import { createCanvasAtoms } from './atoms.ts';
-import { type CameraMotion, type LookHandlers, createCanvasController } from './controller.ts';
+import { type CameraMotion, type LookHandlers, type ViewFit, createCanvasController } from './controller.ts';
 import { createDrawState, drawStateVersions } from './draw-state.ts';
 import { createDrawScene, withHistory } from './draw.ts';
 import { createLocalHistory } from './history.ts';
@@ -60,12 +60,14 @@ const setup = ({
   look = {},
   camera,
   viewScale,
+  fit,
 }: {
   readonly?: boolean;
   tree?: ViewTree;
   look?: LookHandlers;
   camera?: CameraMotion;
   viewScale?: () => Scene.ViewScale;
+  fit?: ViewFit;
 } = {}) => {
   const registry = Registry.make();
   const store = createDrawState(tree.views);
@@ -90,6 +92,7 @@ const setup = ({
     inset: () => 0,
     look: () => look,
     camera: camera && (() => camera),
+    fit: fit && (() => fit),
     viewScale: viewScale && (() => () => viewScale()),
     history: () => history,
     createId: (prefix) => `${prefix}-${next++}`,
@@ -320,6 +323,18 @@ describe('CanvasController', () => {
       controller.navigation.fit();
       controller.navigation.fitNodes(['a']);
       expect(registry.get(atoms.camera)).toEqual({ zoom: 1, x: 384, y: 320 });
+    });
+
+    test('fit and fitNodes frame for the size the view measures now, not the one it last observed', ({ expect }) => {
+      // A panel beside the canvas closed: the view is 1224 wide, and the observed size is still 1024.
+      const measure = () => ({ width: 1224, height: 768 });
+      const { registry, atoms, controller } = setup({
+        fit: { enterFit: measure, measure, exitFit: () => {}, takeOver: () => {} },
+      });
+      controller.navigation.fit();
+      expect(registry.get(atoms.camera)).toEqual({ zoom: 1, x: 228, y: 320 });
+      controller.navigation.fitNodes(['a']);
+      expect(registry.get(atoms.camera)).toEqual({ zoom: 1, x: 484, y: 320 });
     });
   });
 

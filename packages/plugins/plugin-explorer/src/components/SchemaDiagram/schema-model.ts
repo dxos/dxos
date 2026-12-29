@@ -55,6 +55,25 @@ export type SchemaModel = {
   edges: SchemaEdge[];
 };
 
+/**
+ * The ids of the boxes a search text finds: those whose label, typename, or a field's name or title holds every word of
+ * it, whatever the case. No text finds none, which is to say that nothing is searched for.
+ */
+export const searchEntities = (entities: readonly SchemaEntity[], text: string): string[] => {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return [];
+  }
+  return entities
+    .filter(({ label, typename, fields }) => {
+      const names = [label, typename, ...fields.flatMap(({ name, title }) => [name, title ?? ''])].map((name) =>
+        name.toLowerCase(),
+      );
+      return words.every((word) => names.some((name) => name.includes(word)));
+    })
+    .map(({ id }) => id);
+};
+
 /** The types a relation joins; an end that takes any object is absent. */
 export const getRelationEnds = (type: Type.AnyRelation): { source?: string; target?: string } => {
   const annotation = Annotation.getTypeAnnotation(Type.getSchema(type));
@@ -485,3 +504,46 @@ const isOwner = (ast: SchemaAST.AST): boolean =>
   [ast, SchemaEx.unwrapOptional(ast)].some((node) =>
     Annotation.SetParent.getFromAst(node).pipe(Option.exists(({ value, override }) => value && override)),
   );
+
+export type Direction = 'up' | 'down' | 'left' | 'right';
+
+/** A box as it is drawn: its centre is what a direction is measured from. */
+export type Box = { id: string; x: number; y: number; width: number; height: number };
+
+/** How much further a box off the line of travel counts than one on it, so a row or column is followed before it is left. */
+const OFF_AXIS_WEIGHT = 2;
+
+/**
+ * The box an arrow key moves to from `from`: the nearest one whose centre lies that way, a box off the line of travel
+ * counting as further away. No box that way gives none, so the selection stays at the edge of the drawing.
+ */
+export const nextBox = (boxes: readonly Box[], from: string, direction: Direction): string | undefined => {
+  const centre = ({ x, y, width, height }: Box) => ({ x: x + width / 2, y: y + height / 2 });
+  const origin = boxes.find(({ id }) => id === from);
+  if (!origin) {
+    return undefined;
+  }
+
+  const start = centre(origin);
+  const horizontal = direction === 'left' || direction === 'right';
+  const sign = direction === 'left' || direction === 'up' ? -1 : 1;
+  let best: { id: string; cost: number } | undefined;
+  for (const box of boxes) {
+    if (box.id === from) {
+      continue;
+    }
+    const { x, y } = centre(box);
+    const along = sign * (horizontal ? x - start.x : y - start.y);
+    const across = Math.abs(horizontal ? y - start.y : x - start.x);
+    // Within a quarter turn of the direction, so a box is reached by one key and not by two.
+    if (along <= 0 || across > along) {
+      continue;
+    }
+    const cost = along + OFF_AXIS_WEIGHT * across;
+    if (!best || cost < best.cost) {
+      best = { id: box.id, cost };
+    }
+  }
+
+  return best?.id;
+};

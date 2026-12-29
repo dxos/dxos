@@ -68,7 +68,7 @@ component ExplorerArticle
   desc: |
     Top-level article / section surface for a Graph object.
     Renders one of four SVG layout variants and a toolbar for switching between them.
-    Its Schema view draws the types of the space, in a SchemaDiagram, rather than its objects.
+    Its Ontology view draws the types of the space, in a SchemaDiagram, rather than its objects.
     Its Browser view lists the objects of the space, in a ColumnBrowser.
   props:
     role: article | section
@@ -272,7 +272,7 @@ feat F-5: Schema Diagram
   uses: [SchemaDiagram, ExplorerArticle, SchemaModel, SchemaCardinality]
 
   req F-5.1:
-    when: the Schema view of ExplorerArticle is selected
+    when: the Ontology view of ExplorerArticle is selected
     then: SchemaDiagram draws the user-facing types that active plugins contribute and those stored in the space, with the relations that join two of them
 
   req F-5.2:
@@ -289,6 +289,11 @@ feat F-5: Schema Diagram
   req F-5.10: Each type takes one cell of the canvas's lattice, and edges run through the gutters between the cells; types with no edges fill the last rows.
   req F-5.11: Up to 9 joined types are arranged so that links between them run straight where they can.
   req F-5.12: A box has the surface of a card, and a dashed box has the surface of the canvas.
+  req F-5.13: A box of a listed type names the type in full at its foot, without `dxn:` or a version, in a subdued colour and cut short where it is wider than the box, with space under it; a box shows no title on hover.
+  req F-5.14: A link is drawn one pixel wide.
+  req F-5.15: Links that share a gutter run side by side inside it; none runs over a box or along its edge.
+  req F-5.16: A step from one box to another, by a click or an arrow key, pans the canvas at one zoom.
+  req F-5.17: Home goes to the whole diagram in one move, and a box that is clicked lands at the centre of the canvas as it is once the operations list has opened or closed.
 ```
 
 ```mdl
@@ -331,9 +336,67 @@ feat F-7: Column Browser
   req F-7.10: A column that is still reading says so, and is told from one that has no objects.
   req F-7.11: A column whose source refuses the query or does not answer says that it cannot be read, and is told from one that has no objects.
   req F-7.12: Rows of a database or web API that is mounted into the space are browsed as its objects are. A ref to a row that cannot be read is left out, and the footer counts those.
+  req F-7.14: A card the up and down arrows move to is scrolled wholly into view, with the gap between cards left between it and the edge of the list.
+  req F-7.15: While the search of a column holds text a reset button stands at its end in place of the search icon; it clears the text and the column lists everything again without waiting for the typing pause.
   req F-7.13:
     when: the only selected card of a column, or its selected ref row, is clicked or entered again
     then: the column has no selection, and the columns after it are removed
+```
+
+```mdl
+feat F-8: Space Explorer
+  uses: [ExplorerArticle]
+
+  req F-8.1: Each space has an Explorer node in the navigation tree, between its Home and its Settings.
+  req F-8.2:
+    when: the Explorer node is opened
+    then: an ExplorerArticle shows the whole space, over a Graph that is made for the article and stored nowhere
+  req F-8.3: The node needs no Graph object in the space, and creates none.
+  req F-8.4: The view and the columns that were chosen are kept for the node, as they are for a stored Graph.
+```
+
+```mdl
+feat F-9: Operations of a Type
+  uses: [SchemaDiagram, OperationList]
+
+  req F-9.1:
+    when: a type's box is clicked in the Ontology view
+    then: the box is marked with the selection ring, and a column beside the diagram lists the operations of that type
+  req F-9.2: An operation is of a type when its input or its output schema holds the type or a ref to it; the types that type refers to in turn do not count.
+  req F-9.3: Each row gives the operation's name, the plugin that contributes it (its key when the plugin is not known), and a tag for whether the type is taken, given, or both; the tags sit on the name's line.
+  req F-9.6: The rows are in the order of their names, in a list that fills the column and scrolls within it.
+  req F-9.7:
+    when: a row is chosen, by a click or by Enter on the row the arrow keys moved to
+    then: the foot of the column gives its name as a title, its description, its key on one line, its plugin, and the fields it takes and gives
+  req F-9.9: The fields it takes and gives are each a table of two columns, name then type; a name, a type of the space and a plain type each have a colour of their own.
+  req F-9.12: A field's name is always shown whole; a type too long for its column wraps under itself. An array of a choice of types is written with the choice in parentheses.
+  req F-9.10: The column has no header of its own; the selected box names the type.
+  req F-9.11: With a box in focus, an arrow key selects and frames the nearest box that lies that way, a box off the line of travel counting as further; where no box lies that way the selection stays. Enter or Space selects the box in focus.
+  req F-9.8: Escape, or choosing the row again, puts the description away.
+  req F-9.13: A seam between the list and the description is dragged, or moved with the arrow keys, to give either more of the column; each keeps a least height, and the list keeps its scroll when the description opens.
+  req F-9.4: A type that no operation names shows the column with a message that there are none.
+  req F-9.5: The operations are those of the plugins that are active; a box for a type that is not in the set selects nothing.
+```
+
+```mdl
+feat F-10: Toolbar
+  uses: [ExplorerArticle]
+
+  req F-10.1: A Home button is the first control of the toolbar, in every view.
+  req F-10.2:
+    when: Home is pressed in the Ontology view
+    then: the diagram is fitted and centred in the canvas in one move, and no type is selected
+  req F-10.3: In the other views Home puts the view back as it opens: the browser on its first column, a layout laid out again with no node in focus.
+  req F-10.4: The query input is shown only in the views that a query narrows; the Ontology view and the Browser have none.
+  req F-10.5: The Ontology view has a search input in its place, which finds types by label, typename, or the name or title of a field; every word of the text must be found, whatever the case.
+  req F-10.6:
+    when: text is typed in the search input
+    then: the boxes that are found stay bright, the others are dimmed, and the canvas zooms to hold every box that is found
+  req F-10.7: Home clears the text, shows every box bright and fits the whole diagram.
+  req F-10.8:
+    when: the search input holds text
+    then: a reset button stands at its end in place of the search icon, and clears the text
+  req F-10.9: Clearing the text, by the reset button or by hand, shows every box bright and leaves the pan and zoom as they are.
 ```
 
 ## Acceptance
@@ -406,9 +469,9 @@ scenario T-7: Model closed on unmount
 ```
 
 ```mdl
-scenario T-8: Schema view
+scenario T-8: Ontology view
   given: a Graph is open in a space whose plugins contribute Person, Organization and HasRelationship
-  when: user selects the Schema view
+  when: user selects the Ontology view
   then:
     - a box is shown for each of the three
     - the `organization` edge has its "one" end at Organization and its crow's foot at Person
@@ -890,6 +953,172 @@ decision D-44: The view that shows the types of a space is labelled Schema. Amen
   date: 2026-12-28
   by: user:richburdon
   affects: [ExplorerArticle, F-5]
+```
+
+```mdl
+decision D-45: The view that shows the types of a space is labelled Ontology. Amends [D-44].
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [ExplorerArticle, F-5, T-8]
+```
+
+```mdl
+decision D-46: Each space has an Explorer node between Home and Settings, which shows an explorer over a Graph that is not stored.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-8, ExplorerArticle]
+  why: A space can be explored with no Graph created first. The node is a sibling of Home, not an object of the space.
+  rejected:
+    - creating a Graph object in each space, which would add an object nobody asked for and sync it to every peer
+```
+
+```mdl
+decision D-47: Selecting a type in the Ontology view lists, in a column beside the diagram, the operations whose input or output names it.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9, SchemaDiagram, OperationList]
+  why: The ontology says what the types are; the operations say what can be done with them, and both are read from the same schemas.
+```
+
+```mdl
+decision D-48: A type counts for an operation only where the schema holds it or a ref to it, not through the refs of a type it holds.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-9.2]
+  why: Following refs makes nearly every operation an operation of every connected type, which tells the reader nothing.
+  rejected:
+    - walking into each held type's own fields, for the reason above
+```
+
+```mdl
+decision D-49: The toolbar begins with a Home button, and shows the query input only in the views a query narrows.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10, ExplorerArticle]
+  why: A view that was panned or drilled into needs one way back. An input that changes nothing in the Ontology view or the Browser reads as broken.
+```
+
+```mdl
+decision D-50: The Ontology view has a search of its own, which dims the types it does not find and zooms to the ones it does.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10.5, F-10.6, F-10.7, SchemaDiagram]
+  why: A space with many types is found in by name. Dimming keeps the found types in their place among the others, which removing them would not.
+  rejected:
+    - removing the boxes that are not found, which lays the diagram out again and moves every box
+```
+
+```mdl
+decision D-51: The operations are a react-ui Listbox that fills the column, and the one that is chosen is described at the foot of it.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.3, F-9.6, F-9.7, F-9.8, OperationList]
+  why: A row is too narrow for a description and a list of fields. The Listbox brings the arrow keys, Enter and scrolling with it.
+```
+
+```mdl
+decision D-52: A card reached with the arrow keys is shown whole, a card's gap clear of the list's edge.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-7.14, ColumnBrowser]
+  why: A card flush with the edge sits under the fade that marks more cards beyond it, and reads as cut off.
+```
+
+```mdl
+decision D-53: An operation's description is a read-only form with a title, its fields are a coloured two-column table, and the column has no header.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.7, F-9.9, F-9.10, OperationList, OperationDetail]
+  why: The form gives the description the spacing and labels of every other detail in the app. Name beside type reads as a signature, which a label over each value does not. The header repeated the selected box.
+```
+
+```mdl
+decision D-54: Home fits the Ontology view once its canvas has the size it will keep.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-10.2, SchemaDiagram]
+  why: Home also closes the operations column, which widens the canvas. A fit to the old width was followed by the canvas's own refit to the new one, which read as a zoom and then a pan.
+```
+
+```mdl
+decision D-55: The arrow keys move the selection between the boxes of the Ontology view.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.11, SchemaDiagram]
+  why: A reader who is comparing the operations of several types should not have to go back to the mouse for each one.
+```
+
+```mdl
+decision D-56: In an operation's field table the name keeps its width and a long type wraps.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.12, OperationDetail]
+  why: With the type column sized first, one long union took the whole row and every field lost its name.
+```
+
+```mdl
+decision D-57: The operations column is split by a seam the reader drags, the list above and the description below.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-9.13, OperationList]
+  why: The description had a fixed greatest height, so a long one scrolled in a small box while the list above it stood empty.
+```
+
+```mdl
+decision D-58: A search input has a reset button, and clearing the search of the types keeps the pan and zoom.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-7.15, F-10.7, F-10.8, F-10.9, SchemaDiagram, BrowserColumn]
+  why: A reader who clears a search is still looking at what it found, and a fit to the whole diagram takes that place away; Home is the control that fits.
+```
+
+```mdl
+decision D-59: A schema box names its type in full at its foot, and has no hover title.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.13, SchemaDiagram]
+  why: The header shows only the short name, so two types with one short name could not be told apart; the hover title that carried the full name also listed the fields the box already shows, and covered the canvas.
+```
+
+```mdl
+decision D-60: A link of the schema diagram is one pixel wide.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.14, SchemaDiagram]
+  why: At the canvas's own width of three pixels the links of a space with many types ran together where several share a gutter.
+```
+
+```mdl
+decision D-61: Links in one gutter stand 12 pixels apart, in place of 20.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.15, SchemaDiagram]
+  why: At 20 pixels the fifth link of a gutter 80 pixels wide stood exactly on the edge of the boxes beside it, and ran along them; 12 pixels holds seven links with space either side.
+```
+
+```mdl
+decision D-62: A step between boxes pans without a zoom out and in.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.16, SchemaDiagram]
+  why: The canvas's own move zooms out over a distance and back in, which on every arrow key read as the drawing jumping.
+```
+
+```mdl
+decision D-63: The typename at the foot of a box has 8 pixels under it, in a box with fields and in one without.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.13, SchemaDiagram]
+  why: At 4 pixels, and at none in a box without fields, the name sat on the box's lower border.
+```
+
+```mdl
+decision D-64: A move the diagram makes is to where the canvas will be once the operations list has opened or closed.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-5.17, SchemaDiagram]
+  why: Home zoomed out and then panned to the centre, and a clicked box was off centre until it was clicked again: each move was made for the canvas's size before the list changed it.
 ```
 
 ## Appendix: Extension Definitions

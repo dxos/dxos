@@ -109,4 +109,6 @@ export interface SourceAdapter {
     /** The most keys one query may name; more are refused. Absent when there is no such cap. */
     maxKeys?: number;
   };
+  /** The source follows no ref inside one query, so the federator joins its types as it joins two sources. */
+  readonly joinless?: boolean;
 }

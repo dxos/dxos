@@ -70,7 +70,7 @@ const whereFilter = (
 };
 
 /** `offset` and `limit` as every list reads them: a negative one is zero. */
-const pageOf = (args: ListArgs): { offset?: number; limit?: number } => ({
+export const pageOf = (args: ListArgs): { offset?: number; limit?: number } => ({
   offset: typeof args.offset === 'number' ? Math.max(args.offset, 0) : undefined,
   limit: typeof args.limit === 'number' ? Math.max(args.limit, 0) : undefined,
 });
@@ -118,14 +118,22 @@ export const rootQuery = (entry: Entry, args: ListArgs): QueryAST.Query => {
 };
 
 /**
- * The query behind a derived list field of the object `id`: its relations, or the objects that reference it.
+ * The query behind a derived list field of the objects `ids`: their relations, or the objects that reference them.
  */
-export const edgeQuery = (model: Model, edge: Edge, id: string, args: ListArgs): QueryAST.Query | undefined => {
+export const edgeQuery = (
+  model: Model,
+  edge: Edge,
+  ids: readonly string[],
+  args: ListArgs,
+): QueryAST.Query | undefined => {
   const entry = model.get(edge.kind === 'relation' ? edge.relation : edge.source);
   if (!entry) {
     return undefined;
   }
-  const anchor: QueryAST.Query = { type: 'select', filter: { type: 'object', typename: null, id: [id], props: {} } };
+  const anchor: QueryAST.Query = {
+    type: 'select',
+    filter: { type: 'object', typename: null, id: [...ids], props: {} },
+  };
   const walked: QueryAST.Query =
     edge.kind === 'relation'
       ? {
