@@ -60,7 +60,13 @@ export const prompt = Command.make(
       spaceId,
     }).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Output)),
-      Effect.mapError((error) => new CliError({ message: `The chat was not prompted: ${error.message}` })),
+      // The prompt is sent before its answer is waited for, so a failure does not say that the chat never got it.
+      Effect.mapError(
+        (error) =>
+          new CliError({
+            message: `No answer from the chat: ${error.message} It may have the prompt, so read it before you send that again.`,
+          }),
+      ),
     );
     yield* Console.log(json ? JSON.stringify({ answer: answer ?? null }, null, 2) : (answer ?? '(no answer)'));
   }),

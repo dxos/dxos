@@ -13,6 +13,7 @@ import { WebSocketServer } from 'ws';
 import { Config } from '@dxos/client';
 import { makeDeferredClientServicesRpc } from '@dxos/client-protocol';
 import { serveConnection } from '@dxos/host-bridge';
+import { EntityId, SpaceId } from '@dxos/keys';
 import { createBuf } from '@dxos/protocols/buf';
 import { type Config as ConfigProto, ConfigSchema } from '@dxos/protocols/buf/dxos/config_pb';
 import { createWebSocketConnection } from '@dxos/websocket-rpc';
@@ -80,6 +81,8 @@ describe('withHostEnvironment', () => {
 describe('dx with DX_HOST', () => {
   let home: string;
   let close: () => void;
+  /** Cuts the connection the command holds, as a page that reloads does; the one its operation runs over stays. */
+  let loseHost: () => void;
 
   beforeAll(async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'dx-test-'));
@@ -93,8 +96,15 @@ describe('dx with DX_HOST', () => {
     const server = createServer();
     const webSocketServer = new WebSocketServer({ server });
     webSocketServer.on('connection', (webSocket) => {
-      void serveConnection(createWebSocketConnection(webSocket), { rpc });
+      void serveConnection(createWebSocketConnection(webSocket), {
+        rpc,
+        invokeOperation: () => {
+          loseHost();
+          return new Promise(() => {});
+        },
+      });
     });
+    loseHost = () => [...webSocketServer.clients][0]?.terminate();
     await new Promise<void>((resolve) => server.listen(socket, resolve));
     close = () => {
       webSocketServer.clients.forEach((client) => client.terminate());
@@ -111,6 +121,16 @@ describe('dx with DX_HOST', () => {
     const { stdout, status } = await dx(['config', 'view', '--json']);
     expect(status).toBe(0);
     expect(stdout).toContain('https://app.example/edge');
+  });
+
+  test('says that a prompt may have been sent when the app goes away while it is answered', async ({ expect }) => {
+    const { stdout, stderr, status } = await dx([
+      ...['session', 'prompt', EntityId.random(), 'Do it.'],
+      ...['--space-id', SpaceId.random()],
+    ]);
+    expect(status).toBe(1);
+    expect(stdout + stderr).toContain('Lost the connection to Composer at composer');
+    expect(stdout + stderr).toContain('check before you run it again');
   });
 
   test.for([

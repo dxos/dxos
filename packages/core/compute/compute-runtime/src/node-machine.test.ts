@@ -69,6 +69,8 @@ describe('NodeMachine', () => {
         expect((yield* machine.exec({ command: 'pwd', cwd: 'nested' })).stdout).toBe(`${directory}/nested\n`);
         expect((yield* machine.listFiles('.')).map(({ name }) => name)).toEqual(['nested']);
         expect((yield* machine.readFile(join(directory, 'nested/file.txt'))).bytes).toHaveLength(4);
+        const child = yield* machine.spawn({ command: 'sh', args: ['-c', 'test -f file.txt'], cwd: 'nested' });
+        expect(yield* child.exited).toBe(0);
       },
       Effect.scoped,
       Effect.provide(NodeMachine.layer),

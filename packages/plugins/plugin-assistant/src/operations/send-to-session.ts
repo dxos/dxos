@@ -4,6 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 
 import { TrajectoryStore } from '@dxos/assistant';
@@ -15,10 +16,13 @@ import { ContentBlock } from '@dxos/types';
 
 import { AssistantOperation } from '#types';
 
-import { ChatNotFoundError } from '../errors.ts';
+import { ChatNotFoundError, TurnFailedError } from '../errors.ts';
 
 /** Tells a prompt sent here from every other message of the chat, so its caller gets the answer to it alone. */
 const SubmissionAnnotation = Annotation.make({ id: 'org.dxos.assistant.submission', schema: Schema.String });
+
+/** How often the chat is asked whether the prompt has reached it. */
+const FIND_INTERVAL = '250 millis';
 
 const handler: Operation.WithHandler<typeof AssistantOperation.SendToSession> = AssistantOperation.SendToSession.pipe(
   Operation.withHandler(
@@ -27,8 +31,20 @@ const handler: Operation.WithHandler<typeof AssistantOperation.SendToSession> = 
       if (!chat || !Obj.instanceOf(Agent.Session, chat)) {
         return yield* Effect.fail(new ChatNotFoundError({ context: { session } }));
       }
+      const feed = yield* Database.load(chat.feed);
       const submission = EntityId.random();
-      yield* Agent.sendEvent(
+      const loadSubmissions = Effect.map(TrajectoryStore.messages(feed), (messages) =>
+        messages.flatMap(({ id, properties }) =>
+          Option.toArray(Annotation.getDictionary(properties ?? {}, SubmissionAnnotation)).map((value) => ({
+            id,
+            value,
+          })),
+        ),
+      );
+      const findSubmitted = Effect.map(loadSubmissions, (submissions) =>
+        submissions.find(({ value }) => value === submission),
+      );
+      const sent = Agent.sendEvent(
         {
           target: { kind: 'session', session: chat },
           content: event ? [ContentBlock.Text.make({ text: prompt, disposition: 'synthetic' })] : prompt,
@@ -38,13 +54,16 @@ const handler: Operation.WithHandler<typeof AssistantOperation.SendToSession> = 
         },
         { wait: true },
       );
-      const feed = yield* Database.load(chat.feed);
-      const submissions = (yield* TrajectoryStore.messages(feed)).flatMap(({ id, properties }) =>
-        Option.toArray(Annotation.getDictionary(properties ?? {}, SubmissionAnnotation)).map((value) => ({
-          id,
-          value,
-        })),
+      const answered = findSubmitted.pipe(
+        Effect.repeat({ until: (submitted) => submitted !== undefined, schedule: Schedule.spaced(FIND_INTERVAL) }),
+        Effect.flatMap((submitted) => (submitted ? TrajectoryStore.waitForAnswer(feed, submitted.id) : Effect.never)),
+        Effect.flatMap((end) =>
+          end === 'failed' ? Effect.fail(new TurnFailedError({ context: { session } })) : Effect.void,
+        ),
       );
+      // The agent's process does not settle while an alarm is set, however far off, so the end of the turn counts too.
+      yield* Effect.raceFirst(sent, answered);
+      const submissions = yield* loadSubmissions;
       const submitted = submissions.find(({ value }) => value === submission);
       return {
         answer:

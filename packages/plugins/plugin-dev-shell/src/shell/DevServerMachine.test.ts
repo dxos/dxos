@@ -97,6 +97,25 @@ describe('DevServerMachine', () => {
     ]);
   });
 
+  test('an absolute path as the id is the machine held to that directory', async ({ expect }) => {
+    const provider = DevServerMachine.provider({ origin: host.path.slice(0, -Shell.PATH.length) });
+    const get = (id: string) => EffectEx.runPromise(provider.get({ provider: provider.id, id }));
+    const directory = path.join(root, 'project');
+    fs.mkdirSync(directory);
+
+    const project = await get(directory);
+    expect(project.info).toMatchObject({ provider: provider.id, id: directory });
+    await EffectEx.runPromise(project.writeFile('note.txt', new TextEncoder().encode('here')));
+    expect(fs.readFileSync(path.join(directory, 'note.txt'), 'utf8')).toBe('here');
+    expect((await EffectEx.runPromise(project.exec({ command: 'pwd' }))).stdout.trim()).toBe(directory);
+    fs.writeFileSync(path.join(root, 'beside.txt'), 'not the project');
+    await expect(EffectEx.runPromise(project.readFile('../beside.txt'))).rejects.toThrow(/outside/);
+
+    const missing = await get(path.join(root, 'no-such-directory'));
+    await expect(EffectEx.runPromise(missing.readFile('note.txt'))).rejects.toThrow(/no-such-directory/);
+    await expect(get('project')).rejects.toThrow(/No .* machine 'project'/);
+  });
+
   test('cannot stream a process', async ({ expect }) => {
     const exit = await EffectEx.runPromise(Effect.exit(Effect.scoped(machine().spawn({ command: 'cat' }))));
     expect(Exit.isFailure(exit)).toBe(true);
