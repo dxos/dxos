@@ -26,6 +26,7 @@ const MAX_DIALS_PER_PEER = 3;
  * the host won't retry their offer.
  * Even if we started an invitation flow with one host we might want to try other hosts in case
  * the first one failed due to a network error, so multiple connections are accepted.
+ * A guest retires a host on which it used up its codes, and refuses that host for the rest of its flow.
  */
 export class InvitationTopology implements Topology {
   private _controller?: SwarmController;

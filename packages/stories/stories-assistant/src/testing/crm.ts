@@ -177,16 +177,17 @@ export const seedCrmAgents = async ({ db, model }: { db: Database.Database; mode
   );
   for (const { name, instructions, delegates } of CRM_AGENTS) {
     const agent = await EffectEx.runPromise(
-      AgentSetup.makeInitialized({ name, instructions }, AgentSkill.make()).pipe(Effect.provide(Database.layer(db))),
+      // An agent's chat runs on EDGE unless told otherwise; a guard is a closure, so only a local one holds grants.
+      AgentSetup.makeInitialized({ name, instructions, remote: false }, AgentSkill.make()).pipe(
+        Effect.provide(Database.layer(db)),
+      ),
     );
     const chat = await EffectEx.runPromise(Agent.loadSession(agent).pipe(Effect.provide(Database.layer(db))));
     if (!chat) {
       throw new Error(`Agent ${name} has no chat.`);
     }
-    // An agent's chat runs on EDGE unless told otherwise; a guard is a closure, so only a local one holds grants.
     Obj.update(chat, (chat) => {
       chat.name = name;
-      chat.remote = false;
       if (model) {
         chat.session = { ...chat.session, model };
       }
