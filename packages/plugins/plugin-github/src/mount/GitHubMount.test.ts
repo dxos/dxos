@@ -106,6 +106,11 @@ describe('GitHubMount', () => {
     expect(Obj.instanceOf(Person.Person, author)).toBe(true);
     expect(author).toMatchObject({ nickname: issue.author });
 
+    // An owner is a qualifier of the search too.
+    const owned = await db.query(Filter.type(Issue.Issue, { owner: issue.owner })).run();
+    expect(owned.length).toBeGreaterThan(0);
+    expect(owned.every((other) => other.owner === issue.owner)).toBe(true);
+
     const pulls = await db.query(Filter.type(PullRequest.PullRequest, { state: 'open' })).run();
     expect(pulls.length).toBeGreaterThan(0);
     expect(pulls.every((pull) => pull.url?.includes('/pull/'))).toBe(true);

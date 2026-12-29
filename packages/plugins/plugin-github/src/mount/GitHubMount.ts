@@ -50,7 +50,7 @@ const byAddress: Mount.IdStrategy = { kind: 'hash', columns: ['url'], strip: `${
 
 /** The fields an issue and a pull request share; the service derives `repository_owner` and `repository_name`. */
 const ticketFields: Mount.FieldMapping[] = [
-  { kind: 'column', field: 'owner', column: 'repository_owner' },
+  { kind: 'column', field: 'owner', column: 'repository_owner', filter: 'user' },
   { kind: 'column', field: 'repo', column: 'repository_name' },
   { kind: 'column', field: 'number', column: 'number', codec: 'number' },
   { kind: 'column', field: 'title', column: 'title', search: 'title' },
