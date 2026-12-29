@@ -228,6 +228,8 @@ describe('execute', () => {
     db.add(
       Obj.make(TestSchema.Task, { title: 'Twice', subTasks: [Ref.make(review), Ref.make(child), Ref.make(child)] }),
     );
+    const untitled = db.add(Obj.make(TestSchema.Task, { description: 'No title' }));
+    db.add(Obj.make(TestSchema.Task, { title: 'Partly titled', subTasks: [Ref.make(review), Ref.make(untitled)] }));
     // A second space of the same peer, whose objects `db` reaches only through references.
     const other = await peer.createDatabase();
     const remote = other.add(Obj.make(TestSchema.Task, { title: 'Remote task' }));
@@ -310,6 +312,18 @@ describe('execute', () => {
     ]);
     expect(await subTasks('limit: -1')).toEqual([]);
     expect(await run('{ person(limit: -1) { name } }')).toEqual({ person: [] });
+  });
+
+  test('a missing sort key is last in both directions, in a root list and a reference list', async ({ expect }) => {
+    const first = async (direction: string) => {
+      const order = `orderBy: [{ field: title, direction: ${direction} }], limit: 1`;
+      const { task, partly } = await run(
+        `{ task(${order}) { description } partly: task(where: { title: { eq: "Partly titled" } }) { subTasks(${order}) { description } } }`,
+      );
+      return [task[0].description, partly[0].subTasks[0].description];
+    };
+    expect(await first('ASC')).toEqual([null, null]);
+    expect(await first('DESC')).toEqual([null, null]);
   });
 
   test('a filtered list of references keeps its order and its repeats', async ({ expect }) => {
