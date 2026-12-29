@@ -654,7 +654,7 @@ feat F-10: The context window
     messages. The window is the context window the model catalog states for the model that serves the request.
   req F-10.1:
     when: a request of any producer would be larger than 80% of the window
-    then: before it is sent, the older part of the conversation is replaced by a summary in what the model gets; the
+    then: before it is sent, everything before the last five turns is replaced by a summary in what the model gets; the
           check runs before the first request of a turn and before each one after its tools have run
   req F-10.2:
     when: the catalog does not state the window of the model
@@ -666,14 +666,15 @@ feat F-10: The context window
           near the estimate, and an estimate of everything otherwise
   req F-10.4:
     when: a summary is made
-    then: the prompts the turn answers, the step just made and the newest messages, up to a tenth of the window, stay
-          as they are, and no tool call is separated from its result
+    then: the last five turns, the one in progress included, stay as they are with their tool calls and results; a turn
+          starts at a prompt, which a notice of the harness and a summary are not
   req F-10.5:
     when: a summary has been made
     then: what the extensions keep in view is restated after it ([F-6.3], [F-8.4])
   req F-10.6:
     when: no summary is made between two requests
-    then: compaction has changed nothing at the start of the second one
+    then: the second begins with the whole of the first, however many turns the conversation has, so a provider that
+          caches by prefix reads it from its cache; a change of the system prompt or the tools is the exception
   req F-10.7:
     when: the messages to summarize do not fit the window of the model that summarizes them
     then: they are read in parts that do, each with the summary of the parts before it
@@ -692,6 +693,13 @@ feat F-10: The context window
     when: a summary is written
     then: it has the user's goal, the user's decisions and corrections, what was done, what was tried and dropped, the
           files, branches and pull requests touched, and the open steps
+  req F-10.12:
+    when: nothing stands before the last five turns, or the request would still be over 80% with only those five whole
+    then: the older part of those turns is summarized as well, down to about half the window; the prompts the turn
+          answers, the step just made and the newest messages, up to a tenth of the window, stay as they are
+  req F-10.13:
+    when: a range is summarized
+    then: no tool call is separated from its result
 ```
 
 ```mdl
@@ -1388,12 +1396,14 @@ decision D-70: The size is the provider's last count plus an estimate, and a cou
 ```
 
 ```mdl
-decision D-71: A compaction aims at half the window, keeps the newest tenth, and leaves a part that holds less than a twentieth alone. Fills in [D-67].
-  date: 2026-12-28
+decision D-71: Where the last five turns are themselves too large, the older of them are summarized too, down to half the window; a part that holds less than a twentieth of the window is left alone. Fills in [D-74].
+  date: 2026-12-29
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-10.4, F-10.6, F-10.9]
-  why: Each summary costs a model call and the provider's prompt cache, so one has to free enough for many steps; a part too small to matter would be summarized at every step.
+  affects: [F-10.4, F-10.9, F-10.12]
+  why: A coding turn can hold a hundred tool results, so five of them can pass the window and the provider would refuse the request. Each summary costs a model call and the provider's prompt cache, so one has to free enough for many steps.
+  rejected:
+    - Always keeping five turns, which fails once they do not fit.
 ```
 
 ```mdl
@@ -1416,4 +1426,31 @@ decision D-73: A request goes ahead when its summary fails. Fills in [D-67].
   why: At 80% the window still holds it, so the reader gets an answer instead of an error.
   rejected:
     - Failing the turn, which leaves a long chat unusable while summaries fail.
+```
+
+```mdl
+decision D-74: Nothing in the history is shortened until a request reaches the limit; then everything apart from the last five turns is summarized.
+  date: 2026-12-29
+  by: user:dmaretskyi
+  affects: [F-10.1, F-10.4, F-10.6]
+  why: Dropping the tool results of old turns as the conversation goes rewrites the start of the prompt, which loses the provider's prompt cache.
+  rejected:
+    - Dropping them one turn at each prompt, as before, which loses the cache at every prompt after the fifth.
+    - Dropping them five turns at a time, which still loses it on a schedule. It costs less in long chats of many small turns, whose old tool results are now sent at the cached price until the limit.
+```
+
+```mdl
+decision D-75: Prompt caching must work for the model the coding agent uses, with manual or e2e tests for it.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-10.6]
+```
+
+```mdl
+decision D-76: Tests in CI compare consecutive requests as they are sent, for code mode and standard mode. Tests against Google itself are manual, and judge the cached share of several requests together. Fills in [D-75].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.6]
+  why: The prefix is ours to keep and can be checked for nothing, while Google's cache is best effort and each live run costs money.
 ```

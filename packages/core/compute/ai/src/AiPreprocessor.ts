@@ -17,9 +17,9 @@ import * as Effect from 'effect/Effect';
 import * as Function from 'effect/Function';
 import * as Match from 'effect/Match';
 import * as Predicate from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 import * as TokenX from 'tokenx';
 
-import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import { ContentBlock, Message } from '@dxos/types';
 import { bufferToArray, safeParseJson } from '@dxos/util';
@@ -49,20 +49,14 @@ export const preprocessPrompt: (
      * (see {@link retireUnofferedToolCalls}); absent, every call is kept as a call.
      */
     tools?: readonly string[];
-    /**
-     * How many turns, counted back from the last and including it, keep their tool calls, tool results and reasoning;
-     * older turns keep only what was said (see {@link compactEarlierTurns}). Absent, every turn is kept whole.
-     */
-    fullTurns?: number;
   },
 ) => Effect.Effect<Prompt.Prompt, PromptPreprocesorError, never> = Effect.fn('preprocessPrompt')(function* (
   messages,
-  { system, cacheControl = 'no-cache', tools, fullTurns } = {},
+  { system, cacheControl = 'no-cache', tools } = {},
 ) {
   return yield* Function.pipe(
     messages,
     applySummaryTrimming,
-    Effect.map(fullTurns === undefined ? Function.identity : compactEarlierTurns(fullTurns)),
     Effect.map(tools === undefined ? Function.identity : retireUnofferedToolCalls(new Set(tools))),
     Effect.map(groupAssistantMessages),
     Effect.flatMap(
@@ -163,42 +157,21 @@ export const estimateTokens: (prompt: Prompt.Prompt) => Effect.Effect<number> = 
 });
 
 /** Estimates already made: a message is immutable once in a history, and a long one costs a scan of all its text. */
-const messageTokens = new WeakMap<Message.Message, { full: number; earlier: number }>();
+const messageTokens = new WeakMap<Message.Message, number>();
 
-/**
- * Estimated tokens each message adds to the request that {@link preprocessPrompt} makes of `messages`: none before a
- * summary, and only what was said for the turns before the last `fullTurns`.
- */
-export const estimateMessages = (
-  messages: readonly Message.Message[],
-  { fullTurns }: { fullTurns?: number } = {},
-): number[] => {
+/** Estimated tokens each message adds to the request {@link preprocessPrompt} makes of `messages`: none before a summary. */
+export const estimateMessages = (messages: readonly Message.Message[]): number[] => {
   const summary = messages.findLastIndex((message) => message.blocks.some(ContentBlock.is('summary')));
-  const starts = messages.flatMap((message, index) => (index >= summary && startsTurn(message) ? [index] : []));
-  const keepFrom =
-    fullTurns === undefined || starts.length <= fullTurns ? 0 : (starts[starts.length - fullTurns] ?? messages.length);
   return messages.map((message, index) => {
     if (index < summary) {
       return 0;
     }
     let tokens = messageTokens.get(message);
     if (tokens === undefined) {
-      const spoken = message.blocks.filter((block) => !TURN_INTERNALS.has(block._tag));
-      const calls = message.blocks.filter(ContentBlock.is('toolCall'));
-      tokens = {
-        full: MESSAGE_DELIMITER_TOKENS + sum(message.blocks.map(estimateBlockTokens)),
-        earlier:
-          (spoken.length + calls.length > 0 ? MESSAGE_DELIMITER_TOKENS : 0) +
-          sum(spoken.map(estimateBlockTokens)) +
-          sum(
-            calls.map((call) =>
-              TokenX.estimateTokenCount(`[Called \`${call.name}\`. Input: ${capRetired(call.input || '{}')}]`),
-            ),
-          ),
-      };
+      tokens = MESSAGE_DELIMITER_TOKENS + sum(message.blocks.map(estimateBlockTokens));
       messageTokens.set(message, tokens);
     }
-    return index < keepFrom ? tokens.earlier : tokens.full;
+    return tokens;
   });
 };
 
@@ -597,7 +570,7 @@ const convertAssistantMessagePart: (
           name: block.name,
           params,
           providerExecuted: block.providerExecuted,
-          ...(block.providerMetadata ? { options: block.providerMetadata } : {}),
+          ...(block.providerMetadata ? { options: withProtocolSignature(block.providerMetadata) } : {}),
         });
       }
       case 'toolResult':
@@ -918,56 +891,18 @@ const removeUnsatisfiedServerToolCalls = (prompt: Prompt.Prompt): Prompt.Prompt 
   return Prompt.fromMessages(result);
 };
 
-/** The internals of a turn: how it reached its answer, which only the turns still in progress or just past need. */
-const TURN_INTERNALS: ReadonlySet<ContentBlock.Any['_tag']> = new Set(['toolCall', 'toolResult', 'reasoning', 'stats']);
+/** Where calls Gemini made before EDGE's AI protocol (12 to 16 December 2026) keep their signature. */
+const ChatCompletionsSignature = Schema.Struct({
+  chatCompletions: Schema.Struct({
+    extra_content: Schema.Struct({ google: Schema.Struct({ thought_signature: Schema.String }) }),
+  }),
+});
 
-/**
- * Whether a message starts a turn: someone's prompt, in text or not (an image alone is a prompt). A synthetic message
- * (a hook's follow-up, a notice, a snapshot of other threads) continues the turn it is in.
- */
-const startsTurn = (message: Message.Message): boolean =>
-  message.sender.role === 'user' &&
-  message.blocks.some((block) =>
-    block._tag === 'text'
-      ? block.disposition !== 'synthetic' && block.text.trim() !== ''
-      : !TURN_INTERNALS.has(block._tag),
-  );
-
-/**
- * Compacts every turn before the last `fullTurns`: its tool results, reasoning and stats are dropped, and each tool call
- * becomes a note of what was called and with what input, so the prompts, the replies and everything the agent did
- * stay.
- *
- * A long conversation otherwise resends every earlier turn's tool output with every model call: a Discord thread four
- * days old added 11-15k input tokens to each call of a new turn, most of it results. The calls themselves stay because an
- * agent may speak only through them: the Discord agent's replies are `post` and `dm` calls (or an `eval` that makes
- * them), never its own text. A call kept as text has no result to pair with, so the history stays a valid tool-use
- * sequence.
- */
-const compactEarlierTurns =
-  (fullTurns: number) =>
-  (messages: readonly Message.Message[]): readonly Message.Message[] => {
-    invariant(Number.isInteger(fullTurns) && fullTurns >= 0, 'fullTurns must be a non-negative integer');
-    const starts = messages.flatMap((message, index) => (startsTurn(message) ? [index] : []));
-    if (starts.length <= fullTurns) {
-      return messages;
-    }
-    const keepFrom = fullTurns === 0 ? messages.length : starts[starts.length - fullTurns];
-    const earlier = messages.slice(0, keepFrom).flatMap((message) => {
-      if (!message.blocks.some((block) => TURN_INTERNALS.has(block._tag))) {
-        return [message];
-      }
-      const blocks = message.blocks.flatMap((block): ContentBlock.Any[] =>
-        block._tag === 'toolCall'
-          ? [{ _tag: 'text', text: `[Called \`${block.name}\`. Input: ${capRetired(block.input || '{}')}]` }]
-          : TURN_INTERNALS.has(block._tag)
-            ? []
-            : [block],
-      );
-      return blocks.length > 0 ? [Message.make({ sender: message.sender, blocks })] : [];
-    });
-    return [...earlier, ...messages.slice(keepFrom)];
-  };
+/** Repeats an old call's signature under the protocol's key, since Gemini rejects a conversation that lost one. */
+const withProtocolSignature = (metadata: Prompt.ProviderOptions): Prompt.ProviderOptions =>
+  metadata.google === undefined && Schema.is(ChatCompletionsSignature)(metadata)
+    ? { ...metadata, google: { thoughtSignature: metadata.chatCompletions.extra_content.google.thought_signature } }
+    : metadata;
 
 /** Characters of a retired call's input or result kept in its text form; the head is what the model acts on. */
 const MAX_RETIRED_RESULT = 2_000;

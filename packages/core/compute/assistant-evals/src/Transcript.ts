@@ -118,8 +118,7 @@ export const render = ({
 }): string => {
   const start = calls[0]?.start ?? 0;
   const end = calls.at(-1)?.end ?? start;
-  const total = (key: 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens') =>
-    calls.reduce((sum, call) => sum + call[key], 0);
+  const tokens = calls.reduce<AiUsage.Tokens>(AiUsage.addTokens, { inputTokens: 0, outputTokens: 0 });
   const costs = calls.map(costOf);
   const cost = costs.every((value) => value !== undefined)
     ? costs.reduce<number>((sum, value) => sum + (value ?? 0), 0)
@@ -132,8 +131,8 @@ export const render = ({
       `- **Models:** ${models.join(', ') || '—'}`,
       `- **Model calls:** ${calls.length}`,
       `- **Model time:** ${seconds(end - start)}`,
-      `- **Tokens:** ${total('inputTokens')} in, ${total('outputTokens')} out, ` +
-        `${total('cacheReadTokens')} cache read, ${total('cacheWriteTokens')} cache write`,
+      `- **Tokens:** ${tokens.inputTokens} in, ${tokens.outputTokens} out, ` +
+        `${tokens.cacheReadTokens ?? '—'} cache read, ${tokens.cacheWriteTokens ?? '—'} cache write`,
       `- **Cost:** ${usd(cost)}`,
     ].join('\n'),
     '## Model calls',
@@ -143,8 +142,8 @@ export const render = ({
       ...calls.map(
         (call, index) =>
           `| ${index + 1} | ${call.model} | ${call.stage ?? '—'} | +${seconds(call.start - start)} | ` +
-          `${seconds(call.end - call.start)} | ${call.inputTokens} | ${call.outputTokens} | ${call.cacheReadTokens} | ` +
-          `${call.cacheWriteTokens} | ${usd(costOf(call))} | ${call.parameters ? `\`${JSON.stringify(call.parameters)}\`` : '—'} |`,
+          `${seconds(call.end - call.start)} | ${call.inputTokens} | ${call.outputTokens} | ${call.cacheReadTokens ?? '—'} | ` +
+          `${call.cacheWriteTokens ?? '—'} | ${usd(costOf(call))} | ${call.parameters ? `\`${JSON.stringify(call.parameters)}\`` : '—'} |`,
       ),
     ].join('\n'),
   ];
@@ -187,7 +186,7 @@ export const render = ({
   calls.forEach((call, index) => {
     sections.push(
       `## Call ${index + 1} — ${call.model}, ${seconds(call.end - call.start)}, ` +
-        `${call.inputTokens + call.cacheReadTokens + call.cacheWriteTokens} in / ${call.outputTokens} out`,
+        `${call.inputTokens + (call.cacheReadTokens ?? 0) + (call.cacheWriteTokens ?? 0)} in / ${call.outputTokens} out`,
     );
     if (isMessages(call.input)) {
       const fresh = call.input.slice(seen).filter((message) => message.role !== 'system');

@@ -3,7 +3,7 @@
 //
 
 import { Model } from '@dxos/ai';
-import { createSystemPrompt } from '@dxos/assistant';
+import { AiRequest, createSystemPrompt } from '@dxos/assistant';
 import { DXN } from '@dxos/keys';
 import { estimateTokenCount } from '@dxos/react-ui-trace';
 import { ContentBlock, type Message } from '@dxos/types';
@@ -11,12 +11,6 @@ import { type Hue } from '@dxos/ui-theme';
 import { Unit } from '@dxos/util';
 
 import { DEFAULT_MODEL } from '../../chat-model/presets.ts';
-
-/** Turns kept with full tool calls and results before `AiRequest` compacts earlier turns. */
-const FULL_TURNS = 5;
-
-/** Characters kept when an earlier turn's tool call is retired into a text note. */
-const MAX_RETIRED_INPUT = 2_000;
 
 /** Approximate vision token cost of an attached image block when no provider count has settled it yet. */
 const IMAGE_TOKENS = 1_000;
@@ -50,6 +44,7 @@ export type ContextWindowBreakdown = {
   readonly usedTokens: number;
   readonly contextWindow?: number;
   readonly freeTokens?: number;
+  /** Prompt tokens of the last call read from the provider's cache; absent when it did not report them. */
   readonly cachedTokens?: number;
   readonly modelLabel?: string;
   readonly segments: readonly ContextWindowSegment[];
@@ -93,36 +88,26 @@ const resolveModelInfo = (
   return { label: entry?.label, contextWindow: Model.limits(id, entry?.provider).contextWindow };
 };
 
-const TURN_INTERNALS = new Set<ContentBlock.Any['_tag']>(['toolCall', 'toolResult', 'reasoning', 'status', 'stats']);
-
-const startsTurn = (message: Message.Message): boolean =>
-  message.sender.role === 'user' &&
-  message.blocks.some((block) =>
-    block._tag === 'text'
-      ? block.disposition !== 'synthetic' && block.text.trim() !== ''
-      : !TURN_INTERNALS.has(block._tag),
-  );
-
 /**
- * Drops the messages prior to the latest summary, which stands for them. The few newest ones a summary leaves in the prompt are
- * counted by the provider's total, not by category.
+ * The messages in the prompt: from the latest summary on, that summary first, and before it the last turns a compaction
+ * leaves whole. `reported` is the index provider reports count from, since one made before the summary measured another
+ * prompt.
  */
-const trimToLatestSummary = (messages: readonly Message.Message[]): readonly Message.Message[] => {
-  let lastSummaryIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index--) {
-    if (messages[index].sender.role === 'assistant' && messages[index].blocks.some(ContentBlock.is('summary'))) {
-      lastSummaryIndex = index;
-      break;
-    }
+const trimToLatestSummary = (
+  messages: readonly Message.Message[],
+): { readonly active: readonly Message.Message[]; readonly reported: number } => {
+  const last = messages.findLastIndex(
+    (message) => message.sender.role === 'assistant' && message.blocks.some(ContentBlock.is('summary')),
+  );
+  if (last === -1) {
+    return { active: messages, reported: 0 };
   }
-  if (lastSummaryIndex === -1) {
-    return messages;
-  }
-  const summaryMessage = messages[lastSummaryIndex];
-  return [
-    { ...summaryMessage, blocks: summaryMessage.blocks.filter(ContentBlock.is('summary')) },
-    ...messages.slice(lastSummaryIndex + 1),
-  ];
+  const earlier = messages.slice(0, last);
+  const from = AiRequest.keptTurnsFrom(earlier);
+  // With no more turns than are kept, the summary stands for part of them, and which part is not known here.
+  const kept = from === 0 ? [] : earlier.slice(from);
+  const summary = { ...messages[last], blocks: messages[last].blocks.filter(ContentBlock.is('summary')) };
+  return { active: [summary, ...kept, ...messages.slice(last + 1)], reported: 1 + kept.length };
 };
 
 const syntheticCategory = (text: string): ContextCategoryId => {
@@ -145,19 +130,7 @@ const syntheticCategory = (text: string): ContextCategoryId => {
   return 'tools';
 };
 
-const addBlockTokens = (
-  totals: Record<ContextCategoryId, number>,
-  block: ContentBlock.Any,
-  compactedEarlierTurn: boolean,
-): void => {
-  if (compactedEarlierTurn && TURN_INTERNALS.has(block._tag)) {
-    if (block._tag === 'toolCall') {
-      const capped = (block.input || '{}').slice(0, MAX_RETIRED_INPUT);
-      totals.tools += estimateTokenCount(`[Called \`${block.name}\`. Input: ${capped}]`);
-    }
-    return;
-  }
-
+const addBlockTokens = (totals: Record<ContextCategoryId, number>, block: ContentBlock.Any): void => {
   switch (block._tag) {
     case 'text': {
       const category = block.disposition === 'synthetic' ? syntheticCategory(block.text) : 'messages';
@@ -256,13 +229,11 @@ export const computeContextWindow = ({
     tools: 0,
   };
 
-  const active = trimToLatestSummary(messages);
-  const starts = active.flatMap((message, index) => (startsTurn(message) ? [index] : []));
-  const keepFullFrom = starts.length <= FULL_TURNS ? 0 : starts[starts.length - FULL_TURNS];
+  const { active, reported } = trimToLatestSummary(messages);
 
   let lastStatsMessageIndex = -1;
   let lastStats: ContentBlock.Stats | undefined;
-  for (let index = 0; index < active.length; index++) {
+  for (let index = reported; index < active.length; index++) {
     for (const block of active[index].blocks) {
       if (block._tag === 'stats' && (block.usage?.inputTokens ?? 0) > 0) {
         lastStatsMessageIndex = index;
@@ -282,11 +253,10 @@ export const computeContextWindow = ({
 
   for (let index = 0; index < active.length; index++) {
     const message = active[index];
-    const compacted = index < keepFullFrom;
     const target = lastStatsMessageIndex === -1 || index <= lastStatsMessageIndex ? countsAtStats : countsAfterStats;
     target.messages += 4;
     for (const block of message.blocks) {
-      addBlockTokens(target, block, compacted);
+      addBlockTokens(target, block);
     }
   }
 
@@ -302,6 +272,13 @@ export const computeContextWindow = ({
     messages: reconciled.messages + countsAfterStats.messages,
     tools: reconciled.tools + countsAfterStats.tools,
   };
+
+  // The last call may report its cache without an input total, which the breakdown cannot use.
+  const lastCall = active
+    .slice(reported)
+    .flatMap((message) => message.blocks)
+    .findLast(ContentBlock.is('stats'));
+  const cachedTokens = lastCall?.usage?.cacheReadTokens;
 
   const usedTokens = CATEGORY_ORDER.reduce((sum, id) => sum + finalCounts[id], 0);
   const modelInfo = resolveModelInfo(model ?? lastStats?.model);
@@ -319,9 +296,8 @@ export const computeContextWindow = ({
   return {
     usedTokens,
     ...(contextWindow !== undefined ? { contextWindow, freeTokens: Math.max(0, contextWindow - usedTokens) } : {}),
-    ...(lastStats?.usage?.cacheReadTokens !== undefined && lastStats.usage.cacheReadTokens > 0
-      ? { cachedTokens: lastStats.usage.cacheReadTokens }
-      : {}),
+    // Zero is shown, as a prompt the provider read whole; a provider that does not report it shows nothing.
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
     ...(modelInfo.label ? { modelLabel: modelInfo.label } : {}),
     segments,
   };

@@ -6,15 +6,18 @@ import type * as Effect from 'effect/Effect';
 
 import type * as Reducer from '@dxos/compute/Reducer';
 import type * as Trajectory from '@dxos/compute/Trajectory';
-import { type Message } from '@dxos/types';
+import { type ContentBlock, type Message } from '@dxos/types';
 
 /** Share of the context window a request may fill before the start of the conversation is summarized. */
 export const COMPACT_AT = 0.8;
 
-/** Share of the window a compaction brings a request down to, so the next one is a long way off. */
+/** Turns a compaction leaves as they are, the one in progress included, so the agent can build on what it just did. */
+export const KEEP_TURNS = 5;
+
+/** Share of the window a request is brought down to when the last {@link KEEP_TURNS} turns are too large to stay. */
 export const COMPACT_TO = 0.5;
 
-/** Share of the window whose newest messages a compaction leaves as they are. */
+/** Share of the window whose newest messages stay as they are even then. */
 export const KEEP_NEWEST = 0.1;
 
 /** Share of the window a range must hold to be worth a summary; also how much a request grows before a new attempt. */
@@ -53,16 +56,58 @@ export type PlanItem = {
 export type Range = { readonly from: number; readonly to: number };
 
 /**
- * The ranges to summarize so that about `excess` tokens go away, oldest first. Each is a whole stretch of one part, never
- * separates a tool call from its result nor cuts a reply, ends before the newest `keep` tokens and the step in progress,
- * and holds at least `minimum` tokens that no summary stands for yet.
+ * The ranges to summarize when a request of `total` tokens passes `limit`, oldest first: everything before the last
+ * {@link KEEP_TURNS} turns. Where that is nothing, or leaves the request over the limit, the older part of those turns
+ * goes too, down to about `target` tokens, except the newest `keep` tokens and the step in progress.
+ *
+ * Each range is a whole stretch of one part, never separates a tool call from its result nor cuts a reply, and holds at
+ * least `minimum` tokens that no summary stands for yet.
  */
 export const planCompaction = (
   items: readonly PlanItem[],
-  { excess, keep, minimum }: { excess: number; keep: number; minimum: number },
+  {
+    total,
+    limit,
+    target,
+    keep,
+    minimum,
+  }: { total: number; limit: number; target: number; keep: number; minimum: number },
 ): Range[] => {
   const cuts = cutPoints(items);
-  const end = keptFrom(items, cuts, keep);
+  const turns = keptTurnsFrom(items.map(({ message }) => message));
+  const older = rangesBefore(items, cuts, turns, { minimum });
+  if (older.ranges.length > 0 && total - older.freed <= limit) {
+    return older.ranges;
+  }
+  const end = Math.max(turns, keptFrom(items, cuts, keep));
+  return rangesBefore(items, cuts, end, { minimum, excess: total - target }).ranges;
+};
+
+/** The index the last {@link KEEP_TURNS} turns start at; the first message's when there are no more turns than that. */
+export const keptTurnsFrom = (messages: readonly Message.Message[]): number =>
+  messages.flatMap((message, index) => (startsTurn(message) ? [index] : [])).at(-KEEP_TURNS) ?? 0;
+
+/**
+ * Whether a message starts a turn: someone's prompt, in text or not (an image alone is a prompt). A synthetic message
+ * (a hook's follow-up, a notice, a summary) continues the turn it is in.
+ */
+const startsTurn = (message: Message.Message): boolean =>
+  message.sender.role === 'user' &&
+  message.blocks.some((block) =>
+    block._tag === 'text'
+      ? block.disposition !== 'synthetic' && block.text.trim() !== ''
+      : !NOT_A_PROMPT.has(block._tag),
+  );
+
+const NOT_A_PROMPT: ReadonlySet<ContentBlock.Any['_tag']> = new Set(['toolCall', 'toolResult', 'reasoning', 'stats']);
+
+/** The ranges worth a summary before the index `end`, oldest first, until they free `excess` tokens. */
+const rangesBefore = (
+  items: readonly PlanItem[],
+  cuts: readonly number[],
+  end: number,
+  { minimum, excess = Infinity }: { minimum: number; excess?: number },
+): { ranges: Range[]; freed: number } => {
   const ranges: Range[] = [];
   let freed = 0;
   for (let start = 0; start < end && freed < excess;) {
@@ -84,7 +129,7 @@ export const planCompaction = (
     }
     start = next;
   }
-  return ranges;
+  return { ranges, freed };
 };
 
 /** The indexes a range may start at or end before: every call made so far has its result, and no reply is under way. */

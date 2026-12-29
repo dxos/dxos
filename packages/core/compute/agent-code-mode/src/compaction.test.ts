@@ -151,6 +151,20 @@ const expectPaired = (request: Request) => {
   expect([...calls]).toEqual([]);
 };
 
+/** Whether `after` begins with the whole of `before`, message options such as the cache marker aside. */
+const continues = (before: Request, after: Request): boolean =>
+  before.prompt.content.every(
+    (message, at) => JSON.stringify(message.content) === JSON.stringify(after.prompt.content[at]?.content),
+  );
+
+/** The number of the latest `ask-N.` prompt a request holds. */
+const lastTurn = (request: Request): number =>
+  Math.max(...Array.from(contentOf(request).matchAll(/ask-(\d+)\./g), ([, turn]) => Number(turn)));
+
+/** Answers each `ask-N.` prompt with one tool call, then a reply. */
+const toolThenAnswer = (request: Request, call: (turn: number) => ReturnType<typeof toolCall>): Turn =>
+  request.prompt.content.at(-1)?.role === 'tool' ? done : { parts: [call(lastTurn(request))] };
+
 /** Runs `body` with the reader's stream of `session` open, and returns the phases it showed. */
 const watchPhases = Effect.fnUntraced(function* (
   session: AgentService.SessionHandle,
@@ -244,6 +258,99 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
   );
 
   it.effect(
+    'under 80%, every turn is sent whole however many there are, and each request begins with the one before it',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession({ skills: [FillSkill] });
+        for (let turn = 0; turn < 8; turn++) {
+          yield* session.submitPrompt(`ask-${turn}.`);
+          yield* session.waitForCompletion();
+        }
+        expect(summaryRequests).toHaveLength(0);
+        expect(requests).toHaveLength(16);
+        const last = contentOf(requests[15]);
+        for (let turn = 0; turn < 8; turn++) {
+          expect(last).toContain(`STEP-${turn} word`);
+        }
+        requests.slice(1).forEach((request, index) => expect(continues(requests[index], request)).toBe(true));
+      },
+      Effect.provide(layer(agent, (request) => toolThenAnswer(request, (turn) => fill(`STEP-${turn}`, 500)))),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'over 80%, everything before the last five turns becomes a summary, and those five stay whole',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession({ skills: [FillSkill] });
+        for (let turn = 0; turn < 10 && summaryRequests.length === 0; turn++) {
+          yield* session.submitPrompt(`ask-${turn}.`);
+          yield* session.waitForCompletion();
+        }
+        expect(summaryRequests).toHaveLength(1);
+        const first = requests.findIndex(({ text }) => text.includes('SUMMARY-0'));
+        expect(first).toBeGreaterThan(0);
+        const content = contentOf(requests[first]);
+        expectPaired(requests[first]);
+        const current = lastTurn(requests[first]);
+        const kept = Array.from({ length: 5 }, (_, index) => current - index).toSorted();
+        expect(kept[0]).toBeGreaterThan(0);
+        for (let turn = 0; turn < kept[0]; turn++) {
+          expect(content).not.toContain(`ask-${turn}.`);
+          expect(content).not.toContain(`STEP-${turn} word`);
+          expect(summaryRequests[0].text).toContain(`ask-${turn}.`);
+          expect(summaryRequests[0].text).toContain(`STEP-${turn} word`);
+        }
+        for (const turn of kept) {
+          expect(content).toContain(`ask-${turn}.`);
+          expect(summaryRequests[0].text).not.toContain(`ask-${turn}.`);
+        }
+        // Every kept turn that has run its tool still has the call and the whole result.
+        const ran = kept.filter((turn) => contentOf(requests[first - 1]).includes(`STEP-${turn} word`));
+        expect(ran.length).toBeGreaterThanOrEqual(3);
+        for (const turn of ran) {
+          expect(content).toContain(words(`STEP-${turn}`, 6_000).trimEnd());
+        }
+      },
+      Effect.provide(layer(agent, (request) => toolThenAnswer(request, (turn) => fill(`STEP-${turn}`, 6_000)))),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 60_000 },
+  );
+
+  it.effect(
+    'when the last five turns alone pass 80%, the older of them are summarized too',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession({ skills: [FillSkill] });
+        yield* seed(session.feed, ['ALPHA', 4_000]);
+        for (let turn = 0; turn < 6; turn++) {
+          yield* session.submitPrompt(`ask-${turn}.`);
+          yield* session.waitForCompletion();
+        }
+        expect(summaryRequests.length).toBeGreaterThan(0);
+        requests.forEach(expectPaired);
+        const last = contentOf(requests[requests.length - 1]);
+        expect(last).toContain('SUMMARY-');
+        expect(last).not.toContain('ALPHA');
+        // Four turns back, so one of the last five.
+        expect(last).not.toContain('STEP-1 word');
+        expect(last).toContain('ask-5.');
+        expect(last).toContain(words('STEP-5', 14_000).trimEnd());
+        // No request is over the threshold: 48,000 tokens, at one or more to a word.
+        for (const { text } of requests) {
+          expect(text.split(' ').length).toBeLessThan(WINDOW * 0.8);
+        }
+      },
+      Effect.provide(layer(agent, (request) => toolThenAnswer(request, (turn) => fill(`STEP-${turn}`, 14_000)))),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 60_000 },
+  );
+
+  it.effect(
     'a turn that fills the window is compacted between its steps, with every call beside its result',
     Effect.fnUntraced(
       function* (_) {
@@ -262,10 +369,7 @@ describe.each(MODES)('compaction in $name', ({ agent, fill }) => {
         // The step just made is there whole for the call that follows it.
         requests.slice(1).forEach((request, index) => expect(contentOf(request)).toContain(`STEP-${index} word`));
         // Between two summaries each request begins with the one before it.
-        const grown = requests.slice(1).filter((request, index) => {
-          const [before, after] = [requests[index], request].map((sent) => sent.prompt.content);
-          return before.every((message, at) => JSON.stringify(message.content) === JSON.stringify(after[at].content));
-        });
+        const grown = requests.slice(1).filter((request, index) => continues(requests[index], request));
         expect(grown).toHaveLength(12 - (yield* compactions(session.feed)).length);
 
         // The turn joined main with its summary, so the next turn starts from it.

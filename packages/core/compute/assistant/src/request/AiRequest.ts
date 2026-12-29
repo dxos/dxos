@@ -55,13 +55,7 @@ import {
 import { formatSystemPrompt, formatUserPrompt } from './format.ts';
 import { GenerationObserver } from './observer.ts';
 
-/**
- * Turns a model call carries whole, counting the one in progress: it and the four before keep their tool calls and
- * results, so the agent can still build on what it just did; older turns keep only what was said.
- */
-const FULL_TURNS = 5;
-
-export { COMPACT_AT, type CompactionStore } from './compaction.ts';
+export { COMPACT_AT, type CompactionStore, KEEP_TURNS, keptTurnsFrom } from './compaction.ts';
 
 export type RunError = AiError.AiError | PromptPreprocessingError | AiToolNotFoundError | AiAssistantError;
 
@@ -378,9 +372,7 @@ export class Request {
     view: readonly Message.Message[],
     { system, tools }: { system: string; tools?: Readonly<Record<string, Tool.Any>> },
   ): { total: number; definitions: number; messages: readonly number[] } => {
-    const messages = AiPreprocessor.estimateMessages(view, { fullTurns: FULL_TURNS }).map(
-      (tokens) => tokens * ESTIMATE_MARGIN,
-    );
+    const messages = AiPreprocessor.estimateMessages(view).map((tokens) => tokens * ESTIMATE_MARGIN);
     const sum = (tokens: readonly number[]) => tokens.reduce((total, value) => total + value, 0);
     const last = view.findLastIndex((message) => reportedTokens(message) > 0);
     const reported = last === -1 ? 0 : reportedTokens(view[last]);
@@ -399,8 +391,8 @@ export class Request {
   };
 
   /**
-   * Summarizes the start of the conversation when the next model call would fill more than {@link COMPACT_AT} of the
-   * model's context window. Checked before every call, and the only place where a request comes to begin with something
+   * Summarizes the turns before the last {@link KEEP_TURNS} when the next model call would fill more than
+   * {@link COMPACT_AT} of the model's context window; until then the history is sent whole. Checked before every call, and the only place where a request comes to begin with something
    * else than the one before it, which costs the provider's prompt cache: anything else that shortens the history
    * belongs here, to happen along with a summary.
    *
@@ -443,7 +435,9 @@ export class Request {
         }
         const items = view.map((message, index) => this.#planItem(message, messages[index], store !== undefined));
         const ranges = planCompaction(items, {
-          excess: total - contextWindow * COMPACT_TO,
+          total,
+          limit,
+          target: contextWindow * COMPACT_TO,
           keep: contextWindow * KEEP_NEWEST,
           minimum: contextWindow * MIN_RANGE,
         });
@@ -540,7 +534,6 @@ export class Request {
       const prompt = yield* AiPreprocessor.preprocessPrompt(this.#view(), {
         system,
         cacheControl: 'ephemeral',
-        fullTurns: FULL_TURNS,
         // History can hold calls to tools this turn does not offer (the toolkit changed); kept as
         // calls, they invite the model to call them again.
         tools: toolkit ? Object.keys(toolkit.tools) : undefined,

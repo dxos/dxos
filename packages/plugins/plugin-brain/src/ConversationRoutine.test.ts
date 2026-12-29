@@ -115,6 +115,41 @@ describe('ConversationRoutine', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.live('keeps a run state that it cannot read, beside the one it writes', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      const store = yield* RdfStore.RdfStore;
+      const run = analyzeConversation.handler({ subject: Ref.make(channel) });
+      const values = store.query(Pipeline.SPARQL).pipe(Effect.map((rows) => rows.map(({ state }) => state.value)));
+
+      const unreadable = JSON.stringify({ id: Profile.uriOf(channel), name: 'general', version: 'newer' });
+      const node = Pipeline.iriOf({ id: Profile.uriOf(channel), name: 'general' });
+      yield* store.write([
+        {
+          _tag: 'insert',
+          quads: [
+            {
+              s: { termType: 'NamedNode', value: node },
+              p: { termType: 'NamedNode', value: Pipeline.STATE },
+              o: { termType: 'Literal', value: unreadable, datatype: Pipeline.JSON_DATATYPE },
+              g: { termType: 'NamedNode', value: Pipeline.GRAPH },
+            },
+          ],
+        },
+      ]);
+
+      yield* Feed.append(feed, [say(new Date(1_000), 'I own the parser.')]);
+      yield* run;
+      yield* Feed.append(feed, [say(new Date(2_000), 'I own the lexer.')]);
+      yield* run;
+
+      const stored = yield* values;
+      expect(stored).toHaveLength(2);
+      expect(stored).toContain(unreadable);
+      expect(Pipeline.fromValues(stored)).toMatchObject([{ facts: 2, sources: [{ items: 2 }] }]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.live('says whether it is on', () =>
     Effect.gen(function* () {
       const { channel } = yield* setup;
