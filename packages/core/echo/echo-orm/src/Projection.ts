@@ -296,7 +296,10 @@ export const make = ({
         const give = (target: Obj.Unknown, source: Obj.Unknown) => {
           if (target !== source && fields.length > 0) {
             Obj.update(target, (target) => {
-              for (const path of fields.map((field) => field.split('.'))) {
+              // A segment of digits is an index into an array.
+              const pathOf = (field: string) =>
+                field.split('.').map((segment) => (/^\d+$/.test(segment) ? Number(segment) : segment));
+              for (const path of fields.map(pathOf)) {
                 Obj.setValue(target, path, Obj.getValue(source, path));
               }
             });
