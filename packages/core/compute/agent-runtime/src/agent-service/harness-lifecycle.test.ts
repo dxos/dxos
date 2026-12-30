@@ -27,6 +27,7 @@ import {
 } from '@dxos/assistant';
 import { storageServiceLayer } from '@dxos/compute-runtime';
 import * as Cancellation from '@dxos/compute/Cancellation';
+import * as Process from '@dxos/compute/Process';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
@@ -58,7 +59,8 @@ const prompt = (content: string) => ({
 
 /** A harness on a fresh conversation, or on `session`'s, stepped by the test in place of a process. */
 const makeHarnessWith = Effect.fnUntraced(function* (
-  options: Pick<Harness.HarnessOptions, 'delegationStrategy' | 'makeTurnProducer' | 'threading'>,
+  options: Pick<Harness.HarnessOptions, 'delegationStrategy' | 'makeTurnProducer' | 'threading'> &
+    Partial<Pick<Harness.HarnessOptions, 'host'>>,
   conversation?: AgentService.SessionHandle,
   store?: SqlService.Service,
 ) {
@@ -643,6 +645,35 @@ describe('Harness lifecycle', () => {
         yield* agent.submit(prompt('third'));
         yield* agent.run();
         expect(yield* replies(feed)).toEqual(['Reply 1.']);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a prompt sent while a stop runs is still due after it',
+    Effect.fnUntraced(
+      function* (_) {
+        let sent = Effect.void;
+        const child = Process.ID.make('child');
+        const agent = yield* makeHarnessWith({
+          // The stop ends the children after it has withdrawn what was queued.
+          host: { ...host, stopChild: () => Effect.suspend(() => sent) },
+          delegationStrategy: {
+            reconcile: () => Effect.succeed([{ id: 'task', spawn: Effect.succeed(child) }]),
+            onComplete: () => Effect.void,
+          },
+        });
+        yield* agent.submit(prompt('first'));
+        yield* agent.run({ steps: 1 });
+        sent = Effect.asVoid(agent.submit(prompt('second')));
+
+        yield* agent.stop;
+        expect(agent.harness.wake().at).toBeLessThanOrEqual(yield* Clock.currentTimeMillis);
+        yield* agent.run({ steps: 1 });
+        expect(yield* replies(agent.feed)).toEqual(['Reply 1.', 'Reply 2.']);
       },
       Effect.provide(layer()),
       TestHelpers.provideTestContext,
