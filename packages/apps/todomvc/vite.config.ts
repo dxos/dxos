@@ -76,7 +76,6 @@ export default defineConfig({
     ShutdownPlugin(),
     ConfigPlugin({
       root: __dirname,
-      env: ['DX_VAULT'],
     }),
     WasmPlugin(),
     ReactPlugin(),

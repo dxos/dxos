@@ -13,17 +13,22 @@ import { log } from '@dxos/log';
 import { setDeep } from '@dxos/util';
 
 import { mapFromKeyValues } from '../config.ts';
+import { PUBLIC_ENV, pickEnv, undeclaredEnv } from './env.ts';
 import { type ConfigPluginOpts } from './types.ts';
 
 const CWD = process.cwd();
 
+/**
+ * The config constants that a bundler plugin puts in the bundle. Anyone who loads the app can read them, so only
+ * declared `DX_*` variables are included, and the names of the others are logged as a warning.
+ */
 export const definitions = ({
   configPath,
   envPath,
   devPath,
   mode = process.env.NODE_ENV,
   publicUrl = '',
-  env,
+  env = [],
 }: ConfigPluginOpts) => {
   const KEYS_TO_FILE = {
     __CONFIG_DEFAULTS__: configPath?.length ? configPath : resolve(CWD, 'dx.yml'),
@@ -33,7 +38,11 @@ export const definitions = ({
     KEYS_TO_FILE.__CONFIG_LOCAL__ = devPath ?? resolve(CWD, 'dx-local.yml');
   }
 
-  return Object.entries(KEYS_TO_FILE).reduce(
+  const declared = [...PUBLIC_ENV, ...env];
+  // Read below by name: the commit hash here, the others through `dx-env.yml`.
+  const consumed = ['DX_COMMIT_HASH'];
+
+  const defines = Object.entries(KEYS_TO_FILE).reduce(
     (prev, [key, value]) => {
       invariant(key);
       let content = {};
@@ -42,15 +51,14 @@ export const definitions = ({
 
         // Map environment variables to config values.
         if (key === '__CONFIG_ENVS__') {
+          consumed.push(...Object.keys(content));
           content = mapFromKeyValues(content, process.env);
         }
 
         if (key === '__CONFIG_DEFAULTS__') {
           // Load app environment variables into default config.
-          Object.entries(process.env).forEach(([key, value]) => {
-            if (key.startsWith('DX_') || env?.includes(key)) {
-              setDeep(content, ['runtime', 'app', 'env', key], value);
-            }
+          Object.entries(pickEnv(process.env, declared)).forEach(([name, value]) => {
+            setDeep(content, ['runtime', 'app', 'env', name], value);
           });
 
           // Set build info automatically if available.
@@ -91,4 +99,16 @@ export const definitions = ({
       __DXOS_CONFIG__: { dynamic: mode === 'production', publicUrl },
     },
   );
+
+  const names = undeclaredEnv(process.env, [...declared, ...consumed]);
+  if (names.length > 0) {
+    log.warn(
+      'DX_ variables left out of the bundle; if the app reads one, name it in the `env` option of ConfigPlugin',
+      {
+        names,
+      },
+    );
+  }
+
+  return defines;
 };
