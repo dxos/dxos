@@ -59,7 +59,7 @@ const SCOPE_ICONS: Record<TypeScope, string> = {
   all: 'ph--asterisk--regular',
 };
 
-const VIEWS = [SCHEMA_VIEW, BROWSER_VIEW, ...VARIANTS, HYPERCUBE_VIEW];
+const VIEWS = [SCHEMA_VIEW, BROWSER_VIEW, HYPERCUBE_VIEW, ...VARIANTS];
 
 const isView = (value: unknown): value is ExplorerArticleView =>
   value === HYPERCUBE_VIEW.value || value === SCHEMA_VIEW.value || value === BROWSER_VIEW.value || isVariant(value);

@@ -399,6 +399,7 @@ feat F-10: Toolbar
     then: a reset button stands at its end in place of the search icon, and clears the text
   req F-10.9: Clearing the text, by the reset button or by hand, shows every box bright and leaves the pan and zoom as they are.
   req F-10.10: A column's type selector is as wide as the column.
+  req F-10.11: The view selector lists Ontology, Browser and Hypercube first, in that order, then the graph layouts.
 ```
 
 ## Acceptance
@@ -1148,6 +1149,13 @@ decision D-67: The type selector of a column fills the column's width.
   by: user:richburdon
   affects: [F-10.10, ColumnBrowser]
   why: It was as wide as the name of its type, beside a search that fills the column.
+```
+
+```mdl
+decision D-68: Hypercube follows Browser in the view selector, ahead of the graph layouts.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-10.11, ExplorerArticle]
 ```
 
 ## Appendix: Extension Definitions
