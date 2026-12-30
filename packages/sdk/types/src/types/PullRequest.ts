@@ -134,23 +134,20 @@ export const instanceOf = (value: unknown): value is PullRequest => Obj.instance
 /** `owner/repo#123` — the same reference form as an issue, since the numbers share one sequence. */
 export const reference = Issue.reference;
 
-/** Where a pull request stands with the people who answered it. */
+/** What the people who answered a pull request amount to. */
 export const Approval = Schema.Struct({
   /**
-   * Only `approved` is one to land on: a read made just now shows that someone approved the head commit.
-   * `outdated` is approved, but for an older commit; `unconfirmed` is approved, but nothing proves that it
-   * covers the head commit now. One standing request for changes outweighs every approval.
+   * `outdated` is approved, but only for commits older than the head. One standing request for changes
+   * outweighs every approval.
    */
-  state: Schema.Literals(['approved', 'unconfirmed', 'outdated', 'changes_requested']),
+  state: Schema.Literals(['approved', 'outdated', 'changes_requested']),
   /** The verdicts that make it so, newest first. */
   verdicts: Schema.Array(Verdict),
 });
+/** A decoded {@link Approval}. */
 export interface Approval extends Schema.Schema.Type<typeof Approval> {}
 
-/**
- * What the stored reviews say, or undefined when nobody approved or asked for changes. Never `approved`: an
- * approval can be withdrawn after it was stored, so only a live read of the host confirms one.
- */
+/** What the stored reviews say, or undefined when nobody approved or asked for changes. */
 export const getApproval = ({ reviews, headSha }: Pick<PullRequest, 'reviews' | 'headSha'>): Approval | undefined => {
   const standing = (verdict: Verdict['state']) =>
     (reviews?.verdicts ?? [])
@@ -165,26 +162,53 @@ export const getApproval = ({ reviews, headSha }: Pick<PullRequest, 'reviews' | 
     return undefined;
   }
   const older = headSha !== undefined && approvals.every(({ commit }) => commit !== undefined && commit !== headSha);
-  return { state: older ? 'outdated' : 'unconfirmed', verdicts: approvals };
+  return { state: older ? 'outdated' : 'approved', verdicts: approvals };
 };
 
-const APPROVAL_LABEL: Record<Approval['state'], string> = {
+/**
+ * What a pull request's review mark says: its approval, or without one whether it still waits for a review.
+ * `unknown` is one whose reviews were never read.
+ */
+export type ReviewState = Approval['state'] | 'pending' | 'unreviewed' | 'unknown';
+
+/** The review mark every pull request carries, answered or not. */
+export type ReviewMark = {
+  /** What the mark says. */
+  state: ReviewState;
+  /** The state in a few words, for a tag beside its icon. */
+  label: string;
+  /** The label, and who answered and when: what an icon says on hover and to a screen reader. */
+  description: string;
+};
+
+const REVIEW_LABEL: Record<ReviewState, string> = {
   approved: 'Approved',
-  unconfirmed: 'Approval unconfirmed',
   outdated: 'Approved, new commits since',
   changes_requested: 'Changes requested',
+  pending: 'Review pending',
+  unreviewed: 'Not reviewed',
+  unknown: 'Review unknown',
 };
 
-/** The approval in a few words, for a tag beside its icon. */
-export const approvalLabel = ({ state }: Approval): string => APPROVAL_LABEL[state];
+/** What {@link getReviewMark} makes a review mark of. */
+export type ReviewMarkProps = {
+  /** The pull request's own state: only an open one nobody answered waits for a review. */
+  state: State;
+  /** Whether its reviews were ever read; without that, no approval does not mean that nobody answered. */
+  reviewed: boolean;
+  /** From {@link getApproval}. */
+  approval?: Approval;
+};
 
-/** Who answered and when, as one sentence: what an approval's icon says on hover and to a screen reader. */
-export const describeApproval = (approval: Approval): string => {
-  const people = approval.verdicts.map(({ login, at }) => {
+/** The mark of a pull request, answered or not. */
+export const getReviewMark = ({ state, reviewed, approval }: ReviewMarkProps): ReviewMark => {
+  const review = approval?.state ?? (!reviewed ? 'unknown' : state === 'open' ? 'pending' : 'unreviewed');
+  const label = REVIEW_LABEL[review];
+  const people = (approval?.verdicts ?? []).map(({ login, at }) => {
     const date = new Date(at);
     return Number.isNaN(date.getTime())
       ? login
       : `${login}, ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
   });
-  return `${approvalLabel(approval)}: ${people.join('; ')}`;
+  return { state: review, label, description: people.length > 0 ? `${label}: ${people.join('; ')}` : label };
 };

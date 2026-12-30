@@ -107,8 +107,8 @@ describe('resolvePullRequestPreview', () => {
           ?.state;
       const before = JSON.stringify(stored);
 
-      expect(await approvalOf({ ...open, updated_at: at })).toBe('unconfirmed');
-      expect(await approvalOf({ ...open, updated_at: '2026-10-02T11:00:00Z' })).toBe('unconfirmed');
+      expect(await approvalOf({ ...open, updated_at: at })).toBe('approved');
+      expect(await approvalOf({ ...open, updated_at: '2026-10-02T11:00:00Z' })).toBe('approved');
       const pushed = { ref: 'one', sha: 'b'.repeat(40) };
       expect(await approvalOf({ ...open, title: 'Two', head: pushed, updated_at: at })).toBe('outdated');
       expect(JSON.stringify(stored) === before).toBe(!canWrite);

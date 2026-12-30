@@ -748,10 +748,6 @@ const ConversationCommentSchema = Schema.Struct({
 });
 export type ConversationComment = Schema.Schema.Type<typeof ConversationCommentSchema>;
 
-const TimelineEventsSchema = Schema.Struct({
-  nodes: Schema.Array(Schema.NullOr(Schema.Struct({ createdAt: Schema.String }))),
-});
-
 const PullRequestDetailSchema = Schema.Struct({
   number: Schema.Number,
   title: Schema.String.pipe(Schema.optional),
@@ -779,12 +775,9 @@ const PullRequestDetailSchema = Schema.Struct({
   }).pipe(Schema.optional),
   latestOpinionatedReviews: Schema.NullOr(
     Schema.Struct({
-      pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean }).pipe(Schema.optional),
       nodes: Schema.Array(Schema.NullOr(OpinionatedReviewSchema)),
     }),
   ).pipe(Schema.optional),
-  /** The newest change of the base branch, by a person or by GitHub when the old one is deleted, which changes what the same head commit merges. */
-  baseChanges: TimelineEventsSchema.pipe(Schema.optional),
   /** The newest comments, oldest first; absent unless the read asked for them. */
   comments: Schema.Struct({ nodes: Schema.Array(Schema.NullOr(ConversationCommentSchema)) }).pipe(Schema.optional),
 });
@@ -801,25 +794,19 @@ const CLOSING_ISSUES_LIMIT = 50;
 /** Reviewers beyond this many are not read. */
 const REVIEWS_LIMIT = 50;
 
-/**
- * Comments beyond the newest this many are not read; GitHub's own maximum for one request. A further request
- * would see another moment, and what both say together would prove nothing.
- */
+/** Comments beyond the newest this many are not read; GitHub's own maximum for one request. */
 const COMMENTS_LIMIT = 100;
 
-/** The conversation, and when the base branch last changed, which an approval has to come after. */
+/** The conversation, where an approval can be a comment. */
 const CONVERSATION_FIELDS = `comments(last: ${COMMENTS_LIMIT}) {
     nodes { body createdAt authorAssociation author { __typename login } url lastEditedAt editor { __typename login } }
-  }
-  baseChanges: timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
-    nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } }
   }`.replace(/\s+/g, ' ');
 
 const PULL_REQUEST_FIELDS = `number title body url state isDraft merged author { login } createdAt updatedAt
   baseRefName headRefName headRefOid additions deletions reviewDecision
   statusCheckRollup { state } closingIssuesReferences(first: ${CLOSING_ISSUES_LIMIT}) { nodes { databaseId } }
   latestOpinionatedReviews(first: ${REVIEWS_LIMIT}) {
-    pageInfo { hasNextPage } nodes { state submittedAt authorAssociation author { __typename login } commit { oid } url }
+    nodes { state submittedAt authorAssociation author { __typename login } commit { oid } url }
   }`.replace(/\s+/g, ' ');
 
 const GraphQLErrorsSchema = Schema.Array(

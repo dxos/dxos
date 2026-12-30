@@ -59,7 +59,7 @@ describe('toRow', () => {
     // Approved does not hide failing checks.
     expect(toRow(PullRequest.make({ ...props, state: 'open' }), [])).toMatchObject({
       ci: 'failure',
-      approval: { state: 'unconfirmed' },
+      approval: { state: 'approved' },
     });
     expect(toRow(PullRequest.make({ ...props, state: 'merged' }), []).ci).toBeUndefined();
   });

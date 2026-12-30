@@ -103,6 +103,7 @@
     "@dxos/graph": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-debug": "workspace:*",
     "@dxos/plugin-script": "workspace:*",
     "@dxos/plugin-space": "workspace:*",

@@ -74,8 +74,7 @@ export const relevance = ({ pullRequest, ci, approval, tasks }: PullRequestRow):
     if (approval?.state === 'changes_requested') {
       score += 250;
     }
-    // A list shows stored approvals, which are never confirmed.
-    if (approval?.state === 'unconfirmed' && ci !== 'failure' && ci !== 'pending') {
+    if (approval?.state === 'approved' && ci !== 'failure' && ci !== 'pending') {
       score += 200;
     }
     if (ci === 'pending') {

@@ -93,7 +93,8 @@ export class AnchorWidget extends WidgetType {
 
   override toDOM(_view: EditorView) {
     const root = document.createElement('dx-anchor');
-    root.classList.add('dx-tag-anchor');
+    // Digits of one width, so that chips that differ only in a number line up.
+    root.classList.add('dx-tag-anchor', 'tabular-nums');
     root.setAttribute('eid', this._dxn);
     if (this._trigger) {
       root.setAttribute('trigger', this._trigger);

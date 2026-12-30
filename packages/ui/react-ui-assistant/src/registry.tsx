@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import React from 'react';
+
 import { type WidgetProps, type XmlWidgetRegistry, getXmlInnerText, getXmlTextChild } from '@dxos/ui-editor';
 
 import { ERROR_TAG } from './types.ts';
@@ -34,6 +36,13 @@ const COLLAPSED_HEIGHT = 42;
 /** An `<option>` child of a `<select>` tag, as the XML parser emits it. */
 const isOption = (node: unknown): node is { _tag: 'option'; children?: WidgetProps['children'] } =>
   typeof node === 'object' && node !== null && '_tag' in node && node._tag === 'option';
+
+/** The options a `<select>` tag offers. */
+const getOptions = (children: WidgetProps['children']): string[] =>
+  (children ?? []).flatMap((option) => {
+    const text = isOption(option) ? getXmlTextChild(option.children) : null;
+    return text ? [text] : [];
+  });
 
 /**
  * Widgets for the tags {@link createRenderer} emits.
@@ -96,10 +105,7 @@ export const assistantRegistry: XmlWidgetRegistry = {
   select: {
     block: true,
     factory: ({ children }) => {
-      const options = (children ?? []).flatMap((option) => {
-        const text = isOption(option) ? getXmlTextChild(option.children) : null;
-        return text ? [text] : [];
-      });
+      const options = getOptions(children);
       return options.length ? new SelectWidget(options) : null;
     },
   },
@@ -195,3 +201,30 @@ export const assistantRegistry: XmlWidgetRegistry = {
     Component: FallbackWidget,
   },
 } as const;
+
+/** {@link assistantRegistry} for a thread nothing answers: what the agent offered is shown, and none of it can be chosen. */
+export const readOnlyAssistantRegistry: XmlWidgetRegistry = {
+  ...assistantRegistry,
+  suggestion: {
+    ...assistantRegistry.suggestion,
+    factory: ({ children }) => {
+      const text = getXmlTextChild(children ?? []);
+      return text ? new SuggestionWidget(text, true) : null;
+    },
+  },
+  select: {
+    ...assistantRegistry.select,
+    factory: ({ children }) => {
+      const options = getOptions(children);
+      return options.length ? new SelectWidget(options, true) : null;
+    },
+  },
+  request: {
+    ...assistantRegistry.request,
+    Component: (props) => <RequestWidget {...props} readOnly />,
+  },
+  [ERROR_TAG]: {
+    ...assistantRegistry[ERROR_TAG],
+    Component: (props) => <ErrorWidget {...props} readOnly />,
+  },
+};
