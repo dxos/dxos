@@ -12,8 +12,11 @@ import { Annotation, Obj, type Ref } from '@dxos/echo';
 import { EID, type URI } from '@dxos/keys';
 import { RemoteSession, Task } from '@dxos/types';
 
+/** What {@link makeWorkingTasksAtom} reads. */
 export type WorkingTasksOptions = {
+  /** The tasks to tell apart; the answer holds only ids of these. */
   tasks: readonly Task.Task[];
+  /** The app's processes, as `ProcessManager.processTreeAtom` lists them. */
   processesAtom: Atom.Atom<readonly Process.Process[]>;
   /** A session its host knows to be at work, whether or not its process is listed. */
   session?: Agent.Session;

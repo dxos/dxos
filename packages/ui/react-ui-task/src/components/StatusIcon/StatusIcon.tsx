@@ -9,7 +9,9 @@ import { type Task } from '@dxos/types';
 
 import { statusIcon, statusTextStyle } from '../../util/status-icons.ts';
 
+/** Props of {@link StatusIcon}. */
 export type StatusIconProps = {
+  /** The status of the task or step. */
   status: Task.Status;
   /** An agent is at work on the item; only a `started` one spins for it. */
   working?: boolean;
