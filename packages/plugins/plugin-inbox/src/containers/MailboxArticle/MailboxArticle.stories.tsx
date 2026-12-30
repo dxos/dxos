@@ -76,6 +76,9 @@ const HTML_ONLY_TERM = 'htmlonlyterm';
 
 const ATTENDABLE_ID = 'story';
 
+/** Rows in the article's first page. */
+const PAGE_SIZE = 10;
+
 type StoryArgs = {
   /** Number of messages to seed. */
   count?: number;
@@ -146,12 +149,45 @@ const DefaultStory = ({ conversations, progress, syncing }: StoryArgs) => {
   );
 };
 
+/**
+ * Waits for the first page, then scrolls to its end until a row it did not hold shows. Rows are compared by id, since
+ * the list is virtualized and its row count can stay the same while a page loads.
+ */
+const expectNextPage = async (canvasElement: HTMLElement) => {
+  const getRowIds = () =>
+    [...canvasElement.querySelectorAll<HTMLElement>('[data-object-id]')].map(({ dataset }) => dataset.objectId);
+  await waitFor(() => expect(getRowIds()).toHaveLength(PAGE_SIZE), { timeout: 12_000 });
+  const firstPage = new Set(getRowIds());
+
+  // The list's scroll container is the `ScrollArea.Viewport` — the tallest scrollable element on
+  // the canvas (it is not a Radix viewport, so there is no data attribute to match).
+  const viewport = [...canvasElement.querySelectorAll<HTMLElement>('*')]
+    .filter((element) => element.scrollHeight > element.clientHeight + 8 && element.clientHeight > 200)
+    .at(0);
+  if (!viewport) {
+    throw new Error('Mailbox scroll viewport not found.');
+  }
+
+  await waitFor(
+    () => {
+      // Scroll to the loaded end, which is what arms the virtualizer's next-page trigger.
+      viewport.scrollTop = viewport.scrollHeight;
+      viewport.dispatchEvent(new Event('scroll', { bubbles: true }));
+      return expect(getRowIds().some((id) => !firstPage.has(id))).toBe(true);
+    },
+    { timeout: 2_000, interval: 250 },
+  );
+};
+
 const meta = {
   title: 'plugins/plugin-inbox/containers/MailboxArticle',
   render: DefaultStory,
+  // Settles once the mailbox is seeded and indexed: the app boots after a story mounts, so a play waits for this and
+  // its limits cover only the article. One per run, so a story torn down mid-seed cannot settle the next one's.
+  loaders: [() => ({ seeded: Promise.withResolvers<void>() })],
   decorators: [
     withLayout({ layout: 'fullscreen' }),
-    withPluginManager<StoryArgs>(({ args: { count = 0, threads = 10, seedSearchTerm = false, bound = false } }) => ({
+    withPluginManager<StoryArgs>(({ args, loaded }) => ({
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
@@ -166,6 +202,7 @@ const meta = {
           ],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
+              const { count = 0, threads = 10, seedSearchTerm = false, bound = false } = args;
               const { defaultSpace } = yield* initializeIdentity(client);
               if (seedSearchTerm) {
                 // Seed the realistic shared corpus (not the lorem builder) so the `SearchFilter` play
@@ -232,6 +269,7 @@ const meta = {
               }
               // The search story matches the full-text index, which lags the indexing pass until a flush drains it.
               yield* Effect.promise(() => defaultSpace.db.flush({ indexes: true, secondaryIndexes: true }));
+              loaded.seeded.resolve();
             }),
         }),
 
@@ -286,7 +324,8 @@ export const Syncing: Story = {
     bound: true,
     syncing: true,
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, loaded }) => {
+    await loaded.seeded.promise;
     await waitFor(() => expect(canvasElement.querySelector('[role="status"]')).toBeInTheDocument(), {
       timeout: 12_000,
     });
@@ -302,7 +341,8 @@ export const SyncingSearchNoHits: Story = {
     bound: true,
     syncing: true,
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, loaded }) => {
+    await loaded.seeded.promise;
     await waitFor(() => expect(canvasElement.querySelectorAll('[data-object-id]').length).toBeGreaterThan(0), {
       timeout: 12_000,
     });
@@ -325,7 +365,8 @@ export const SearchFilter: Story = {
     conversations: true,
     seedSearchTerm: true,
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, loaded }) => {
+    await loaded.seeded.promise;
     // Each rendered message/conversation tile carries `data-object-id` (set by the shared `Mosaic.Tile`
     // shell in `Tile.Root`) — the stack is virtualized and untagged with an ARIA list-item role, so this
     // attribute is the only reliable way to count rendered tiles.
@@ -365,7 +406,8 @@ export const Progress: Story = {
     count: 10,
     progress: true,
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, loaded }) => {
+    await loaded.seeded.promise;
     const meter = await waitFor(
       () => {
         const found = canvasElement.querySelector('[role="progressbar"]');
@@ -388,31 +430,9 @@ export const Paging: Story = {
     count: 50,
     conversations: false,
   },
-  play: async ({ canvasElement }) => {
-    const getTileCount = () => canvasElement.querySelectorAll('[data-object-id]').length;
-    await waitFor(() => expect(getTileCount()).toBeGreaterThan(0), { timeout: 12_000 });
-    const firstPage = getTileCount();
-
-    // The list's scroll container is the `ScrollArea.Viewport` — the tallest scrollable element on
-    // the canvas (it is not a Radix viewport, so there is no data attribute to match).
-    const viewport = [...canvasElement.querySelectorAll<HTMLElement>('*')]
-      .filter((element) => element.scrollHeight > element.clientHeight + 8 && element.clientHeight > 200)
-      .at(0);
-    if (!viewport) {
-      throw new Error('Mailbox scroll viewport not found.');
-    }
-
-    // Scroll to the loaded end, which is what arms the virtualizer's next-page trigger.
-    for (let attempt = 0; attempt < 8; attempt++) {
-      viewport.scrollTop = viewport.scrollHeight;
-      viewport.dispatchEvent(new Event('scroll', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      if (getTileCount() > firstPage) {
-        break;
-      }
-    }
-
-    await expect(getTileCount()).toBeGreaterThan(firstPage);
+  play: async ({ canvasElement, loaded }) => {
+    await loaded.seeded.promise;
+    await expectNextPage(canvasElement);
   },
 };
 
@@ -436,30 +456,8 @@ export const PagingGrouped: Story = {
     conversations: true,
     threads: 12,
   },
-  play: async ({ canvasElement }) => {
-    const getTileCount = () => canvasElement.querySelectorAll('[data-object-id]').length;
-    await waitFor(() => expect(getTileCount()).toBeGreaterThan(0), { timeout: 12_000 });
-    const firstPage = getTileCount();
-
-    // The list's scroll container is the `ScrollArea.Viewport` — the tallest scrollable element on
-    // the canvas (it is not a Radix viewport, so there is no data attribute to match).
-    const viewport = [...canvasElement.querySelectorAll<HTMLElement>('*')]
-      .filter((element) => element.scrollHeight > element.clientHeight + 8 && element.clientHeight > 200)
-      .at(0);
-    if (!viewport) {
-      throw new Error('Mailbox scroll viewport not found.');
-    }
-
-    // Scroll to the loaded end, which is what arms the virtualizer's next-page trigger.
-    for (let attempt = 0; attempt < 8; attempt++) {
-      viewport.scrollTop = viewport.scrollHeight;
-      viewport.dispatchEvent(new Event('scroll', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      if (getTileCount() > firstPage) {
-        break;
-      }
-    }
-
-    await expect(getTileCount()).toBeGreaterThan(firstPage);
+  play: async ({ canvasElement, loaded }) => {
+    await loaded.seeded.promise;
+    await expectNextPage(canvasElement);
   },
 };

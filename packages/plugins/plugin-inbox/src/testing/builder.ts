@@ -55,7 +55,7 @@ export type MessageOptions = {
 
 export type MessagesOptions = MessageOptions & {
   /**
-   * If set, generates a pool of N thread IDs and randomly assigns each message to one.
+   * If set, generates a pool of N thread IDs; each gets a message, and the rest are assigned at random.
    * Overrides any `threadId` supplied in the base options.
    */
   threads?: number;
@@ -295,14 +295,17 @@ export class Builder {
 
   /**
    * Creates multiple Messages, each at a random time within the message range.
-   * When `options.threads` is set, a pool of thread IDs is generated and each message
-   * is randomly assigned to one of them.
+   * When `options.threads` is set, a pool of thread IDs is generated; every thread gets a message
+   * (when `count` allows it) and the rest are assigned at random.
    */
   createMessages(count: number, options?: MessagesOptions): this {
     const { threads, ...messageOptions } = options ?? {};
     const threadIds = threads && threads > 0 ? Array.from({ length: threads }, () => random.string.uuid()) : undefined;
     for (let index = 0; index < count; index++) {
-      const threadId = threadIds ? random.helpers.arrayElement(threadIds) : messageOptions.threadId;
+      // The first messages take one thread each, so the number of threads does not vary between runs.
+      const threadId = threadIds
+        ? (threadIds[index] ?? random.helpers.arrayElement(threadIds))
+        : messageOptions.threadId;
       this.createMessage({ ...messageOptions, threadId });
     }
 
