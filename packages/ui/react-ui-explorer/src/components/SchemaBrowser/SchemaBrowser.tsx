@@ -35,6 +35,7 @@ import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
+import * as Status from '@dxos/react-ui/Status';
 import * as Tag from '@dxos/react-ui/Tag';
 import type * as Util from '@dxos/react-ui/Util';
 import { type Node, nodeBase } from '@dxos/scene';
@@ -602,11 +603,7 @@ const SchemaCanvas = ({
   );
 
   if (model.entities.length === 0) {
-    return (
-      <Flex center classNames={mx('h-full text-description', classNames)} role='status'>
-        {t('schema.empty.message')}
-      </Flex>
-    );
+    return <Status.Empty classNames={['h-full', classNames]}>{t('schema.empty.message')}</Status.Empty>;
   }
 
   return (

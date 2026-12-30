@@ -3,7 +3,7 @@
 //
 
 import { forceLink, forceManyBody } from 'd3';
-import NativeForceGraph from 'force-graph';
+import type NativeForceGraph from 'force-graph';
 import React, {
   type ComponentPropsWithoutRef,
   type Ref,
@@ -47,11 +47,18 @@ export const CanvasForceGraph = Util.composable<HTMLDivElement, CanvasForceGraph
       return model?.subscribe((model) => setData(new GraphAdapter(model.graph)));
     }, [model]);
 
+    const [ready, setReady] = useState(false);
     useEffect(() => {
-      if (rootRef.current) {
+      let disposed = false;
+      // The library reads `window` as it loads, so it is loaded here and not with the module, which Node also imports.
+      void import('force-graph').then(({ default: ForceGraph }) => {
+        if (disposed || !rootRef.current) {
+          return;
+        }
+
         // https://github.com/vasturiano/force-graph
         // https://github.com/vasturiano/3d-force-graph
-        forceGraph.current = new NativeForceGraph(rootRef.current)
+        forceGraph.current = new ForceGraph(rootRef.current)
           // https://github.com/vasturiano/force-graph?tab=readme-ov-file#node-styling
           .nodeRelSize(6)
           .nodeLabel((node: any) => (node.type === 'schema' ? node.data.typename : (node.data.label ?? node.id)))
@@ -59,9 +66,11 @@ export const CanvasForceGraph = Util.composable<HTMLDivElement, CanvasForceGraph
 
           // https://github.com/vasturiano/force-graph?tab=readme-ov-file#link-styling
           .linkAutoColorBy((link: any) => link.type);
-      }
+        setReady(true);
+      });
 
       return () => {
+        disposed = true;
         forceGraph.current?.pauseAnimation().graphData({ nodes: [], links: [] });
         forceGraph.current = null;
       };
@@ -91,7 +100,7 @@ export const CanvasForceGraph = Util.composable<HTMLDivElement, CanvasForceGraph
         .warmupTicks(100)
         .cooldownTime(1_000)
         .resumeAnimation();
-    }, [data, width, height]);
+    }, [data, width, height, ready]);
 
     const handleZoomToFit = () => {
       forceGraph.current?.zoomToFit(400, 40);

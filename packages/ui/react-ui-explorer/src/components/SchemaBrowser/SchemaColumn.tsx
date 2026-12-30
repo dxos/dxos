@@ -10,8 +10,8 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Status from '@dxos/react-ui/Status';
 import * as Tag from '@dxos/react-ui/Tag';
-import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
@@ -93,11 +93,7 @@ export const SchemaColumn = ({
   );
 
   if (!entity) {
-    return (
-      <Flex center classNames={mx('h-full text-description', classNames)} role='status'>
-        {t('schema.empty.message')}
-      </Flex>
-    );
+    return <Status.Empty classNames={['h-full', classNames]}>{t('schema.empty.message')}</Status.Empty>;
   }
 
   const known = new Set(model.entities.map(({ id }) => id));
