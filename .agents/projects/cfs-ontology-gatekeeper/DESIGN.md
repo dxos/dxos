@@ -77,3 +77,21 @@ stage. This spike takes the gatekeeper route instead, which needs no kernel chan
 - Verified identity: a DXOS credential in place of a claimed directory person.
 - Facts extracted by a model have a source but an aggregate over them does not say which sources it
   read; raw graph queries need the same treatment as reads.
+
+## Findings
+
+**`@dxos/echo-orm`**
+
+- `SqliteAdapter.introspect()` fails with `SQLITE_AUTH` in a Durable Object that also uses `storage.kv`: it runs a pragma on Cloudflare's `_cf_KV` table.
+- A ref needs one column equal to the target's key, so joins by domain, label, URL or a compound key are done outside the federator.
+- No `contains`, and no filters on nested fields.
+- A typename maps once per mount, so CRM contacts could not also be `Person`.
+- The `unix-s` codec does not read Slack's text timestamps; `enum` maps integer codes only; no computed columns.
+- Cost in a Worker: 2.3 MiB bundle (709 KiB gzipped) with the page; first federated read about 30 ms; module import about 1.8 s under the test pool.
+
+**Cloudflare OS**
+
+- Observation subresources are never shown by the stock UI, so only the gatekeeper's own page can show which sources decided a read.
+- Share preflight matches `describeAccess` principals only against email-shaped logins; enforcement at open time uses the recipient's own connected account and works for any login.
+- `createAccount()` gets no user identity, so per-user access needs a connect step.
+- Verifiers are same-vendor, so this gatekeeper must itself know each source's audience.
