@@ -319,7 +319,7 @@ service Extension
     Extension.owesWork() → boolean                                  # true: `Wake.settled` stays false
     Extension.route(entry: QueueEntry) → Route | null               # where a new entry runs first; null: no opinion
     Extension.tools() → Toolkit | null                              # tools every turn's list carries; a mode says who may call them
-    Extension.restate(reason: began | compacted) → string[]         # placed in the conversation, never in the system prompt ([F-10])
+    Extension.restate(reason: began | compacted) → string[] | undefined # placed in the conversation, never in the system prompt; `[]` withdraws what it said, `undefined` leaves that ([F-10], [D-69])
     Extension.switches() → Map<string, Mode>                        # tools that move the turn that calls them to a mode ([F-8.6])
   note: |
     Today each of the first six is inline in `SessionProcess`: the request hooks of `Hook`, the delegation strategy,
@@ -1367,6 +1367,7 @@ decision D-69: An extension's answer to `restate` is its texts, none to withdraw
 decision D-70: What an extension is built from is the session alone. Machines and the session's folder are not part of it: an extension that uses them asks the session process for the service. Corrects [D-68].
   date: 2026-12-27
   by: user:dmaretskyi
+  supersedes: D-68
   affects: [ExtensionContext, F-10.5]
   why: Machines are optional, and most extensions have no use for them.
 ```
