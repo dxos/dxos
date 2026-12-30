@@ -203,6 +203,20 @@ scenario T-2: A broken plugin
     - the app opens and every other plugin works
 ```
 
+## To do
+
+**Run plugins loaded by URL in a worker.** Until this is done they run only in a tab [F-3.3]. Their bundles import
+shared packages by bare name, which the page resolves with its import map; a worker has none. The app's service
+worker can rewrite those imports, since it already serves the files of installed plugins:
+
+- Each worker's build writes a map from every shared package to the chunk that worker itself uses, so no package loads twice.
+- The tab marks the module URLs it sends for a worker. For a marked request the service worker replaces each bare
+  import with its URL from the map, and marks the relative imports. The page still gets the original file.
+- Where no service worker controls the page (the dev server, a build without one, a first visit), the plugin stays in the tab.
+- The native apps serve plugin files themselves, through `dxos-plugin://`, so they need the same rewrite there.
+
+First check, with one plugin, that a rewritten module shares the worker's `effect` and ECHO.
+
 ## Changelog
 
 ```mdl
@@ -322,4 +336,21 @@ decision D-14: The environment of a module that runs in the main worker is named
   date: 2026-12-29
   by: user:dmaretskyi
   affects: [PluginWorker]
+```
+
+```mdl
+decision D-15: Rewriting the imports of URL-loaded plugins with a service worker, so that they can run in a worker, is a to-do.
+  date: 2026-12-30
+  by: user:dmaretskyi
+  affects: [F-3.3]
+```
+
+```mdl
+decision D-16: The rewrite uses a map written by the worker's build and a mark on the URLs meant for a worker. Without a service worker the plugin stays in the tab, and the native apps rewrite where they serve plugin files. Fills in [D-15].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3]
+  why: The page's own map points at the page's chunks, which would load a second copy of each shared package. The app must also start without a service worker.
+  rejected: Rewriting inside the worker and loading from blob URLs, which breaks relative imports and cannot load chunks that import each other.
 ```

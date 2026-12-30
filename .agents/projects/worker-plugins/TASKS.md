@@ -24,7 +24,7 @@ Design: [`./DESIGN.md`](./DESIGN.md). Branch `dm/zen-hawking-92843m`.
 
 ## Follow-ups
 
-- [ ] Worker shared-module registry, for worker plugins built outside Composer.
+- [ ] Run plugins loaded by URL in the worker, their imports rewritten by the service worker (`PLUGIN-WORKER.mdl`, To do).
 
 - [ ] `@dxos/compute-runtime/LayerStack` subpath so the worker base stops importing the root barrel.
 - [ ] Move the tasks/todomvc apps (and `@dxos/client/worker`'s `runDedicatedWorker`) onto `PluginWorker`,
