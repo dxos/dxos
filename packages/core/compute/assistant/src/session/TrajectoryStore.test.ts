@@ -206,6 +206,12 @@ describe('TrajectoryStore', () => {
       return { prompt: prompt.id, turn };
     });
     const failure = Exit.die(new Error('The model is down.'));
+    /** Joins a wait while its clock runs: it may still be reading the feed when the clock moves once. */
+    const joinOnClock = <A>(fiber: Fiber.Fiber<A>) =>
+      Effect.raceFirst(
+        Fiber.join(fiber),
+        TestClock.adjust('1 second').pipe(Effect.andThen(Effect.yieldNow), Effect.forever),
+      );
     const makeFeed = Effect.map(Database.Service, ({ db }) => db.add(TrajectoryStore.makeFeed()));
 
     it.effect('tells a turn that failed from one that is done, on main and in a fork', () =>
@@ -224,6 +230,41 @@ describe('TrajectoryStore', () => {
       }).pipe(Effect.provide(TestLayer)),
     );
 
+    it.effect('goes by the turn that took the prompt, not by a later turn of its fork', () =>
+      Effect.gen(function* () {
+        const feed = yield* makeFeed;
+        const base = yield* answer(feed, Exit.void);
+        const fork = yield* TrajectoryStore.forkThread(feed, { from: base.prompt });
+        const done = yield* answer(feed, undefined, fork);
+        const waiting = yield* Effect.forkChild(TrajectoryStore.waitForAnswer(feed, done.prompt));
+        yield* TestClock.adjust('1 minute');
+        expect(waiting.pollUnsafe()).toBeUndefined();
+
+        // The next turns start before the wait looks again.
+        yield* TrajectoryStore.endTurn(feed, done.turn, Exit.void);
+        const failed = yield* answer(feed, failure, fork);
+        const running = yield* answer(feed, undefined, fork);
+        expect(yield* joinOnClock(waiting)).toBe('done');
+
+        const stillRunning = yield* Effect.forkChild(TrajectoryStore.waitForAnswer(feed, running.prompt));
+        expect(yield* TrajectoryStore.waitForAnswer(feed, failed.prompt)).toBe('failed');
+        expect(stillRunning.pollUnsafe()).toBeUndefined();
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('an interrupted turn of a fork does not end the wait, as its prompt is run again', () =>
+      Effect.gen(function* () {
+        const feed = yield* makeFeed;
+        const base = yield* answer(feed, Exit.void);
+        const fork = yield* TrajectoryStore.forkThread(feed, { from: base.prompt });
+        const { prompt } = yield* answer(feed, undefined, fork);
+        yield* TrajectoryStore.resumeInterrupted(feed, { message: prompt });
+        // Only a wait that goes on past the interrupted turn sees how the fork ended.
+        yield* TrajectoryStore.closeThread(feed, fork, 'failed');
+        expect(yield* TrajectoryStore.waitForAnswer(feed, prompt)).toBe('failed');
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
     it.effect('waits while the prompt is queued and while its turn runs', () =>
       Effect.gen(function* () {
         const feed = yield* makeFeed;
@@ -232,8 +273,7 @@ describe('TrajectoryStore', () => {
         yield* TestClock.adjust('1 minute');
         expect(waiting.pollUnsafe()).toBeUndefined();
         yield* TrajectoryStore.endTurn(feed, turn, Exit.void);
-        yield* TestClock.adjust('1 minute');
-        expect(yield* Fiber.join(waiting)).toBe('done');
+        expect(yield* joinOnClock(waiting)).toBe('done');
 
         const queued = Trajectory.make({
           payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'Later.' }] },
@@ -244,8 +284,7 @@ describe('TrajectoryStore', () => {
         yield* TestClock.adjust('1 minute');
         expect(withdrawn.pollUnsafe()).toBeUndefined();
         yield* TrajectoryStore.cancelPrompt(feed, queued.id);
-        yield* TestClock.adjust('1 minute');
-        expect(yield* Fiber.join(withdrawn)).toBe('done');
+        expect(yield* joinOnClock(withdrawn)).toBe('done');
       }).pipe(Effect.provide(TestLayer)),
     );
   });
