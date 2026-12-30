@@ -6,14 +6,14 @@ version: 0.1.0
 
 Lets agents code from Composer: a project, or a single chat, has a folder on this device that its agents work in.
 
-The folder is an aspect of a session (`org.dxos.compute.agent-service#SessionAspect`), so the assistant and the core
-packages know nothing of it. The plugins that run code there, plugin-claude and plugin-dev-shell, read it through
+The folder is a session annotation (`org.dxos.compute.agent-service#SessionAnnotation`), so the assistant and the core
+packages take it over without knowing of it. The plugins that run code there, plugin-claude and plugin-dev-shell, read it through
 `@dxos/plugin-coding/Workspace`.
 
 ## Dependencies
 
 ```mdl
-uses org.dxos.compute.agent-service: The folder is an aspect of its sessions.
+uses org.dxos.compute.agent-service: The folder is an annotation of its sessions.
 ```
 
 ## Extensions
@@ -31,7 +31,7 @@ uses org.dxos.compute.agent-service: The folder is an aspect of its sessions.
 type Workspace
   desc: |
     A directory on a machine that work happens in. A project or a session holds a list of them in the annotation
-    `org.dxos.annotation.workspaces`, at most one for each device.
+    `org.dxos.annotation.session.workspaces`, at most one for each device. Clearing the last one removes the annotation.
   fields:
     machine: MachineRef    # the machine that has the directory
     device?: string        # the device whose host `machine` is; absent for a sandbox
@@ -61,7 +61,7 @@ feat F-1: Working folder
   req F-1.4: A fork of a chat, and a session it delegates to, start with the chat's working folders, or with its project's when the chat has none and the new session is not in that project.
   req F-1.5: A session created in a project works in the project's folder, and follows it when it moves, until it is given a folder of its own.
   req F-1.6: A project's folder chosen before projects carried it, which this device kept to itself, is copied onto the project as its space loads, unless the project already names one for this device. The kept folder is used until the field is next set.
-  req F-1.7: While the plugin is off, chats fork and delegate as usual without the folder, and the folders stored on projects and chats are kept as they are.
+  req F-1.7: While the plugin is off, chats fork and delegate as usual, taking the folder with them, and the folders stored on projects and chats are kept as they are.
   req F-1.8: A folder is part of the project or chat, so it syncs with it. In a shared space every member can see its absolute path and can change it, and with it where work on this device happens next.
   req F-1.9: A chat without a folder of its own whose project is not available on this device is an error, not a chat without a folder.
 ```
@@ -155,4 +155,13 @@ decision D-7: That members of a shared space see and can change the folder of an
   for: user:dmaretskyi
   affects: [F-1.8, F-1.9]
   why: It is a change in what is shared that a person has to weigh, and a mechanism would be a decision of its own.
+```
+
+```mdl
+decision D-8: The folder is a session annotation, which forks and delegated sessions take over by the prefix of its id, also while this plugin is off. The plugin contributes nothing for it. Clearing an object's last folder removes the annotation. Follows D-36 of the agent service's spec.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Workspace, F-1.4, F-1.7]
+  why: An empty list would be copied as the chat's own value, and hide the project's folder from a fork outside the project.
 ```

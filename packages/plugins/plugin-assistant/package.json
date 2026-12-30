@@ -156,11 +156,6 @@
       "types": "./dist/types/src/skills/plugin-manager/PluginManagerSkill.d.ts",
       "import": "./dist/lib/PluginManagerSkill.mjs"
     },
-    "./SessionAspects": {
-      "source": "./src/types/SessionAspects.ts",
-      "types": "./dist/types/src/types/SessionAspects.d.ts",
-      "import": "./dist/lib/SessionAspects.mjs"
-    },
     "./Settings": {
       "source": "./src/types/Settings.ts",
       "types": "./dist/types/src/types/Settings.d.ts",

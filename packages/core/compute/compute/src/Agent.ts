@@ -22,6 +22,7 @@ import { IdentityDid, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { ArchivableAnnotation, feedUnreadAtom } from '@dxos/schema';
 import { ContentBlock, Task } from '@dxos/types';
+import { deepMapValues } from '@dxos/util';
 
 import * as Operation from './Operation.ts';
 import * as Process from './Process.ts';
@@ -376,44 +377,40 @@ export const resolveProject = (session: Session): Effect.Effect<Project.Project 
   });
 
 /**
- * A part of a session that is defined outside this module, such as where its work happens. It is stored on the session,
- * or on its project as the default of the project's sessions.
+ * Annotations whose id starts with this are what a session is set up with, such as where its work happens. A project
+ * holds one as the default of its sessions, and a session made from another takes them over
+ * ({@link inheritAnnotations}). A module defines its own with this prefix, and nothing here names it.
  */
-export type SessionAspect<T = unknown> = {
-  /** The session's own value, else its project's; `undefined` when neither has one. */
-  readonly get: (session: Session) => T | undefined;
-  /**
-   * Gives `session`, made from `source` by a delegation or a fork, the value `source` has of its own; else its
-   * project's, when `session` is not in that project and so cannot read it there. Called once `session` is filed.
-   */
-  readonly inherit: (session: Session, source: Session) => void;
+export const SESSION_ANNOTATION_PREFIX = 'org.dxos.annotation.session.';
+
+/**
+ * Gives `session`, made from `source` by a delegation or a fork, the session annotations of `source`; for one that
+ * `source` lacks, its project's, unless `session` is in that project and so reads it there. Copies stored values by
+ * key, so it does not need the module that defines an annotation. Call it once `session` is filed.
+ */
+export const inheritAnnotations = (session: Session, source: Session): void => {
+  const project = peekProject(source);
+  const values = {
+    ...(project && project.id !== peekProject(session)?.id ? sessionAnnotations(project) : {}),
+    ...sessionAnnotations(source),
+  };
+  if (Object.keys(values).length > 0) {
+    Obj.update(session, (session) => {
+      Object.assign(Obj.getMeta(session).annotations, values);
+    });
+  }
 };
 
-/** A {@link SessionAspect} over how its value is stored. */
-export const makeSessionAspect = <T>({
-  get,
-  set,
-}: {
-  /** The value stored on `object` itself, a session or a project; `undefined` when it has none. */
-  readonly get: (object: Obj.Unknown) => T | undefined;
-  /** Stores `value`, which another object may hold, on `session`. */
-  readonly set: (session: Session, value: T) => void;
-}): SessionAspect<T> => {
-  const defaultOf = (session: Session): T | undefined => {
-    const project = peekProject(session);
-    return project && get(project);
-  };
-  return {
-    get: (session) => get(session) ?? defaultOf(session),
-    inherit: (session, source) => {
-      const value =
-        get(source) ?? (peekProject(session)?.id !== peekProject(source)?.id ? defaultOf(source) : undefined);
-      if (value !== undefined) {
-        set(session, value);
-      }
-    },
-  };
-};
+/** The session annotations stored on `object`, cloned, as ECHO refuses nested values another object holds. */
+const sessionAnnotations = (object: Obj.Unknown): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(Obj.getMeta(object).annotations)
+      .filter(([key]) => key.startsWith(SESSION_ANNOTATION_PREFIX))
+      .map(([key, value]) => [
+        key,
+        deepMapValues(value, (value, recurse) => (Ref.isRef(value) ? value : recurse(value))),
+      ]),
+  );
 
 /** Loads the checklist in order, de-duplicated: a concurrent merge can land the same ref twice. */
 export const loadTasks = (session: Session): Effect.Effect<Task.Task[], never, Database.Service> =>

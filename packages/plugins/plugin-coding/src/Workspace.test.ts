@@ -82,18 +82,24 @@ describe('Workspace', () => {
     const source = makeSession(project);
 
     const outside = makeSession();
-    Workspace.aspect.inherit(outside, source);
+    Agent.inheritAnnotations(outside, source);
     expect(resolve(outside, LAPTOP)).toEqual(Exit.succeed('/project'));
 
     // One in the project reads the folder there, so it follows the project when that moves.
     const inside = makeSession(project);
-    Workspace.aspect.inherit(inside, source);
+    Agent.inheritAnnotations(inside, source);
     expect(Workspace.get(inside)).toEqual([]);
     Workspace.setHostPath(project, LAPTOP, '/moved');
     expect(resolve(inside, LAPTOP)).toEqual(Exit.succeed('/moved'));
 
     Workspace.setHostPath(source, LAPTOP, '/worktree');
-    Workspace.aspect.inherit(inside, source);
+    Agent.inheritAnnotations(inside, source);
     expect(resolve(inside, LAPTOP)).toEqual(Exit.succeed('/worktree'));
+
+    // A folder that was cleared is none, so the project's counts again.
+    Workspace.setHostPath(source, LAPTOP, undefined);
+    const cleared = makeSession();
+    Agent.inheritAnnotations(cleared, source);
+    expect(resolve(cleared, LAPTOP)).toEqual(Exit.succeed('/moved'));
   });
 });

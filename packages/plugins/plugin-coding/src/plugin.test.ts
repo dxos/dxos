@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import { describe, test } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
@@ -12,7 +13,7 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import { Feed, Filter, Ref } from '@dxos/echo';
+import { Annotation, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import * as AssistantOperation from '@dxos/plugin-assistant/AssistantOperation';
@@ -56,7 +57,7 @@ const DEVICE = 'this-device';
 describe('CodingPlugin', () => {
   for (const [title, enabled] of [
     ['a fork and a delegated chat start in the folder of the chat they are made from', true],
-    ['with the plugin off, chats fork and delegate without the folder, and stored folders stay', false],
+    ['with the plugin off, chats fork and delegate with the folder all the same', false],
   ] as const) {
     test(title, async ({ expect }) => {
       await using harness = await Harness.createComposerTestApp({
@@ -77,8 +78,7 @@ describe('CodingPlugin', () => {
       const { object: fork } = await harness.runPromise(
         Operation.invoke(AssistantOperation.ForkChat, { chat, companionTo: project }, { spaceId: space.id }),
       );
-      const expected = enabled ? '/folder' : undefined;
-      expect(Workspace.hostPath(Workspace.get(fork), DEVICE)).toBe(expected);
+      expect(Workspace.hostPath(Workspace.get(fork), DEVICE)).toBe('/folder');
 
       await harness.runPromise(
         Agent.delegate(chat, {
@@ -89,12 +89,47 @@ describe('CodingPlugin', () => {
       const others = (await space.db.query(Filter.type(Agent.Session)).run()).filter(
         ({ id }) => id !== chat.id && id !== fork.id,
       );
-      expect(others.map((session) => Workspace.hostPath(Workspace.get(session), DEVICE))).toEqual([expected]);
+      expect(others.map((session) => Workspace.hostPath(Workspace.get(session), DEVICE))).toEqual(['/folder']);
 
       expect(Workspace.hostPath(Workspace.get(chat), DEVICE)).toBe('/folder');
       expect(Workspace.hostPath(Workspace.get(project), DEVICE)).toBe('/project');
     });
   }
+
+  test("a fork filed outside the chat's project takes its folder, and one filed inside reads it there", async ({
+    expect,
+  }) => {
+    await using harness = await Harness.createComposerTestApp({ plugins: composer() });
+    const client = harness.get(ClientCapabilities.Client);
+    await EffectEx.runAndForwardErrors(initializeIdentity(client));
+    await harness.waitForEvent(ClientEvents.SpacesAvailable);
+    const space = AppSpace.getDefaultSpace(client);
+    invariant(space, 'Expected a default space.');
+
+    const project = space.db.add(Project.make({ name: 'Code' }));
+    const elsewhere = space.db.add(Project.make({ name: 'Elsewhere' }));
+    const makeChat = () => space.db.add(Agent.makeSession({ feed: Ref.make(space.db.add(Feed.make())) }));
+    const [chat, companion] = [makeChat(), makeChat()];
+    Obj.setParent(chat, project);
+    Agent.linkCompanion({ session: companion, subject: chat });
+    Workspace.setHostPath(project, DEVICE, '/project');
+    // A folder that was chosen and cleared again is none.
+    Workspace.setHostPath(chat, DEVICE, '/folder');
+    Workspace.setHostPath(chat, DEVICE, undefined);
+    await space.db.flush();
+
+    const fork = async (companionTo: Project.Project) =>
+      (
+        await harness.runPromise(
+          Operation.invoke(AssistantOperation.ForkChat, { chat, companionTo }, { spaceId: space.id }),
+        )
+      ).object;
+    const [outside, inside] = [await fork(elsewhere), await fork(project)];
+    expect(Workspace.hostPath(Workspace.get(outside), DEVICE)).toBe('/project');
+    expect(Workspace.get(inside)).toEqual([]);
+    expect(Agent.peekProject(inside)?.id).toBe(project.id);
+    expect(Option.isNone(Annotation.get(outside, Agent.CompanionSessionAnnotation))).toBe(true);
+  });
 
   test("a project's folder field stores this device's folder on the project, and drops the old one", async ({
     expect,

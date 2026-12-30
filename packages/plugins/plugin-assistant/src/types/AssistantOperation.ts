@@ -16,8 +16,6 @@ import { Database, Feed, Obj, Ref, Registry, Type } from '@dxos/echo';
 import { DXN, EntityId } from '@dxos/keys';
 import { ContentBlock, Task } from '@dxos/types';
 
-import * as SessionAspects from './SessionAspects.ts';
-
 export const CreateChat = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.assistant.createChat'),
@@ -81,7 +79,7 @@ export const ForkChat = Operation.make({
     icon: 'ph--git-branch--regular',
     skipRegistry: true,
   },
-  services: [Capability.Service, Database.Service, SessionAspects.Service],
+  services: [Capability.Service, Database.Service],
   input: Schema.Struct({
     chat: Type.getSchema(Agent.Session),
     /** When provided, the forked chat is set as the companion for this object rather than opened standalone. */

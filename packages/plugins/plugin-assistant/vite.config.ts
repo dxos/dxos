@@ -31,7 +31,6 @@ export default defineConfig({
     'AssistantPreset': 'src/types/AssistantPreset.ts',
     'AssistantService': 'src/types/AssistantService.ts',
     'AssistantSurface': 'src/types/AssistantSurface.ts',
-    'SessionAspects': 'src/types/SessionAspects.ts',
     'Settings': 'src/types/Settings.ts',
     'Assistant': 'src/types/Assistant.ts',
     'AssistantOperation': 'src/types/AssistantOperation.ts',

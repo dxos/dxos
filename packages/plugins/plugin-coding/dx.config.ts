@@ -8,7 +8,6 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import * as ProjectCapabilities from '@dxos/plugin-projects/ProjectCapabilities';
@@ -72,11 +71,6 @@ const config: Plugin.PluginConfig = Plugin.config({
         activatesOn: ProjectsEvents.Start,
       },
       () => import('./src/capabilities/project-config.ts', { with: { type: 'module-url' } }),
-    ),
-    Capability.lazyModule(
-      'SessionAspect',
-      { provides: [AssistantCapabilities.SessionAspect], activatesOn: ActivationEvents.Startup },
-      () => import('./src/capabilities/session-aspect.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
       'State',

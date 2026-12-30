@@ -1831,6 +1831,15 @@ decision D-96: A plugin names the parts of a chat that a fork or a delegation ta
     - A fixed list in this plugin, which would name the packages that define the aspects.
 ```
 
+```mdl
+decision D-97: A fork takes over the chat's session annotations, those whose id starts with `org.dxos.annotation.session.`, and there is no `SessionAspect` capability. A plugin that adds one only gives its annotation such an id. Follows D-36 of the agent service's spec.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-96
+  why: The prefix already says which annotations belong to a chat's setup, so this plugin has nothing to collect and still does not know that a chat can have a folder.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

@@ -18,7 +18,7 @@ import { invariant } from '@dxos/invariant';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
-import { AssistantOperation, SessionAspects } from '#types';
+import { AssistantOperation } from '#types';
 
 const handler: Operation.WithHandler<typeof AssistantOperation.ForkChat> = AssistantOperation.ForkChat.pipe(
   Operation.withHandler(
@@ -67,7 +67,7 @@ const handler: Operation.WithHandler<typeof AssistantOperation.ForkChat> = Assis
         Agent.linkCompanion({ session: newChat, subject: companionTo });
       }
       // After the fork is filed, which decides whether it can read its project's defaults there.
-      (yield* SessionAspects.Service).inherit(newChat, chat);
+      Agent.inheritAnnotations(newChat, chat);
 
       if (companionTo) {
         yield* Database.flush();
