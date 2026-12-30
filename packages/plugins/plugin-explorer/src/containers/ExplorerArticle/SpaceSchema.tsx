@@ -3,26 +3,26 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import { type Database, Type } from '@dxos/echo';
-import * as Layout from '@dxos/react-ui/Layout';
-
 import {
-  OperationList,
-  SchemaDiagram,
-  type SchemaDiagramProps,
+  SchemaBrowser,
+  type SchemaBrowserProps,
   createDatabaseSource,
   getTypeOperations,
   shortTypename,
-} from '#components';
+} from '@dxos/react-ui-explorer';
+import * as Layout from '@dxos/react-ui/Layout';
+
+import { OperationList } from '#components';
 import { type TypeScope, useSpaceTypes } from '#hooks';
 
 export type SpaceSchemaProps = Pick<
-  SchemaDiagramProps,
-  'classNames' | 'onOpen' | 'view' | 'onViewChange' | 'home' | 'search' | 'detailed' | 'onDetailedChange'
+  SchemaBrowserProps,
+  'classNames' | 'onOpen' | 'onSelect' | 'view' | 'onViewChange' | 'home' | 'search' | 'detailed' | 'onDetailedChange'
 > & {
   db: Database.Database;
   scope?: TypeScope;
@@ -32,13 +32,21 @@ export type SpaceSchemaProps = Pick<
  * The types a space's objects may have, and beside them the operations of the type that is chosen; mounted only while
  * shown, since the article's other views do not read them.
  */
-export const SpaceSchema = ({ db, scope, classNames, home, ...props }: SpaceSchemaProps) => {
+export const SpaceSchema = ({ db, scope, classNames, home, onSelect, ...props }: SpaceSchemaProps) => {
   const types = useSpaceTypes(db, { scope });
   const source = useMemo(() => createDatabaseSource(db, types), [db, types]);
   const counts = useAtomValue(source.counts);
   const [selected, setSelected] = useState<string>();
   // Home shows the whole diagram, with no type chosen.
   useEffect(() => setSelected(undefined), [home]);
+
+  const handleSelect = useCallback(
+    (typename: string) => {
+      setSelected(typename);
+      onSelect?.(typename);
+    },
+    [onSelect],
+  );
 
   const manager = PluginManagerProvider.usePluginManager();
   const handlers = useAtomValue(manager.capabilities.atomByModule(Capabilities.OperationHandler));
@@ -63,14 +71,14 @@ export const SpaceSchema = ({ db, scope, classNames, home, ...props }: SpaceSche
   // One grid with or without the column, so that choosing a type does not mount the diagram again.
   return (
     <Layout.Grid cols={type ? ['fill', '20rem'] : ['fill']} classNames={[classNames, 'divide-x divide-separator']}>
-      <SchemaDiagram
+      <SchemaBrowser
         {...props}
         classNames='h-full'
         types={types}
         counts={counts}
         home={home}
         selected={type && selected}
-        onSelect={setSelected}
+        onSelect={handleSelect}
       />
       {type && selected && <OperationList title={shortTypename(selected)} operations={operations} />}
     </Layout.Grid>

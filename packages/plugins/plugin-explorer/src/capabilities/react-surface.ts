@@ -8,11 +8,18 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import { Obj } from '@dxos/echo';
 
-import { ExplorerArticle, NeighborhoodCompanion, SpaceExplorerArticle } from '#containers';
+import {
+  ExplorerArticle,
+  NeighborhoodCompanion,
+  ObjectCompanion,
+  SchemaCompanion,
+  SpaceExplorerArticle,
+} from '#containers';
 import { Graph } from '#types';
 
-import { SPACE_EXPLORER_NODE_TYPE } from '../constants.ts';
+import { OBJECTS_COMPANION_DATA, SCHEMA_COMPANION_DATA, SPACE_EXPLORER_NODE_TYPE } from '../constants.ts';
 
 export default Capability.makeModule(() =>
   Effect.succeed(
@@ -32,6 +39,29 @@ export default Capability.makeModule(() =>
         filter: AppSurface.literal(AppSurface.Article, SPACE_EXPLORER_NODE_TYPE),
         component: SpaceExplorerArticle,
         props: ({ role, data: { attendableId, properties } }) => ({ role, attendableId, db: properties?.space?.db }),
+      }),
+      // The plank's object is the companion's subject; beside a space's explorer there is none, and the node has the space.
+      Surface.create({
+        id: 'schemaCompanion',
+        filter: AppSurface.literal(AppSurface.Article, SCHEMA_COMPANION_DATA),
+        component: SchemaCompanion,
+        props: ({ role, data: { attendableId, companionTo, properties } }) => ({
+          role,
+          attendableId,
+          subject: Obj.isObject(companionTo) ? companionTo : undefined,
+          db: properties?.space?.db,
+        }),
+      }),
+      Surface.create({
+        id: 'objectCompanion',
+        filter: AppSurface.literal(AppSurface.Article, OBJECTS_COMPANION_DATA),
+        component: ObjectCompanion,
+        props: ({ role, data: { attendableId, companionTo, properties } }) => ({
+          role,
+          attendableId,
+          subject: Obj.isObject(companionTo) ? companionTo : undefined,
+          db: properties?.space?.db,
+        }),
       }),
       // Neighborhood companion offered on any ECHO object; `companionTo` is the active node.
       Surface.create({

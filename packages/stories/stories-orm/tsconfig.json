@@ -106,6 +106,9 @@
       "path": "../../ui/react-ui-editor"
     },
     {
+      "path": "../../ui/react-ui-explorer"
+    },
+    {
       "path": "../../ui/react-ui-form"
     },
     {

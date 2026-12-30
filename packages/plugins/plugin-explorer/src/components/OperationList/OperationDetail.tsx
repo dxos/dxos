@@ -4,11 +4,11 @@
 
 import React, { Fragment } from 'react';
 
+import { type OperationField, type TypeOperation } from '@dxos/react-ui-explorer';
 import { Form } from '@dxos/react-ui-form';
 import * as Hooks from '@dxos/react-ui/Hooks';
 
 import { ExplorerNamespace } from '../../namespace.ts';
-import { type OperationField, type TypeOperation } from '../SchemaDiagram/index.ts';
 
 export type OperationDetailProps = {
   operation: TypeOperation;

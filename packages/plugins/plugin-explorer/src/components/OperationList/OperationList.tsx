@@ -4,6 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 
+import { type TypeOperation } from '@dxos/react-ui-explorer';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as Listbox from '@dxos/react-ui/Listbox';
@@ -15,7 +16,6 @@ import * as Tag from '@dxos/react-ui/Tag';
 import type * as Util from '@dxos/react-ui/Util';
 
 import { ExplorerNamespace } from '../../namespace.ts';
-import { type TypeOperation } from '../SchemaDiagram/index.ts';
 import { OperationDetail } from './OperationDetail.tsx';
 
 const DEFAULT_ICON = 'ph--function--regular';

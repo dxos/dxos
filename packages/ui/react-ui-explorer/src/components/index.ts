@@ -2,4 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-export * from './Hypercube/index.ts';
+export * from './ObjectBrowser/index.ts';
+export * from './ObjectCard/index.ts';
+export * from './SchemaBrowser/index.ts';

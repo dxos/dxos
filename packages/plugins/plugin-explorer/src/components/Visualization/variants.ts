@@ -5,6 +5,7 @@
 import { curveCatmullRom, line as d3Line } from 'd3';
 
 import { Obj } from '@dxos/echo';
+import { shortTypename } from '@dxos/react-ui-explorer';
 import {
   CLUSTER_NODE_TYPE_LEAF,
   CLUSTER_NODE_TYPE_ROOT,
@@ -175,12 +176,6 @@ const plexusRelationOf = (edge: GraphLayoutEdge<SpaceGraphNode>, focusId: string
 const typenameGroupOf = (node: GraphLayoutNode<SpaceGraphNode>): string | undefined => {
   const obj = node.data?.data?.object;
   return obj ? (Obj.getTypename(obj) ?? '(untyped)') : undefined;
-};
-
-/** Drop the package prefix from a typename for display: `org.dxos.type.Person` → `Person`. */
-export const shortTypename = (typename: string): string => {
-  const last = typename.split('.').pop() ?? typename;
-  return last.charAt(0).toUpperCase() + last.slice(1);
 };
 
 /** Resolve a leaf's display label from its ECHO object, falling back to node-level metadata. */

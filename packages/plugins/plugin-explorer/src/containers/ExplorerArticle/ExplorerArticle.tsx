@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Database, Entity, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
+import { type BrowserState, HypercubeView, type SchemaBrowserView } from '@dxos/react-ui-explorer';
 import { type TreeNode } from '@dxos/react-ui-graph';
 import { useQueryBuilder } from '@dxos/react-ui-query';
 import * as Button from '@dxos/react-ui/Button';
@@ -20,23 +21,14 @@ import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
 
-import {
-  type BrowserState,
-  type ExplorerArticleVariant,
-  GraphQuery,
-  HypercubeView,
-  type SchemaDiagramView,
-  VARIANTS,
-  Visualization,
-  isVariant,
-} from '#components';
-import { TYPE_SCOPES, type TypeScope, useGraphModel } from '#hooks';
+import { type ExplorerArticleVariant, GraphQuery, VARIANTS, Visualization, isVariant } from '#components';
+import { TYPE_SCOPES, type TypeScope, useExplorerViewState, useGraphModel, useOpenCompanion } from '#hooks';
 import { type Graph } from '#types';
 
+import { OBJECTS_COMPANION, SCHEMA_COMPANION } from '../../constants.ts';
 import { ExplorerNamespace } from '../../namespace.ts';
 import { SpaceBrowser } from './SpaceBrowser.tsx';
 import { SpaceSchema } from './SpaceSchema.tsx';
-import { useExplorerViewState } from './view-state.ts';
 
 /**
  * The article's views: the SVG layouts, the hypercube, which renders cards rather than a projector, the schema, which
@@ -71,7 +63,14 @@ export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph> & 
   viewStateId?: string;
 };
 
-export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateId }: ExplorerArticleProps) => {
+export const ExplorerArticle = ({
+  role,
+  subject,
+  attendableId,
+  variant,
+  db: dbProp,
+  viewStateId,
+}: ExplorerArticleProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [graph] = useObject(subject);
   // The saved query decides which objects are in the graph; a typed query only greys out the rest.
@@ -134,6 +133,18 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
     (typename: string) => updateView(({ browser, ...state }) => ({ ...state, browsed: typename, view: 'browser' })),
     [updateView],
   );
+  const handleTypeSelect = useCallback(
+    // The columns that were kept belong to the type the browser was on.
+    (typename: string) => updateView(({ browser, ...state }) => ({ ...state, browsed: typename })),
+    [updateView],
+  );
+  // The schema and the objects change places: the one the article shows goes beside it, and the other comes in.
+  const openCompanion = useOpenCompanion(attendableId);
+  const handleSwap = useCallback(() => {
+    const toObjects = selected === 'schema';
+    setSelected(toObjects ? 'browser' : 'schema');
+    openCompanion(toObjects ? SCHEMA_COMPANION : OBJECTS_COMPANION);
+  }, [selected, setSelected, openCompanion]);
   const handleBrowserChange = useCallback(
     (browser: BrowserState | undefined) => updateView((state) => ({ ...state, browser })),
     [updateView],
@@ -145,7 +156,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
     [updateView],
   );
   const handleSchemaChange = useCallback(
-    (schema: SchemaDiagramView) => updateView((state) => ({ ...state, schema })),
+    (schema: SchemaBrowserView) => updateView((state) => ({ ...state, schema })),
     [updateView],
   );
 
@@ -267,6 +278,16 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
                 ))}
               </Select.Content>
             </Select.Root>
+            {(selected === 'schema' || selected === 'browser') && (
+              <Button.Root
+                variant='ghost'
+                iconOnly
+                icon='ph--swap--regular'
+                label={t('swap.label')}
+                data-testid='explorer.swap'
+                onClick={handleSwap}
+              />
+            )}
             {selected === 'schema' && (
               <Toolbar.ToggleGroup
                 type='multiple'
@@ -308,6 +329,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
             detailed={view.detailed}
             onDetailedChange={setDetailed}
             onOpen={handleBrowse}
+            onSelect={handleTypeSelect}
           />
         </Panel.Body>
       ) : selected === 'browser' ? (

@@ -1,7 +1,7 @@
 {
   "name": "@dxos/react-ui-explorer",
   "version": "0.17.0",
-  "description": "Navigates an object graph as columns of ancestors, focused objects and descendants.",
+  "description": "Browses the types of a space and the objects in it: a schema diagram, columns of objects, and a hypercube of linked cards.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
   "repository": {
@@ -42,17 +42,34 @@
     "src"
   ],
   "dependencies": {
+    "@dxos/echo": "workspace:*",
+    "@dxos/effect": "workspace:*",
+    "@dxos/graph": "workspace:*",
+    "@dxos/keys": "workspace:*",
+    "@dxos/log": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
+    "@dxos/react-ui-canvas": "workspace:*",
+    "@dxos/react-ui-list": "workspace:*",
     "@dxos/scene": "workspace:*",
-    "@dxos/ui-types": "workspace:*"
+    "@dxos/schema": "workspace:*",
+    "@dxos/ui-types": "workspace:*",
+    "@dxos/util": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "@tanstack/react-virtual": "catalog:"
   },
   "devDependencies": {
+    "@dxos/compute": "workspace:*",
+    "@dxos/echo-client": "workspace:*",
+    "@dxos/echo-orm": "workspace:*",
+    "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",
+    "@dxos/types": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "vite": "catalog:"
@@ -60,6 +77,7 @@
   "peerDependencies": {
     "@dxos/react-ui": "workspace:^",
     "@dxos/ui-theme": "workspace:^",
+    "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

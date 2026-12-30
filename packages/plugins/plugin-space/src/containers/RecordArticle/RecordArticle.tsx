@@ -54,7 +54,7 @@ export const RecordArticle = ({ role, subject, attendableId }: AppSurface.Object
   const icon = schema && Type.getDatabase(schema) != null ? 'ph--cube--regular' : undefined;
   const pluginMissing = usePluginMissing(schema);
 
-  // Keyed by the record, not this article, so the Related companion shares the same filter.
+  // Keyed by the record, not this article, so every view of the record shares the same filter.
   const relatedObjects = useRelatedObjects(db, subject, { references: true, relations: true });
   const { types, items: related, toggle } = useRelatedTypeFilter(relatedObjects, Obj.getURI(subject).toString());
   const singleColumn = related.length === 1;

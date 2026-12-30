@@ -7,9 +7,8 @@ import React, { type ReactNode, useCallback, useEffect, useRef, useState } from 
 
 import { type Database, Filter, type Type } from '@dxos/echo';
 import { Connection } from '@dxos/link';
-import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
-import * as SchemaDiagram from '@dxos/plugin-explorer/SchemaDiagram';
 import { useQuery } from '@dxos/react-client/echo';
+import { type BrowserSource, ObjectBrowser, type ObjectBrowserProps, SchemaBrowser } from '@dxos/react-ui-explorer';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -25,7 +24,7 @@ export type SourceView = (typeof VIEWS)[number];
 const isView = (value: string): value is SourceView => VIEWS.some((view) => view === value);
 
 export type SourceLayoutProps = {
-  source: ColumnBrowser.Source;
+  source: BrowserSource;
   /** The types the schema draws. */
   types: Type.AnyEntity[];
   /** The type the browser opens on, until a box of the schema opens another. */
@@ -38,7 +37,7 @@ export type SourceLayoutProps = {
   status?: ReactNode;
   /** Adds a view that asks the source in GraphQL, of the database the source is mounted into. */
   graphql?: { db: Database.Database; examples: readonly GraphqlExample[] };
-} & Pick<ColumnBrowser.RootProps, 'limit' | 'searchDebounceMs'>;
+} & Pick<ObjectBrowserProps, 'limit' | 'searchDebounceMs'>;
 
 /**
  * The views of a mounted source as the stories of this package show them: a toolbar of tabs over the schema and the
@@ -80,10 +79,10 @@ export const SourceLayout = ({
         </Panel.Header>
         <Panel.Body>
           <Tabs.Content value='schema' classNames='contents'>
-            <SchemaDiagram.Root classNames='h-full' types={types} counts={counts} onOpen={handleOpen} />
+            <SchemaBrowser classNames='h-full' types={types} counts={counts} onOpen={handleOpen} />
           </Tabs.Content>
           <Tabs.Content value='browser' classNames='contents'>
-            <ColumnBrowser.Root
+            <ObjectBrowser
               classNames='h-full'
               source={source}
               typename={typename}

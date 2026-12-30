@@ -34,7 +34,6 @@ export const ObjectMasonryArticle: ComponentType<ObjectMasonryArticleProps> = la
 export const ObjectFormDialog: ComponentType<any> = lazy(() => import('./ObjectFormDialog/index.ts'));
 export const MembersCompanion: ComponentType<any> = lazy(() => import('./MembersCompanion/index.ts'));
 export const RecordArticle: ComponentType<any> = lazy(() => import('./RecordArticle/index.ts'));
-export const RelatedArticle: ComponentType<any> = lazy(() => import('./RelatedArticle/index.ts'));
 export const RenamePopover: ComponentType<any> = lazy(() => import('./RenamePopover/index.ts'));
 export const SchemaContainer: ComponentType<any> = lazy(() => import('./SchemaContainer/index.ts'));
 export const SmallPresenceLive: ComponentType<any> = lazy(() => import('./SmallPresenceLive/index.ts'));

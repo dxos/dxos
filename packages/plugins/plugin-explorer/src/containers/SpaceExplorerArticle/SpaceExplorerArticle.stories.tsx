@@ -178,7 +178,7 @@ export const Keyboard: Story = {
 export const Fields: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const fields = () => canvasElement.querySelectorAll('[data-testid="schema-diagram.field"]').length;
+    const fields = () => canvasElement.querySelectorAll('[data-testid="schema-browser.field"]').length;
     await waitFor(() => expect(fields()).toBeGreaterThan(0), LOAD);
     const toggle = canvas.getByTestId('explorer.schema-detailed');
     await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
@@ -186,7 +186,7 @@ export const Fields: Story = {
     await userEvent.click(toggle);
     await waitFor(() => expect(fields()).toBe(0));
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(canvas.getAllByTestId('schema-diagram.typename').length).toBeGreaterThan(0);
+    await expect(canvas.getAllByTestId('schema-browser.typename').length).toBeGreaterThan(0);
 
     await userEvent.click(toggle);
     await waitFor(() => expect(fields()).toBeGreaterThan(0));

@@ -9,6 +9,7 @@ import * as TypeOptions from '@dxos/app-toolkit/TypeOptions';
 import { Obj } from '@dxos/echo';
 import * as GraphModel from '@dxos/graph/GraphModel';
 import { createContext } from '@dxos/react-hooks';
+import { shortTypename } from '@dxos/react-ui-explorer';
 import {
   type GraphLayout,
   type GraphLayoutNode,
@@ -25,7 +26,7 @@ import { mx } from '@dxos/ui-theme';
 import { type SlottableProps } from '@dxos/ui-types';
 
 import { getNodeFillForObject } from '../../util/index.ts';
-import { type VisualizationVariant, type VisualizationVariantId, getVariant, shortTypename } from './variants.ts';
+import { type VisualizationVariant, type VisualizationVariantId, getVariant } from './variants.ts';
 
 //
 // Context

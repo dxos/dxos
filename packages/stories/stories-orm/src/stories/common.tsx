@@ -12,10 +12,9 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Annotation, Scope as EchoScope, Filter, Obj, Query, Tag, Type } from '@dxos/echo';
 import { type Mount, Projection, ProjectionMount } from '@dxos/echo-orm';
-import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
-import * as SchemaDiagram from '@dxos/plugin-explorer/SchemaDiagram';
 import type * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
 import { type Space, useSpaces } from '@dxos/react-client/echo';
+import { type BrowserSource, SchemaBrowser, createDatabaseSource } from '@dxos/react-ui-explorer';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
@@ -226,7 +225,7 @@ export const SchemaStory = <E,>({ source }: SchemaStoryProps<E>) => {
             </Toolbar.Root>
           </Panel.Header>
           <Panel.Body>
-            <SchemaDiagram.Root classNames='h-full' types={types} badges={badges} />
+            <SchemaBrowser classNames='h-full' types={types} badges={badges} />
           </Panel.Body>
         </Panel.Root>
       ))}
@@ -244,7 +243,7 @@ export const openColumns = <E,>(
   space: Space,
   connect: Effect.Effect<SourceConnection, E, Scope.Scope>,
   { mounted, types, latency }: ColumnsOptions,
-): Effect.Effect<ColumnBrowser.Source, E | Effect.Error<ReturnType<typeof Projection.make>>, Scope.Scope> =>
+): Effect.Effect<BrowserSource, E | Effect.Error<ReturnType<typeof Projection.make>>, Scope.Scope> =>
   Effect.gen(function* () {
     yield* Effect.promise(() => space.waitUntilReady());
     const { adapters, ids } = yield* connect;
@@ -257,7 +256,7 @@ export const openColumns = <E,>(
       spaceId: space.id,
     });
     yield* ProjectionMount.mount(space.db, projection);
-    return ColumnBrowser.createDatabaseSource(space.db, types, {
+    return createDatabaseSource(space.db, types, {
       resolveAddresses: makeAddressResolver(mounted, space.id),
     });
   });
@@ -267,7 +266,7 @@ export const COLUMN_TIMEOUT = { timeout: 30_000 };
 /** The columns on screen, for a `play`. */
 export const drive = (canvasElement: HTMLElement) => {
   const canvas = within(canvasElement);
-  const columnAt = (index: number) => canvas.getAllByTestId('column-browser.column')[index];
+  const columnAt = (index: number) => canvas.getAllByTestId('object-browser.column')[index];
 
   /** Waits for a column to show `source` and list something of the type, and gives its first card. */
   const findCard = async (index: number, source: string, type: string) => {
@@ -280,7 +279,7 @@ export const drive = (canvasElement: HTMLElement) => {
 
   const pick = async (index: number, option: RegExp) => {
     await waitFor(() => expect(columnAt(index)).toBeDefined(), COLUMN_TIMEOUT);
-    await userEvent.click(within(columnAt(index)).getByTestId('column-browser.type'));
+    await userEvent.click(within(columnAt(index)).getByTestId('object-browser.type'));
     await userEvent.click(await within(document.body).findByRole('option', { name: option }, COLUMN_TIMEOUT));
   };
 

@@ -57,6 +57,7 @@
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@dxos/react-ui-editor": "workspace:*",
+    "@dxos/react-ui-explorer": "workspace:*",
     "@dxos/react-ui-query": "workspace:*",
     "@dxos/react-ui-syntax-highlighter": "workspace:*",
     "@dxos/sql-sqlite": "workspace:*",

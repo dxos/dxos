@@ -148,15 +148,6 @@ component RecordArticle
 ```
 
 ```mdl
-component RelatedArticle
-  desc: Companion panel listing objects semantically related to the current subject via ECHO relations.
-  props:
-    subject: Obj.Unknown
-  state:
-    relations: Obj.Unknown[]
-```
-
-```mdl
 component ObjectFormDialog
   desc: Modal dialog that lets the user pick a target and a schema type and fill in a new ECHO object. In `live` mode the object is added to the database before the form opens and removed again on dismissal.
   props:
@@ -2410,6 +2401,13 @@ decision D-161: Builds on [D-159] and [D-160]. A link that arrives while another
   for: user:wittjosiah
   affects: [F-2.7, F-2.9]
   why: Asking about the new link at once replaced the join dialog of the one before it, whose invitation was already used up. An invitation left active admits an editor.
+```
+
+```mdl
+decision D-162: The companion called Related is removed; the schema browser and the object browser of plugin-explorer are the companions in its place.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [RelatedArticle]
 ```
 
 ## Appendix: Extension Definitions

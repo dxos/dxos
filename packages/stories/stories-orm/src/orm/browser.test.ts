@@ -21,9 +21,9 @@ import {
   makeOpenAlexService,
 } from '@dxos/echo-orm/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
 import * as Publication from '@dxos/plugin-openalex/Publication';
+import { type BrowserPage, createDatabaseSource } from '@dxos/react-ui-explorer';
 import { Employer, Organization, Person } from '@dxos/types';
 
 import { mounts, openIds, openSources } from '../testing/index.ts';
@@ -68,9 +68,9 @@ describe('column browser over a mount', () => {
 
   /** A page grows as each source answers, so one that is read for what a later source holds names it in `holds`. */
   const read = async (
-    atom: Atom.Atom<ColumnBrowser.Page | undefined>,
-    holds: (page: ColumnBrowser.Page) => boolean = () => true,
-  ): Promise<ColumnBrowser.Page> => {
+    atom: Atom.Atom<BrowserPage | undefined>,
+    holds: (page: BrowserPage) => boolean = () => true,
+  ): Promise<BrowserPage> => {
     const unmount = registry.mount(atom);
     const page = await vi.waitFor(() => {
       const page = registry.get(atom);
@@ -99,7 +99,7 @@ describe('column browser over a mount', () => {
         spaceId: db.spaceId,
       });
       yield* ProjectionMount.mount(db, projection);
-      return ColumnBrowser.createDatabaseSource(db, TYPES, {
+      return createDatabaseSource(db, TYPES, {
         resolveAddresses: makeAddressResolver(mounted, db.spaceId),
       });
     });
@@ -199,7 +199,7 @@ describe('column browser over a mount', () => {
         Obj.make(Person.Person, { fullName: 'Grace Local', organization: Ref.fromURI(Entity.getURI(mapped)) }),
       );
       await db.flush({ indexes: true, secondaryIndexes: true });
-      const idsOf = ({ entities }: ColumnBrowser.Page) => entities.map(({ id }) => id);
+      const idsOf = ({ entities }: BrowserPage) => entities.map(({ id }) => id);
       const people = await read(
         source.incoming([local, mapped].map(anchorOf), PERSON, 'organization', all),
         (page) => [ada.id, grace.id].every((id) => idsOf(page).includes(id)) && page.entities.length > 2,

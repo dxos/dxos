@@ -5,13 +5,11 @@
 import React, { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Database, Filter, Obj } from '@dxos/echo';
+import { objectStyle, shortTypename } from '@dxos/react-ui-explorer';
 import { Listbox } from '@dxos/react-ui-list';
 import { QueryEditor, type QueryEditorProps } from '@dxos/react-ui-query';
 import * as Popover from '@dxos/react-ui/Popover';
 import { type SpaceGraphModel } from '@dxos/schema';
-
-import { objectStyle } from '../HypercubeView/index.ts';
-import { shortTypename } from '../Visualization/index.ts';
 
 /** Suggestions shown under the field; the rest of the matches stay visible as highlighted nodes. */
 const MAX_SUGGESTIONS = 8;

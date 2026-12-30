@@ -87,13 +87,6 @@ verdict RecordArticle: Shows the object card, related prompts and related object
 ```
 
 ```mdl
-verdict RelatedArticle: The companion lists objects related by references and relations, with a type filter.
-  status: done
-  evidence: [github:dxos/dxos/packages/plugins/plugin-space/src/containers/RelatedArticle/RelatedArticle.tsx#RelatedArticle]
-  tests: [github:dxos/dxos/packages/plugins/plugin-space/src/containers/RelatedArticle/RelatedArticle.stories.tsx]
-```
-
-```mdl
 verdict ObjectFormDialog: Picks a type for a target and fills a new object, in draft or live mode.
   status: done
   evidence: [github:dxos/dxos/packages/plugins/plugin-space/src/containers/ObjectFormDialog/ObjectFormDialog.tsx#ObjectFormDialog, github:dxos/dxos/packages/plugins/plugin-space/src/operations/open-object-form.ts]

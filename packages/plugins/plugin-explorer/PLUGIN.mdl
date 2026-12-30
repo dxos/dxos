@@ -68,8 +68,8 @@ component ExplorerArticle
   desc: |
     Top-level article / section surface for a Graph object.
     Renders one of four SVG layout variants and a toolbar for switching between them.
-    Its Ontology view draws the types of the space, in a SchemaDiagram, rather than its objects.
-    Its Browser view lists the objects of the space, in a ColumnBrowser.
+    Its Ontology view draws the types of the space, in a SchemaBrowser, rather than its objects.
+    Its Browser view lists the objects of the space, in a ObjectBrowser.
   props:
     role: article | section
     subject: Ref<Graph>
@@ -112,12 +112,14 @@ component Visualization
 ```
 
 ```mdl
-component SchemaDiagram
+component SchemaBrowser
   desc: |
     An entity-relationship diagram of a set of types, on a read-only canvas that pans and zooms.
     Laid out in memory by the canvas's lattice mode whenever the types change; nothing is stored.
-    Exported as `@dxos/plugin-explorer/SchemaDiagram`; needs no plugin manager.
+    In the `column` layout it shows one type between the types joined to it, for a pane too narrow for the canvas.
+    Lives in `@dxos/react-ui-explorer`; needs no plugin manager.
   props:
+    layout?: 'canvas' | 'column'      # canvas unless given
     types: Type.AnyEntity[]
     badges?: Record<string, string>   # typename to a short label shown on the type's box
 ```
@@ -126,7 +128,8 @@ component SchemaDiagram
 component ObjectCard
   desc: |
     An object or a relation drawn from the schema of its type: a header, the fields that have a value, and a row for each field
-    that holds a ref or a collection of refs. Subscribes to its own object and loads nothing else. A column of ColumnBrowser is a list of these.
+    that holds a ref or a collection of refs. Subscribes to its own object and loads nothing else. A column of ObjectBrowser is a list of these.
+    Lives in `@dxos/react-ui-explorer`.
   props:
     object: Entity.Unknown
     types?: Type.AnyEntity[]            # give a ref the icon and hue of its target
@@ -140,16 +143,40 @@ component ObjectCard
 ```
 
 ```mdl
-component ColumnBrowser
+component ObjectBrowser
   desc: |
     A row of columns in the manner of the macOS Finder. Each column is a list of ObjectCards under a picker of what to
     list and a search, and the objects selected in one column are what the next starts from. It reads everything
     through a BrowserSource, of which createDatabaseSource(db, types) is the one for a space.
+    In the `column` layout it shows its columns one at a time. Lives in `@dxos/react-ui-explorer`, in one folder with
+    Hypercube, the other way of going from object to object; the two stay separate components.
   props:
     source: BrowserSource
+    layout?: 'columns' | 'column'       # columns unless given
     typename?: string                   # the type the first column opens on
     limit?: number                      # objects in a column, 200 unless given
     searchDebounceMs?: number           # pause in typing before a search is sent, 200 unless given
+```
+
+```mdl
+component SchemaCompanion
+  desc: |
+    SchemaBrowser in its `column` layout as a companion of a plank, under a picker of the type in the middle.
+  props:
+    attendableId?: string               # the plank, whose place in the explorer it shares
+    subject?: Obj.Unknown               # the object the plank shows; none beside a space's Explorer
+    db?: Database.Database              # where there is no object to take it from
+```
+
+```mdl
+component ObjectCompanion
+  desc: |
+    The object browser as a companion of a plank: ObjectBrowser in its `column` layout, or Hypercube with its columns
+    running down, by a toggle in its toolbar.
+  props:
+    attendableId?: string
+    subject?: Obj.Unknown
+    db?: Database.Database
 ```
 
 ## Operations
@@ -268,12 +295,12 @@ feat F-4: Node Interaction
 ```
 
 ```mdl
-feat F-5: Schema Diagram
-  uses: [SchemaDiagram, ExplorerArticle, SchemaModel, SchemaCardinality]
+feat F-5: Schema Browser
+  uses: [SchemaBrowser, ExplorerArticle, SchemaModel, SchemaCardinality]
 
   req F-5.1:
     when: the Ontology view of ExplorerArticle is selected
-    then: SchemaDiagram draws the user-facing types that active plugins contribute and those stored in the space, with the relations that join two of them
+    then: SchemaBrowser draws the user-facing types that active plugins contribute and those stored in the space, with the relations that join two of them
 
   req F-5.2:
     when: a plugin that contributes types is enabled or disabled
@@ -295,6 +322,8 @@ feat F-5: Schema Diagram
   req F-5.16: A step from one box to another, by a click or an arrow key, pans the canvas at one zoom.
   req F-5.17: Home goes to the whole diagram in one move, and a box that is clicked lands at the centre of the canvas as it is once the operations list has opened or closed.
   req F-5.18: A toggle in the toolbar of the schema view switches the boxes between listing their fields, on a larger lattice, and not; until the viewer chooses, a few types list them and many do not, and the choice is kept with the viewer's place in the explorer.
+  req F-5.19: In the `column` layout SchemaBrowser shows one type in the middle, with the types that refer to it above and the types it refers to below, each named with the properties that join them; a click on one of those, or on the type of a ref field, puts that type in the middle.
+  req F-5.20: The `column` layout opens on the selected type, or on the type with the most edges when none is selected.
 ```
 
 ```mdl
@@ -316,8 +345,8 @@ feat F-6: Object Card
 ```
 
 ```mdl
-feat F-7: Column Browser
-  uses: [ColumnBrowser, ObjectCard, ExplorerArticle]
+feat F-7: Object Browser
+  uses: [ObjectBrowser, ObjectCard, ExplorerArticle]
 
   req F-7.1: The Browser view of ExplorerArticle shows the objects of the space in columns of one width that fill its height and scroll sideways; a new column scrolls into view.
   req F-7.2: The picker of the first column offers every object type, and it opens on the type that has the most objects.
@@ -342,6 +371,7 @@ feat F-7: Column Browser
   req F-7.13:
     when: the only selected card of a column, or its selected ref row, is clicked or entered again
     then: the column has no selection, and the columns after it are removed
+  req F-7.16: In the `column` layout the browser shows one column at a time at the width of its pane, under a bar that says which column it is of how many and steps to the one before and the one after; the left and right arrows step too.
 ```
 
 ```mdl
@@ -358,7 +388,7 @@ feat F-8: Space Explorer
 
 ```mdl
 feat F-9: Operations of a Type
-  uses: [SchemaDiagram, OperationList]
+  uses: [SchemaBrowser, OperationList]
 
   req F-9.1:
     when: a type's box is clicked in the Ontology view
@@ -400,6 +430,22 @@ feat F-10: Toolbar
   req F-10.9: Clearing the text, by the reset button or by hand, shows every box bright and leaves the pan and zoom as they are.
   req F-10.10: A column's type selector is as wide as the column.
   req F-10.11: The view selector lists Ontology, Browser and Hypercube first, in that order, then the graph layouts.
+```
+
+```mdl
+feat F-11: Companions
+  uses: [SchemaCompanion, ObjectCompanion, ExplorerArticle]
+
+  req F-11.1: Every ECHO object, and each space's Explorer node, has a Schema companion and an Objects companion.
+  req F-11.2: Beside an object the Schema companion opens on the type of the object, and the Objects companion on the object itself as Hypercube shows it.
+  req F-11.3: A toggle in the Objects companion switches between columns and Hypercube; the choice is kept with the viewer's place. Beside the Explorer node it opens on columns.
+  req F-11.4: Beside the Explorer node the article and the companions are on one type: a type chosen in the schema, in the article or in the companion, is the type the object browser lists, and the type the first column lists is the one the schema companion has in the middle.
+  req F-11.5:
+    when: the swap button is pressed, in the toolbar of the Ontology or the Browser view or in a companion beside the Explorer node
+    then: the article shows the other of the schema and the object browser, and the companion shows the one the article had
+  req F-11.6:
+    when: the browse button of the type in the Schema companion is pressed
+    then: the Objects companion opens on that type
 ```
 
 ## Acceptance
@@ -1173,6 +1219,87 @@ decision D-70: The 24-box threshold of [F-5.8] is what the diagram shows until t
   for: user:richburdon
   affects: [F-5.8]
   why: [F-5.8] still read as a rule for every diagram, against the toggle of [F-5.18].
+```
+
+```mdl
+decision D-71: SchemaDiagram becomes SchemaBrowser and ColumnBrowser becomes ObjectBrowser; both move to `@dxos/react-ui-explorer`, each in a folder of its own, with the code that reads the database.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [SchemaBrowser, ObjectBrowser, F-5, F-7]
+```
+
+```mdl
+decision D-72: Hypercube is in the folder of ObjectBrowser, as another way of navigating objects. Hypercube and the column browser stay separate components; how to merge them, perhaps as two view modes over something common, is decided later.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [ObjectBrowser]
+```
+
+```mdl
+decision D-73: SchemaBrowser, ObjectBrowser and Hypercube each have a story of the full article view and one of the companion view. A companion is narrow, so the companion view is a single column: Hypercube uses its flow down, and SchemaBrowser shows one main schema in the centre with a way to show and navigate to the related schemas.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-5.19, F-7.16, SchemaBrowser, ObjectBrowser]
+```
+
+```mdl
+decision D-74: The plugin defines companions for the schema browser and the object browser. The Explorer node of a space shows a companion at the same time as its article, and the schema browser in the article with the object browser in the companion can be toggled with the other way round.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-11, SchemaCompanion, ObjectCompanion, ExplorerArticle]
+```
+
+```mdl
+decision D-75: The schema browser and the object browser are the companions of whatever is open anywhere in Composer, in place of the companion called Related.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-11.1]
+```
+
+```mdl
+decision D-76: ObjectCard, the schema model and the short name of a type move with the browsers that draw with them. Fills in [D-71].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ObjectCard, SchemaBrowser, ObjectBrowser]
+  why: ObjectBrowser lists ObjectCards and both read the schema model, so the plugin would otherwise be a dependency of the package they moved to.
+```
+
+```mdl
+decision D-77: The single column of SchemaBrowser lists the types that refer to the main type above it and the types it refers to below it, and opens on the type with the most edges. Fills in [D-73].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.19, F-5.20]
+  why: The direction of a ref is what the canvas shows with its links, which a list keeps by the side it is on.
+  rejected: One list of every joined type, which loses the direction; a canvas zoomed to one box, whose neighbours a narrow pane cuts off.
+```
+
+```mdl
+decision D-78: The single column of ObjectBrowser shows one of its columns at a time, with steps to the one before and after. Fills in [D-73].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.16]
+  why: A selection may hold several cards, so the browser cannot tell when the viewer is done choosing and ready to move on.
+  rejected: Moving to the next column as soon as a card is selected.
+```
+
+```mdl
+decision D-79: The Objects companion holds both ways of navigating objects behind a toggle, and opens on Hypercube beside an object and on columns beside the Explorer node. Fills in [D-72] and [D-75].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.2, F-11.3]
+  why: Hypercube starts from one object, which is what a plank shows; the columns start from a type, which is what the Explorer is on.
+```
+
+```mdl
+decision D-80: The toggle of [D-74] is a swap button, in the article's toolbar and in each companion beside the Explorer node, and both sides are on one type. Fills in [D-74].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.4, F-11.5, F-11.6]
 ```
 
 ## Appendix: Extension Definitions
