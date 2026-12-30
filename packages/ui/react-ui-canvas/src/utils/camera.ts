@@ -280,6 +280,12 @@ export type CameraAnimation = {
 };
 
 /**
+ * The way a camera goes between two views: `arc` zooms out over a long distance and back in, so both ends are seen on
+ * the way; `straight` keeps to the zooms of its ends, for a step between neighbours where a zoom out is a flicker.
+ */
+export type CameraPath = 'arc' | 'straight';
+
+/**
  * Animate between cameras, over `fixedDuration` ms or a time fitted to the distance. Given the `velocity` of a move
  * already under way it carries on at that speed into the new target, so rapid steps read as one motion. A duration of
  * 0 lands on the target at the next frame.
@@ -292,12 +298,15 @@ export const animateCamera = (
   done?: () => void,
   fixedDuration?: number,
   velocity?: CameraVelocity,
+  path: CameraPath = 'arc',
 ): CameraAnimation => {
   const interpolate = interpolateCamera(from, to, viewport);
   const duration = fixedDuration ?? Math.min(MAX_ANIMATION_MS, Math.max(MIN_ANIMATION_MS, interpolate.duration));
+  // A curve from rest is a straight line through the views, which is the path with no zoom of its own.
+  const leaving = velocity ?? (path === 'straight' ? STILL : undefined);
   const curve =
-    velocity && duration > 0
-      ? retargetCamera(from, velocity, to, viewport, duration)
+    leaving && duration > 0
+      ? retargetCamera(from, leaving, to, viewport, duration)
       : (t: number) => interpolate(easeInOut(t));
   const start = performance.now();
   let frame = 0;

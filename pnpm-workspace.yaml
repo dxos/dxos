@@ -466,6 +466,7 @@ catalog:
   glsl-curl-noise2: ^0.0.4
   glsl-noise: ^0.0.0
   glslify: ^7.1.1
+  graphql: ^17.1.0
   handlebars: 4.7.8
   happy-dom: ^20.0.0
   hash-wasm: ^4.12.0

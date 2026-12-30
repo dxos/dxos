@@ -34,6 +34,7 @@ export const withLatency = (adapter: SourceAdapter.SourceAdapter, latency: numbe
     query: (request) => delay(adapter.query(request)),
     mutate: (mount, mutations) => delay(adapter.mutate(mount, mutations)),
     limits: () => adapter.limits(),
+    ...(adapter.joinless !== undefined && { joinless: adapter.joinless }),
   };
 };
 

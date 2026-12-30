@@ -3,7 +3,6 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 
 import { Database, Filter, Obj } from '@dxos/echo';
 import { Repo } from '@dxos/types';
@@ -32,9 +31,15 @@ export const toRepoDescriptor = (repo: GitHubApi.GitHubRepo): RepoDescriptor => 
   defaultBranch: repo.default_branch ?? undefined,
 });
 
-/** The space's repository at these coordinates, if it holds one. */
+/** GitHub reads owner and repository names without regard to letter case. */
+const sameRepo = (left: Pick<Repo.Repo, 'owner' | 'name'>, right: Pick<Repo.Repo, 'owner' | 'name'>): boolean =>
+  left.owner.toLowerCase() === right.owner.toLowerCase() && left.name.toLowerCase() === right.name.toLowerCase();
+
+/** The space's repository at these coordinates, whatever their letter case, if it holds one. */
 export const findRepo = (owner: string, name: string) =>
-  Database.query(Filter.type(Repo.Repo, { owner, name })).first.pipe(Effect.map(Option.getOrUndefined));
+  Database.query(Filter.type(Repo.Repo)).run.pipe(
+    Effect.map((repos) => repos.find((repo) => sameRepo(repo, { owner, name }))),
+  );
 
 /**
  * The space's `Repo` for a GitHub repository, added when the space holds none: matched by its GitHub
@@ -47,7 +52,7 @@ export const ensureRepo = Effect.fn('ensureRepo')(function* (repo: RepoDescripto
   if (byKey) {
     return byKey;
   }
-  const byCoordinates = repos.find((candidate) => candidate.owner === repo.owner && candidate.name === repo.name);
+  const byCoordinates = repos.find((candidate) => sameRepo(candidate, repo));
   if (byCoordinates) {
     Obj.update(byCoordinates, (byCoordinates) => {
       Obj.getMeta(byCoordinates).keys.push({ source: GITHUB_SOURCE, id: repo.id });

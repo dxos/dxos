@@ -4,6 +4,27 @@ Session-logged rules for agents. Append a dated section per session (newest firs
 
 ---
 
+## 2026-12-29 — plugin-explorer, plugin-connector, plugin-github (ORM mount)
+
+- Canvas links sharing a gutter are nudged `grid` px apart (`Nudge.nudge` in `react-ui-canvas/src/utils/route.ts`); pick a `grid` of which no whole number is half the gutter, or the outer links ride the box edges.
+- A link's width comes from the style set, not `GraphModel` edge `overrides` (the content handler keeps only colour and stroke); pass `themes={createThemeRegistry({ styleSets })}` to `Canvas.Root`.
+- A read-only `Canvas.Root` draws no background grid (`ViewportBackground`).
+- A gesture that both resizes a canvas and moves its camera: change the layout first, then fit a frame later (`fitWhenSettled`); the canvas measures its element when the fit runs.
+- Step between canvas nodes with `navigation.fitNodes(ids, { path: 'straight' })`; the default arc zooms out and in.
+- No `title` attribute on canvas node cards; show the full typename as a subdued, truncated row at the foot, without `dxn:` or a version.
+- A read-only detail panel is `Form.Root readonly` > `Form.Viewport width='full'` > `Form.Content` > `Form.FieldSet label=…` (the title) with `Form.Field label=…` rows; a name/type signature inside it stays a two-column grid (`<dl>`), not one `Form.Field` per field. Do not give a child of a `Form.FieldSet` `col-span-full`: it runs into the gutter rails.
+- A detail panel gets its own component and story (`OperationDetail`), not markup inside the list that shows it.
+- A side column whose subject is already marked in the main view carries no header repeating it.
+
+- A per-space navtree node with no stored object: `AppGraphBuilder.createExtension` with `match: AppNodeMatcher.whenSpace` and `url: { key, kind: 'singleton', path: [] }`; its surface filters on `AppSurface.literal(AppSurface.Article, <node type>)` and reads the space from `data.properties.space` (plugin-explorer's `spaceExplorer`).
+- `Position.first` is shared by a space's Home, its Settings section and any node added beside them, so their order is extension load order, not a pinned one.
+- Operations of the active plugins: `Hooks.useCapabilities(Capabilities.OperationHandler)` then `set.definitions()`; each has `meta`, `input` and `output`. This is a capability hook, so it lives in a container, with the matching done by a pure helper a component can import (`getTypeOperations`).
+- An empty, loading or failed message is `Status.Empty` from `@dxos/react-ui/Status`; react-ui has no `./Empty` subpath.
+- A dialog shared by several connectors takes its noun from the connector (`ConnectorSync.targetsLabel`), not from a string written for one of them.
+- A pick-many list marks rows with `Listbox.ItemIcon` holding `ph--circle--regular` (`tone='subtle'`) or `ph--check-circle--regular` (`valence='success'`), and carries no select-all or select-none buttons.
+- A story's play function waits for the element it needs (`waitFor` around the lookup), not for the first element of that kind: boxes and rows arrive as the space's queries answer.
+- When the user picks an option that the agent can carry out (restart a server it started), carry it out; do not hand it back.
+
 ## 2026-12-08 — plugin-registry (space Services page)
 
 - A grid of cards with its own `columns` (`CardGrid`, `PluginList`) lays out only as a direct child of a `Layout.Container gutter='md'`; under `Panel.Body` with no Container between, it takes the panel's gutter tracks and cards collapse into slivers when the column narrows.

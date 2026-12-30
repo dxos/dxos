@@ -1,0 +1,22 @@
+layer: library
+language: typescript
+tags:
+  - ts-vite-build
+  - ts-test
+  - pack
+tasks:
+  build:
+    deps:
+      - ~:#prebuild
+  prebuild-lezer:
+    command: pnpm exec lezer-generator --typeScript ./src/oql.grammar -o ./src/gen/oql.ts
+    inputs:
+      - src/oql.grammar
+    outputs:
+      - src/gen/oql.terms.ts
+      - src/gen/oql.ts
+    tags:
+      - prebuild
+  test:
+    deps:
+      - ~:#prebuild

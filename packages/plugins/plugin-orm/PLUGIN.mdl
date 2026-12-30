@@ -66,8 +66,9 @@ feat F-2: Skill for a source
   uses: [Source]
 
   req F-2.1: `MountSkill.make` builds the skill of a source from its name, what it is and the types of its rows.
-  req F-2.2: The skill adds no operation. Its one tool is the space's object query, which reaches a mount when it is
-    given a typename.
+  req F-2.2: The skill's first tool is the space's object query, which reaches a mount when it is given a typename.
+    A source may add operations of its own (`operations`) and the sections of the instructions that explain them
+    (`guide`); a source that adds none has the query alone.
   req F-2.3: The instructions name each typename, say that a typename is needed, and say to ask the source before a
     web search.
 ```
@@ -162,6 +163,15 @@ decision D-5: A view reads the fields of a completed object when `complete` ends
   why: A mapped object is plain data that `Obj.fromJSON` makes, with no subscribers, so setting a field on it
     re-renders nothing. In Composer the abstract was read and set, and the article did not show it. Fills in [D-4].
     Amends F-3.2.
+```
+
+```mdl
+decision D-6: The skill of a source may hold operations of its own beside the space's query, with a guide to them.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.2]
+  why: GitHub's skill gains a GraphQL tool, and the common instructions and the query tool stay in one place for every source. Amends F-2.2.
 ```
 
 ## Appendix: Extension Definitions

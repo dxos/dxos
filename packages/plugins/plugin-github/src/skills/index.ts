@@ -3,3 +3,4 @@
 //
 
 export * as GitHubSkill from './GitHubSkill.ts';
+export * as GitHubMountSkill from './GitHubMountSkill.ts';

@@ -118,6 +118,8 @@ export type ConnectorSync = {
    * root (e.g. Google Contacts).
    */
   targetTypename?: string;
+  /** Plural noun the targets dialog names the remote targets by (e.g. `repositories`); absent means "targets". */
+  targetsLabel?: string;
   /** Discover remote targets reachable from a connection (multi-target connectors). */
   getTargets?: Operation.Definition<GetSyncTargetsInput, GetSyncTargetsOutput>;
   /** Create an empty local root object so a binding can be created eagerly. */

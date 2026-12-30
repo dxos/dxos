@@ -14,6 +14,16 @@ export type AnchorTarget = {
   iconClassNames?: string;
   /** Names the icon when it says something the label does not, e.g. a task's status. */
   iconLabel?: string;
+  /** A second glyph after the label, e.g. a pull request's approval; `null` removes the one shown. */
+  badge?: AnchorBadge | null;
+};
+
+/** A glyph that says something of its own beside an anchor's icon. */
+export type AnchorBadge = {
+  icon: string;
+  classNames?: string;
+  /** Says what the glyph stands for, on hover and to a screen reader. */
+  label: string;
 };
 
 /** Reports what the chip's target says about itself, now and on every change, until the returned function is called. */
@@ -37,6 +47,13 @@ export const createAnchorIcon = (icon: string, classNames?: string, label?: stri
     element.setAttribute('role', 'img');
     element.setAttribute('aria-label', label);
   }
+  return element;
+};
+
+const createAnchorBadge = ({ icon, classNames, label }: AnchorBadge): HTMLElement => {
+  const element = createAnchorIcon(icon, classNames, label);
+  element.classList.replace('me-1', 'ms-1');
+  element.title = label;
   return element;
 };
 
@@ -84,6 +101,7 @@ export class AnchorWidget extends WidgetType {
     let icon = this._icon && root.appendChild(createAnchorIcon(this._icon.icon, this._icon.classNames));
     // The label lives in its own node so a resolved label replaces it without removing the icon.
     const label = root.appendChild(document.createTextNode(this._label));
+    let badge: HTMLElement | undefined;
     const show = (target: AnchorTarget) => {
       if (target.label) {
         label.textContent = target.label;
@@ -97,6 +115,10 @@ export class AnchorWidget extends WidgetType {
           root.insertBefore(next, label);
         }
         icon = next;
+      }
+      if (target.badge !== undefined) {
+        badge?.remove();
+        badge = target.badge ? root.appendChild(createAnchorBadge(target.badge)) : undefined;
       }
     };
     if (this._watch) {
