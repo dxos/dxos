@@ -28,8 +28,8 @@ import {
   SCHEMA_COMPANION,
   SCHEMA_COMPANION_DATA,
 } from '../constants.ts';
-import { explorerViewAspect } from '../hooks/useExplorerViewState.ts';
 import { ExplorerNamespace } from '../namespace.ts';
+import { ontologyLayerAspect } from '../ontology-layer.ts';
 
 // Singletons: a label built again on each evaluation makes the graph emit the node again, which mounts its article again.
 const ONTOLOGY_LABEL = ['ontology.label', { ns: ExplorerNamespace.key }] as const;
@@ -152,7 +152,7 @@ export default Capability.makeModule(
           }
           // The lines are this viewer's choice, kept where the article reads it, so the companions follow the article.
           const [viewState] = get(viewStateCapabilityAtom);
-          const view = viewState ? get(viewState.atom(explorerViewAspect, node.id)) : {};
+          const view = viewState ? get(viewState.atom(ontologyLayerAspect, node.id)) : {};
           return Effect.succeed(makeBrowserCompanions(node.properties.space, { omit: getOntologyOmitted(view) }));
         },
       }),

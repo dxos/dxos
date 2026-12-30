@@ -23,7 +23,7 @@ import * as Select from '@dxos/react-ui/Select';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { TYPE_SCOPES, type TypeScope, useExplorerViewState, useOperationSignatures } from '#hooks';
+import { TYPE_SCOPES, type TypeScope, useExplorerViewState, useOntologyLayer, useOperationSignatures } from '#hooks';
 
 import { DATABASE_SEGMENT } from '../../constants.ts';
 import { ExplorerNamespace } from '../../namespace.ts';
@@ -103,17 +103,18 @@ export const OntologyArticle = ({ role, attendableId, db }: OntologyArticleProps
     [handleSelect, databasePath, updateDatabaseView, invoke],
   );
 
-  const layer: SchemaGraphLayer = view.layer ?? 'semantic';
+  const [layerState, setLayerState] = useOntologyLayer(attendableId);
+  const layer: SchemaGraphLayer = layerState.layer ?? 'semantic';
   const operations = useOperationSignatures();
   const handleLayerChange = useCallback(
     (value: string) => {
       const next = LAYERS.find((layer) => layer.value === value)?.value;
       // One of the two is always on, so pressing the one that is on changes nothing.
       if (next) {
-        updateView((state) => ({ ...state, layer: next }));
+        setLayerState({ layer: next });
       }
     },
-    [updateView],
+    [setLayerState],
   );
 
   // What the diagram shows where the viewer has not chosen, which depends on how many types it draws.

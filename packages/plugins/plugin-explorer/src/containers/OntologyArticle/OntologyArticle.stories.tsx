@@ -11,7 +11,7 @@ import { invariant } from '@dxos/invariant';
 import { type Space, useSpaces } from '@dxos/react-client/echo';
 import { Loading } from '@dxos/react-ui/testing';
 
-import { useExplorerViewState } from '#hooks';
+import { useOntologyLayer } from '#hooks';
 import { translations } from '#translations';
 
 import { getOntologyOmitted, makeBrowserCompanions } from '../../capabilities/app-graph-builder.ts';
@@ -21,7 +21,7 @@ import { OntologyArticle } from './OntologyArticle.tsx';
 
 /** The ontology of a space with the companions the plugin gives its node. */
 const Plank = ({ space }: { space: Space }) => {
-  const [{ layer }] = useExplorerViewState(space.id);
+  const [{ layer }] = useOntologyLayer(space.id);
   const companions = useMemo(
     () => makeBrowserCompanions(space, { omit: getOntologyOmitted({ layer }) }),
     [space, layer],

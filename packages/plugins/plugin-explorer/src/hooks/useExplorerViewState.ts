@@ -9,6 +9,8 @@ import { useManagerOptional, useViewState, useViewStateActions } from '@dxos/rea
 import { ViewState } from '@dxos/react-ui-attention/types';
 import { BrowserState, SchemaBrowserView } from '@dxos/react-ui-explorer';
 
+import { type OntologyLayerState, ontologyLayerAspect } from '../ontology-layer.ts';
+
 const ExplorerViewStateSchema = Schema.Struct({
   /** The view that is shown; the article's first when unset or no longer one. */
   view: Schema.optional(Schema.String),
@@ -18,8 +20,6 @@ const ExplorerViewStateSchema = Schema.Struct({
   browsed: Schema.optional(Schema.String),
   browser: Schema.optional(BrowserState),
   schema: Schema.optional(SchemaBrowserView),
-  /** What the lines of the ontology are; the types' refs and relations when unset. */
-  layer: Schema.optional(Schema.Literals(['semantic', 'kinetic'])),
   /** Whether the schema's boxes list their fields; unset until the viewer chooses. */
   detailed: Schema.optional(Schema.Boolean),
 });
@@ -55,4 +55,15 @@ export const useExplorerViewState = (contextId: string | undefined): [ExplorerVi
   const { update } = useViewStateActions(explorerViewAspect, contextId);
   const [own, setOwn] = useState<ExplorerViewState>({});
   return manager && contextId ? [kept, update] : [own, setOwn];
+};
+
+/** The layer an ontology is on, which lasts while the article is mounted where nothing provides view state. */
+export const useOntologyLayer = (
+  contextId: string | undefined,
+): [OntologyLayerState, (state: OntologyLayerState) => void] => {
+  const manager = useManagerOptional();
+  const kept = useViewState(ontologyLayerAspect, contextId);
+  const { set } = useViewStateActions(ontologyLayerAspect, contextId);
+  const [own, setOwn] = useState<OntologyLayerState>({});
+  return manager && contextId ? [kept, set] : [own, setOwn];
 };
