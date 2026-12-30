@@ -968,9 +968,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             ? {
                 notes: (reason: RestateReason, seen: readonly Message.Message[]) =>
                   Effect.map(
-                    Effect.forEach(extensions, ({ name, restate }) =>
-                      restate
-                        ? Effect.map(restate(reason), (texts) => notesNotInView(name, texts, seen))
+                    Effect.forEach(extensions, (extension) =>
+                      extension.restate
+                        ? Effect.map(extension.restate(reason), (texts) => notesNotInView(extension.name, texts, seen))
                         : Effect.succeed([]),
                     ),
                     (restated) => {
