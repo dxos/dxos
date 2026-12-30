@@ -403,6 +403,15 @@ export const createDevtoolsExtension = (appGraphAtom: Atom.Atom<AppCapabilities.
                       icon: 'ph--identification-badge--regular',
                     },
                   }),
+                  AppGraphNode.make({
+                    id: Devtools.nodeId(Devtools.Agent.Sessions),
+                    data: Devtools.Agent.Sessions,
+                    type: Devtools.id,
+                    properties: {
+                      label: ['sessions.label', { ns: DevtoolsNamespace.key }],
+                      icon: 'ph--tree-structure--regular',
+                    },
+                  }),
                 ],
               }),
               AppGraphNode.make({

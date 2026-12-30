@@ -23,7 +23,8 @@ const config: Plugin.PluginConfig = Plugin.config({
       to the floating debug panel — grouped into Client, HALO, ECHO, Mesh, and EDGE sub-sections —
       exposing panel views for config, storage, logs, diagnostics, identity, devices, feeds,
       objects, schemas, automerge internals, network topology, EDGE workflows, and invocation
-      traces, all driven by the @dxos/devtools component library.
+      traces, all driven by the @dxos/devtools component library, and the agents, sessions and
+      threads of the active space.
 
       Additional utilities include an app-graph inspector, a ToolsExplorer connected to the DXOS MCP
       introspect service, and a globalThis helper for manual storage-version testing.
