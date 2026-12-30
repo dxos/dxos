@@ -31,6 +31,7 @@ import {
   PluginPrompt,
   PluginUrlPrompt,
   QuestionSurface,
+  SessionInspector,
   SpaceAssistantSettings,
   SpaceHomePrompt,
   ThreadCard,
@@ -202,6 +203,12 @@ export default Capability.makeModule(() =>
         filter: Surface.makeFilter(AssistantSurface.ThreadCard),
         component: ThreadCard,
         props: ({ data }) => data,
+      }),
+      Surface.create({
+        id: 'sessionInspector',
+        filter: Surface.makeFilter(AssistantSurface.SessionInspector),
+        component: SessionInspector,
+        props: ({ data: { space } }) => ({ space }),
       }),
       Surface.create({
         id: 'question',
