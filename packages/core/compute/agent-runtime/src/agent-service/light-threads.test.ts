@@ -515,6 +515,48 @@ describe('light threads (scripted)', () => {
   }
 
   it.live(
+    'a thread whose request has no text is listed without a title, not by what the agent said',
+    Effect.fnUntraced(
+      function* (_) {
+        managingRequests.length = 0;
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        gateStarted = started;
+        gateRelease = release;
+        const session = yield* AgentService.createSession({ skills: [GateSkill] });
+        yield* session.submitPrompt([
+          { _tag: 'image', source: { type: 'base64', mediaType: 'image/png', data: 'iVBORw0KGgo=' } },
+        ]);
+        yield* Deferred.await(started);
+        yield* session.submitPrompt('Which threads are running?');
+        yield* waitFor(session.feed, (view) => view.lanes[1]?.status === 'done');
+        const view = yield* read(session.feed, Reducer.thread);
+        yield* Deferred.succeed(release, undefined);
+        yield* session.waitForCompletion();
+
+        // The agent's own words are what the thread is doing now, never what it was asked.
+        const listed = managingRequests.map(({ prompt }) => JSON.stringify(prompt.content)).join('\n');
+        expect(listed).toContain(`- ${view.lanes[0].id} [running] untitled; latest: `);
+        expect(listed).toContain(`- ${view.lanes[1].id} (this thread) [running] Which threads are running?`);
+      },
+      Effect.provide(
+        managingLayer((request) => {
+          managingRequests.push(request);
+          return request.text.includes('You are thread')
+            ? { parts: [afterTool(request) ? text('One other.') : toolCall(Lanes.THREAD_LIST, {})] }
+            : {
+                parts: afterTool(request)
+                  ? [text('A cat.')]
+                  : [text('I am inspecting the image.'), toolCall(Skill.toolName(Gate), { label: 'image' })],
+              };
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
     'a thread stops another, whose prompt is not answered again',
     Effect.fnUntraced(
       function* (_) {
