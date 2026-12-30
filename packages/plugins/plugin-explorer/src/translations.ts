@@ -42,6 +42,7 @@ export const translations = [
         'view.schema.label': 'Ontology',
         'view.browser.label': 'Browser',
         'view.label': 'View',
+        'schema.detailed.label': 'Show fields',
         'type-scope.label': 'Types',
         'type-scope.populated.label': 'Types with objects',
         'type-scope.user.label': 'User types',

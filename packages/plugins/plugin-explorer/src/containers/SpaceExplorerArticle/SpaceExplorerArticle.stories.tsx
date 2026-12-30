@@ -174,6 +174,25 @@ export const Keyboard: Story = {
   },
 };
 
+/** The toggle switches the boxes between listing their fields and not; the story's few types list them at first. */
+export const Fields: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const fields = () => canvasElement.querySelectorAll('[data-testid="schema-diagram.field"]').length;
+    await waitFor(() => expect(fields()).toBeGreaterThan(0), LOAD);
+    const toggle = canvas.getByTestId('explorer.schema-detailed');
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
+
+    await userEvent.click(toggle);
+    await waitFor(() => expect(fields()).toBe(0));
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(canvas.getAllByTestId('schema-diagram.typename').length).toBeGreaterThan(0);
+
+    await userEvent.click(toggle);
+    await waitFor(() => expect(fields()).toBeGreaterThan(0));
+  },
+};
+
 /** Searching the types dims the boxes that are not found, and Home clears the search. */
 export const Search: Story = {
   play: async ({ canvasElement }) => {

@@ -294,6 +294,7 @@ feat F-5: Schema Diagram
   req F-5.15: Links that share a gutter run side by side inside it; none runs over a box or along its edge.
   req F-5.16: A step from one box to another, by a click or an arrow key, pans the canvas at one zoom.
   req F-5.17: Home goes to the whole diagram in one move, and a box that is clicked lands at the centre of the canvas as it is once the operations list has opened or closed.
+  req F-5.18: A toggle in the toolbar of the schema view switches the boxes between listing their fields, on a larger lattice, and not; until the viewer chooses, a few types list them and many do not, and the choice is kept with the viewer's place in the explorer.
 ```
 
 ```mdl
@@ -1119,6 +1120,25 @@ decision D-64: A move the diagram makes is to where the canvas will be once the 
   by: user:richburdon
   affects: [F-5.17, SchemaDiagram]
   why: Home zoomed out and then panned to the centre, and a clicked box was off centre until it was clicked again: each move was made for the canvas's size before the list changed it.
+```
+
+```mdl
+decision D-65: The viewer chooses whether the schema's boxes list their fields.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-5.18, SchemaDiagram, ExplorerArticle]
+  why: The diagram chose by the number of types alone, so a space with many types could not show the fields of any, nor a small one be drawn compactly.
+```
+
+```mdl
+decision D-66: The toggle is one button in the article's toolbar, beside the choice of types, pressed while the fields are shown. Fills in [D-65].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.18, ExplorerArticle]
+  why: The toolbar holds the schema view's other choices, and the canvas, which is read-only, has no controls of its own.
+  rejected:
+    - A control drawn over the canvas: it would cover boxes, and be the canvas's only one.
 ```
 
 ## Appendix: Extension Definitions

@@ -420,6 +420,10 @@ export type SchemaDiagramProps = Util.ThemedClassName<{
   /** Where the diagram opens; read when it mounts, and reported as the viewer moves. */
   view?: SchemaDiagramView;
   onViewChange?: (view: SchemaDiagramView) => void;
+  /** Whether the boxes list their fields, on a larger lattice; where unset, a few types do and many do not. */
+  detailed?: boolean;
+  /** Called with whether the boxes list their fields, which a host that leaves `detailed` unset does not know. */
+  onDetailedChange?: (detailed: boolean) => void;
 }>;
 
 /**
@@ -438,6 +442,8 @@ export const SchemaDiagram = ({
   search = '',
   view,
   onViewChange,
+  detailed: detailedProp,
+  onDetailedChange,
 }: SchemaDiagramProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const model = useMemo(() => createSchemaModel(types), [types]);
@@ -445,10 +451,16 @@ export const SchemaDiagram = ({
     () => (search.trim() ? new Set(searchEntities(model.entities, search)) : undefined),
     [model, search],
   );
-  const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
+  const detailed = detailedProp ?? isDetailed(model.entities);
+  useEffect(() => onDetailedChange?.(detailed), [detailed, onDetailedChange]);
+  const document = useMemo(() => layoutSchema(model, schemaNodes, detailed), [model, detailed]);
   // Kept outside the canvas, which is made again for another set of types.
   const focusRef = useRef<Focus>(undefined);
-  const drawing = useMemo(() => model.entities.map(({ id }) => id).join(), [model]);
+  // The same types on the other lattice are another drawing, with a camera of its own.
+  const drawing = useMemo(
+    () => [detailed ? 'detailed' : 'compact', ...model.entities.map(({ id }) => id)].join(),
+    [model, detailed],
+  );
   const cameraKey = useMemo(() => hashOf(drawing), [drawing]);
   const handleCameraChange = useCallback(
     (camera: { x: number; y: number; zoom: number }) => {
@@ -465,7 +477,7 @@ export const SchemaDiagram = ({
       entities: new Map(model.entities.map((entity) => [entity.id, entity])),
       badges,
       counts,
-      detailed: isDetailed(model.entities),
+      detailed,
       onOpen,
       onFocus: (id: string) => {
         focusRef.current = { id };
@@ -474,7 +486,7 @@ export const SchemaDiagram = ({
       onSelect,
       matches,
     }),
-    [model, badges, counts, onOpen, selected, onSelect, matches],
+    [model, badges, counts, detailed, onOpen, selected, onSelect, matches],
   );
 
   if (model.entities.length === 0) {
