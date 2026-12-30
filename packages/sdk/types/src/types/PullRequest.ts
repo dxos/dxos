@@ -144,6 +144,7 @@ export const Approval = Schema.Struct({
   /** The verdicts that make it so, newest first. */
   verdicts: Schema.Array(Verdict),
 });
+/** A decoded {@link Approval}. */
 export interface Approval extends Schema.Schema.Type<typeof Approval> {}
 
 /** What the stored reviews say, or undefined when nobody approved or asked for changes. */
@@ -169,6 +170,7 @@ export type ReviewState = Approval['state'] | 'pending' | 'unreviewed';
 
 /** The review mark every pull request carries, answered or not. */
 export type ReviewMark = {
+  /** What the mark says. */
   state: ReviewState;
   /** The state in a few words, for a tag beside its icon. */
   label: string;
