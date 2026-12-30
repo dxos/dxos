@@ -59,10 +59,13 @@ export const database = (options: DatabaseOptions): Layer.Layer<SqlClient.SqlCli
       const service = yield* SqlService;
       const connection = makeConnection(service, name);
       const transactionAcquirer = Effect.gen(function* () {
-        const { transaction } = yield* service.begin({ database: name });
-        const state: TransactionState = { id: transaction, open: true };
-        yield* Effect.addFinalizer(() =>
-          state.open ? service.rollback({ transaction }).pipe(Effect.ignore) : Effect.void,
+        // Begun without interruption: a transaction nobody rolls back holds the host's lock until it times out.
+        const state = yield* Effect.acquireRelease(
+          Effect.map(service.begin({ database: name }), ({ transaction }): TransactionState => ({
+            id: transaction,
+            open: true,
+          })),
+          ({ id, open }) => (open ? service.rollback({ transaction: id }).pipe(Effect.ignore) : Effect.void),
         );
         return makeConnection(service, name, state);
       });

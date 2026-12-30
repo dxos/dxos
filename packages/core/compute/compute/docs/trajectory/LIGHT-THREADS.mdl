@@ -121,8 +121,10 @@ feat F-1: Start a light thread for a prompt sent while the agent works
     then: the prompt runs as a turn on main, as it does today
 
   req F-1.4:
-    when: as many light threads are running as the limit allows (default 3)
-    then: the prompt stays queued, in order, and starts when a thread ends
+    when: a prompt is sent while as many light threads run as the limit allows (default 3), not counting those that wait
+      for another
+    then: the prompt stays queued, in order, and starts when a thread ends or begins to wait; a thread whose wait is over
+      goes on at once, so more may run for a while than the limit
 ```
 
 ```mdl
@@ -208,7 +210,8 @@ feat F-4: Show threads in the chat
 
   req F-4.4:
     when: a lane waits on another lane
-    then: its header says so, with the other lane's colour
+    then: its header says so, with the other lane's colour and its title, cut to a short width so the lane's own title
+      keeps the space; the icon, the colours and the time never shrink, in a narrow column too
 
   req F-4.5:
     when: a thread's title is shown in the chat
@@ -328,6 +331,75 @@ feat F-8: Delegate to subagents in background threads
     when: a subagent thread opens
     then: its lane is in the background from the start (a card), and it does not send the delegating lane to the
       background
+```
+
+```mdl
+feat F-11: Threads never deadlock
+
+  req F-11.1:
+    when: a turn calls `thread_wait` on a thread that waits for the caller's, directly or through others
+    then: the wait is refused at once; the result names the threads that already wait for this one and says to finish
+      the request or hand it over
+
+  req F-11.2:
+    when: waits recorded at the same moment, by any tabs or processes, close a circle
+    then: the thread whose `threadWait` has the greatest event id gives way with the same result, and the others go on;
+      the rule reads the events alone, so every reader names the same thread
+
+  req F-11.3:
+    when: a turn waits for a thread that has ended, or that no turn runs in and nothing is queued for, a message from
+      another thread included
+    then: the wait ends within seconds and returns what the thread did, not at the timeout
+
+  req F-11.4:
+    when: threads or subagents that wait hold every slot
+    then: a thread, a subagent or a prompt that is queued still starts, as a waiting thread counts against no limit and a
+      prompt that finds no slot does not hold up a subagent behind it
+
+  req F-11.5:
+    when: a turn calls `thread_wait` several times side by side
+    then: the waits run one after another, so the log shows each thread's one current wait
+
+  req F-11.6:
+    when: two threads took up the same request
+    then: neither may wait for the other
+```
+
+```mdl
+feat F-12: One process runs a chat's threads
+
+  req F-12.1:
+    when: a chat has a process in several tabs of a browser
+    then: one of them at a time takes up prompts and runs threads, so each prompt is answered once
+
+  req F-12.2:
+    when: the tab that runs a chat closes
+    then: what it left waits, as with one tab, until a person sends to the chat or the chat is opened anew; a turn that
+      was cut off then runs again in its thread
+
+  req F-12.3:
+    when: a person stops a chat
+    then: the turns and queued prompts of that tab end, and no other tab goes on with them; what another tab runs goes on
+
+  req F-12.4:
+    when: a chat is stopped, opened, or revived when the app starts, and no other tab runs it
+    then: every turn this device began that is still open and that no queued prompt goes on with ends, on main, in a fork
+      or in a thread; a light thread joins what it did to main and a subagent its answer, while a fork, which waits for
+      a person, stays open
+
+  req F-12.5:
+    when: another tab, or another device, runs a turn or a thread of the chat
+    then: nothing done here ends it: not opening the chat, not a prompt, not a stop
+
+  req F-12.6:
+    when: a process cannot tell whether another tab runs the chat, as the browser has no locks or refuses them
+    then: it ends no turn or thread it finds open and does not run its prompt again; a new prompt still gets its answer
+
+  req F-12.7:
+    when: a device cannot read its record of what it began
+    then: it ends and runs again only what this process began, and looks again until the record can be read; then its own
+      cut-off prompts run, or are dropped where the chat was opened anew or stopped; no queued prompt left from before
+      that start or stop runs until it is known whose it is
 ```
 
 ## Scenarios
@@ -1239,4 +1311,115 @@ decision D-69: A lane's title leaves out text the system wrote and shows a link 
   for: user:dmaretskyi
   affects: [F-4.6]
   why: The mode note comes before every request, and an image's address fills the title's 80 characters, so neither told two threads apart.
+```
+
+```mdl
+decision D-70: Threads never deadlock: no set of threads may wait for each other, directly or through others.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-11]
+  why: Two threads of one chat waited for each other until the 20-minute timeout, and held two of its three slots.
+```
+
+```mdl
+decision D-71: A wait that would close a circle is refused, and of waits recorded at once the latest gives way. A turn waits for one thread at a time, a thread nothing works on for five seconds counts as ended, and a waiting thread takes no slot. Fills in [D-70].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4, F-11]
+  why: The check before a wait misses one recorded at the same moment, so it runs again after the write, by a rule every reader applies alike.
+  rejected:
+    - A shorter timeout, which ends waits that are fine and still holds a deadlock for as long.
+    - Every thread of a circle giving way, since the others can still get the result they wait for.
+```
+
+```mdl
+decision D-72: A tab holds a lock on a chat while it runs the chat's queue. One that finds it held waits if it was sent something, and otherwise does nothing. Where there are no tabs, nothing is locked.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.1, F-12.2]
+  why: Every tab revives the processes saved in the browser, so two tabs each answered every prompt. The browser frees the lock of a tab that dies.
+  rejected:
+    - A lease in the feed, which another tab may read too late.
+    - Reviving the process in one tab only, as the others could then not take a prompt.
+    - Another tab going on by itself when the owner closes, and a stop that reaches other tabs, left for later: more than the fix needs.
+```
+
+```mdl
+decision D-73: Turns and threads left open are ended when the chat is stopped, opened or revived, by a process that holds its lock.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.4]
+  why: A turn or thread no process runs read as running for good, and a thread could wait for it.
+  rejected:
+    - Hiding old threads in the chat, which would leave them running for the model and the scheduler.
+```
+
+```mdl
+decision D-74: The title of the thread waited for is cut to a fixed width, and a narrow row drops the words "Waiting for", which the hourglass says.
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.4]
+  why: A long title took the room of the thread's own.
+```
+
+```mdl
+decision D-75: A process ends what looks abandoned only when it holds the chat's lock. A browser without locks counts as one where another tab may be at work, a server as one where none is.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.4, F-12.5, F-12.6]
+  why: Ending the turn of a live tab loses work, while a dead turn that stays open only reads as running. The lock has no lease that a throttled tab or a machine that sleeps could let run out.
+  rejected:
+    - Asking the other tabs for a sign of life, which a throttled tab gives too late.
+    - Treating a browser without locks as one tab, which ended turns that were alive.
+```
+
+```mdl
+decision D-76: Each device keeps a record of the prompts, turns and threads it began, in the store of the browser that its tabs share. What is open and not in it is another device's, and is left alone.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.3, F-12.4, F-12.5]
+  why: The lock reaches the tabs of one browser, so a free lock says nothing about a phone or a second browser that runs a turn of the same chat.
+  rejected:
+    - Naming the device on each event, a change of the stored format that older events would lack.
+    - Ending a turn that has been silent for long, as replication may only be slow.
+```
+
+```mdl
+decision D-77: The limit on threads that run at once is one of admission: a thread whose wait is over goes on without a slot.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4, F-11.4]
+  why: Making it wait for a slot again could leave threads waiting for each other's slots, the deadlock the rule removes.
+```
+
+```mdl
+decision D-78: A stop withdraws what is queued before its tab lets go of the chat, so it ends no turn that another tab begins then.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.3, F-12.5]
+  why: Withdrawing after the lock was free ended a turn that a waiting tab had begun in that time, as both tabs are one device to the record of [D-76].
+  rejected:
+    - Withdrawing after the lock is free, but only what this tab took up, which lets the waiting tab run again the prompt that was stopped.
+```
+
+```mdl
+decision D-79: Where the record of [D-76] fails to answer, a turn that this process did not begin may be another device's and is left alone until a later read. A host that keeps no record goes on with every open turn.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.5, F-12.7]
+  why: A failed read counted every open turn as this device's, so the prompt of a turn alive elsewhere ran again and ended it. A host without a record is alone with the chat and must resume its own turn after a restart.
+  rejected:
+    - Treating a host without a record alike, which would leave a hosted agent's cut-off turn for good.
+    - Looking a fixed number of times, after which this device's own prompt would wait for the next one.
+    - Dropping a queued prompt that may be this device's, which would lose one another device wrote.
+    - Running it, as other queued prompts are, which would answer a prompt the person stopped.
 ```

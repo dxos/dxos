@@ -9,6 +9,7 @@ import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as Ref from 'effect/Ref';
 import * as SqlClient from 'effect/sql/SqlClient';
 import * as SqlError from 'effect/sql/SqlError';
 import { describe, test } from 'vitest';
@@ -162,6 +163,39 @@ describe('SqlService', () => {
       }),
     );
     expect(hostRows).toEqual([{ entry: 'kept' }]);
+  });
+
+  test('a client interrupted while its transaction begins leaves none open', async ({ expect }) => {
+    const rolledBack = await run(
+      Effect.gen(function* () {
+        const service = yield* SqlService.SqlService;
+        const begun = yield* Deferred.make<void>();
+        const rolledBack = yield* Ref.make(0);
+        const answer = yield* Deferred.make<void>();
+        const client = yield* inDatabase(
+          'a',
+          Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(sql`SELECT 1`)),
+        ).pipe(
+          Effect.provideService(SqlService.SqlService, {
+            ...service,
+            rollback: (request) =>
+              service.rollback(request).pipe(Effect.tap(() => Ref.update(rolledBack, (count) => count + 1))),
+            // The host has begun it, and its answer is still on the way.
+            begin: (request) =>
+              service
+                .begin(request)
+                .pipe(Effect.tap(() => Effect.andThen(Deferred.succeed(begun, undefined), Deferred.await(answer)))),
+          }),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(begun);
+        const interrupted = yield* Fiber.interrupt(client).pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(answer, undefined);
+        yield* Fiber.join(interrupted);
+        return yield* Ref.get(rolledBack);
+      }),
+    );
+    expect(rolledBack).toEqual(1);
   });
 
   test('releases ownership when an object is dropped', async ({ expect }) => {

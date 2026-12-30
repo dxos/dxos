@@ -235,6 +235,10 @@ export type Lane = {
   readonly purpose?: string;
   /** The lane this one is waiting for (`threadWait`). */
   readonly waitingOn?: Trajectory.ThreadId;
+  /** The `threadWait` that recorded it: of lanes that wait for each other, the one with the latest gives way. */
+  readonly waitEvent?: Trajectory.EventId;
+  /** The lane that had already taken up the request this one began with, when two processes answered it at once. */
+  readonly twinOf?: Trajectory.ThreadId;
   /** Whether another lane was running at some point while this one was. */
   readonly overlapped?: boolean;
   /** The lanes that were running when this one opened. */
@@ -281,6 +285,8 @@ type MutableView = {
   running: Set<Trajectory.ThreadId>;
 };
 
+const NOT_WAITING = { waitingOn: undefined, waitEvent: undefined };
+
 const isRunning = (lane: Lane) => lane.status === 'running' || lane.status === 'waiting';
 
 const updateLane = (view: MutableView, id: Trajectory.ThreadId | undefined, update: (lane: Lane) => Lane): boolean => {
@@ -298,6 +304,34 @@ const updateLane = (view: MutableView, id: Trajectory.ThreadId | undefined, upda
   return true;
 };
 
+/**
+ * The lanes that wait for each other in a circle `lane` is part of, starting with it; empty when there is none. A lane
+ * waits for one other at a time, so it is in one circle at most.
+ */
+export const waitCycle = (view: ThreadView, lane: Trajectory.ThreadId): readonly Lane[] => {
+  const byId = new Map(view.lanes.map((lane) => [lane.id, lane]));
+  const cycle = new Map<Trajectory.ThreadId, Lane>();
+  let next = byId.get(lane);
+  while (next?.status === 'waiting' && next.waitingOn !== undefined && !cycle.has(next.id)) {
+    cycle.set(next.id, next);
+    next = byId.get(next.waitingOn);
+  }
+  return next?.id === lane && cycle.has(lane) ? [...cycle.values()] : [];
+};
+
+/**
+ * The lane of a circle that gives way: the one whose wait was recorded last. Decided from the events alone, so every
+ * tab and process that reads them names the same one.
+ */
+export const givesWay = (cycle: readonly Lane[]): Trajectory.ThreadId | undefined =>
+  cycle.reduce<Lane | undefined>(
+    (latest, lane) =>
+      latest === undefined || `${lane.waitEvent ?? ''}/${lane.id}` > `${latest.waitEvent ?? ''}/${latest.id}`
+        ? lane
+        : latest,
+    undefined,
+  )?.id;
+
 /** Records a thread or turn opening: a lane of its own on main, or a member of its parent's lane. */
 const openLane = (
   view: MutableView,
@@ -314,7 +348,7 @@ const openLane = (
     if (parentLane !== undefined) {
       view.laneOf[id] = parentLane;
       // A lane that runs another turn (after a wait, or for a queued prompt) is running again.
-      updateLane(view, parentLane, (existing) => ({ ...existing, status: 'running', waitingOn: undefined }));
+      updateLane(view, parentLane, (existing) => ({ ...existing, status: 'running', ...NOT_WAITING }));
     }
     return parentLane !== undefined;
   }
@@ -375,7 +409,7 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
       });
       // A message after a wait means the lane is working again.
       updateLane(view, lane, (existing) =>
-        existing.status === 'waiting' ? { ...existing, status: 'running', waitingOn: undefined } : existing,
+        existing.status === 'waiting' ? { ...existing, status: 'running', ...NOT_WAITING } : existing,
       );
       return true;
     }
@@ -394,13 +428,13 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
       const lane = laneOfThread(view, turn);
       const laneIndex = lane === undefined ? undefined : view.laneIndex.get(lane);
       if (turn !== undefined && lane !== turn && laneIndex !== undefined && view.lanes[laneIndex].kind === 'fork') {
-        return updateLane(view, lane, (existing) => ({ ...existing, status: 'done', waitingOn: undefined }));
+        return updateLane(view, lane, (existing) => ({ ...existing, status: 'done', ...NOT_WAITING }));
       }
       return turn !== undefined && view.laneOf[turn] === turn
         ? updateLane(view, turn, (lane) => ({
             ...lane,
             status: payload.finishReason === 'error' ? 'failed' : 'done',
-            waitingOn: undefined,
+            ...NOT_WAITING,
           }))
         : false;
     }
@@ -409,7 +443,7 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
       const index = thread === undefined ? undefined : view.laneIndex.get(thread);
       if (thread === undefined || index === undefined || view.lanes[index].kind !== 'fork') {
         return thread !== undefined && view.laneOf[thread] === thread
-          ? updateLane(view, thread, (lane) => ({ ...lane, status: 'done', waitingOn: undefined }))
+          ? updateLane(view, thread, (lane) => ({ ...lane, status: 'done', ...NOT_WAITING }))
           : false;
       }
       // A fork joins main only when a person merges it, so main shows the merge: its conclusion as one message.
@@ -428,7 +462,7 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
         ...lane,
         status: 'done',
         merged: payload.mode,
-        waitingOn: undefined,
+        ...NOT_WAITING,
       }));
     }
     case 'threadClose': {
@@ -438,7 +472,7 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
         ? updateLane(view, thread, (lane) => ({
             ...lane,
             status: failed ? 'failed' : 'done',
-            waitingOn: undefined,
+            ...NOT_WAITING,
           }))
         : false;
     }
@@ -447,15 +481,19 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
         ...lane,
         status: 'waiting',
         waitingOn: view.laneOf[payload.on] ?? payload.on,
+        waitEvent: event.id,
       }));
     case 'promptConsume': {
       // A second consume of the same message lost the claim, so the message stays where the first one put it.
       const index = items.findLastIndex((item) => item.id === payload.message && item.status === 'queued');
+      const lane = laneOfThread(view, threadOf(event));
       if (index === -1) {
-        return false;
+        const taken = items.findLast((item) => item.id === payload.message && item.status === 'consumed')?.lane;
+        return taken !== undefined && taken !== lane
+          ? updateLane(view, lane, (existing) => ({ ...existing, twinOf: taken }))
+          : false;
       }
       const [item] = items.splice(index, 1);
-      const lane = laneOfThread(view, threadOf(event));
       items.push({ ...item, thread: threadOf(event), ...(lane !== undefined ? { lane } : {}), status: 'consumed' });
       return true;
     }
@@ -964,6 +1002,8 @@ const ThreadViewSchema = Schema.Struct({
       created: Schema.String,
       purpose: Schema.optional(Schema.String),
       waitingOn: Schema.optional(Trajectory.ThreadId),
+      waitEvent: Schema.optional(Trajectory.EventId),
+      twinOf: Schema.optional(Trajectory.ThreadId),
       overlapped: Schema.optional(Schema.Boolean),
       beside: Schema.optional(Schema.Array(Trajectory.ThreadId)),
       backgrounded: Schema.optional(Schema.Boolean),

@@ -11,6 +11,7 @@ import { Message } from '@dxos/types';
 
 import * as Alarm from './Alarm.ts';
 import * as Legacy from './Legacy.ts';
+import * as Origins from './Origins.ts';
 import * as TrajectoryStore from './TrajectoryStore.ts';
 
 /**
@@ -21,6 +22,18 @@ export interface PendingState {
   pendingMessages: Message.Message[];
   /** Alarms that have neither fired nor been cancelled, earliest `wakeAt` first. */
   pendingAlarms: Alarm.Alarm[];
+  /**
+   * Prompts of open turns left out of `pendingMessages`, as the record of what this device began could not be read
+   * (see `Origins`): they may be owed a reply, which a later read tells.
+   */
+  unread: Trajectory.EventId[];
+}
+
+/** What of a chat's pending prompts is this device's. */
+export interface OwnPending {
+  own: Message.Message[];
+  /** Prompts, queued or of open turns, that may be this device's, as the record that tells could not be read. */
+  unread: Trajectory.EventId[];
 }
 
 /**
@@ -44,18 +57,30 @@ export class SessionStore {
   /**
    * Reconstructs {@link PendingState} from the cached session and thread reductions.
    */
-  loadPending(feed: Feed.Feed): Effect.Effect<PendingState, never, Database.Service> {
+  loadPending(
+    feed: Feed.Feed,
+    {
+      interrupted: withInterrupted = true,
+    }: {
+      /** Whether a prompt whose turn is still open counts; not so for a reader that cannot tell a dead turn from a live one. */
+      interrupted?: boolean;
+    } = {},
+  ): Effect.Effect<PendingState, never, Database.Service> {
     return Effect.gen(function* () {
       const { state: session } = yield* TrajectoryStore.load(feed, Reducer.session);
       const { state: thread } = yield* TrajectoryStore.load(feed, Reducer.thread);
       const queued = new Map(thread.items.map((item) => [item.id, item]));
       // A message whose turn never ended (its process died mid-turn) is owed a reply, so it stays pending.
-      const open = new Set(session.turns);
-      const interrupted = thread.items.filter(
-        (item) => item.status === 'consumed' && item.thread !== undefined && open.has(item.thread),
-      );
+      // One another device began is that device's to answer.
+      const origins = yield* Origins.locate(feed, withInterrupted ? session.turns : []);
+      const promptsOf = (turns: readonly Trajectory.ThreadId[]) =>
+        thread.items.filter(
+          (item) => item.status === 'consumed' && item.thread !== undefined && turns.includes(item.thread),
+        );
+      const interrupted = promptsOf(session.turns.filter((turn) => !Origins.mayBeElsewhere(origins, turn)));
+      const unread = promptsOf(session.turns.filter((turn) => origins.unread.has(turn))).map(({ id }) => id);
       const pendingMessages = [
-        ...interrupted.map(toQueuedMessage),
+        ...(withInterrupted ? interrupted.map(toQueuedMessage) : []),
         ...session.queue.flatMap((id) => {
           const item = queued.get(id);
           return item ? [toQueuedMessage(item)] : [];
@@ -66,7 +91,20 @@ export class SessionStore {
           Obj.make(Alarm.Alarm, { id: alarm.id, wakeAt: alarm.wakeAt, message: alarm.message, created: '' }),
         )
         .sort((left, right) => left.wakeAt - right.wakeAt);
-      return { pendingMessages, pendingAlarms };
+      return { pendingMessages, pendingAlarms, unread };
+    });
+  }
+
+  /** What of {@link loadPending} this device may withdraw, as another one still runs what it queued itself. */
+  loadOwn(feed: Feed.Feed): Effect.Effect<OwnPending, never, Database.Service> {
+    return Effect.gen({ self: this }, function* () {
+      const { pendingMessages, unread } = yield* this.loadPending(feed);
+      const { state: session } = yield* TrajectoryStore.load(feed, Reducer.session);
+      const origins = yield* Origins.locate(feed, session.queue);
+      return {
+        own: pendingMessages.filter(({ id }) => !Origins.mayBeElsewhere(origins, id)),
+        unread: [...unread, ...session.queue.filter((id) => origins.unread.has(id))],
+      };
     });
   }
 
@@ -110,7 +148,7 @@ export class SessionStore {
     /** The fork the message is queued in; main when absent. */
     thread?: Trajectory.ThreadId,
   ): Effect.Effect<Message.Message, never, Database.Service> {
-    return TrajectoryStore.append(feed, [
+    const queue = TrajectoryStore.append(feed, [
       Trajectory.make({
         id: message.id,
         payload: {
@@ -123,7 +161,10 @@ export class SessionStore {
         created: message.created,
         thread,
       }),
-    ]).pipe(Effect.as(message));
+    ]);
+    return Effect.all([queue, Origins.record(feed, [message.id])], { concurrency: 'unbounded' }).pipe(
+      Effect.as(message),
+    );
   }
 
   /**

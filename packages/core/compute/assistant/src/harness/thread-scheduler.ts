@@ -37,7 +37,10 @@ export type Tenant = {
 };
 
 export type ThreadingOptions = {
-  /** Light threads that run at once, besides the turn on main. */
+  /**
+   * How many light threads there may be, besides the turn on main, for another one to start. One that waits for another
+   * thread does not count and goes on once that ends, so for a time more than this may run.
+   */
   readonly limit?: number;
   /** Other agents sharing the chat; with any, every prompt runs in a light thread, so each lane has an owner. */
   readonly tenants?: readonly Tenant[];
@@ -82,6 +85,8 @@ export type LaneRunner<R> = {
   readonly posted: (message: Message.Message) => Posted | undefined;
   /** The subagent thread `message` was delegated to, which runs it; none for a person's prompt. */
   readonly delegated: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
+  /** The threads that wait for another one, which count against no limit: what they wait for may need the slot. */
+  readonly waiting: Effect.Effect<ReadonlySet<Trajectory.ThreadId>, never, R>;
   /** Whether the turn answering `message` has begun and taken it up, so a light thread opened now sees it. */
   readonly started: (message: Message.Message) => Effect.Effect<boolean, never, R>;
 };
@@ -101,7 +106,8 @@ type Finished = { readonly id: string; readonly thread?: Trajectory.ThreadId; re
  * main, and a prompt that arrives while lanes run opens a light thread, up to `limit` of them; the rest wait in order.
  * A task delegated to a subagent runs in the thread it was delegated to, up to `limit` subagents besides, and a prompt
  * sent into a fork runs in the fork, one at a time. A message one thread sent another runs in that thread once its
- * turn has ended, before the thread merges. When a thread's turn ends the runner merges it into main if its
+ * turn has ended, before the thread merges. A thread that waits for another one counts against no limit, so waiting
+ * threads never keep out the one they wait for. When a thread's turn ends the runner merges it into main if its
  * merge policy says so. `wake` signals a new prompt; a lane that fails fails the run once the others have ended.
  */
 export const runLanes = <R>(
@@ -199,6 +205,7 @@ export const runLanes = <R>(
           ...waiting.filter((message) => runner.posted(message) !== undefined),
           ...waiting.filter((message) => runner.posted(message) === undefined),
         ];
+        const idle = queue.length > 0 ? yield* runner.waiting : new Set<Trajectory.ThreadId>();
         for (const message of queue) {
           const posted = runner.posted(message);
           if (posted !== undefined) {
@@ -218,7 +225,7 @@ export const runLanes = <R>(
           const subagent = resumed === undefined ? yield* runner.delegated(message) : undefined;
           const fork = resumed === undefined && subagent === undefined ? yield* runner.forked(message) : undefined;
           const lights = [...running.values()].filter(
-            (thread) => thread !== undefined && !subagents.has(thread) && !forks.has(thread),
+            (thread) => thread !== undefined && !subagents.has(thread) && !forks.has(thread) && !idle.has(thread),
           ).length;
           if (resumed !== undefined) {
             yield* start(message, resumed);
@@ -232,7 +239,7 @@ export const runLanes = <R>(
             yield* start(message, fork);
           } else if (subagent !== undefined) {
             // Its thread is already open; subagents run beside the light threads, which they do not count against.
-            if (subagents.size >= limit) {
+            if ([...subagents].filter((thread) => !idle.has(thread)).length >= limit) {
               continue;
             }
             subagents.add(subagent);
@@ -248,7 +255,8 @@ export const runLanes = <R>(
             yield* awaitStarted;
             yield* start(message, yield* runner.open(message));
           } else {
-            break;
+            // Not the end of the queue: a subagent behind this prompt has slots of its own, and a thread may wait for it.
+            continue;
           }
         }
       }

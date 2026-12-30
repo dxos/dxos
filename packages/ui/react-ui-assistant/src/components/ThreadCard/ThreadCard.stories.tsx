@@ -3,6 +3,8 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import React from 'react';
+import { expect } from 'storybook/test';
 
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
@@ -48,5 +50,41 @@ export const Waiting: Story = {
       started,
     },
     lines,
+  },
+};
+
+/** Both titles longer than the row: the thread keeps its own, and the other's is cut short. */
+export const WaitingLongTitles: Story = {
+  args: {
+    lane: {
+      id: 'repository-access',
+      hue: 'amber',
+      title: 'Check whether the agent can read the private repository from this machine',
+      status: 'waiting',
+      waitingOn: { hue: 'sky', title: 'Give the agent access to the repository and list what it can read there' },
+      started,
+    },
+    lines,
+  },
+};
+
+/** The same row in a narrow plank. */
+export const WaitingNarrow: Story = {
+  args: WaitingLongTitles.args,
+  decorators: [
+    (Story) => (
+      <div className='w-80'>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvas, canvasElement }) => {
+    const own = await canvas.findByText(/^Check whether/);
+    const other = canvas.getByText(/^Give the agent/);
+    // Both are cut short, the thread's own the least, and the other one not to a letter.
+    await expect(other.clientWidth).toBeGreaterThan(60);
+    await expect(own.clientWidth).toBeGreaterThan(other.clientWidth);
+    const row = canvasElement.querySelector('[data-lane-status]');
+    await expect(row?.scrollWidth).toBe(row?.clientWidth);
   },
 };

@@ -44,6 +44,7 @@ describe('runLanes', () => {
           interrupted: () => Effect.succeed(undefined),
           posted: (message) => (message === posted ? { thread: fork, taken: false } : undefined),
           delegated: () => Effect.succeed(undefined),
+          waiting: Effect.succeed(new Set()),
           started: () => Effect.succeed(true),
         },
         { wake: yield* Queue.sliding<void>(1) },
@@ -80,6 +81,7 @@ describe('runLanes', () => {
           interrupted: () => Effect.sync(() => (dead ? { thread } : undefined)),
           posted: () => undefined,
           delegated: () => Effect.succeed(undefined),
+          waiting: Effect.succeed(new Set()),
           started: () => Effect.succeed(true),
         },
         { wake: yield* Queue.sliding<void>(1) },
@@ -112,11 +114,45 @@ describe('runLanes', () => {
           interrupted: () => Effect.sync(() => (dead ? {} : undefined)),
           posted: () => undefined,
           delegated: () => Effect.succeed(undefined),
+          waiting: Effect.succeed(new Set()),
           started: () => Effect.succeed(true),
         },
         { limit: 1, wake: yield* Queue.sliding<void>(1) },
       );
       expect(ran.toSorted()).toEqual(['first', 'fourth', 'second', 'third']);
+    }),
+  );
+
+  it.live('a prompt that finds no slot does not keep a subagent behind it waiting', () =>
+    Effect.gen(function* () {
+      const child = Trajectory.ThreadId.make('child');
+      const [main, light, late, task] = ['main', 'light', 'late', 'task'].map(prompt);
+      const queue = [main, light];
+      const childRan = yield* Deferred.make<void>();
+      const ran: string[] = [];
+      yield* runLanes(
+        {
+          pending: Effect.sync(() => [...queue]),
+          run: Effect.fnUntraced(function* (message) {
+            ran.push(Message.extractText(message));
+            if (message === light) {
+              // Its slot is the only one, and the prompt ahead of the task it waits for finds none.
+              queue.push(late, task);
+            }
+            yield* message === task ? Deferred.succeed(childRan, undefined) : Deferred.await(childRan);
+          }),
+          open: (message) => Effect.succeed(Trajectory.ThreadId.make(message.id)),
+          merge: () => Effect.void,
+          forked: () => Effect.succeed(undefined),
+          interrupted: () => Effect.succeed(undefined),
+          posted: () => undefined,
+          delegated: (message) => Effect.succeed(message === task ? child : undefined),
+          waiting: Effect.succeed(new Set()),
+          started: () => Effect.succeed(true),
+        },
+        { limit: 1, wake: yield* Queue.sliding<void>(1) },
+      );
+      expect(ran).toEqual(['main', 'light', 'task', 'late']);
     }),
   );
 });

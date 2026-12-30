@@ -32,6 +32,132 @@ const TestLayer = TestDatabaseLayer({
 });
 
 describe('TrajectoryStore', () => {
+  it.live('a thread waits neither for itself nor for a thread that waits for it', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      yield* Feed.append(feed, [
+        Trajectory.make({
+          payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'hello' }] },
+          sender: { role: 'user' },
+        }),
+      ]);
+      const [first, second, third] = yield* Effect.forEach(['first', 'second', 'third'], (purpose) =>
+        TrajectoryStore.openLightThread(feed, { purpose }),
+      );
+      expect(yield* TrajectoryStore.waitForThread(feed, { turn: first, on: first })).toContain(
+        'cannot wait for itself',
+      );
+
+      // No turn runs in these threads, which on its own would end the waits.
+      const wait = (turn: Trajectory.ThreadId, on: Trajectory.ThreadId) =>
+        TrajectoryStore.waitForThread(feed, { turn, on, idle: Number.POSITIVE_INFINITY }).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+      const untilWaiting = (turn: Trajectory.ThreadId, on: Trajectory.ThreadId) =>
+        TrajectoryStore.load(feed, Reducer.thread).pipe(
+          Effect.repeat({
+            until: ({ state }) => state.lanes.some(({ id, waitingOn }) => id === turn && waitingOn === on),
+          }),
+        );
+      const firstWait = yield* wait(first, second);
+      const secondWait = yield* wait(second, third);
+      yield* untilWaiting(first, second);
+      yield* untilWaiting(second, third);
+
+      // The third is waited for through the second.
+      expect(yield* TrajectoryStore.waitForThread(feed, { turn: third, on: first })).toContain('would never end');
+      // Refused before it is recorded, so no reader ever sees the circle.
+      const waits = (yield* TrajectoryStore.read(feed)).filter(({ payload }) => payload._tag === 'threadWait');
+      expect(waits).toHaveLength(2);
+      yield* TrajectoryStore.closeThread(feed, third);
+      yield* Fiber.join(secondWait);
+      yield* TrajectoryStore.closeThread(feed, second);
+      yield* Fiber.join(firstWait);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('processes that took up the same request do not wait for each other', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      const prompt = Trajectory.make({
+        payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'status report' }] },
+        sender: { role: 'user' },
+      });
+      yield* Feed.append(feed, [prompt]);
+      const [first, twin, third] = yield* Effect.forEach(['first', 'twin', 'third'], (purpose) =>
+        Effect.gen(function* () {
+          const thread = yield* TrajectoryStore.openLightThread(feed, { purpose });
+          const turn = yield* TrajectoryStore.beginTurn(feed, { thread });
+          const source = Message.make({ sender: { role: 'user' }, blocks: [] });
+          yield* TrajectoryStore.append(feed, TrajectoryStore.promptEvents(source, turn, { message: prompt.id }));
+          return thread;
+        }),
+      );
+      for (const [turn, on] of [
+        [first, twin],
+        [twin, first],
+        [twin, third],
+        [third, twin],
+      ]) {
+        expect(yield* TrajectoryStore.waitForThread(feed, { turn, on })).toContain('answers the same request');
+      }
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('a wait does not end while a message between threads is still queued', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      const queue = (name?: string) =>
+        Trajectory.make({
+          payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'hello' }] },
+          sender: { role: 'user', ...(name !== undefined ? { name } : {}) },
+        });
+      yield* TrajectoryStore.append(feed, [queue()]);
+      const own = yield* TrajectoryStore.openLightThread(feed, { purpose: 'own' });
+      const other = yield* TrajectoryStore.openLightThread(feed, { purpose: 'other' });
+      const post = queue(TrajectoryStore.BETWEEN_THREADS);
+      yield* TrajectoryStore.append(feed, [post]);
+      const wait = () => TrajectoryStore.waitForThread(feed, { turn: own, on: other, idle: 0, timeout: 500 });
+      expect(yield* wait()).toContain('is still running');
+      yield* TrajectoryStore.cancelPrompt(feed, post.id);
+      expect(yield* TrajectoryStore.waitForThread(feed, { turn: own, on: other, idle: 0 })).toContain(
+        'Nothing works on thread',
+      );
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('a wait for a thread nothing works on ends without the timeout', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      yield* Feed.append(feed, [
+        Trajectory.make({
+          payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'hello' }] },
+          sender: { role: 'user' },
+        }),
+      ]);
+      const own = yield* TrajectoryStore.openLightThread(feed, { purpose: 'own' });
+      const unstarted = yield* TrajectoryStore.openLightThread(feed, { purpose: 'never started' });
+      expect(yield* TrajectoryStore.waitForThread(feed, { turn: own, on: unstarted, idle: 0 })).toContain(
+        'Nothing works on thread',
+      );
+
+      // A turn cut off with its process holds its thread open until the thread is ended for it.
+      const cut = yield* TrajectoryStore.openLightThread(feed, { purpose: 'cut off' });
+      yield* TrajectoryStore.beginTurn(feed, { thread: cut });
+      const wait = yield* TrajectoryStore.waitForThread(feed, { turn: own, on: cut, idle: 0 }).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* TrajectoryStore.endAbandonedThreads(feed, { pending: [] });
+      expect(yield* Fiber.join(wait)).toContain('cut off');
+      const { state } = yield* TrajectoryStore.load(feed, Reducer.thread);
+      expect(state.lanes.map(({ status }) => status)).toEqual(['done', 'done', 'done']);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('a legacy feed loads the history the annotation queue showed', () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service;

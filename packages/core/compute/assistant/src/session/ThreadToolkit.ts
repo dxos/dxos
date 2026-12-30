@@ -7,6 +7,7 @@ import * as Toolkit from 'effect/ai/Toolkit';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 
 import { OpaqueToolkit } from '@dxos/ai';
 import * as Trajectory from '@dxos/compute/Trajectory';
@@ -58,12 +59,18 @@ export const make = (
   db: Database.Database,
   { delegate = false }: ThreadToolkitOptions = {},
 ): OpaqueToolkit.OpaqueToolkit => {
+  // Code a model writes can call it several times at once; the others see one wait of a thread, and a second one that did
+  // not show could close a circle.
+  const oneWait = Semaphore.makeUnsafe(1);
   // The model names the thread by the id it was given; one that is not a thread id names no thread.
   const wait = ({ thread }: { thread: string }) =>
     Option.match(Schema.decodeUnknownOption(Trajectory.ThreadId)(thread), {
       onNone: () => Effect.succeed(`There is no thread ${thread}.`),
       onSome: (on) =>
-        TrajectoryStore.waitForThread(feed, { turn, on }).pipe(Effect.provideService(Database.Service, { db })),
+        TrajectoryStore.waitForThread(feed, { turn, on }).pipe(
+          oneWait.withPermits(1),
+          Effect.provideService(Database.Service, { db }),
+        ),
     });
   if (!delegate) {
     return OpaqueToolkit.make(WaitToolkit, WaitToolkit.toLayer({ [THREAD_WAIT]: wait }));

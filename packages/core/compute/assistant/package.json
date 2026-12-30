@@ -43,6 +43,11 @@
       "types": "./dist/types/src/session/Alarm.d.ts",
       "import": "./dist/lib/session/Alarm.mjs"
     },
+    "./ChatLock": {
+      "source": "./src/harness/ChatLock.ts",
+      "types": "./dist/types/src/harness/ChatLock.d.ts",
+      "import": "./dist/lib/harness/ChatLock.mjs"
+    },
     "./Describe": {
       "source": "./src/describe/Describe.ts",
       "types": "./dist/types/src/describe/Describe.d.ts",
@@ -97,6 +102,11 @@
       "source": "./src/session/ThreadToolkit.ts",
       "types": "./dist/types/src/session/ThreadToolkit.d.ts",
       "import": "./dist/lib/session/ThreadToolkit.mjs"
+    },
+    "./Origins": {
+      "source": "./src/session/Origins.ts",
+      "types": "./dist/types/src/session/Origins.d.ts",
+      "import": "./dist/lib/session/Origins.mjs"
     },
     "./TrajectoryCache": {
       "source": "./src/session/TrajectoryCache.ts",

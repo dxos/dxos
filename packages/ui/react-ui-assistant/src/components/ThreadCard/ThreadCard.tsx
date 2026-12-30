@@ -25,10 +25,13 @@ const STATUS_ICON: Record<ThreadLane['status'], string> = {
 };
 
 const StatusIcon = ({ status }: { status: ThreadLane['status'] }) => (
-  <Icon.Icon icon={STATUS_ICON[status]} size='sm' classNames={mx(status === 'running' && 'animate-spin')} />
+  <Icon.Icon icon={STATUS_ICON[status]} size='sm' classNames={mx('shrink-0', status === 'running' && 'animate-spin')} />
 );
 
-/** A lane's state in words and, while it runs, how long it has been running. */
+/**
+ * A lane's state in words and, while it runs, how long it has been running. It never shrinks, so a long title of the
+ * lane waited for is cut short here rather than taking the room of the lane's own.
+ */
 const StatusLabel = ({ lane }: { lane: ThreadLane }) => {
   const { t } = Hooks.useTranslation(translationKey);
   const [now, setNow] = useState(Date.now);
@@ -42,12 +45,15 @@ const StatusLabel = ({ lane }: { lane: ThreadLane }) => {
   }, [running]);
 
   return (
-    <span className='flex min-w-0 items-center gap-1 text-xs text-fg-muted' data-testid='chat.lane-status'>
+    <span className='flex shrink-0 items-center gap-1 text-xs text-fg-muted' data-testid='chat.lane-status'>
       {lane.status === 'waiting' && lane.waitingOn ? (
         <>
-          <span className='shrink-0'>{t('lane.waiting-on')}</span>
+          {/* The hourglass says it alone where a card is narrow. */}
+          <span className='shrink-0 @max-md:sr-only'>{t('lane.waiting-on')}</span>
           <span className={mx('inline-block size-2 shrink-0 rounded-full', getStyles(lane.waitingOn.hue).bg)} />
-          <span className='truncate'>{lane.waitingOn.title}</span>
+          <span className='max-w-20 truncate @md:max-w-36' title={lane.waitingOn.title}>
+            {lane.waitingOn.title}
+          </span>
         </>
       ) : (
         t(`lane.${lane.status}`)
@@ -76,9 +82,11 @@ export const LaneHeader = ({
       data-lane-status={lane.status}
     >
       <span className={mx('inline-block size-2 shrink-0 rounded-full', getStyles(lane.hue).bg)} />
-      <span className='truncate text-fg'>{lane.title ?? t('lane.untitled')}</span>
-      {lane.owner && <span className='truncate'>{lane.owner}</span>}
-      <span className={mx('flex min-w-0 items-center gap-1', statusEnd && 'ms-auto')}>
+      <span className='min-w-0 truncate text-fg' title={lane.title}>
+        {lane.title ?? t('lane.untitled')}
+      </span>
+      {lane.owner && <span className='min-w-0 truncate'>{lane.owner}</span>}
+      <span className={mx('flex shrink-0 items-center gap-1', statusEnd && 'ms-auto')}>
         <StatusIcon status={lane.status} />
         <StatusLabel lane={lane} />
       </span>
@@ -99,7 +107,7 @@ export const ThreadCard = ({ lane, onResize }: ThreadCardProps) => {
   }, [onResize, lane.status]);
 
   return (
-    <Layout.Flex align='center' classNames='min-w-0 px-2 py-1' data-testid='chat.lane-card'>
+    <Layout.Flex align='center' classNames='@container min-w-0 px-2 py-1' data-testid='chat.lane-card'>
       <LaneHeader lane={lane} classNames='flex-1' statusEnd />
     </Layout.Flex>
   );
