@@ -21,6 +21,7 @@ import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
 import * as Button from '@dxos/react-ui/Button';
+import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import * as DevtoolsPlugin from '#meta';
@@ -45,14 +46,16 @@ const DefaultStory = () => {
     space && invokePromise(LayoutOperation.SwitchWorkspace, { subject: GraphPath.getSpacePath(space.id) });
 
   return (
-    <div className='dx-expand grid grid-rows-[min-content_1fr]'>
-      <Button.Root disabled={!space} onClick={handleOpenSpace}>
-        Open space
-      </Button.Root>
-      <div role='none' className='dx-expand'>
+    <Panel.Root>
+      <Panel.Header>
+        <Button.Root disabled={!space} onClick={handleOpenSpace}>
+          Open space
+        </Button.Root>
+      </Panel.Header>
+      <Panel.Body>
         <Surface.Surface type={DebugSurface.Page} data={pageData} limit={1} />
-      </div>
-    </div>
+      </Panel.Body>
+    </Panel.Root>
   );
 };
 
