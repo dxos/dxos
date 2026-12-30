@@ -14,14 +14,14 @@ import * as SqlClient from 'effect/sql/SqlClient';
 import isEqual from 'fast-deep-equal';
 
 import { type Context, Resource } from '@dxos/context';
-import { type Entity, Filter, Obj, Query, type Type } from '@dxos/echo';
+import { type Database, type Entity, Filter, Obj, Query, type Type } from '@dxos/echo';
 import { EchoHost, type QueryDebounceOverrides, type QueryExecutorMode } from '@dxos/echo-host';
 import { createIdFromSpaceKey } from '@dxos/echo-protocol';
 import { TestSchema } from '@dxos/echo/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { PublicKey } from '@dxos/keys';
-import { makeInProcessClient } from '@dxos/protocols';
+import { RpcClosedError, makeInProcessClient } from '@dxos/protocols';
 import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 import { layerFile, layerMemory } from '@dxos/sql-sqlite/Platform';
 import * as SqlExport from '@dxos/sql-sqlite/SqlExport';
@@ -29,7 +29,7 @@ import { range } from '@dxos/util';
 
 import { EchoClient } from '../client/index.ts';
 import { type BranchStore, type DocumentRetention } from '../core-db/index.ts';
-import { type EchoDatabase } from '../proxy-db/index.ts';
+import { type DatabaseImpl, type EchoDatabase } from '../proxy-db/index.ts';
 
 type OpenDatabaseOptions = {
   client?: EchoClient;
@@ -85,6 +85,45 @@ export class EchoTestBuilder extends Resource {
     };
   }
 }
+
+/** The peer behind each database of an {@link EchoTestPeer}, for a test that holds only the database. */
+const peers = new WeakMap<Database.Database, { db: DatabaseImpl; peer: EchoTestPeer }>();
+
+/**
+ * Closes the feed store of an {@link EchoTestPeer}'s database to writes, as a worker that went away does. The effect it
+ * returns connects the store again, which sends what the database still holds unsent.
+ *
+ * @param options.until What a write waits for before it is refused; it is refused at once without it.
+ */
+export const closeFeedWrites = Effect.fnUntraced(function* (
+  database: Database.Database,
+  { until = Effect.void }: { until?: Effect.Effect<void> } = {},
+): Effect.fn.Return<Effect.Effect<void>, never, Scope.Scope> {
+  const entry = peers.get(database);
+  invariant(entry, 'The database is not one of an EchoTestPeer.');
+  const { db, peer } = entry;
+  const real = peer.host.feedService;
+  const refuse = () => Effect.andThen(until, Effect.fail(new RpcClosedError()));
+  const refusing: FeedService.Handlers = {
+    'FeedService.queryFeed': (...args) => real['FeedService.queryFeed'](...args),
+    'FeedService.subscribeFeed': (...args) => real['FeedService.subscribeFeed'](...args),
+    'FeedService.insertIntoFeed': refuse,
+    'FeedService.deleteFromFeed': refuse,
+    'FeedService.syncFeed': (...args) => real['FeedService.syncFeed'](...args),
+    'FeedService.getSyncState': (...args) => real['FeedService.getSyncState'](...args),
+    'FeedService.subscribeSyncState': (...args) => real['FeedService.subscribeSyncState'](...args),
+  };
+  const connected = yield* makeInProcessClient(FeedService.Rpcs, real);
+  const closed = yield* makeInProcessClient(FeedService.Rpcs, refusing);
+  const connect = (service: FeedService.Client) => {
+    db._setFeedService(service);
+    for (const handle of db._knownFeedHandles()) {
+      handle.setService(service);
+    }
+  };
+  connect(closed);
+  return Effect.sync(() => connect(connected));
+});
 
 export class EchoTestPeer extends Resource {
   private readonly _types: Type.AnyEntity[];
@@ -298,6 +337,7 @@ export class EchoTestPeer extends Resource {
     });
     await db.setSpaceRoot(root.url);
     await db.open();
+    peers.set(db, { db, peer: this });
 
     this._lastDatabaseSpaceKey = spaceKey;
     this._lastDatabaseRootUrl = root.url;
@@ -335,6 +375,7 @@ export class EchoTestPeer extends Resource {
     });
     await db.setSpaceRoot(resolvedRootUrl);
     await db.open();
+    peers.set(db, { db, peer: this });
 
     this._lastDatabaseSpaceKey = spaceKey;
     this._lastDatabaseRootUrl = resolvedRootUrl;

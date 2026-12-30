@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { type AiContext } from '@dxos/assistant';
@@ -40,6 +40,13 @@ const useBuiltinMcpServers = (db: Database.Database | undefined): Connection.Con
   }, [db]);
   return builtins;
 };
+
+/** Whether the conversation's saved bindings are read, live with the binder; false without one. */
+export const useBindingsKnown = (context: AiContext.Binder | undefined): boolean =>
+  useSyncExternalStore(
+    useCallback((onChange) => context?.subscribeKnown(onChange) ?? (() => {}), [context]),
+    () => context?.isKnown() ?? false,
+  );
 
 /** The conversation's per-connection MCP switches, live with the binder. */
 export const useConnectionStates = (context: AiContext.Binder | undefined): ReadonlyMap<URI.URI, boolean> => {

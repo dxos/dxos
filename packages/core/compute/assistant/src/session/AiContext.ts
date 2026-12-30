@@ -21,6 +21,7 @@ import { Database, DXN, Feed, Filter, Obj, type QueryResult, Ref, Type } from '@
 import * as AtomEx from '@dxos/effect/AtomEx';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
+import { BaseError } from '@dxos/errors';
 import { assertArgument, invariant } from '@dxos/invariant';
 import { EID, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -149,7 +150,7 @@ export type BindingProps = Partial<{
 }>;
 
 export class Bindings {
-  readonly skills = new ComplexSet<Ref.Ref<Skill.Skill>>((ref) => ref.uri);
+  readonly skills = new ComplexSet<Ref.Ref<Skill.Skill>>((ref) => refKey(ref.uri));
 
   // TODO(burdon): Some DXNs have the Space prefix so only compare the object ID.
   readonly objects = new ComplexSet<Ref.Ref<Obj.Unknown>>((ref) => entityIdOf(ref.uri) ?? ref.uri);
@@ -207,6 +208,12 @@ export type BinderOptions = {
   defaultSkills?: readonly Ref.Ref<Skill.Skill>[];
 };
 
+/** A change to what a conversation binds that its feed did not take; the binder shows what was bound before it. */
+export class BindingNotSavedError extends BaseError.extend(
+  'BindingNotSavedError',
+  'The change to what this conversation can use was not saved.',
+) {}
+
 /**
  * Manages bindings of skills and objects to a conversation.
  */
@@ -214,6 +221,8 @@ export class Binder extends Resource {
   private readonly _skills = Atom.make<Skill.Skill[]>([]).pipe(Atom.keepAlive);
   private readonly _objects = Atom.make<Obj.Unknown[]>([]).pipe(Atom.keepAlive);
   private readonly _connections = Atom.make<ReadonlyMap<URI.URI, boolean>>(new Map()).pipe(Atom.keepAlive);
+  /** Whether the atoms hold what the feed has saved, which they do not before a first read succeeds. */
+  readonly #known = Atom.make(false).pipe(Atom.keepAlive);
   private readonly _registry: AtomRegistry.AtomRegistry;
   private readonly _feed: Feed.Feed;
   private readonly _runtime: Context.Context<Database.Service>;
@@ -241,6 +250,26 @@ export class Binder extends Resource {
    * skill bound by URI never matches its resolved target's URI, so the atoms alone cannot tell it is bound.
    */
   #bound = { skills: new Set<URI.URI>(), objects: new Set<URI.URI>() };
+
+  /** The feed's items as the bindings query last gave them. */
+  #items: readonly Obj.Unknown[] = [];
+
+  /** This binder's own changes that `#items` does not hold yet, each with the ids of the events that record it. */
+  #unread: { readonly ids: readonly string[]; readonly delta: BindingDelta }[] = [];
+
+  /** Ids of the events of failed writes: taken back from the feed, but a read made before that still returns them. */
+  readonly #withdrawn = new Set<string>();
+
+  readonly #failureListeners = new Set<(error: BindingNotSavedError) => void>();
+
+  /** How often the binder closed, so a write that outlives a close leaves the emptied atoms alone. */
+  #closes = 0;
+
+  /** Bumped by whatever changes what is bound, so a resolution that was under way starts again. */
+  #generation = 0;
+
+  /** Stops waiting for the bound targets that the last resolution did not find. */
+  #stopWaiting?: () => void;
 
   #pending?: BindingDelta[];
 
@@ -285,6 +314,15 @@ export class Binder extends Resource {
   }
 
   /**
+   * Whether the feed's saved bindings are read. Until they are, the other atoms can lack saved choices, so a control
+   * that shows one should not present it as the conversation's. Stays false after a failed read until the binder is
+   * opened again.
+   */
+  isKnown(): boolean {
+    return this._registry.get(this.#known);
+  }
+
+  /**
    * Gets the current skills value.
    */
   getSkills(): Skill.Skill[] {
@@ -313,15 +351,32 @@ export class Binder extends Resource {
   }
 
   /**
+   * Subscribe to changes of {@link isKnown}.
+   */
+  subscribeKnown(cb: (known: boolean) => void): () => void {
+    return this._registry.subscribe(this.#known, () => cb(this.isKnown()));
+  }
+
+  /**
    * Subscribe to changes in connection states.
    */
   subscribeConnections(cb: (connections: ReadonlyMap<URI.URI, boolean>) => void): () => void {
     return this._registry.subscribe(this._connections, () => cb(this._registry.get(this._connections)));
   }
 
+  /**
+   * Subscribe to changes that could not be saved, whoever asked for them. By the time `cb` runs the binder shows what
+   * was bound before the change, so the same change can be asked for again.
+   */
+  subscribeFailures(cb: (error: BindingNotSavedError) => void): () => void {
+    this.#failureListeners.add(cb);
+    return () => this.#failureListeners.delete(cb);
+  }
+
   protected override async _open(): Promise<void> {
     if (this._hold) {
       this.#pending = [];
+      this._registry.set(this.#known, true);
       return;
     }
     const following = this._follow();
@@ -343,11 +398,15 @@ export class Binder extends Resource {
   }
 
   /**
-   * Settles once every binding asked for before the call is in the feed, and at once if there is none. It does not fail
-   * when a write does: whoever asked for the write gets that. A prompt waits for it, since its agent reads the feed.
+   * Settles once every change under way at the call has ended, and at once if there is none. Fails with
+   * {@link BindingNotSavedError} if one of them was not saved. A prompt waits for it, since its agent reads the feed.
    */
   async whenWritten(): Promise<void> {
-    await Promise.allSettled(this.#writing);
+    const results = await Promise.allSettled(this.#writing);
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) {
+      throw failed.reason;
+    }
   }
 
   /** Runs a write after the first read of the feed's bindings, or at once when none runs, and tracks it until it ends. */
@@ -372,14 +431,22 @@ export class Binder extends Resource {
     }
     invariant(Obj.getDatabase(this._feed), 'The feed must be stored before its bindings are flushed.');
     this.#pending = undefined;
+    const closes = this.#closes;
     const { skills, objects } = reduce(held);
     const connections = connectionChanges(held);
     if (skills.size > 0 || objects.size > 0 || connections.added.length > 0 || connections.removed.length > 0) {
-      await this._append({
-        skills: { added: [...skills], removed: [] },
-        objects: { added: [...objects], removed: [] },
-        connections,
-      });
+      try {
+        await this._append({
+          skills: { added: [...skills], removed: [] },
+          objects: { added: [...objects], removed: [] },
+          connections,
+        });
+      } catch (error) {
+        // Still held, so the next flush writes them.
+        this.#pending = held;
+        await this.#restore(closes);
+        throw error;
+      }
     }
   }
 
@@ -473,66 +540,96 @@ export class Binder extends Resource {
   }
 
   private async _updateBindings(items: readonly Obj.Unknown[]): Promise<void> {
-    const deltas = toDeltas(items);
-    // Skip update if no bindings - preserve existing state set by bind().
-    if (deltas.length === 0 && (this.#defaultSkills.length === 0 || this._registry.get(this._skills).length > 0)) {
+    const read = new Set<string>(items.map(({ id }) => id));
+    this.#items = items.filter(({ id }) => !this.#withdrawn.has(id));
+    this.#unread = this.#unread.filter(({ ids }) => !ids.every((id) => read.has(id)));
+    this.#generation++;
+    // Closing replaces the context, so only the one held from before the wait tells that the binder closed.
+    const ctx = this._ctx;
+    await this.#resolveBindings();
+    if (!ctx.disposed) {
+      this._registry.set(this.#known, true);
+    }
+  }
+
+  /**
+   * Sets the atoms from what the feed binds and this binder's changes it does not hold yet. Loading a target can take
+   * a while, so it starts again if the bindings change meanwhile: what it began with may no longer be bound.
+   *
+   * @param options.revert Whether to set them even if nothing is bound, for a change that has to be undone.
+   */
+  async #resolveBindings({ revert = false }: { revert?: boolean } = {}): Promise<void> {
+    const ctx = this._ctx;
+    let generation: number;
+    do {
+      generation = this.#generation;
+      const deltas = [...toDeltas(this.#items), ...this.#unread.map(({ delta }) => delta)];
+      // Skip update if no bindings - preserve existing state set by bind().
+      if (
+        !revert &&
+        deltas.length === 0 &&
+        (this.#defaultSkills.length === 0 || this._registry.get(this._skills).length > 0)
+      ) {
+        return;
+      }
+
+      this._registry.set(this._connections, connectionStates(deltas));
+      const bindings = reduce(deltas);
+      // What the feed itself binds, without the defaults, so binding a default explicitly is still recorded.
+      this.#bound = {
+        skills: new Set([...bindings.skills].map((ref) => refKey(ref.uri))),
+        objects: new Set([...bindings.objects].map((ref) => refKey(ref.uri))),
+      };
+
+      // Folded first, so a removal the feed holds turns a default off.
+      const { skills } = reduce([
+        { skills: { added: this.#defaultSkills, removed: [] }, objects: { added: [], removed: [] } },
+        ...deltas,
+      ]);
+      const skillRefs = this.#hydrate(skills);
+      const objectRefs = this.#hydrate(bindings.objects);
+      const [resolvedSkills, resolvedObjects] = await Promise.all([
+        this._resolve(skillRefs, this._registry.get(this._skills)),
+        this._resolve(objectRefs, this._registry.get(this._objects)),
+      ]);
+      if (ctx.disposed) {
+        return;
+      }
+      if (generation === this.#generation) {
+        this._registry.set(this._skills, this.#withoutForkedDefaults(resolvedSkills, bindings.skills));
+        this._registry.set(this._objects, resolvedObjects);
+        this.#awaitMissing([...skillRefs, ...objectRefs]);
+        log('updated bindings', { items: deltas.length, skills: skills.size, objects: bindings.objects.size });
+      }
+    } while (generation !== this.#generation);
+  }
+
+  /** The refs with a resolver: one made from a URI alone has none and cannot load. */
+  #hydrate<T extends Obj.Unknown>(refs: Iterable<Ref.Ref<T>>): Ref.Ref<T>[] {
+    const { db } = Context.get(this._runtime, Database.Service);
+    return [...refs].map((ref) => (ref.isAvailable ? ref : db.makeRef<T>(ref.uri)));
+  }
+
+  /** Resolves the bindings again once a missing target of `refs` arrives: an object replicates, or a skill is registered. */
+  #awaitMissing(refs: readonly Ref.Unknown[]): void {
+    this.#stopWaiting?.();
+    this.#stopWaiting = undefined;
+    // Reading the target is also what asks to be told of its arrival.
+    const missing = refs.filter((ref) => ref.target === undefined);
+    if (missing.length === 0) {
       return;
     }
-
-    this._registry.set(this._connections, connectionStates(deltas));
-    const bindings = reduce(deltas);
-    // What the feed itself binds, without the defaults, so binding a default explicitly is still recorded.
-    this.#bound = {
-      skills: new Set([...bindings.skills].map((ref) => refKey(ref.uri))),
-      objects: new Set([...bindings.objects].map((ref) => refKey(ref.uri))),
-    };
-
-    // Folded first, so a removal the feed holds turns a default off.
     const { db } = Context.get(this._runtime, Database.Service);
-    const defaults = this.#defaultSkills.map((ref) => (ref.isAvailable ? ref : db.makeRef<Skill.Skill>(ref.uri)));
-    const { skills } = reduce([
-      { skills: { added: defaults, removed: [] }, objects: { added: [], removed: [] } },
-      ...deltas,
-    ]);
-
-    log('_updateBindings', {
-      items: deltas.length,
-      skillRefs: [...skills].map((ref) => ({ uri: ref.uri, available: ref.isAvailable })),
-    });
-
-    // Resolve references (loading them first if needed).
-    const currentSkills = this._registry.get(this._skills);
-    const currentObjects = this._registry.get(this._objects);
-    const resolvedSkills = this.#withoutForkedDefaults(await this._resolve(skills, currentSkills), bindings.skills);
-    const resolvedObjects = await this._resolve(bindings.objects, currentObjects);
-
-    log('_updateBindings resolved', {
-      resolvedSkills: resolvedSkills.length,
-      resolvedSkillKeys: resolvedSkills.map((bp) => Obj.getMeta(bp).key ?? '<missing>'),
-    });
-
-    // Filter current state to only items still in the reduced binding set,
-    // then merge in newly resolved items. This ensures unbind events are respected.
-    const reducedSkillDxns = new Set<URI.URI>([...skills].map((ref) => ref.uri));
-    const reducedObjectDxns = new Set<URI.URI>([...bindings.objects].map((ref) => ref.uri));
-    const filteredSkills = currentSkills.filter((obj) => {
-      const uri = Obj.getURI(obj);
-      return uri != null && reducedSkillDxns.has(uri);
-    });
-    const filteredObjects = currentObjects.filter((obj) => {
-      const uri = Obj.getURI(obj);
-      return uri != null && reducedObjectDxns.has(uri);
-    });
-    const mergedSkills = this._mergeInto(filteredSkills, resolvedSkills);
-    const mergedObjects = this._mergeInto(filteredObjects, resolvedObjects);
-
-    this._registry.set(this._skills, mergedSkills);
-    this._registry.set(this._objects, mergedObjects);
-
-    log('updated bindings', {
-      skills: mergedSkills.length,
-      objects: mergedObjects.length,
-    });
+    const arrived = () => {
+      if (missing.some((ref) => ref.target !== undefined)) {
+        this.#stopWaiting?.();
+        this.#stopWaiting = undefined;
+        const resolving = this.#pending ? this._resolveHeld(this.#pending) : this.#resolveBindings();
+        void resolving.catch((error) => log.catch(error));
+      }
+    };
+    const unsubscribes = [...missing.map((ref) => ref.onResolved(arrived)), db.graph.registry.changed.on(arrived)];
+    this.#stopWaiting = () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }
 
   /** Drops a default the conversation binds its own copy of (a fork keeps the key), which would double its tools. */
@@ -551,7 +648,11 @@ export class Binder extends Resource {
   }
 
   protected override async _close(): Promise<void> {
+    this.#closes++;
+    this.#stopWaiting?.();
+    this.#stopWaiting = undefined;
     // Reset atoms to empty state.
+    this._registry.set(this.#known, false);
     this._registry.set(this._skills, []);
     this._registry.set(this._objects, []);
     this._registry.set(this._connections, new Map());
@@ -648,7 +749,32 @@ export class Binder extends Resource {
       await this._resolveHeld(this.#pending);
       return;
     }
-    await this._append(binding);
+    const closes = this.#closes;
+    try {
+      await this._append(binding);
+    } catch (error) {
+      await this.#restore(closes);
+      const failure = new BindingNotSavedError({ cause: error });
+      this.#failureListeners.forEach((listener) => listener(failure));
+      throw failure;
+    }
+  }
+
+  /**
+   * Sets the atoms back to what is held or in the feed, after a change that was shown but not written.
+   *
+   * @param closes The value of `#closes` when the write began: a binder that closed since has nothing to show.
+   */
+  async #restore(closes: number): Promise<void> {
+    if (closes !== this.#closes) {
+      return;
+    }
+    try {
+      await (this.#pending ? this._resolveHeld(this.#pending) : this.#resolveBindings({ revert: true }));
+    } catch (error) {
+      // The caller reports the failed write, which this must not hide.
+      log.catch(error);
+    }
   }
 
   /**
@@ -656,25 +782,41 @@ export class Binder extends Resource {
    * resolved against the database, which also spans the registry.
    */
   private async _resolveHeld(held: BindingDelta[]): Promise<void> {
+    const ctx = this._ctx;
     const generation = ++this.#heldGeneration;
-    const { db } = Context.get(this._runtime, Database.Service);
     const { skills, objects } = reduce(held);
-    const hydrate = <T extends Obj.Unknown>(refs: Iterable<Ref.Ref<T>>): Ref.Ref<T>[] =>
-      [...refs].map((ref) => (ref.isAvailable ? ref : db.makeRef<T>(ref.uri)));
+    const skillRefs = this.#hydrate(skills);
+    const objectRefs = this.#hydrate(objects);
     const [resolvedSkills, resolvedObjects] = await Promise.all([
-      this._resolve(hydrate(skills), this._registry.get(this._skills)),
-      this._resolve(hydrate(objects), this._registry.get(this._objects)),
+      this._resolve(skillRefs, this._registry.get(this._skills)),
+      this._resolve(objectRefs, this._registry.get(this._objects)),
     ]);
-    if (generation !== this.#heldGeneration) {
+    if (ctx.disposed || generation !== this.#heldGeneration) {
       return;
     }
     this._registry.set(this._connections, connectionStates(held));
     this._registry.set(this._skills, resolvedSkills);
     this._registry.set(this._objects, resolvedObjects);
+    this.#awaitMissing([...skillRefs, ...objectRefs]);
   }
 
   private async _append(binding: BindingDelta): Promise<void> {
-    await RuntimeProvider.runPromise(Effect.succeed(this._runtime))(Feed.append(this._feed, toEvents(binding)));
+    const events = toEvents(binding);
+    const write = { ids: events.map(({ id }) => id), delta: binding };
+    const run = RuntimeProvider.runPromise(Effect.succeed(this._runtime));
+    this.#unread.push(write);
+    this.#generation++;
+    try {
+      await run(Feed.append(this._feed, events));
+    } catch (error) {
+      this.#unread = this.#unread.filter((other) => other !== write);
+      write.ids.forEach((id) => this.#withdrawn.add(id));
+      this.#items = this.#items.filter(({ id }) => !this.#withdrawn.has(id));
+      this.#generation++;
+      // The feed keeps showing a refused write and sends it once its store is back, long after it was reported as failed.
+      await run(Feed.remove(this._feed, events)).catch((removeError) => log.catch(removeError));
+      throw error;
+    }
     countBindingWrite(this._feed);
   }
 
@@ -715,22 +857,6 @@ export class Binder extends Resource {
   }
 
   /**
-   * Merge resolved items into the current set, adding only items not already present (by DXN).
-   */
-  private _mergeInto<T extends Obj.Unknown>(current: T[], resolved: T[]): T[] {
-    const seen = new Set(current.map((obj) => Obj.getURI(obj)));
-    const merged = [...current];
-    for (const obj of resolved) {
-      const uri = Obj.getURI(obj);
-      if (!seen.has(uri)) {
-        seen.add(uri);
-        merged.push(obj);
-      }
-    }
-    return merged;
-  }
-
-  /**
    * Resolve references to objects, loading them first if needed and falling back to existing objects.
    * DXN refs (e.g. `dxn:org.dxos.skill.database`) resolve via the wired-up ECHO ref resolver
    * which already spans both the space DB and the hypergraph registry.
@@ -741,7 +867,7 @@ export class Binder extends Resource {
     // Load all refs that need loading.
     await Promise.all(refArray.map((ref) => ref.tryLoad()));
 
-    return refArray
+    const resolved = refArray
       .map((ref) => {
         let target: T | undefined;
         // Only resolve target if available (has target or resolver).
@@ -750,15 +876,17 @@ export class Binder extends Resource {
         }
 
         // Fallback to existing object.
-        const resolved = target ?? current.find((obj) => Obj.getURI(obj) === ref.uri);
-        if (!resolved) {
+        const found = target ?? current.find((obj) => refKey(Obj.getURI(obj)) === refKey(ref.uri));
+        if (!found) {
           // A binding that cannot load (e.g. a registry skill the host never registered) would otherwise
           // vanish from the session without trace.
           log.warn('unresolved context binding', { uri: ref.uri });
         }
-        return resolved;
+        return found;
       })
       .filter(isNonNullable);
+    // Two refs can lead to one object, once it was merged into another.
+    return [...new Map(resolved.map((obj) => [Obj.getURI(obj), obj])).values()];
   }
 }
 

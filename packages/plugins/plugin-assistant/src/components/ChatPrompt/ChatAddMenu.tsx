@@ -8,17 +8,18 @@ import { AiContext } from '@dxos/assistant';
 import { type Database } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type Connection } from '@dxos/link';
+import { log } from '@dxos/log';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Menu from '@dxos/react-ui/Menu';
 
-import { useConnectionStates, useMcpConnections } from '#hooks';
+import { useBindingsKnown, useConnectionStates, useMcpConnections } from '#hooks';
 
 import { AssistantNamespace } from '../../namespace.ts';
 
 export type ChatAddMenuProps = {
   db: Database.Database;
-  /** The conversation the connector switches apply to; without one they show but cannot change. */
+  /** The conversation the connector switches apply to; without one, or before it is read, they show but cannot change. */
   context?: AiContext.Binder;
   disabled?: boolean;
   onAddFiles?: () => void;
@@ -39,6 +40,8 @@ export const ChatAddMenu = ({
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
   const mcpConnections = useMcpConnections(db);
   const connectionStates = useConnectionStates(context);
+  // Before the saved choices are read, a switch would show the default in their place.
+  const known = useBindingsKnown(context);
 
   // Run once the menu has closed: Ark's menu returns focus to its trigger on close, which would take it
   // from an action that moves focus (the editor's completion list, a dialog).
@@ -111,8 +114,13 @@ export const ChatAddMenu = ({
                 connection={connection}
                 checked={AiContext.isConnectionOn(connectionStates, connection)}
                 onCheckedChange={
-                  context
-                    ? (enabled) => void context.setConnection(AiContext.connectionRef(connection), enabled)
+                  context && known
+                    ? (enabled) => {
+                        // The chat's error toast tells the reader.
+                        context
+                          .setConnection(AiContext.connectionRef(connection), enabled)
+                          .catch((error) => log.catch(error));
+                      }
                     : undefined
                 }
               />

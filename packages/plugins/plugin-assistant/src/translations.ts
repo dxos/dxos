@@ -241,6 +241,9 @@ export const translations: Theme.Resource[] = [
         'mcp-server-error.label': 'MCP server unavailable',
         'mcp-server-error.unauthorized': 'Sign-in required — the connection needs signing in again.',
         'ai-service-error.label': 'AI service error',
+        'context-not-saved.label': 'Change not saved',
+        'context-not-saved.message': 'What this chat can use is as it was before the change. Try the change again.',
+        'prompt-not-sent.label': 'Message not sent',
         'view-usage.label': 'View usage',
         'retry-request.label': 'Retry',
 
