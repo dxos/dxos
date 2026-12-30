@@ -382,7 +382,10 @@ export const RefreshPullRequests = Operation.make({
     icon: 'ph--arrows-clockwise--regular',
   },
   services: [Database.Service, Credential.CredentialsService],
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    /** Reads the pull requests of repositories a sync keeps current too, for a reader who asks for GitHub's answer now. */
+    all: Schema.Boolean.pipe(Schema.optional),
+  }),
   output: Schema.Struct({
     /** Open pull requests read from GitHub. */
     checked: Schema.Number,
@@ -409,10 +412,9 @@ export interface CheckCounts extends Schema.Schema.Type<typeof CheckCounts> {}
 /**
  * Where the reviews stand, from each reviewer's latest verdict: any outstanding request for changes
  * outweighs approvals, and `none` means nobody has approved or asked for changes.
- * `outdated` is approved, but commits nobody who approved has seen came after, and `unconfirmed` is approved
- * without proof that it covers the head commit: neither is an approval to land on.
+ * `outdated` is approved, but commits nobody who approved has seen came after, so it is not one to land on.
  */
-export const ReviewState = Schema.Literals(['approved', 'unconfirmed', 'outdated', 'changes_requested', 'none']);
+export const ReviewState = Schema.Literals(['approved', 'outdated', 'changes_requested', 'none']);
 export type ReviewState = Schema.Schema.Type<typeof ReviewState>;
 
 /** How one check run ended, folded to what a reader acts on; `skipped` is neither passing nor failing. */

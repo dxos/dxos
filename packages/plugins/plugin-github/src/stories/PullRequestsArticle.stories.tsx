@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
@@ -141,13 +141,19 @@ export const Default: Story = {
       { timeout: 10_000 },
     );
     // Approved, and still first: failing checks are not hidden by it.
-    await expect(within(rows[0]).getByTestId('pull-request.approval').dataset.approval).toBe('unconfirmed');
+    await expect(within(rows[0]).getByTestId('pull-request.approval').dataset.approval).toBe('approved');
     await expect(
       canvas
         .getAllByTestId('pull-request.approval')
         .map((tag) => tag.dataset.approval)
         .sort(),
-    ).toEqual(['changes_requested', 'outdated', 'unconfirmed', 'unconfirmed', 'unconfirmed']);
+    ).toEqual(['approved', 'approved', 'approved', 'changes_requested', 'outdated', 'unreviewed', 'unreviewed']);
     await expect(within(rows[0]).getByTestId('pull-requests.row.tasks').textContent).toContain('Fix index rebuild');
+
+    // Nothing answers the refresh in a story, and the button must come back from that.
+    const refresh = canvas.getByTestId('pull-requests.refresh');
+    await userEvent.click(refresh);
+    await waitFor(() => expect(refresh).toBeEnabled());
+    await expect(canvas.getAllByTestId('pull-requests.row')).toHaveLength(7);
   },
 };

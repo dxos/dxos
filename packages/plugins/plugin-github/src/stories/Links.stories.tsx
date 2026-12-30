@@ -22,7 +22,7 @@ import {
   useEditorPreview,
   useTextEditor,
 } from '@dxos/react-ui-editor';
-import { describePullRequest } from '@dxos/react-ui-task';
+import { describePullRequest, describeUnknownPullRequest } from '@dxos/react-ui-task';
 import * as Card from '@dxos/react-ui/Card';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -39,7 +39,7 @@ import { trim } from '@dxos/util';
 
 import * as GitHubPlugin from '#meta';
 
-import { PULL_REQUEST_ICON, type PullRequestLinkWatcher, githubLinks } from '../extensions/index.ts';
+import { type PullRequestLinkWatcher, githubLinks } from '../extensions/index.ts';
 import { APPROVAL_FIXTURES, FIXTURE_HEAD, FixtureLinkSourcePlugin } from '../testing/index.ts';
 
 /** The popover's card is whatever `CardContent` surface the resolved object's type has — this plugin's, for a PR or issue. */
@@ -89,11 +89,7 @@ const STORED = new Map<number, Parameters<typeof describePullRequest>[0]>([
 
 const watchPullRequest: PullRequestLinkWatcher = ({ number }, onChange) => {
   const stored = STORED.get(number);
-  onChange(
-    stored
-      ? describePullRequest(stored)
-      : { icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames },
-  );
+  onChange(stored ? describePullRequest(stored) : describeUnknownPullRequest());
   return () => {};
 };
 
@@ -178,7 +174,7 @@ export const Default: Story = {
   },
 };
 
-/** The pill's icon is the state; an approval adds a second one after the number, with who and when on hover. */
+/** The pill's icon is the state; a second one after the number is the review, with who and when on hover. */
 export const PullRequestStates: Story = {
   args: {
     text: [
@@ -198,10 +194,11 @@ export const PullRequestStates: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelectorAll('dx-anchor')).toHaveLength(8), { timeout: 10_000 });
     const pills = [...canvasElement.querySelectorAll('dx-anchor')];
-    await expect(pills.map((pill) => pill.querySelectorAll('dx-icon').length)).toEqual([1, 2, 2, 2, 2, 1, 1, 1]);
+    await expect(pills.map((pill) => pill.querySelectorAll('dx-icon').length)).toEqual(Array(8).fill(2));
+    // One digit each but the last, so nothing makes one of these pills wider than another.
+    const widths = pills.slice(0, 7).map((pill) => pill.getBoundingClientRect().width);
+    await expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(0.5);
     await expect(pills[4].querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--git-merge--regular');
-    await expect(pills[1].querySelector('dx-icon[title]')?.getAttribute('aria-label')).toMatch(
-      /^Approval unconfirmed: dmaretskyi/,
-    );
+    await expect(pills[1].querySelector('dx-icon[title]')?.getAttribute('aria-label')).toMatch(/^Approved: dmaretskyi/);
   },
 };

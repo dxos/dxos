@@ -24,21 +24,25 @@ describe('describePullRequest', () => {
     expect(pullRequestStateIcon(undefined)).not.toEqual(pullRequestStateIcon('open'));
   });
 
-  test('an approval is added to the state and never replaces it', ({ expect }) => {
+  test('the review mark is added to the state and never replaces it', ({ expect }) => {
     for (const state of ['open', 'draft', 'merged', 'closed'] as const) {
       const plain = describePullRequest({ state });
       const approved = describePullRequest({ state, ...reviewed(verdict('approved', 'head')) });
-      expect(plain.badge).toBeNull();
+      expect(plain.badge?.label).toBe(state === 'open' ? 'Review pending' : 'Not reviewed');
       expect(approved).toMatchObject({ icon: plain.icon, iconClassNames: plain.iconClassNames });
-      expect(approved.badge?.label).toMatch(/^Approval unconfirmed: ada/);
+      expect(approved.badge?.label).toMatch(/^Approved: ada/);
     }
   });
 
-  test('unconfirmed, outdated and changes requested look and read differently', ({ expect }) => {
-    const badges = [verdict('approved', 'head'), verdict('approved', 'old'), verdict('changes_requested', 'head')].map(
-      (verdict) => describePullRequest({ state: 'open', ...reviewed(verdict) }).badge,
-    );
-    expect(new Set(badges.map((badge) => badge?.icon)).size).toBe(3);
-    expect(new Set(badges.map((badge) => badge?.label.split(':')[0])).size).toBe(3);
+  test('approved, outdated, changes requested, pending and not reviewed look and read differently', ({ expect }) => {
+    const badges = [
+      describePullRequest({ state: 'open', ...reviewed(verdict('approved', 'head')) }),
+      describePullRequest({ state: 'open', ...reviewed(verdict('approved', 'old')) }),
+      describePullRequest({ state: 'open', ...reviewed(verdict('changes_requested', 'head')) }),
+      describePullRequest({ state: 'open', ...reviewed() }),
+      describePullRequest({ state: 'merged' }),
+    ].map(({ badge }) => badge);
+    expect(new Set(badges.map((badge) => `${badge?.icon} ${badge?.classNames}`)).size).toBe(5);
+    expect(new Set(badges.map((badge) => badge?.label.split(':')[0])).size).toBe(5);
   });
 });

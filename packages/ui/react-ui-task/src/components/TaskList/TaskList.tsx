@@ -911,13 +911,13 @@ const PullRequestTag = ({
         {...anchor}
         hue='neutral'
         size='sm'
-        classNames='bg-input-surface text-fg font-normal ring-inset ring ring-neutral-border hover:bg-hover-surface hover:ring-info-border'
+        classNames='bg-input-surface text-fg font-normal tabular-nums ring-inset ring ring-neutral-border hover:bg-hover-surface hover:ring-info-border'
         icon={icon}
         iconClassNames={classNames}
         label={`#${number}`}
         tabIndex={-1}
       />
-      <PullRequestApproval approval={PullRequest.getApproval({ reviews, headSha })} iconOnly />
+      <PullRequestApproval state={state} approval={PullRequest.getApproval({ reviews, headSha })} iconOnly />
     </>
   );
 };

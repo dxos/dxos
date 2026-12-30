@@ -53,7 +53,6 @@ export const GitHubCard = ({ subject }: AppSurface.ObjectCardProps<Subject>) => 
   const [object] = useObject(subject);
   const fields: Fields = object;
   const { owner, name, repo, number, state, author, additions, deletions, defaultBranch, description, url } = fields;
-  const approval = PullRequest.getApproval(fields);
 
   return (
     <Card.Body>
@@ -69,9 +68,9 @@ export const GitHubCard = ({ subject }: AppSurface.ObjectCardProps<Subject>) => 
       >
         <Card.Text variant='muted'>{[`${owner}/${name ?? repo}`, number].filter(Boolean).join('#')}</Card.Text>
       </Card.Row>
-      {approval && (
+      {PullRequest.instanceOf(subject) && state && (
         <Card.Row>
-          <PullRequestApproval approval={approval} />
+          <PullRequestApproval state={state} approval={PullRequest.getApproval(fields)} />
         </Card.Row>
       )}
       {author && (

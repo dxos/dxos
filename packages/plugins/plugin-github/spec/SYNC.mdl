@@ -405,7 +405,7 @@ feat F-3: Scheduling
 
   req F-3.1: The GitHub connector entry sets `trigger` to a timer with a default schedule of every 3 minutes and `remote: true`, so polls run on EDGE with no client open. The interval belongs to that trigger: changing it means editing the trigger, and nothing on the binding mirrors it.
 
-  req F-3.2: RefreshPullRequests and its five-minute trigger (backed by a five-minute browser poll while a space is open) read every open pull request, and up to 50 closed ones in turn since a closed one can be reopened, that no working binding covers. A binding covers its repository's pull requests when it syncs items, its last run did not fail, and it ran in the last 15 minutes.
+  req F-3.2: RefreshPullRequests and its five-minute trigger (backed by a five-minute browser poll while a space is open) read every open pull request, and up to 50 closed ones in turn since a closed one can be reopened, that no working binding covers. A binding covers its repository's pull requests when it syncs items, its last run did not fail, and it ran in the last 15 minutes. A reader who asks for it on the "Pull requests" page (`all`) has the pull requests a binding covers read too.
 
   req F-3.4: RefreshPullRequests reads each repository in GraphQL batches of at most 100, and the conversations that may have moved in further ones of at most 25, when the space has a usable GitHub connection, and one REST request per pull request, at most 20 a run with room kept for closed ones, when it has none or GitHub refuses its token.
 
@@ -813,4 +813,13 @@ decision D-36: A GraphQL answer with an error fails the poll. Fills in [D-32].
   for: user:dmaretskyi
   affects: [F-2.11]
   why: GitHub reports a spent GraphQL limit with status 200, so the poll took it for an empty answer, advanced its watermark and never read those pull requests again.
+```
+
+```mdl
+decision D-37: RefreshPullRequests takes `all`, which reads the pull requests a binding covers too. Fills in [D-33].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2]
+  why: The Refresh button of the "Pull requests" page asks for GitHub's answer now, and a binding's next poll can be minutes away.
 ```

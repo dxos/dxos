@@ -13,7 +13,7 @@ import { PullRequest } from '@dxos/types';
 
 import { GitHubOperation } from '#types';
 
-import { fromIssueComment, fromSubmittedReview, liveApproval, standingVerdicts } from '../approval.ts';
+import { fromIssueComment, fromSubmittedReview, standingVerdicts } from '../approval.ts';
 import { type PullRequestReference } from '../github-link.ts';
 import { type PullRequestFields, detailFields, pullFields } from '../pull-request.ts';
 import { GitHubApi } from '../services/index.ts';
@@ -27,10 +27,7 @@ import {
 } from './pull-request.ts';
 import { readPullRequestDetail } from './refresh.ts';
 
-/**
- * A read where GraphQL gives no answer, all of it with the one credential that reaches the pull request. It
- * takes a request for each part, between which GitHub can move on, so it confirms no approval.
- */
+/** A read where GraphQL gives no answer, all of it with the one credential that reaches the pull request. */
 const readOverRest = (reference: PullRequestReference, access: GitHubAccess) =>
   readWithFallback(
     reference,
@@ -63,7 +60,7 @@ const readOverRest = (reference: PullRequestReference, access: GitHubAccess) =>
             }
           : {}),
       };
-      return { fields, runs, approval: PullRequest.getApproval(fields) };
+      return { fields, runs };
     }),
   );
 
@@ -74,15 +71,15 @@ const handler: Operation.WithHandler<typeof GitHubOperation.GetPullRequestStatus
         const { pullRequest, db } = yield* resolvePullRequest(ref);
         const access = yield* githubAccess().pipe(Effect.provide(Database.layer(db)));
         const detail = yield* readPullRequestDetail(pullRequest, access);
-        const { fields, runs, approval } = detail
+        const { fields, runs } = detail
           ? {
               fields: detailFields(detail),
-              approval: liveApproval(detail),
               runs: yield* GitHubApi.fetchCheckRuns(pullRequest.owner, pullRequest.repo, detail.headRefOid).pipe(
                 Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token: access.token })),
               ),
             }
           : yield* readOverRest(pullRequest, access);
+        const approval = PullRequest.getApproval(fields);
         const review: GitHubOperation.ReviewState = approval?.state ?? 'none';
         return {
           state: fields.state ?? pullRequest.state,

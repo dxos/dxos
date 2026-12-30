@@ -97,10 +97,7 @@ const submitted = fn<(commit: string | undefined) => void>();
 const status = ({ ci, approval: scenario, state }: Scenario) => {
   const total = PULL_REQUEST_13348_RUNS.length;
   const { verdicts } = APPROVAL_FIXTURES[scenario];
-  const stored = PullRequest.getApproval({ headSha: FIXTURE_HEAD, reviews: APPROVAL_FIXTURES[scenario] });
-  // GitHub answers for certain here, which only its live answer can.
-  const approval: PullRequest.Approval | undefined =
-    stored && (scenario === 'approved' ? { ...stored, state: 'approved' } : stored);
+  const approval = PullRequest.getApproval({ headSha: FIXTURE_HEAD, reviews: APPROVAL_FIXTURES[scenario] });
   return {
     state,
     title: 'plugin-preview: open a card for a link no resolver can preview',
@@ -451,10 +448,10 @@ export const ApprovedUnread: Story = {
   },
 };
 
-/** An approval that was stored is not confirmed while GitHub cannot be read. */
+/** An approval that was stored shows while GitHub cannot be read. */
 export const StoredOnly: Story = {
   args: { number: STORED_ONLY },
-  play: ({ canvasElement }) => expectApproval(canvasElement, 'unconfirmed', { canApprove: true }),
+  play: ({ canvasElement }) => expectApproval(canvasElement, 'approved', { canApprove: false }),
 };
 
 /** The poll stores a newer change than the page has read, so the page reads again and its approval goes. */

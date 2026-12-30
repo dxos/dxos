@@ -154,83 +154,29 @@ const latestVerdicts = (verdicts: readonly PullRequest.Verdict[]): PullRequest.V
 };
 
 /**
- * Each person's standing verdict: their newest one, whether a review or an approval comment gave it. An
- * approval of the head loses its commit, and so is unconfirmed, where the base branch changed after it, or
- * where its author's review was dismissed: GitHub does not date that, so it may have come after a comment.
+ * Each person's standing verdict: their newest one, whether a review or an approval comment gave it. A
+ * dismissed review does not count and leaves its author's approval comments standing.
  */
 export const standingVerdicts = (
   reviews: readonly GitHubApi.OpinionatedReview[],
   comments: readonly GitHubApi.ConversationComment[],
-  { headSha, baseChangedAt }: { headSha?: string; baseChangedAt?: string } = {},
-): PullRequest.Verdict[] => {
-  const latest = latestOpinionated(reviews);
-  const dismissed = new Set(
-    latest.flatMap(({ state, author }) => (state === 'DISMISSED' && author ? [author.login] : [])),
-  );
+): PullRequest.Verdict[] =>
   // Comments go first, so a request for changes in the same second outweighs one.
-  const verdicts = [...comments.map(commentVerdict), ...latest.map(reviewVerdict)];
-  return latestVerdicts(verdicts.filter((verdict) => verdict !== undefined)).map((verdict) => {
-    const { commit, ...rest } = verdict;
-    const doubted =
-      dismissed.has(verdict.login) ||
-      (baseChangedAt !== undefined && !(Date.parse(verdict.at) > Date.parse(baseChangedAt)));
-    return verdict.state === 'approved' && commit === headSha && doubted ? rest : verdict;
-  });
-};
+  latestVerdicts(
+    [...comments.map(commentVerdict), ...latestOpinionated(reviews).map(reviewVerdict)].filter(
+      (verdict) => verdict !== undefined,
+    ),
+  );
 
 const listed = <T>(connection: { readonly nodes: readonly (T | null)[] } | null | undefined): T[] =>
   (connection?.nodes ?? []).filter((node) => node !== null);
 
 /** What people answered on a pull request, or undefined when its conversation was not read. */
 export const pullRequestReviews = (detail: GitHubApi.PullRequestDetail): PullRequest.Reviews | undefined => {
-  const { headRefOid: headSha, updatedAt, latestOpinionatedReviews, comments, baseChanges } = detail;
+  const { updatedAt, latestOpinionatedReviews, comments } = detail;
   return comments && updatedAt
-    ? {
-        updatedAt,
-        verdicts: standingVerdicts(listed(latestOpinionatedReviews), listed(comments), {
-          headSha,
-          baseChangedAt: baseChanges?.nodes[0]?.createdAt,
-        }),
-      }
+    ? { updatedAt, verdicts: standingVerdicts(listed(latestOpinionatedReviews), listed(comments)) }
     : undefined;
-};
-
-/**
- * Whether the answer holds everything that could speak against an approval. Comments beyond the newest page
- * cannot: a comment only ever approves.
- */
-const isConclusive = ({ latestOpinionatedReviews, reviewDecision, baseChanges }: GitHubApi.PullRequestDetail) => {
-  const reviews = listed(latestOpinionatedReviews);
-  // A token that cannot see private members reports them as outsiders, so their request may count. GitHub's own
-  // decision tells when there is one; a bot is no member.
-  const unplacedRequest = reviews.some(
-    ({ state, author, authorAssociation }) =>
-      state === 'CHANGES_REQUESTED' &&
-      !WRITE_ASSOCIATIONS.has(authorAssociation) &&
-      (reviewDecision ? reviewDecision === 'CHANGES_REQUESTED' : author?.__typename !== 'Bot'),
-  );
-  return (
-    latestOpinionatedReviews?.pageInfo?.hasNextPage === false &&
-    reviews.length === latestOpinionatedReviews.nodes.length &&
-    reviews.every(({ author, submittedAt }) => author && submittedAt) &&
-    !unplacedRequest &&
-    baseChanges !== undefined &&
-    baseChanges.nodes[0] !== null
-  );
-};
-
-/**
- * Where a pull request stands by one answer of GitHub, and the only source of `approved`. `detail` must be a
- * single GraphQL response: a head and reviews from two requests could show an approval nobody gave.
- */
-export const liveApproval = (detail: GitHubApi.PullRequestDetail): PullRequest.Approval | undefined => {
-  const headSha = detail.headRefOid;
-  const approval = PullRequest.getApproval({ reviews: pullRequestReviews(detail), headSha });
-  return approval?.state === 'unconfirmed' &&
-    isConclusive(detail) &&
-    approval.verdicts.some(({ commit }) => commit === headSha)
-    ? { ...approval, state: 'approved' }
-    : approval;
 };
 
 /**

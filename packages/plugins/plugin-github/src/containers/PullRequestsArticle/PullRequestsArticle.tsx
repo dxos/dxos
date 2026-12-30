@@ -4,11 +4,14 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { type Database, Filter, Obj, Tag, Type } from '@dxos/echo';
 import { QueryBuilder } from '@dxos/echo-query';
 import { useQuery } from '@dxos/echo-react';
+import { log } from '@dxos/log';
 import { useAttention, useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { type EditorController } from '@dxos/react-ui-editor';
 import { Listbox } from '@dxos/react-ui-list';
@@ -25,9 +28,12 @@ import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Typography from '@dxos/react-ui/Typography';
 import { PullRequest, Task } from '@dxos/types';
 
+import { GitHubOperation } from '#types';
+
 import { useOpenObject } from '../../hooks/index.ts';
 import { GitHubNamespace } from '../../namespace.ts';
 import * as PullRequestsView from '../../types/PullRequestsView.ts';
+import { pullRequestFailureKey } from '../PullRequestArticle/failure.ts';
 import {
   CI_HUE,
   type PullRequestRow,
@@ -138,6 +144,7 @@ const PullRequestList = ({ role, attendableId, db }: PullRequestsArticleProps & 
   );
 
   const openObject = useOpenObject();
+  const { refreshing, refresh } = useRefresh(db);
 
   return (
     <Panel.Root role={role} data-testid='pull-requests'>
@@ -166,6 +173,15 @@ const PullRequestList = ({ role, attendableId, db }: PullRequestsArticleProps & 
             label={t('pull-requests-group.label')}
             none='none'
             testId='pull-requests.group'
+          />
+          <Button.Root
+            icon='ph--arrows-clockwise--regular'
+            iconOnly
+            spin={refreshing}
+            disabled={refreshing || pullRequests.length === 0}
+            label={t('pull-requests-refresh.label')}
+            data-testid='pull-requests.refresh'
+            onClick={refresh}
           />
           <Button.Root
             icon='ph--x--regular'
@@ -201,6 +217,37 @@ const PullRequestList = ({ role, attendableId, db }: PullRequestsArticleProps & 
       </Panel.Body>
     </Panel.Root>
   );
+};
+
+/** Reads the listed pull requests from GitHub again; a toast says when some or all of them could not be read. */
+const useRefresh = (db: Database.Database) => {
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    const { data, error } = await invokePromise(
+      GitHubOperation.RefreshPullRequests,
+      { all: true },
+      { spaceId: db.spaceId },
+    );
+    setRefreshing(false);
+    if (error) {
+      log.warn('pull requests refresh failed', { error });
+    }
+    if (error || data?.failed) {
+      const title = error
+        ? pullRequestFailureKey(error, 'pull-requests-refresh-error.title')
+        : 'pull-requests-refresh-partial.title';
+      await invokePromise(LayoutOperation.AddToast, {
+        id: `${GitHubNamespace.key}.pull-requests-refresh`,
+        icon: 'ph--warning--regular',
+        title: [title, { ns: GitHubNamespace.key }],
+      });
+    }
+  }, [invokePromise, db]);
+
+  return { refreshing, refresh };
 };
 
 type OpenHandler = (object: Obj.Any) => Promise<void>;
@@ -246,7 +293,7 @@ const PullRequestListRow = ({
             {PullRequest.reference(pullRequest)}
           </span>
           <span className='truncate grow'>{pullRequest.title}</span>
-          <PullRequestApproval approval={approval} inline />
+          <PullRequestApproval state={pullRequest.state} approval={approval} inline />
           <ChecksTag pullRequest={pullRequest} ci={ci} />
           <span
             className='dx-tag dx-tag-inline shrink-0'

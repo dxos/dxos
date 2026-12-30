@@ -518,6 +518,11 @@ feat F-9: Pull Request Review
   req F-9.15:
     when: the pull request a link names cannot be imported
     then: a toast says why and offers to open the link on GitHub
+
+  req F-9.16:
+    when: the reader chooses Refresh on the "Pull requests" page
+    then: the pull requests it lists are read from GitHub again, those a sync covers included, and a toast says
+      when some could not be read; none is added to the list
 ```
 
 ```mdl
@@ -528,7 +533,7 @@ feat F-10: Pull Request Approval
 
   req F-10.2: Reviews and comments count only from people GitHub reports as OWNER, MEMBER or COLLABORATOR of the repository. An approval by a bot does not count, nor does a comment that someone other than its author edited last.
 
-  req F-10.3: Each person's newest approval or request for changes stands, reviews and comments together. A review that was dismissed does not count, and leaves its author's approval comments unconfirmed, since GitHub does not date the dismissal. A review that only comments changes nothing.
+  req F-10.3: Each person's newest approval or request for changes stands, reviews and comments together. A review that was dismissed does not count, and leaves its author's approval comments standing. A review that only comments changes nothing.
 
   req F-10.4: One standing request for changes shows the pull request as "Changes requested", whoever else approved it.
 
@@ -536,31 +541,35 @@ feat F-10: Pull Request Approval
     when: every standing approval names a commit other than the head
     then: the pull request shows "Approved, new commits since" with its own icon, not "Approved"
 
-  req F-10.6: A review approves the commit it was submitted for, and a comment the commit named in its marker. A comment that names none, or several, is unconfirmed whenever it was posted: no time GitHub gives shows what its author had seen.
+  req F-10.6: A review approves the commit it was submitted for, and a comment the commit named in its marker. A comment that names none, or several, approves whatever commit is the head.
 
-  req F-10.7: The approval shows beside the state and the CI outcome, and replaces neither, wherever a pull request shows: the pull request page, its card, the list of pull requests, a task's pull request tag, and the chips of [F-8]. Only the page can say "Approved", by [F-10.15]. Hovering it says who approved and when, and the same text is its accessible label. Chips and tags show only the icon; the page, the card and the list also show the label.
+  req F-10.7: A review mark shows beside the state and the CI outcome, and replaces neither, wherever a pull request shows: the pull request page, its card, the list of pull requests, a task's pull request tag, and the chips of [F-8]. Hovering it says who answered and when, and the same text is its accessible label. Chips and tags show only the icon, so they differ in width only by the number; the page, the card and the list also show the label.
 
   req F-10.8:
     when: the pull request page shows "Approved"
     then: it has no Approve button, until a newer commit makes the approval outdated
 
-  req F-10.9: An approval sent from Composer is for the commit the approver was looking at: the one the files or the walkthrough on screen are of, and on the Overview the one of whichever was on screen last, or the head commit when neither was. While that commit is not known, the Approve button is disabled. An approval is not taken as an approval by itself: the page reads the pull request again at once and shows what that read says.
+  req F-10.9: An approval sent from Composer is for the commit the approver was looking at: the one the files or the walkthrough on screen are of, and on the Overview the one of whichever was on screen last, or the head commit when neither was. While that commit is not known, the Approve button is disabled. The page reads the pull request again at once and shows what that read says.
 
   req F-10.10: The pull request page shows the number beside the title, as a link to the pull request on GitHub.
 
   req F-10.11:
-    when: an approval is shown from a stored pull request, or from a read [F-10.15] does not accept, or the base branch changed after the approval, by a person or by GitHub
-    then: the pull request shows "Approval unconfirmed" with its own icon, not "Approved", and the Approve button stays
+    when: nobody approved a pull request or asked for changes
+    then: an open one shows "Review pending", and a draft, merged or closed one shows "Not reviewed" in a muted
+      colour; one whose reviews were never read shows "Review unknown" on its chip and on its page
 
   req F-10.12:
     when: the reviews and comments of a pull request cannot be read, but the rest of it can
-    then: its state, head commit and checks are shown and stored all the same, and no approval is confirmed
+    then: its state, head commit and checks are shown and stored all the same, with the reviews stored before
 
   req F-10.13: An approval or a comment is sent with the space's first GitHub connection. When that one has no usable token it fails and names that connection; it never uses another, which would act as someone else.
 
-  req F-10.14: The pull request page reads its status when it opens, every five minutes while it is open, after an approval, and when a newer change is stored, or another head commit with the same time, which ends an "Approved" shown until then. A read that fails ends an "Approved" shown until then, so an approval withdrawn on GitHub does not stay.
+  req F-10.14: The pull request page reads its status when it opens, every five minutes while it is open, after an approval, and when a newer change is stored, or another head commit with the same time. A read that fails leaves the page with the reviews that are stored.
 
-  req F-10.15: "Approved" needs one response of GitHub that has the head commit, the approval that names it, everyone's newest review and the last change of the base branch, with none missing or cut off. It is held by the page that asked and never stored. A read that takes several requests, as over REST, confirms no approval. Of the comments it has the newest 100: an older one that approves is not seen, and none can speak against an approval.
+  req F-10.15:
+    when: a standing approval names the head commit or no commit, and nobody asks for changes
+    then: the pull request shows "Approved" everywhere, whether it comes from a stored pull request or from a read
+      just now; of the comments the newest 100 are read
 ```
 
 ```mdl
@@ -1310,6 +1319,51 @@ decision D-29: GitHub is asked in GraphQL through the mount, with @dxos/echo-gra
   why: A GraphQL schema over ECHO types needs nothing of the mount but a query that walks a ref backwards, which a web API cannot answer in one request. The cost is a request for each object reached, which a client of GitHub's own GraphQL API would make in one; that adapter is a design of its own.
 ```
 
+```mdl
+decision D-30: Several repositories or owners in one filter are one GitHub search, so a GraphQL list nested under several parents is one search.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-11.4, F-11.12]
+  why: GitHub joins a repeated `repo:`, `user:` or `org:` by "or" (checked on the public API: two repositories gave the sum of their counts), and @dxos/echo-graphql now asks for all the parents of a list at once.
+```
+
+```mdl
+decision D-31: The assistant's GitHub search skill has a GraphQL tool, the QueryGraphql operation, beside the space's query tool.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-11.11]
+  why: The query tool reads one type at a time, so a question that joins types (the open issues of some repositories, with who opened each) took a call for each; one GraphQL query answers it, and since [D-30] a nested list is one search.
+  rejected: A general GraphQL tool for every mounted source first, which leaves GitHub without one meanwhile.
+```
+
+```mdl
+decision D-32: A record GitHub gave in the last 30 seconds answers a read of the same row by its key.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-11.12]
+  why: A query that walks a ref read each repository and each issue again by its key right after a search had given them, which was 7 of the 11 requests of the three-repository example; it now costs 4. The records are kept by the web adapter of @dxos/echo-orm, for every service it reads.
+  rejected: Passing the rows from one step of the federator to the next, which saves the same requests inside one query alone and not between the queries of one GraphQL document.
+```
+
+```mdl
+decision D-33: The "Pull requests" page has a Refresh button, which reads the listed pull requests again and adds none.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.16]
+  why: The user asked for the button. The background refresh runs every five minutes and leaves out what a sync covers, so a reader could not get GitHub's answer when they wanted it.
+  rejected:
+    - Running the repository sync from the button. A first sync files every issue and pull request of the repository in the space, which a refresh should not do.
+```
+
+```mdl
+decision D-34: An approval shows as "Approved" everywhere, stored or live, and every pull request carries a review mark. Replaces the rule of [D-17] that only one live response of GitHub confirms an approval, and its "Approval unconfirmed".
+  date: 2026-12-30
+  by: user:dmaretskyi
+  affects: [F-10.3, F-10.6, F-10.7, F-10.9, F-10.11, F-10.12, F-10.14, F-10.15]
+  why: A valid approval read as a warning on every card and pill, and pills with and without a mark differed in width. Between two reads an approval that was withdrawn, or one from before the base branch changed, still shows as "Approved".
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
@@ -1376,30 +1430,4 @@ ext op
     effects?: EffectList        # echo:read | echo:write | http | fs | ...
     requires?: ServiceList      # injected service dependencies
     note?: Prose                # implementation guidance (non-normative)
-```
-
-```mdl
-decision D-30: Several repositories or owners in one filter are one GitHub search, so a GraphQL list nested under several parents is one search.
-  date: 2026-12-29
-  by: user:richburdon
-  affects: [F-11.4, F-11.12]
-  why: GitHub joins a repeated `repo:`, `user:` or `org:` by "or" (checked on the public API: two repositories gave the sum of their counts), and @dxos/echo-graphql now asks for all the parents of a list at once.
-```
-
-```mdl
-decision D-31: The assistant's GitHub search skill has a GraphQL tool, the QueryGraphql operation, beside the space's query tool.
-  date: 2026-12-29
-  by: user:richburdon
-  affects: [F-11.11]
-  why: The query tool reads one type at a time, so a question that joins types (the open issues of some repositories, with who opened each) took a call for each; one GraphQL query answers it, and since [D-30] a nested list is one search.
-  rejected: A general GraphQL tool for every mounted source first, which leaves GitHub without one meanwhile.
-```
-
-```mdl
-decision D-32: A record GitHub gave in the last 30 seconds answers a read of the same row by its key.
-  date: 2026-12-29
-  by: user:richburdon
-  affects: [F-11.12]
-  why: A query that walks a ref read each repository and each issue again by its key right after a search had given them, which was 7 of the 11 requests of the three-repository example; it now costs 4. The records are kept by the web adapter of @dxos/echo-orm, for every service it reads.
-  rejected: Passing the rows from one step of the federator to the next, which saves the same requests inside one query alone and not between the queries of one GraphQL document.
 ```

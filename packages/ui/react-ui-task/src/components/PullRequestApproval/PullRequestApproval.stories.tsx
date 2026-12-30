@@ -14,7 +14,10 @@ import { translations } from '#translations';
 
 import { PullRequestApproval } from './PullRequestApproval.tsx';
 
-const APPROVALS: PullRequest.Approval['state'][] = ['approved', 'unconfirmed', 'outdated', 'changes_requested'];
+const APPROVALS: PullRequest.Approval['state'][] = ['approved', 'outdated', 'changes_requested'];
+
+/** Pull requests nobody answered: an open one waits for a review, a merged one does not. */
+const UNANSWERED: PullRequest.State[] = ['open', 'merged'];
 
 const make = (state: PullRequest.Approval['state']): PullRequest.Approval => ({
   state,
@@ -32,12 +35,18 @@ const DefaultStory = () => (
   <Layout.Flex column gap='md' align='start'>
     {APPROVALS.map(make).map((approval) => (
       <Layout.Flex key={approval.state} gap='md' align='center'>
-        <PullRequestApproval approval={approval} />
-        <PullRequestApproval approval={approval} inline />
-        <PullRequestApproval approval={approval} iconOnly />
+        <PullRequestApproval state='open' approval={approval} />
+        <PullRequestApproval state='open' approval={approval} inline />
+        <PullRequestApproval state='open' approval={approval} iconOnly />
       </Layout.Flex>
     ))}
-    <PullRequestApproval />
+    {UNANSWERED.map((state) => (
+      <Layout.Flex key={state} gap='md' align='center'>
+        <PullRequestApproval state={state} />
+        <PullRequestApproval state={state} inline />
+        <PullRequestApproval state={state} iconOnly />
+      </Layout.Flex>
+    ))}
   </Layout.Flex>
 );
 
@@ -55,9 +64,8 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const marks = await within(canvasElement).findAllByRole('img');
-    await expect(marks).toHaveLength(APPROVALS.length * 3);
     await expect(marks.map((mark) => mark.dataset.approval)).toEqual(
-      APPROVALS.flatMap((state) => [state, state, state]),
+      [...APPROVALS, 'pending', 'unreviewed'].flatMap((state) => [state, state, state]),
     );
     // The glyph alone still says who and when.
     await expect(marks[2].getAttribute('aria-label')).toMatch(/^Approved: dmaretskyi, /);

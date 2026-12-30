@@ -89,9 +89,9 @@ describe('pull request pill', () => {
     const pullRequest = store({ headSha, updatedAt, reviews: { updatedAt, verdicts } });
     await db.flush();
     const { pill, stop } = mount();
-    await vi.waitFor(() => expect(pill.current.badge).toBeTruthy());
+    await vi.waitFor(() => expect(pill.current.badge?.label).toMatch(/^Approved/));
     db.remove(pullRequest);
-    await vi.waitFor(() => expect(pill.current.badge).toBeNull());
+    await vi.waitFor(() => expect(pill.current.badge?.label).toBe('Review unknown'));
     expect(pill.current.iconClassNames).not.toMatch(OPEN_COLOUR);
     stop();
   });
