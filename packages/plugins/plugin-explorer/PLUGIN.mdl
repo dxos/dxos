@@ -284,7 +284,7 @@ feat F-5: Schema Diagram
   req F-5.5: Refs that join the same types with the same cardinality share one line, which names each property.
   req F-5.6: A relation without fields is an edge labelled with its name; one with fields, or from a type to itself, is a box joined to its source and target.
   req F-5.7: A ref to a type that is not in the set draws no box and no link; the field's row still names the type.
-  req F-5.8: A box lists at most 10 fields, refs before others, and counts the rest; past 24 boxes each is its header alone.
+  req F-5.8: A box lists at most 10 fields, refs before others, and counts the rest; until the viewer chooses [F-5.18], past 24 boxes each is its header alone.
   req F-5.9: A ref from a type to itself is a field of its box, without an edge.
   req F-5.10: Each type takes one cell of the canvas's lattice, and edges run through the gutters between the cells; types with no edges fill the last rows.
   req F-5.11: Up to 9 joined types are arranged so that links between them run straight where they can.
@@ -1164,6 +1164,15 @@ decision D-69: A type that is not in the set is not drawn. Amends [D-7].
   by: user:richburdon
   affects: [F-5.7, F-5.12, F-9.5, SchemaDiagram]
   why: A dashed box that said "Not in this set of types" appeared with all types chosen, since "all" lists only the types that the enabled plugins contribute, and read as an error; the diagram shows the types of the view and no others.
+```
+
+```mdl
+decision D-70: The 24-box threshold of [F-5.8] is what the diagram shows until the viewer chooses. Follows from [D-65].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.8]
+  why: [F-5.8] still read as a rule for every diagram, against the toggle of [F-5.18].
 ```
 
 ## Appendix: Extension Definitions

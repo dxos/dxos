@@ -451,11 +451,12 @@ export const SchemaDiagram = ({
   const document = useMemo(() => layoutSchema(model, schemaNodes, detailed), [model, detailed]);
   // Kept outside the canvas, which is made again for another set of types.
   const focusRef = useRef<Focus>(undefined);
-  // The same types on the other lattice are another drawing, with a camera of its own.
-  const drawing = useMemo(
-    () => [detailed ? 'detailed' : 'compact', ...model.entities.map(({ id }) => id)].join(),
-    [model, detailed],
-  );
+  // The same types on the other lattice are another drawing, with a camera of its own. The lattice the diagram would
+  // choose is named by the types alone, as it was before there was a choice, so a camera kept then is still found.
+  const drawing = useMemo(() => {
+    const ids = model.entities.map(({ id }) => id);
+    return (detailed === isDetailed(model.entities) ? ids : [detailed ? 'detailed' : 'compact', ...ids]).join();
+  }, [model, detailed]);
   const cameraKey = useMemo(() => hashOf(drawing), [drawing]);
   const handleCameraChange = useCallback(
     (camera: { x: number; y: number; zoom: number }) => {
