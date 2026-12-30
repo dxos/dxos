@@ -354,3 +354,20 @@ decision D-16: The rewrite uses a map written by the worker's build and a mark o
   why: The page's own map points at the page's chunks, which would load a second copy of each shared package. The app must also start without a service worker.
   rejected: Rewriting inside the worker and loading from blob URLs, which breaks relative imports and cannot load chunks that import each other.
 ```
+
+```mdl
+decision D-17: The code that runs the worker is part of `@dxos/app-framework`, not a package of its own.
+  date: 2026-12-30
+  by: user:dmaretskyi
+  supersedes: D-13
+  affects: [PluginWorker]
+```
+
+```mdl
+decision D-18: It is the `PluginWorker` namespace, which only a worker's entry imports. The rpc and worker packages move to the slice their own dependencies need, so the framework may use them. The worker gives modules the config's values, and `ClientPlugin` provides the config service. Fills in [D-17].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PluginWorker]
+  why: A page must not load worker code at boot, and only the client services need the config service, whose package the layering keeps from the framework.
+```

@@ -2866,9 +2866,6 @@ importers:
       '@dxos/plugin-higgsfield':
         specifier: workspace:*
         version: link:../../plugins/plugin-higgsfield
-      '@dxos/plugin-host-worker':
-        specifier: workspace:*
-        version: link:../../sdk/plugin-host-worker
       '@dxos/plugin-ibkr':
         specifier: workspace:*
         version: link:../../plugins/plugin-ibkr
@@ -23374,6 +23371,9 @@ importers:
       '@dxos/react-hooks':
         specifier: workspace:*
         version: link:../../ui/react-primitives/react-hooks
+      '@dxos/rpc':
+        specifier: workspace:*
+        version: link:../../core/mesh/rpc
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme
@@ -23386,6 +23386,9 @@ importers:
       '@dxos/web-context-react':
         specifier: workspace:*
         version: link:../../common/web-context-react
+      '@dxos/worker-framework':
+        specifier: workspace:*
+        version: link:../worker-framework
       babel-preset-solid:
         specifier: 'catalog:'
         version: 1.9.9(@babel/core@7.28.0(supports-color@10.2.2))(solid-js@1.9.11)
@@ -23417,6 +23420,9 @@ importers:
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
+      '@effect/platform-browser':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.2)
@@ -24438,52 +24444,6 @@ importers:
       '@types/js-yaml':
         specifier: 'catalog:'
         version: 4.0.9
-
-  packages/sdk/plugin-host-worker:
-    dependencies:
-      '@dxos/app-framework':
-        specifier: workspace:*
-        version: link:../app-framework
-      '@dxos/compute-runtime':
-        specifier: workspace:*
-        version: link:../../core/compute/compute-runtime
-      '@dxos/config':
-        specifier: workspace:*
-        version: link:../config
-      '@dxos/effect':
-        specifier: workspace:*
-        version: link:../../common/effect
-      '@dxos/errors':
-        specifier: workspace:*
-        version: link:../../common/errors
-      '@dxos/log':
-        specifier: workspace:*
-        version: link:../../common/log
-      '@dxos/rpc':
-        specifier: workspace:*
-        version: link:../../core/mesh/rpc
-      '@dxos/util':
-        specifier: workspace:*
-        version: link:../../common/util
-      '@dxos/worker-framework':
-        specifier: workspace:*
-        version: link:../worker-framework
-      effect:
-        specifier: 4.1.5
-        version: 4.1.5
-    devDependencies:
-      '@dxos/async':
-        specifier: workspace:*
-        version: link:../../common/async
-      '@dxos/compute':
-        specifier: workspace:*
-        version: link:../../core/compute/compute
-      '@effect/platform-browser':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@22.10.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@20.7.0)(jsdom@29.1.1(@noble/hashes@1.8.0)(canvas@3.2.0))(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/sdk/react-client:
     dependencies:

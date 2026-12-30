@@ -6,11 +6,11 @@ same unit of contribution a tab uses.
 
 ## Shape
 
-- **Base worker** — `@dxos/plugin-host-worker` (`PluginWorker.run`; events and the host capability are `@dxos/app-framework/WorkerEvents` and `/WorkerCapabilities`), on top of
+- **Base worker** — `@dxos/app-framework/PluginWorker` (`PluginWorker.run`; events and the host capability are `/WorkerEvents` and `/WorkerCapabilities`), on top of
   `@dxos/worker-framework/Worker`. It provides, and nothing else:
   - the hook bus: one `Hook.Controller` for the worker's life;
   - the RPC router: one `RpcRouter`, attached to every tab session's forward port;
-  - `ConfigService` from the tab's `init` config;
+  - the values of the tab's `init` config;
   - a `PluginManager` running the worker modules the tab sends, and a `LayerStack` built from the
     `Capabilities.ServiceProvider` they contribute.
 - **Worker modules** are modules of the app's ordinary plugins, declared with `Capability.workerModule`
@@ -19,18 +19,18 @@ same unit of contribution a tab uses.
 - **plugin-client** adds a `WorkerServices` module to `ClientPlugin` itself — one plugin, with a
   module only the worker activates (its event, `WorkerEvents.Startup`, is never fired in a tab, and the
   tab's events are never fired in the worker). It contributes the client-services providers (plus
-  SQLite) and subscribes to the base's hooks for the client-specific wiring (stack open, WebRTC
+  SQLite and `ConfigService`) and subscribes to the base's hooks for the client-specific wiring (stack open, WebRTC
   through the owner tab, delayed networking, reset).
 
 ## Lifecycle
 
-1. `init` arrives: base builds `Config`, the hook controller and the router.
+1. `init` arrives: base builds the config values, the hook controller and the router.
 2. Base reads the plugin manifests in `runtime.client.pluginManifests`, makes a plugin from each with
    `Plugin.fromManifest`, whose modules `import()` their body URL on activation, runs a `PluginManager`
    over them and fires `WorkerEvents.Startup`.
 3. Base collects `Capabilities.ServiceProvider` once (decision 3a: a snapshot, like both existing
    `LayerStack` consumers) and builds the stack with the ambient services
-   `ConfigService | Hook.Controller | RpcRouter`, then `stack.init()` (eager specs register RPCs).
+   `Hook.Controller | RpcRouter`, then `stack.init()` (eager specs register RPCs).
 4. Base emits `WorkerEvents.StackReady` (serial) and only then admits sessions.
 5. Per tab session: attach the router transport over the forward protocol, emit
    `WorkerEvents.SessionOpened` with the reverse protocol and the session scope; on close emit
@@ -48,10 +48,11 @@ same unit of contribution a tab uses.
   `init`: the worker cannot serve a tab without its services. A plugin enabled after startup reaches the
   worker on its next start. Plugin options never reach a worker module (a manifest cannot carry them); it
   reads what it needs from the config.
-- **D2 — the contract is in app-framework, the host is its own package.** A plugin declares a worker module
-  with `Capability.workerModule` and reaches the host through `WorkerEvents` and `WorkerCapabilities`, all in
-  app-framework. What runs them needs `config`, `rpc` and `worker-framework`, which the app-framework slice may
-  not depend on (`pnpm check-slices`), so it is `@dxos/plugin-host-worker`, beside `@dxos/plugin-host-cloudflare`.
+- **D2 — the contract and the host are both in app-framework.** A plugin declares a worker module with
+  `Capability.workerModule` and reaches the host through `WorkerEvents` and `WorkerCapabilities`. `PluginWorker`
+  runs them. Only the worker entry imports it, by its subpath, so no page loads it at boot. It uses `rpc` and
+  `worker-framework`, which are in the `core-api` slice for this. It does not use `config`, which the slices keep
+  from app-framework: `ClientPlugin` provides `ConfigService` from the host's config values.
 - **D3 — the router is ambient.** `clientServiceSpecs({ externalRouter: true })` omits
   `RpcRouterSpec`, so service registrations land on the base router the sessions attach to. HOST
   mode keeps its own router.

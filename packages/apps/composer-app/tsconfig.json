@@ -547,9 +547,6 @@
       "path": "../../sdk/observability"
     },
     {
-      "path": "../../sdk/plugin-host-worker"
-    },
-    {
       "path": "../../sdk/react-client"
     },
     {

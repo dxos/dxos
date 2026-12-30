@@ -82,5 +82,5 @@
   "publishConfig": {
     "access": "public"
   },
-  "slice": "runtime-shared"
+  "slice": "core-api"
 }

@@ -17,17 +17,17 @@ import * as RpcServer from 'effect/rpc/RpcServer';
 import * as Scope from 'effect/Scope';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
-import * as Capabilities from '@dxos/app-framework/Capabilities';
-import type * as Plugin from '@dxos/app-framework/Plugin';
-import * as PluginManifest from '@dxos/app-framework/PluginManifest';
-import * as WorkerCapabilities from '@dxos/app-framework/WorkerCapabilities';
-import * as WorkerEvents from '@dxos/app-framework/WorkerEvents';
 import { Trigger } from '@dxos/async';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as Client from '@dxos/worker-framework/Client';
 import * as Coordinator from '@dxos/worker-framework/Coordinator';
 
+import * as Capabilities from '../common/capabilities.ts';
+import * as PluginManifest from '../core/plugin-manifest.ts';
+import type * as Plugin from '../core/plugin.ts';
 import { EchoRpcs, TabRpcs } from './testing/echo-rpcs.ts';
+import * as WorkerCapabilities from './WorkerCapabilities.ts';
+import * as WorkerEvents from './WorkerEvents.ts';
 
 /**
  * The echo plugin as a tab passes it: the worker loads its module's body by URL. It depends on a plugin that
@@ -104,7 +104,7 @@ describe('PluginWorker', () => {
   // The worker boots a plugin manager and imports the module's body over the dev server.
   test('serves the RPCs a plugin passed by manifest registers on the router', { timeout: 20_000 }, async () => {
     const echo = await connect('test-org');
-    // The config the tab sent reaches the module's layer through the base's ConfigService.
+    // The config the tab sent reaches the module through the base's Host capability.
     expect(await EffectEx.runPromise(echo['echo.echo']({ text: 'hello' }))).toBe('test-org:hello');
     // The module counted this session off the base's SessionOpened hook.
     expect(await EffectEx.runPromise(echo['echo.sessions']())).toBe(1);

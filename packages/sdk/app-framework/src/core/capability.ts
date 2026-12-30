@@ -675,7 +675,7 @@ export const inlineModule = <
 };
 
 /**
- * Helper to define a module that runs only in the plugin worker (`@dxos/plugin-host-worker`):
+ * Helper to define a module that runs only in the plugin worker (`@dxos/app-framework/PluginWorker`):
  * a {@link lazyModule} activating on `WorkerEvents.Startup`, in the `app-worker` environment
  * alone. The environment is what keeps it out of the page: a plugin's manifest lists only the modules
  * for its build's target, and the plugin's lazy stub carries the module's entry as data, which the tab

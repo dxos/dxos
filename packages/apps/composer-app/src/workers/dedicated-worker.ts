@@ -4,13 +4,14 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as PluginWorker from '@dxos/app-framework/PluginWorker';
 import { IdentityContract } from '@dxos/client-services';
 import { STORAGE_LOCK_KEY } from '@dxos/client/lock-key';
+import { Config } from '@dxos/config';
 import { log } from '@dxos/log';
 import { IdbLogStore } from '@dxos/log-store-idb';
 import * as ObservabilityClientProvider from '@dxos/observability/ObservabilityClientProvider';
 import * as ObservabilityExtension from '@dxos/observability/ObservabilityExtension';
-import { PluginWorker } from '@dxos/plugin-host-worker';
 import { TRACE_PROCESSOR } from '@dxos/tracing';
 import { isTauri } from '@dxos/util';
 
@@ -52,7 +53,8 @@ void initEchoHostWasm().catch((err) => log.verbose('early wasm init failed; retr
 PluginWorker.run({
   isNativeApp: __DX_TAURI__,
   storageLockKey: STORAGE_LOCK_KEY,
-  onBeforeStart: Effect.fnUntraced(function* (config) {
+  onBeforeStart: Effect.fnUntraced(function* (values) {
+    const config = new Config(values);
     // Devtools addresses this worker's diagnostics (e.g. echo-stats) by tag.
     TRACE_PROCESSOR.setInstanceTag('dedicated-worker');
     const logFilter = config.get('runtime.client.log.filter');

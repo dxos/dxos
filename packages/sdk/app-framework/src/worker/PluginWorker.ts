@@ -12,20 +12,22 @@ import * as RpcClient from 'effect/rpc/RpcClient';
 import * as RpcServer from 'effect/rpc/RpcServer';
 import * as Scope from 'effect/Scope';
 
-import * as Capabilities from '@dxos/app-framework/Capabilities';
-import * as Plugin from '@dxos/app-framework/Plugin';
-import * as PluginManager from '@dxos/app-framework/PluginManager';
-import * as PluginManifest from '@dxos/app-framework/PluginManifest';
-import * as WorkerCapabilities from '@dxos/app-framework/WorkerCapabilities';
-import * as WorkerEvents from '@dxos/app-framework/WorkerEvents';
 import { LayerStack } from '@dxos/compute-runtime';
-import { Config, ConfigService } from '@dxos/config';
 import * as Hook from '@dxos/effect/Hook';
 import { BaseError } from '@dxos/errors';
 import { log } from '@dxos/log';
+import { buf } from '@dxos/protocols/buf';
+import { type Config, ConfigSchema } from '@dxos/protocols/buf/dxos/config_pb';
 import { RpcRouter } from '@dxos/rpc';
 import { markMilestone } from '@dxos/util';
 import * as Worker from '@dxos/worker-framework/Worker';
+
+import * as Capabilities from '../common/capabilities.ts';
+import * as PluginManager from '../core/plugin-manager/index.ts';
+import * as PluginManifest from '../core/plugin-manifest.ts';
+import * as Plugin from '../core/plugin.ts';
+import * as WorkerCapabilities from './WorkerCapabilities.ts';
+import * as WorkerEvents from './WorkerEvents.ts';
 
 export class WorkerPluginLoadError extends BaseError.extend(
   'WorkerPluginLoadError',
@@ -75,8 +77,8 @@ const pluginsFromManifests = (
 
 /**
  * Runs a dedicated worker whose content is plugins. The worker itself provides only a hook bus
- * ({@link Hook.Controller}), an RPC router attached to every tab session, the config the tab sent,
- * and a layer stack built from the {@link Capabilities.ServiceProvider} its plugin modules contribute on
+ * ({@link Hook.Controller}), an RPC router attached to every tab session, the values of the config the
+ * tab sent, and a layer stack built from the {@link Capabilities.ServiceProvider} its plugin modules contribute on
  * {@link WorkerEvents.Startup}. Everything else — which services, when to open them, what to do
  * per session — is a plugin's, through {@link WorkerCapabilities.Host} and {@link WorkerEvents}.
  */
@@ -92,7 +94,7 @@ export const run = ({
     createRuntime: ({ config: values, requestShutdown, reportStatus }) =>
       Effect.gen(function* () {
         markMilestone('worker.started');
-        const config = new Config(values ?? {});
+        const config = buf.create(ConfigSchema, values);
         const hooks = Hook.makeController();
         const router = yield* RpcRouter.make;
         const provideHooks = Effect.provideService(Hook.Controller, hooks);
@@ -102,7 +104,7 @@ export const run = ({
 
         const plugins = [
           ...builtIn,
-          ...(yield* pluginsFromManifests(config.values.runtime?.client?.pluginManifests ?? [], builtIn)),
+          ...(yield* pluginsFromManifests(config.runtime?.client?.pluginManifests ?? [], builtIn)),
         ];
         log('plugin-worker: loading plugins', { plugins: plugins.map(({ meta }) => meta.profile.key) });
         const manager = PluginManager.make({
@@ -122,7 +124,7 @@ export const run = ({
         manager.capabilities.contribute({
           interface: WorkerCapabilities.Host,
           implementation: {
-            config: config.values,
+            config,
             isNativeApp,
             hooks,
             requestShutdown: (reason) => Effect.sync(() => requestShutdown(reason)),
@@ -148,13 +150,9 @@ export const run = ({
         const layers = manager.capabilities.getAll(Capabilities.ServiceProvider);
         log('plugin-worker: building layer stack', { specs: layers.length });
         const stackContext = yield* Layer.build(
-          LayerStack.layer({ layers, services: [ConfigService, Hook.Controller, RpcRouter.RpcRouter] }).pipe(
+          LayerStack.layer({ layers, services: [Hook.Controller, RpcRouter.RpcRouter] }).pipe(
             Layer.provide(
-              Layer.mergeAll(
-                Layer.succeed(ConfigService, config),
-                Layer.succeed(Hook.Controller, hooks),
-                Layer.succeed(RpcRouter.RpcRouter, router),
-              ),
+              Layer.mergeAll(Layer.succeed(Hook.Controller, hooks), Layer.succeed(RpcRouter.RpcRouter, router)),
             ),
           ),
         ).pipe(Scope.provide(stackScope));

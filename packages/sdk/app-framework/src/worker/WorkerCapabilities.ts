@@ -13,7 +13,7 @@ import * as Capability from '../core/capability.ts';
 
 /** What the base worker hands its plugin modules. */
 export interface HostService {
-  /** The values of the config the tab initialized the worker with; a provider can require `ConfigService` instead. */
+  /** The values of the config the tab initialized the worker with. */
   readonly config: Config;
   /** Whether the app is a native one; a worker sees none of the globals that tell a page. */
   readonly isNativeApp: boolean;

@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import type * as RpcClient from 'effect/rpc/RpcClient';
 import * as Scope from 'effect/Scope';
 
@@ -12,7 +13,8 @@ import * as WorkerCapabilities from '@dxos/app-framework/WorkerCapabilities';
 import * as WorkerEvents from '@dxos/app-framework/WorkerEvents';
 import { makeRtcServiceClientOverProtocol } from '@dxos/client-protocol';
 import { Events, ServiceStack, SqliteStorage, WorkerRuntime } from '@dxos/client-services';
-import { Config } from '@dxos/config';
+import * as Service from '@dxos/compute/Service';
+import { Config, ConfigService } from '@dxos/config';
 import * as Hook from '@dxos/effect/Hook';
 import { log } from '@dxos/log';
 import { RtcTransportProxyFactory } from '@dxos/network-manager';
@@ -77,6 +79,11 @@ export default Capability.makeModule(
     ]).pipe(Effect.provideService(Hook.Controller, host.hooks));
 
     return Capability.contributeAll(Capabilities.ServiceProvider, [
+      Service.provide(ConfigService, {
+        lifecycle: 'application',
+        requires: [],
+        make: () => Layer.succeed(ConfigService, config),
+      }),
       ...WorkerRuntime.sqliteProviders(sqlite),
       ...ServiceStack.clientServiceSpecsFromConfig(config, {
         ...WorkerRuntime.workerStackOptions({ config, transportFactory, isNativeApp: host.isNativeApp }),
