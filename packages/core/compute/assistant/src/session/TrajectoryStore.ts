@@ -15,7 +15,7 @@ import type * as Process from '@dxos/compute/Process';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import * as Transcript from '@dxos/compute/Transcript';
-import { type Database, Feed, Filter, type Obj, Ref } from '@dxos/echo';
+import { type Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { Message } from '@dxos/types';
 
 import * as Legacy from './Legacy.ts';
@@ -330,37 +330,40 @@ export const answerTo = (
 
 /**
  * Waits until the turn or thread that took `prompt` has ended, or the prompt was withdrawn, and tells whether it
- * failed. The process that runs the turn may go on past that: it stays for an alarm the agent set for later.
+ * failed. In a fork, which outlives its turns, that is the end of the turn that took the prompt, whatever the fork
+ * runs next. The process that runs the turn may go on past that: it stays for an alarm the agent set for later.
  */
-export const waitForAnswer = (
+export const waitForAnswer = Effect.fnUntraced(function* (
   feed: Feed.Feed,
   prompt: Trajectory.EventId,
-): Effect.Effect<'done' | 'failed', never, Database.Service> =>
-  Effect.gen(function* () {
-    const { items, lanes } = yield* pollView(feed, (view) => {
-      const item = view.items.find(({ id }) => id === prompt);
-      return (
-        item !== undefined &&
-        item.status !== 'queued' &&
-        (item.status !== 'consumed' || item.lane === undefined || hasEnded(view, item.lane))
-      );
-    });
-    const item = items.find(({ id }) => id === prompt);
-    if (item?.status !== 'consumed') {
-      return 'done';
+): Effect.fn.Return<'done' | 'failed', never, Database.Service> {
+  while (true) {
+    const { state } = yield* load(feed, Reducer.thread);
+    const item = state.items.find(({ id }) => id === prompt);
+    if (item !== undefined && item.status !== 'queued') {
+      if (item.status !== 'consumed' || item.lane === undefined) {
+        return 'done';
+      }
+      const lane = state.lanes.find(({ id }) => id === item.lane);
+      const ended = hasEnded(state, item.lane);
+      if (ended || lane?.kind === 'fork') {
+        const last = yield* lastOn(feed, item.thread);
+        const reason =
+          last !== undefined && Obj.instanceOf(Trajectory.Event, last) && last.payload._tag === 'turnEnd'
+            ? last.payload.finishReason
+            : undefined;
+        // An interrupted turn (`other`) may be run again in the fork, so there only the fork's rest ends the wait.
+        if (lane?.kind === 'fork' && reason !== undefined && reason !== 'other') {
+          return reason === 'error' ? 'failed' : 'done';
+        }
+        if (ended) {
+          return lane?.status === 'failed' || reason === 'error' ? 'failed' : 'done';
+        }
+      }
     }
-    if (lanes.some(({ id, status }) => id === item.lane && status === 'failed')) {
-      return 'failed';
-    }
-    // A fork outlives its turns, so only the turn's own end says that it failed.
-    const failed = (yield* read(feed)).some(
-      (event) =>
-        event.payload._tag === 'turnEnd' &&
-        event.payload.finishReason === 'error' &&
-        Trajectory.threadOf(event) === item.thread,
-    );
-    return failed ? 'failed' : 'done';
-  });
+    yield* Effect.sleep(WAIT_POLL_MS);
+  }
+});
 
 /** Ends a thread without joining it to main. */
 export const closeThread = (

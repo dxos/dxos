@@ -295,7 +295,7 @@ const CanvasEngine = ({
     freeMove: latticeSnap,
   });
   const fitTarget = useMemo(() => frame ?? fitFrame(scene), [frame, scene]);
-  const { fitting, enterFit, exitFit } = useSceneView({
+  const { fitting, enterFit, measure, exitFit } = useSceneView({
     registry,
     atoms,
     rootRef,
@@ -334,7 +334,7 @@ const CanvasEngine = ({
       viewScale: viewScaleOf,
       frame,
       camera: { animateTo, target: cameraTarget, setOpening, cancel: cancelAnimation },
-      fit: { enterFit, exitFit, takeOver: () => (interactedRef.current = true) },
+      fit: { enterFit, measure, exitFit, takeOver: () => (interactedRef.current = true) },
       look: { onThemeChange: handleThemeChange, onBackgroundGridChange },
       history,
     },

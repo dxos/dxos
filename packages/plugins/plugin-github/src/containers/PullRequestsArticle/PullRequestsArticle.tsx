@@ -14,6 +14,7 @@ import { type EditorController } from '@dxos/react-ui-editor';
 import { Listbox } from '@dxos/react-ui-list';
 import { GroupMenu, SortMenu } from '@dxos/react-ui-menu';
 import { QueryEditor, usePersistentQuery } from '@dxos/react-ui-query';
+import { PullRequestApproval } from '@dxos/react-ui-task';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -24,18 +25,18 @@ import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Typography from '@dxos/react-ui/Typography';
 import { PullRequest, Task } from '@dxos/types';
 
-import { useOpenObject, usePullRequestChecks } from '../../hooks/index.ts';
+import { useOpenObject } from '../../hooks/index.ts';
 import { GitHubNamespace } from '../../namespace.ts';
 import * as PullRequestsView from '../../types/PullRequestsView.ts';
 import {
   CI_HUE,
-  type PullRequestChecks,
   type PullRequestRow,
   type PullRequestRowGroup,
   STATE_HUE,
   filterRows,
   groupRows,
   sortRows,
+  toRow,
 } from './arrange.ts';
 
 const PULL_REQUEST_TYPENAME = Type.getTypename(PullRequest.PullRequest);
@@ -102,8 +103,7 @@ const PullRequestList = ({ role, attendableId, db }: PullRequestsArticleProps & 
 
   const pullRequests = useQuery(db, Filter.type(PullRequest.PullRequest));
   const tasks = useQuery(db, Filter.type(Task.Task));
-  const checks = usePullRequestChecks(pullRequests, db.spaceId);
-  const { rows, groups } = useArrangedRows(pullRequests, tasks, checks, { filter, sort, group });
+  const { rows, groups } = useArrangedRows(pullRequests, tasks, { filter, sort, group });
   // In display order, so keyboard order follows the groups the reader sees.
   const options = useMemo(
     () =>
@@ -225,7 +225,7 @@ const GroupSection = ({ group, onOpen }: { group: PullRequestRowGroup; onOpen: O
 
 /** One pull request: its repository and number, title, author and time, then checks, tasks and state. */
 const PullRequestListRow = ({
-  row: { pullRequest, checks, tasks },
+  row: { pullRequest, ci, approval, tasks },
   onOpen,
 }: {
   row: PullRequestRow;
@@ -246,7 +246,8 @@ const PullRequestListRow = ({
             {PullRequest.reference(pullRequest)}
           </span>
           <span className='truncate grow'>{pullRequest.title}</span>
-          <ChecksTag pullRequest={pullRequest} checks={checks} />
+          <PullRequestApproval approval={approval} inline />
+          <ChecksTag pullRequest={pullRequest} ci={ci} />
           <span
             className='dx-tag dx-tag-inline shrink-0'
             data-hue={STATE_HUE[pullRequest.state]}
@@ -270,33 +271,21 @@ const PullRequestListRow = ({
   );
 };
 
-const ChecksTag = ({ pullRequest, checks }: { pullRequest: PullRequest.PullRequest; checks?: PullRequestChecks }) => {
+const ChecksTag = ({ pullRequest, ci }: Pick<PullRequestRow, 'pullRequest' | 'ci'>) => {
   const { t } = UiHooks.useTranslation(GitHubNamespace.key);
-  // A finished pull request's checks are not read (see `usePullRequestChecks`), so it shows none.
-  if (!checks) {
-    return pullRequest.state === 'open' || pullRequest.state === 'draft' ? (
-      <span className='dx-tag dx-tag-inline' data-hue='neutral' data-testid='pull-requests.row.checks'>
-        {t('ci-status.unknown.label')}
-      </span>
-    ) : null;
+  // A finished pull request's checks no longer ask anything of the reader, so it shows none.
+  if (pullRequest.state !== 'open' && pullRequest.state !== 'draft') {
+    return null;
   }
 
   return (
-    <>
-      {checks.review !== 'none' && (
-        <span
-          className='dx-tag dx-tag-inline'
-          data-hue={checks.review === 'approved' ? 'green' : 'red'}
-          data-testid='pull-requests.row.review'
-        >
-          {t(`review-status.${checks.review}.label`, { count: checks.approvals })}
-        </span>
-      )}
-      <span className='dx-tag dx-tag-inline' data-hue={CI_HUE[checks.ci]} data-testid='pull-requests.row.checks'>
-        {t(`ci-status.${checks.ci}.label`)}
-        {checks.checks.total > 0 && ` ${checks.checks.passed}/${checks.checks.total}`}
-      </span>
-    </>
+    <span
+      className='dx-tag dx-tag-inline'
+      data-hue={ci ? CI_HUE[ci] : 'neutral'}
+      data-testid='pull-requests.row.checks'
+    >
+      {t(`ci-status.${ci ?? 'unknown'}.label`)}
+    </span>
   );
 };
 
@@ -314,7 +303,6 @@ type ArrangeOptions = {
 const useArrangedRows = (
   pullRequests: readonly PullRequest.PullRequest[],
   tasks: readonly Task.Task[],
-  checks: ReadonlyMap<string, PullRequestChecks>,
   { filter, sort, group }: ArrangeOptions,
 ): { rows: readonly PullRequestRow[]; groups?: PullRequestRowGroup[] } => {
   const atom = useMemo(
@@ -330,15 +318,11 @@ const useArrangedRows = (
             }
           }
         }
-        const all = pullRequests.map((pullRequest) => ({
-          pullRequest,
-          checks: checks.get(pullRequest.id),
-          tasks: tasksByPullRequest.get(pullRequest.id) ?? [],
-        }));
+        const all = pullRequests.map((pullRequest) => toRow(pullRequest, tasksByPullRequest.get(pullRequest.id) ?? []));
         const rows = sortRows(filterRows(all, filter), sort);
         return { rows, groups: groupRows(rows, group) };
       }),
-    [pullRequests, tasks, checks, filter, sort, group],
+    [pullRequests, tasks, filter, sort, group],
   );
 
   return useAtomValue(atom);

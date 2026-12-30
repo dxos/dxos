@@ -3,6 +3,7 @@
 //
 
 export * as Federator from './Federator.ts';
+export * as GitHub from './http/github.ts';
 export * as HttpAdapter from './http/HttpAdapter.ts';
 export * as Limits from './Limits.ts';
 export * as Mount from './Mount.ts';

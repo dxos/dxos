@@ -16,6 +16,12 @@ import { type Issue, type PullRequest, Repo } from '@dxos/types';
 import { type GitHubLink } from '../extensions/index.ts';
 import { GitHubNamespace } from '../namespace.ts';
 
+/** What the plugin is made with. */
+export type PluginOptions = {
+  /** Answers the mount's requests in place of the network, for a story or a test. */
+  fetch?: (request: Request) => Promise<Response>;
+};
+
 /**
  * Where a previewed link's repository, pull request or issue comes from. The plugin's default fetches it from
  * the GitHub API with the space's connection token (anonymously when there is none); a host that

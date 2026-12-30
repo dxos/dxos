@@ -111,6 +111,7 @@ const withErrors = (adapter: SourceAdapter.SourceAdapter): SourceAdapter.SourceA
     ),
   mutate: (mount, mutations) => adapter.mutate(mount, mutations),
   limits: () => adapter.limits(),
+  ...(adapter.joinless !== undefined && { joinless: adapter.joinless }),
 });
 
 /** The ids a query selects by and by nothing else, below the clauses that scope and cut it. */
