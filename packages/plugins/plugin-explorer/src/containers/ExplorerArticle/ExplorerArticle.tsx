@@ -275,7 +275,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
               >
                 <ToggleGroup.Item
                   value={DETAILED}
-                  icon='ph--rows--regular'
+                  icon='ph--article--regular'
                   iconOnly
                   label={t('schema.detailed.label')}
                   data-testid='explorer.schema-detailed'
