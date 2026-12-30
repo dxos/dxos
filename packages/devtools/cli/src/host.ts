@@ -87,7 +87,13 @@ export const openHost = Effect.fn('openHost')(function* (
     config: withHostEnvironment(config, hostConfig),
     services,
     lost: Effect.promise(() => lost.promise).pipe(
-      Effect.andThen(Effect.fail(new CliError({ message: `Lost the connection to Composer at ${address.label}.` }))),
+      Effect.andThen(
+        Effect.fail(
+          new CliError({
+            message: `Lost the connection to Composer at ${address.label}. What the command asked of it may be done or still running there, so check before you run it again.`,
+          }),
+        ),
+      ),
     ),
   };
 });
