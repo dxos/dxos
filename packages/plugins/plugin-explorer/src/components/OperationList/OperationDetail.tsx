@@ -2,9 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { Fragment } from 'react';
+import React from 'react';
 
-import { type OperationField, type TypeOperation } from '@dxos/react-ui-explorer';
+import { type OperationField, SchemaFields, type TypeOperation } from '@dxos/react-ui-explorer';
 import { Form } from '@dxos/react-ui-form';
 import * as Hooks from '@dxos/react-ui/Hooks';
 
@@ -45,8 +45,8 @@ export const OperationDetail = ({ operation }: OperationDetailProps) => {
 
 OperationDetail.displayName = 'OperationDetail';
 
-/** A type of the space or a ref to one is told from a plain value by its colour. */
-const typeColor = (type: string): string => (/^(Ref<|[A-Z])/.test(type) ? 'text-violet-text' : 'text-green-text');
+/** A type of the space, or a ref to one, is written with a capital, which no plain value is. */
+const isReference = (type: string): boolean => /^(Ref<|[A-Z])/.test(type);
 
 /** One side of an operation: its fields, each beside its type, or its one type; nothing when it takes or gives nothing. */
 const Signature = ({ label, fields, type }: { label: string; fields: readonly OperationField[]; type: string }) => {
@@ -56,20 +56,14 @@ const Signature = ({ label, fields, type }: { label: string; fields: readonly Op
 
   return (
     <Form.FieldSet label={label}>
-      {fields.length === 0 ? (
-        <span className={`font-mono text-xs ${typeColor(type)}`}>{type}</span>
-      ) : (
-        // Two columns, name then type, so a reader runs down the types as down a signature. The name keeps its
-        // width and a long type wraps under itself, so neither is ever lost to the other.
-        <dl className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-xs'>
-          {fields.map(({ name, type, optional }) => (
-            <Fragment key={name}>
-              <dt className='text-sky-text'>{optional ? `${name}?` : name}</dt>
-              <dd className={`text-end break-words ${typeColor(type)}`}>{type}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      )}
+      <SchemaFields
+        fields={
+          fields.length === 0
+            ? // What is not a struct has no names, so its one type stands alone.
+              [{ name: '', type, reference: isReference(type) }]
+            : fields.map((field) => ({ ...field, reference: isReference(field.type) }))
+        }
+      />
     </Form.FieldSet>
   );
 };

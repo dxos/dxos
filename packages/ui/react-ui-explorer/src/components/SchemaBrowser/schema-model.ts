@@ -12,6 +12,7 @@ import { getHashHue } from '@dxos/ui-theme';
 import { type ChromaticPalette, type Hue, hues } from '@dxos/ui-types';
 
 import { shortTypename } from '../../util/index.ts';
+import { type SchemaFieldItem } from '../SchemaFields/index.ts';
 
 export type SchemaField = {
   name: string;
@@ -26,6 +27,14 @@ export type SchemaField = {
   /** The typename a `ref` points at; absent when it may point at any object. */
   target?: string;
 };
+
+/** A field as `SchemaFields` lists it: a ref by the short name of its target, and `[]` or `{}` after several. */
+export const toFieldItem = ({ name, kind, many, keyed, target }: SchemaField): SchemaFieldItem => ({
+  name,
+  type: `${target ? shortTypename(target) : kind}${many ? (keyed ? '{}' : '[]') : ''}`,
+  reference: target !== undefined,
+  target,
+});
 
 /** A box: a type, a relation that has fields of its own, or a type that is referred to but not listed. */
 export type SchemaEntity = {

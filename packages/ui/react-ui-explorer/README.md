@@ -10,6 +10,8 @@ Components that browse the types and the objects of a space.
 - `Hypercube` (and `HypercubeView`, which feeds it from a graph model) walks the object graph as cards; `flow="down"`
   stacks it in one column.
 - `ObjectCard` is the card both object views draw.
+- `SchemaFields` lists the fields of a schema, each beside its type; the schema browser and the description of an
+  operation both draw it.
 
 Each has a storybook with an `Article` story (full width) and a `Companion` story (one narrow column).
 

@@ -15,7 +15,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { FieldRow } from './FieldRow.tsx';
+import { SchemaFields } from '../SchemaFields/index.ts';
 import { FOOT_HEIGHT, HEADER_HEIGHT, ROW_HEIGHT } from './schema-layout.ts';
 import {
   type SchemaEntity,
@@ -23,6 +23,7 @@ import {
   createSchemaModel,
   getCentralEntity,
   getNeighbors,
+  toFieldItem,
 } from './schema-model.ts';
 import { type SchemaBrowserProps } from './SchemaBrowser.tsx';
 
@@ -150,19 +151,16 @@ export const SchemaColumn = ({
               )}
             </Flex>
             {fields.length > 0 && (
-              <ul className='border-t border-separator'>
-                {fields.map((field) => {
-                  const { target } = field;
-                  const canStep = target !== undefined && target !== typename && known.has(target);
-                  return (
-                    <FieldRow
-                      key={field.name}
-                      {...field}
-                      onTargetClick={canStep ? () => handleSelect(target) : undefined}
-                    />
-                  );
-                })}
-              </ul>
+              <SchemaFields
+                classNames='border-t border-separator px-2'
+                // A type can be gone to only where it is drawn, and is not the one in the middle already.
+                fields={fields.map(toFieldItem).map(({ target, ...field }) => ({
+                  ...field,
+                  target: target !== undefined && target !== typename && known.has(target) ? target : undefined,
+                }))}
+                rowHeight={ROW_HEIGHT}
+                onTargetClick={handleSelect}
+              />
             )}
             {count > 0 && (
               <Flex

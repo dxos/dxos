@@ -41,7 +41,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { FieldRow } from './FieldRow.tsx';
+import { SchemaFields } from '../SchemaFields/index.ts';
 import {
   ENTITY_KIND,
   FOOT_HEIGHT,
@@ -52,7 +52,14 @@ import {
   layoutSchema,
   visibleFields,
 } from './schema-layout.ts';
-import { type Direction, type SchemaEntity, createSchemaModel, nextBox, searchEntities } from './schema-model.ts';
+import {
+  type Direction,
+  type SchemaEntity,
+  createSchemaModel,
+  nextBox,
+  searchEntities,
+  toFieldItem,
+} from './schema-model.ts';
 import { SchemaColumn } from './SchemaColumn.tsx';
 
 const EntityNode = Schema.Struct({ kind: Schema.Literal(ENTITY_KIND), ...nodeBase });
@@ -188,14 +195,12 @@ const EntityView = ({ node }: NodeViewProps) => {
         )}
       </Flex>
       {detailed && (
-        <ul className='border-t border-separator'>
-          {fields.map((field) => (
-            <FieldRow key={field.name} {...field} />
-          ))}
-          {hidden > 0 && (
-            <li className='px-2 text-xs text-description'>{t('schema.more-fields.label', { count: hidden })}</li>
-          )}
-        </ul>
+        <SchemaFields
+          classNames='border-t border-separator px-2'
+          fields={fields.map(toFieldItem)}
+          rowHeight={ROW_HEIGHT}
+          hidden={hidden}
+        />
       )}
       {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
       {count > 0 && (

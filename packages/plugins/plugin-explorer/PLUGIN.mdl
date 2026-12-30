@@ -125,6 +125,18 @@ component SchemaBrowser
 ```
 
 ```mdl
+component SchemaFields
+  desc: |
+    The fields of a schema, each beside its type: the one list that the boxes of SchemaBrowser, its `column` layout and
+    the signature of an operation in OperationDetail all draw. Rows are of one height where the host lays out by their
+    number, and a long type wraps where it does not. A type the viewer can go to is a button.
+    Lives in `@dxos/react-ui-explorer`.
+  props:
+    fields: SchemaFieldItem[]           # name, type as written, optional?, reference?, target?
+    rowHeight?: number                  # fixed rows that cut short; unset, a long type wraps
+    hidden?: number                     # fields left out, counted in a last row
+    onTargetClick?: (target: string) => void
+
 component ObjectCard
   desc: |
     An object or a relation drawn from the schema of its type: a header, the fields that have a value, and a row for each field
@@ -399,7 +411,7 @@ feat F-9: Operations of a Type
   req F-9.7:
     when: a row is chosen, by a click or by Enter on the row the arrow keys moved to
     then: the foot of the column gives its name as a title, its description, its key on one line, its plugin, and the fields it takes and gives
-  req F-9.9: The fields it takes and gives are each a table of two columns, name then type; a name, a type of the space and a plain type each have a colour of their own.
+  req F-9.9: The fields it takes and gives are each listed by SchemaFields, name then type, as the fields of a type are in the schema browser; a type of the space has a colour of its own, which a plain type has not.
   req F-9.12: A field's name is always shown whole; a type too long for its column wraps under itself. An array of a choice of types is written with the choice in parentheses.
   req F-9.10: The column has no header of its own; the selected box names the type.
   req F-9.11: With a box in focus, an arrow key selects and frames the nearest box that lies that way, a box off the line of travel counting as further; where no box lies that way the selection stays. Enter or Space selects the box in focus.
@@ -1300,6 +1312,22 @@ decision D-80: The toggle of [D-74] is a swap button, in the article's toolbar a
   by: agent:claude-code
   for: user:richburdon
   affects: [F-11.4, F-11.5, F-11.6]
+```
+
+```mdl
+decision D-81: The fields of a schema are drawn by one component, SchemaFields, in `@dxos/react-ui-explorer`, which the schema browser and the description of an operation both use; it has a storybook of its own.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [SchemaFields, SchemaBrowser, OperationDetail, F-9.9]
+```
+
+```mdl
+decision D-82: A signature takes the look of the schema browser's fields: the name loses its colour and the monospace face, and a type of the space keeps a colour of its own. Fills in [D-81].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-9.9, OperationDetail, SchemaFields]
+  why: One component means one look. The browser's is the plainer and is drawn many times on the canvas, so the signature follows it.
 ```
 
 ## Appendix: Extension Definitions
