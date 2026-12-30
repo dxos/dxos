@@ -22,8 +22,11 @@ import * as TrajectoryCache from './TrajectoryCache.ts';
 /** Namespace owning the record's tables. */
 const DATABASE = 'origins';
 
-/** What this process recorded, per database: it needs no lookup, and is all a host without `SqlService` knows. */
-const recorded = new WeakMap<object, Set<string>>();
+/**
+ * What this process recorded, per database and trajectory: it needs no lookup, and is all a host without `SqlService`
+ * knows.
+ */
+const recorded = new WeakMap<object, Map<string, Set<string>>>();
 
 /** Stores already migrated: a migration takes a transaction, which every other user of the database waits for. */
 const stores = new WeakSet<SqlService.Service>();
@@ -49,13 +52,15 @@ export const record = Effect.fnUntraced(function* (
   ids: Array.NonEmptyReadonlyArray<Trajectory.EventId | Trajectory.ThreadId>,
 ): Effect.fn.Return<void, never, Database.Service> {
   const { db } = yield* Database.Service;
-  const own = recorded.get(db) ?? new Set<string>();
-  recorded.set(db, own);
+  const trajectory = TrajectoryCache.trajectoryId(feed);
+  const feeds = recorded.get(db) ?? new Map<string, Set<string>>();
+  recorded.set(db, feeds);
+  const own = feeds.get(trajectory) ?? new Set<string>();
+  feeds.set(trajectory, own);
   ids.forEach((id) => own.add(id));
   yield* withStore(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const trajectory = TrajectoryCache.trajectoryId(feed);
       yield* sql`INSERT OR IGNORE INTO own_event ${sql.insert(Array.map(ids, (id) => ({ trajectory, id })))}`;
     }),
   );
@@ -67,7 +72,8 @@ export const locate = Effect.fnUntraced(function* (
   ids: readonly (Trajectory.EventId | Trajectory.ThreadId)[],
 ): Effect.fn.Return<Origins, never, Database.Service> {
   const { db } = yield* Database.Service;
-  const own = recorded.get(db);
+  const trajectory = TrajectoryCache.trajectoryId(feed);
+  const own = recorded.get(db)?.get(trajectory);
   const known = ids.filter((id) => own?.has(id));
   const others = ids.filter((id) => !own?.has(id));
   const stored: Stored<ReadonlySet<string>> =
@@ -78,7 +84,7 @@ export const locate = Effect.fnUntraced(function* (
             const sql = yield* SqlClient.SqlClient;
             const rows = yield* sql<{ readonly id: string }>`
               SELECT id FROM own_event
-              WHERE trajectory = ${TrajectoryCache.trajectoryId(feed)} AND ${sql.in('id', others)}
+              WHERE trajectory = ${trajectory} AND ${sql.in('id', others)}
             `;
             return new Set(rows.map(({ id }) => id));
           }),
@@ -105,12 +111,12 @@ export const prune = Effect.fnUntraced(function* (
   over: (id: string) => boolean,
 ): Effect.fn.Return<void, never, Database.Service> {
   const { db } = yield* Database.Service;
-  const own = recorded.get(db);
+  const trajectory = TrajectoryCache.trajectoryId(feed);
+  const own = recorded.get(db)?.get(trajectory);
   own?.forEach((id) => over(id) && own.delete(id));
   yield* withStore(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const trajectory = TrajectoryCache.trajectoryId(feed);
       const rows = yield* sql<{ readonly id: string }>`SELECT id FROM own_event WHERE trajectory = ${trajectory}`;
       const ids = rows.map(({ id }) => id).filter(over);
       if (ids.length > 0) {

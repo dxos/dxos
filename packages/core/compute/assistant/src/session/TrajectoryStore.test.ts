@@ -3,21 +3,25 @@
 //
 
 import { describe, expect, it } from '@effect/vitest';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as TestClock from 'effect/testing/TestClock';
 
 import * as Reducer from '@dxos/compute/Reducer';
+import * as SqlService from '@dxos/compute/SqlService';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
 import * as AiContext from './AiContext.ts';
 import * as Alarm from './Alarm.ts';
 import * as Legacy from './Legacy.ts';
+import * as Origins from './Origins.ts';
 import * as SessionLink from './SessionLink.ts';
 import * as TrajectoryStore from './TrajectoryStore.ts';
 
@@ -74,6 +78,101 @@ describe('TrajectoryStore', () => {
       yield* Fiber.join(secondWait);
       yield* TrajectoryStore.closeThread(feed, second);
       yield* Fiber.join(firstWait);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  const cutOffWrites: readonly {
+    title: string;
+    method: 'forkFeed' | 'appendToFeed';
+    begin: (feed: Feed.Feed) => Effect.Effect<unknown, never, Database.Service>;
+  }[] = [
+    { title: 'a turn', method: 'forkFeed', begin: (feed) => TrajectoryStore.beginTurn(feed) },
+    {
+      title: 'a direct prompt',
+      method: 'appendToFeed',
+      begin: (feed) => TrajectoryStore.postPrompt(feed, message('direct')),
+    },
+  ];
+  for (const { title, method, begin } of cutOffWrites) {
+    it.live(`${title} cut off while it is written is still known as this device's`, () =>
+      Effect.gen(function* () {
+        const { db } = yield* Database.Service;
+        const feed = db.add(Feed.make());
+        yield* TrajectoryStore.append(feed, [
+          Trajectory.make({
+            payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'hello' }] },
+            sender: { role: 'assistant' },
+          }),
+        ]);
+        const written = yield* Deferred.make<void>();
+        const answer = yield* Deferred.make<void>();
+        const service = answerLate(db, method, written, answer);
+        const cutOff = yield* begin(feed).pipe(Effect.provideService(Database.Service, service), Effect.forkChild);
+        yield* Deferred.await(written);
+        const stop = yield* Fiber.interrupt(cutOff).pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(answer, undefined);
+        yield* Fiber.join(stop);
+
+        const { state } = yield* TrajectoryStore.load(feed, Reducer.session);
+        const left = [...state.turns, ...state.queue];
+        expect(left).toHaveLength(1);
+        // The record is per database, and this one stands before the other.
+        const own = yield* Origins.locate(feed, left).pipe(Effect.provideService(Database.Service, service));
+        expect([...own.here]).toEqual(left);
+        yield* TrajectoryStore.endAbandonedThreads(feed, { pending: [] }).pipe(
+          Effect.provideService(Database.Service, service),
+        );
+        expect((yield* TrajectoryStore.load(feed, Reducer.session)).state.turns).toEqual([]);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+  }
+
+  it.live('a wait ended by a message before anyone saw it is recorded again', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      yield* TrajectoryStore.append(feed, [
+        Trajectory.make({
+          payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'hello' }] },
+          sender: { role: 'user' },
+        }),
+      ]);
+      const [waiting, target] = yield* Effect.forEach(['waiting', 'target'], (purpose) =>
+        TrajectoryStore.openLightThread(feed, { purpose }),
+      );
+      const isWait = ({ payload }: Trajectory.Event) => payload._tag === 'threadWait';
+      const context = yield* Effect.context<Database.Service>();
+      let written = false;
+      // Another writer, whose message lands between the wait and the first look at it, which asks the store first.
+      const write = Effect.gen(function* () {
+        if (!written && (yield* TrajectoryStore.read(feed)).some(isWait)) {
+          written = true;
+          yield* TrajectoryStore.append(feed, [
+            Trajectory.make({
+              payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'From another tool.' }] },
+              sender: { role: 'assistant' },
+              thread: waiting,
+            }),
+          ]);
+        }
+      }).pipe(Effect.provide(context));
+      const store = yield* SqlService.SqlService.pipe(Effect.provide(SqlService.notAvailable));
+      yield* TrajectoryStore.waitForThread(feed, {
+        turn: waiting,
+        on: target,
+        timeout: 1_000,
+        idle: Number.POSITIVE_INFINITY,
+      }).pipe(
+        Effect.provideService(SqlService.SqlService, {
+          ...store,
+          begin: (request) => Effect.andThen(write, store.begin(request)),
+          execute: (request) => Effect.andThen(write, store.execute(request)),
+        }),
+      );
+      const { state } = yield* TrajectoryStore.load(feed, Reducer.thread);
+      expect(written).toBe(true);
+      expect(state.lanes.find(({ id }) => id === waiting)).toMatchObject({ status: 'waiting', waitingOn: target });
+      expect((yield* TrajectoryStore.read(feed)).filter(isWait)).toHaveLength(2);
     }).pipe(Effect.provide(TestLayer)),
   );
 
@@ -376,3 +475,28 @@ describe('TrajectoryStore', () => {
     );
   });
 });
+
+/** The database with the answer of a write held back once it is on the feed, as when the host is slow to reply. */
+const answerLate = (
+  db: Database.Database,
+  method: 'forkFeed' | 'appendToFeed',
+  written: Deferred.Deferred<void>,
+  answer: Deferred.Deferred<void>,
+) =>
+  Database.makeService(
+    new Proxy(db, {
+      get: (target, key) => {
+        const value = Reflect.get(target, key, target);
+        if (typeof value !== 'function') {
+          return value;
+        }
+        return key === method
+          ? async (...args: unknown[]) => {
+              const result = await Reflect.apply(value, target, args);
+              await EffectEx.runPromise(Effect.andThen(Deferred.succeed(written, undefined), Deferred.await(answer)));
+              return result;
+            }
+          : value.bind(target);
+      },
+    }),
+  );

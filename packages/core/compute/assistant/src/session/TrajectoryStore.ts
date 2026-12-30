@@ -205,9 +205,11 @@ const openThread = Effect.fnUntraced(function* (
     // A turn always follows a prompt on main, so a thread with nothing to fork from is a caller's bug.
     return yield* Effect.die(new Error(`Thread ${parent ?? 'main'} has no event to fork a thread from.`));
   }
-  const thread = yield* Feed.fork(feed, [opener, ...rest], { at });
-  yield* Origins.record(feed, [thread, ...rest.map(({ id }) => id)]);
-  return thread;
+  // A thread on the feed that is not in the record is taken for another device's, and nothing here would end it.
+  return yield* Feed.fork(feed, [opener, ...rest], { at }).pipe(
+    Effect.tap((thread) => Origins.record(feed, [thread, ...rest.map(({ id }) => id)])),
+    Effect.uninterruptible,
+  );
 });
 
 /**
@@ -589,11 +591,16 @@ export const waitForThread = Effect.fnUntraced(function* (
   if (isActive(targetLane) && waiters.includes(target)) {
     return refusedWait(target, waiters);
   }
-  const record = Effect.suspend(() =>
-    append(feed, [
-      Trajectory.make({ payload: { _tag: 'threadWait', on: target }, sender: { role: 'assistant' }, thread: turn }),
-    ]),
-  );
+  let wait: Trajectory.EventId | undefined;
+  const record = Effect.suspend(() => {
+    const event = Trajectory.make({
+      payload: { _tag: 'threadWait', on: target },
+      sender: { role: 'assistant' },
+      thread: turn,
+    });
+    wait = event.id;
+    return append(feed, [event]);
+  });
   yield* record;
 
   type Outcome =
@@ -620,7 +627,8 @@ export const waitForThread = Effect.fnUntraced(function* (
         recorded = false;
         yield* record;
       } else {
-        recorded ||= waiting;
+        // What ended the wait may have come before this look; `view` may be older than the feed, so the next one tells.
+        recorded ||= waiting || (yield* read(feed)).some(({ id }) => id === wait);
       }
     }
 
@@ -815,8 +823,11 @@ export const postPrompt = Effect.fnUntraced(function* (
   if (source !== undefined || resumed) {
     return source;
   }
-  yield* append(feed, [promptMessage(prompt)]);
-  yield* Origins.record(feed, [prompt.id]);
+  // A prompt on the feed that is not in the record is taken for another device's, and nothing here would withdraw it.
+  yield* append(feed, [promptMessage(prompt)]).pipe(
+    Effect.andThen(Origins.record(feed, [prompt.id])),
+    Effect.uninterruptible,
+  );
   return { message: prompt.id };
 });
 

@@ -11,8 +11,17 @@ import * as Stream from 'effect/Stream';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, Harness, Lanes, type MakeTurnProducer, TrajectoryStore, type TurnRequest } from '@dxos/assistant';
+import {
+  Alarm,
+  Harness,
+  Lanes,
+  type MakeTurnProducer,
+  SessionStore,
+  TrajectoryStore,
+  type TurnRequest,
+} from '@dxos/assistant';
 import { storageServiceLayer } from '@dxos/compute-runtime';
+import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as StorageService from '@dxos/compute/StorageService';
 import { Database, type Feed } from '@dxos/echo';
@@ -139,7 +148,7 @@ const makeConversation = Effect.gen(function* () {
       stop: provide(harness.stop),
       close: provide(harness.close),
     }));
-  return { db, open };
+  return { db, feed: session.feed, open };
 });
 
 const layer = () =>
@@ -583,6 +592,99 @@ describe('Harness threads', () => {
       { timeout: 30_000 },
     );
   }
+
+  for (const [title, lags] of [
+    ['a prompt the read does not show yet', true],
+    ['a prompt whose write is still in flight', false],
+  ] as const) {
+    it.live(
+      `a stop withdraws ${title}`,
+      Effect.fnUntraced(
+        function* (_) {
+          const asked: string[] = [];
+          const { db, feed, open } = yield* makeConversation;
+          const agent = yield* open({ threading: {}, makeTurnProducer: scripted(asked, () => Effect.void) });
+          const { service, land } = holdAppend(db, lags);
+          const stopped = yield* Effect.forkChild(agent.submit('stopped', service), { startImmediately: true });
+          if (lags) {
+            yield* Fiber.join(stopped);
+          }
+          expect(yield* agent.stop).toHaveLength(1);
+
+          yield* land;
+          yield* Fiber.join(stopped);
+          yield* agent.run;
+          expect(asked).toEqual([]);
+          expect(yield* new SessionStore().loadQueued(feed)).toEqual([]);
+          yield* agent.submit('next');
+          yield* agent.run;
+          expect(asked).toEqual(['next']);
+        },
+        Effect.provide(layer()),
+        TestHelpers.provideTestContext,
+      ),
+      { timeout: 30_000 },
+    );
+  }
+
+  it.live(
+    'a prompt whose write is in flight when the person stops the process is not left for the next one',
+    Effect.fnUntraced(
+      function* (_) {
+        const asked: string[] = [];
+        const person = new AbortController();
+        const { db, feed, open } = yield* makeConversation.pipe(
+          Effect.provideService(Cancellation.Service, { signal: person.signal }),
+        );
+        const agent = yield* open({ threading: {}, makeTurnProducer: scripted(asked, () => Effect.void) });
+        const { service, land } = holdAppend(db, false);
+        const submitting = yield* Effect.forkChild(agent.submit('stopped', service), { startImmediately: true });
+        person.abort();
+        yield* Fiber.interrupt(submitting);
+        yield* agent.close;
+
+        yield* land;
+        const queued = Effect.map(new SessionStore().loadQueued(feed), (messages) => messages.length);
+        yield* queued.pipe(
+          Effect.delay('20 millis'),
+          Effect.repeat({ until: (length) => length === 0 }),
+          Effect.timeoutOption('5 seconds'),
+        );
+        expect(yield* queued).toBe(0);
+        const events = yield* TrajectoryStore.read(feed);
+        expect(events.map(({ payload }) => payload._tag)).toEqual(['message', 'promptCancel']);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a stopped prompt that never becomes readable stops waking the agent',
+    Effect.fnUntraced(
+      function* (_) {
+        const asked: string[] = [];
+        const { db, open } = yield* makeConversation;
+        const agent = yield* open({ threading: {}, makeTurnProducer: scripted(asked, () => Effect.void) });
+        yield* agent.submit('lost', holdAppend(db, true).service);
+        yield* agent.stop;
+
+        let wakes = 0;
+        for (let wake = yield* agent.run; wake.at !== undefined; wake = yield* agent.run) {
+          wakes++;
+          expect(wakes).toBeLessThan(50);
+        }
+        expect(wakes).toBeGreaterThan(0);
+        yield* agent.submit('next');
+        yield* agent.run;
+        expect(asked).toEqual(['next']);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
 
   it.live(
     'a prompt that never becomes readable stops waking the agent',

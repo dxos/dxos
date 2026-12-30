@@ -10,6 +10,7 @@ import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Queue from 'effect/Queue';
@@ -350,7 +351,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // while this incarnation's prompt is still unread, so the next empty read completes the
     // process and drops it. In memory because it describes this incarnation's writes only; a
     // later one re-reads the feed from scratch.
-    const unseenWriteIds = new Set<string>();
+    // Each with the time it was made, as a stop withdraws only what came before it.
+    const unseenWriteIds = new Map<string, number>();
     let unseenWriteWakes = 0;
 
     // Alarms written by this incarnation, keyed by id, until a read confirms the index has them.
@@ -358,6 +360,33 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // still catching up from one that is gone — a due time cannot: an alarm set for an instant
     // already past reads as "due" on the very first look, before the index has had any chance.
     const unseenAlarms = new Map<string, { wakeAt: number; wakes: number }>();
+
+    // Prompts a stop withdrew before the feed showed them. A cancel that reaches the feed ahead of its prompt does not
+    // count, so each is kept from running until the feed shows it withdrawn; `cancelled` once a cancel is sure to count.
+    const withdrawing = new Map<string, { cancelled: boolean }>();
+    let withdrawingWakes = 0;
+    const isWithdrawing = () => withdrawing.size > 0 && withdrawingWakes < MAX_UNSEEN_WRITE_WAKES;
+    // Prompts whose write has not been acknowledged.
+    const writing = new Set<string>();
+
+    // Queues a prompt of this process. Written apart from the caller, which a stop may interrupt while the write goes on.
+    const enqueue = Effect.fnUntraced(function* (message: Message.Message, thread?: Trajectory.ThreadId) {
+      // Recorded before the write, which yields: a completion check running meanwhile must see the prompt as owed.
+      unseenWriteIds.set(message.id, Date.parse(message.created));
+      writing.add(message.id);
+      const write = yield* sessionStore
+        .enqueueMessage(feed, message, thread)
+        .pipe(
+          Effect.ensuring(Effect.sync(() => writing.delete(message.id))),
+          Effect.andThen(
+            Effect.suspend(() =>
+              withdrawing.has(message.id) ? TrajectoryStore.cancelPrompt(feed, message.id) : Effect.void,
+            ),
+          ),
+          Effect.forkDetach({ startImmediately: true }),
+        );
+      yield* Fiber.join(write);
+    });
 
     let unreadOriginRetry = UNREAD_ORIGIN_RETRY_MS.first;
 
@@ -368,7 +397,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         const held = state.pendingMessages.filter(({ id }) => undecided.has(id));
         return {
           ...state,
-          pendingMessages: state.pendingMessages.filter(({ id }) => !undecided.has(id)),
+          pendingMessages: state.pendingMessages.filter(({ id }) => !undecided.has(id) && !withdrawing.has(id)),
           unread: [...state.unread, ...held.map(({ id }) => id)],
         };
       });
@@ -386,6 +415,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         ...(observed != null ? [observed] : []),
         ...[...unseenAlarms.values()].map(({ wakeAt }) => wakeAt),
         ...(state.unread.length > 0 ? [now() + unreadOriginRetry] : []),
+        ...(isWithdrawing() ? [now() + UNSEEN_WRITE_RETRY_MS] : []),
       ];
       unreadOriginRetry =
         state.unread.length > 0
@@ -458,8 +488,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         sender: { role: 'user' },
         blocks: [ContentBlock.Text.make({ text, disposition: 'synthetic' })],
       });
-      yield* sessionStore.enqueueMessage(feed, message);
-      unseenWriteIds.add(message.id);
+      yield* enqueue(message);
       yield* arm(0);
     });
 
@@ -589,6 +618,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     const pendingWork = (state: PendingState): boolean =>
       state.unread.length > 0 ||
+      isWithdrawing() ||
       isAgentWorkPending({
         toolResults,
         pendingMessages: state.pendingMessages,
@@ -654,7 +684,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         if (unseenWriteIds.size > 0) {
           const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
           const settled = new Set(view.items.filter((item) => item.status !== 'queued').map((item) => item.id));
-          for (const id of unseenWriteIds) {
+          for (const id of unseenWriteIds.keys()) {
             if (settled.has(id)) {
               unseenWriteIds.delete(id);
             }
@@ -697,7 +727,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             isUserPrompt(message) &&
             !selfQueued.has(message.id) &&
             !ackedEntries.includes(message.id) &&
-            !undecided.has(message.id),
+            !undecided.has(message.id) &&
+            !withdrawing.has(message.id),
         );
         for (const message of prompts) {
           // Read back: the completion check need not wait for it any more.
@@ -845,7 +876,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           };
           posts.set(message.id, post);
           selfQueued.add(message.id);
-          unseenWriteIds.add(message.id);
+          unseenWriteIds.set(message.id, Date.parse(message.created));
           if (finish && own !== undefined) {
             own.handedTo = thread;
           }
@@ -1072,8 +1103,12 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // Drops those of `prompts` that are this device's; what the record cannot tell of is left for a later try.
     const discard = (prompts: ReadonlySet<string>) =>
       Effect.fnUntraced(function* ({ sole }: ChatLock.Hold) {
+        // Any of them may be alive in another tab, so none is dropped, nor let go to run here.
+        if (!sole) {
+          return;
+        }
         // Read again, as another process may have answered some of them since the harness was built.
-        const { own, unread } = sole ? yield* sessionStore.loadOwn(feed) : { own: [], unread: [] };
+        const { own, unread } = yield* sessionStore.loadOwn(feed);
         const left = own.filter(({ id }) => prompts.has(id));
         if (left.length > 0) {
           log.info('discarding queue entries left by a previous harness', { count: left.length });
@@ -1085,7 +1120,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     // What another process did with the prompts this one wrote is on the feed, so none of them is waited for any more.
     const seeOtherProcess = Effect.gen(function* () {
-      const written = [...unseenWriteIds];
+      const written = [...unseenWriteIds.keys()];
       yield* Database.flush({ disk: false, indexes: true, updates: false });
       written.forEach((id) => unseenWriteIds.delete(id));
       unseenWriteWakes = 0;
@@ -1116,12 +1151,57 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       }
       const left = pending.filter(({ id, created }) => !ackedEntries.includes(id) && Date.parse(created) <= until);
       for (const message of left) {
+        unseenWriteIds.delete(message.id);
         // Never ends a turn of another tab that took the prompt first: the feed keeps the first of the two.
         yield* sole || taken.has(message.id)
           ? sessionStore.ack(feed, message)
           : TrajectoryStore.cancelPrompt(feed, message.id);
       }
-      return left;
+      return [...left.map(({ id }) => id), ...(yield* withdrawUnseen(until))];
+    });
+
+    // Withdraws the prompts this process wrote that the feed does not show yet.
+    const withdrawUnseen = Effect.fnUntraced(function* (until: number) {
+      const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
+      const settled = new Set<string>(view.items.filter(({ status }) => status !== 'queued').map(({ id }) => id));
+      settled.forEach((id) => unseenWriteIds.delete(id));
+      const unseen = [...unseenWriteIds]
+        .filter(([, created]) => created <= until)
+        .map(([id]) => Trajectory.EventId.make(id));
+      // All at once, before the first write: from here on none of them may run.
+      for (const id of unseen) {
+        unseenWriteIds.delete(id);
+        withdrawing.set(id, { cancelled: false });
+        withdrawingWakes = 0;
+      }
+      // Counts where only the read is behind; the write of one that is still going out cancels it itself.
+      yield* Effect.forEach(
+        unseen.filter((id) => !writing.has(id)),
+        (id) => TrajectoryStore.cancelPrompt(feed, id),
+        { discard: true },
+      );
+      return unseen;
+    });
+
+    // Cancels again each withdrawn prompt that the feed shows as queued after all, and looks again for the others.
+    const settleWithdrawn = Effect.gen(function* () {
+      if (withdrawing.size === 0) {
+        return;
+      }
+      withdrawingWakes++;
+      const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
+      for (const { id, status } of view.items) {
+        const prompt = withdrawing.get(id);
+        if (prompt === undefined) {
+          continue;
+        }
+        if (status !== 'queued') {
+          withdrawing.delete(id);
+        } else if (!prompt.cancelled) {
+          prompt.cancelled = true;
+          yield* TrajectoryStore.cancelPrompt(feed, id);
+        }
+      }
     });
 
     // Before another tab may run the chat, as it would go on with what a person's stop cut off.
@@ -1139,13 +1219,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
 
     const submit = Effect.fnUntraced(function* ({ message, thread, self }: Input) {
       log('harness input received', { backlog: toolResults.length });
-      // Recorded before the write, which yields: a completion check running meanwhile must see the prompt as owed.
-      unseenWriteIds.add(message.id);
       if (self) {
         selfQueued.add(message.id);
       }
       submitted.add(message.id);
-      yield* sessionStore.enqueueMessage(feed, message, thread);
+      yield* enqueue(message, thread);
       markWork('agent.prompt-queued');
       Queue.offerUnsafe(wake, undefined);
       yield* arm(0);
@@ -1191,8 +1269,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             ...state.pendingMessages.map((message) => message.id),
             ...state.pendingAlarms.map((alarm) => alarm.id),
           ]);
-          if (ackedEntries.some((id) => !stillPending.has(id))) {
-            ackedEntries = ackedEntries.filter((id) => stillPending.has(id));
+          const isCurrent = (id: string) => stillPending.has(id) || withdrawing.has(id);
+          if (!ackedEntries.every(isCurrent)) {
+            ackedEntries = ackedEntries.filter(isCurrent);
             yield* AckedEntriesCell.set(ackedEntries);
           }
           const acked = new Set(ackedEntries);
@@ -1590,7 +1669,10 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // Whether this process has work of its own to do, as opposed to what it finds on the feed of a chat another one runs.
     const isOwed = Effect.map(
       sessionStore.loadQueued(feed),
-      (queued) => toolResults.length > 0 || unseenWriteIds.size > 0 || queued.some(({ id }) => submitted.has(id)),
+      (queued) =>
+        toolResults.length > 0 ||
+        unseenWriteIds.size > 0 ||
+        queued.some(({ id }) => submitted.has(id) && !withdrawing.has(id)),
     );
 
     // Arms for the alarms still to come: those that are due belong to the process that runs the chat.
@@ -1605,7 +1687,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // How this process holds the chat while it does a step.
     let holding: ChatLock.Hold | undefined;
     // A stop of the step that runs, which withdraws before it lets go of the chat.
-    let stopping: Deferred.Deferred<Message.Message[]> | undefined;
+    let stopping: Deferred.Deferred<string[]> | undefined;
 
     // Clears `holding` and takes the stop at once, so a stop that found the step running is always answered.
     const letGo = (hold: ChatLock.Hold, exit: Exit.Exit<unknown, unknown>) =>
@@ -1641,6 +1723,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           });
         let waited = false;
         const claim = Effect.gen(function* () {
+          yield* settleWithdrawn;
           if (Option.isSome(yield* ChatLock.ifFree(chatId, work))) {
             return;
           }
@@ -1686,9 +1769,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           ? yield* Deferred.await(asked)
           : (Option.getOrElse(yield* unlessRunElsewhere(withdrawAll), () => undefined) ??
             (yield* withdrawAll({ sole: false })));
-      ackedEntries = [...ackedEntries, ...withdrawn.map((message) => message.id)];
+      ackedEntries = [...ackedEntries, ...withdrawn];
       yield* AckedEntriesCell.set(ackedEntries);
-      unseenWriteIds.clear();
       // The messages between threads were withdrawn with the rest, and the lanes they name have ended.
       posts.clear();
       lanes.clear();
@@ -1699,9 +1781,10 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       yield* ToolResultsCell.set(toolResults);
       // Once the turns it interrupts have let go of the chat.
       yield* ChatLock.exclusive(chatId, endAbandoned, Effect.void).pipe(Effect.forkIn(scope));
-      wakeAt = undefined;
+      // What the stopped work asked for is gone; a prompt sent while the stop ran, or still to withdraw, is not.
+      wakeAt = unseenWriteIds.size > 0 ? now() : isWithdrawing() ? now() + UNSEEN_WRITE_RETRY_MS : undefined;
       settled = false;
-      return withdrawn.map((message) => message.id);
+      return withdrawn;
     });
 
     const close = Effect.gen(function* () {

@@ -12,7 +12,7 @@ import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
-import { expect } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import {
@@ -227,6 +227,44 @@ const openTurns = (feed: Feed.Feed) =>
   Effect.map(TrajectoryStore.load(feed, Reducer.session), ({ state }) => state.turns);
 
 describe('Harness lifecycle', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.live(
+    'a prompt that may have been stopped stays held while the browser refuses its locks',
+    Effect.fnUntraced(
+      function* (_) {
+        const { db } = yield* Database.Service;
+        const { state, service } = yield* unreliable;
+        const session = yield* AgentService.createSession();
+        const took: string[] = [];
+        const makeTurnProducer = scripted((asked) => Effect.sync(() => took.push(asked)));
+        const before = yield* makeHarnessWith({ makeTurnProducer }, session, service);
+        yield* before.submit(prompt('Left behind.'));
+        yield* before.close;
+        Origins.forget(db);
+
+        state.failures = Number.POSITIVE_INFINITY;
+        const next = yield* makeHarnessWith({ makeTurnProducer }, session, service);
+        yield* next.discardInherited;
+        vi.stubGlobal('location', { href: 'http://composer.example/' });
+        vi.stubGlobal('navigator', { locks: { request: () => Promise.reject(new Error('refused')) } });
+        yield* next.run();
+        yield* next.run();
+        expect(took).toEqual([]);
+
+        vi.unstubAllGlobals();
+        state.failures = 0;
+        yield* next.run();
+        expect(took).toEqual([]);
+        expect(yield* queue(session.feed)).toEqual([]);
+      },
+      Effect.scoped,
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
   it.live(
     'while the record of what this device began cannot be read, no open turn is run again; ours is once it can',
     Effect.fnUntraced(

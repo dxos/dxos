@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { describe, expect, it } from '@effect/vitest';
+import { describe, expect, it, test } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as SqlClient from 'effect/sql/SqlClient';
@@ -39,9 +39,6 @@ const [one, two, three] = ['one', 'two', 'three'].map((id) => Trajectory.ThreadI
 
 const makeFeed = Effect.map(Database.Service, ({ db }) => ({ db, feed: db.add(Feed.make()) }));
 
-const inStore = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-  effect.pipe(Effect.provide(SqlService.database({ name: 'origins' })), Effect.orDie);
-
 describe('Origins', () => {
   it.effect('tells what comes from here from the rest, after a restart too', () =>
     Effect.gen(function* () {
@@ -76,6 +73,18 @@ describe('Origins', () => {
     }).pipe(Effect.provide(WithStore)),
   );
 
+  it.effect('drops nothing of another feed on a host that keeps no record', () =>
+    Effect.gen(function* () {
+      const { db, feed } = yield* makeFeed;
+      const other = db.add(Feed.make());
+      yield* Origins.record(feed, [one]);
+      yield* Origins.record(other, [two]);
+      yield* Origins.prune(feed, () => true);
+      expect([...(yield* Origins.locate(feed, [one])).here]).toEqual([]);
+      expect([...(yield* Origins.locate(other, [two])).here]).toEqual([two]);
+    }).pipe(Effect.provide(Echo)),
+  );
+
   for (const [title, layer] of [
     ['on a host that keeps no record', Echo],
     ['while the record cannot be read', Layer.merge(Echo, SqlService.notAvailable)],
@@ -92,14 +101,14 @@ describe('Origins', () => {
     );
   }
 
-  it('lists every migration on disk, each safe over tables that exist', () => {
+  test('lists every migration on disk, each safe over tables that exist', () => {
     expect(Object.keys(FILES).sort()).toEqual(Object.keys(MIGRATIONS).sort());
     for (const statement of STATEMENTS) {
       expect(statement).toMatch(/^CREATE (TABLE|INDEX) IF NOT EXISTS/);
     }
   });
 
-  it.effect('migrates a table from before migrations were tracked, once, and keeps its rows', () =>
+  it.effect('migrates a table from before migrations were tracked, once, and changes neither it nor its rows', () =>
     Effect.gen(function* () {
       const { feed } = yield* makeFeed;
       yield* inStore(
@@ -111,6 +120,7 @@ describe('Origins', () => {
           yield* sql`INSERT INTO own_event (trajectory, id) VALUES ('before', 'kept')`;
         }),
       );
+      const before = yield* schema;
       yield* Origins.record(feed, [one]);
       yield* Origins.record(feed, [two]);
 
@@ -123,8 +133,22 @@ describe('Origins', () => {
           ] as const;
         }),
       );
+      expect(before.columns.length).toBeGreaterThan(0);
+      expect(yield* schema).toEqual(before);
       expect(rows).toEqual([{ id: 'kept' }]);
       expect(applied).toHaveLength(Object.keys(MIGRATIONS).length);
     }).pipe(Effect.provide(WithStore)),
   );
 });
+
+const inStore = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+  effect.pipe(Effect.provide(SqlService.database({ name: 'origins' })), Effect.orDie);
+
+/** The columns and indexes of the table, read past the service, which lets no database read the catalogue. */
+const schema = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return {
+    columns: yield* sql`PRAGMA table_info(own_event)`,
+    indexes: yield* sql`PRAGMA index_list(own_event)`,
+  };
+}).pipe(Effect.orDie);
