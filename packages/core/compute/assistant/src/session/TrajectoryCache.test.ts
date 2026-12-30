@@ -36,6 +36,34 @@ const storedCount = (feed: Feed.Feed, reducer: { readonly id: string } = Reducer
     return rows[0]?.count;
   }).pipe(Effect.provide(SqlService.database({ name: 'trajectory-cache' })), Effect.orDie);
 
+/** Appends `size` messages and has both large reducers fold them, as a turn of the agent does. */
+const grow = Effect.fnUntraced(function* (feed: Feed.Feed, size: number) {
+  yield* TrajectoryStore.append(
+    feed,
+    Array.from({ length: size }, (_, index) => say(`message ${index}`, index % 2 === 0 ? 'user' : 'assistant')),
+  );
+  yield* TrajectoryCache.load(feed, Reducer.thread);
+  yield* TrajectoryCache.load(feed, Reducer.prompt);
+});
+
+/** The event counts the `thread` checkpoint was written at while the feed grew: each write stores the count it is of. */
+const savesWhile = Effect.fnUntraced(function* (
+  feed: Feed.Feed,
+  { appends, size }: { readonly appends: number; readonly size: number },
+) {
+  const saves: number[] = [];
+  let stored = yield* storedCount(feed, Reducer.thread);
+  for (let index = 0; index < appends; index++) {
+    yield* grow(feed, size);
+    const now = yield* storedCount(feed, Reducer.thread);
+    if (now !== undefined && now !== stored) {
+      saves.push(now);
+      stored = now;
+    }
+  }
+  return saves;
+});
+
 describe('TrajectoryCache', () => {
   it.effect('resumes from the stored checkpoint and matches a full fold', () =>
     Effect.gen(function* () {
@@ -128,6 +156,43 @@ describe('TrajectoryCache', () => {
       );
       yield* TrajectoryCache.load(feed, Reducer.thread);
       expect(yield* storedCount(feed, Reducer.thread)).toBe(65);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('a short conversation is saved every 64 events', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      yield* grow(feed, 256);
+      expect(yield* savesWhile(feed, { appends: 8, size: 32 })).toEqual([320, 384, 448, 512]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('a long conversation is saved only once it has grown by an eighth', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      yield* grow(feed, 1_024);
+      expect(yield* savesWhile(feed, { appends: 9, size: 32 })).toEqual([1_152, 1_312]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('a restart folds everything a long conversation has not saved yet', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(Feed.make());
+      yield* grow(feed, 1_024);
+      yield* grow(feed, 127);
+      expect(yield* storedCount(feed, Reducer.thread)).toBe(1_024);
+      expect(yield* storedCount(feed, Reducer.prompt)).toBe(1_024);
+
+      const events = yield* TrajectoryStore.read(feed);
+      TrajectoryCache.forget(db);
+      const thread = yield* TrajectoryCache.load(feed, Reducer.thread);
+      expect(thread.count).toBe(1_151);
+      expect(thread.state).toEqual(Reducer.run(Reducer.thread, events).state);
+      const prompt = yield* TrajectoryCache.load(feed, Reducer.prompt);
+      expect(prompt.state).toEqual(Reducer.run(Reducer.prompt, events).state);
     }).pipe(Effect.provide(TestLayer)),
   );
 

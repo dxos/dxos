@@ -76,11 +76,15 @@ const readAll = Effect.fnUntraced(function* (
 /** A reducer's id names its state shape, so a memo stored under it holds that reducer's state. */
 const isMemoOf = <S>(memo: Memo<unknown>, reducer: Reducer.Durable<S>): memo is Memo<S> => memo.reducer === reducer.id;
 
-/**
- * Items folded between saves of a checkpoint: saving encodes the whole state, so saving every turn makes each turn
- * cost as much as the conversation is long. A process that starts again refolds at most this many items.
- */
+/** Fewest items folded between saves of a checkpoint. */
 const SAVE_EVERY = 64;
+
+/**
+ * Items folded between saves of a checkpoint, as a share of those the last save holds: saving writes the whole state,
+ * so at a fixed distance all saves together cost the square of the conversation's length. A process that starts again
+ * refolds at most this share, or {@link SAVE_EVERY} items if that is more.
+ */
+const SAVE_SHARE = 1 / 8;
 
 /** A checkpoint and the local cursor of the last item it folded, so a reader can follow the feed from there. */
 export type Resumable<S> = {
@@ -156,7 +160,7 @@ const cached = Effect.fnUntraced(function* <S>(
   const lastCursor = last && Feed.getLocalCursor(last);
   const position = last && lastCursor !== undefined ? { cursor: lastCursor, head: last.id } : resumed?.position;
   let saved = resumed?.saved ?? 0;
-  if (sql && position && (!resumed || checkpoint.count - saved >= SAVE_EVERY)) {
+  if (sql && position && (!resumed || checkpoint.count - saved >= Math.max(SAVE_EVERY, saved * SAVE_SHARE))) {
     const state = JSON.stringify(Schema.encodeSync(reducer.schema)(checkpoint.state));
     yield* sql`
         INSERT INTO trajectory_checkpoint (trajectory, reducer, cursor, head, count, state)
