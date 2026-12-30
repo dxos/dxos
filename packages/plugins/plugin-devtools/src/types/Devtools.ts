@@ -74,6 +74,8 @@ export namespace Agent {
   export const Dashboard = `${Agent.id}.dashboard`;
   export const Search = `${Agent.id}.search`;
   export const Halo = `${Agent.id}.halo`;
+  /** Agents, their sessions and the threads of each. */
+  export const Sessions = `${Agent.id}.sessions`;
 }
 
 export namespace Edge {

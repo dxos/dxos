@@ -71,6 +71,7 @@ describe('devtools graph extension', () => {
       Devtools.Echo.Feeds,
       Devtools.Agent.id,
       Devtools.Agent.Halo,
+      Devtools.Agent.Sessions,
     ]) {
       expect(getNode(Devtools.getNodePath(id))).not.toBeNull();
     }

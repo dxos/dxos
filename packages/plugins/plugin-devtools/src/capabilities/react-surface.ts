@@ -67,6 +67,7 @@ import {
   ActiveSpacePanel,
   EdgeTestingSurface,
   EdgeTracesSurface,
+  SessionInspectorPanel,
   SpaceInfoSurface,
   SpaceListSurface,
 } from './DevtoolsSurfaces.tsx';
@@ -370,6 +371,12 @@ export default Capability.makeModule(
         filter: AppSurface.literal(DebugSurface.Page, Devtools.Agent.Halo),
         component: AgentHaloArticle,
         props: ({ role }) => ({ role }),
+      }),
+      Surface.create({
+        id: 'agent.sessions',
+        filter: AppSurface.literal(DebugSurface.Page, Devtools.Agent.Sessions),
+        component: ActiveSpacePanel,
+        props: ({ role }) => ({ role, Panel: SessionInspectorPanel }),
       }),
       Surface.create({
         id: 'edge.dashboard',
