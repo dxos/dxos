@@ -6,6 +6,16 @@
 # status: active | paused | blocked | ended
 
 projects:
+  - name: cfs-ontology-gatekeeper
+    status: active
+    user: dmaretskyi
+    host: mac
+    created: 2026-12-30
+    summary: 'Spike: an ECHO company ontology as one Cloudflare OS gatekeeper. Entities joined from GitHub, Linear, Slack, a CRM and a directory are the grantable resources, and each read reports the source resources behind it, so CFS checks sharing per person and per entity with no kernel change. Code is in dxos/skyflare-os, cut from the mosaic branch.'
+    tasks: .agents/projects/cfs-ontology-gatekeeper/TASKS.md
+    design: .agents/projects/cfs-ontology-gatekeeper/DESIGN.md
+    prs: []
+    resume: 'skyflare-os is cloned at ~/Code/dxos/skyflare-os on local skylight (pnpm 11.17.0 via proto); packages/gatekeeper-ontology is uncommitted there and must not be pushed to origin/skylight or origin/mosaic. Federator-in-Worker and fixtures are proven; next is the gatekeeper proper (mounts, connect flow, entity reads, verifyObserverAccess, describeAccess), then the app page, autocues and deploy. Credentials are in the primary checkout .secrets/.'
   - name: echo-orm
     status: active
     user: burdon
