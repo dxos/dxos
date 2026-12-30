@@ -12,6 +12,7 @@ import * as Struct from 'effect/Struct';
 import { AiService, OpaqueToolkit } from '@dxos/ai';
 import {
   type DelegationStrategy,
+  type Extension,
   Harness,
   type MakeTurnProducer,
   Steps,
@@ -23,6 +24,7 @@ import { OperationProcess } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import type * as Hook from '@dxos/compute/Hook';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
@@ -37,6 +39,7 @@ import { log } from '@dxos/log';
 import { Actor, ContentBlock, Message } from '@dxos/types';
 
 import { mcpServerTypes } from '../mcp-server-types.ts';
+import { buildExtensions } from './contributed-extensions.ts';
 import { type McpEndpointOf, loadMcpServers } from './mcp-servers.ts';
 import { withTurnStatus } from './turn-status.ts';
 
@@ -92,7 +95,7 @@ export interface SessionProcessOptions {
 
   /**
    * The opt-in extensions, read when the process spawns: steps the agent keeps and is held to, and a supervisor turn
-   * that plans each prompt into steps before any work starts (which needs steps).
+   * that plans each prompt into steps before any work starts (which needs steps), then those plugins contribute.
    */
   extensions?: () => ExtensionOptions | undefined;
 
@@ -112,6 +115,8 @@ export interface SessionProcessOptions {
 export type ExtensionOptions = {
   readonly steps?: boolean | Steps.Options;
   readonly supervisor?: boolean;
+  /** Built for each session, and called after the two above. */
+  readonly contributed?: readonly Extension.Definition[];
 };
 
 export const SESSION_PROCESS_KEY = 'org.dxos.testing.process.agent';
@@ -197,7 +202,8 @@ export const SessionProcess = (options: SessionProcessOptions) =>
       ServiceBroker.ServiceBroker,
     ],
     // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
-    optionalServices: [SqlService.SqlService],
+    // Contributed extensions ask for the machines themselves (see `Extension.Definition`).
+    optionalServices: [SqlService.SqlService, MachineService.MachineService],
     rpcs: Agent.SessionControlRpcs,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
@@ -260,12 +266,14 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         const enabled = options.extensions?.();
         const threading = options.threading?.();
         const { db } = yield* Database.Service;
+        const contributed = yield* buildExtensions(enabled?.contributed ?? [], { chat });
         const harness = yield* Harness.make({
           extensions: [
             ...(enabled?.steps || enabled?.supervisor
               ? [Steps.extension({ chat, feed, db }, typeof enabled.steps === 'object' ? enabled.steps : {})]
               : []),
             ...(enabled?.supervisor ? [Supervisor.extension({ threads: threading !== undefined })] : []),
+            ...contributed,
           ],
           chat,
           feed,

@@ -10,7 +10,7 @@ import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, type DelegationStrategy, Harness, SessionStore, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Harness, SessionStore, TrajectoryStore } from '@dxos/assistant';
 import { storageServiceLayer } from '@dxos/compute-runtime';
 import * as StorageService from '@dxos/compute/StorageService';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -36,14 +36,19 @@ const prompt = (content: string) => ({
 });
 
 /** A harness on a fresh conversation, stepped by the test in place of a process. */
-const makeHarness = Effect.fnUntraced(function* (delegationStrategy?: DelegationStrategy) {
+const makeHarness = Effect.fnUntraced(function* ({
+  delegationStrategy,
+  extensions,
+}: Pick<Harness.HarnessOptions, 'delegationStrategy' | 'extensions'> = {}) {
   const session = yield* AgentService.createSession();
   // The cells a process would be given, here for the one harness of the test.
   const storage = storageServiceLayer(yield* KeyValueStore.KeyValueStore, 'harness/');
   const services = yield* Effect.context<Exclude<Harness.Services, StorageService.StorageService>>();
   const provide = <A, E>(effect: Effect.Effect<A, E, Harness.Services>) =>
     effect.pipe(Effect.provideService(StorageService.StorageService, storage), Effect.provide(services), Effect.orDie);
-  const harness = yield* provide(Harness.make({ chat: session.chat, feed: session.feed, host, delegationStrategy }));
+  const harness = yield* provide(
+    Harness.make({ chat: session.chat, feed: session.feed, host, delegationStrategy, extensions }),
+  );
   return {
     feed: session.feed,
     submit: (input: Harness.Input) => provide(harness.submit(input)),
@@ -73,6 +78,31 @@ const layer = () =>
 
 describe('Harness lifecycle', () => {
   it.effect(
+    'an extension is asked what to restate as a method of its own',
+    Effect.fnUntraced(
+      function* (_) {
+        const agent = yield* makeHarness({
+          extensions: [
+            {
+              name: 'self',
+              restate() {
+                return Effect.succeed([`I am ${this.name}.`]);
+              },
+            },
+          ],
+        });
+        yield* agent.submit(prompt('first'));
+        yield* agent.run();
+        const texts = (yield* TrajectoryStore.history(agent.feed)).map((message) => Message.extractText(message));
+        expect(texts.some((text) => text.includes('I am self.'))).toBe(true);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
     'submit runs no turn, and run takes entries until none is due',
     Effect.fnUntraced(
       function* (_) {
@@ -101,8 +131,10 @@ describe('Harness lifecycle', () => {
         let landing: Effect.Effect<unknown> = Effect.void;
         // Asked once the turn has ended and the queue was read.
         const agent = yield* makeHarness({
-          reconcile: () => Effect.suspend(() => landing).pipe(Effect.as([])),
-          onComplete: () => Effect.void,
+          delegationStrategy: {
+            reconcile: () => Effect.suspend(() => landing).pipe(Effect.as([])),
+            onComplete: () => Effect.void,
+          },
         });
         const { feed } = agent;
         yield* new SessionStore().setAlarm(feed, {

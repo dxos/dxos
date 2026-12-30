@@ -75,7 +75,11 @@ const makeAgentServiceSpec = (
               const [settings] = manager.getAll(AssistantCapabilities.Settings);
               const [registry] = manager.getAll(Capabilities.AtomRegistry);
               const values = settings && registry?.get(settings);
-              return { steps: values?.steps ?? false, supervisor: values?.supervisor ?? false };
+              return {
+                steps: values?.steps ?? false,
+                supervisor: values?.supervisor ?? false,
+                contributed: manager.getAll(AssistantCapabilities.HarnessExtension),
+              };
             },
             hooks: () => manager.getAll(AppCapabilities.HookDefinition),
             // A session another agent delegated to, or one opened with no authority named, acts with its own: the one a

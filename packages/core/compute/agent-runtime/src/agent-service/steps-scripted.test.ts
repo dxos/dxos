@@ -50,6 +50,9 @@ const EchoSkill = Skill.make({
 
 type Turn = ScriptedLanguageModel.ScriptedTurn;
 
+/** Past the size at which a session summarizes its history. */
+const LONG_PROMPT = 'word '.repeat(100_000);
+
 const NOTHING_MORE: Turn = { parts: [text('Nothing more.')] };
 
 /** A session process with `extensions` on, whose model plays `script` and then replies plainly. */
@@ -145,6 +148,35 @@ describe('steps extension (scripted)', () => {
             ],
           },
           { parts: [text('Waiting on the budget.')] },
+        ]),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'the open steps are said again only after a summary replaced the history',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        const say = Effect.fnUntraced(function* (content: string) {
+          yield* session.submitPrompt(content);
+          yield* session.waitForCompletion();
+          const { texts } = yield* readFeed(session.feed);
+          return texts.filter((line) => line.includes('The steps of this session that are not finished'));
+        });
+        yield* say('Write the report.');
+        expect(yield* say('How is it going?')).toEqual([]);
+        yield* say(LONG_PROMPT);
+        const restated = yield* say('And now?');
+        expect(restated).toHaveLength(1);
+        expect(restated[0]).toContain('s1: Write the report');
+      },
+      Effect.provide(
+        layer({ steps: true }, [
+          { parts: [toolCall(Steps.STEP_ADD, { title: 'Write the report' })] },
+          { parts: [toolCall(Steps.STEP_UPDATE, { id: 's1', status: 'blocked', note: 'No data.' })] },
         ]),
       ),
       TestHelpers.provideTestContext,

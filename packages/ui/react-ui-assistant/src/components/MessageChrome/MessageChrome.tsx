@@ -17,6 +17,7 @@ import { type Actor, type ContentBlock, Message } from '@dxos/types';
 import { getStyles, mx } from '@dxos/ui-theme';
 import { stringToFallback } from '@dxos/util';
 
+import { readableNote } from '../../notes.ts';
 import { estimateTokens, formatTokens } from '../../tokens.ts';
 import { translationKey } from '../../translations.ts';
 import {
@@ -286,7 +287,7 @@ const SyntheticContext = ({ message }: { message: Message.Message }) => {
   const { showContext = true, verbose } = useMessageChromeContext('SyntheticContext');
   const context = message.blocks
     .filter((block) => block._tag === 'text' && block.disposition === 'synthetic')
-    .map((block) => (block as { text: string }).text)
+    .map((block) => readableNote((block as { text: string }).text))
     .join('\n\n');
   if (!showContext || !context.length) {
     return null;
