@@ -19,6 +19,8 @@ const ExplorerViewStateSchema = Schema.Struct({
   browsed: Schema.optional(Schema.String),
   browser: Schema.optional(BrowserState),
   schema: Schema.optional(SchemaDiagramView),
+  /** Whether the schema's boxes list their fields; unset until the viewer chooses. */
+  detailed: Schema.optional(Schema.Boolean),
 });
 
 export type ExplorerViewState = Schema.Schema.Type<typeof ExplorerViewStateSchema>;

@@ -1083,6 +1083,9 @@ catalogs:
     glslify:
       specifier: ^7.1.1
       version: 7.1.1
+    graphql:
+      specifier: ^17.1.0
+      version: 17.1.0
     handlebars:
       specifier: 4.7.8
       version: 4.7.8
@@ -1846,7 +1849,7 @@ patchedDependencies:
   '@vitest/browser@5.1.2': 9787b00792ab2aa1690d4107ec6d0543bc0d385eaf2d6224c2722a5d56856ab4
   '@zag-js/combobox@1.43.3': 4ccbf617d5f103328400ac8e06fb4f2595ead7ac83b8b2e29cb4bcd84505f3f7
   '@zag-js/interact-outside@1.43.3': 0b72739f108f1f1867ebfb20ae51542b0477108cc75d2acba2916ad714ea91e2
-  '@zag-js/number-input@1.43.3': 116a2ea31dbc671bec305f6dc0ceab22b0a87536d5d837c6977c5757f442a4ac
+  '@zag-js/number-input@1.43.3': 44a3b2982f3a996efd95241fd848a017b69f4ae36d2d07b9083ffd86e5b87ef4
   '@zag-js/presence@1.43.3': 724f6c5627fd9aad233fda4bfddc2accd0c9751bd1395affac5beee6b05e9f58
   dfx@1.0.15: 4897179d9f91b09100d74728fdca0db2f7d33a64e06f2b3dbd2fa4fb061b5325
   js-clipper@1.0.1: 6e8fe7b88ba3126ee7a494d4017254238f1096e1b213e331bb151f1bac54bf3f
@@ -7216,6 +7219,31 @@ importers:
         specifier: workspace:*
         version: link:../../../common/random
 
+  packages/core/echo/echo-graphql:
+    dependencies:
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../echo
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../../common/keys
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+      graphql:
+        specifier: 'catalog:'
+        version: 17.1.0
+    devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../echo-client
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../../common/effect
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/core/echo/echo-host:
     dependencies:
       '@automerge/automerge':
@@ -7418,6 +7446,34 @@ importers:
         specifier: workspace:*
         version: link:../../../common/util
 
+  packages/core/echo/echo-oql:
+    dependencies:
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../echo
+      '@dxos/echo-query':
+        specifier: workspace:*
+        version: link:../echo-query
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../../common/keys
+      '@lezer/lr':
+        specifier: ^1.4.10
+        version: 1.4.10
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+    devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../echo-client
+      '@lezer/generator':
+        specifier: 'catalog:'
+        version: 1.8.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/core/echo/echo-orm:
     dependencies:
       '@dxos/async':
@@ -7543,9 +7599,6 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
-      '@dxos/echo-client':
-        specifier: workspace:*
-        version: link:../echo-client
       '@lezer/generator':
         specifier: 'catalog:'
         version: 1.8.0
@@ -14254,6 +14307,9 @@ importers:
       '@dxos/react-ui-explorer':
         specifier: workspace:*
         version: link:../../ui/react-ui-explorer
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-form
       '@dxos/react-ui-graph':
         specifier: workspace:*
         version: link:../../ui/react-ui-graph
@@ -14872,9 +14928,18 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-client
       '@dxos/echo-doc':
         specifier: workspace:*
         version: link:../../core/echo/echo-doc
+      '@dxos/echo-graphql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-graphql
+      '@dxos/echo-orm':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-orm
       '@dxos/echo-query':
         specifier: workspace:*
         version: link:../../core/echo/echo-query
@@ -14917,6 +14982,9 @@ importers:
       '@dxos/plugin-document':
         specifier: workspace:*
         version: link:../plugin-document
+      '@dxos/plugin-orm':
+        specifier: workspace:*
+        version: link:../plugin-orm
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
@@ -14962,9 +15030,15 @@ importers:
       '@dxos/react-ui-query':
         specifier: workspace:*
         version: link:../../ui/react-ui-query
+      '@dxos/react-ui-task':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-task
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
+      '@dxos/sql-sqlite':
+        specifier: workspace:*
+        version: link:../../common/sql-sqlite
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -14981,9 +15055,6 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
-      '@dxos/echo-client':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-client
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -26437,6 +26508,9 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
+      '@dxos/react-client':
+        specifier: workspace:*
+        version: link:../../sdk/react-client
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
@@ -26489,6 +26563,9 @@ importers:
       '@dxos/compute':
         specifier: workspace:*
         version: link:../../core/compute/compute
+      '@dxos/echo-graphql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-graphql
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
@@ -26501,6 +26578,9 @@ importers:
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../../plugins/plugin-explorer
+      '@dxos/plugin-github':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-github
       '@dxos/plugin-openalex':
         specifier: workspace:*
         version: link:../../plugins/plugin-openalex
@@ -26513,9 +26593,15 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
-      '@dxos/react-client':
+      '@dxos/react-ui-editor':
         specifier: workspace:*
-        version: link:../../sdk/react-client
+        version: link:../../ui/react-ui-editor
+      '@dxos/react-ui-query':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-query
+      '@dxos/react-ui-syntax-highlighter':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/sql-sqlite':
         specifier: workspace:*
         version: link:../../common/sql-sqlite
@@ -29762,6 +29848,9 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-oql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-oql
       '@dxos/echo-query':
         specifier: workspace:*
         version: link:../../core/echo/echo-query
@@ -29790,6 +29879,12 @@ importers:
         specifier: 'catalog:'
         version: 2.2.3
     devDependencies:
+      '@dxos/echo-graphql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-graphql
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
       '@dxos/random':
         specifier: workspace:*
         version: link:../../common/random
@@ -45330,6 +45425,10 @@ packages:
     resolution: {integrity: sha512-1PRqdDPAmViWr4h1GVBT8RoPZfWSGZa7kDzleTilOfVIslsgf+cia3Nl95v1KDmR4iERPaT7WzQ+tN4MJmbg3w==}
     engines: {node: '>= 10.x'}
 
+  graphql@17.1.0:
+    resolution: {integrity: sha512-JKCOa7rSQNrket/JFhuua86hljUO+IIpyUHfKxlKD6FEfbrLX8jc1FDrA0KPKI+s8OspBCF/5npYccAICHXPpQ==}
+    engines: {node: ^22.0.0 || ^24.0.0 || >=26.0.0}
+
   growly@1.3.0:
     resolution: {integrity: sha512-+xGQY0YyAWCnqy7Cd++hc2JqMYzlm0dG30Jd0beaA64sROr8C4nt8Yc9V5Ro3avlSUDTN0ulqP/VBKi1/lLygw==}
 
@@ -52459,7 +52558,7 @@ snapshots:
       '@zag-js/marquee': 1.43.3
       '@zag-js/menu': 1.43.3
       '@zag-js/navigation-menu': 1.43.3
-      '@zag-js/number-input': 1.43.3(patch_hash=116a2ea31dbc671bec305f6dc0ceab22b0a87536d5d837c6977c5757f442a4ac)
+      '@zag-js/number-input': 1.43.3(patch_hash=44a3b2982f3a996efd95241fd848a017b69f4ae36d2d07b9083ffd86e5b87ef4)
       '@zag-js/pagination': 1.43.3
       '@zag-js/password-input': 1.43.3
       '@zag-js/pin-input': 1.43.3
@@ -64879,7 +64978,7 @@ snapshots:
       '@zag-js/types': 1.43.3
       '@zag-js/utils': 1.43.3
 
-  '@zag-js/number-input@1.43.3(patch_hash=116a2ea31dbc671bec305f6dc0ceab22b0a87536d5d837c6977c5757f442a4ac)':
+  '@zag-js/number-input@1.43.3(patch_hash=44a3b2982f3a996efd95241fd848a017b69f4ae36d2d07b9083ffd86e5b87ef4)':
     dependencies:
       '@internationalized/number': 3.6.7
       '@zag-js/anatomy': 1.43.3
@@ -69134,6 +69233,8 @@ snapshots:
       rdf-data-factory: 2.0.2
 
   graphql@15.10.2: {}
+
+  graphql@17.1.0: {}
 
   growly@1.3.0: {}
 

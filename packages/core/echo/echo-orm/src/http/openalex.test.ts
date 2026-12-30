@@ -182,7 +182,10 @@ describe('openalex profile', () => {
   });
 
   const answer = (body: unknown, status = 200) =>
-    profile.response(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
+    profile.response(
+      new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }),
+      new Request(`${BASE}/institutions`),
+    );
 
   it.effect('reads a page of records', ({ expect }) =>
     Effect.gen(function* () {

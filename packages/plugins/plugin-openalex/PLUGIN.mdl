@@ -171,7 +171,7 @@ test QA-1: Connect a space to OpenAlex and browse it
       do: Open an Explorer graph in the space, choose the Browser view and the Organization type.
       expect: the first column lists institutions of OpenAlex
     - name: See the type
-      do: Choose the Schema view.
+      do: Choose the Ontology view.
       expect: the diagram shows Publication with a reference to Person
     - name: Delete the connection
       do: Open the space's Settings -> Connections and delete the OpenAlex connection this test added.
@@ -332,6 +332,13 @@ decision D-17: The abstract is shown inside the publication's card, as a section
   date: 2026-12-29
   by: user:richburdon
   why: The abstract is a field of the record like its year, so it belongs with them and not beside the PDF.
+```
+
+```mdl
+decision D-18: QA-1 names the Explorer's view of the types Ontology, as plugin-explorer now labels it.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [QA-1]
 ```
 
 ## Appendix: Extension Definitions

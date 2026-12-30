@@ -20,7 +20,12 @@ import { type AccessToken, Connection } from '@dxos/link';
 import { isManagedAccessToken } from '@dxos/protocols';
 
 import { GITHUB_API_BASE } from '../constants.ts';
-import { type GitHubConnectionUnavailableError, GitHubRefMovedError, connectionUnavailable } from '../errors.ts';
+import {
+  type GitHubConnectionUnavailableError,
+  GitHubGraphQLError,
+  GitHubRefMovedError,
+  connectionUnavailable,
+} from '../errors.ts';
 
 /** Stored as `AccessToken.token`; sent as `Authorization: Bearer <token>`. Empty means anonymous. */
 type GitHubCredentialsValue = {
@@ -163,6 +168,7 @@ const GitHubCommentSchema = Schema.Struct({
   created_at: Schema.NullOr(Schema.String).pipe(Schema.optional),
   updated_at: Schema.NullOr(Schema.String).pipe(Schema.optional),
   html_url: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  author_association: Schema.String.pipe(Schema.optional),
 });
 export type GitHubComment = Schema.Schema.Type<typeof GitHubCommentSchema>;
 
@@ -708,8 +714,53 @@ export const fetchRepoConditional = (
       : { status: 'ok' as const, value: result.value, etag: result.etag, requests: 1 };
   });
 
+/** An account; `__typename` is `User` for a person, and `Bot` or another kind for anything else. */
+const ActorSchema = Schema.NullOr(
+  Schema.Struct({ login: Schema.String, __typename: Schema.String.pipe(Schema.optional) }),
+);
+
+/** An account over REST; `type` is `User` for a person, and `Bot` or another kind for anything else. */
+const RestActorSchema = Schema.NullOr(
+  Schema.Struct({ login: Schema.String, type: Schema.NullOr(Schema.String).pipe(Schema.optional) }),
+);
+
+/** A review that approves, asks for changes, or was one of those and is dismissed. */
+const OpinionatedReviewSchema = Schema.Struct({
+  state: Schema.String,
+  submittedAt: Schema.NullOr(Schema.String),
+  authorAssociation: Schema.String,
+  author: ActorSchema,
+  commit: Schema.NullOr(Schema.Struct({ oid: Schema.String })),
+  url: Schema.String,
+});
+export type OpinionatedReview = Schema.Schema.Type<typeof OpinionatedReviewSchema>;
+
+const ConversationCommentSchema = Schema.Struct({
+  body: Schema.String,
+  createdAt: Schema.String,
+  authorAssociation: Schema.String,
+  author: ActorSchema,
+  url: Schema.String,
+  /** When the body was last edited; null when it is as posted. */
+  lastEditedAt: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  /** Who edited it last, which can be anyone who can write to the repository. */
+  editor: ActorSchema.pipe(Schema.optional),
+});
+export type ConversationComment = Schema.Schema.Type<typeof ConversationCommentSchema>;
+
+const TimelineEventsSchema = Schema.Struct({
+  nodes: Schema.Array(Schema.NullOr(Schema.Struct({ createdAt: Schema.String }))),
+});
+
 const PullRequestDetailSchema = Schema.Struct({
   number: Schema.Number,
+  title: Schema.String.pipe(Schema.optional),
+  body: Schema.String.pipe(Schema.optional),
+  url: Schema.String.pipe(Schema.optional),
+  state: Schema.Literals(['OPEN', 'CLOSED', 'MERGED']).pipe(Schema.optional),
+  author: ActorSchema.pipe(Schema.optional),
+  createdAt: Schema.String.pipe(Schema.optional),
+  updatedAt: Schema.String.pipe(Schema.optional),
   isDraft: Schema.Boolean,
   merged: Schema.Boolean,
   baseRefName: Schema.String,
@@ -726,6 +777,16 @@ const PullRequestDetailSchema = Schema.Struct({
   closingIssuesReferences: Schema.Struct({
     nodes: Schema.Array(Schema.NullOr(Schema.Struct({ databaseId: Schema.NullOr(Schema.Number) }))),
   }).pipe(Schema.optional),
+  latestOpinionatedReviews: Schema.NullOr(
+    Schema.Struct({
+      pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean }).pipe(Schema.optional),
+      nodes: Schema.Array(Schema.NullOr(OpinionatedReviewSchema)),
+    }),
+  ).pipe(Schema.optional),
+  /** The newest change of the base branch, by a person or by GitHub when the old one is deleted, which changes what the same head commit merges. */
+  baseChanges: TimelineEventsSchema.pipe(Schema.optional),
+  /** The newest comments, oldest first; absent unless the read asked for them. */
+  comments: Schema.Struct({ nodes: Schema.Array(Schema.NullOr(ConversationCommentSchema)) }).pipe(Schema.optional),
 });
 
 /** Everything a pull request holds that the issues delta lacks. */
@@ -737,8 +798,37 @@ export const PULL_REQUEST_BATCH_SIZE = 100;
 /** Issues a pull request closes beyond this many are not read; GitHub rarely shows more than a handful. */
 const CLOSING_ISSUES_LIMIT = 50;
 
-const PULL_REQUEST_FIELDS = `number isDraft merged baseRefName headRefName headRefOid additions deletions reviewDecision
-  statusCheckRollup { state } closingIssuesReferences(first: ${CLOSING_ISSUES_LIMIT}) { nodes { databaseId } }`;
+/** Reviewers beyond this many are not read. */
+const REVIEWS_LIMIT = 50;
+
+/**
+ * Comments beyond the newest this many are not read; GitHub's own maximum for one request. A further request
+ * would see another moment, and what both say together would prove nothing.
+ */
+const COMMENTS_LIMIT = 100;
+
+/** The conversation, and when the base branch last changed, which an approval has to come after. */
+const CONVERSATION_FIELDS = `comments(last: ${COMMENTS_LIMIT}) {
+    nodes { body createdAt authorAssociation author { __typename login } url lastEditedAt editor { __typename login } }
+  }
+  baseChanges: timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+    nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } }
+  }`.replace(/\s+/g, ' ');
+
+const PULL_REQUEST_FIELDS = `number title body url state isDraft merged author { login } createdAt updatedAt
+  baseRefName headRefName headRefOid additions deletions reviewDecision
+  statusCheckRollup { state } closingIssuesReferences(first: ${CLOSING_ISSUES_LIMIT}) { nodes { databaseId } }
+  latestOpinionatedReviews(first: ${REVIEWS_LIMIT}) {
+    pageInfo { hasNextPage } nodes { state submittedAt authorAssociation author { __typename login } commit { oid } url }
+  }`.replace(/\s+/g, ' ');
+
+const GraphQLErrorsSchema = Schema.Array(
+  Schema.Struct({
+    type: Schema.String.pipe(Schema.optional),
+    message: Schema.String.pipe(Schema.optional),
+    path: Schema.NullOr(Schema.Array(Schema.Union([Schema.String, Schema.Number]))).pipe(Schema.optional),
+  }),
+);
 
 const GraphQLRepositorySchema = Schema.Struct({
   data: Schema.NullOr(
@@ -746,17 +836,55 @@ const GraphQLRepositorySchema = Schema.Struct({
       repository: Schema.NullOr(Schema.Record(Schema.String, Schema.NullOr(PullRequestDetailSchema))),
     }),
   ).pipe(Schema.optional),
+  errors: GraphQLErrorsSchema.pipe(Schema.optional),
 });
+
+type GraphQLEffect<T> = Effect.Effect<
+  T,
+  Effect.Error<GitHubEffect<T>> | GitHubGraphQLError,
+  HttpClient.HttpClient | GitHubCredentials
+>;
+
+/** Depth in the answer (`repository`, then one pull request) at which an error costs the whole pull request. */
+const PULL_REQUEST_PATH_DEPTH = 2;
+
+/**
+ * POST /graphql. GitHub reports a failure there with status 200, so one that left out a repository or a
+ * pull request is raised here; `NOT_FOUND` is an answer, and a denied field below that is left absent.
+ */
+const graphqlRequest = <T extends { readonly errors?: Schema.Schema.Type<typeof GraphQLErrorsSchema> | undefined }>(
+  query: string,
+  variables: Record<string, unknown>,
+  schema: Schema.Codec<T>,
+): GraphQLEffect<T> =>
+  githubRequest(
+    () =>
+      HttpClientRequest.post(`${GITHUB_API_BASE}/graphql`).pipe(HttpClientRequest.bodyJsonUnsafe({ query, variables })),
+    schema,
+  ).pipe(
+    Effect.flatMap((response): Effect.Effect<T, GitHubGraphQLError> => {
+      const fatal = response.errors?.find(
+        ({ type, path }) => type !== 'NOT_FOUND' && (path?.length ?? 0) <= PULL_REQUEST_PATH_DEPTH,
+      );
+      return fatal
+        ? Effect.fail(new GitHubGraphQLError({ context: { type: fatal.type, message: fatal.message } }))
+        : Effect.succeed(response);
+    }),
+  );
 
 /**
  * One GraphQL request for up to {@link PULL_REQUEST_BATCH_SIZE} pull requests of one repository, each
  * asked for by number under its own alias. A number GitHub cannot resolve is left out of the result.
+ *
+ * `comments` names the ones whose conversation is read too: bodies are most of an answer's size, so a
+ * caller asks for them only where one may have changed.
  */
 export const fetchPullRequestDetails = (
   owner: string,
   repo: string,
   numbers: readonly number[],
-): GitHubEffect<readonly PullRequestDetail[]> =>
+  { comments }: { comments?: ReadonlySet<number> } = {},
+): GraphQLEffect<readonly PullRequestDetail[]> =>
   Effect.gen(function* () {
     if (numbers.length === 0) {
       return [];
@@ -766,16 +894,13 @@ export const fetchPullRequestDetails = (
     }
     // Numbers are integers from GitHub's own payload, so interpolating them cannot inject query text.
     const selections = numbers
-      .map((number, index) => `pr${index}: pullRequest(number: ${Math.trunc(number)}) { ${PULL_REQUEST_FIELDS} }`)
+      .map((number, index) => {
+        const conversation = comments?.has(number) ? ` ${CONVERSATION_FIELDS}` : '';
+        return `pr${index}: pullRequest(number: ${Math.trunc(number)}) { ${PULL_REQUEST_FIELDS}${conversation} }`;
+      })
       .join('\n');
     const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${selections} } }`;
-    const response = yield* githubRequest(
-      () =>
-        HttpClientRequest.post(`${GITHUB_API_BASE}/graphql`).pipe(
-          HttpClientRequest.bodyJsonUnsafe({ query, variables: { owner, name: repo } }),
-        ),
-      GraphQLRepositorySchema,
-    );
+    const response = yield* graphqlRequest(query, { owner, name: repo }, GraphQLRepositorySchema);
     return Object.values(response.data?.repository ?? {}).filter(
       (detail): detail is PullRequestDetail => detail != null,
     );
@@ -1094,22 +1219,26 @@ const GitHubReviewSchema = Schema.Struct({
   id: Schema.Number,
   state: Schema.String,
   html_url: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  user: RestActorSchema.pipe(Schema.optional),
+  submitted_at: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  commit_id: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  author_association: Schema.String.pipe(Schema.optional),
 });
 export type GitHubReview = Schema.Schema.Type<typeof GitHubReviewSchema>;
 
-/** POST /repos/{owner}/{repo}/pulls/{number}/reviews with `event: APPROVE`. */
+/** POST /repos/{owner}/{repo}/pulls/{number}/reviews with `event: APPROVE`, of `commit` where one is named. */
 export const approvePullRequest = (
   owner: string,
   repo: string,
   number: number,
-  body?: string,
+  { body, commit }: { body?: string; commit?: string } = {},
 ): GitHubEffect<GitHubReview> =>
   githubWrite(
     () =>
       HttpClientRequest.post(
         `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}/reviews`,
       ),
-    { event: 'APPROVE', ...(body ? { body } : {}) },
+    { event: 'APPROVE', ...(body ? { body } : {}), ...(commit ? { commit_id: commit } : {}) },
     GitHubReviewSchema,
   );
 
@@ -1117,8 +1246,11 @@ const GitHubSubmittedReviewSchema = Schema.Struct({
   id: Schema.Number,
   /** `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED` or `PENDING`. */
   state: Schema.String,
-  user: Schema.NullOr(Schema.Struct({ login: Schema.String })).pipe(Schema.optional),
+  user: RestActorSchema.pipe(Schema.optional),
   submitted_at: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  commit_id: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  html_url: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  author_association: Schema.String.pipe(Schema.optional),
 });
 export type GitHubSubmittedReview = Schema.Schema.Type<typeof GitHubSubmittedReviewSchema>;
 

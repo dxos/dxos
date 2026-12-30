@@ -16,7 +16,7 @@ import React, {
 } from 'react';
 
 import { type Query } from '@dxos/echo';
-import { OQL } from '@dxos/echo-query';
+import * as OQL from '@dxos/echo-oql';
 import { Editor, type EditorController, type EditorViewProps, noopController } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
@@ -102,7 +102,7 @@ export const OqlEditor = forwardRef<EditorController, OqlEditorProps>(
 
     return (
       <Editor.Root ref={setController} extensions={extensions}>
-        <Editor.View {...props} initialValue={value} onChange={handleChange} />
+        <Editor.View {...props} value={value} onChange={handleChange} />
       </Editor.Root>
     );
   },

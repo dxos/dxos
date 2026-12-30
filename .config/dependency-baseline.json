@@ -82,7 +82,7 @@
     "@dxos/plugin-file": ["@dxos/react-client"],
     "@dxos/plugin-file-system": ["@dxos/client", "@dxos/echo-client", "@dxos/react-client"],
     "@dxos/plugin-finance": ["@dxos/client", "@dxos/config"],
-    "@dxos/plugin-github": ["@dxos/echo-doc", "@dxos/react-client"],
+    "@dxos/plugin-github": ["@dxos/echo-client", "@dxos/echo-doc", "@dxos/echo-orm", "@dxos/react-client"],
     "@dxos/plugin-google": ["@dxos/compute-runtime", "@dxos/config"],
     "@dxos/plugin-heygen": ["@dxos/edge-client"],
     "@dxos/plugin-higgsfield": ["@dxos/edge-client"],

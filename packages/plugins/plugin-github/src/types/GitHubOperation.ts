@@ -254,6 +254,8 @@ export const SubmitPullRequestApproval = Operation.make({
     pullRequest: Ref.Ref(PullRequest.PullRequest),
     /** Optional review summary. */
     body: Schema.String.pipe(Schema.optional),
+    /** Head commit the approver looked at, which the approval is recorded for; the stored head when left out. */
+    commit: Schema.String.pipe(Schema.optional),
   }),
   output: Schema.Struct({
     /** Set where the approving review was accepted. */
@@ -337,7 +339,37 @@ export const SyncPullRequest = Operation.make({
 }).pipe(Operation.mutation('write'));
 
 /**
- * Refresh every pull request in the space that is still in flight (open or draft) from GitHub.
+ * Read where pull requests stand without storing them, for links to ones the space does not hold. Answers
+ * nothing without a GitHub connection, whose anonymous quota a page of links would use up, and leaves out
+ * the ones the connection does not reach.
+ */
+export const GetPullRequestStates = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.github.getPullRequestStates'),
+    name: 'Get Pull Request States',
+    description: 'Read the state and approvals of pull requests the space does not store.',
+    icon: 'ph--git-pull-request--regular',
+  },
+  services: [Database.Service, Credential.CredentialsService],
+  input: Schema.Struct({
+    pullRequests: Schema.Array(Schema.Struct({ owner: Schema.String, repo: Schema.String, number: Schema.Number })),
+  }),
+  output: Schema.Struct({
+    pullRequests: Schema.Array(
+      Schema.Struct({
+        owner: Schema.String,
+        repo: Schema.String,
+        number: Schema.Number,
+        state: PullRequest.State,
+        headSha: Schema.String.pipe(Schema.optional),
+        reviews: PullRequest.Reviews.pipe(Schema.optional),
+      }),
+    ),
+  }),
+});
+
+/**
+ * Refresh the space's unmerged pull requests from GitHub.
  *
  * Run on a schedule by the space's refresh trigger (see `ensureRefreshTrigger`), so pull requests the
  * user is not looking at still track their state; one unreachable pull request does not fail the rest.
@@ -376,9 +408,11 @@ export interface CheckCounts extends Schema.Schema.Type<typeof CheckCounts> {}
 
 /**
  * Where the reviews stand, from each reviewer's latest verdict: any outstanding request for changes
- * outweighs approvals, and `none` means no reviewer has approved or asked for changes.
+ * outweighs approvals, and `none` means nobody has approved or asked for changes.
+ * `outdated` is approved, but commits nobody who approved has seen came after, and `unconfirmed` is approved
+ * without proof that it covers the head commit: neither is an approval to land on.
  */
-export const ReviewState = Schema.Literals(['approved', 'changes_requested', 'none']);
+export const ReviewState = Schema.Literals(['approved', 'unconfirmed', 'outdated', 'changes_requested', 'none']);
 export type ReviewState = Schema.Schema.Type<typeof ReviewState>;
 
 /** How one check run ended, folded to what a reader acts on; `skipped` is neither passing nor failing. */
@@ -420,9 +454,16 @@ export const GetPullRequestStatus = Operation.make({
     ci: CiState,
     checks: CheckCounts,
     runs: Schema.Array(CheckRun),
+    /** Where reviews and approval comments stand together. */
     review: ReviewState,
-    /** Reviewers whose latest verdict is an approval. */
+    /** People whose latest verdict is an approval. */
     approvals: Schema.Number,
+    /** Who made `review` so; absent when it is `none`, or when the reviews could not be read. */
+    approval: PullRequest.Approval.pipe(Schema.optional),
+    /** Whether the reviews were read; without that `review` says nothing. */
+    reviewed: Schema.Boolean,
+    /** When GitHub last changed the pull request, which tells this answer from an older stored one. */
+    updatedAt: Schema.String.pipe(Schema.optional),
   }),
   types: [PullRequest.PullRequest],
   services: [Credential.CredentialsService],
@@ -448,6 +489,36 @@ export const GetPullRequestDiff = Operation.make({
   }),
   types: [PullRequest.PullRequest],
   services: [Credential.CredentialsService],
+});
+
+/**
+ * Ask the space in GraphQL for its GitHub types, the mounted GitHub among them. One query reads nested objects,
+ * where the space's query tool reads one type at a time.
+ */
+export const QueryGraphql = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.github.queryGraphql'),
+    name: 'Query GitHub in GraphQL',
+    description:
+      'Read repositories, issues, pull requests, users and organizations with one GraphQL query, nested objects ' +
+      'included.',
+    icon: 'ph--graph--regular',
+  },
+  input: Schema.Struct({
+    query: Schema.String.annotate({
+      description: 'A GraphQL query, e.g. { repo(where: { language: { eq: "Go" } }, limit: 5) { owner name stars } }.',
+    }),
+  }),
+  output: Schema.Struct({
+    /** The result tree, as far as it could be read. */
+    data: Schema.Unknown.pipe(Schema.optional),
+    /** What is wrong with the query, or with one of its fields. */
+    errors: Schema.Array(Schema.String).pipe(Schema.optional),
+    /** The nested lists that may hold fewer rows than there are, each by its path in the query. */
+    truncated: Schema.Array(Schema.String).pipe(Schema.optional),
+  }),
+  types: [Repo.Repo, PullRequest.PullRequest],
+  services: [Database.Service],
 });
 
 /**

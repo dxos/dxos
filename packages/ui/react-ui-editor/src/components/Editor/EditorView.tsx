@@ -78,7 +78,8 @@ export const EditorView = forwardRef<EditorController, EditorViewProps>(
       if (stale() || view.state.doc.toString() === next) {
         return;
       }
-      requestAnimationFrame(() => {
+      // Cancelled when the value changes again, or a frame queued for an older value would overwrite the newer one.
+      const frame = requestAnimationFrame(() => {
         const current = view.state.doc.toString();
         if (stale() || current === next) {
           return;
@@ -100,6 +101,7 @@ export const EditorView = forwardRef<EditorController, EditorViewProps>(
           view.focus();
         }
       });
+      return () => cancelAnimationFrame(frame);
     }, [view, value, selectionEnd]);
 
     // Focus chrome (border/ring) is the caller's responsibility (e.g. `dx-input-box`).

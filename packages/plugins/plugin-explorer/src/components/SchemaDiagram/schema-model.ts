@@ -30,7 +30,7 @@ export type SchemaField = {
 /** A box: a type, a relation that has fields of its own, or a type that is referred to but not listed. */
 export type SchemaEntity = {
   id: string;
-  kind: 'object' | 'relation' | 'missing';
+  kind: 'object' | 'relation';
   typename: string;
   label: string;
   icon?: string;
@@ -55,6 +55,25 @@ export type SchemaModel = {
   edges: SchemaEdge[];
 };
 
+/**
+ * The ids of the boxes a search text finds: those whose label, typename, or a field's name or title holds every word of
+ * it, whatever the case. No text finds none, which is to say that nothing is searched for.
+ */
+export const searchEntities = (entities: readonly SchemaEntity[], text: string): string[] => {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return [];
+  }
+  return entities
+    .filter(({ label, typename, fields }) => {
+      const names = [label, typename, ...fields.flatMap(({ name, title }) => [name, title ?? ''])].map((name) =>
+        name.toLowerCase(),
+      );
+      return words.every((word) => names.some((name) => name.includes(word)));
+    })
+    .map(({ id }) => id);
+};
+
 /** The types a relation joins; an end that takes any object is absent. */
 export const getRelationEnds = (type: Type.AnyRelation): { source?: string; target?: string } => {
   const annotation = Annotation.getTypeAnnotation(Type.getSchema(type));
@@ -64,7 +83,7 @@ export const getRelationEnds = (type: Type.AnyRelation): { source?: string; targ
 /**
  * The entity-relationship model of `types`: a box per object type and an edge per ref property, nested ones included.
  * A relation is an edge between the types it joins, or a box joined to both when it has fields or joins a type to
- * itself. A ref to a type that is not listed ends on a `missing` box, and one to any object has no edge.
+ * itself. A ref to a type that is not listed, or to any object, has no edge: the field's row still names its type.
  */
 export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel => {
   const listed = latestVersions(types);
@@ -105,20 +124,10 @@ export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel
     }
   }
 
-  for (const id of edges.flatMap(({ from, to }) => [from, to])) {
-    if (!entities.has(id)) {
-      entities.set(id, {
-        id,
-        kind: 'missing',
-        typename: id,
-        label: shortTypename(id),
-        hue: 'neutral',
-        fields: [],
-      });
-    }
-  }
-
-  return { entities: [...entities.values()], edges };
+  return {
+    entities: [...entities.values()],
+    edges: edges.filter(({ from, to }) => entities.has(from) && entities.has(to)),
+  };
 };
 
 /** The fields of a type in schema order, but its id; `types` name the targets of refs to types stored in a space. */
@@ -485,3 +494,46 @@ const isOwner = (ast: SchemaAST.AST): boolean =>
   [ast, SchemaEx.unwrapOptional(ast)].some((node) =>
     Annotation.SetParent.getFromAst(node).pipe(Option.exists(({ value, override }) => value && override)),
   );
+
+export type Direction = 'up' | 'down' | 'left' | 'right';
+
+/** A box as it is drawn: its centre is what a direction is measured from. */
+export type Box = { id: string; x: number; y: number; width: number; height: number };
+
+/** How much further a box off the line of travel counts than one on it, so a row or column is followed before it is left. */
+const OFF_AXIS_WEIGHT = 2;
+
+/**
+ * The box an arrow key moves to from `from`: the nearest one whose centre lies that way, a box off the line of travel
+ * counting as further away. No box that way gives none, so the selection stays at the edge of the drawing.
+ */
+export const nextBox = (boxes: readonly Box[], from: string, direction: Direction): string | undefined => {
+  const centre = ({ x, y, width, height }: Box) => ({ x: x + width / 2, y: y + height / 2 });
+  const origin = boxes.find(({ id }) => id === from);
+  if (!origin) {
+    return undefined;
+  }
+
+  const start = centre(origin);
+  const horizontal = direction === 'left' || direction === 'right';
+  const sign = direction === 'left' || direction === 'up' ? -1 : 1;
+  let best: { id: string; cost: number } | undefined;
+  for (const box of boxes) {
+    if (box.id === from) {
+      continue;
+    }
+    const { x, y } = centre(box);
+    const along = sign * (horizontal ? x - start.x : y - start.y);
+    const across = Math.abs(horizontal ? y - start.y : x - start.x);
+    // Within a quarter turn of the direction, so a box is reached by one key and not by two.
+    if (along <= 0 || across > along) {
+      continue;
+    }
+    const cost = along + OFF_AXIS_WEIGHT * across;
+    if (!best || cost < best.cost) {
+      best = { id: box.id, cost };
+    }
+  }
+
+  return best?.id;
+};

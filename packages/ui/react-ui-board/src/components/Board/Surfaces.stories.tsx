@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { type ReactNode, useMemo, useRef, useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
@@ -18,6 +18,7 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations as uiTranslations } from '@dxos/react-ui/translations';
 import {
+  EditorView,
   createBasicExtensions,
   createMarkdownExtensions,
   createThemeExtensions,
@@ -39,6 +40,9 @@ const DOCUMENT = [
   ...Array.from({ length: 30 }, (_, index) => `- Step ${index + 1}: review the notes and update the diagram.`),
 ].join('\n');
 
+/** Called after the document's editor has updated for gaining or losing focus, which writes its selection to the page. */
+const onEditorFocusChange = fn();
+
 /** A markdown editor that fills its tile and scrolls inside it. */
 const DocumentSurface = () => {
   const themeMode = Hooks.useThemeMode();
@@ -49,6 +53,11 @@ const DocumentSurface = () => {
       createThemeExtensions({ themeMode, slots: { scroller: { className: 'px-3 pb-3' } } }),
       createMarkdownExtensions(),
       decorateMarkdown(),
+      EditorView.updateListener.of(({ focusChanged }) => {
+        if (focusChanged) {
+          onEditorFocusChange();
+        }
+      }),
     ],
     [themeMode],
   );
@@ -283,16 +292,17 @@ export const Test: Story = {
   },
 };
 
-/** The caret stays at the pointer where the browser reports a selection only after the editor's own update, 10 ms in. */
+/** The caret stays at the pointer where the browser reports a selection only after the editor's own update. */
 export const LateSelectionTest: Story = {
   play: async ({ canvasElement }) => {
-    const late = (event: Event) => {
+    const held = fn();
+    const hold = (event: Event) => {
       if (event.isTrusted) {
         event.stopImmediatePropagation();
-        setTimeout(() => document.dispatchEvent(new Event('selectionchange')), 60);
+        held();
       }
     };
-    window.addEventListener('selectionchange', late, true);
+    window.addEventListener('selectionchange', hold, true);
     try {
       const documentTile = tile(canvasElement, 'document');
       const step = await within(documentTile).findByText(/Step 3:/);
@@ -300,18 +310,20 @@ export const LateSelectionTest: Story = {
       await userEvent.click(documentTile);
       await restingPosition(documentTile);
       const { left, top } = step.getBoundingClientRect();
+      onEditorFocusChange.mockClear();
+      held.mockClear();
       await userEvent.pointer({
         target: documentTile,
         keys: '[MouseLeft][MouseLeft]',
         coords: { clientX: left + 1, clientY: top + 8 },
       });
-      const editor = documentTile.querySelector<HTMLElement>('.cm-content');
-      await expect(editor).toHaveFocus();
-      // Past both the editor's update and the late event.
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await expect(documentTile.querySelector('.cm-content')).toHaveFocus();
+      await waitFor(() => expect(onEditorFocusChange).toHaveBeenCalled());
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      document.dispatchEvent(new Event('selectionchange'));
       await expect(step.contains(document.getSelection()?.anchorNode ?? null)).toBe(true);
     } finally {
-      window.removeEventListener('selectionchange', late, true);
+      window.removeEventListener('selectionchange', hold, true);
     }
   },
 };

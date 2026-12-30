@@ -7,19 +7,30 @@ import { describe, test } from 'vitest';
 import { QueryBuilder } from '@dxos/echo-query';
 import { PullRequest, Task } from '@dxos/types';
 
-import { type PullRequestChecks, type PullRequestRow, filterRows, groupRows, relevance, sortRows } from './arrange.ts';
+import { applyPullRequestFields } from '../../pull-request.ts';
+import { type PullRequestRow, filterRows, groupRows, relevance, sortRows, toRow } from './arrange.ts';
 
 const make = (
   number: number,
-  props: Partial<Pick<PullRequest.PullRequest, 'state' | 'repo' | 'author' | 'title' | 'updatedAt' | 'createdAt'>> = {},
+  props: Partial<
+    Pick<
+      PullRequest.PullRequest,
+      'state' | 'repo' | 'author' | 'title' | 'updatedAt' | 'createdAt' | 'headSha' | 'reviews'
+    >
+  > = {},
 ): PullRequest.PullRequest =>
   PullRequest.make({ owner: 'dxos', repo: 'dxos', number, title: `Change ${number}`, state: 'open', ...props });
 
-const checks = (ci: PullRequestChecks['ci'], review: PullRequestChecks['review'] = 'none'): PullRequestChecks => ({
+/** What a row shows for a pull request with this CI and, optionally, this verdict of its head. */
+const checks = (ci: PullRequestRow['ci'], state?: PullRequest.Verdict['state']): Partial<PullRequestRow> => ({
   ci,
-  review,
-  approvals: review === 'approved' ? 1 : 0,
-  checks: { total: 1, passed: ci === 'success' ? 1 : 0, failed: ci === 'failure' ? 1 : 0, pending: 0 },
+  approval: PullRequest.getApproval({
+    headSha: 'head',
+    reviews: {
+      updatedAt: '2026-10-02T10:00:00Z',
+      verdicts: state ? [{ login: 'ada', state, at: '2026-10-02T10:00:00Z', commit: 'head' }] : [],
+    },
+  }),
 });
 
 const row = (pullRequest: PullRequest.PullRequest, extra: Partial<Omit<PullRequestRow, 'pullRequest'>> = {}) => ({
@@ -30,11 +41,51 @@ const row = (pullRequest: PullRequest.PullRequest, extra: Partial<Omit<PullReque
 
 const numbers = (rows: readonly PullRequestRow[]) => rows.map(({ pullRequest }) => pullRequest.number);
 
+describe('toRow', () => {
+  test('CI and approval come from the stored pull request; a finished one shows no CI', ({ expect }) => {
+    const props = {
+      owner: 'dxos',
+      repo: 'dxos',
+      number: 1,
+      title: 'One',
+      headSha: 'head',
+      checks: 'failure' as const,
+      updatedAt: '2026-10-02T10:00:00Z',
+      reviews: {
+        updatedAt: '2026-10-02T10:00:00Z',
+        verdicts: [{ login: 'ada', state: 'approved' as const, at: '2026-10-02T10:00:00Z', commit: 'head' }],
+      },
+    };
+    // Approved does not hide failing checks.
+    expect(toRow(PullRequest.make({ ...props, state: 'open' }), [])).toMatchObject({
+      ci: 'failure',
+      approval: { state: 'unconfirmed' },
+    });
+    expect(toRow(PullRequest.make({ ...props, state: 'merged' }), []).ci).toBeUndefined();
+  });
+
+  test('a pull request never read with a connection does not claim to have no CI', ({ expect }) => {
+    expect(toRow(make(1), []).ci).toBeUndefined();
+  });
+
+  test('nor does one whose new head was read without its checks', ({ expect }) => {
+    const pullRequest = make(1, {
+      headSha: 'old',
+      updatedAt: '2026-10-02T10:00:00Z',
+      reviews: { updatedAt: '2026-10-02T10:00:00Z', verdicts: [] },
+    });
+    expect(toRow(pullRequest, []).ci).toBe('none');
+    // As a pull request that lost its connection is read.
+    applyPullRequestFields(pullRequest, { headSha: 'new', updatedAt: '2026-10-02T11:00:00Z' });
+    expect(toRow(pullRequest, []).ci).toBeUndefined();
+  });
+});
+
 describe('relevance', () => {
   test('an open pull request with something to fix outranks one ready to merge, then one waiting', ({ expect }) => {
-    const failing = row(make(1), { checks: checks('failure') });
-    const ready = row(make(2), { checks: checks('success', 'approved') });
-    const waiting = row(make(3), { checks: checks('success') });
+    const failing = row(make(1), checks('failure'));
+    const ready = row(make(2), checks('success', 'approved'));
+    const waiting = row(make(3), checks('success'));
     const merged = row(make(4, { state: 'merged' }));
     expect(relevance(failing)).toBeGreaterThan(relevance(ready));
     expect(relevance(ready)).toBeGreaterThan(relevance(waiting));
@@ -53,7 +104,7 @@ describe('sortRows', () => {
       row(make(1, { state: 'closed' })),
       row(make(2, { updatedAt: '2026-09-01T00:00:00Z' })),
       row(make(3, { updatedAt: '2026-10-01T00:00:00Z' })),
-      row(make(4), { checks: checks('failure') }),
+      row(make(4), checks('failure')),
     ];
     expect(numbers(sortRows(rows, { field: 'relevance', direction: 'desc' }))).toEqual([4, 3, 2, 1]);
   });
@@ -80,11 +131,7 @@ describe('groupRows', () => {
   });
 
   test('checks put failures first and rows without checks last', ({ expect }) => {
-    const rows = [
-      row(make(1)),
-      row(make(2), { checks: checks('success') }),
-      row(make(3), { checks: checks('failure') }),
-    ];
+    const rows = [row(make(1)), row(make(2), checks('success')), row(make(3), checks('failure'))];
     expect((groupRows(rows, 'checks') ?? []).map((group) => group.id)).toEqual([
       'checks-failure',
       'checks-success',
