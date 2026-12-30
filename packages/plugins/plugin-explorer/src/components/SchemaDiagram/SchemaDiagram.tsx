@@ -122,9 +122,7 @@ const EntityView = ({ node }: NodeViewProps) => {
       return;
     }
     onFocus?.(id);
-    if (target.kind !== 'missing') {
-      onSelect?.(target.typename);
-    }
+    onSelect?.(target.typename);
     // After the choice has resized the canvas (a column beside it opens), so the box lands at its centre. A step to
     // another box is a pan: the canvas's arc would zoom out and back in on the way.
     fitWhenSettled(() => navigation.fitNodes([id], { path: 'straight' }));
@@ -171,7 +169,7 @@ const EntityView = ({ node }: NodeViewProps) => {
       classNames={mx(
         'dx-cover gap-0 overflow-hidden border-separator p-0',
         // The canvas is no surface level of its own, so the card's relative level alone paints it as the canvas.
-        kind === 'missing' ? 'border-dashed' : 'bg-card-surface',
+        'bg-card-surface',
         // Drawn inside the box, which the canvas clips to its own bounds.
         selected === typename && 'outline outline-2 -outline-offset-2 outline-focus',
         matches && !matches.has(node.id) && 'opacity-30',
@@ -214,7 +212,6 @@ const EntityView = ({ node }: NodeViewProps) => {
           {hidden > 0 && (
             <li className='px-2 text-xs text-description'>{t('schema.more-fields.label', { count: hidden })}</li>
           )}
-          {kind === 'missing' && <li className='px-2 text-xs text-description'>{t('schema.missing-type.label')}</li>}
         </ul>
       )}
       {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
@@ -229,19 +226,17 @@ const EntityView = ({ node }: NodeViewProps) => {
           {t('schema.object-count.label', { count })}
         </Flex>
       )}
-      {kind !== 'missing' && (
-        <Flex
-          align='start'
-          // Follows the count at the foot of the box, or stands there alone.
-          classNames={mx('shrink-0 px-2 text-xs text-fg-subtle', count === 0 && 'mt-auto')}
-          style={{ height: FOOT_HEIGHT }}
-          data-testid='schema-diagram.typename'
-        >
-          <span className='truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
-            {typename}
-          </span>
-        </Flex>
-      )}
+      <Flex
+        align='start'
+        // Follows the count at the foot of the box, or stands there alone.
+        classNames={mx('shrink-0 px-2 text-xs text-fg-subtle', count === 0 && 'mt-auto')}
+        style={{ height: FOOT_HEIGHT }}
+        data-testid='schema-diagram.typename'
+      >
+        <span className='truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
+          {typename}
+        </span>
+      </Flex>
     </Card.Root>
   );
 };
@@ -420,6 +415,10 @@ export type SchemaDiagramProps = Util.ThemedClassName<{
   /** Where the diagram opens; read when it mounts, and reported as the viewer moves. */
   view?: SchemaDiagramView;
   onViewChange?: (view: SchemaDiagramView) => void;
+  /** Whether the boxes list their fields, on a larger lattice; where unset, a few types do and many do not. */
+  detailed?: boolean;
+  /** Called with whether the boxes list their fields, which a host that leaves `detailed` unset does not know. */
+  onDetailedChange?: (detailed: boolean) => void;
 }>;
 
 /**
@@ -438,6 +437,8 @@ export const SchemaDiagram = ({
   search = '',
   view,
   onViewChange,
+  detailed: detailedProp,
+  onDetailedChange,
 }: SchemaDiagramProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const model = useMemo(() => createSchemaModel(types), [types]);
@@ -445,10 +446,17 @@ export const SchemaDiagram = ({
     () => (search.trim() ? new Set(searchEntities(model.entities, search)) : undefined),
     [model, search],
   );
-  const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
+  const detailed = detailedProp ?? isDetailed(model.entities);
+  useEffect(() => onDetailedChange?.(detailed), [detailed, onDetailedChange]);
+  const document = useMemo(() => layoutSchema(model, schemaNodes, detailed), [model, detailed]);
   // Kept outside the canvas, which is made again for another set of types.
   const focusRef = useRef<Focus>(undefined);
-  const drawing = useMemo(() => model.entities.map(({ id }) => id).join(), [model]);
+  // The same types on the other lattice are another drawing, with a camera of its own. The lattice the diagram would
+  // choose is named by the types alone, as it was before there was a choice, so a camera kept then is still found.
+  const drawing = useMemo(() => {
+    const ids = model.entities.map(({ id }) => id);
+    return (detailed === isDetailed(model.entities) ? ids : [detailed ? 'detailed' : 'compact', ...ids]).join();
+  }, [model, detailed]);
   const cameraKey = useMemo(() => hashOf(drawing), [drawing]);
   const handleCameraChange = useCallback(
     (camera: { x: number; y: number; zoom: number }) => {
@@ -465,7 +473,7 @@ export const SchemaDiagram = ({
       entities: new Map(model.entities.map((entity) => [entity.id, entity])),
       badges,
       counts,
-      detailed: isDetailed(model.entities),
+      detailed,
       onOpen,
       onFocus: (id: string) => {
         focusRef.current = { id };
@@ -474,7 +482,7 @@ export const SchemaDiagram = ({
       onSelect,
       matches,
     }),
-    [model, badges, counts, onOpen, selected, onSelect, matches],
+    [model, badges, counts, detailed, onOpen, selected, onSelect, matches],
   );
 
   if (model.entities.length === 0) {

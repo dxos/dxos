@@ -293,6 +293,7 @@ const SourcePicker = ({ types, contextTypenames, value, onValueChange }: SourceP
 
   return (
     <Select.Root
+      classNames='grow'
       items={groups.flatMap(({ items }) => items)}
       value={value === undefined ? [] : [value]}
       onValueChange={({ value: [id] }) => {
@@ -303,6 +304,7 @@ const SourcePicker = ({ types, contextTypenames, value, onValueChange }: SourceP
       }}
     >
       <Select.Trigger
+        classNames='w-full'
         aria-label={t('column-browser.type.label')}
         placeholder={t('column-browser.type.placeholder')}
         data-testid='column-browser.type'

@@ -283,17 +283,18 @@ feat F-5: Schema Diagram
   req F-5.4: A ref property is an edge to its target, labelled with the property, whose crow's foot marks each "many" end; a ref to any object has no edge.
   req F-5.5: Refs that join the same types with the same cardinality share one line, which names each property.
   req F-5.6: A relation without fields is an edge labelled with its name; one with fields, or from a type to itself, is a box joined to its source and target.
-  req F-5.7: A ref to a type that is not in the set ends on a dashed box that names the type.
-  req F-5.8: A box lists at most 10 fields, refs before others, and counts the rest; past 24 boxes each is its header alone.
+  req F-5.7: A ref to a type that is not in the set draws no box and no link; the field's row still names the type.
+  req F-5.8: A box lists at most 10 fields, refs before others, and counts the rest; until the viewer chooses [F-5.18], past 24 boxes each is its header alone.
   req F-5.9: A ref from a type to itself is a field of its box, without an edge.
   req F-5.10: Each type takes one cell of the canvas's lattice, and edges run through the gutters between the cells; types with no edges fill the last rows.
   req F-5.11: Up to 9 joined types are arranged so that links between them run straight where they can.
-  req F-5.12: A box has the surface of a card, and a dashed box has the surface of the canvas.
+  req F-5.12: A box has the surface of a card.
   req F-5.13: A box of a listed type names the type in full at its foot, without `dxn:` or a version, in a subdued colour and cut short where it is wider than the box, with space under it; a box shows no title on hover.
   req F-5.14: A link is drawn one pixel wide.
   req F-5.15: Links that share a gutter run side by side inside it; none runs over a box or along its edge.
   req F-5.16: A step from one box to another, by a click or an arrow key, pans the canvas at one zoom.
   req F-5.17: Home goes to the whole diagram in one move, and a box that is clicked lands at the centre of the canvas as it is once the operations list has opened or closed.
+  req F-5.18: A toggle in the toolbar of the schema view switches the boxes between listing their fields, on a larger lattice, and not; until the viewer chooses, a few types list them and many do not, and the choice is kept with the viewer's place in the explorer.
 ```
 
 ```mdl
@@ -375,7 +376,7 @@ feat F-9: Operations of a Type
   req F-9.8: Escape, or choosing the row again, puts the description away.
   req F-9.13: A seam between the list and the description is dragged, or moved with the arrow keys, to give either more of the column; each keeps a least height, and the list keeps its scroll when the description opens.
   req F-9.4: A type that no operation names shows the column with a message that there are none.
-  req F-9.5: The operations are those of the plugins that are active; a box for a type that is not in the set selects nothing.
+  req F-9.5: The operations are those of the plugins that are active.
 ```
 
 ```mdl
@@ -397,6 +398,8 @@ feat F-10: Toolbar
     when: the search input holds text
     then: a reset button stands at its end in place of the search icon, and clears the text
   req F-10.9: Clearing the text, by the reset button or by hand, shows every box bright and leaves the pan and zoom as they are.
+  req F-10.10: A column's type selector is as wide as the column.
+  req F-10.11: The view selector lists Ontology, Browser and Hypercube first, in that order, then the graph layouts.
 ```
 
 ## Acceptance
@@ -1119,6 +1122,57 @@ decision D-64: A move the diagram makes is to where the canvas will be once the 
   by: user:richburdon
   affects: [F-5.17, SchemaDiagram]
   why: Home zoomed out and then panned to the centre, and a clicked box was off centre until it was clicked again: each move was made for the canvas's size before the list changed it.
+```
+
+```mdl
+decision D-65: The viewer chooses whether the schema's boxes list their fields.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-5.18, SchemaDiagram, ExplorerArticle]
+  why: The diagram chose by the number of types alone, so a space with many types could not show the fields of any, nor a small one be drawn compactly.
+```
+
+```mdl
+decision D-66: The toggle is one button in the article's toolbar, beside the choice of types, pressed while the fields are shown. Fills in [D-65].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.18, ExplorerArticle]
+  why: The toolbar holds the schema view's other choices, and the canvas, which is read-only, has no controls of its own.
+  rejected:
+    - A control drawn over the canvas: it would cover boxes, and be the canvas's only one.
+```
+
+```mdl
+decision D-67: The type selector of a column fills the column's width.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-10.10, ColumnBrowser]
+  why: It was as wide as the name of its type, beside a search that fills the column.
+```
+
+```mdl
+decision D-68: Hypercube follows Browser in the view selector, ahead of the graph layouts.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-10.11, ExplorerArticle]
+```
+
+```mdl
+decision D-69: A type that is not in the set is not drawn. Amends [D-7].
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-5.7, F-5.12, F-9.5, SchemaDiagram]
+  why: A dashed box that said "Not in this set of types" appeared with all types chosen, since "all" lists only the types that the enabled plugins contribute, and read as an error; the diagram shows the types of the view and no others.
+```
+
+```mdl
+decision D-70: The 24-box threshold of [F-5.8] is what the diagram shows until the viewer chooses. Follows from [D-65].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-5.8]
+  why: [F-5.8] still read as a rule for every diagram, against the toggle of [F-5.18].
 ```
 
 ## Appendix: Extension Definitions

@@ -65,7 +65,7 @@ export const visibleFields = (fields: readonly SchemaField[]): { fields: SchemaF
   return { fields: fields.filter((field) => kept.has(field)), hidden: fields.length - kept.size };
 };
 
-/** Whether the boxes list their fields. */
+/** Whether the boxes list their fields where the viewer has not chosen: a few types have the room for it. */
 export const isDetailed = (entities: readonly SchemaEntity[]): boolean => entities.length <= MAX_DETAILED;
 
 /**
@@ -381,7 +381,11 @@ const placeLoose = (
  * routes the edges through the gutters between the cells. A type's ref to itself is a field of its box alone. `nodes`
  * has the box's node type, whose ports the edges are routed between.
  */
-export const layoutSchema = ({ entities, edges }: SchemaModel, nodes: NodeRegistry): Scene.SceneDocument => {
+export const layoutSchema = (
+  { entities, edges }: SchemaModel,
+  nodes: NodeRegistry,
+  detailed = isDetailed(entities),
+): Scene.SceneDocument => {
   const graph: GraphModel = {
     nodes: entities.map(({ id, label }) => ({ id, label })),
     edges: bundleEdges(edges.filter(({ from, to }) => from !== to)).map(({ id, from, to, label, cardinality }) => ({
@@ -396,7 +400,7 @@ export const layoutSchema = ({ entities, edges }: SchemaModel, nodes: NodeRegist
       },
     })),
   };
-  const { lattice, force } = isDetailed(entities) ? DETAILED : COMPACT;
+  const { lattice, force } = detailed ? DETAILED : COMPACT;
   const options: GraphLayoutOptions = {
     id: 'schema',
     lattice,

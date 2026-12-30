@@ -15,6 +15,7 @@ import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Select from '@dxos/react-ui/Select';
+import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
@@ -49,13 +50,16 @@ const SCHEMA_VIEW = { value: 'schema', icon: 'ph--tree-structure--regular', labe
 
 const BROWSER_VIEW = { value: 'browser', icon: 'ph--columns--regular', label: 'Browser' } as const;
 
+/** The one item of the toggle that makes the schema's boxes list their fields. */
+const DETAILED = 'detailed';
+
 const SCOPE_ICONS: Record<TypeScope, string> = {
   populated: 'ph--funnel--regular',
   user: 'ph--user--regular',
   all: 'ph--asterisk--regular',
 };
 
-const VIEWS = [SCHEMA_VIEW, BROWSER_VIEW, ...VARIANTS, HYPERCUBE_VIEW];
+const VIEWS = [SCHEMA_VIEW, BROWSER_VIEW, HYPERCUBE_VIEW, ...VARIANTS];
 
 const isView = (value: unknown): value is ExplorerArticleView =>
   value === HYPERCUBE_VIEW.value || value === SCHEMA_VIEW.value || value === BROWSER_VIEW.value || isVariant(value);
@@ -132,6 +136,12 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
   );
   const handleBrowserChange = useCallback(
     (browser: BrowserState | undefined) => updateView((state) => ({ ...state, browser })),
+    [updateView],
+  );
+  // What the diagram shows where the viewer has not chosen, which depends on how many types it draws.
+  const [detailed, setDetailed] = useState<boolean>();
+  const handleDetailedChange = useCallback(
+    (detailed: boolean) => updateView((state) => ({ ...state, detailed })),
     [updateView],
   );
   const handleSchemaChange = useCallback(
@@ -258,6 +268,21 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
               </Select.Content>
             </Select.Root>
             {selected === 'schema' && (
+              <Toolbar.ToggleGroup
+                type='multiple'
+                value={detailed ? [DETAILED] : []}
+                onValueChange={(value) => handleDetailedChange(value.includes(DETAILED))}
+              >
+                <ToggleGroup.Item
+                  value={DETAILED}
+                  icon='ph--article--regular'
+                  iconOnly
+                  label={t('schema.detailed.label')}
+                  data-testid='explorer.schema-detailed'
+                />
+              </Toolbar.ToggleGroup>
+            )}
+            {selected === 'schema' && (
               <Select.Root items={scopes} value={[scope]} onValueChange={({ value }) => handleScopeChange(value[0])}>
                 <Select.Trigger aria-label={t('type-scope.label')} data-testid='explorer.type-scope' />
                 <Select.Content>
@@ -280,6 +305,8 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
             search={search}
             view={view.schema}
             onViewChange={handleSchemaChange}
+            detailed={view.detailed}
+            onDetailedChange={setDetailed}
             onOpen={handleBrowse}
           />
         </Panel.Body>

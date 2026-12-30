@@ -22,7 +22,7 @@ import { type TypeScope, useSpaceTypes } from '#hooks';
 
 export type SpaceSchemaProps = Pick<
   SchemaDiagramProps,
-  'classNames' | 'onOpen' | 'view' | 'onViewChange' | 'home' | 'search'
+  'classNames' | 'onOpen' | 'view' | 'onViewChange' | 'home' | 'search' | 'detailed' | 'onDetailedChange'
 > & {
   db: Database.Database;
   scope?: TypeScope;
