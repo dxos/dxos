@@ -303,6 +303,7 @@
       "@dxos/plugin-cloudflare-os",
       "@dxos/plugin-code",
       "@dxos/plugin-code-graph",
+      "@dxos/plugin-coding",
       "@dxos/plugin-commerce",
       "@dxos/plugin-compute-samples",
       "@dxos/plugin-conductor",

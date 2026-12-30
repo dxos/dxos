@@ -221,6 +221,7 @@
     "@dxos/protocols": "workspace:*",
     "@dxos/schema": "workspace:*",
     "@dxos/types": "workspace:*",
+    "@dxos/util": "workspace:*",
     "@dxos/vendor-kbn-handlebars": "workspace:*"
   },
   "devDependencies": {

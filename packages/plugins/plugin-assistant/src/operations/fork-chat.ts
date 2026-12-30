@@ -65,6 +65,11 @@ const handler: Operation.WithHandler<typeof AssistantOperation.ForkChat> = Assis
       if (companionTo) {
         // Wire the forked chat as a companion and switch to it without navigating away.
         Agent.linkCompanion({ session: newChat, subject: companionTo });
+      }
+      // After the fork is filed, which decides whether it can read its project's defaults there.
+      Agent.inheritAnnotations(newChat, chat);
+
+      if (companionTo) {
         yield* Database.flush();
         const operationInvoker = yield* Capability.get(Capabilities.OperationInvoker);
         yield* Effect.promise(() =>

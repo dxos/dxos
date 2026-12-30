@@ -116,6 +116,15 @@ type ServiceOptions
     sessionOptions?: (session: Session) => OpenSessionOptions   # provider and location the caller did not name
 ```
 
+```mdl
+type SessionAnnotation
+  desc: |
+    An ECHO annotation whose id starts with `org.dxos.annotation.session.` (`Agent.SESSION_ANNOTATION_PREFIX`): what a
+    session is set up with, such as the folder its work happens in. It is stored on the session, or on a project as the
+    default of its sessions. The module that defines one gives it its schema; `@dxos/compute` knows only the prefix.
+    `Agent.inheritAnnotations(session, source)` gives a session made from `source` what it had there [F-3.7].
+```
+
 ## Services
 
 ```mdl
@@ -149,6 +158,7 @@ service CurrentSession
     `Process.ManagerService` and acts on the session its annotations name [F-4].
   ops:
     CurrentSession.currentSession() → Session
+    CurrentSession.findCurrentSession() → Session | none                      # for a caller that does something else without one [F-4.5]
     CurrentSession.currentFeed() → Feed
     CurrentSession.currentAgent() → Agent | none
     CurrentSession.currentThread() → Thread | none
@@ -159,6 +169,7 @@ service CurrentSession
     CurrentSession.listAgents() → URI[]
   errors:
     NoCurrentSessionError: the calling process works for no session
+    SessionUnavailableError: the session the process names, or what a session belongs to, cannot be read [F-4.5]
 ```
 
 ## Features
@@ -231,6 +242,12 @@ feat F-3: What the app injects
   req F-3.4:
     when: an operation sends an event
     then: it does not fire `AssistantEvents.Start`; plugin-assistant fires it from `onStart`
+  req F-3.7:
+    when: a session is made by a delegation or a fork
+    then: it takes over the source's own value of each session annotation; with none, that of the source's project, unless the new session is in that project and so reads it there. Every other annotation stays with the source
+  req F-3.8:
+    when: the module that defines a session annotation is not loaded where the session is made
+    then: the value is taken over all the same
 ```
 
 ```mdl
@@ -247,6 +264,9 @@ feat F-4: Current session
   req F-4.4:
     when: code in a process that works for one session calls `delegate` with another as the caller
     then: it is refused; code outside any session's process may name any caller
+  req F-4.5:
+    when: code calls `findCurrentSession` in a process that names a conversation
+    then: it gets the session, or none for a bare feed no session owns; it fails with SessionUnavailableError when the conversation cannot be read
 ```
 
 ```mdl
@@ -544,4 +564,66 @@ decision D-31: What a session was opened with outlasts a change of its model and
   for: user:dmaretskyi
   affects: [F-3.5, F-3.6]
   why: A session opened on this device would otherwise move to EDGE with a new model, and one opened with restrictions could lose them.
+```
+
+```mdl
+decision D-32: `@dxos/compute` stays independent of coding. The workspace a session codes in is an aspect of the session.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [SessionAspect]
+```
+
+```mdl
+decision D-33: The core knows only that a session has aspects, each with a value of its own or its project's, which a session made from another takes over. The host gives the service a function that lists them. The workspace is one, defined in `@dxos/plugin-coding`. Fills in [D-32].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SessionAspect, ServiceOptions, F-3.7]
+  why: Delegating and forking have to copy a part of the session that they cannot name.
+  rejected:
+    - A registry that an annotation adds itself to, which knows only the modules that are loaded, so a value would silently not be taken over.
+    - Copying every annotation, which would also copy what belongs to one object, such as its companions.
+    - Making the aspect the annotation itself, as a cleared workspace is stored as an empty list, which has to read as none.
+```
+
+```mdl
+decision D-34: A host that names no aspects still delegates, and the new session has none of the caller's. EDGE is such a host today. Follows from [D-33].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.8]
+  why: The one aspect there is names a folder on a person's device, which EDGE cannot reach. A session that EDGE delegates to and that later runs on the device uses its project's folder, or has to be given one.
+```
+
+```mdl
+decision D-35: `findCurrentSession` tells a process that works for no session from one whose session cannot be read, and `Agent.resolveProject` tells a session with no project from one whose project is not available. `currentSession` and `peekProject` keep what they answer.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [service CurrentSession, F-4.5]
+  why: A caller that does something else without a session would do it for one it merely failed to read, such as running a command in another folder.
+  rejected:
+    - Changing the error of `currentSession`, as every caller that treats it as none would start to fail.
+```
+
+```mdl
+decision D-36: What a session made from another takes over is a convention: every ECHO annotation whose id starts with `org.dxos.annotation.session.`. The core copies the stored values by that prefix, and there is no aspect type and no function of the host that lists them. [D-32] holds, as the core names the prefix and none of the annotations.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-33
+  affects: [SessionAnnotation, ServiceOptions, F-3.7]
+  why: Asked in review why aspects need to exist when annotations by convention would do. They hold the same values without a type, a capability and a service. A cleared value is no annotation, not an empty one, so nothing has to say which values read as none.
+  rejected:
+    - Copying every annotation, which would also copy what belongs to one object, such as its companions.
+```
+
+```mdl
+decision D-37: A session annotation is taken over in every host, EDGE included, and with the plugin that defines it off. Follows from [D-36].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-34
+  affects: [F-3.8]
+  why: A session delegated on EDGE that later runs on the device then works in its caller's folder. A host that cannot reach the folder does not read it.
 ```

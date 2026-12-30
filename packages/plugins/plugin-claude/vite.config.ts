@@ -26,7 +26,6 @@ export default defineConfig({
     'HelperClient': 'src/agents/HelperClient.ts',
     'vite-plugin': 'src/agent-helper/index.ts',
     'Settings': 'src/types/Settings.ts',
-    'State': 'src/types/State.ts',
   },
   jsx: 'react',
   test: { node: true },

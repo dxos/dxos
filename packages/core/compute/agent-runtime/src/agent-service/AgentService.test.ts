@@ -332,7 +332,7 @@ const ScriptedTestLayer = (
   {
     enableToolBackgrounding = false,
     defaultAuthority,
-  }: { enableToolBackgrounding?: boolean; defaultAuthority?: AgentService.Options['defaultAuthority'] } = {},
+  }: { enableToolBackgrounding?: boolean } & Pick<AgentService.Options, 'defaultAuthority'> = {},
 ) =>
   AssistantTestLayer({
     ...assistantTestLayerOptions,
@@ -1632,6 +1632,38 @@ describe('Agent Service', () => {
           }),
         },
       ];
+
+      it.effect(
+        "a new session takes over the caller's session annotations and no others",
+        Effect.fnUntraced(
+          function* (_) {
+            const ColorAnnotation = Annotation.make({
+              id: `${Agent.SESSION_ANNOTATION_PREFIX}testColor`,
+              schema: Schema.String,
+            });
+            const task = yield* Database.add(Task.make({ title: 'Write a poem', status: 'todo' }));
+            const caller = yield* AgentService.createSession({ skills: [DelegateSkill] });
+            const companion = yield* Database.add(Agent.makeSession({ feed: Ref.make(Feed.make()) }));
+            Agent.linkCompanion({ session: companion, subject: caller.chat });
+            Obj.update(caller.chat, (chat) => {
+              Annotation.set(chat, ColorAnnotation, 'red');
+            });
+            yield* Database.flush();
+
+            yield* caller.submitPrompt(`Hand off ${Obj.getURI(task)}`);
+            yield* caller.waitForCompletion();
+            expect(yield* replyTexts(caller.feed)).toContain('Handed off.');
+
+            const [receiver] = (yield* otherSessions(caller.chat)).filter(({ id }) => id !== companion.id);
+            expect(Option.getOrUndefined(Annotation.get(receiver, ColorAnnotation))).toBe('red');
+            expect(Option.isNone(Annotation.get(receiver, Agent.CompanionSessionAnnotation))).toBe(true);
+            const feed = yield* Database.load(receiver.feed).pipe(Effect.orDie);
+            yield* waitForMessage(feed, (message) => Message.extractText(message) === 'Roses are red.');
+          },
+          Effect.provide(ScriptedTestLayer(makeScriptedModel(handOffReplies).script)),
+          TestHelpers.provideTestContext,
+        ),
+      );
 
       it.effect(
         'delegates a task to a new session, which becomes its delegate and works it',

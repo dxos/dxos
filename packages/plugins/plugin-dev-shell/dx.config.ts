@@ -7,6 +7,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as ClaudeCapabilities from '@dxos/plugin-claude/ClaudeCapabilities';
+import * as CodingCapabilities from '@dxos/plugin-coding/CodingCapabilities';
 import * as ProjectCapabilities from '@dxos/plugin-projects/ProjectCapabilities';
 import * as ProjectsEvents from '@dxos/plugin-projects/ProjectsEvents';
 import { trim } from '@dxos/util';
@@ -55,6 +56,11 @@ const config: Plugin.PluginConfig = Plugin.config({
         name: 'HostMachine',
         environments: ['browser', 'tauri'],
       },
+    ),
+    Capability.lazyModule(
+      'LocalFolders',
+      { provides: [CodingCapabilities.LocalFolders], activatesOn: ActivationEvents.Startup, environments: ['browser'] },
+      () => import('./src/capabilities/local-folders.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.reactContext(
       () => import('./src/capabilities/react-context.tsx', { with: { type: 'module-url' } }),

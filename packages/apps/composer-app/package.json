@@ -91,6 +91,7 @@
     "@dxos/plugin-cloudflare-os": "workspace:*",
     "@dxos/plugin-code": "workspace:*",
     "@dxos/plugin-code-graph": "workspace:*",
+    "@dxos/plugin-coding": "workspace:*",
     "@dxos/plugin-commerce": "workspace:*",
     "@dxos/plugin-conductor": "workspace:*",
     "@dxos/plugin-connector": "workspace:*",

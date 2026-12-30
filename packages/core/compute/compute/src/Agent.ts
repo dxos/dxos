@@ -22,6 +22,7 @@ import { IdentityDid, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { ArchivableAnnotation, feedUnreadAtom } from '@dxos/schema';
 import { ContentBlock, Task } from '@dxos/types';
+import { deepMapValues } from '@dxos/util';
 
 import * as Operation from './Operation.ts';
 import * as Process from './Process.ts';
@@ -282,6 +283,12 @@ export const deleteTask = (
 /** The session's feed entity id, readable without resolving the ref. */
 export const feedEntityId = (session: Session): string | undefined => Task.refEntityId(session.feed);
 
+/** The session that names `feed`, which finds it when the feed's parent was never stamped. */
+const querySessionForFeed = (feed: Feed.Feed): Effect.Effect<Session | undefined, never, Database.Service> =>
+  Effect.map(Database.query(Filter.type(Session)).run, (sessions) =>
+    sessions.find((session) => feedEntityId(session) === feed.id),
+  );
+
 /**
  * The session that owns `feed`. The session owns its feed (`SetParent`), so the parent edge answers this
  * without a query; the scan is the fallback for a feed whose parent was never stamped.
@@ -292,8 +299,7 @@ export const loadSessionForFeed = (feed: Feed.Feed): Effect.Effect<Session | und
     if (parent && Obj.instanceOf(Session, parent)) {
       return parent;
     }
-    const sessions = yield* Database.query(Filter.type(Session)).run;
-    return sessions.find((session) => feedEntityId(session) === feed.id);
+    return yield* querySessionForFeed(feed);
     // A session-less feed is legitimate (a bare `AiSession`, or a database with the type unregistered),
     // so callers get `undefined` rather than a failure — but a query that actually broke is logged,
     // since it is otherwise indistinguishable from the feed simply having no session.
@@ -328,6 +334,83 @@ export const peekProject = (session: Session): Project.Project | undefined => {
   }
   return undefined;
 };
+
+/** The parent of `object`. Fails when it has one that is not loaded, which `Obj.getParent` answers like having none. */
+const loadParent = (object: Obj.Unknown): Effect.Effect<Obj.Unknown | undefined, SessionUnavailableError> =>
+  Effect.gen(function* () {
+    const parent = Obj.getParent(object);
+    const db = Obj.getDatabase(object);
+    if (parent || !db) {
+      return parent;
+    }
+    const query = (filter: Filter.Any) =>
+      Database.query(filter).run.pipe(Effect.provideService(Database.Service, Database.makeService(db)));
+    // Only a match proves there is none: a query leaves out an object whose parent is still being looked for.
+    const [root] = yield* query(Filter.and(Filter.id(object.id), Filter.hasParent(false)));
+    if (root) {
+      return undefined;
+    }
+    // Loading an object loads its parent, so one that was only out of memory is there now.
+    yield* query(Filter.id(object.id));
+    return (
+      Obj.getParent(object) ??
+      (yield* Effect.fail(
+        new SessionUnavailableError({ message: 'What this session belongs to is not available on this device.' }),
+      ))
+    );
+  });
+
+/**
+ * {@link peekProject}, but failing when an owner on the way is not available on this device, so that a project that
+ * could not be read is not taken for none. Queries the database only for a session outside any loaded project.
+ */
+export const resolveProject = (session: Session): Effect.Effect<Project.Project | undefined, SessionUnavailableError> =>
+  Effect.gen(function* () {
+    let owner = yield* loadParent(session);
+    for (let depth = 0; owner && depth < MAX_OWNER_DEPTH; depth++) {
+      if (Obj.instanceOf(Project.Project, owner)) {
+        return owner;
+      }
+      owner = yield* loadParent(owner);
+    }
+    return undefined;
+  });
+
+/**
+ * Annotations whose id starts with this are what a session is set up with, such as where its work happens. A project
+ * holds one as the default of its sessions, and a session made from another takes them over
+ * ({@link inheritAnnotations}). A module defines its own with this prefix, and nothing here names it.
+ */
+export const SESSION_ANNOTATION_PREFIX = 'org.dxos.annotation.session.';
+
+/**
+ * Gives `session`, made from `source` by a delegation or a fork, the session annotations of `source`; for one that
+ * `source` lacks, its project's, unless `session` is in that project and so reads it there. Copies stored values by
+ * key, so it does not need the module that defines an annotation. Call it once `session` is filed.
+ */
+export const inheritAnnotations = (session: Session, source: Session): void => {
+  const project = peekProject(source);
+  const values = {
+    ...(project && project.id !== peekProject(session)?.id ? sessionAnnotations(project) : {}),
+    ...sessionAnnotations(source),
+  };
+  if (Object.keys(values).length > 0) {
+    Obj.update(session, (session) => {
+      Object.assign(Obj.getMeta(session).annotations, values);
+    });
+  }
+};
+
+/** The session annotations stored on `object`, cloned, as ECHO refuses nested values another object holds. */
+const sessionAnnotations = (object: Obj.Unknown): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(Obj.getMeta(object).annotations)
+      .filter(([key]) => key.startsWith(SESSION_ANNOTATION_PREFIX))
+      .map(([key, value]) => [
+        key,
+        deepMapValues(value, (value, recurse) => (Ref.isRef(value) ? value : recurse(value))),
+      ]),
+  );
 
 /** Loads the checklist in order, de-duplicated: a concurrent merge can land the same ref twice. */
 export const loadTasks = (session: Session): Effect.Effect<Task.Task[], never, Database.Service> =>
@@ -564,6 +647,9 @@ export interface OpenSessionOptions {
 /** Raised when the calling process works for no session. */
 export class NoCurrentSessionError extends BaseError.extend('NoCurrentSessionError', 'Not running in a session') {}
 
+/** Raised when a session exists but it, or what it belongs to, cannot be read; unlike {@link NoCurrentSessionError}. */
+export class SessionUnavailableError extends BaseError.extend('SessionUnavailable', 'Session cannot be read') {}
+
 /** Options for {@link setAlarm}. */
 export interface SetAlarmOptions {
   /** When the alarm fires. */
@@ -784,6 +870,37 @@ export const currentSession: Effect.Effect<Session, NoCurrentSessionError, Curre
     return session ?? (yield* Effect.fail(new NoCurrentSessionError()));
   },
 );
+
+/**
+ * {@link currentSession}, telling a process that works for none (it names no conversation, or a bare feed no session
+ * owns) from one whose conversation cannot be read, which fails. For a caller that does something else without a session.
+ */
+export const findCurrentSession: Effect.Effect<
+  Option.Option<Session>,
+  SessionUnavailableError,
+  CurrentSessionServices
+> = Effect.gen(function* () {
+  const uri = yield* currentAnnotation(Process.SessionAnnotation);
+  if (Option.isNone(uri)) {
+    return Option.none();
+  }
+  const unreadable = (cause?: unknown) =>
+    new SessionUnavailableError({ message: 'The session this was called from cannot be read.', cause });
+  const target = yield* Database.resolve(uri.value).pipe(Effect.mapError(unreadable));
+  if (Obj.instanceOf(Session, target)) {
+    return Option.some(target);
+  }
+  if (!Obj.instanceOf(Feed.Feed, target)) {
+    return yield* Effect.fail(unreadable());
+  }
+  const parent = yield* loadParent(target);
+  if (parent && Obj.instanceOf(Session, parent)) {
+    return Option.some(parent);
+  }
+  return Option.fromUndefinedOr(
+    yield* querySessionForFeed(target).pipe(Effect.catchCause((cause) => Effect.fail(unreadable(Cause.squash(cause))))),
+  );
+});
 
 /**
  * The feed the calling process's conversation runs on: its session's, or the bare feed an invocation names (a
