@@ -1883,6 +1883,17 @@ decision D-97: A thread row in the inspector's tree has a status tag only while 
     - A status tag on every row. Idle and done are the normal resting states, and Details shows them.
 ```
 
+```mdl
+decision D-98: The inspector shows main as failed when its last turn ended in an error, until another turn begins. Fills in [D-97].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-14.1, SessionInspector]
+  why: Main never ends, so it has no status of its own. Between turns it read as idle, which has no tag, and a failed turn left no mark on its row.
+  rejected:
+    - Failed while any past turn failed. A session that has recovered would be marked for good.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
