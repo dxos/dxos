@@ -419,10 +419,48 @@ describe('stored pull requests follow GitHub', () => {
     Cursor.advance(bind());
     github.pulls.set(1, pullState(1, { state: 'merged' }));
 
-    expect(await refresh()).toEqual({ checked: 0, updated: 0, failed: 0 });
+    expect(await refresh()).toEqual({ checked: 0, updated: 0, failed: 0, skipped: 0 });
     expect(pullRequest.state).toBe('open');
-    expect(await run(refreshPullRequests.handler({ all: true }))).toEqual({ checked: 1, updated: 1, failed: 0 });
+    expect(await run(refreshPullRequests.handler({ all: true }))).toEqual({
+      checked: 1,
+      updated: 1,
+      failed: 0,
+      skipped: 0,
+    });
     expect(pullRequest.state).toBe('merged');
+  });
+
+  describe('a refresh says how many pull requests its limits left out', () => {
+    const numbers = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
+
+    test('without a connection, open ones', async ({ expect }) => {
+      const { github, store, run } = await setup({ connected: false });
+      numbers(21).forEach((number) => {
+        store(number);
+        github.pulls.set(number, pullState(number));
+      });
+      expect(await run(refreshPullRequests.handler({ all: true }))).toMatchObject({
+        checked: 20,
+        failed: 0,
+        skipped: 1,
+      });
+    });
+
+    test('with one, closed ones, counting an object that shares the answer as read', async ({ expect }) => {
+      const { github, store, run } = await setup();
+      numbers(52).forEach((number) => {
+        store(number, { state: 'closed' });
+        github.pulls.set(number, pullState(number, { state: 'closed' }));
+      });
+      store(53);
+      store(53);
+      github.pulls.set(53, pullState(53));
+      expect(await run(refreshPullRequests.handler({ all: true }))).toMatchObject({
+        checked: 52,
+        failed: 0,
+        skipped: 2,
+      });
+    });
   });
 
   test('a binding that stopped polling does not hide its pull requests from the refresh', async ({ expect }) => {

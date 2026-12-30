@@ -917,7 +917,12 @@ const PullRequestTag = ({
         label={`#${number}`}
         tabIndex={-1}
       />
-      <PullRequestApproval state={state} approval={PullRequest.getApproval({ reviews, headSha })} iconOnly />
+      <PullRequestApproval
+        state={state}
+        reviewed={reviews !== undefined}
+        approval={PullRequest.getApproval({ reviews, headSha })}
+        iconOnly
+      />
     </>
   );
 };

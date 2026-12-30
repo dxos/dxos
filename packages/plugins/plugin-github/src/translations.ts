@@ -93,7 +93,7 @@ export const translations = [
         'pull-requests-group-author.label': 'Author',
         'pull-requests-refresh.label': 'Refresh from GitHub',
         'pull-requests-refresh-error.title': 'Could not refresh the pull requests',
-        'pull-requests-refresh-partial.title': 'Some pull requests could not be refreshed',
+        'pull-requests-refresh-partial.title': 'Some pull requests were not refreshed',
         'pull-requests-filter-clear.label': 'Clear filter',
         'pull-requests-empty.message': 'No pull requests in this space yet.',
         'pull-requests-no-match.message': 'No pull requests match the filter.',

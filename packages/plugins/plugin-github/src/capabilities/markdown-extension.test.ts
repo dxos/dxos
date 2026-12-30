@@ -81,6 +81,16 @@ describe('pull request pill', () => {
     stop();
   });
 
+  test('a stored pull request whose reviews were never read does not claim to wait for one', async ({ expect }) => {
+    const { db, store, mount } = await setup();
+    store();
+    await db.flush();
+    const { pill, stop } = mount();
+    await vi.waitFor(() => expect(pill.current.iconClassNames).toMatch(OPEN_COLOUR));
+    expect(pill.current.badge?.label).toBe('Review unknown');
+    stop();
+  });
+
   test('a pill claims nothing once the last stored object is removed', async ({ expect }) => {
     const { db, store, mount } = await setup();
     const headSha = 'a'.repeat(40);

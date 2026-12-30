@@ -171,10 +171,10 @@ export const standingVerdicts = (
 const listed = <T>(connection: { readonly nodes: readonly (T | null)[] } | null | undefined): T[] =>
   (connection?.nodes ?? []).filter((node) => node !== null);
 
-/** What people answered on a pull request, or undefined when its conversation was not read. */
+/** What people answered on a pull request, or undefined unless both its reviews and its comments were read. */
 export const pullRequestReviews = (detail: GitHubApi.PullRequestDetail): PullRequest.Reviews | undefined => {
   const { updatedAt, latestOpinionatedReviews, comments } = detail;
-  return comments && updatedAt
+  return latestOpinionatedReviews && comments && updatedAt
     ? { updatedAt, verdicts: standingVerdicts(listed(latestOpinionatedReviews), listed(comments)) }
     : undefined;
 };

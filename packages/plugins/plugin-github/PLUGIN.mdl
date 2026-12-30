@@ -521,8 +521,8 @@ feat F-9: Pull Request Review
 
   req F-9.16:
     when: the reader chooses Refresh on the "Pull requests" page
-    then: the pull requests it lists are read from GitHub again, those a sync covers included, and a toast says
-      when some could not be read; none is added to the list
+    then: the pull requests it lists that are not merged are read from GitHub again, those a sync covers included,
+      up to the limits of RefreshPullRequests, and a toast says when some were not read; none is added to the list
 ```
 
 ```mdl
@@ -556,11 +556,12 @@ feat F-10: Pull Request Approval
   req F-10.11:
     when: nobody approved a pull request or asked for changes
     then: an open one shows "Review pending", and a draft, merged or closed one shows "Not reviewed" in a muted
-      colour; one whose reviews were never read shows "Review unknown" on its chip and on its page
+      colour; one whose reviews were never read shows "Review unknown" instead
 
   req F-10.12:
     when: the reviews and comments of a pull request cannot be read, but the rest of it can
-    then: its state, head commit and checks are shown and stored all the same, with the reviews stored before
+    then: its state, head commit and checks are shown and stored all the same, with the reviews stored before, which
+      count for the head commit shown; reviews without comments, or comments without reviews, are not a read
 
   req F-10.13: An approval or a comment is sent with the space's first GitHub connection. When that one has no usable token it fails and names that connection; it never uses another, which would act as someone else.
 
@@ -1346,21 +1347,30 @@ decision D-32: A record GitHub gave in the last 30 seconds answers a read of the
 ```
 
 ```mdl
-decision D-33: The "Pull requests" page has a Refresh button, which reads the listed pull requests again and adds none.
+decision D-33: The "Pull requests" page has a Refresh button.
+  date: 2026-12-30
+  by: user:dmaretskyi
+  affects: [F-9.16]
+```
+
+```mdl
+decision D-34: Refresh reads the listed pull requests that are not merged again, adds none, and says when some were not read. Fills in [D-33].
   date: 2026-12-30
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-9.16]
-  why: The user asked for the button. The background refresh runs every five minutes and leaves out what a sync covers, so a reader could not get GitHub's answer when they wanted it.
+  why: The background refresh runs every five minutes and leaves out what a sync covers, so a reader could not get GitHub's answer when they wanted it. A merged pull request is final.
   rejected:
     - Running the repository sync from the button. A first sync files every issue and pull request of the repository in the space, which a refresh should not do.
+    - Reading past the limits of one run. Without a connection each pull request is a request of its own, and GitHub allows 60 of those an hour.
 ```
 
 ```mdl
-decision D-34: An approval shows as "Approved" everywhere, stored or live, and every pull request carries a review mark. Replaces the rule of [D-17] that only one live response of GitHub confirms an approval, and its "Approval unconfirmed".
+decision D-35: An approval shows as "Approved" everywhere, stored or live, and every pull request carries a review mark. Replaces the rule of [D-17] that only one live response of GitHub confirms an approval, and its "Approval unconfirmed"; the rest of [D-17] stands.
   date: 2026-12-30
   by: user:dmaretskyi
   affects: [F-10.3, F-10.6, F-10.7, F-10.9, F-10.11, F-10.12, F-10.14, F-10.15]
+  supersedes: D-17
   why: A valid approval read as a warning on every card and pill, and pills with and without a mark differed in width. Between two reads an approval that was withdrawn, or one from before the base branch changed, still shows as "Approved".
 ```
 

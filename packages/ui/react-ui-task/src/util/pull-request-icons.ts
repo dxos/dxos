@@ -32,6 +32,7 @@ export const REVIEW_GLYPH: Record<
   changes_requested: { icon: 'ph--seal-warning--fill', classNames: 'text-red-text', hue: 'red' },
   pending: { icon: 'ph--seal--regular', classNames: 'text-amber-text', hue: 'amber' },
   unreviewed: { icon: 'ph--seal--regular', classNames: 'text-fg-muted', hue: 'neutral' },
+  unknown: { icon: 'ph--seal--regular', classNames: 'text-fg-muted', hue: 'neutral' },
 };
 
 /** What an inline chip says of a pull request: its state's glyph, and its review mark's after the label, so all chips are as wide. */
@@ -39,7 +40,11 @@ export const describePullRequest = (
   pullRequest: Pick<PullRequest.PullRequest, 'state' | 'reviews' | 'headSha'>,
 ): AnchorTarget => {
   const { icon, classNames } = pullRequestStateIcon(pullRequest.state);
-  const review = PullRequest.getReviewMark(pullRequest.state, PullRequest.getApproval(pullRequest));
+  const review = PullRequest.getReviewMark({
+    state: pullRequest.state,
+    reviewed: pullRequest.reviews !== undefined,
+    approval: PullRequest.getApproval(pullRequest),
+  });
   return {
     icon,
     iconClassNames: classNames,
@@ -57,8 +62,8 @@ export const describeUnknownPullRequest = (): AnchorTarget => ({
   icon: UNKNOWN_GLYPH.icon,
   iconClassNames: UNKNOWN_GLYPH.classNames,
   badge: {
-    icon: REVIEW_GLYPH.unreviewed.icon,
-    classNames: REVIEW_GLYPH.unreviewed.classNames,
+    icon: REVIEW_GLYPH.unknown.icon,
+    classNames: REVIEW_GLYPH.unknown.classNames,
     label: 'Review unknown',
   },
 });

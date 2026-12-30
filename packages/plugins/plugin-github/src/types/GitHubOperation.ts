@@ -393,6 +393,8 @@ export const RefreshPullRequests = Operation.make({
     updated: Schema.Number,
     /** Of those, the ones GitHub could not be read for. */
     failed: Schema.Number,
+    /** Pull requests left out, since one run reads only so many. */
+    skipped: Schema.Number,
   }),
   types: [PullRequest.PullRequest],
 }).pipe(Operation.mutation('write'));

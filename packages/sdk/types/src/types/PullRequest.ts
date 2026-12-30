@@ -165,8 +165,11 @@ export const getApproval = ({ reviews, headSha }: Pick<PullRequest, 'reviews' | 
   return { state: older ? 'outdated' : 'approved', verdicts: approvals };
 };
 
-/** What a pull request's review mark says: its approval, or without one whether it still waits for a review. */
-export type ReviewState = Approval['state'] | 'pending' | 'unreviewed';
+/**
+ * What a pull request's review mark says: its approval, or without one whether it still waits for a review.
+ * `unknown` is one whose reviews were never read.
+ */
+export type ReviewState = Approval['state'] | 'pending' | 'unreviewed' | 'unknown';
 
 /** The review mark every pull request carries, answered or not. */
 export type ReviewMark = {
@@ -184,11 +187,22 @@ const REVIEW_LABEL: Record<ReviewState, string> = {
   changes_requested: 'Changes requested',
   pending: 'Review pending',
   unreviewed: 'Not reviewed',
+  unknown: 'Review unknown',
 };
 
-/** The mark of a pull request in `state` with `approval`; only an open one nobody answered waits for a review. */
-export const getReviewMark = (state: State, approval?: Approval): ReviewMark => {
-  const review = approval?.state ?? (state === 'open' ? 'pending' : 'unreviewed');
+/** What {@link getReviewMark} makes a review mark of. */
+export type ReviewMarkProps = {
+  /** The pull request's own state: only an open one nobody answered waits for a review. */
+  state: State;
+  /** Whether its reviews were ever read; without that, no approval does not mean that nobody answered. */
+  reviewed: boolean;
+  /** From {@link getApproval}. */
+  approval?: Approval;
+};
+
+/** The mark of a pull request, answered or not. */
+export const getReviewMark = ({ state, reviewed, approval }: ReviewMarkProps): ReviewMark => {
+  const review = approval?.state ?? (!reviewed ? 'unknown' : state === 'open' ? 'pending' : 'unreviewed');
   const label = REVIEW_LABEL[review];
   const people = (approval?.verdicts ?? []).map(({ login, at }) => {
     const date = new Date(at);

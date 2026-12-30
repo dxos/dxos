@@ -12,11 +12,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { REVIEW_GLYPH } from '../../util/pull-request-icons.ts';
 
-export type PullRequestApprovalProps = {
-  /** The pull request's own state: without an approval, only an open one waits for a review. */
-  state: PullRequest.State;
-  /** From `PullRequest.getApproval`. */
-  approval?: PullRequest.Approval;
+export type PullRequestApprovalProps = PullRequest.ReviewMarkProps & {
   /** Shows the glyph alone, for a pill or a row with no room for the words. */
   iconOnly?: boolean;
   /** Sizes the tag to the text around it, for a row of `dx-tag-inline` tags. */
@@ -28,8 +24,8 @@ export type PullRequestApprovalProps = {
  * did not answer yet. Hovering, or a screen reader, says who and when. It sits beside the state and the checks, which
  * it does not stand for: an approved pull request may be closed or failing.
  */
-export const PullRequestApproval = ({ state, approval, iconOnly, inline }: PullRequestApprovalProps) => {
-  const review = PullRequest.getReviewMark(state, approval);
+export const PullRequestApproval = ({ state, reviewed, approval, iconOnly, inline }: PullRequestApprovalProps) => {
+  const review = PullRequest.getReviewMark({ state, reviewed, approval });
   const { icon, classNames, hue } = REVIEW_GLYPH[review.state];
   const marker = { 'role': 'img', 'aria-label': review.description, 'data-testid': 'pull-request.approval' };
   return (

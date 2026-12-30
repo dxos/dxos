@@ -68,7 +68,14 @@ const seed = (space: Pick<Space, 'db'>) => {
     author: 'burdon',
     updatedAt: daysAgo(2),
   });
-  make({ number: 13377, title: 'docs: walkthrough fixtures', author: 'burdon', state: 'draft', updatedAt: daysAgo(6) });
+  make({
+    number: 13377,
+    ...read(undefined),
+    title: 'docs: walkthrough fixtures',
+    author: 'burdon',
+    state: 'draft',
+    updatedAt: daysAgo(6),
+  });
   make({
     number: 13301,
     ...read('success', 'approved'),
@@ -79,6 +86,7 @@ const seed = (space: Pick<Space, 'db'>) => {
   });
   make({
     number: 13250,
+    ...read(undefined),
     title: 'Revert flaky storybook watcher',
     author: 'wittjosiah',
     state: 'closed',

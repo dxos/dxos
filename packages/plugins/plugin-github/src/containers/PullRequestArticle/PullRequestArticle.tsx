@@ -116,13 +116,14 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
 
   const [status, setStatus] = useState<Status>();
   // The stored pull request moves on after the live read (a poll, an approval made here), so whichever is
-  // newer counts. It counts whole: a head from one read and reviews from the other could show an approval
-  // nobody gave.
+  // newer counts. Reviews are compared with the head shown, so an approval of an older one reads as outdated.
   const live =
     status && isNewer(status.updatedAt, subject.updatedAt) && !isDisputed(status, subject) ? status : undefined;
   const { state } = live ?? subject;
   const commit = live?.headSha ?? subject.headSha;
-  const approval = live?.reviewed ? live.approval : PullRequest.getApproval(subject);
+  const approval = live?.reviewed
+    ? live.approval
+    : PullRequest.getApproval({ reviews: subject.reviews, headSha: commit });
   const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);

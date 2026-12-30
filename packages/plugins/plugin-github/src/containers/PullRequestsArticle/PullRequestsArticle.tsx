@@ -235,7 +235,7 @@ const useRefresh = (db: Database.Database) => {
     if (error) {
       log.warn('pull requests refresh failed', { error });
     }
-    if (error || data?.failed) {
+    if (error || data?.failed || data?.skipped) {
       const title = error
         ? pullRequestFailureKey(error, 'pull-requests-refresh-error.title')
         : 'pull-requests-refresh-partial.title';
@@ -293,7 +293,12 @@ const PullRequestListRow = ({
             {PullRequest.reference(pullRequest)}
           </span>
           <span className='truncate grow'>{pullRequest.title}</span>
-          <PullRequestApproval state={pullRequest.state} approval={approval} inline />
+          <PullRequestApproval
+            state={pullRequest.state}
+            reviewed={pullRequest.reviews !== undefined}
+            approval={approval}
+            inline
+          />
           <ChecksTag pullRequest={pullRequest} ci={ci} />
           <span
             className='dx-tag dx-tag-inline shrink-0'

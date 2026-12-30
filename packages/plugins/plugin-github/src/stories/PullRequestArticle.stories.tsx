@@ -68,6 +68,7 @@ const STORED_ONLY = 9;
 const CHANGED_WHILE_OPEN = 10;
 const HEAD_DISPUTED = 11;
 const WALKTHROUGH_OF_OLDER_COMMIT = 12;
+const PUSHED_REVIEWS_UNREAD = 13;
 
 /** The commit the {@link WalkthroughOfOlderCommit} story's walkthrough narrates. */
 const WALKTHROUGH_COMMIT = 'd'.repeat(40);
@@ -137,6 +138,15 @@ const handlers = OperationHandlerSet.make(
       return pullRequest.target?.headSha === FIXTURE_HEAD
         ? Effect.succeed(status({ ...DEFAULT_SCENARIO, approval: 'approved' }))
         : Effect.sync(() => reread()).pipe(Effect.andThen(Effect.die(new Error('GitHub cannot be reached.'))));
+    }
+    if (number === PUSHED_REVIEWS_UNREAD) {
+      return Effect.succeed({
+        ...status(DEFAULT_SCENARIO),
+        commit: DIFF_COMMIT,
+        approval: undefined,
+        reviewed: false,
+        updatedAt: CHANGED_AT,
+      });
     }
     if (number === CHANGED_WHILE_OPEN) {
       return Effect.succeed(
@@ -212,7 +222,7 @@ const DefaultStory = ({ target, number = 13348, db }: StoryArgs) => {
       state: 'open',
       baseBranch: 'main',
       headBranch: 'dm/wonderful-thompson-njcels',
-      ...(number === STORED_ONLY
+      ...(number === STORED_ONLY || number === PUSHED_REVIEWS_UNREAD
         ? { headSha: FIXTURE_HEAD, updatedAt: FIXTURE_UPDATED_AT, reviews: APPROVAL_FIXTURES.approved }
         : {}),
       ...(number === HEAD_DISPUTED || number === SLOW_FIRST_READ
@@ -452,6 +462,17 @@ export const ApprovedUnread: Story = {
 export const StoredOnly: Story = {
   args: { number: STORED_ONLY },
   play: ({ canvasElement }) => expectApproval(canvasElement, 'approved', { canApprove: false }),
+};
+
+/** The read brings a pushed commit but no reviews: the stored approval is of the commit before it. */
+export const PushedReviewsUnread: Story = {
+  args: { number: PUSHED_REVIEWS_UNREAD },
+  play: async ({ canvasElement }) => {
+    // The stored approval shows until the read answers.
+    const ci = await within(canvasElement).findByTestId('pull-request.status.ci', {}, { timeout: 10_000 });
+    await waitFor(() => expect(ci.textContent).toContain('CI passing'), { timeout: 10_000 });
+    await expectApproval(canvasElement, 'outdated', { canApprove: true });
+  },
 };
 
 /** The poll stores a newer change than the page has read, so the page reads again and its approval goes. */

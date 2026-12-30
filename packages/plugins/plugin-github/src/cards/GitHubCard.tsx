@@ -70,7 +70,11 @@ export const GitHubCard = ({ subject }: AppSurface.ObjectCardProps<Subject>) => 
       </Card.Row>
       {PullRequest.instanceOf(subject) && state && (
         <Card.Row>
-          <PullRequestApproval state={state} approval={PullRequest.getApproval(fields)} />
+          <PullRequestApproval
+            state={state}
+            reviewed={fields.reviews !== undefined}
+            approval={PullRequest.getApproval(fields)}
+          />
         </Card.Row>
       )}
       {author && (

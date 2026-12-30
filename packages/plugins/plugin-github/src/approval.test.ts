@@ -174,8 +174,11 @@ describe('an incomplete answer', () => {
     expect(approvalOf([review('ada', 'APPROVED', LATER)], [], { comments: undefined })).toBeUndefined();
   });
 
-  test('one without the reviews still has the approval comments', () => {
-    expect(approvalOf([], named, { latestOpinionatedReviews: null })?.state).toBe('approved');
+  test('one without the reviews is not read, though it has the approval comments', () => {
+    expect(approvalOf([], named)?.state).toBe('approved');
+    for (const latestOpinionatedReviews of [null, undefined]) {
+      expect(detailFields(detail([], named, { latestOpinionatedReviews }))).not.toHaveProperty('reviews');
+    }
   });
 });
 
@@ -252,7 +255,7 @@ describe('commits after the approval', () => {
 
   test('the description says who approved, and that newer commits came after', () => {
     const outdated = approvalOf([], [comment('ada', LATER, { body: approvalCommentBody(undefined, OLDER) })]);
-    expect(PullRequest.getReviewMark('open', outdated).description).toMatch(
+    expect(PullRequest.getReviewMark({ state: 'open', reviewed: true, approval: outdated }).description).toMatch(
       /^Approved, new commits since: ada, .*2026/,
     );
   });

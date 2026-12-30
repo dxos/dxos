@@ -27,15 +27,17 @@ const handler: Operation.WithHandler<typeof GitHubOperation.RefreshPullRequests>
         yield* ensureRefreshTrigger();
         const pullRequests = yield* all ? queryUnmergedPullRequests() : queryUnpolledPullRequests();
         if (pullRequests.length === 0) {
-          return { checked: 0, updated: 0, failed: 0 };
+          return { checked: 0, updated: 0, failed: 0, skipped: 0 };
         }
 
         const window = Math.floor((yield* Clock.currentTimeMillis) / REFRESH_INTERVAL_MS);
         const outcomes = yield* refreshStoredPullRequests(pullRequests, yield* githubAccess(), { window });
+        const skipped = outcomes.filter((outcome) => outcome.status === 'skipped').length;
         return {
-          checked: outcomes.length,
+          checked: outcomes.length - skipped,
           updated: outcomes.filter((outcome) => outcome.status === 'read' && outcome.updated.length > 0).length,
           failed: outcomes.filter((outcome) => outcome.status === 'failed').length,
+          skipped,
         };
       }, Effect.provide(FetchHttpClient.layer)),
     ),
