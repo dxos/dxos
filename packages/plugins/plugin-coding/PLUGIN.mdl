@@ -4,7 +4,8 @@ name: CodingPlugin
 version: 0.1.0
 ---
 
-Lets agents code from Composer: a project, or a single chat, has a folder on this device that its agents work in.
+Lets agents code from Composer: a project, or a single chat, has a folder on this device that its agents work in, and a
+chat with a folder follows the instructions and the skills of the repository there.
 
 The folder is a session annotation (`org.dxos.compute.agent-service#SessionAnnotation`), so the assistant and the core
 packages take it over without knowing of it. The plugins that run code there, plugin-claude and plugin-dev-shell, read it through
@@ -16,11 +17,16 @@ packages take it over without knowing of it. The plugins that run code there, pl
 uses org.dxos.compute.agent-service: The folder is an annotation of its sessions.
 ```
 
+```mdl
+uses org.dxos.assistant.harness: The repository's instructions and skills are kept in view by its extensions.
+```
+
 ## Extensions
 
 | Term       | URI                         |
 | ---------- | --------------------------- |
 | `type`     | `org.dxos.mdl.type@1.0`     |
+| `op`       | `org.dxos.mdl.op@1.1`       |
 | `feat`     | `org.dxos.mdl.feat@1.0`     |
 | `test`     | `org.dxos.mdl.test@1.0`     |
 | `decision` | `org.dxos.mdl.decision@1.0` |
@@ -49,6 +55,21 @@ type LocalFolders
     name: string
 ```
 
+## Operations
+
+```mdl
+op ReadRepositorySkill
+  key: org.dxos.operation.coding.readRepositorySkill
+  desc: Returns the text of a skill of the repository in the calling chat's working folder, and the directory its files are in. The Repository skill offers it.
+  input:
+    name: string            # as listed, or the name of the skill's folder
+  output: string
+  effects: [shell:exec, fs:read]
+  errors:
+    - RepositorySkillNotFoundError   # the chat has no folder, or the repository has no such skill; names those it has
+    - WorkspaceUnavailable           # the chat's folder is on another device
+```
+
 ## Features
 
 ```mdl
@@ -64,6 +85,16 @@ feat F-1: Working folder
   req F-1.7: While the plugin is off, chats fork and delegate as usual, taking the folder with them, and the folders stored on projects and chats are kept as they are.
   req F-1.8: A folder is part of the project or chat, so it syncs with it. In a shared space every member can see its absolute path and can change it, and with it where work on this device happens next.
   req F-1.9: A chat without a folder of its own whose project is not available on this device is an error, not a chat without a folder.
+```
+
+```mdl
+feat F-2: Repository instructions and skills
+  uses: [Workspace, op ReadRepositorySkill]
+
+  req F-2.1: A chat with a working folder has the text of the folder's `AGENTS.md` and `CLAUDE.md` in view, one of them when they are the same, each cut at 60,000 bytes with a note that says so. A file that links out of the folder is not read.
+  req F-2.2: It also has the name and description of each skill in the folder's `.agents/skills` and `.claude/skills`, and the agent reads one with [op ReadRepositorySkill], by that name or its folder's. A skill its author keeps from the model (`disable-model-invocation`) is not listed, nor is one that links out of the folder.
+  req F-2.3: Both are read again as each turn begins, so an edit reaches the next turn, and a folder that cannot be read changes nothing. When the chat has no folder any more, or the folder has no such files, the agent is told once that the earlier text no longer applies.
+  req F-2.4: Every session that Composer's own engine runs on this device has the Repository skill unless its reader turned it off.
 ```
 
 ## QA
@@ -87,6 +118,23 @@ test QA-1: A chat works in its project's folder
     - name: Fork the chat
       do: Fork the chat and open the properties of the fork.
       expect: the working folder field shows the project's folder as its placeholder
+```
+
+```mdl
+test QA-2: A chat follows its repository
+  desc: Needs a page that reaches this device's folders.
+  actors: agent
+  status: unverified
+  given:
+    - Composer is served by `vite dev`
+    - project: a project whose code folder is a git repository with an `AGENTS.md` and a skill in `.agents/skills`
+  steps:
+    - name: Ask what it was told
+      do: Open a new chat of the project and ask which instructions and skills the repository has.
+      expect: the answer names a rule of the `AGENTS.md` and the skill
+    - name: Read the skill
+      do: Ask it to read the skill and quote its first line.
+      expect: the chat shows a call of Read Repository Skill, and the line is the skill's
 ```
 
 ## Changelog
@@ -164,4 +212,56 @@ decision D-8: The folder is a session annotation, which forks and delegated sess
   for: user:dmaretskyi
   affects: [Workspace, F-1.4, F-1.7]
   why: An empty list would be copied as the chat's own value, and hide the project's folder from a fork outside the project.
+```
+
+```mdl
+decision D-9: A chat reads the agent instructions and lists the skills of the repository in its folder, through two harness extensions. Only the top of the folder is read.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.1, F-2.2, F-2.3]
+  why: An agent that codes in a repository has to follow what the repository tells every other agent.
+  rejected:
+    - Turning the repository's skills into Composer skills, which are objects of a space and would sync to devices without the folder.
+    - Putting the text in the system prompt, where each edit of a file would discard the prompt cache.
+    - One extension for both, which would say the skills again whenever the instructions change.
+```
+
+```mdl
+decision D-10: A chat that no longer has the repository is told once that its instructions no longer apply, only files inside the folder are read, and each is bounded. Corrects [D-9].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.1, F-2.2, F-2.3]
+  why: The old text stayed in the conversation and was followed, a link could put a file from elsewhere on the machine in front of the model, and one long file could cut off the next without a word.
+  rejected:
+    - Treating an unreadable folder as one with nothing, which would withdraw the instructions over a passing fault.
+```
+
+```mdl
+decision D-11: The two repository extensions find the chat's machine and folder themselves, from the process's machine service and this device's key. Fills in [D-9].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.1, F-2.2]
+  why: The harness and the agent service know nothing of machines, folders or devices.
+```
+
+```mdl
+decision D-12: The agent reads a repository's skill with an operation, offered by a skill every session has, instead of a tool of the harness extension; the extension only lists the skills.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-2.2, F-2.4, op ReadRepositorySkill]
+  why: Operations and their services are more general than tools an extension brings: code mode, routines and other operations can call them, and any host that has the services can run them.
+```
+
+```mdl
+decision D-13: The two extensions, the operation and its skill are part of this plugin, and the skill reaches every session through the assistant's `DefaultSkill` capability. Follows [D-2]; fills in [D-12].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: They are about coding, and the assistant is published and may not name what this plugin has.
+  rejected:
+    - Binding the skill when a folder is set, which misses the chats that inherit their project's folder.
 ```
