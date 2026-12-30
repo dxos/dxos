@@ -1099,8 +1099,8 @@ catalogs:
       specifier: ^2.3.6
       version: 2.3.6
     hostc:
-      specifier: 2.2.0
-      version: 2.2.0
+      specifier: 2.4.1
+      version: 2.4.1
     html-to-image:
       specifier: ^1.11.13
       version: 1.11.13
@@ -2102,7 +2102,7 @@ importers:
         version: 14.1.0
       hostc:
         specifier: 'catalog:'
-        version: 2.2.0
+        version: 2.4.1
       husky:
         specifier: 'catalog:'
         version: 9.1.7
@@ -45674,9 +45674,9 @@ packages:
   hookified@2.2.0:
     resolution: {integrity: sha512-p/LgFzRN5FeoD3DLS6bkUapeye6E4SI6yJs6KetENd18S+FBthqYq2amJUWpt5z0EQwwHemidjY5OqJGEKm5uA==}
 
-  hostc@2.2.0:
-    resolution: {integrity: sha512-CyLm1NCchk/s11yLRbDXN5NiL5xbTDAW4EGIeAnD5cB96IJfAqS3q+FsjM/VE9DeADOR5zf74zFZj1ICAYUEEQ==}
-    engines: {node: '>=22.1'}
+  hostc@2.4.1:
+    resolution: {integrity: sha512-lg12Xv9TMruQotMa/ocVAoUhVu5ymmuIMSAZZOSxqb2geW2sa3Mjsy96mNZVSZgLL789Ld++63+0SVbLGX8qSg==}
+    engines: {node: '>=22.13'}
     hasBin: true
 
   hosted-git-info@2.8.9:
@@ -69582,7 +69582,7 @@ snapshots:
 
   hookified@2.2.0: {}
 
-  hostc@2.2.0:
+  hostc@2.4.1:
     dependencies:
       uqr: 0.1.3
       ws: 8.18.3
