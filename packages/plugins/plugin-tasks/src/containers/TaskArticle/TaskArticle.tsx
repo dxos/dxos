@@ -92,6 +92,7 @@ export const TaskArticle = ({ role, subject: task, attendableId, nodeId = attend
   // snapshot in place of the live task.
   const [history] = useObject(task, 'history');
   const members = useTaskMembers(spaceId);
+  const working = ToolkitHooks.useWorkingTasks(useMemo(() => [task], [task]));
   const getDelegateActions = useDelegateActions();
   const delegateActions = useMemo(() => getDelegateActions(task), [getDelegateActions, task]);
 
@@ -146,6 +147,7 @@ export const TaskArticle = ({ role, subject: task, attendableId, nodeId = attend
                 <TaskProperties
                   task={task}
                   members={members}
+                  working={working.has(task.id)}
                   delegateActions={readonly ? undefined : delegateActions}
                   onTaskUpdate={readonly ? undefined : handleUpdate}
                 />

@@ -137,6 +137,11 @@ export const Scripted: Story = {
     await waitFor(() => expect(stepStatuses(canvasElement)).toEqual(['To Do', 'To Do', 'Backlog']), {
       timeout: 30_000,
     });
+    // The step the agent is at work on spins.
+    await waitFor(
+      () => expect(canvasElement.querySelector('[data-testid="taskList.step.status"] [data-spin]')).toBeTruthy(),
+      { timeout: 30_000 },
+    );
     // The worker ends with one step done and one waiting on the reader; neither holds the agent.
     await waitFor(() => expect(stepStatuses(canvasElement)).toEqual(['Done', 'Blocked', 'Backlog']), {
       timeout: 60_000,

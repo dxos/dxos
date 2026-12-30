@@ -1024,10 +1024,11 @@ const CHAT_TASK_COLUMNS: readonly TaskColumn[] = [
 
 /** The chat's tasks and the agent's steps, as the one hierarchy they form, with the time spent on each. */
 const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
-  const { chat, event, steps } = useChatContext(CHAT_TASK_LIST_NAME);
+  const { chat, chatModel, event, steps } = useChatContext(CHAT_TASK_LIST_NAME);
+  const active = useAtomValue(getChatModelState(chatModel).active);
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
 
-  const { tasks, timings, arrange, done, total } = useChatTasks(chat, steps);
+  const { tasks, timings, working, arrange, done, total } = useChatTasks(chat, steps, active);
 
   // The same primitive the task commands use, so the parent edge and the refs cannot diverge.
   const handleCreate = useCallback(
@@ -1100,6 +1101,7 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
       tasks={tasks}
       steps={steps.steps}
       timings={timings}
+      working={working}
       arrange={arrange}
       hierarchical
       // The prompt frames the list, and its rows are too narrow for who holds a task or its reference.

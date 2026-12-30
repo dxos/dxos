@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
@@ -43,13 +43,26 @@ const timingsOf = (task: Task.Task, now: number): Record<string, TaskTime> => ({
   s6: { spent: 5_000 },
 });
 
-const StepsStory = ({ anchored = false, arrange }: { anchored?: boolean; arrange?: TaskArrangement }) => {
+const StepsStory = ({
+  anchored = false,
+  arrange,
+  working = false,
+}: {
+  anchored?: boolean;
+  arrange?: TaskArrangement;
+  /** Whether the session the steps belong to is at work. */
+  working?: boolean;
+}) => {
   const [tasks] = useState(() => [
     Task.make({ title: 'Write the launch post', status: 'started' }),
     Task.make({ title: 'Print the labels', status: 'todo' }),
   ]);
   const [steps, setSteps] = useState(() => stepsOf(tasks[0]));
   const [timings, setTimings] = useState(() => timingsOf(tasks[0], Date.now()));
+  const workingIds = useMemo(
+    () => (working ? new Set([tasks[0].id, ...steps.map(({ id }) => id)]) : undefined),
+    [working, tasks, steps],
+  );
   const handleFinish = () => {
     setSteps((steps) => steps.map((step) => (step.id === 's4' ? { ...step, status: 'done' } : step)));
     setTimings(({ s4, ...timings }) => ({ ...timings, s4: { spent: s4.spent + Date.now() - (s4.since ?? 0) } }));
@@ -62,6 +75,7 @@ const StepsStory = ({ anchored = false, arrange }: { anchored?: boolean; arrange
         tasks={tasks}
         steps={steps}
         timings={timings}
+        working={workingIds}
         anchor={anchored ? 's2' : undefined}
         arrange={arrange}
         showOrdinals={!!arrange}
@@ -111,6 +125,31 @@ export const Default: Story = {
     await expect(canvas.getAllByTestId('taskList.item.status')).toHaveLength(2);
     // An item no one worked on shows no time.
     await expect(canvas.getAllByTestId('taskList.item.time')).toHaveLength(6);
+  },
+};
+
+const SPINNING = '[data-spin]';
+const HOURGLASS = '[data-icon="ph--hourglass--regular"]';
+
+const countStatuses = (canvasElement: HTMLElement, selector: string) =>
+  canvasElement.querySelectorAll(
+    `:is([data-testid="taskList.item.status"], [data-testid="taskList.step.status"]) ${selector}`,
+  ).length;
+
+/** While the agent works, its started task and steps spin, and nothing else does. */
+export const Working: Story = {
+  args: { working: true },
+  play: async ({ canvasElement }) => {
+    await expect(countStatuses(canvasElement, SPINNING)).toBe(3);
+    await expect(countStatuses(canvasElement, HOURGLASS)).toBe(0);
+  },
+};
+
+/** The same rows once the agent stopped: what it left started waits, as an hourglass. */
+export const NotWorking: Story = {
+  play: async ({ canvasElement }) => {
+    await expect(countStatuses(canvasElement, SPINNING)).toBe(0);
+    await expect(countStatuses(canvasElement, HOURGLASS)).toBe(3);
   },
 };
 

@@ -309,6 +309,19 @@ feat F-7: Row Aspects
   req F-7.2: A row whose slot has no contribution and no tags keeps a single line.
 ```
 
+```mdl
+feat F-8: Agent at Work
+
+  req F-8.1:
+    when: a `started` task or step is shown in a list, or in a task's own page, while an agent is at work on it
+    then: its status icon spins
+  req F-8.2:
+    when: a task or step is `started`, and no agent is at work on it or nothing says whether one is
+    then: its status icon is a still hourglass
+  req F-8.3: An agent is at work on a task when the task's worker is an agent session whose process runs, a sub-agent of such a session, or a remote session that is `running` and has checked in within 30 minutes.
+  req F-8.4: An agent is at work on a step while the session the step belongs to runs.
+```
+
 ## Acceptance
 
 ```mdl
@@ -692,6 +705,18 @@ decision D-22: Assigning an item is one `Agent.sendEvent` about the outline: the
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-1.8]
+```
+
+```mdl
+decision D-23: The icon of a started task or step spins only while an agent is at work on it, and is an hourglass otherwise.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1, F-8.2, F-8.3, F-8.4]
+  why: The status alone kept the icon spinning after the agent had stopped, so a list showed work that nobody was doing.
+  rejected:
+    - Spin for every started task that is delegated to an agent. The delegate stays on the task after its session ends.
+    - Spin for one started step of a session at a time. A session can work on several, and nothing records which.
 ```
 
 ## Appendix: Extension Definitions

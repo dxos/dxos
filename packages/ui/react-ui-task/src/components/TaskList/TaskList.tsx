@@ -161,6 +161,11 @@ type TaskListRootProps = PropsWithChildren<{
   columns?: readonly TaskColumn[];
   /** Time spent on each task and step, by id, for the `time` column; an entry with a `since` counts up live. */
   timings?: Readonly<Record<string, TaskTime>>;
+  /**
+   * Ids of the tasks and steps an agent is at work on now: a `started` one of these spins, and any other is an
+   * hourglass. The host says so, since neither a task nor a step records whether its agent still runs.
+   */
+  working?: ReadonlySet<string>;
   /** The space's members, offered by each row's assignee picker beside the space's contacts. */
   members?: readonly TaskMember[];
   /** The space whose contacts the assignee pickers offer; the first task's when omitted, so an empty list has none. */
@@ -241,6 +246,7 @@ const TaskListRoot = ({
   tasks,
   steps = EMPTY_STEPS,
   timings,
+  working = EMPTY_IDS,
   anchor,
   arrange,
   groupByStatus = true,
@@ -339,6 +345,7 @@ const TaskListRoot = ({
       tasks={tasks}
       steps={steps}
       timings={timings}
+      working={working}
       anchor={anchor}
       arrange={arrange}
       cells={cells}

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type ReactNode } from 'react';
+import React, { type ReactElement, type ReactNode } from 'react';
 
 import { Filter, Obj } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
@@ -27,14 +27,8 @@ import {
   priorityMenuActions,
   statusMenuActions,
 } from '../../util/property-menus.ts';
-import {
-  ESTIMATE_ICON,
-  estimateTextStyle,
-  priorityIcon,
-  priorityTextStyle,
-  statusIcon,
-  statusTextStyle,
-} from '../../util/status-icons.ts';
+import { ESTIMATE_ICON, estimateTextStyle, priorityIcon, priorityTextStyle } from '../../util/status-icons.ts';
+import { StatusIcon } from '../StatusIcon/index.ts';
 import { TASK_GRID, TASK_GRID_ICON } from '../task-grid.ts';
 import { TaskMnemonic } from '../TaskList/TaskRowCells.tsx';
 
@@ -47,6 +41,8 @@ export type TaskPropertiesProps = Util.ThemedClassName<{
    * HALO, which this package does not depend on.
    */
   members?: readonly TaskMember[];
+  /** An agent is at work on the task, so its status spins as its row's does. */
+  working?: boolean;
   /** The agents the assignee picker can hand the task to, listed after the people. */
   delegateActions?: MenuItem[];
   /** Absent renders the properties read-only, as the list's readonly cells do. */
@@ -65,6 +61,7 @@ export type TaskPropertiesProps = Util.ThemedClassName<{
 export const TaskProperties = ({
   task,
   members = [],
+  working,
   delegateActions,
   onTaskUpdate,
   classNames,
@@ -120,8 +117,7 @@ export const TaskProperties = ({
         )}
 
         <TaskProperty
-          icon={statusIcon(status)}
-          iconClassNames={statusTextStyle(status)}
+          icon={<StatusIcon status={status} working={working} />}
           label={t(`status-${status}.label`)}
           testId='taskList.property.status'
           actions={
@@ -186,7 +182,8 @@ export const TaskProperties = ({
 TaskProperties.displayName = 'TaskList.Properties';
 
 type TaskPropertyProps = {
-  icon: string;
+  /** A glyph's name, or the icon itself where a name does not say all of it. */
+  icon: string | ReactElement;
   iconClassNames?: string;
   label: ReactNode;
   /** No value yet: the label invites one, so it reads as a prompt rather than as the value. */
@@ -203,7 +200,11 @@ const TaskProperty = ({ icon, iconClassNames, label, unset, testId, actions }: T
           greys, and with the same asterisk on both rows the mismatch read as a meaning the rows do
           not carry. A value keeps the hue its option table gives it. */}
       <div className={TASK_GRID_ICON}>
-        <Icon.Icon icon={icon} classNames={mx(unset ? 'text-fg-muted' : iconClassNames)} />
+        {typeof icon === 'string' ? (
+          <Icon.Icon icon={icon} classNames={mx(unset ? 'text-fg-muted' : iconClassNames)} />
+        ) : (
+          icon
+        )}
       </div>
       <span className={mx('min-w-0 pe-1.5 text-sm truncate', unset && 'text-fg-muted')}>{label}</span>
     </>
