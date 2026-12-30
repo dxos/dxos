@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import * as Clock from 'effect/Clock';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
@@ -18,6 +19,7 @@ import * as SourceAdapter from '../SourceAdapter.ts';
 import { type Check, type Compiled, type ValueField, compile, spellKey } from './compile.ts';
 import { makeProbe, refusedValue, unknownNames, without } from './probe.ts';
 import { toRow } from './record.ts';
+import * as RecordCache from './RecordCache.ts';
 import type * as ServiceProfile from './ServiceProfile.ts';
 
 export type HttpAdapterOptions = {
@@ -26,21 +28,30 @@ export type HttpAdapterOptions = {
   fetch: (request: Request) => Promise<Response>;
   /** The API key, sent with every request, which must then go over https or to this machine. */
   key?: string;
+  /**
+   * How long, in milliseconds, a record the service gave stands in for a read of it by its key; 30 s unless set, and
+   * 0 asks the service every time. A query that follows a ref of a row a list just held then costs no request.
+   */
+  recordTtl?: number;
 };
 
 /** An adapter over the web API at `baseUrl`, which is read-only. */
-export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter => ({
-  // A web API lists neither its collections nor their fields.
-  introspect: () => Effect.succeed({ tables: [] }),
-  query: (request) => query(options, request),
-  mutate: () => Effect.fail(new SourceAdapter.NotSupportedError({ message: 'A web API source is read-only' })),
-  limits: () => ({
-    maxParams: options.profile.maxKeys,
-    maxStatementBytes: 8_000,
-    maxRowBytes: 1_000_000,
-    maxKeys: Limits.MAX_REQUESTS * keyBatchSize(options.profile),
-  }),
-});
+export const make = (options: HttpAdapterOptions): SourceAdapter.SourceAdapter => {
+  const cache = RecordCache.make(options.recordTtl);
+  return {
+    // A web API lists neither its collections nor their fields.
+    introspect: () => Effect.succeed({ tables: [] }),
+    query: (request) => query(options, cache, request),
+    mutate: () => Effect.fail(new SourceAdapter.NotSupportedError({ message: 'A web API source is read-only' })),
+    limits: () => ({
+      maxParams: options.profile.maxKeys,
+      maxStatementBytes: 8_000,
+      maxRowBytes: 1_000_000,
+      maxKeys: Limits.MAX_REQUESTS * keyBatchSize(options.profile),
+    }),
+    joinless: true,
+  };
+};
 
 /**
  * Checks `mount` on its own, and when it has no issue asks the service whether it takes every collection, field,
@@ -153,6 +164,9 @@ type Context = {
   compiled: Compiled;
   profile: ServiceProfile.ServiceProfile;
   client: Client;
+  cache: RecordCache.RecordCache;
+  /** When the query began, which every record it reads is dated by. */
+  now: number;
 };
 
 type ReadResult = {
@@ -167,6 +181,7 @@ type Read = (window: Window, found: Found[]) => Effect.Effect<ReadResult, ReadEr
 
 const query = (
   options: HttpAdapterOptions,
+  cache: RecordCache.RecordCache,
   request: SourceAdapter.SourceQuery,
 ): Effect.Effect<SourceAdapter.SourceAnswer, SourceAdapter.SourceError | SourceAdapter.UnsupportedQueryError> =>
   Effect.gen(function* () {
@@ -174,7 +189,8 @@ const query = (
     const { profile } = options;
     const compiled = yield* Effect.fromResult(compile(request, profile));
     const { mapping, order, skip, limit } = compiled;
-    const context: Context = { request, compiled, profile, client: makeClient(options, mount.name) };
+    const now = yield* Clock.currentTimeMillis;
+    const context: Context = { request, compiled, profile, client: makeClient(options, mount.name), cache, now };
     const position = request.after && (yield* Effect.fromResult(parsePosition(order, request.after)));
     const { read, ordersHere } = yield* Effect.fromResult(makeRead(context));
 
@@ -227,9 +243,11 @@ const makeRead = (
     const { compiled, profile } = context;
     const { keys, plan } = compiled;
     const ordered = plan.order.length > 0;
-    const split = plan.filters.filter(({ values }) => values.length > profile.maxKeys);
+    const mostOf = ({ param }: ServiceProfile.HttpFilter): number =>
+      profile.maxValues?.(plan.collection, param) ?? profile.maxKeys;
+    const split = plan.filters.filter((filter) => filter.values.length > mostOf(filter));
     if (split.length > (keys ? 0 : 1)) {
-      return yield* unsupported(`Query needs more than one list of over ${profile.maxKeys} values`);
+      return yield* unsupported('Query needs more than one list of more values than the service takes in one');
     }
 
     if (keys) {
@@ -250,7 +268,7 @@ const makeRead = (
     }
     // A code of an enum has no case, so one list alone matches it.
     const textField = compiled.checks.find((check) => check.filter === filter && check.field.kind === 'column')?.field;
-    const batches = chunk(filter.values, profile.maxKeys).map((values): Batch => ({
+    const batches = chunk(filter.values, mostOf(filter)).map((values): Batch => ({
       filters: plan.filters.map((other) => (other === filter ? { ...filter, values } : other)),
       split: { param: filter.param, values: new Set(values), textField },
     }));
@@ -262,13 +280,14 @@ const makeRead = (
 /** Reads lists one after another, each page by page. */
 const readList =
   (
-    { request, compiled, profile, client }: Context,
+    { request, compiled, profile, client, cache, now }: Context,
     batches: readonly Batch[],
     order: readonly ServiceProfile.HttpOrder[],
   ): Read =>
   (window, found) =>
     Effect.gen(function* () {
       const { plan, mapping } = compiled;
+      const scope = RecordCache.scopeOf(plan.collection, plan.select);
       const judge = makeJudge(request, compiled, batches);
       // A skip by page number would count the rows that are dropped here.
       const drops = compiled.firstKeyOf !== undefined || compiled.checks.length > 0 || batches.length > 1;
@@ -314,6 +333,7 @@ const readList =
         }
         // The service also counts the rows that are dropped here.
         total = drops ? undefined : answer.total;
+        cut ||= answer.cut === true;
         const token = tokenOf(batch, page);
         for (const [index, record] of answer.records.entries()) {
           if (index < drop) {
@@ -323,7 +343,10 @@ const readList =
             break;
           }
           const row = toRow(mapping, record);
-          const verdict = yield* readable(request, () => judge(row, batch));
+          const verdict = yield* readable(request, () => {
+            cache.set(scope, spellKey(mapping, Row.keyOf(mapping, row)[0]), record, now);
+            return judge(row, batch);
+          });
           if (verdict !== 'keep') {
             cut ||= verdict === 'hidden';
           } else if (skip > 0) {
@@ -339,10 +362,26 @@ const readList =
 
 /** Reads records by key, in the order of `keys`. */
 const readKeys =
-  ({ request, compiled, profile, client }: Context, keys: readonly string[]): Read =>
+  ({ request, compiled, profile, client, cache, now }: Context, keys: readonly string[]): Read =>
   (window, found) =>
     Effect.gen(function* () {
       const { plan, mapping } = compiled;
+      const scope = RecordCache.scopeOf(plan.collection, plan.select);
+      /** The records of a batch the service gave a moment ago, when it gave them all and nothing filters them. */
+      const recall = (batch: readonly string[]): Record<string, unknown>[] | undefined => {
+        if (plan.filters.length > 0) {
+          return undefined;
+        }
+        const records: Record<string, unknown>[] = [];
+        for (const key of batch) {
+          const record = cache.get(scope, key, now);
+          if (!record) {
+            return undefined;
+          }
+          records.push(record);
+        }
+        return records;
+      };
       const start = yield* Effect.fromResult(resumeKeys(mapping, keys, window.position));
       const token = isAscending(mapping, keys) ? ASCENDING_KEYS_TOKEN : KEYS_TOKEN;
 
@@ -362,16 +401,26 @@ const readKeys =
       let cut = false;
       for (let offset = start; offset < keys.length && found.length < window.wanted; offset += size) {
         const batch = keys.slice(offset, offset + size);
-        const { records } = yield* readBatch(batch);
+        const recalled = recall(batch);
+        const { records, ...read } = recalled ? { records: recalled } : yield* readBatch(batch);
+        // A search that gave up early has not said the rest are absent.
+        cut ||= 'cut' in read && read.cut === true;
         const rows = yield* readable(
           request,
           () =>
             new Map(
               records
-                .map((record) => toRow(mapping, record))
-                .map((row) => ({ row, verdict: judge(row, 0) }))
+                .map((record) => ({ record, row: toRow(mapping, record) }))
+                .map(({ record, row }) => {
+                  const key = spellKey(mapping, Row.keyOf(mapping, row)[0]);
+                  // A record that was recalled keeps its date, or reads close together would keep it for ever.
+                  if (!recalled) {
+                    cache.set(scope, key, record, now);
+                  }
+                  return { key, row, verdict: judge(row, 0) };
+                })
                 .filter(({ verdict }) => verdict !== 'drop')
-                .map((entry) => [spellKey(mapping, Row.keyOf(mapping, entry.row)[0]), entry]),
+                .map(({ key, ...entry }) => [key, entry]),
             ),
         );
         for (const [index, key] of batch.entries()) {
@@ -640,6 +689,9 @@ const readable = <T>(
 ): Effect.Effect<T, SourceAdapter.SourceError> =>
   Effect.try({ try: read, catch: (cause) => toSourceError(mount, cause) });
 
+/** A request as the profile built it, and its answer. */
+type Exchange = { request: Request; response: Response };
+
 type Client = {
   /** No request is left. */
   isSpent(): boolean;
@@ -668,7 +720,7 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
   const build = <T>(collection: string, make: () => T) =>
     Effect.try({ try: make, catch: () => toError(collection, 'the request cannot be built') });
 
-  const send = (collection: string, request: Request) =>
+  const send = (collection: string, request: Request): Effect.Effect<Exchange, ReadError> =>
     Effect.gen(function* () {
       if (key !== undefined && !isPrivate(new URL(request.url))) {
         return yield* Effect.fail(toError(collection, 'an API key is sent over https alone'));
@@ -682,10 +734,13 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
       // It can be temporary, or the whole service can have moved, so it does not say that a record is gone.
       return key !== undefined && isRedirect(response)
         ? yield* Effect.fail(toError(collection, 'the service redirected, which a request with a key does not follow'))
-        : response;
+        : { request, response };
     });
-  const read = (collection: string, response: Response): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
-    profile.response(response).pipe(
+  const read = (
+    collection: string,
+    { request, response }: Exchange,
+  ): Effect.Effect<ServiceProfile.HttpRecords, ReadError> =>
+    profile.response(response, request).pipe(
       Effect.mapError(({ message }) => toError(collection, message)),
       Effect.flatMap((answer) => (answer === 'limited' ? Effect.fail(new LimitedError()) : Effect.succeed(answer))),
     );
@@ -698,15 +753,16 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
 
   return {
     isSpent: () => sent >= Limits.MAX_REQUESTS,
-    list: (plan) => sendPlan(plan).pipe(Effect.flatMap((response) => read(plan.collection, response))),
+    list: (plan) => sendPlan(plan).pipe(Effect.flatMap((exchange) => read(plan.collection, exchange))),
     probe: (plan) =>
       Effect.gen(function* () {
-        const response = yield* sendPlan(plan);
+        const exchange = yield* sendPlan(plan);
+        const { request, response } = exchange;
         if (response.status !== 400 && response.status !== 404) {
-          yield* read(plan.collection, response);
+          yield* read(plan.collection, exchange);
           return undefined;
         }
-        return yield* profile.response(response).pipe(
+        return yield* profile.response(response, request).pipe(
           Effect.as(undefined),
           Effect.catchTag('SourceError', ({ message }) => Effect.succeed(redact(message, key, profile.keyName))),
         );
@@ -714,8 +770,8 @@ const makeClient = ({ baseUrl, profile, fetch, key }: HttpAdapterOptions, mount:
     one: (collection, id, select) =>
       Effect.gen(function* () {
         const request = yield* build(collection, () => profile.requestOne(baseUrl, collection, id, select, key));
-        const response = yield* send(collection, request);
-        return response.status === 404 ? { records: [] } : yield* read(collection, response);
+        const exchange = yield* send(collection, request);
+        return exchange.response.status === 404 ? { records: [] } : yield* read(collection, exchange);
       }),
   };
 };

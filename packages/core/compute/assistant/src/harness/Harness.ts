@@ -1213,8 +1213,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           }
           if (message !== undefined && threading !== undefined) {
             // Every queued prompt runs in a lane of its own, in parallel up to the limit; the scheduler
-            // returns once the queue is drained and every lane has ended.
-            unseenWriteIds.clear();
+            // returns once the queue is drained and every lane has ended. Each lane forgets its own prompt's unread
+            // write; one this read does not show is still owed a turn.
             unseenWriteWakes = 0;
             if (selfWakes > 0) {
               selfWakes = 0;

@@ -18,6 +18,7 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
   type GraphQLOutputType,
+  type GraphQLResolveInfo,
   GraphQLScalarType,
   GraphQLSchema,
   GraphQLString,
@@ -26,6 +27,7 @@ import {
 
 import { type Database, Entity, Obj, Query, Ref, Relation, type Type } from '@dxos/echo';
 
+import { type Batcher } from './batch.ts';
 import { SchemaError } from './errors.ts';
 import { type Entry, type Field, type Model, type Shape, SORTABLE, makeModel } from './model.ts';
 import { edgeQuery, rootQuery, selectRefs } from './plan.ts';
@@ -33,7 +35,11 @@ import { edgeQuery, rootQuery, selectRefs } from './plan.ts';
 /**
  * What a resolver needs to answer: the database the queries run against.
  */
-export type Context = { readonly db: Database.Database };
+export type Context = {
+  readonly db: Database.Database;
+  /** Answers a derived list field for all its parents at once; without one each parent runs a query of its own. */
+  readonly batcher?: Batcher;
+};
 
 export type SchemaOptions = {
   /** The object and relation types to expose; a reference to a type not listed is left out. */
@@ -80,6 +86,12 @@ const BooleanFilter = new GraphQLInputObjectType({
   name: 'BooleanFilter',
   fields: { eq: { type: GraphQLBoolean }, neq: { type: GraphQLBoolean } },
 });
+
+/** Where a field is in a query, without the positions of the lists above it: `repo.issueByRepository`. */
+const fieldPath = (path: GraphQLResolveInfo['path'] | undefined): string =>
+  path === undefined
+    ? ''
+    : [fieldPath(path.prev), ...(typeof path.key === 'string' ? [path.key] : [])].filter(Boolean).join('.');
 
 const read = (source: unknown, name: string): unknown =>
   typeof source === 'object' && source !== null ? Reflect.get(source, name) : undefined;
@@ -289,11 +301,17 @@ const buildSchema = (options: SchemaOptions): Result.Result<GraphQLSchema, Schem
             fields[edge.name] = {
               type: listOf(target.name),
               args: listArgs(target),
-              resolve: (source, args, { db }) => {
+              resolve: (source, args, { db, batcher }, { fieldNodes: [node], path }) => {
                 const id = read(source, 'id');
-                const query = typeof id === 'string' ? edgeQuery(model, edge, id, args) : undefined;
+                if (typeof id !== 'string') {
+                  return [];
+                }
                 // An object reached through a reference may live in another space, where its edges are.
                 const owner = (Entity.isEntity(source) ? Obj.getDatabase(source) : undefined) ?? db;
+                if (batcher && Entity.isEntity(source)) {
+                  return batcher.load(node, fieldPath(path), owner, edge, source, args);
+                }
+                const query = edgeQuery(model, edge, [id], args);
                 return query ? owner.query(Query.fromAst(query)).run() : [];
               },
             };

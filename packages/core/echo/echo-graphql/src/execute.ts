@@ -27,6 +27,7 @@ import {
 
 import { type Database, Query } from '@dxos/echo';
 
+import { makeBatcher } from './batch.ts';
 import { QueryError } from './errors.ts';
 import { rootQuery } from './plan.ts';
 import { getModel } from './schema.ts';
@@ -36,6 +37,13 @@ export type QueryOptions = {
   readonly variables?: { readonly [name: string]: unknown };
   /** Which operation to run, when the text holds several. */
   readonly operationName?: string;
+  /**
+   * The fewest objects a derived list field with a `limit` asks for, for all its parents together; 100 unless set.
+   * It asks for `offset + limit` of each parent when that is more, so `max(parents * (offset + limit), batchLimit)`.
+   * A field whose answer holds that many is named in `extensions.truncated` of the result, as a parent may then
+   * hold fewer children than it has. A field with one parent asks for its own offset and limit and is never named.
+   */
+  readonly batchLimit?: number;
 };
 
 /**
@@ -196,13 +204,18 @@ export const execute = (
   if (Result.isFailure(document)) {
     return Effect.succeed({ errors: document.failure });
   }
-  return Effect.promise(async () =>
-    executeDocument({
+  const model = getModel(schema);
+  return Effect.promise(async () => {
+    // Made for each run, so that a second run of the effect does not report what the first cut.
+    const batcher = model && makeBatcher(model, options.batchLimit);
+    const result = await executeDocument({
       schema,
       document: document.success,
-      contextValue: { db },
+      contextValue: { db, batcher },
       variableValues: options.variables,
       operationName: options.operationName,
-    }),
-  );
+    });
+    const truncated = [...(batcher?.truncated ?? [])];
+    return truncated.length > 0 ? { ...result, extensions: { ...result.extensions, truncated } } : result;
+  });
 };

@@ -5,6 +5,7 @@
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Schema from 'effect/Schema';
 import React, {
+  type KeyboardEvent,
   type MouseEvent,
   type RefObject,
   createContext,
@@ -19,8 +20,10 @@ import { type Type } from '@dxos/echo';
 import {
   Canvas,
   type CreateProps,
+  FLAT_STYLE_SET,
   type NodeViewProps,
   createNodeRegistry,
+  createThemeRegistry,
   defaultNodePrototypes,
   defaultNodeTypes,
   useCanvasDocument,
@@ -40,6 +43,7 @@ import { ExplorerNamespace } from '../../namespace.ts';
 import { shortTypename } from '../Visualization/index.ts';
 import {
   ENTITY_KIND,
+  FOOT_HEIGHT,
   HEADER_HEIGHT,
   LANE,
   ROW_HEIGHT,
@@ -47,7 +51,14 @@ import {
   layoutSchema,
   visibleFields,
 } from './schema-layout.ts';
-import { type SchemaEntity, type SchemaField, createSchemaModel } from './schema-model.ts';
+import {
+  type Direction,
+  type SchemaEntity,
+  type SchemaField,
+  createSchemaModel,
+  nextBox,
+  searchEntities,
+} from './schema-model.ts';
 
 const EntityNode = Schema.Struct({ kind: Schema.Literal(ENTITY_KIND), ...nodeBase });
 
@@ -64,6 +75,11 @@ const EntityContext = createContext<{
   onOpen?: (typename: string) => void;
   /** Called with the box that a click frames. */
   onFocus?: (id: string) => void;
+  /** The typename of the box that is marked as chosen. */
+  selected?: string;
+  onSelect?: (typename: string) => void;
+  /** The ids of the boxes a search found; absent when nothing is searched for. */
+  matches?: ReadonlySet<string>;
 }>({ entities: new Map(), badges: {}, detailed: true });
 
 const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
@@ -78,9 +94,19 @@ const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
   </Flex>
 );
 
+const ENTITY_TEST_ID = 'schema-diagram.entity';
+
+const ARROWS: Readonly<Record<string, Direction | undefined>> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
+
 const EntityView = ({ node }: NodeViewProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
-  const { entities, badges, counts, detailed, onOpen, onFocus } = useContext(EntityContext);
+  const { entities, badges, counts, detailed, onOpen, onFocus, selected, onSelect, matches } =
+    useContext(EntityContext);
   const { commands: navigation } = useCanvasNavigation('SchemaDiagram');
   const entity = entities.get(node.id);
   if (!entity) {
@@ -90,9 +116,49 @@ const EntityView = ({ node }: NodeViewProps) => {
   const { fields, hidden } = visibleFields(entity.fields);
   const badge = badges[typename];
   const count = counts?.[typename] ?? 0;
-  const handleFrame = () => {
-    onFocus?.(node.id);
-    navigation.fitNodes([node.id]);
+  const frame = (id: string) => {
+    const target = entities.get(id);
+    if (!target) {
+      return;
+    }
+    onFocus?.(id);
+    onSelect?.(target.typename);
+    // After the choice has resized the canvas (a column beside it opens), so the box lands at its centre. A step to
+    // another box is a pan: the canvas's arc would zoom out and back in on the way.
+    fitWhenSettled(() => navigation.fitNodes([id], { path: 'straight' }));
+  };
+  const handleFrame = () => frame(node.id);
+  // Measured as drawn, so the key moves to the box the reader sees that way.
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // A key on a control inside the box is that control's.
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    const direction = ARROWS[event.key];
+    if (!direction) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        handleFrame();
+      }
+      return;
+    }
+    event.preventDefault();
+    const drawn = [
+      ...(event.currentTarget.closest('[data-testid="scene-view"]') ?? document).querySelectorAll<HTMLElement>(
+        `[data-testid="${ENTITY_TEST_ID}"]`,
+      ),
+    ];
+    const boxes = drawn.flatMap((element) => {
+      const id = element.dataset.entity;
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return id ? [{ id, x, y, width, height }] : [];
+    });
+    const next = nextBox(boxes, node.id, direction);
+    if (next) {
+      // The camera brings the box into view; a scroll of the page to it would fight that.
+      drawn.find((element) => element.dataset.entity === next)?.focus({ preventScroll: true });
+      frame(next);
+    }
   };
   const handleOpen = (event: MouseEvent) => {
     event.stopPropagation();
@@ -103,13 +169,19 @@ const EntityView = ({ node }: NodeViewProps) => {
       classNames={mx(
         'dx-cover gap-0 overflow-hidden border-separator p-0',
         // The canvas is no surface level of its own, so the card's relative level alone paints it as the canvas.
-        kind === 'missing' ? 'border-dashed' : 'bg-card-surface',
+        'bg-card-surface',
+        // Drawn inside the box, which the canvas clips to its own bounds.
+        selected === typename && 'outline outline-2 -outline-offset-2 outline-focus',
+        matches && !matches.has(node.id) && 'opacity-30',
       )}
-      title={[typename, ...entity.fields.map(({ name }) => name)].join('\n')}
-      data-testid='schema-diagram.entity'
+      data-match={matches ? matches.has(node.id) : undefined}
+      data-testid={ENTITY_TEST_ID}
+      data-entity={node.id}
       data-typename={typename}
       data-kind={kind}
+      tabIndex={0}
       onClick={handleFrame}
+      onKeyDown={handleKeyDown}
     >
       <Flex gap='xs' align='center' classNames='shrink-0 px-2' style={{ height: HEADER_HEIGHT }}>
         <Icon.Icon icon={icon ?? (kind === 'relation' ? 'ph--link--regular' : 'ph--cube--regular')} hue={hue} />
@@ -140,7 +212,6 @@ const EntityView = ({ node }: NodeViewProps) => {
           {hidden > 0 && (
             <li className='px-2 text-xs text-description'>{t('schema.more-fields.label', { count: hidden })}</li>
           )}
-          {kind === 'missing' && <li className='px-2 text-xs text-description'>{t('schema.missing-type.label')}</li>}
         </ul>
       )}
       {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
@@ -155,6 +226,17 @@ const EntityView = ({ node }: NodeViewProps) => {
           {t('schema.object-count.label', { count })}
         </Flex>
       )}
+      <Flex
+        align='start'
+        // Follows the count at the foot of the box, or stands there alone.
+        classNames={mx('shrink-0 px-2 text-xs text-fg-subtle', count === 0 && 'mt-auto')}
+        style={{ height: FOOT_HEIGHT }}
+        data-testid='schema-diagram.typename'
+      >
+        <span className='truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
+          {typename}
+        </span>
+      </Flex>
     </Card.Root>
   );
 };
@@ -207,6 +289,59 @@ const FocusKeeper = ({ focusRef }: { focusRef: RefObject<Focus | undefined> }) =
   return null;
 };
 
+/**
+ * Fits once the canvas has the size it will keep: Home also closes the column beside it, and a fit to the old size is
+ * followed by a second move to the new one.
+ */
+const fitWhenSettled = (fit: () => void): (() => void) => {
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(fit);
+  });
+  return () => cancelAnimationFrame(frame);
+};
+
+/** Fits the whole drawing whenever `home` changes, and lets go of the box that was framed. */
+const HomeFitter = ({ home, focusRef }: { home?: number; focusRef: RefObject<Focus | undefined> }) => {
+  const { commands } = useCanvasNavigation('SchemaDiagram');
+  const shownRef = useRef(home);
+  useEffect(() => {
+    if (shownRef.current !== home) {
+      shownRef.current = home;
+      focusRef.current = undefined;
+      return fitWhenSettled(commands.fit);
+    }
+  }, [home]);
+
+  return null;
+};
+
+/** Fits the boxes a search found whenever they change; a search that is cleared leaves the camera where it is. */
+const MatchFitter = ({
+  matches,
+  focusRef,
+}: {
+  matches?: ReadonlySet<string>;
+  focusRef: RefObject<Focus | undefined>;
+}) => {
+  const { commands } = useCanvasNavigation('SchemaDiagram');
+  const key = matches ? [...matches].join(' ') : undefined;
+  const hasMatches = matches !== undefined && matches.size > 0;
+  // A canvas that mounts with a search still on fits what it found, in place of the whole drawing.
+  const shownRef = useRef(hasMatches ? undefined : key);
+  useEffect(() => {
+    if (shownRef.current === key) {
+      return;
+    }
+    shownRef.current = key;
+    focusRef.current = undefined;
+    if (hasMatches) {
+      return fitWhenSettled(() => commands.fitNodes(matches));
+    }
+  }, [key]);
+
+  return null;
+};
+
 /** Where a viewer left each drawing of the diagram, as another set of types is another arrangement. */
 export const SchemaDiagramView = Schema.Struct({
   cameras: Schema.optional(
@@ -247,6 +382,14 @@ export const schemaNodes = createNodeRegistry(
   defaultNodePrototypes,
 );
 
+/** The flat look with a hairline link, so that many links in one gutter stay apart. */
+const SCHEMA_THEMES = createThemeRegistry({
+  styleSets: { [FLAT_STYLE_SET.id]: { ...FLAT_STYLE_SET, link: { ...FLAT_STYLE_SET.link, width: 1 } } },
+});
+
+/** The gap a fit leaves round the drawing, in the canvas's major cells; the same on screen whatever the lane is. */
+const FIT_MARGIN = 10 / LANE;
+
 /** Parallel links run a lane apart, so full-size crow's feet beside each other overlap. */
 const LINK_END_SCALE = 0.5;
 
@@ -261,9 +404,21 @@ export type SchemaDiagramProps = Util.ThemedClassName<{
   counts?: Readonly<Record<string, number>>;
   /** Puts a button on each object type's box. */
   onOpen?: (typename: string) => void;
+  /** The typename of the box that is marked as chosen. */
+  selected?: string;
+  /** Called with the typename of a box that is clicked, which marks no box without it. */
+  onSelect?: (typename: string) => void;
+  /** Fits the whole diagram again each time it changes. */
+  home?: number;
+  /** Text to find boxes by; the ones found stay bright and are fitted in the canvas, and the rest are dimmed. */
+  search?: string;
   /** Where the diagram opens; read when it mounts, and reported as the viewer moves. */
   view?: SchemaDiagramView;
   onViewChange?: (view: SchemaDiagramView) => void;
+  /** Whether the boxes list their fields, on a larger lattice; where unset, a few types do and many do not. */
+  detailed?: boolean;
+  /** Called with whether the boxes list their fields, which a host that leaves `detailed` unset does not know. */
+  onDetailedChange?: (detailed: boolean) => void;
 }>;
 
 /**
@@ -276,15 +431,32 @@ export const SchemaDiagram = ({
   badges = NO_BADGES,
   counts,
   onOpen,
+  selected,
+  onSelect,
+  home,
+  search = '',
   view,
   onViewChange,
+  detailed: detailedProp,
+  onDetailedChange,
 }: SchemaDiagramProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const model = useMemo(() => createSchemaModel(types), [types]);
-  const document = useMemo(() => layoutSchema(model, schemaNodes), [model]);
+  const matches = useMemo(
+    () => (search.trim() ? new Set(searchEntities(model.entities, search)) : undefined),
+    [model, search],
+  );
+  const detailed = detailedProp ?? isDetailed(model.entities);
+  useEffect(() => onDetailedChange?.(detailed), [detailed, onDetailedChange]);
+  const document = useMemo(() => layoutSchema(model, schemaNodes, detailed), [model, detailed]);
   // Kept outside the canvas, which is made again for another set of types.
   const focusRef = useRef<Focus>(undefined);
-  const drawing = useMemo(() => model.entities.map(({ id }) => id).join(), [model]);
+  // The same types on the other lattice are another drawing, with a camera of its own. The lattice the diagram would
+  // choose is named by the types alone, as it was before there was a choice, so a camera kept then is still found.
+  const drawing = useMemo(() => {
+    const ids = model.entities.map(({ id }) => id);
+    return (detailed === isDetailed(model.entities) ? ids : [detailed ? 'detailed' : 'compact', ...ids]).join();
+  }, [model, detailed]);
   const cameraKey = useMemo(() => hashOf(drawing), [drawing]);
   const handleCameraChange = useCallback(
     (camera: { x: number; y: number; zoom: number }) => {
@@ -301,13 +473,16 @@ export const SchemaDiagram = ({
       entities: new Map(model.entities.map((entity) => [entity.id, entity])),
       badges,
       counts,
-      detailed: isDetailed(model.entities),
+      detailed,
       onOpen,
       onFocus: (id: string) => {
         focusRef.current = { id };
       },
+      selected,
+      onSelect,
+      matches,
     }),
-    [model, badges, counts, onOpen],
+    [model, badges, counts, detailed, onOpen, selected, onSelect, matches],
   );
 
   if (model.entities.length === 0) {
@@ -327,7 +502,8 @@ export const SchemaDiagram = ({
         document={document}
         nodes={schemaNodes}
         grid={LANE}
-        margin={0.5}
+        margin={FIT_MARGIN}
+        themes={SCHEMA_THEMES}
         theme='flat'
         backgroundGrid='none'
         linkEndScale={LINK_END_SCALE}
@@ -339,6 +515,8 @@ export const SchemaDiagram = ({
       >
         <Canvas.Viewport />
         <FocusKeeper focusRef={focusRef} />
+        <HomeFitter home={home} focusRef={focusRef} />
+        <MatchFitter matches={matches} focusRef={focusRef} />
       </Canvas.Root>
     </EntityContext.Provider>
   );

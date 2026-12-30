@@ -10058,6 +10058,9 @@ importers:
       '@dxos/react-ui-mosaic':
         specifier: workspace:*
         version: link:../../ui/react-ui-mosaic
+      '@dxos/react-ui-syntax-highlighter':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/react-ui-task':
         specifier: workspace:*
         version: link:../../ui/react-ui-task
@@ -10125,9 +10128,6 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
-      '@dxos/react-ui-syntax-highlighter':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme
@@ -13468,6 +13468,9 @@ importers:
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
+      '@dxos/plugin-assistant':
+        specifier: workspace:*
+        version: link:../plugin-assistant
       '@dxos/plugin-debug':
         specifier: workspace:*
         version: link:../plugin-debug
@@ -14310,6 +14313,9 @@ importers:
       '@dxos/react-ui-explorer':
         specifier: workspace:*
         version: link:../../ui/react-ui-explorer
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-form
       '@dxos/react-ui-graph':
         specifier: workspace:*
         version: link:../../ui/react-ui-graph
@@ -14928,9 +14934,18 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-client
       '@dxos/echo-doc':
         specifier: workspace:*
         version: link:../../core/echo/echo-doc
+      '@dxos/echo-graphql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-graphql
+      '@dxos/echo-orm':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-orm
       '@dxos/echo-query':
         specifier: workspace:*
         version: link:../../core/echo/echo-query
@@ -14973,6 +14988,9 @@ importers:
       '@dxos/plugin-document':
         specifier: workspace:*
         version: link:../plugin-document
+      '@dxos/plugin-orm':
+        specifier: workspace:*
+        version: link:../plugin-orm
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
@@ -15024,6 +15042,9 @@ importers:
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
+      '@dxos/sql-sqlite':
+        specifier: workspace:*
+        version: link:../../common/sql-sqlite
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -15040,9 +15061,6 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
-      '@dxos/echo-client':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-client
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -24247,12 +24265,21 @@ importers:
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../common/keys
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
+      '@dxos/rpc':
+        specifier: workspace:*
+        version: link:../../core/mesh/rpc
       '@dxos/websocket-rpc':
         specifier: workspace:*
         version: link:../../core/mesh/websocket-rpc
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
       ws:
         specifier: '>=8.17.1'
         version: 8.18.3
@@ -24263,15 +24290,15 @@ importers:
       '@dxos/client':
         specifier: workspace:*
         version: link:../client
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
-      effect:
-        specifier: 4.1.5
-        version: 4.1.5
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -26487,6 +26514,9 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
+      '@dxos/react-client':
+        specifier: workspace:*
+        version: link:../../sdk/react-client
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
@@ -26539,6 +26569,9 @@ importers:
       '@dxos/compute':
         specifier: workspace:*
         version: link:../../core/compute/compute
+      '@dxos/echo-graphql':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-graphql
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
@@ -26551,6 +26584,9 @@ importers:
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../../plugins/plugin-explorer
+      '@dxos/plugin-github':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-github
       '@dxos/plugin-openalex':
         specifier: workspace:*
         version: link:../../plugins/plugin-openalex
@@ -26563,9 +26599,15 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
-      '@dxos/react-client':
+      '@dxos/react-ui-editor':
         specifier: workspace:*
-        version: link:../../sdk/react-client
+        version: link:../../ui/react-ui-editor
+      '@dxos/react-ui-query':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-query
+      '@dxos/react-ui-syntax-highlighter':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/sql-sqlite':
         specifier: workspace:*
         version: link:../../common/sql-sqlite

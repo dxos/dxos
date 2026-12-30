@@ -36,6 +36,7 @@ import {
   pruneOrphaned,
 } from '../model/index.ts';
 import {
+  type CameraPath,
   DRILL_ANIMATION_MS,
   EMPTY_FRAME,
   NOMINAL_ZOOM,
@@ -82,8 +83,8 @@ export type ControllerGrid = { major: number; snap: (value: number) => number };
 
 /** How the view moves its camera; without one the camera jumps, as nothing animates it. */
 export type CameraMotion = {
-  /** Animates to `target`, calling `done` when the last frame lands; `duration` fixes its length in ms. */
-  animateTo: (target: Camera, done?: () => void, duration?: number) => void;
+  /** Animates to `target`, calling `done` when the last frame lands; `duration` fixes its length in ms, `path` its way. */
+  animateTo: (target: Camera, done?: () => void, duration?: number, path?: CameraPath) => void;
   /** Where the camera is headed: an animation's target while one is in flight, else the camera itself. */
   target: () => Camera;
   /** The portal a drill-in is zooming into, while it is. */
@@ -94,7 +95,10 @@ export type CameraMotion = {
 
 /** What the view does around a camera move: it owns fit mode and whether the user has taken the camera over. */
 export type ViewFit = {
-  enterFit: () => void;
+  /** Enters fit mode and gives the view's size as it is now, which a size it observed a frame ago may not be. */
+  enterFit: () => Size | undefined;
+  /** The view's size as it is now. */
+  measure?: () => Size | undefined;
   exitFit: () => void;
   /** The user took the camera over, so the view stops fitting itself as it settles. */
   takeOver: () => void;
@@ -168,8 +172,11 @@ export type NavigationCommands = {
   fit: () => void;
   /** Frames the selected nodes, leaving fit mode. */
   fitSelection: () => void;
-  /** Frames the given nodes of the open scene, leaving fit mode; a drawing that is only read has no selection to frame. */
-  fitNodes: (ids: Iterable<ElementId>) => void;
+  /**
+   * Frames the given nodes of the open scene, leaving fit mode; a drawing that is only read has no selection to frame.
+   * `path` is the way the camera goes there, an arc unless given.
+   */
+  fitNodes: (ids: Iterable<ElementId>, options?: { path?: CameraPath }) => void;
   /** Zooms about the view's centre from where the camera is headed, so quick clicks compound rather than jump. */
   zoomTo: (zoom: number) => void;
   zoomBy: (factor: number) => void;
@@ -513,7 +520,7 @@ export const createCanvasController = ({
     setOpening: () => {},
   };
   const camera = () => cameraMotion?.() ?? jump;
-  const noFit: ViewFit = { enterFit: () => {}, exitFit: () => {}, takeOver: () => {} };
+  const noFit: ViewFit = { enterFit: () => undefined, exitFit: () => {}, takeOver: () => {} };
   const fitMode = () => viewFit?.() ?? noFit;
   const centre = () => ({ x: viewport().width / 2, y: viewport().height / 2 });
   // A portal's frame follows the scene that places it, which is the open one unless `container` names another.
@@ -722,14 +729,15 @@ export const createCanvasController = ({
     return true;
   };
 
-  const fitNodes = (ids: Iterable<ElementId>) => {
+  const fitNodes = (ids: Iterable<ElementId>, { path }: { path?: CameraPath } = {}) => {
     const scene = currentScene();
     const nodes = [...ids].flatMap((id) => scene.nodes[id] ?? []);
     const union = unionBounds(nodes.map(nodeBounds));
     if (union) {
       fitMode().exitFit();
       fitMode().takeOver();
-      camera().animateTo(fitBounds(union, viewport(), inset(), NOMINAL_ZOOM));
+      const size = fitMode().measure?.() ?? viewport();
+      camera().animateTo(fitBounds(union, size, inset(), NOMINAL_ZOOM), undefined, undefined, path);
     }
   };
 
@@ -797,8 +805,8 @@ export const createCanvasController = ({
     isolate,
     exitIsolation,
     fit: () => {
-      fitMode().enterFit();
-      camera().animateTo(fitBounds(frame?.() ?? fitFrame(currentScene()), viewport(), inset(), NOMINAL_ZOOM));
+      const size = fitMode().enterFit() ?? viewport();
+      camera().animateTo(fitBounds(frame?.() ?? fitFrame(currentScene()), size, inset(), NOMINAL_ZOOM));
     },
     fitSelection: () => fitNodes(registry.get(atoms.selection)),
     fitNodes,

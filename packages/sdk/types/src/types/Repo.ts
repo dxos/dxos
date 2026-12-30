@@ -38,6 +38,12 @@ export class Repo extends Type.makeObject<Repo>(DXN.make('org.dxos.type.repo', '
 
     description: Schema.String.pipe(Schema.annotate({ title: 'Description' }), Schema.optional),
 
+    /** The language most of its code is in, as the host names it. */
+    language: Schema.String.pipe(Schema.annotate({ title: 'Language' }), Schema.optional),
+
+    /** How many accounts have starred it on the host. */
+    stars: Schema.Number.pipe(Schema.annotate({ title: 'Stars' }), Schema.optional),
+
     /** Branch a reference resolves against when none is named, e.g. `main`. */
     defaultBranch: Schema.String.pipe(Schema.annotate({ title: 'Default branch' }), Schema.optional),
 

@@ -306,6 +306,67 @@ export const threadAnswer = (
 ): Effect.Effect<string | undefined, never, Database.Service> =>
   Effect.map(load(feed, Reducer.thread), ({ state }) => finalAnswer(state, thread) || undefined);
 
+/**
+ * The last thing the assistant said in the turn or thread that answered `prompt`, up to the next prompt there: one a
+ * person typed, or one of `others`. What the harness adds along the way (a background tool's result) is part of the
+ * answer's turn, and so is a prompt the running turn took up. Undefined when the assistant said nothing.
+ */
+export const answerTo = (
+  feed: Feed.Feed,
+  prompt: Trajectory.EventId,
+  { others = new Set() }: { others?: ReadonlySet<Trajectory.EventId> } = {},
+): Effect.Effect<string | undefined, never, Database.Service> =>
+  Effect.map(load(feed, Reducer.thread), ({ state }) => {
+    const start = state.items.findIndex(({ id, status }) => id === prompt && status === 'consumed');
+    if (start === -1) {
+      return undefined;
+    }
+    const { lane, thread } = state.items[start];
+    const turn = state.items.slice(start + 1).filter((item) => item.lane === lane);
+    const next = turn.findIndex(
+      (item) =>
+        (item.thread === undefined || item.thread !== thread) &&
+        (others.has(item.id) ||
+          (item.sender.role === 'user' &&
+            item.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic'))),
+    );
+    return lastAnswer(next === -1 ? turn : turn.slice(0, next)) || undefined;
+  });
+
+/**
+ * Waits until the turn or thread that took `prompt` has ended, or the prompt was withdrawn, and tells whether it
+ * failed. The process that runs the turn may go on past that: it stays for an alarm the agent set for later.
+ */
+export const waitForAnswer = (
+  feed: Feed.Feed,
+  prompt: Trajectory.EventId,
+): Effect.Effect<'done' | 'failed', never, Database.Service> =>
+  Effect.gen(function* () {
+    const { items, lanes } = yield* pollView(feed, (view) => {
+      const item = view.items.find(({ id }) => id === prompt);
+      return (
+        item !== undefined &&
+        item.status !== 'queued' &&
+        (item.status !== 'consumed' || item.lane === undefined || hasEnded(view, item.lane))
+      );
+    });
+    const item = items.find(({ id }) => id === prompt);
+    if (item?.status !== 'consumed') {
+      return 'done';
+    }
+    if (lanes.some(({ id, status }) => id === item.lane && status === 'failed')) {
+      return 'failed';
+    }
+    // A fork outlives its turns, so only the turn's own end says that it failed.
+    const failed = (yield* read(feed)).some(
+      (event) =>
+        event.payload._tag === 'turnEnd' &&
+        event.payload.finishReason === 'error' &&
+        Trajectory.threadOf(event) === item.thread,
+    );
+    return failed ? 'failed' : 'done';
+  });
+
 /** Ends a thread without joining it to main. */
 export const closeThread = (
   feed: Feed.Feed,
@@ -371,8 +432,11 @@ export const delegatedThread = Effect.fnUntraced(function* (
 
 /** The text of a lane's last assistant message: what a subagent answers. */
 const finalAnswer = (view: Reducer.ThreadView, lane: Trajectory.ThreadId): string =>
-  view.items
-    .filter((item) => item.lane === lane && item.sender.role === 'assistant' && item.status !== 'rewound')
+  lastAnswer(view.items.filter((item) => item.lane === lane));
+
+const lastAnswer = (items: Reducer.ThreadView['items']): string =>
+  items
+    .filter((item) => item.sender.role === 'assistant' && item.status !== 'rewound')
     .map((item) => Message.extractText(Message.make({ sender: 'assistant', blocks: [...item.blocks] })).trim())
     .filter((value) => value.length > 0)
     .at(-1) ?? '';
@@ -443,7 +507,7 @@ export const mergeFork = Effect.fnUntraced(function* (
 /** Sender name of a message one thread sends another. */
 export const BETWEEN_THREADS = 'thread';
 
-/** How often a waiting turn looks at the lane it waits for. */
+/** How often what waits for a lane looks at it. */
 const WAIT_POLL_MS = 500;
 
 /** How long a lane may have no turn and no queued prompt before it counts as dead: a moment passes between two turns. */
@@ -474,6 +538,19 @@ const WHAT_INSTEAD =
 const refusedWait = (target: Trajectory.ThreadId, waiters: readonly Trajectory.ThreadId[]) =>
   `Waiting for thread ${target} would never end: ${waiters.length === 1 ? 'thread' : 'threads'} ${waiters.join(', ')} ` +
   `already ${waiters.length === 1 ? 'waits' : 'wait'} for this one. ${WHAT_INSTEAD}`;
+
+const hasEnded = (view: Reducer.ThreadView, id: Trajectory.ThreadId): boolean => {
+  const lane = view.lanes.find((lane) => lane.id === id);
+  return lane !== undefined && lane.status !== 'running' && lane.status !== 'waiting';
+};
+
+const pollView = (
+  feed: Feed.Feed,
+  done: (view: Reducer.ThreadView) => boolean,
+): Effect.Effect<Reducer.ThreadView, never, Database.Service> =>
+  Effect.flatMap(load(feed, Reducer.thread), ({ state }) =>
+    done(state) ? Effect.succeed(state) : Effect.flatMap(Effect.sleep(WAIT_POLL_MS), () => pollView(feed, done)),
+  );
 
 /**
  * Waits for the lane `on` to end, recording the wait in `turn`'s thread, and returns what the lane did as text; a

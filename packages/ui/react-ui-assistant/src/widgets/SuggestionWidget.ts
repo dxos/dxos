@@ -12,12 +12,15 @@ import { submitButton } from './submit-button.ts';
  * Simple prompt widget.
  */
 export class SuggestionWidget extends WidgetType {
-  constructor(private text: string) {
+  constructor(
+    private text: string,
+    private disabled = false,
+  ) {
     super();
   }
 
   override eq(other: this) {
-    return this.text === other.text;
+    return this.disabled === other.disabled && this.text === other.text;
   }
 
   override toDOM() {
@@ -33,6 +36,6 @@ export class SuggestionWidget extends WidgetType {
     // padding to the line box, so this is the vertical gap — and it is padding for the reason above.
     return Domino.of('span')
       .classNames('dx-container-query-inline-size inline-flex overflow-hidden py-1 pe-2')
-      .append(submitButton(this.text, 'ph--lightning--regular')).root;
+      .append(submitButton(this.text, { icon: 'ph--lightning--regular', disabled: this.disabled })).root;
   }
 }

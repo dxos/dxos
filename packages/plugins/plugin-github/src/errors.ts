@@ -24,6 +24,12 @@ export class GitHubConnectionUnavailableError extends BaseError.extend(
   'GitHub connection has no usable token.',
 ) {}
 
+/** The connection's token is held by EDGE, which a mount cannot ask for it; the App connector's tokens are. */
+export class GitHubMountTokenError extends BaseError.extend(
+  'GitHubMountTokenError',
+  'GitHub cannot be mounted from a connection whose token EDGE holds.',
+) {}
+
 /** Carries status 401, which connection UIs read as a connection to reauthenticate. */
 export const connectionUnavailable = (cause?: unknown) =>
   new GitHubConnectionUnavailableError({ context: { status: 401 }, cause });

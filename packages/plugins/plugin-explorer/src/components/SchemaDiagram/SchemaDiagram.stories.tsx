@@ -41,6 +41,10 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** How far along a link is sampled, and how much of each end is left out, in px. */
+const STEP = 2;
+const END_CLEARANCE = 6;
+
 export const Default: Story = {
   args: {
     types: [
@@ -54,6 +58,16 @@ export const Default: Story = {
       Types.File.File,
     ],
     badges: { 'org.dxos.type.person': 'crm' },
+  },
+  // A box names its type in full at its foot, and has no title to show on hover.
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const boxes = await canvas.findAllByTestId('schema-diagram.entity');
+    const [person] = boxes.filter((element) => element.dataset.typename === 'org.dxos.type.person');
+    await expect(within(person).getByTestId('schema-diagram.typename')).toHaveTextContent(/^org\.dxos\.type\.person$/);
+    await expect(person).not.toHaveAttribute('title');
+    const foot = within(person).getByTestId('schema-diagram.typename').getBoundingClientRect();
+    await expect(foot.bottom).toBeLessThanOrEqual(person.getBoundingClientRect().bottom + 1);
   },
 };
 
@@ -99,6 +113,28 @@ export const Large: Story = {
       Types.Transcript.Transcript,
       Types.Video.Video,
     ],
+  },
+  // Links sharing a gutter are set apart inside it, so none runs over a box or along its edge.
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelectorAll('path[data-link-id]').length).toBeGreaterThan(0));
+    const boxes = (await canvas.findAllByTestId('schema-diagram.entity')).map((box) => box.getBoundingClientRect());
+    const over = [...canvasElement.querySelectorAll<SVGPathElement>('path[data-link-id]')].flatMap((path) => {
+      const matrix = path.getScreenCTM();
+      if (!matrix) {
+        return [];
+      }
+      // A link's ends stand on the sides of the boxes it joins.
+      const clear = END_CLEARANCE / matrix.a;
+      const steps = Math.max(0, Math.floor((path.getTotalLength() - 2 * clear) / STEP));
+      const covered = Array.from({ length: steps }, (_, index) => path.getPointAtLength(clear + index * STEP))
+        .map(({ x, y }) => ({ x: x * matrix.a + matrix.e, y: y * matrix.d + matrix.f }))
+        .filter(({ x, y }) =>
+          boxes.some((box) => x > box.left - 1 && x < box.right + 1 && y > box.top - 1 && y < box.bottom + 1),
+        );
+      return covered.length * STEP > END_CLEARANCE ? [path.dataset.linkId] : [];
+    });
+    await expect(over).toEqual([]);
   },
 };
 

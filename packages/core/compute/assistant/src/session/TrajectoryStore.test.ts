@@ -6,6 +6,7 @@ import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
+import * as TestClock from 'effect/testing/TestClock';
 
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
@@ -266,4 +267,112 @@ describe('TrajectoryStore', () => {
       ]);
     }).pipe(Effect.provide(TestLayer)),
   );
+
+  it.effect('an answer ends at the next turn, not at a prompt its own turn took up', () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      const feed = db.add(TrajectoryStore.makeFeed());
+      const typed = (text: string) =>
+        Trajectory.make({ payload: { _tag: 'message', blocks: [{ _tag: 'text', text }] }, sender: { role: 'user' } });
+      const consume = (event: Trajectory.Event, thread?: Trajectory.ThreadId) =>
+        Trajectory.make({
+          payload: { _tag: 'promptConsume', message: event.id },
+          sender: { role: 'assistant' },
+          thread,
+        });
+      const says = (text: string, thread?: Trajectory.ThreadId) =>
+        Trajectory.make({
+          payload: { _tag: 'message', blocks: [{ _tag: 'text', text }] },
+          sender: { role: 'assistant' },
+          thread,
+        });
+
+      const [first, steered, second, refused, queued] = ['first', 'steered', 'second', 'refused', 'queued'].map(typed);
+      yield* TrajectoryStore.append(feed, [first]);
+      const one = yield* TrajectoryStore.beginTurn(feed);
+      yield* TrajectoryStore.append(feed, [consume(first, one), says('Looking.', one)]);
+      yield* TrajectoryStore.append(feed, [steered, consume(steered, one), says('Both done.', one)]);
+      yield* TrajectoryStore.append(feed, [second]);
+      const two = yield* TrajectoryStore.beginTurn(feed);
+      yield* TrajectoryStore.append(feed, [consume(second, two), says('Second done.', two)]);
+      // A reply written without a turn.
+      yield* TrajectoryStore.append(feed, [refused, consume(refused), says('Nobody of that name.'), queued]);
+
+      const answers = yield* Effect.forEach([first, steered, second, refused, queued], ({ id }) =>
+        TrajectoryStore.answerTo(feed, id),
+      );
+      expect(answers).toEqual(['Both done.', 'Both done.', 'Second done.', 'Nobody of that name.', undefined]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  describe('waitForAnswer', () => {
+    /** Queues a prompt and has a turn take it: in `thread` where one is named, else on main. */
+    const answer = Effect.fnUntraced(function* (
+      feed: Feed.Feed,
+      exit?: Exit.Exit<void, Error>,
+      thread?: Trajectory.ThreadId,
+    ) {
+      const prompt = Trajectory.make({
+        payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'Do it.' }] },
+        sender: { role: 'user' },
+        thread,
+      });
+      yield* TrajectoryStore.append(feed, [prompt]);
+      const turn = yield* TrajectoryStore.beginTurn(feed, { thread });
+      yield* TrajectoryStore.append(feed, [
+        Trajectory.make({
+          payload: { _tag: 'promptConsume', message: prompt.id },
+          sender: { role: 'assistant' },
+          thread: turn,
+        }),
+      ]);
+      if (exit) {
+        yield* TrajectoryStore.endTurn(feed, turn, exit);
+      }
+      return { prompt: prompt.id, turn };
+    });
+    const failure = Exit.die(new Error('The model is down.'));
+    const makeFeed = Effect.map(Database.Service, ({ db }) => db.add(TrajectoryStore.makeFeed()));
+
+    it.effect('tells a turn that failed from one that is done, on main and in a fork', () =>
+      Effect.gen(function* () {
+        const feed = yield* makeFeed;
+        const done = yield* answer(feed, Exit.void);
+        const failed = yield* answer(feed, failure);
+        const fork = yield* TrajectoryStore.forkThread(feed, { from: done.prompt });
+        const forkDone = yield* answer(feed, Exit.void, fork);
+        const forkFailed = yield* answer(feed, failure, fork);
+
+        const ends = yield* Effect.forEach([done, failed, forkDone, forkFailed], ({ prompt }) =>
+          TrajectoryStore.waitForAnswer(feed, prompt),
+        );
+        expect(ends).toEqual(['done', 'failed', 'done', 'failed']);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('waits while the prompt is queued and while its turn runs', () =>
+      Effect.gen(function* () {
+        const feed = yield* makeFeed;
+        const { prompt, turn } = yield* answer(feed);
+        const waiting = yield* Effect.forkChild(TrajectoryStore.waitForAnswer(feed, prompt));
+        yield* TestClock.adjust('1 minute');
+        expect(waiting.pollUnsafe()).toBeUndefined();
+        yield* TrajectoryStore.endTurn(feed, turn, Exit.void);
+        yield* TestClock.adjust('1 minute');
+        expect(yield* Fiber.join(waiting)).toBe('done');
+
+        const queued = Trajectory.make({
+          payload: { _tag: 'message', blocks: [{ _tag: 'text', text: 'Later.' }] },
+          sender: { role: 'user' },
+        });
+        yield* TrajectoryStore.append(feed, [queued]);
+        const withdrawn = yield* Effect.forkChild(TrajectoryStore.waitForAnswer(feed, queued.id));
+        yield* TestClock.adjust('1 minute');
+        expect(withdrawn.pollUnsafe()).toBeUndefined();
+        yield* TrajectoryStore.cancelPrompt(feed, queued.id);
+        yield* TestClock.adjust('1 minute');
+        expect(yield* Fiber.join(withdrawn)).toBe('done');
+      }).pipe(Effect.provide(TestLayer)),
+    );
+  });
 });

@@ -177,6 +177,28 @@ export const Default: Story = {
   },
 };
 
+/** A search narrows the column, and its reset button lists everything again. */
+export const SearchReset: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await findCard(canvas, 0);
+    await expect(canvas.queryByTestId('column-browser.search.reset')).toBeNull();
+    // The type selector is as wide as the search under it.
+    const widthOf = (testId: string) => Math.round(canvas.getAllByTestId(testId)[0].getBoundingClientRect().width);
+    await expect(widthOf('column-browser.type')).toBe(widthOf('column-browser.search'));
+
+    // The test id is on the frame of the input.
+    const input = within(canvas.getByTestId('column-browser.search')).getByRole('textbox');
+    await userEvent.type(input, 'no organization has this text');
+    await waitFor(() => expect(readColumns(canvas)[0].count).toBe('0'), TIMEOUT);
+
+    await userEvent.click(canvas.getByTestId('column-browser.search.reset'));
+    await expect(input).toHaveValue('');
+    await waitFor(() => expect(readColumns(canvas)[0].count).toBe(String(ORGANIZATION_COUNT)), TIMEOUT);
+    await expect(canvas.queryByTestId('column-browser.search.reset')).toBeNull();
+  },
+};
+
 /** Goes from an organization to its people, and from one of them back to the organization by the row of the ref. */
 export const Navigated: Story = {
   play: async ({ canvasElement }) => {
