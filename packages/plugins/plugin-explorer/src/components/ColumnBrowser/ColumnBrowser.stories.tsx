@@ -183,6 +183,9 @@ export const SearchReset: Story = {
     const canvas = within(canvasElement);
     await findCard(canvas, 0);
     await expect(canvas.queryByTestId('column-browser.search.reset')).toBeNull();
+    // The type selector is as wide as the search under it.
+    const widthOf = (testId: string) => Math.round(canvas.getAllByTestId(testId)[0].getBoundingClientRect().width);
+    await expect(widthOf('column-browser.type')).toBe(widthOf('column-browser.search'));
 
     // The test id is on the frame of the input.
     const input = within(canvas.getByTestId('column-browser.search')).getByRole('textbox');

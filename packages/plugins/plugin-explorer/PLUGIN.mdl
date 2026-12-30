@@ -398,6 +398,7 @@ feat F-10: Toolbar
     when: the search input holds text
     then: a reset button stands at its end in place of the search icon, and clears the text
   req F-10.9: Clearing the text, by the reset button or by hand, shows every box bright and leaves the pan and zoom as they are.
+  req F-10.10: A column's type selector is as wide as the column.
 ```
 
 ## Acceptance
@@ -1139,6 +1140,14 @@ decision D-66: The toggle is one button in the article's toolbar, beside the cho
   why: The toolbar holds the schema view's other choices, and the canvas, which is read-only, has no controls of its own.
   rejected:
     - A control drawn over the canvas: it would cover boxes, and be the canvas's only one.
+```
+
+```mdl
+decision D-67: The type selector of a column fills the column's width.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-10.10, ColumnBrowser]
+  why: It was as wide as the name of its type, beside a search that fills the column.
 ```
 
 ## Appendix: Extension Definitions
