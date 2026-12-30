@@ -6,7 +6,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useMemo } from 'react';
 
-import { type Database, Obj, Type } from '@dxos/echo';
+import { type Database, Obj } from '@dxos/echo';
 import { SchemaGraph, countTypes, createSchemaModel, getLargestType, shortTypename } from '@dxos/react-ui-explorer';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';

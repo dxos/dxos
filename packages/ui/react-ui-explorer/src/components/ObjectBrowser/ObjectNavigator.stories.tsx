@@ -192,14 +192,14 @@ export const Companion: Story = {
     invariant(other, 'no card beside the focus');
     const { nodeId } = other.dataset;
     await userEvent.click(other);
-    await waitFor(() => {
+    await waitFor(async () => {
       const focus = canvasElement.querySelector<HTMLElement>(
         `[data-role="focus"] [data-testid="object-navigator.node"][data-node-id="${nodeId}"]`,
       );
       invariant(focus, 'the clicked card is not the focus');
       const bounds = focus.getBoundingClientRect();
-      expect(bounds.left).toBeGreaterThanOrEqual(frame.left);
-      expect(bounds.right).toBeLessThanOrEqual(frame.right);
+      await expect(bounds.left).toBeGreaterThanOrEqual(frame.left);
+      await expect(bounds.right).toBeLessThanOrEqual(frame.right);
     });
   },
 };
