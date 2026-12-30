@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import type * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Type } from '@dxos/echo';
@@ -27,16 +28,20 @@ export type Options = {
   kinds: readonly Kind[];
   /** Lines of advice that hold for this source alone. */
   notes?: readonly string[];
+  /** The verbs the source has besides the space's query, each explained in `guide`. */
+  operations?: readonly Operation.Definition.Any[];
+  /** Sections of the instructions that hold for this source alone, after the common ones. */
+  guide?: string;
 };
 
 /** The skill that tells an agent how to read a mounted source. */
-export const make = ({ key, name, description, about, kinds, notes = [] }: Options): Skill.Skill =>
+export const make = ({ key, name, description, about, kinds, notes = [], ...extra }: Options): Skill.Skill =>
   Skill.make({
     key,
     name,
     description,
     agentCanEnable: true,
-    tools: Skill.toolDefinitions({ operations }),
+    tools: Skill.toolDefinitions({ operations: [...operations, ...(extra.operations ?? [])] }),
     instructions: Template.make({
       source: [
         trim`
@@ -60,6 +65,7 @@ export const make = ({ key, name, description, about, kinds, notes = [] }: Optio
             Connections.
         `,
         ...notes.map((note) => `- ${note}`),
+        ...(extra.guide ? ['', extra.guide] : []),
       ].join('\n'),
     }),
   });

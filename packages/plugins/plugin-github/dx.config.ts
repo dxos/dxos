@@ -16,6 +16,7 @@ import * as CrxCapabilities from '@dxos/plugin-crx/CrxCapabilities';
 import * as CrxEvents from '@dxos/plugin-crx/CrxEvents';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
+import * as OrmCapabilities from '@dxos/plugin-orm/OrmCapabilities';
 import * as PreviewCapabilities from '@dxos/plugin-preview/PreviewCapabilities';
 import * as PreviewEvents from '@dxos/plugin-preview/PreviewEvents';
 import * as SearchCapabilities from '@dxos/plugin-search/SearchCapabilities';
@@ -23,9 +24,10 @@ import * as SearchEvents from '@dxos/plugin-search/SearchEvents';
 import { trim } from '@dxos/util';
 
 import { GitHubNamespace } from './src/namespace.ts';
+import type * as GitHubCapabilities from './src/types/GitHubCapabilities.ts';
 
 // Annotated: the capability modules import `meta` from here, so inferring it would be circular.
-const config: Plugin.PluginConfig = Plugin.config({
+const config: Plugin.PluginConfig<GitHubCapabilities.PluginOptions> = Plugin.config<GitHubCapabilities.PluginOptions>({
   plugin: {
     key: GitHubNamespace.key,
     name: 'GitHub',
@@ -80,6 +82,12 @@ const config: Plugin.PluginConfig = Plugin.config({
       'GitHubConnector',
       { provides: [ConnectorSpec.Connector], activatesOn: ConnectorEvents.Start },
       () => import('./src/capabilities/connector.ts', { with: { type: 'module-url' } }),
+    ),
+    // plugin-orm reads it when it is enabled; with plugin-orm off nothing asks for it and GitHub is not mounted.
+    Capability.lazyModule(
+      'MountSource',
+      { provides: [OrmCapabilities.Source], activatesOn: ClientEvents.SpacesAvailable },
+      () => import('./src/capabilities/mount-source.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
       'LinkResolver',

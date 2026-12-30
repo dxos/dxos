@@ -29,9 +29,15 @@ const connect = (
   fetch: HttpAdapter.HttpAdapterOptions['fetch'],
   mount: Mount.Mount = OpenAlexMount.mount,
   spaceId?: SpaceId,
+  options?: Pick<HttpAdapter.HttpAdapterOptions, 'recordTtl'>,
 ) =>
   Effect.gen(function* () {
-    const adapter = HttpAdapter.make({ baseUrl: 'https://api.openalex.org', profile: OpenAlex.profile, fetch });
+    const adapter = HttpAdapter.make({
+      baseUrl: 'https://api.openalex.org',
+      profile: OpenAlex.profile,
+      fetch,
+      ...options,
+    });
     return yield* Projection.make({
       mounts: [mount],
       adapters: { [mount.source]: adapter },
@@ -162,7 +168,8 @@ describe('OpenAlex projection', () => {
       Effect.gen(function* () {
         const spaceId = SpaceId.random();
         const service = makeOpenAlexService({ institutions: 2, authors: 0, works: 0 });
-        const projection = yield* connect(service.fetch, OpenAlexMount.mount, spaceId);
+        // Each load asks the service, so that a refusal reaches the load of a row that was just listed.
+        const projection = yield* connect(service.fetch, OpenAlexMount.mount, spaceId, { recordTtl: 0 });
         const { objects } = yield* projection.run(organizations.ast, { limit: 1 });
         const address = EFK.parse(Obj.getURI(objects[0]));
         expect(yield* projection.loadByAddress(address)).toBe(objects[0]);

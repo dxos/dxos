@@ -1018,7 +1018,8 @@ describe('HttpAdapter', () => {
         followed.push(request.redirect);
         return service.fetch(request);
       };
-      const { ask } = setup({}, { fetch });
+      // Each read is a request, so the second is not answered from what the first gave.
+      const { ask } = setup({}, { fetch, recordTtl: 0 });
       expect((yield* ask(organizations)).objects).toHaveLength(3);
       expect((yield* ask(organizations, { constrain: { keys: rowKeys([1]) } })).objects).toHaveLength(1);
       expect(followed).toEqual(['follow', 'follow']);

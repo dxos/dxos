@@ -11,6 +11,9 @@ Lets `dx` run against the client services of an open Composer app instead of sta
 Either way `dx` only sets `runtime.client.remoteSource`: `createClientServices` then opens the client services rpc group
 over a WebSocket, one effect-rpc message per binary message, and the app answers from its own client services.
 
+Beside them every connection serves `HostOperation.invoke`, with which `invokeHostOperation` runs an operation in the app
+itself, for work that needs its page, such as an agent's turn (`dx session prompt`).
+
 - **Dev server** (`./vite-plugin`): the services live in the browser tab, which cannot listen. The tab keeps a control
   WebSocket open to `/.well-known/dx-host`; for every `dx` connection the plugin asks the most recently opened tab to dial
   back, then relays messages between the two sockets. Only loopback peers are accepted, and only the app's own origin can

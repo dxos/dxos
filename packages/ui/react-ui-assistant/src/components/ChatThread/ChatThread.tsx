@@ -24,7 +24,7 @@ import {
   type XmlWidgetRegistry,
 } from '@dxos/ui-editor';
 
-import { assistantRegistry } from '../../registry.tsx';
+import { assistantRegistry, readOnlyAssistantRegistry } from '../../registry.tsx';
 import { type CreateRendererOptions, createRenderer, estimateRow, estimateVerboseRow } from '../../renderer.ts';
 import { translationKey } from '../../translations.ts';
 import {
@@ -116,6 +116,7 @@ type ChatThreadRootProps = PropsWithChildren<
  */
 /** Debug's registry: identity-stable, since the feed caches its extensions per registry. */
 const DEBUG_REGISTRY: XmlWidgetRegistry = { [ERROR_TAG]: assistantRegistry[ERROR_TAG] };
+const READ_ONLY_DEBUG_REGISTRY: XmlWidgetRegistry = { [ERROR_TAG]: readOnlyAssistantRegistry[ERROR_TAG] };
 
 /** A copied selection is the document's source, with its tags. */
 const PLAIN_COPY = EditorView.clipboardOutputFilter.of(toPlainTags);
@@ -171,9 +172,15 @@ const ChatThreadRoot = ({
   );
   // Debug shows the raw document, so its tags stay visible as text; only the error row, which the host adds, has a
   // widget there.
+  const readOnly = !onEvent;
   const merged = useMemo(
-    () => (viewType === 'debug' ? DEBUG_REGISTRY : toThreadRegistry({ ...assistantRegistry, ...registry })),
-    [registry, viewType],
+    () =>
+      viewType === 'debug'
+        ? readOnly
+          ? READ_ONLY_DEBUG_REGISTRY
+          : DEBUG_REGISTRY
+        : toThreadRegistry({ ...(readOnly ? readOnlyAssistantRegistry : assistantRegistry), ...registry }),
+    [registry, viewType, readOnly],
   );
   const threadExtensions = useMemo(() => (extensions ? [PLAIN_COPY, extensions] : PLAIN_COPY), [extensions]);
   const handleRewind = useCallback((id: string) => onEvent?.({ type: 'rewind', id }), [onEvent]);
@@ -199,6 +206,7 @@ const ChatThreadRoot = ({
       <MessageChromeProvider
         onRewind={onEvent && rewind ? handleRewind : undefined}
         onFork={onEvent && fork ? handleFork : undefined}
+        readOnly={readOnly}
         getForks={getForks}
         onOpenFork={handleOpenFork}
         streaming={streaming}

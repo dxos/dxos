@@ -3,6 +3,7 @@
 //
 
 export * from './components/task-grid.ts';
+export * from './components/PullRequestApproval/index.ts';
 export * from './components/TaskHistory/index.ts';
 export * from './components/TaskList/index.ts';
 export * from './components/TaskProgress/index.ts';

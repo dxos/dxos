@@ -34,7 +34,6 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@dxos/echo-client": "workspace:*",
     "@lezer/generator": "catalog:",
     "typescript": "catalog:"
   },

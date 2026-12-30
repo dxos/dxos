@@ -19,7 +19,7 @@ const handler: Operation.WithHandler<typeof GitHubOperation.SyncPullRequest> = G
     Effect.fn(function* ({ pullRequest: ref }) {
       const { pullRequest, db } = yield* resolvePullRequest(ref);
       const access = yield* githubAccess().pipe(Effect.provide(Database.layer(db)));
-      const updated = yield* refreshPullRequest(pullRequest, access);
+      const updated = yield* refreshPullRequest(pullRequest, access).pipe(Effect.provide(Database.layer(db)));
       // Spaces that imported pull requests before the scheduled refresh existed get it on next open.
       yield* ensureRefreshTrigger().pipe(
         Effect.provide(Database.layer(db)),

@@ -7,7 +7,7 @@ import * as Layer from 'effect/Layer';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import * as Credential from '@dxos/compute/Credential';
-import { Database, Obj, Ref } from '@dxos/echo';
+import { Database, Filter, Obj, Ref } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { AccessToken, Connection } from '@dxos/link';
@@ -23,7 +23,6 @@ import {
   githubWriteCredentials,
   resolvePullRequest,
   summarizeCheckRuns,
-  summarizeReviews,
   toCheckRun,
 } from './pull-request.ts';
 
@@ -94,48 +93,6 @@ describe('toCheckRun', () => {
       url: 'https://depot.dev/orgs/acme/workflows/abc?job=1',
       startedAt: '2026-09-23T12:47:05Z',
       completedAt: '2026-09-23T12:51:13Z',
-    });
-  });
-});
-
-describe('summarizeReviews', () => {
-  const review = (id: number, login: string, state: string) => ({ id, state, user: { login } });
-
-  test('no reviews is none', () => {
-    expect(summarizeReviews([])).toEqual({ review: 'none', approvals: 0 });
-  });
-
-  test('a comment alone is no verdict', () => {
-    expect(summarizeReviews([review(1, 'alice', 'COMMENTED')])).toEqual({ review: 'none', approvals: 0 });
-  });
-
-  test('approvals are counted per reviewer', () => {
-    expect(
-      summarizeReviews([review(1, 'alice', 'APPROVED'), review(2, 'alice', 'APPROVED'), review(3, 'bob', 'APPROVED')]),
-    ).toEqual({ review: 'approved', approvals: 2 });
-  });
-
-  test('an outstanding request for changes outweighs approvals', () => {
-    expect(summarizeReviews([review(1, 'alice', 'APPROVED'), review(2, 'bob', 'CHANGES_REQUESTED')])).toEqual({
-      review: 'changes_requested',
-      approvals: 1,
-    });
-  });
-
-  test("a reviewer's later approval clears their request, and a later comment does not undo it", () => {
-    expect(
-      summarizeReviews([
-        review(1, 'bob', 'CHANGES_REQUESTED'),
-        review(2, 'bob', 'APPROVED'),
-        review(3, 'bob', 'COMMENTED'),
-      ]),
-    ).toEqual({ review: 'approved', approvals: 1 });
-  });
-
-  test('a dismissed review withdraws the verdict', () => {
-    expect(summarizeReviews([review(1, 'bob', 'APPROVED'), review(2, 'bob', 'DISMISSED')])).toEqual({
-      review: 'none',
-      approvals: 0,
     });
   });
 });
@@ -241,6 +198,29 @@ describe('GitHub access', () => {
     );
 
     expect(GitHubConnectionUnavailableError.is(error)).toBe(true);
+  });
+
+  // Another connection would write as someone else.
+  test('fails a write when the token of the first connection is gone, and does not use the next', async () => {
+    for (const lose of ['object', 'value'] as const) {
+      const db = await withConnections(['gho_first', GITHUB_PROVIDER_ID], ['gho_second', GITHUB_PROVIDER_ID]);
+      const [first] = await db.query(Filter.type(Connection.Connection)).run();
+      const token = await Connection.getAccessToken(first).load();
+      if (lose === 'object') {
+        db.remove(token);
+      } else {
+        Obj.update(token, (token) => {
+          token.token = '';
+        });
+      }
+      await db.flush();
+
+      const result = await EffectEx.runPromise(
+        githubWriteCredentials().pipe(Effect.result, Effect.provide(Layer.merge(Database.layer(db), unresolvable))),
+      );
+
+      expect(result._tag === 'Failure' && GitHubConnectionUnavailableError.is(result.failure)).toBe(true);
+    }
   });
 
   // A read goes anonymous, which reaches a public pull request as it would with no connection.

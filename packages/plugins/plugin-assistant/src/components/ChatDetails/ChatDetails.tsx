@@ -80,7 +80,8 @@ export type ChatContextSectionProps = {
   request?: RequestInfo;
 };
 
-const useContextWindowBreakdown = ({
+/** What fills the model's context window for the last request of the chat (or of `messages`), kept up to date. */
+export const useContextWindowBreakdown = ({
   chat,
   objects,
   skills,

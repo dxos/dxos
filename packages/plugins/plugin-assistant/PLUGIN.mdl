@@ -139,6 +139,26 @@ component TracePanel
 ```
 
 ```mdl
+component SessionInspector
+  desc: |
+    Read-only inspector of a space's agents, their sessions and the threads of each, shown by a devtools
+    plugin through the `AssistantSurface.SessionInspector` role.
+  props:
+    space: Space
+  state:
+    selection: agent, session or thread
+  layout: |
+    ┌──────────────┬──────────────────────────────────────────────┐
+    │ ▾ agent      │ Chat  Details  State  Usage  Context  Events │
+    │   ▾ session  ├──────────────────────────────────────────────┤
+    │     main     │ the selected thread in the verbose view,     │
+    │     light    │ or one of the debug views                    │
+    │     subagent │                                              │
+    │ ▸ no agent   │                                              │
+    └──────────────┴──────────────────────────────────────────────┘
+```
+
+```mdl
 component AssistantSettings
   desc: Settings panel for configuring the AI model provider, model defaults, and chat view.
   props:
@@ -265,7 +285,7 @@ feat F-1: AI Chat
   req F-1.10:
     when: a message's text spells out a tag that the thread draws widgets from, such as `<toolkit>`
     then: it shows as text; only the message's own tool calls, cards and requests are drawn as such, and what the
-      reader copies holds the plain tag names [D-95]
+      reader copies holds the plain tag names [D-99]
 ```
 
 ```mdl
@@ -447,6 +467,23 @@ feat F-13: Context window
   req F-13.7: The last request is that of the thread the chat is opened on. A light thread's messages count once it has joined that thread, and a subagent's never do.
   req F-13.8: In code mode, skills whose instructions exceed the engine's budget count by name and description only.
   req F-13.9: An image counts as an image wherever it appears, never as its encoded text.
+```
+
+```mdl
+feat F-14: Session inspector
+  uses: [Chat, Message, SessionInspector]
+
+  req F-14.1: A tree lists the space's agents, each agent's sessions newest first, and each session's threads: main first, then the light, fork and subagent threads in the order they opened. A thread row shows the thread's kind as its icon, named in a tooltip, and its status only while it is running or waiting, or when it failed. Main has failed when its last turn ended in an error, until another turn begins.
+  req F-14.2: Sessions no agent owns are in a group of their own.
+  req F-14.3: A turn on main is part of the main thread and has no row. A thread opened inside another belongs to the outer one, and State lists it.
+  req F-14.4: A session's feed is read once its row is opened or selected, and never before.
+  req F-14.5: Chat shows the messages written in the selected thread in the verbose view, with nothing collapsed. Each message of a session is in exactly one thread. The options the agent offered are shown and cannot be chosen, and an embedded object is shown by name, type and URI, since its own card may edit it.
+  req F-14.6: Details shows the ids, URIs and configuration of the selected agent, session or thread, and the stored object. For a thread it adds kind, status, owner, purpose, when it opened, what it waits on, what it opened beside, where it forks and how it merged.
+  req F-14.7: State shows what the agent decides its next step from (queued prompts, alarms, background tools, open turns, self-wakes, model, every thread) and the processes that work for the session on this device.
+  req F-14.8: Usage lists the tokens of each turn and their total, with the input read from the prompt cache. They are summed from the model calls recorded in the turn's messages.
+  req F-14.9: Context shows the context window breakdown of the thread's last request (F-13), the bound skills and objects, and the tools offered where they are known.
+  req F-14.10: Events shows the raw events of the selection as JSON: the latest ones, and earlier ones on demand.
+  req F-14.11: The inspector never writes to the feed or the database, and never starts an agent.
 ```
 
 ## Acceptance
@@ -1817,7 +1854,52 @@ decision D-94: The breakdown covers one thread's request, puts harness notes it 
 ```
 
 ```mdl
-decision D-95: The thread draws a widget only from a tag that it wrote itself for a block. It adds a random part, new in each session, to the names of its tags, and takes that part out of what the reader copies. A tag that a message's text spells out, such as `<toolkit>`, shows as text.
+decision D-95: A read-only inspector shows every agent, session and thread of a space, with the thread's conversation in the verbose view and the debug information beside it. plugin-assistant owns it and offers it as a surface role; plugin-devtools shows it as a page.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-14.1, F-14.2, F-14.3, F-14.4, F-14.5, F-14.6, F-14.7, F-14.8, F-14.9, F-14.10, F-14.11, SessionInspector]
+  why: The chat model and the trajectory reducers are plugin-assistant's, and a role lets a debugging plugin show the panel without importing them. plugin-assistant cannot add the debug page itself, since plugin-debug already depends on it through plugin-projects.
+  rejected:
+    - Showing the system prompt. Rendering it runs the operations the bound skills' templates call, which a panel that only reads must not do.
+    - Reading the trajectory through the chat's cached view. It stores checkpoints, which is a write.
+```
+
+```mdl
+decision D-96: The inspector's Chat shows what the agent offered with every answer disabled, and an embedded object by name, type and URI rather than by its card. Fills in [D-95].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-14.5, F-14.11, SessionInspector]
+  why: The inspector only reads. Nothing there handles an answer, and the card a plugin gives an object may be a form that saves to it.
+  rejected:
+    - Making the cards read-only. Read-only is a capability of the whole app, not of a part of it.
+```
+
+```mdl
+decision D-97: A thread row in the inspector's tree has a status tag only while the thread is running or waiting, or when it failed, and its kind is the icon alone. Fills in [D-95].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-14.1, SessionInspector]
+  why: A tag with kind and status on every row could not be read at a glance. It repeated the icon and often the label, and marked threads at rest as strongly as the active one.
+  rejected:
+    - A status tag on every row. Idle and done are the normal resting states, and Details shows them.
+```
+
+```mdl
+decision D-98: The inspector shows main as failed when its last turn ended in an error, until another turn begins. Fills in [D-97].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-14.1, SessionInspector]
+  why: Main never ends, so it has no status of its own. Between turns it read as idle, which has no tag, and a failed turn left no mark on its row.
+  rejected:
+    - Failed while any past turn failed. A session that has recovered would be marked for good.
+```
+
+```mdl
+decision D-99: The thread draws a widget only from a tag that it wrote itself for a block. It adds a random part, new in each session, to the names of its tags, and takes that part out of what the reader copies. A tag that a message's text spells out, such as `<toolkit>`, shows as text.
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
