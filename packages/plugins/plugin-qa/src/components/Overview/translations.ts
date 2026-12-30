@@ -5,7 +5,7 @@
 /** The overview's strings, under the plugin's namespace. */
 export const overviewTranslations = {
   'overview.reset-layout.label': 'Reset layout',
-  'overview.tile-latest.label': 'Latest run',
+  'overview.tile-current.label': 'All tests',
   'overview.tile-selected.label': 'Selected run',
   'overview.tile-recent.label': 'Recent runs',
   'overview.tile-broken.label': 'Broken now',
@@ -23,7 +23,11 @@ export const overviewTranslations = {
   'overview.no-trends.message': 'No performance test has enough runs to compare yet.',
   'overview.no-flows.message': 'No spec has a flow.',
   'overview.no-failing-flows.message': 'No flow is failing.',
-  'overview.to-latest.label': 'Back to the latest run',
+  'overview.to-current.label': 'Back to all tests',
+  'overview.current.label_one': 'The last result of each test that ran within a day',
+  'overview.current.label_other': 'The last result of each test that ran within {{count}} days',
+  'overview.current-newest.label': 'Newest run',
+  'overview.current-truncated.label': 'Some tests are missing, since there are too many to count.',
   'overview.run-bars.label': 'Failed and flaky per run, above those that passed',
   'overview.run-changes.label': 'Compared with the previous result of each test',
   'overview.run-same.label': 'Same as the previous result of each test',

@@ -4,6 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
+import { CURRENT_DAYS, countCurrent, lastResults } from '../current.ts';
 import { type Demo, takePage } from '../demos.ts';
 import { reportId } from '../identity.ts';
 import { buildMatrix, summarizeReport, summarizeRun, toCell, toRows } from '../matrix.ts';
@@ -510,6 +511,19 @@ export const makeMemoryClient = (reports: readonly RunReport[]): QaService.Reade
           since,
           readAt: new Date(LAST_RUN).toISOString(),
           truncated: tests.length > MAX_TEST_TOTALS,
+        };
+      }),
+    getCurrentCounts: ({ branch, days = CURRENT_DAYS }) =>
+      Effect.sync(() => {
+        const from = new Date(LAST_RUN - days * DAY).toISOString();
+        const recent = rows.filter(
+          (row) => row.run_started_at > from && (branch === undefined || row.branch === branch),
+        );
+        return {
+          ...countCurrent(lastResults(recent)),
+          days,
+          readAt: new Date(LAST_RUN).toISOString(),
+          truncated: false,
         };
       }),
     listDemos: ({ limit = 50, before }) =>

@@ -4,6 +4,7 @@
 
 import React, { type ReactNode, useMemo, useRef } from 'react';
 
+import { type CurrentCounts } from '@dxos/qa';
 import { Board, type Layout as BoardLayout, CELL_GAP, fitBoard, useWidthRem } from '@dxos/react-ui-board';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
@@ -18,7 +19,7 @@ import { type DashboardProps, type Design, type Flow, type Selection } from '#mo
 import { QaNamespace } from '../../namespace.ts';
 import { type Tile, TILES, overviewLayout } from './layout.ts';
 import { type LineContext, LineList } from './LineList.tsx';
-import { Calm, Flows, LatestRun, Packages, RecentRuns, Trends } from './tiles.tsx';
+import { Calm, CurrentTests, Flows, Packages, RecentRuns, SelectedRun, Trends } from './tiles.tsx';
 import { SECTIONS, overviewOf } from './triage.ts';
 
 const MIN_TILE = { minW: 3, minH: 2 };
@@ -33,6 +34,8 @@ export type OverviewProps = Pick<DashboardProps, 'matrix' | 'selection' | 'onSel
   onRunChange: (runId: string | undefined) => void;
   /** Leads to another dashboard, at a node of its tree. */
   onOpen: (design: Design, nodeId?: string) => void;
+  /** How every test last went; `problem` says why that is not known. */
+  current: { counts?: CurrentCounts; problem?: string };
   /** At the end of the toolbar. */
   actions?: ReactNode;
 };
@@ -46,7 +49,7 @@ type TileContent = {
   body: ReactNode;
 };
 
-/** How testing goes: the latest run, what needs attention, and how packages and flows do, on a board of tiles. */
+/** How testing goes: how every test last went, what needs attention, and how packages and flows do, on a board of tiles. */
 export const Overview = ({
   matrix: results,
   flows,
@@ -57,6 +60,7 @@ export const Overview = ({
   selection,
   onSelectionChange,
   onOpen,
+  current,
   actions,
 }: OverviewProps) => {
   const { t } = useTranslation(QaNamespace.key);
@@ -67,7 +71,6 @@ export const Overview = ({
   const runId = selection?.runId ?? ownRunId;
   const found = runs.findIndex(({ run }) => run.id === runId);
   const selectedRun = found >= 0 ? found : undefined;
-  const shown = selectedRun ?? runs.length - 1;
 
   const handleSelect = (next: Selection | undefined) => {
     onRunChange(next?.runId ?? ownRunId);
@@ -108,22 +111,22 @@ export const Overview = ({
   };
   const tiles: Record<Tile, TileContent> = {
     latest: {
-      title: t(selectedRun === undefined ? 'overview.tile-latest.label' : 'overview.tile-selected.label'),
+      title: t(selectedRun === undefined ? 'overview.tile-current.label' : 'overview.tile-selected.label'),
       actions: selectedRun !== undefined && (
         <Button.Root
           variant='ghost'
           size='sm'
           icon='ph--skip-forward--regular'
           iconOnly
-          label={t('overview.to-latest.label')}
+          label={t('overview.to-current.label')}
           onClick={() => handleSelectRun(undefined)}
         />
       ),
       body:
-        runs.length === 0 ? (
-          noRuns
+        selectedRun === undefined ? (
+          <CurrentTests {...current} />
         ) : (
-          <LatestRun matrix={matrix} shown={shown} totals={totals[shown]} change={changes[shown]} />
+          <SelectedRun matrix={matrix} shown={selectedRun} totals={totals[selectedRun]} change={changes[selectedRun]} />
         ),
     },
     recent: {

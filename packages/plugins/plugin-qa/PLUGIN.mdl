@@ -313,9 +313,12 @@ feat F-6: The dashboards of the QA service
     the deployed service and can be changed. The form reads one run with them, and refuses a wrong address or token with the reason.
   req F-6.2: A space with such a connection has a section “Development” in its navigation tree, with the overview,
     named “Testing”, and Tests, Flows and Demos under it. They go when the connection goes. No object is created.
-  req F-6.3: The overview is a board of tiles that the viewer moves and resizes, as a portfolio's is: the latest run,
+  req F-6.3: The overview is a board of tiles that the viewer moves and resizes, as a portfolio's is: all tests by their last result,
     the recent runs, what is broken, flaky, worse and better now, the trends that moved most, the packages and the
     flows. The layout is kept for each viewer, and tiles stack in one column where the plank is narrow.
+  req F-6.33: The first tile counts all tests of main as failed, flaky, passed or skipped, each by its last result, in whichever
+    run that was. It says how many days a test counts after it last ran, and when the newest run was. With a run chosen, it is of that run.
+  req F-6.34: A service without these counts leaves the reason in the tile, and the others work.
   req F-6.4: Tests and Flows are each one table over the full width, whose rows are a tree: of the tests by where their
     code is, and by the flows of the specs. There is no second list beside it.
   req F-6.5: A toggle sets what the columns are: the runs, with one measure in all of them, or the metrics, with the
@@ -349,7 +352,7 @@ feat F-6: The dashboards of the QA service
   req F-6.22: What was read is kept while the app is open: going back to a dashboard shows it at once, and reads it
     again behind that when it is older than two minutes. The view says when it was read and can be refreshed.
   req F-6.23: A demo is shown under the flow it names, to be watched. It says nothing of whether the flow works, and a
-    run with only demos is never the latest run.
+    demo is in no count of tests.
   req F-6.6: Selecting a test in any of them opens its detail beside it: its history, stages, budgets, artifacts and
     where it ran. A narrow plank shows the detail in place of the dashboard until it is closed.
   req F-6.7: A failed read says why and offers a retry.
@@ -1200,6 +1203,23 @@ decision D-47: A page opened from the overview keeps the viewer's own choice of 
   for: user:dmaretskyi
   affects: [F-6.32]
   why: What the overview shows has run on main, so the page need not show every branch to have it.
+```
+
+```mdl
+decision D-48: The first tile shows every test by its last result, instead of the latest run.
+  date: 2026-12-30
+  by: user:dmaretskyi
+  affects: [F-6.3, F-6.33]
+  why: One kind of run in isolation is not useful.
+```
+
+```mdl
+decision D-49: The service counts the tests, and the dashboard does not count them from its matrix. Fills in [D-48].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.33, F-6.34]
+  why: A matrix holds 20,000 rows, and one full run of main has more tests.
 ```
 
 ---

@@ -296,7 +296,8 @@ feat F-4: Store reports
 
 ```mdl
 feat F-5: Answer the questions a dashboard asks
-  uses: [QaService.getMatrix, QaService.getHistory, QaService.getRun, QaService.getTestTotals, QaService.listDemos]
+  uses: [QaService.getMatrix, QaService.getHistory, QaService.getRun, QaService.getTestTotals, QaService.getCurrentCounts,
+    QaService.listDemos]
 
   req F-5.1: When was this test passing, and when was it failing? `getHistory` returns one test's results over runs,
     newest first, with its stages.
@@ -317,6 +318,12 @@ feat F-5: Answer the questions a dashboard asks
     artifact links. A performance test that has a recording is not a demo.
   req F-5.9: A page of demos ends with a whole run, so it can hold a few more than its limit, and the start of its last run
     asks for the next page without a gap.
+  req F-5.10: How do all tests stand now? `getCurrentCounts` counts every test once, by its last result, in whichever run that was.
+    Demos are not counted.
+  req F-5.11: A test that was removed or renamed is not counted once its file ran again without it, for the same kind of test and
+    the same variant. A test whose whole file is gone is not counted from `CURRENT_DAYS`, 7 days, after it last ran.
+  req F-5.12: For this a run counts as one, from the time its first report started: its parts start minutes apart, and one file can be
+    in several of them.
 ```
 
 ```mdl
@@ -364,9 +371,17 @@ service QaService
     QaService.getMatrix(query: MatrixQuery) → Matrix                   # `read`
     QaService.getHistory(query: HistoryQuery) → History | null         # `read`; null when no row names the test
     QaService.getTestTotals(query: TestTotalsQuery) → TestTotalsList   # `read`
+    QaService.getCurrentCounts(query: CurrentCountsQuery) → CurrentCounts   # `read`
     QaService.listDemos(query: DemosQuery) → { demos: Demo[] }         # `read`; newest first
     QaService.listCommits(query: CommitsQuery) → { commits: Commit[] } # `read`; first parents from the head, newest first
   note: The scope after each method is the one its token needs. A `write` token may also read.
+```
+
+```mdl
+type CurrentCountsQuery
+  fields:
+    branch?: string
+    days?: number              # 7 when absent, 90 at most
 ```
 
 ```mdl
@@ -587,6 +602,17 @@ type TestTotalsList
 ```
 
 ```mdl
+type CurrentCounts
+  desc: The tests that exist, by how each went when it last ran.
+  fields:
+    counts: Counts
+    newestAt?: string          # when the newest run in it started
+    days: number               # how many days a test counts after it last ran
+    readAt: string             # when the data was read
+    truncated: boolean         # over 100,000 tests, or reports that could not all be read
+```
+
+```mdl
 type TestTotals
   desc: One test, summed over runs. Its stages are not in it.
   fields:
@@ -657,6 +683,7 @@ What expires, and when. "Kept" is `RETENTION_DAYS`, 90 days by default.
 | `getMatrix`  | D1 `reports` for the runs, Basin for the rows, R2 for reports not in Basin yet [F-5.4]  |
 | `getHistory` | as `getMatrix`                                                                          |
 | `getTestTotals` | Basin, which sums the rows; and as `getMatrix` for the runs with reports not in Basin yet |
+| `getCurrentCounts` | D1 `reports` for the runs, then as `getTestTotals`                                 |
 | `listDemos`  | Basin for which reports have demos, then as `getRun`                                    |
 
 ### D1: the `qa` database
@@ -1624,4 +1651,33 @@ decision D-72: The login sends the token only over https, or to the same machine
   for: user:dmaretskyi
   affects: [op:login]
   why: Over plain http, anyone on the network can read the token, also when the service then refuses it.
+```
+
+```mdl
+decision D-73: The state of all tests is each test's last result, whichever run it is from, and not that of one run.
+  date: 2026-12-30
+  by: user:dmaretskyi
+  affects: [F-5.10]
+  why: One kind of run in isolation is not useful.
+```
+
+```mdl
+decision D-74: A test counts as removed once its file ran again without it, and otherwise 7 days after it last ran. Fills in [D-73].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.11, F-5.12]
+  why: Between two full runs of main every test that went was removed from a file that still ran. All tests run on weekdays only, and
+    at times a day is missed, so fewer days would drop tests that exist.
+  rejected: Dropping what the last full run did not have, which hides a package whose tests could not start; the time of a report
+    in place of its run's, which drops tests of a file that is split over the parts of a run.
+```
+
+```mdl
+decision D-75: `getCurrentCounts` answers with counts and not with the tests. Fills in [D-73].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.10, QaService]
+  why: There are more tests than one answer of `getTestTotals` holds, and a dashboard needs four numbers.
 ```

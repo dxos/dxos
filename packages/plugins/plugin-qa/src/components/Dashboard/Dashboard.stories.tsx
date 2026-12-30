@@ -70,7 +70,7 @@ export const Demos: Story = {
   args: { design: 'demos', client: { ...seedClient, getMatrix: () => Effect.never } },
 };
 
-/** Newer runs of another branch are not on the overview, whose latest run is that of main. */
+/** Newer runs of another branch, where everything fails, are not on the overview. */
 export const OnlyMain: Story = {
   args: {
     design: 'overview',
@@ -80,15 +80,20 @@ export const OnlyMain: Story = {
         const startedAt = new Date(Date.parse(report.run.startedAt) + 60_000).toISOString();
         return [
           report,
-          { ...report, id, run: { ...report.run, id, startedAt }, source: { ...report.source, branch: 'feature' } },
+          {
+            ...report,
+            id,
+            run: { ...report.run, id, startedAt },
+            source: { ...report.source, branch: 'feature' },
+            tests: report.tests.map((test) => ({ ...test, status: 'failed' as const })),
+          },
         ];
       }),
     ),
   },
   play: async ({ canvasElement }) => {
     const latest = await within(canvasElement).findByTestId('qa.overview.latest');
-    await expect(await within(latest).findByText('main')).toBeInTheDocument();
-    await expect(within(latest).queryByText('feature')).toBeNull();
+    await expect(await within(latest).findByTestId('qa.overview.count.failed')).toHaveTextContent(/^Failed1$/);
   },
 };
 

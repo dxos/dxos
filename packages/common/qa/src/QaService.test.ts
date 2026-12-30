@@ -57,6 +57,9 @@ describe('QaService over HTTP', () => {
     expect(await EffectEx.runPromise(remote.getTestTotals({ since }))).toEqual(
       await EffectEx.runPromise(memory.getTestTotals({ since })),
     );
+    expect(await EffectEx.runPromise(remote.getCurrentCounts({}))).toEqual(
+      await EffectEx.runPromise(memory.getCurrentCounts({})),
+    );
   });
 
   test('what is not there is null', async ({ expect }) => {

@@ -4,11 +4,12 @@
 
 import React, { type PropsWithChildren, useMemo, useState } from 'react';
 
-import { type Matrix } from '@dxos/qa';
+import { type CurrentCounts, type Matrix } from '@dxos/qa';
 import { Dashboard } from '@dxos/react-ui-dashboard';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Listbox from '@dxos/react-ui/Listbox';
+import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import * as Typography from '@dxos/react-ui/Typography';
 import { mx } from '@dxos/ui-theme';
@@ -43,10 +44,69 @@ export const Calm = ({ children }: PropsWithChildren) => (
 
 Calm.displayName = 'Calm';
 
-export type LatestRunProps = { matrix: Matrix; shown: number; totals: RunTotals; change?: RunTotals };
+type CountsProps = { totals: RunTotals; change?: RunTotals };
+
+const Counts = ({ totals, change }: CountsProps) => {
+  const { t } = useTranslation(QaNamespace.key);
+  return (
+    <Dashboard.Stats classNames='grid-cols-2 @sm:grid-cols-4'>
+      {COUNTED.map((status) => (
+        <Dashboard.Stat key={status} data-testid={`qa.overview.count.${status}`}>
+          <Dashboard.StatLabel classNames='flex items-center gap-1'>
+            <StatusMark status={status} size='xs' />
+            <span className='truncate'>{t(`overview.${status}.label`)}</span>
+          </Dashboard.StatLabel>
+          <Layout.Flex align='baseline' gap='sm'>
+            <Dashboard.StatValue
+              value={totals[status]}
+              classNames={mx('tabular-nums', totals[status] === 0 && 'text-fg-muted')}
+            />
+            {change && change[status] !== 0 && (
+              <span className='text-sm tabular-nums text-fg-muted'>{signed(change[status])}</span>
+            )}
+          </Layout.Flex>
+        </Dashboard.Stat>
+      ))}
+    </Dashboard.Stats>
+  );
+};
+
+export type CurrentTestsProps = { counts?: CurrentCounts; problem?: string };
+
+/** Every test by how it last went, whichever run that was. */
+export const CurrentTests = ({ counts: current, problem }: CurrentTestsProps) => {
+  const { t } = useTranslation(QaNamespace.key);
+  if (!current) {
+    return problem === undefined ? (
+      <Status.Skeleton classNames='h-16' />
+    ) : (
+      <span className='text-sm text-fg-muted' data-testid='qa.overview.current.problem'>
+        {problem}
+      </span>
+    );
+  }
+  const { counts, newestAt, days, readAt, truncated } = current;
+  return (
+    <>
+      <span className='shrink-0 truncate text-xs text-fg-muted'>{t('overview.current.label', { count: days })}</span>
+      {newestAt !== undefined && (
+        <Layout.Flex align='center' gap='xs' classNames='shrink-0 text-xs whitespace-nowrap text-fg-muted'>
+          <span>{t('overview.current-newest.label')}</span>
+          <Typography.Timestamp date={newestAt} now={new Date(readAt)} variant='relative' />
+        </Layout.Flex>
+      )}
+      <Counts totals={counts} />
+      {truncated && <span className='text-xs text-fg-muted'>{t('overview.current-truncated.label')}</span>}
+    </>
+  );
+};
+
+CurrentTests.displayName = 'CurrentTests';
+
+export type SelectedRunProps = { matrix: Matrix; shown: number; totals: RunTotals; change?: RunTotals };
 
 /** A run in words and numbers. */
-export const LatestRun = ({ matrix: { runs, readAt }, shown, totals, change }: LatestRunProps) => {
+export const SelectedRun = ({ matrix: { runs, readAt }, shown, totals, change }: SelectedRunProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const { run, source } = runs[shown];
   return (
@@ -62,25 +122,7 @@ export const LatestRun = ({ matrix: { runs, readAt }, shown, totals, change }: L
         <Typography.Timestamp date={run.startedAt} now={new Date(readAt)} variant='relative' />
       </Layout.Flex>
       <RunCommit source={source} classNames='max-w-full shrink-0 truncate whitespace-nowrap text-xs text-fg-muted' />
-      <Dashboard.Stats classNames='grid-cols-2 @sm:grid-cols-4'>
-        {COUNTED.map((status) => (
-          <Dashboard.Stat key={status} data-testid={`qa.overview.count.${status}`}>
-            <Dashboard.StatLabel classNames='flex items-center gap-1'>
-              <StatusMark status={status} size='xs' />
-              <span className='truncate'>{t(`overview.${status}.label`)}</span>
-            </Dashboard.StatLabel>
-            <Layout.Flex align='baseline' gap='sm'>
-              <Dashboard.StatValue
-                value={totals[status]}
-                classNames={mx('tabular-nums', totals[status] === 0 && 'text-fg-muted')}
-              />
-              {change && change[status] !== 0 && (
-                <span className='text-sm tabular-nums text-fg-muted'>{signed(change[status])}</span>
-              )}
-            </Layout.Flex>
-          </Dashboard.Stat>
-        ))}
-      </Dashboard.Stats>
+      <Counts totals={totals} change={change} />
       {change && (
         <span className='truncate text-xs text-fg-muted'>
           {COUNTED.some((status) => change[status] !== 0)
@@ -92,7 +134,7 @@ export const LatestRun = ({ matrix: { runs, readAt }, shown, totals, change }: L
   );
 };
 
-LatestRun.displayName = 'LatestRun';
+SelectedRun.displayName = 'SelectedRun';
 
 export type RecentRunsProps = {
   matrix: Matrix;

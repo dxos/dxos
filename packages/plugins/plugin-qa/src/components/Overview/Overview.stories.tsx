@@ -18,12 +18,12 @@ import { translations } from '#translations';
 import { seedClient, seedFlows } from '../../testing/seed.ts';
 import { CommitsProvider } from '../Commits/index.ts';
 import { overviewLayout } from './layout.ts';
-import { Overview } from './Overview.tsx';
+import { Overview, type OverviewProps } from './Overview.tsx';
 import { triage } from './triage.ts';
 
-type StoryArgs = { matrix: () => Matrix; selection?: Selection };
+type StoryArgs = { matrix: () => Matrix; selection?: Selection } & Pick<OverviewProps, 'current'>;
 
-const DefaultStory = ({ matrix: read, selection: selected }: StoryArgs) => {
+const DefaultStory = ({ matrix: read, selection: selected, current }: StoryArgs) => {
   const [matrix] = useState(read);
   const [selection, setSelection] = useState(selected);
   const [runId, setRunId] = useState<string>();
@@ -41,6 +41,7 @@ const DefaultStory = ({ matrix: read, selection: selected }: StoryArgs) => {
           selection={selection}
           onSelectionChange={setSelection}
           onOpen={() => {}}
+          current={current}
         />
       </CommitsProvider>
     </Dnd.Root>
@@ -98,20 +99,45 @@ const meta = {
   render: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { layout: 'fullscreen', translations },
-  args: { matrix: readSeed },
+  args: { matrix: readSeed, current: { counts: Effect.runSync(seedClient.getCurrentCounts({})) } },
 } satisfies Meta<StoryArgs>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** The demo recorded after the last nightly is not the latest run. */
+/** Every test by its last result; the demo recorded after the last nightly is not one. */
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const latest = await canvas.findByTestId('qa.overview.latest');
     await expect(within(latest).getByTestId('qa.overview.count.failed')).toHaveTextContent('1');
     await expect(canvas.queryByText('Work through a test plan')).toBeNull();
+  },
+};
+
+/** The service is older than the dashboard, or did not answer: the other tiles still work. */
+export const WithoutCounts: Story = {
+  args: { current: { problem: 'The QA service is at another version.' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('qa.overview.current.problem')).toHaveTextContent('another version');
+    await expect(canvas.getByTestId('qa.overview.packages')).toHaveTextContent('echo-client');
+  },
+};
+
+/** As many tests as the repository has. */
+export const ManyTests: Story = {
+  args: {
+    current: {
+      counts: {
+        counts: { failed: 9, flaky: 0, passed: 27_907, skipped: 609 },
+        newestAt: '2026-12-23T17:00:00.000Z',
+        days: 7,
+        readAt: '2026-12-24T02:00:00.000Z',
+        truncated: false,
+      },
+    },
   },
 };
 
@@ -125,8 +151,8 @@ export const Selected: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'Back to the latest run' }));
-    await expect(await canvas.findByText('Latest run')).toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Back to all tests' }));
+    await expect(await canvas.findByText('All tests')).toBeInTheDocument();
   },
 };
 
