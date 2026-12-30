@@ -13,7 +13,7 @@ import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Obj, Ref, Registry, Type } from '@dxos/echo';
-import { DXN } from '@dxos/keys';
+import { DXN, EntityId } from '@dxos/keys';
 import { ContentBlock, Task } from '@dxos/types';
 
 export const CreateChat = Operation.make({
@@ -173,6 +173,33 @@ export const RunPromptInChat = Operation.make({
     withhold: Schema.optional(Schema.Array(Operation.MutationAnnotation.schema)),
   }),
   output: Schema.Void,
+});
+
+/**
+ * Sends a prompt or an event to a chat and returns what the agent answered once its turn has settled. Takes and returns
+ * plain data, as its caller is another process (`dx session prompt`).
+ */
+export const SendToSession = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistant.sendToSession'),
+    name: 'Send to Session',
+    icon: 'ph--chat-text--regular',
+    // As for `RunPromptInChat`.
+    skipRegistry: true,
+  },
+  services: [Database.Service, Agent.Service],
+  input: Schema.Struct({
+    /** Object id of the chat. */
+    session: EntityId,
+    /** What is sent, as text. */
+    prompt: Schema.String,
+    /** The prompt reports something that happened, rather than being what the reader says. */
+    event: Schema.optional(Schema.Boolean),
+  }),
+  output: Schema.Struct({
+    /** The last thing the agent said; absent when it said nothing. */
+    answer: Schema.optional(Schema.String),
+  }),
 });
 
 /**

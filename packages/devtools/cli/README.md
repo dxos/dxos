@@ -40,6 +40,21 @@ DX_HOST=composer dx space list                # The desktop app. Other builds: c
 
 How it works: [`@dxos/host-bridge`](../../sdk/host-bridge/README.md). For agents: the `composer-cli` skill.
 
+## Prompt a chat of an open Composer app
+
+`dx session prompt` sends a prompt to a chat, waits until the agent has finished its turn, and prints what it answered.
+The agent runs in the app, with the app's tools and machine, and the chat shows the turn as it happens.
+
+```bash
+export DX_HOST=http://localhost:5173
+dx session prompt <chat id> "Run the tests." --space-id <id>
+dx session prompt <chat id> --space-id <id> --file prompt.md     # or pipe the prompt on stdin
+dx session prompt <chat id> --space-id <id> --event "CI failed."  # something that happened, not something you say
+```
+
+Interrupting the command stops the wait, not the agent. It fails when the page reloads or closes; the agent resumes with
+the app, so read the chat before you send the prompt again.
+
 ## Run code-mode programs
 
 `dx eval` runs a program against a space in the dialect a code-mode agent writes for its `eval` tool,

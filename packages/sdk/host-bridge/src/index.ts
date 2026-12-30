@@ -12,3 +12,9 @@ export {
   registerTauriHost,
   serveConnection,
 } from './app/index.ts';
+export {
+  HostOperationError,
+  type HostOperationRequest,
+  type InvokeOperation,
+  invokeHostOperation,
+} from './operation-rpc.ts';
