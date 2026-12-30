@@ -4,6 +4,7 @@
 
 import { describe, it, test } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Atom from 'effect/reactivity/Atom';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
@@ -51,6 +52,27 @@ describe('threads', () => {
       const items: readonly Obj.Unknown[] = yield* TrajectoryStore.read(feed);
       const { lanes } = registry.get(makeSessionTrajectory(Atom.make(items)).view);
       expect(listThreads(lanes)).toEqual([{ kind: 'main', status: 'running' }]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('main has failed from a turn that ended in an error until the next turn', ({ expect }) =>
+    Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const readMain = Effect.gen(function* () {
+        const items: readonly Obj.Unknown[] = yield* TrajectoryStore.read(feed);
+        const { lanes } = AtomRegistry.make().get(makeSessionTrajectory(Atom.make(items)).view);
+        return listThreads(lanes).map(({ kind, status }) => [kind, status]);
+      });
+
+      yield* TrajectoryStore.appendExchange(feed, { prompt: 'hello', reply: 'hi' });
+      const turn = yield* TrajectoryStore.beginTurn(feed);
+      yield* TrajectoryStore.endTurn(feed, turn, Exit.fail('No connection.'));
+      expect(yield* readMain).toEqual([['main', 'failed']]);
+
+      const retry = yield* TrajectoryStore.beginTurn(feed);
+      expect(yield* readMain).toEqual([['main', 'running']]);
+      yield* TrajectoryStore.endTurn(feed, retry, Exit.void);
+      expect(yield* readMain).toEqual([['main', 'idle']]);
     }).pipe(Effect.provide(TestLayer)),
   );
 

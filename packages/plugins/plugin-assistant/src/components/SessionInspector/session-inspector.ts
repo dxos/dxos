@@ -17,7 +17,7 @@ export type InspectorSelection =
   /** A thread of a session; the main one has no `thread`. */
   | { readonly kind: 'thread'; readonly session: string; readonly thread?: Trajectory.ThreadId };
 
-/** How a thread is doing; `idle` is the main thread between turns, which nothing ever ends. */
+/** How a thread is doing; `idle` is the main thread between turns, unless the last of them failed. */
 export type ThreadRowStatus = Reducer.LaneStatus | 'idle';
 
 /** One thread of a session, as the tree lists it. */
@@ -178,12 +178,11 @@ export const buildInspectorTree = ({
  * opened inside another belongs to the outer one, as in the chat.
  */
 export const listThreads = (lanes: readonly Reducer.Lane[]): readonly ThreadRow[] => {
-  const isActive = ({ status }: Reducer.Lane) => status === 'running' || status === 'waiting';
+  const turns = lanes.filter(({ kind }) => kind === 'turn');
+  const active = turns.findLast(({ status }) => status === 'running' || status === 'waiting');
+  const ended = turns.at(-1)?.status === 'failed' ? 'failed' : 'idle';
   return [
-    {
-      kind: 'main',
-      status: lanes.findLast((lane) => lane.kind === 'turn' && isActive(lane))?.status ?? 'idle',
-    },
+    { kind: 'main', status: active?.status ?? ended },
     ...lanes.flatMap(({ id, kind, status, purpose }): ThreadRow[] =>
       kind === 'turn' ? [] : [{ id, kind, status, ...(purpose !== undefined ? { purpose } : {}) }],
     ),

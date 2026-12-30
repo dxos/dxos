@@ -469,7 +469,7 @@ feat F-13: Context window
 feat F-14: Session inspector
   uses: [Chat, Message, SessionInspector]
 
-  req F-14.1: A tree lists the space's agents, each agent's sessions newest first, and each session's threads: main first, then the light, fork and subagent threads in the order they opened. A thread row shows the thread's kind as its icon, named in a tooltip, and its status only while it is running or waiting, or when it failed.
+  req F-14.1: A tree lists the space's agents, each agent's sessions newest first, and each session's threads: main first, then the light, fork and subagent threads in the order they opened. A thread row shows the thread's kind as its icon, named in a tooltip, and its status only while it is running or waiting, or when it failed. Main has failed when its last turn ended in an error, until another turn begins.
   req F-14.2: Sessions no agent owns are in a group of their own.
   req F-14.3: A turn on main is part of the main thread and has no row. A thread opened inside another belongs to the outer one, and State lists it.
   req F-14.4: A session's feed is read once its row is opened or selected, and never before.
@@ -1862,7 +1862,7 @@ decision D-95: A read-only inspector shows every agent, session and thread of a 
 ```
 
 ```mdl
-decision D-96: The inspector's Chat shows what the agent offered with every answer disabled, and an embedded object by name, type and URI rather than by its card.
+decision D-96: The inspector's Chat shows what the agent offered with every answer disabled, and an embedded object by name, type and URI rather than by its card. Fills in [D-95].
   date: 2026-12-29
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1873,7 +1873,7 @@ decision D-96: The inspector's Chat shows what the agent offered with every answ
 ```
 
 ```mdl
-decision D-97: A thread row in the inspector's tree has a status tag only while the thread is running or waiting, or when it failed, and its kind is the icon alone.
+decision D-97: A thread row in the inspector's tree has a status tag only while the thread is running or waiting, or when it failed, and its kind is the icon alone. Fills in [D-95].
   date: 2026-12-30
   by: agent:claude-code
   for: user:dmaretskyi
