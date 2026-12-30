@@ -3,4 +3,5 @@
 //
 
 export * as CodingCapabilities from './CodingCapabilities.ts';
+export * as CodingOperation from './CodingOperation.ts';
 export * as State from './State.ts';

@@ -24,7 +24,10 @@ export const composerTurnProducer =
     codeModeTurnProducer: MakeTurnProducer | undefined,
   ): MakeTurnProducer =>
   (sessionOptions) => {
-    const options = { ...sessionOptions, defaultSkills: sessionDefaultSkills };
+    const options = {
+      ...sessionOptions,
+      defaultSkills: sessionDefaultSkills(manager.getAll(AssistantCapabilities.DefaultSkill)),
+    };
     // An engine contributed for the whole app (evals, stories) takes precedence over the settings.
     const [contributed] = manager.getAll(AssistantCapabilities.AgentTurnProducer);
     if (contributed) {

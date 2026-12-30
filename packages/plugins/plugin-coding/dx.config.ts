@@ -26,7 +26,8 @@ const config: Plugin.PluginConfig = Plugin.config({
     name: 'Coding',
     author: 'DXOS',
     description: trim`
-      Gives a project, or a single chat, a folder on this computer for its agents to work in.
+      Gives a project, or a single chat, a folder on this computer for its agents to work in, and has them follow the
+      instructions and skills of the repository there.
     `,
     source: 'https://github.com/dxos/dxos/tree/main/packages/plugins/plugin-coding',
     icon: { key: 'ph--folder-simple--regular', hue: 'amber' },
@@ -58,6 +59,10 @@ const config: Plugin.PluginConfig = Plugin.config({
       },
       () => import('./src/capabilities/migrate-project-folders.ts', { with: { type: 'module-url' } }),
     ),
+    AppCapability.operationHandler(
+      () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
+      { activatesOn: ActivationEvents.Idle },
+    ),
     AppCapability.pluginAsset({
       pluginId: CodingNamespace.key,
       path: 'PLUGIN.mdl',
@@ -74,9 +79,22 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/project-config.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
+      'Repository',
+      // An EDGE worker has no machine with a folder on it.
+      {
+        provides: [AssistantCapabilities.HarnessExtension, AssistantCapabilities.DefaultSkill],
+        activatesOn: ActivationEvents.Startup,
+        environments: ['browser', 'node', 'tauri'],
+      },
+      () => import('./src/capabilities/repository.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
       'SessionAspect',
       { provides: [AssistantCapabilities.SessionAspect], activatesOn: ActivationEvents.Startup },
       () => import('./src/capabilities/session-aspect.ts', { with: { type: 'module-url' } }),
+    ),
+    AppCapability.skillDefinition(
+      () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
       'State',

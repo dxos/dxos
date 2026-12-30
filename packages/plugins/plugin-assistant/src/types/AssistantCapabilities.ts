@@ -16,6 +16,7 @@ import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
 import type * as ComputeAgent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';
 import type * as Process from '@dxos/compute/Process';
+import type * as Skill from '@dxos/compute/Skill';
 import { type Database, type Obj, type Ref, type Registry } from '@dxos/echo';
 import type { DXN } from '@dxos/keys';
 import { type Message } from '@dxos/types';
@@ -175,6 +176,14 @@ export const SessionProcess = Capability.make<SessionProcessDefinition>()(
  */
 export const HarnessExtension = Capability.make<Extension.Definition>()(
   `${AssistantNamespace.key}.capability.harnessExtension`,
+);
+
+/**
+ * A skill every session Composer's own engine runs on this device has unless its reader turned it off, as the Skill
+ * Manager is. Named by its key; the plugin contributes the skill itself as an `AppCapabilities.SkillDefinition`.
+ */
+export const DefaultSkill = Capability.make<Pick<Skill.Definition, 'key'>>()(
+  `${AssistantNamespace.key}.capability.defaultSkill`,
 );
 
 /** An aspect of a chat that one made from it, by a fork or a delegation, takes over; see `Agent.SessionAspect`. */

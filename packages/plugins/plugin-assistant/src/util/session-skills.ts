@@ -8,8 +8,8 @@ import { Ref } from '@dxos/echo';
 
 /**
  * Skills every session has unless its reader turned them off, whatever created it (a chat, a meeting, a routine, a
- * thread): without the Skill Manager an agent cannot find the skills it was not started with.
+ * thread): the Skill Manager, without which an agent cannot find the skills it was not started with, and those plugins
+ * contribute as an `AssistantCapabilities.DefaultSkill`.
  */
-export const sessionDefaultSkills: readonly Ref.Ref<Skill.Skill>[] = [
-  Ref.fromURI(Skill.registryURI(SkillManagerSkill.key)),
-];
+export const sessionDefaultSkills = (contributed: readonly Pick<Skill.Definition, 'key'>[]): Ref.Ref<Skill.Skill>[] =>
+  [SkillManagerSkill, ...contributed].map(({ key }) => Ref.fromURI(Skill.registryURI(key)));

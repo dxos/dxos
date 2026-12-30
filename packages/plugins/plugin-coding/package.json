@@ -2,7 +2,7 @@
   "name": "@dxos/plugin-coding",
   "version": "0.17.0",
   "private": true,
-  "description": "Gives projects and chats a folder on this computer to work in.",
+  "description": "Gives projects and chats a folder on this computer to work in, and has chats follow the repository there.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
   "repository": {
@@ -31,6 +31,16 @@
       "node": "./dist/lib/CodingPlugin.node.mjs",
       "default": "./dist/lib/CodingPlugin.mjs"
     },
+    "#operations": {
+      "source": "./src/operations/index.ts",
+      "types": "./dist/types/src/operations/index.d.ts",
+      "default": "./dist/lib/operations.mjs"
+    },
+    "#skills": {
+      "source": "./src/skills/index.ts",
+      "types": "./dist/types/src/skills/index.d.ts",
+      "default": "./dist/lib/skills.mjs"
+    },
     "#translations": {
       "source": "./src/translations.ts",
       "types": "./dist/types/src/translations.d.ts",
@@ -53,6 +63,11 @@
       "source": "./src/types/CodingCapabilities.ts",
       "types": "./dist/types/src/types/CodingCapabilities.d.ts",
       "import": "./dist/lib/CodingCapabilities.mjs"
+    },
+    "./CodingOperation": {
+      "source": "./src/types/CodingOperation.ts",
+      "types": "./dist/types/src/types/CodingOperation.d.ts",
+      "import": "./dist/lib/CodingOperation.mjs"
     },
     "./CodingPlugin": {
       "source": "./dx.config.ts",
@@ -88,10 +103,13 @@
   "dependencies": {
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
+    "@dxos/assistant": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/echo": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/errors": "workspace:*",
+    "@dxos/halo": "workspace:*",
+    "@dxos/keys": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
@@ -100,11 +118,14 @@
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
     "@dxos/util": "workspace:*",
-    "@effect/atom-react": "catalog:"
+    "@effect/atom-react": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
+    "@dxos/agent-runtime": "workspace:*",
     "@dxos/ai": "workspace:*",
     "@dxos/client": "workspace:*",
+    "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",

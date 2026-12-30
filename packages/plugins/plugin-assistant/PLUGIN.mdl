@@ -298,6 +298,7 @@ feat F-3: Skill System
   req F-3.6:
     when: the user turns the SkillManager skill off for a conversation
     then: that conversation's agent no longer has it
+  req F-3.7: A plugin can name more skills that every such session has, which the user can turn off in the same way.
 ```
 
 ```mdl
@@ -1829,6 +1830,18 @@ decision D-96: A plugin names the parts of a chat that a fork or a delegation ta
   rejected:
     - Reading the capability inside the fork operation, which ties the operation to the app.
     - A fixed list in this plugin, which would name the packages that define the aspects.
+```
+
+```mdl
+decision D-97: A plugin names a skill every session has with the `DefaultSkill` capability, by the skill's key. Extends [D-77].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.7]
+  why: The skill that reads a repository's own skills is about coding, so it is defined in plugin-coding, and a chat made by a meeting or a routine needs it too.
+  rejected:
+    - A tool of a harness extension, which only the agent of the session could call.
+    - Listing the skill in this plugin, which would name a private package.
 ```
 
 ## Appendix: Extension Definitions
