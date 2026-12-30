@@ -44,6 +44,8 @@ type MessageChromeContextValue = {
   onRewind?: (id: string) => void;
   /** Fork the conversation at the given answer; the fork button renders only when present. */
   onFork?: (id: string) => void;
+  /** Nothing handles the thread's events, so a waiting prompt offers neither send now nor remove. */
+  readOnly?: boolean;
   /** The forks that start at a message, shown under it; main leaves their messages out. */
   getForks?: (message: Message.Message) => readonly ForkMarker[] | undefined;
   /** Opens a fork from its marker. */
@@ -133,7 +135,7 @@ export type MessageToolbarProps = Util.ThemedClassName<{
  */
 export const PromptToolbar = memo(({ classNames, message }: MessageToolbarProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { onRewind } = useMessageChromeContext('PromptToolbar');
+  const { onRewind, readOnly } = useMessageChromeContext('PromptToolbar');
   const delivery = getDelivery(message);
 
   return (
@@ -155,7 +157,7 @@ export const PromptToolbar = memo(({ classNames, message }: MessageToolbarProps)
       {/* A prompt waiting in the agent's queue can jump it (the running turn stops and this one is sent next) or be
           withdrawn; one the agent has taken up can do neither. Text, not icons: they are all a waiting prompt shows.
           The thread's delegated `data-action` listener turns each click into its event. */}
-      {delivery === 'delivered' && (
+      {!readOnly && delivery === 'delivered' && (
         <button
           type='button'
           className='underline underline-offset-2 hover:text-fg-default'
@@ -166,7 +168,7 @@ export const PromptToolbar = memo(({ classNames, message }: MessageToolbarProps)
           {t('delivery-send-now.label')}
         </button>
       )}
-      {isRemovable(delivery) && (
+      {!readOnly && isRemovable(delivery) && (
         <button
           type='button'
           className='underline underline-offset-2 hover:text-fg-default'
