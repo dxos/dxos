@@ -8,6 +8,7 @@ import type * as Effect from 'effect/Effect';
 import type * as Stream from 'effect/Stream';
 
 import type * as MachineService from '@dxos/compute/MachineService';
+import type { SpaceId } from '@dxos/keys';
 
 import type {
   ExecRequest,
@@ -65,36 +66,36 @@ export type CreateOptions = {
 export interface Backend {
   readonly kind: 'edge' | 'local';
   create(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     options?: CreateOptions,
   ): Effect.Effect<SandboxRecord, MachineService.MachineError>;
   /** The sandboxes of `spaceId` (every space when unset) this backend can enumerate; EDGE cannot. */
-  list?(spaceId?: string): Effect.Effect<readonly SandboxRecord[], MachineService.MachineError>;
+  list?(spaceId?: SpaceId): Effect.Effect<readonly SandboxRecord[], MachineService.MachineError>;
   exec(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     request: ExecRequest,
   ): Effect.Effect<ExecResult, MachineService.MachineError>;
   readFileBytes(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     path: string,
   ): Effect.Effect<MachineService.FileContent, MachineService.MachineError>;
   writeFile(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     path: string,
     content: Uint8Array,
   ): Effect.Effect<void, MachineService.MachineError>;
   listFiles(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     path: string,
   ): Effect.Effect<readonly FileEntry[], MachineService.MachineError>;
   /** Publishes `port` at a URL anyone holding it can load, with no credentials; local sandboxes cannot. */
   exposePort(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     port: number,
     options?: ExposePortOptions,
@@ -104,17 +105,17 @@ export interface Backend {
    * later command. Only EDGE sandboxes can reach a repository; absent on every other backend.
    */
   setRepositories?(
-    spaceId: string,
+    spaceId: SpaceId,
     sandboxId: string,
     repositories: readonly MachineService.Repository[],
   ): Effect.Effect<SandboxRecord, MachineService.MachineError>;
   /** Starts `command` as a {@link Job}. Only EDGE sandboxes can; absent on every other backend. */
-  startJob?(spaceId: string, sandboxId: string, request: JobRequest): Effect.Effect<Job, MachineService.MachineError>;
+  startJob?(spaceId: SpaceId, sandboxId: string, request: JobRequest): Effect.Effect<Job, MachineService.MachineError>;
   /** The handle of a job started earlier, by its id; it does not check that the job still exists. */
-  job?(spaceId: string, sandboxId: string, jobId: string): Job;
+  job?(spaceId: SpaceId, sandboxId: string, jobId: string): Job;
   /**
    * Serves a directory of the sandbox read-only over HTTP on this machine and answers its base URL,
    * ending in `/`. Only the desktop app's helper can; absent on every other backend.
    */
-  publish?(spaceId: string, sandboxId: string, path: string): Effect.Effect<string, MachineService.MachineError>;
+  publish?(spaceId: SpaceId, sandboxId: string, path: string): Effect.Effect<string, MachineService.MachineError>;
 }

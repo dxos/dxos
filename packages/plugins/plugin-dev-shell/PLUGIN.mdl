@@ -332,3 +332,14 @@ decision D-10: This plugin provides the form toolkit's folder dialog (`Directory
   for: user:dmaretskyi
   why: The dev server is on the user's own machine, so its dialog returns the absolute path that a page's own directory picker withholds, and no second route is needed.
 ```
+
+```mdl
+decision D-11: A script runs in the dev server's environment without what moon, proto, pnpm and npm set for the task that started it, `node_modules` entries on `PATH` included; where those tools are installed is kept. Builds on [D-4].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op bash]
+  why: A session's folder can be another checkout, where the dev server's moon workspace, cache and binaries made `moon run` panic.
+  rejected:
+    - Starting scripts from a login shell, which runs the user's profile on every call and drops what they set for the dev server.
+```
