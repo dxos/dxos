@@ -2,12 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as SqlError from 'effect/sql/SqlError';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import { ClientService, fromClient } from '@dxos/client';
+import { type Client, ClientService, fromClient } from '@dxos/client';
 import { accessTokenResolverFromEdge, credentialsLayerFromDatabase } from '@dxos/compute-runtime';
 import * as Credential from '@dxos/compute/Credential';
 import * as Service from '@dxos/compute/Service';
@@ -70,19 +72,38 @@ const SqlLayerSpec = Service.provide(ComputeSqlService.SqlService, {
       ComputeSqlService.SqlService,
       Effect.gen(function* () {
         const client = yield* ClientService.client;
-        const rpc = client.services.rpc;
         return ComputeSqlService.SqlService.of({
           execute: ({ params, ...request }) =>
-            rpc['SqlService.execute']({ ...request, params: params.map(SqlService.toSqlValue) }).pipe(
-              Effect.map(({ rows }) => rows),
-            ),
-          begin: (request) => rpc['SqlService.begin'](request),
-          commit: (request) => rpc['SqlService.commit'](request),
-          rollback: (request) => rpc['SqlService.rollback'](request),
+            callSql(client, (rpc) =>
+              rpc['SqlService.execute']({ ...request, params: params.map(SqlService.toSqlValue) }),
+            ).pipe(Effect.map(({ rows }) => rows)),
+          begin: (request) => callSql(client, (rpc) => rpc['SqlService.begin'](request)),
+          commit: (request) => callSql(client, (rpc) => rpc['SqlService.commit'](request)),
+          rollback: (request) => callSql(client, (rpc) => rpc['SqlService.rollback'](request)),
         });
       }),
     ),
 });
+
+/**
+ * Makes one call on the connection the client has now, since a worker handover replaces it. A call the connection
+ * leaves unanswered fails and is never sent again, as the old worker may have run it.
+ */
+const callSql = <A>(
+  client: Client,
+  call: (rpc: Client['services']['rpc']) => Effect.Effect<A, SqlError.SqlError>,
+): Effect.Effect<A, SqlError.SqlError> =>
+  // The getter throws between two connections.
+  Effect.try({ try: () => client.services.rpc, catch: connectionError }).pipe(
+    Effect.flatMap(call),
+    // A closed connection answers with an interrupt; an interrupted caller never gets as far as this handler.
+    Effect.catchCauseIf(Cause.hasInterruptsOnly, (cause) => Effect.fail(connectionError(Cause.squash(cause)))),
+  );
+
+const connectionError = (cause: unknown) =>
+  new SqlError.SqlError({
+    reason: new SqlError.ConnectionError({ cause, message: 'The connection to the client services closed.' }),
+  });
 
 /**
  * The client's runtime config as {@link ConfigService}, so operations read config values without
