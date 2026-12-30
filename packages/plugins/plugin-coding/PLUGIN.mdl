@@ -15,6 +15,9 @@ packages know nothing of it. The plugins that run code there, plugin-claude and 
 
 ```mdl
 uses org.dxos.compute.agent-service: The folder is an aspect of its sessions.
+```
+
+```mdl
 uses org.dxos.assistant.harness: The repository's instructions and skills are kept in view by its extensions.
 ```
 
@@ -23,7 +26,7 @@ uses org.dxos.assistant.harness: The repository's instructions and skills are ke
 | Term       | URI                         |
 | ---------- | --------------------------- |
 | `type`     | `org.dxos.mdl.type@1.0`     |
-| `op`       | `org.dxos.mdl.op@1.0`       |
+| `op`       | `org.dxos.mdl.op@1.1`       |
 | `feat`     | `org.dxos.mdl.feat@1.0`     |
 | `test`     | `org.dxos.mdl.test@1.0`     |
 | `decision` | `org.dxos.mdl.decision@1.0` |
@@ -61,6 +64,7 @@ op ReadRepositorySkill
   input:
     name: string            # as listed, or the name of the skill's folder
   output: string
+  effects: [shell:exec, fs:read]
   errors:
     - RepositorySkillNotFoundError   # the chat has no folder, or the repository has no such skill; names those it has
     - WorkspaceUnavailable           # the chat's folder is on another device
@@ -226,7 +230,16 @@ decision D-9: A chat that no longer has the repository is told once that its ins
 ```
 
 ```mdl
-decision D-10: The agent reads a repository's skill with an operation, offered by a skill every session has, instead of a tool of the harness extension; the extension only lists the skills.
+decision D-10: The two repository extensions find the chat's machine and folder themselves, from the process's machine service and this device's key. Fills in [D-8].
+  date: 2026-12-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.1, F-2.2]
+  why: The harness and the agent service know nothing of machines, folders or devices.
+```
+
+```mdl
+decision D-11: The agent reads a repository's skill with an operation, offered by a skill every session has, instead of a tool of the harness extension; the extension only lists the skills.
   date: 2026-12-27
   by: user:dmaretskyi
   affects: [F-2.2, F-2.4, op ReadRepositorySkill]
@@ -234,7 +247,7 @@ decision D-10: The agent reads a repository's skill with an operation, offered b
 ```
 
 ```mdl
-decision D-11: The two extensions, the operation and its skill are part of this plugin, and the skill reaches every session through the assistant's `DefaultSkill` capability. Follows [D-2]; fills in [D-10].
+decision D-12: The two extensions, the operation and its skill are part of this plugin, and the skill reaches every session through the assistant's `DefaultSkill` capability. Follows [D-2]; fills in [D-11].
   date: 2026-12-30
   by: agent:claude-code
   for: user:dmaretskyi
