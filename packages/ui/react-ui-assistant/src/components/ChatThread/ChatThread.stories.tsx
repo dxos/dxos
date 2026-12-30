@@ -943,3 +943,51 @@ export const Hierarchical: Story = {
     );
   },
 };
+
+const ReadOnlyStory = () => {
+  const model = useMemo(() => {
+    const request: ContentBlock.Request = {
+      _tag: 'request',
+      requestId: 'request-1',
+      title: 'Run pnpm install?',
+      options: [
+        { id: 'allow', label: 'Allow once', kind: 'allow_once' },
+        { id: 'reject', label: 'Reject', kind: 'reject_once' },
+      ],
+    };
+    return new FeedModel({
+      stops: 'prompt',
+      messages: [
+        deliveryRow('Set up the project.', 'delivered'),
+        Message.make({
+          sender: { role: 'assistant' },
+          blocks: [
+            request,
+            { _tag: 'select', options: ['Use npm', 'Use pnpm'] },
+            { _tag: 'suggestion', text: 'Show the lockfile' },
+          ],
+        }),
+      ],
+    });
+  }, []);
+
+  return (
+    <ChatThread.Root model={model} viewType='verbose'>
+      <ChatThread.Viewport />
+    </ChatThread.Root>
+  );
+};
+
+/** A thread with no `onEvent`: everything the agent offered is shown, and no control can be used. */
+export const ReadOnly: Story = {
+  render: () => <ReadOnlyStory />,
+  play: async ({ canvasElement }) => {
+    const button = (text: string) =>
+      [...canvasElement.querySelectorAll('button')].find((element) => element.textContent?.includes(text));
+    for (const text of ['Allow once', 'Reject', 'Use npm', 'Use pnpm', 'Show the lockfile']) {
+      await waitFor(() => expect(button(text)).toBeDefined());
+      await expect(button(text)).toBeDisabled();
+    }
+    await expect(canvasElement.querySelector('[data-testid="chat.send-now"]')).toBeNull();
+  },
+};

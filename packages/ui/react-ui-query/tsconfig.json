@@ -12,6 +12,9 @@
   ],
   "references": [
     {
+      "path": "../../common/effect"
+    },
+    {
       "path": "../../common/keys"
     },
     {
@@ -19,6 +22,12 @@
     },
     {
       "path": "../../core/echo/echo"
+    },
+    {
+      "path": "../../core/echo/echo-graphql"
+    },
+    {
+      "path": "../../core/echo/echo-oql"
     },
     {
       "path": "../../core/echo/echo-query"

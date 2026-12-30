@@ -26,28 +26,36 @@ export const useContextBinder = (
   const defaultSkills = AppHooks.useOptionalCapabilities(AssistantCapabilities.DefaultSkill);
   const [binder, setBinder] = useState<AiContext.Binder>();
 
-  Hooks.useAsyncEffect(async () => {
-    setBinder(undefined);
-    if (!space || !feed) {
-      return;
-    }
+  Hooks.useAsyncEffect(
+    async ({ signal }) => {
+      setBinder(undefined);
+      if (!space || !feed) {
+        return;
+      }
 
-    const runtime = await EffectEx.runAndForwardErrors(
-      Effect.context<Database.Service>().pipe(Effect.provide(Database.layer(space.db))),
-    );
-    const binder = new AiContext.Binder({
-      feed,
-      runtime,
-      registry,
-      defaultSkills: sessionDefaultSkills(defaultSkills),
-    });
-    await binder.open();
-    setBinder(binder);
+      const runtime = await EffectEx.runAndForwardErrors(
+        Effect.context<Database.Service>().pipe(Effect.provide(Database.layer(space.db))),
+      );
+      const binder = new AiContext.Binder({
+        feed,
+        runtime,
+        registry,
+        defaultSkills: sessionDefaultSkills(defaultSkills),
+      });
+      await binder.open();
+      // The effect's cleanup has already run by now and cannot close a binder it never saw.
+      if (signal.aborted) {
+        await binder.close();
+        return;
+      }
+      setBinder(binder);
 
-    return () => {
-      void binder.close();
-    };
-  }, [space, feed, defaultSkills]);
+      return () => {
+        void binder.close();
+      };
+    },
+    [space, feed, defaultSkills],
+  );
 
   return binder;
 };

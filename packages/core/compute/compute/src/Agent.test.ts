@@ -87,44 +87,98 @@ describe('Agent.resolveProject', () => {
   });
 });
 
-describe('Agent.makeSessionAspect', () => {
-  const ColorAnnotation = Annotation.make({ id: 'org.dxos.annotation.testColor', schema: Schema.String });
-  const paint = (object: Obj.Unknown, value: string) =>
-    Obj.update(object, (object) => {
-      Annotation.set(object, ColorAnnotation, value);
-    });
-  const color = Agent.makeSessionAspect<string>({
-    get: (object) => Option.getOrUndefined(Annotation.get(object, ColorAnnotation)),
-    set: paint,
+describe('Agent.inheritAnnotations', () => {
+  const ColorAnnotation = Annotation.make({
+    id: `${Agent.SESSION_ANNOTATION_PREFIX}testColor`,
+    schema: Schema.String,
   });
+  const PlacesAnnotation = Annotation.make({
+    id: `${Agent.SESSION_ANNOTATION_PREFIX}testPlaces`,
+    schema: Schema.Array(Schema.Struct({ name: Schema.String, project: Ref.Ref(Project.Project) })),
+  });
+  const OtherAnnotation = Annotation.make({ id: 'org.dxos.annotation.testOther', schema: Schema.String });
+
+  const set = <T>(object: Obj.Unknown, annotation: Annotation.Annotation<T>, value: T) =>
+    Obj.update(object, (object) => {
+      Annotation.set(object, annotation, value);
+    });
+  const read = <T>(object: Obj.Unknown, annotation: Annotation.Annotation<T>) =>
+    Option.getOrUndefined(Annotation.get(object, annotation));
   const makeSession = (project?: Project.Project) =>
     Agent.makeSession({ feed: Ref.make(Feed.make()), ...(project ? { [Obj.Parent]: project } : {}) });
 
-  test("a session has its own value, else its project's, else none", ({ expect }) => {
+  test("takes the source's value of each annotation, else its project's when filed outside that project", ({
+    expect,
+  }) => {
     const project = Project.make({ name: 'Project' });
-    const session = makeSession(project);
-    expect(color.get(session)).toBeUndefined();
-    paint(project, 'red');
-    expect(color.get(session)).toBe('red');
-    paint(session, 'blue');
-    expect(color.get(session)).toBe('blue');
+    set(project, ColorAnnotation, 'red');
+    set(project, PlacesAnnotation, [{ name: 'default', project: Ref.make(project) }]);
+    const source = makeSession(project);
+    set(source, ColorAnnotation, 'blue');
+
+    const [inside, outside, unrelated] = [makeSession(project), makeSession(), makeSession()];
+    Agent.inheritAnnotations(inside, source);
+    Agent.inheritAnnotations(outside, source);
+    Agent.inheritAnnotations(unrelated, makeSession());
+
+    expect([inside, outside, unrelated].map((session) => read(session, ColorAnnotation))).toEqual([
+      'blue',
+      'blue',
+      undefined,
+    ]);
+    // The one in the project reads the default there, so it follows it.
+    expect(read(inside, PlacesAnnotation)).toBeUndefined();
+    expect(read(outside, PlacesAnnotation)?.map(({ name }) => name)).toEqual(['default']);
   });
 
-  test('a session made from another takes its value, and the default of a project it is not in', ({ expect }) => {
-    const project = Project.make({ name: 'Project' });
-    paint(project, 'red');
-    const source = makeSession(project);
-    const [inside, outside, unrelated] = [makeSession(project), makeSession(), makeSession()];
-    color.inherit(inside, source);
-    color.inherit(outside, source);
-    color.inherit(unrelated, makeSession());
+  test('copies the value with the refs in it, and the two sessions do not share it', async ({ expect }) => {
+    await Effect.gen(function* () {
+      const project = yield* Database.add(Project.make({ name: 'Project' }));
+      const save = (session: Agent.Session, saved: boolean) =>
+        saved ? Database.add(session) : Effect.succeed(session);
+      for (const [sourceSaved, sessionSaved] of [
+        [true, true],
+        [true, false],
+        [false, true],
+        [false, false],
+      ]) {
+        const source = yield* save(makeSession(), sourceSaved);
+        const session = yield* save(makeSession(), sessionSaved);
+        set(source, PlacesAnnotation, [{ name: 'here', project: Ref.make(project) }]);
+        Agent.inheritAnnotations(session, source);
+        yield* Database.flush();
 
-    // The one in the project still follows it; the one outside keeps what it was made with.
-    paint(project, 'green');
-    expect([inside, outside, unrelated].map(color.get)).toEqual(['green', 'red', undefined]);
+        const [place] = read(session, PlacesAnnotation) ?? [];
+        expect(place.name).toBe('here');
+        expect((yield* Database.load(place.project)).id).toBe(project.id);
 
-    paint(source, 'blue');
-    color.inherit(inside, source);
-    expect(color.get(inside)).toBe('blue');
+        Annotation.update(source, PlacesAnnotation, (places) => {
+          places[0].name = 'moved';
+        });
+        expect(read(session, PlacesAnnotation)?.[0].name).toBe('here');
+      }
+    }).pipe(
+      Effect.provide(TestDatabaseLayer({ types: [Feed.Feed, Agent.Session, Project.Project] })),
+      EffectEx.runPromise,
+    );
+  });
+
+  test('takes over an annotation that no loaded module defines', ({ expect }) => {
+    const [session, source] = [makeSession(), makeSession()];
+    const key = Annotation.Key.make(`${Agent.SESSION_ANNOTATION_PREFIX}notLoaded`);
+    Obj.update(source, (source) => {
+      Obj.getMeta(source).annotations[key] = { nested: ['value'] };
+    });
+    Agent.inheritAnnotations(session, source);
+    expect(Obj.getMeta(session).annotations[key]).toEqual({ nested: ['value'] });
+  });
+
+  test('leaves every other annotation, such as the companions, with the source', ({ expect }) => {
+    const [session, source, companion] = [makeSession(), makeSession(), makeSession()];
+    Agent.linkCompanion({ session: companion, subject: source });
+    set(source, OtherAnnotation, 'mine');
+    set(source, ColorAnnotation, 'blue');
+    Agent.inheritAnnotations(session, source);
+    expect(Object.keys(Obj.getMeta(session).annotations)).toEqual([ColorAnnotation.key]);
   });
 });

@@ -2095,6 +2095,27 @@ decision D-103: The size is one multiple for the whole canvas, `linkEndScale` on
     - A size on each link: it would be stored in the document, and no drawing needs ends of two sizes.
 ```
 
+```mdl
+decision D-104: `fitNodes` takes the path the camera goes by: `arc`, which zooms out over a long distance and back in and is the default, or `straight`, which keeps to the zooms of its two ends.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.9]
+  why: A host that steps from one shape to the next at one zoom, as the schema diagram does with the arrow keys, showed the arc's zoom out and in as a flicker on every step.
+  rejected:
+    - A straight path for every fit: a fit across a large drawing would lose the arc, which shows both ends on the way.
+    - A pan in the host: the camera, its animation and fit mode belong to the canvas.
+```
+
+```mdl
+decision D-105: `fit` and `fitNodes` frame for the size the view's element has when they run, not the size last observed.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.9]
+  why: A host that closes or opens a panel beside the canvas in the same gesture resizes it before the observer reports it; a fit to the old size was followed by a second move to the new one, or left the nodes off centre.
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl

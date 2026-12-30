@@ -88,11 +88,6 @@ const config: Plugin.PluginConfig = Plugin.config({
       },
       () => import('./src/capabilities/repository.ts', { with: { type: 'module-url' } }),
     ),
-    Capability.lazyModule(
-      'SessionAspect',
-      { provides: [AssistantCapabilities.SessionAspect], activatesOn: ActivationEvents.Startup },
-      () => import('./src/capabilities/session-aspect.ts', { with: { type: 'module-url' } }),
-    ),
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
     ),

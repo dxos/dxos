@@ -26,10 +26,11 @@ export type Workspace = Schema.Schema.Type<typeof Workspace>;
 
 /**
  * The directories an object's work happens in, on a session or as the default of a project's sessions. At most one
- * for each device, since the object syncs between devices and a path does not.
+ * for each device, since the object syncs between devices and a path does not. As a session annotation, a fork or a
+ * delegated session takes them over.
  */
 export const WorkspacesAnnotation = Annotation.make({
-  id: 'org.dxos.annotation.workspaces',
+  id: `${Agent.SESSION_ANNOTATION_PREFIX}workspaces`,
   schema: Schema.Array(Workspace),
 });
 
@@ -40,32 +41,27 @@ export class UnavailableError extends BaseError.extend('WorkspaceUnavailable', '
 export const get = (object: Entity.Unknown | Entity.Snapshot): readonly Workspace[] =>
   Annotation.get(object, WorkspacesAnnotation).pipe(Option.getOrElse((): readonly Workspace[] => []));
 
-/** Replaces every workspace of `object`, e.g. to start a session where another one works. */
+/** Replaces every workspace of `object`, e.g. to start a session where another one works; an empty list removes them. */
 export const set = (object: Obj.Unknown, workspaces: readonly Workspace[]): void => {
+  if (workspaces.length === 0) {
+    // Removed rather than stored as an empty list, which a chat made from this one would take over instead of its project's.
+    Obj.update(object, (object) => {
+      delete Obj.getMeta(object).annotations[WorkspacesAnnotation.key];
+    });
+    return;
+  }
   // ECHO refuses a nested value another object holds, as the workspaces of a forked or calling session are.
   const copies = workspaces.map((workspace) => ({ ...workspace, machine: { ...workspace.machine } }));
   if (Option.isSome(Annotation.get(object, WorkspacesAnnotation))) {
     Annotation.update(object, WorkspacesAnnotation, (list) => {
       list.splice(0, list.length, ...copies);
     });
-  } else if (copies.length > 0) {
+  } else {
     Obj.update(object, (object) => {
       Annotation.set(object, WorkspacesAnnotation, copies);
     });
   }
 };
-
-/**
- * Where a session works, as an aspect of it: its own directories, else its project's. A session made from another starts
- * with them.
- */
-export const aspect: Agent.SessionAspect<readonly Workspace[]> = Agent.makeSessionAspect({
-  get: (object) => {
-    const workspaces = get(object);
-    return workspaces.length > 0 ? workspaces : undefined;
-  },
-  set,
-});
 
 const isHostOf = (workspace: Workspace, device: string | undefined): boolean =>
   workspace.machine.provider === MachineService.HOST_PROVIDER && device !== undefined && workspace.device === device;

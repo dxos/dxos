@@ -144,6 +144,15 @@ component SchemaTable
 component GithubPanel
   desc: Developer panel linking to open GitHub issues and CI run status for the current build.
 ```
+
+```mdl
+component SessionInspectorPanel
+  desc: |
+    The Agent › Sessions page: plugin-assistant's session inspector (`AssistantSurface.SessionInspector`)
+    for the active space. Empty while plugin-assistant is off.
+  props:
+    space: Space
+```
 ```
 
 ## Components (Devtools Panels)
@@ -196,8 +205,9 @@ feat F-1: Devtools Graph Node
   req F-1.3: An app-graph sub-node renders DebugGraph rooted at the graph root.
   req F-1.4: A tools-explorer sub-node renders ToolsExplorer connected to the MCP introspect service.
   req F-1.5: No devtools node declares a URL binding; selecting one renders its article in the panel and leaves `window.location` unchanged.
-  req F-1.6: A space-scoped inspector resolves the active workspace's space at render time; no space travels in node data.
+  req F-1.6: A space-scoped inspector resolves the active workspace's space at render time; no space travels in node data. While the workspace is not a space (the plugin registry, the app's settings) it asks for one to be opened.
   req F-1.7: Agent › HALO (AgentHaloArticle) lists the agents the viewer administers: those whose default space (`AppSpace.AGENT_SPACE_TAG`) the client holds with the viewer as an ADMIN or EDITOR member. For the one picked it reads the agent's HALO from EDGE through the client's `client.edge.http` (`GET /compute/brain/:did/halo`), since no client replicates an agent's HALO: its identity, admins and spaces as JSON, or every credential in the HALO in the table HALO › Credentials uses. EDGE answers the agent's admins only, and its refusal shows as `error`.
+  req F-1.8: Agent › Sessions (SessionInspectorPanel) shows the active space's agents, their sessions and the threads of each in a tree, with the selected one's conversation and debug information beside it.
 ```
 
 ```mdl
@@ -451,6 +461,26 @@ decision D-3: The page is `AgentHaloArticle` in `@dxos/devtools` (`containers/pa
     - A page plugin-agent adds to the debug panel: it showed without the Devtools plugin and outside its patterns.
     - Listing every agent space the client holds: it shows agents whose HALO EDGE refuses, which [D-1] does not ask for.
   source: https://github.com/dxos/dxos/pull/14147
+```
+
+```mdl
+decision D-4: Agent › Sessions is a devtools page that renders plugin-assistant's session inspector for the active space, through its surface role.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, SessionInspectorPanel]
+  why: The panel needs the chat's renderer and trajectory reducers, which plugin-assistant holds and `@dxos/devtools` cannot depend on. Through the role, devtools imports only the token.
+```
+
+```mdl
+decision D-5: A page of the active space shows a message that asks for a space while the workspace is not one, where it rendered nothing.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.6, F-1.8]
+  why: The debug panel stays open over the plugin registry and the settings, where a blank page reads as a broken tool.
+  rejected:
+    - Showing the last space: the panel would name data of a space that is not on screen.
 ```
 
 ---

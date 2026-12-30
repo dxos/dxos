@@ -3,7 +3,9 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import type * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -170,6 +172,104 @@ describe('contributed extensions (scripted)', () => {
         const answer = yield* Effect.forkChild(stuck.restate?.('began') ?? Effect.die('not built'));
         yield* TestClock.adjust('10 seconds');
         expect(yield* Fiber.join(answer)).toBeUndefined();
+      },
+      Effect.scoped,
+      Effect.provide(layer([])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'an extension that interrupts itself is left out, and the turn goes on',
+    Effect.fnUntraced(
+      function* (_) {
+        const { chat } = yield* AgentService.createSession();
+        const extensions = yield* buildExtensions(
+          [
+            { key: 'com.example.extension.unbuilt', make: () => Effect.interrupt },
+            {
+              key: 'com.example.extension.quits',
+              make: () => Effect.succeed({ name: 'quits', restate: () => Effect.interrupt }),
+            },
+          ],
+          { chat },
+        );
+        expect(extensions.map(({ name }) => name)).toEqual(['quits']);
+        expect(yield* extensions[0].restate?.('began') ?? Effect.die('not built')).toBeUndefined();
+      },
+      Effect.scoped,
+      Effect.provide(layer([])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'stopping a turn stops the wait for an extension, and the extension',
+    Effect.fnUntraced(
+      function* (_) {
+        const { chat } = yield* AgentService.createSession();
+        /** An answer that never comes, and signals that it was asked for and that it was stopped. */
+        const pending = Effect.fnUntraced(function* () {
+          const [asked, stopped] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+          const answer = Deferred.succeed(asked, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+          );
+          return { asked, stopped, answer };
+        });
+        const stop = Effect.fnUntraced(function* <A>(
+          turn: Fiber.Fiber<A>,
+          { asked, stopped }: { asked: Deferred.Deferred<void>; stopped: Deferred.Deferred<void> },
+        ) {
+          yield* Deferred.await(asked);
+          yield* Fiber.interrupt(turn);
+          expect(Exit.hasInterrupts(yield* Fiber.await(turn))).toBe(true);
+          yield* Deferred.await(stopped);
+        });
+
+        const made = yield* pending();
+        const key = 'com.example.extension.slow';
+        const making = buildExtensions([{ key, make: () => made.answer }], { chat });
+        yield* stop(yield* Effect.forkChild(Effect.scoped(making)), made);
+
+        const restated = yield* pending();
+        const [slow] = yield* buildExtensions(
+          [{ key, make: () => Effect.succeed({ name: 'slow', restate: () => restated.answer }) }],
+          { chat },
+        );
+        yield* stop(yield* Effect.forkChild(slow.restate?.('began') ?? Effect.die('not built')), restated);
+      },
+      Effect.scoped,
+      Effect.provide(layer([])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'the methods of an extension are called on it',
+    Effect.fnUntraced(
+      function* (_) {
+        const { chat } = yield* AgentService.createSession();
+        const [extension] = yield* buildExtensions(
+          [
+            {
+              key: 'com.example.extension.self',
+              make: () =>
+                Effect.succeed({
+                  name: 'self',
+                  route() {
+                    return { name: this.name, instruction: 'Go on.' };
+                  },
+                  restate() {
+                    return Effect.succeed([this.name]);
+                  },
+                }),
+            },
+          ],
+          { chat },
+        );
+        expect(extension.route?.({ kind: 'prompt', external: true })?.name).toBe('self');
+        expect(yield* extension.restate?.('began') ?? Effect.die('not built')).toEqual(['self']);
       },
       Effect.scoped,
       Effect.provide(layer([])),

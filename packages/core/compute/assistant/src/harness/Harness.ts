@@ -745,7 +745,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             const latest = items.at(-1);
             const own = (lane.kind === 'turn' ? MAIN : lane.id) === self ? ' (this thread)' : '';
             // A turn on main has no title, so its prompt says what it is about.
-            const title = lane.purpose ?? Transcript.requestTitle(items.map(({ blocks }) => blocks));
+            const requests = items.filter(({ sender }) => sender.role === 'user').map(({ blocks }) => blocks);
+            const title = lane.purpose ?? Transcript.requestTitle(requests);
             return (
               `- ${lane.id}${own} [${lane.status}] ${title ?? 'untitled'}` +
               (latest ? `; latest: ${Transcript.titleOf(latest.blocks) ?? latest.blocks.at(-1)?._tag}` : '')
@@ -967,9 +968,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             ? {
                 notes: (reason: RestateReason, seen: readonly Message.Message[]) =>
                   Effect.map(
-                    Effect.forEach(extensions, ({ name, restate }) =>
-                      restate
-                        ? Effect.map(restate(reason), (texts) => notesNotInView(name, texts, seen))
+                    Effect.forEach(extensions, (extension) =>
+                      extension.restate
+                        ? Effect.map(extension.restate(reason), (texts) => notesNotInView(extension.name, texts, seen))
                         : Effect.succeed([]),
                     ),
                     (restated) => {
@@ -1117,8 +1118,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           }
           if (message !== undefined && threading !== undefined) {
             // Every queued prompt runs in a lane of its own, in parallel up to the limit; the scheduler
-            // returns once the queue is drained and every lane has ended.
-            unseenWriteIds.clear();
+            // returns once the queue is drained and every lane has ended. Each lane forgets its own prompt's unread
+            // write; one this read does not show is still owed a turn.
             unseenWriteWakes = 0;
             if (selfWakes > 0) {
               selfWakes = 0;

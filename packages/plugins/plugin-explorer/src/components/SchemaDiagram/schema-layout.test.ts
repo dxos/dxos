@@ -74,7 +74,8 @@ describe('layoutSchema', () => {
     const lowest = [...boxes.values()].filter(
       ({ center }) => center.y === Math.max(...[...boxes.values()].map((box) => box.center.y)),
     );
-    expect(lowest.map(({ id }) => id)).toEqual(['org.dxos.type.channel']);
+    // A video's refs are to types outside the set, so it has no edge either.
+    expect(lowest.map(({ id }) => id).toSorted()).toEqual(['org.dxos.type.channel', 'org.dxos.type.video']);
   });
 
   test('puts joined types of a small set in one row or column, so their links run straight', ({ expect }) => {

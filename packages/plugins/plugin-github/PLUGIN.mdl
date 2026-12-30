@@ -13,6 +13,9 @@ organizations and their members are pulled automatically.  Local edits to
 issue title, description, and open/closed status are pushed back to GitHub
 via snapshot-diff reconciliation.
 
+A space with a connection of the person's own connector also reads GitHub itself, unsynced and unstored, as
+a source mounted through `@dxos/echo-orm` [F-11].
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -27,6 +30,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `op`        | `org.dxos.mdl.op@1.1`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
 | `decision`  | `org.dxos.mdl.decision@1.0`   |
+| `rule`      | `org.dxos.mdl.rule@1.0`       |
 
 ## Types
 
@@ -44,6 +48,18 @@ type SyncOptions
   desc: Per-target sync tuning knobs stored on Integration.targets[i].options.
   fields:
     maxDaysBack?: number  # pull issues/PRs updated within this many days; omit for full history
+```
+
+```mdl
+type IssueAuthor
+  desc: Relation `org.dxos.relation.issueAuthor` from an Issue to the Person who opened it; only the mount of [F-11] makes one.
+  fields: {}
+```
+
+```mdl
+type PullRequestAuthor
+  desc: Relation `org.dxos.relation.pullRequestAuthor` from a PullRequest to the Person who opened it; only the mount of [F-11] makes one.
+  fields: {}
 ```
 
 ```mdl
@@ -253,6 +269,21 @@ op ImportPullRequestFromSnapshot
 ```
 
 ```mdl
+op QueryGraphql
+  key: org.dxos.operation.github.queryGraphql
+  desc: |
+    Answer one GraphQL query of the GitHub types of the space, the mounted GitHub among them.
+    Read-only.  A fault in the query is in `errors`, not a failure of the operation.
+  input:
+    query: string                 # GraphQL text; root fields repo, issue, pullRequest, person, organization
+  output:
+    data?: unknown                # the result tree, as far as it could be read
+    errors?: string[]
+    truncated?: string[]          # paths of the nested lists that may hold fewer rows than there are
+  effects: [http]
+```
+
+```mdl
 op SubmitPullRequestApproval
   key: org.dxos.operation.github.submitPullRequestApproval
   desc: |
@@ -265,6 +296,7 @@ op SubmitPullRequestApproval
   input:
     pullRequest: Ref<PullRequest>
     body?: string                 # review summary, kept above the marker in the comment
+    commit?: string               # head commit the approver saw; the approval counts for that commit
   output: { reviewId?: number, commentId?: number, url?: string, commented: boolean }
   effects: [echo:read, http]
   errors:
@@ -422,6 +454,10 @@ feat F-8: Link Previews
 
   req F-8.3: The object comes from a contributed GitHubCapabilities.LinkSource when a host provides one; otherwise it is fetched from the GitHub API with the space's connection token, or anonymously when the space has none.
 
+  req F-8.5: The icon of a pull request's chip is its state (open, draft, merged or closed), in documents, chats and outlines, and follows the stored pull request while the chip is on screen. A pull request the space does not store is read from GitHub with the space's connection, all chips of a page in one request; until its state is known the icon claims none.
+
+  req F-8.6: Previewing a link never changes a space the app may not write: a read-only host, or a space where the user is a reader.
+
   req F-8.4: GitHubCard is the CardContent surface for Repo, Issue and PullRequest, so the popover shows reference, state, author, diff size (or default branch) and a link out.
 ```
 
@@ -453,7 +489,7 @@ feat F-9: Pull Request Review
 
   req F-9.8: The Overview lists every check run on the head commit, failures first, with its outcome, duration and a link to the provider's logs.
 
-  req F-9.9: The Overview shows the pull request's reference, state, CI outcome and branches as a read-only form in a details card.
+  req F-9.9: The Overview shows the pull request's repository, number, state, CI outcome and branches as a read-only form in a details card.
 
   req F-9.10: A Files tab shows one changed file at a time as the walkthrough's own diff chunk, beside a tree of every changed file with its change counts; the toolbar steps to the previous or next file.
 
@@ -482,6 +518,108 @@ feat F-9: Pull Request Review
   req F-9.15:
     when: the pull request a link names cannot be imported
     then: a toast says why and offers to open the link on GitHub
+```
+
+```mdl
+feat F-10: Pull Request Approval
+  uses: [SubmitPullRequestApproval]
+
+  req F-10.1: A pull request is approved by a GitHub review, or by a conversation comment that starts with the approval marker SubmitPullRequestApproval writes. Only the marker lines a comment starts with count, blank lines aside; a marker further down does nothing, since it may be quoted or shown as code.
+
+  req F-10.2: Reviews and comments count only from people GitHub reports as OWNER, MEMBER or COLLABORATOR of the repository. An approval by a bot does not count, nor does a comment that someone other than its author edited last.
+
+  req F-10.3: Each person's newest approval or request for changes stands, reviews and comments together. A review that was dismissed does not count, and leaves its author's approval comments unconfirmed, since GitHub does not date the dismissal. A review that only comments changes nothing.
+
+  req F-10.4: One standing request for changes shows the pull request as "Changes requested", whoever else approved it.
+
+  req F-10.5:
+    when: every standing approval names a commit other than the head
+    then: the pull request shows "Approved, new commits since" with its own icon, not "Approved"
+
+  req F-10.6: A review approves the commit it was submitted for, and a comment the commit named in its marker. A comment that names none, or several, is unconfirmed whenever it was posted: no time GitHub gives shows what its author had seen.
+
+  req F-10.7: The approval shows beside the state and the CI outcome, and replaces neither, wherever a pull request shows: the pull request page, its card, the list of pull requests, a task's pull request tag, and the chips of [F-8]. Only the page can say "Approved", by [F-10.15]. Hovering it says who approved and when, and the same text is its accessible label. Chips and tags show only the icon; the page, the card and the list also show the label.
+
+  req F-10.8:
+    when: the pull request page shows "Approved"
+    then: it has no Approve button, until a newer commit makes the approval outdated
+
+  req F-10.9: An approval sent from Composer is for the commit the approver was looking at: the one the files or the walkthrough on screen are of, and on the Overview the one of whichever was on screen last, or the head commit when neither was. While that commit is not known, the Approve button is disabled. An approval is not taken as an approval by itself: the page reads the pull request again at once and shows what that read says.
+
+  req F-10.10: The pull request page shows the number beside the title, as a link to the pull request on GitHub.
+
+  req F-10.11:
+    when: an approval is shown from a stored pull request, or from a read [F-10.15] does not accept, or the base branch changed after the approval, by a person or by GitHub
+    then: the pull request shows "Approval unconfirmed" with its own icon, not "Approved", and the Approve button stays
+
+  req F-10.12:
+    when: the reviews and comments of a pull request cannot be read, but the rest of it can
+    then: its state, head commit and checks are shown and stored all the same, and no approval is confirmed
+
+  req F-10.13: An approval or a comment is sent with the space's first GitHub connection. When that one has no usable token it fails and names that connection; it never uses another, which would act as someone else.
+
+  req F-10.14: The pull request page reads its status when it opens, every five minutes while it is open, after an approval, and when a newer change is stored, or another head commit with the same time, which ends an "Approved" shown until then. A read that fails ends an "Approved" shown until then, so an approval withdrawn on GitHub does not stay.
+
+  req F-10.15: "Approved" needs one response of GitHub that has the head commit, the approval that names it, everyone's newest review and the last change of the base branch, with none missing or cut off. It is held by the page that asked and never stored. A read that takes several requests, as over REST, confirms no approval. Of the comments it has the newest 100: an older one that approves is not seen, and none can speak against an approval.
+```
+
+```mdl
+feat F-11: GitHub as a Mounted Source
+  desc: |
+    A space that holds a connection of the person's own GitHub connector reads GitHub itself as objects, through
+    `OrmCapabilities.Source` and the GitHub `ServiceProfile` of `@dxos/echo-orm`. Nothing is stored: a row exists
+    while a query holds it. The sync of [F-3]..[F-5] is separate and stores what it pulls.
+
+  req F-11.1:
+    when: plugin-orm is enabled and a space holds a connection whose connector is `github`
+    then: GitHubMount is attached to the space with the connection's token, and detached when the connection
+      is deleted; with plugin-orm disabled nothing is mounted
+
+  req F-11.2: The mount maps repositories onto Repo, issues onto Issue, pull requests onto PullRequest, users onto
+    Person and organizations onto Organization (@dxos/types); no row can be written to.
+
+  req F-11.3: An issue and a pull request hold a `repository` ref to their Repo, a Repo holds an `organization` ref
+    to its owner, and IssueAuthor and PullRequestAuthor relate an issue and a pull request to the Person who opened
+    it. The owner of a person's own repository is no organization, so that ref resolves to nothing.
+
+  req F-11.4:
+    when: a query names a mounted type and holds a filter or a text
+    then: it is a GitHub search, the filters as qualifiers and the text as whole words, and never an account's
+      public list, so the private repositories the token can read are found; several repositories or owners
+      (`repo:`, `user:`, `org:`) are one search, as GitHub joins a repeated scope by "or", and a filter of any
+      other kind that names several values is one search for each value
+
+  req F-11.5:
+    when: a query names a mounted type and holds no filter and no text
+    then: it reads what the connected account has (its repositories and organizations, the issues and pull
+      requests that involve it, the users it follows) and the answer is reported truncated
+
+  req F-11.6: GitHub gives the first 1,000 results of a search. An answer that the cap, a search GitHub timed out, or
+    the adapter's own limits cut is reported truncated and carries no total; it is never reported complete.
+
+  req F-11.7: A rate-limit answer (403 or 429) is reported as `limited`, never as an empty answer.
+
+  req F-11.8: A pull request's branches, head commit and size, a user's full name and an organization's description
+    come only with the record's own address: a list leaves them absent and `OrmCapabilities.Complete` fills them.
+
+  req F-11.9: The token is sent in the `Authorization` header alone, and is absent from every request address and
+    every error.
+
+  req F-11.10:
+    when: the connection's token is the placeholder of one that EDGE holds, as the App connector's is
+    then: the mount fails with GitHubMountTokenError and sends no request
+
+  req F-11.11: GitHubMountSkill (`org.dxos.skill.github.search`) gives the assistant the space's query tool and
+    names the mounted types, the whole-word match, the account-only unfiltered query and the 1,000-result cap. It also
+    gives the QueryGraphql operation (`org.dxos.operation.github.queryGraphql`), which answers one GraphQL query of
+    the GitHub types with the result tree, the errors of the query and the paths of the lists that may be cut, and
+    names the fields a query joins types by.
+
+  req F-11.12: The mounted types make a GraphQL schema (`Graphql.makeSchema` of @dxos/echo-graphql) with no change
+    to the mount. A root field's `where` and `orderBy` are one GitHub search; a nested list of what references an
+    object (the issues of a repository) is one search for all its parents. A row a search gave in the last 30
+    seconds is not read again from its own address; an object no search gave (an organization, an author) is
+    read from its address once.
 ```
 
 ## Acceptance
@@ -576,6 +714,36 @@ scenario T-10: maxDaysBack filters issue window
   then:
     - fetchRepoIssues called with since = (now − 7 days).toISOString()
     - issues older than the window are not fetched
+```
+
+```mdl
+scenario T-11: A mounted query is a search or the account's own list
+  given: a space with GitHubMount attached to a GitHub that holds repositories, issues and pull requests
+  when: Repo is queried with no filter, then with language = "TypeScript"
+  then:
+    - the first query asks `/user/repos`, and the second `/search/repositories` with `language:TypeScript`
+    - every row of the second is a Repo whose language is TypeScript
+```
+
+```mdl
+scenario T-12: Refs and relations of an issue
+  given: the space of [T-11]
+  when: an open Issue is read
+  then:
+    - its `repository` ref loads the Repo that its `owner` and `repo` name
+    - IssueAuthor from it ends on the Person whose nickname is its `author`
+    - no PullRequest shares its id
+```
+
+```mdl
+scenario T-13: The cap, the rate limit and the token
+  given: the space of [T-11]
+  when: a search has more results than GitHub gives
+  then: the answer is truncated and holds no total
+  when: GitHub refuses a search with a rate limit
+  then: the source is reported `limited`
+  when: any query runs with a token
+  then: every request carries it as `Authorization` and none holds it in its address
 ```
 
 ---
@@ -798,6 +966,40 @@ test QA-4: Import a pull request from the search dialog
       expect: the pull request no longer appears in the space
 ```
 
+```mdl
+test QA-5: Browse GitHub as a mounted source
+  desc: A space with a GitHub connection shows GitHub's own rows in the Explorer, read live and stored nowhere.
+  actors: human
+  covers: [F-11.1, F-11.2, F-11.3, F-11.4, F-11.5, F-11.12]
+  status: unverified
+  automated:
+    - plugin-github:GitHubMount.test.ts
+    - plugin-github:graphql.test.ts
+    - stories-orm:GitHub.stories.tsx#Plugin
+    - stories-orm:GitHub.stories.tsx#Graphql
+  given:
+    - an identity exists, and a space that holds no GitHub connection and no stored Repository
+    - the GitHub, ORM, Connector and Explorer plugins are enabled (Plugins › Labs)
+    - a GitHub account reachable for OAuth, which can read a repository that an organization owns
+  steps:
+    - name: Add the connection
+      do: Open the space's Settings -> Connections, add a connection, choose GitHub and authorize as yourself.
+      expect: the space's connections list GitHub with your login
+      note: NO `invoke`; OAuth needs a person. Choose "GitHub", not "GitHub App" [F-11.10].
+    - name: Browse your repositories
+      do: Open an Explorer graph in the space, choose the Browser view and the Repository type.
+      expect: the first column lists repositories of your account and your organizations
+    - name: Follow a repository to its owner
+      do: Select a repository that an organization owns, then choose the Organization column.
+      expect: the next column shows that organization
+    - name: See the types
+      do: Choose the Ontology view.
+      expect: the diagram shows Issue and Pull request, each with a reference to Repository
+    - name: Delete the connection
+      do: Open the space's Settings -> Connections and delete the GitHub connection this test added.
+      expect: the Browser view lists no repository
+```
+
 ## Rules
 
 Conventions this plugin's code must hold that a linter cannot express; each block is discovered by the
@@ -928,6 +1130,186 @@ decision D-11: The extension hands Composer the link in a query parameter, and C
     - Sending the page's snapshot as the Composer extension does [F-9.5]: it needs GitHub's page to load first.
 ```
 
+```mdl
+decision D-12: Pull requests show when they are approved, including by comment, and the Approve button goes away once they are.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-10.1, F-10.7, F-10.8]
+  why: High priority; an approval made as a comment showed nowhere in Composer.
+```
+
+```mdl
+decision D-13: Which verdicts count: people with write access, the newest one per person, a request for changes over approvals, and an approval only for the commit it was given for. Fills in [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.1, F-10.2, F-10.3, F-10.4, F-10.5, F-10.6]
+  why: Agents land pull requests on this signal, and anyone can comment on a public one, so in doubt it must not say "approved".
+  rejected:
+    - Hide an approval once new commits arrive: the reader loses that someone had approved, and what is left to look at.
+    - "GitHub's `reviewDecision`: it is empty where no branch rule asks for a review, and knows nothing of comments."
+```
+
+```mdl
+decision D-14: The approval marker names the commit approved. Fills in [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.6, SubmitPullRequestApproval]
+  why: A comment has no commit of its own, and a comment's time alone cannot tell a push made while the approver was reading.
+```
+
+```mdl
+decision D-15: Chips and tags add a second icon after the number; the state keeps its own. Fills in [D-12].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.7, F-8.5]
+  why: A chip has room for one more icon and no label, and the state has to stay readable.
+  rejected:
+    - Recolour the state icon: green already means open, so approved and open would look alike.
+    - Replace the state icon with a check: it hides whether the pull request is merged.
+    - A text label in the chip: it widens every link in running text.
+```
+
+```mdl
+decision D-16: The pull request page shows the pull request's number.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-10.10]
+```
+
+```mdl
+decision D-17: "Approved" is said only from one live response of GitHub and never from what is stored; an approval counts for the commit it names, and a comment's markers count only as the lines it starts with. Fills in [D-13].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.1, F-10.2, F-10.3, F-10.5, F-10.6, F-10.7, F-10.8, F-10.9, F-10.11, F-10.12, F-10.13, F-10.14, F-10.15]
+  why: Pairing a head from one read with reviews from another, and keeping an approval that was withdrawn since, each showed "Approved" for code nobody approves. An answer that is never stored cannot go stale in storage.
+  rejected:
+    - Store the approval and guard it with completeness flags and extra reads: each guard left another order of answers that kept a withdrawn one.
+    - Read a long conversation in several requests and compare them: what they say together was never true at one time.
+    - Recognise a marker anywhere outside quotations and code: that needs all of GitHub's markdown, and what is missed approves.
+    - "Take a comment that names no commit for the head it was posted after: a commit's date is chosen by whoever commits, a check suite is as old as the commit's first push, and the author may not have seen the push."
+    - Keep the approval over a merge of `main`: a merge commit can carry changes of its own, and telling a pure one takes a merge of the same parents to compare with.
+    - "Refuse the pull request author's own approval comment: agents open pull requests as the person who approves them, and GitHub refuses that person's review."
+```
+
+```mdl
+decision D-18: An approval names only the commit whose content was on screen, and none can be sent while that is unknown. Fills in [D-17].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.9, F-10.14]
+  why: A diff read while a commit was pushed has no known commit, and approving it named the new head, which the approver had not seen. The diff is read again until the head holds still across it.
+  rejected:
+    - Approve the head commit when the diff's is unknown: it confirms an approval nobody gave.
+    - Approve the head from a walkthrough of an older commit: the approval would cover changes the walkthrough does not describe.
+```
+
+```mdl
+decision D-19: GitHub is a source mounted through `@dxos/echo-orm`, as OpenAlex is, from the GitHub connection the space already has and with its token.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-11]
+  why: A second connection for the same account would ask a person to authorize GitHub twice.
+```
+
+```mdl
+decision D-20: The mount maps onto Repo, Issue, PullRequest, Person and Organization of `@dxos/types`, and defines no type of its own for a row.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.2]
+  why: Fills in [D-19]. Every card, view and skill that reads these types then reads GitHub's rows too. The cost is
+    that a space which also syncs a repository [F-4] shows it twice in a view of Repo or PullRequest.
+  rejected:
+    - Types of the mount alone: no row twice, and no existing view would show a row.
+```
+
+```mdl
+decision D-21: Issue gains optional `repository`, `createdAt` and `updatedAt`, Repo gains optional `language` and `stars`, with no version change; the author of an issue and of a pull request is a relation each, IssueAuthor and PullRequestAuthor.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.3]
+  why: Fills in [D-20]. An optional field leaves every stored object valid. A relation has one type at each end,
+    and the Explorer follows a relation only from an end that names a type, so one relation for both would be
+    followed from neither.
+```
+
+```mdl
+decision D-22: An answer that GitHub cuts at 1,000 results is reported truncated with no total, and no view says "first 1,000 of n".
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.6, F-11.11]
+  why: Fills in [D-19]. A count beside rows that cannot all be reached reads as a promise; the skill tells the
+    assistant to narrow the query.
+```
+
+```mdl
+decision D-23: A query with no filter and no text reads what the connected account has, and is reported truncated.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.5]
+  why: Fills in [D-19]. GitHub has no list of all repositories that a person would browse, and a search needs a
+    term; a first column of your own repositories is what the browser can show before anything is typed.
+```
+
+```mdl
+decision D-24: Only a connection of the person's own connector mounts GitHub; the placeholder token of an App connection is refused.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.1, F-11.10]
+  why: Fills in [D-19]. plugin-orm hands a source the token as the connection stores it, and an App connection
+    stores a placeholder for a token that EDGE mints. Sent to GitHub it would be refused as a bad credential.
+```
+
+```mdl
+decision D-25: The plugin's dependencies on `@dxos/echo-orm` and `@dxos/echo-client` are entries of `.config/dependency-baseline.json`, as the OpenAlex plugin's are.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.1]
+  why: Fills in [D-19]. The slice of a connector plugin may not see the ORM, and the mount must live with the
+    connector whose connection it reads; the other choice was a second package for the mount alone.
+```
+
+```mdl
+decision D-26: The stories of the mount are the `GitHub` stories of stories-orm, which holds one set of stories for each kind of source; `Plugin` and `Browser` use the layout those stories share, a toolbar of tabs over the schema and the column browser.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [QA-5]
+  why: One layout for every story of a mounted source; the schema and the browser each take the whole page, where side by side each had a third.
+```
+
+```mdl
+decision D-27: QA-5 names the Explorer's view of the types Ontology, as plugin-explorer now labels it.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [QA-5]
+```
+
+```mdl
+decision D-28: A filter on a mounted type is always a search, the owner of a repository included, and a bound up to a day with no time is compared in the space.
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.4, QA-5]
+  why: The list of an account's repositories holds the public ones alone, so a filter on the owner hid the private repositories the token can read; GitHub reads a day with no time as the whole day, which holds times that sort after the day itself. QA-5 now asks for what its steps need: a repository an organization owns, and a space with no stored Repository.
+```
+
+```mdl
+decision D-29: GitHub is asked in GraphQL through the mount, with @dxos/echo-graphql over the mounted types; the web adapter of echo-orm says it follows no ref, so the federator joins a repository to its issues as it joins two sources.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-11.12, QA-5]
+  why: A GraphQL schema over ECHO types needs nothing of the mount but a query that walks a ref backwards, which a web API cannot answer in one request. The cost is a request for each object reached, which a client of GitHub's own GraphQL API would make in one; that adapter is a design of its own.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
@@ -994,4 +1376,30 @@ ext op
     effects?: EffectList        # echo:read | echo:write | http | fs | ...
     requires?: ServiceList      # injected service dependencies
     note?: Prose                # implementation guidance (non-normative)
+```
+
+```mdl
+decision D-30: Several repositories or owners in one filter are one GitHub search, so a GraphQL list nested under several parents is one search.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-11.4, F-11.12]
+  why: GitHub joins a repeated `repo:`, `user:` or `org:` by "or" (checked on the public API: two repositories gave the sum of their counts), and @dxos/echo-graphql now asks for all the parents of a list at once.
+```
+
+```mdl
+decision D-31: The assistant's GitHub search skill has a GraphQL tool, the QueryGraphql operation, beside the space's query tool.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-11.11]
+  why: The query tool reads one type at a time, so a question that joins types (the open issues of some repositories, with who opened each) took a call for each; one GraphQL query answers it, and since [D-30] a nested list is one search.
+  rejected: A general GraphQL tool for every mounted source first, which leaves GitHub without one meanwhile.
+```
+
+```mdl
+decision D-32: A record GitHub gave in the last 30 seconds answers a read of the same row by its key.
+  date: 2026-12-29
+  by: user:richburdon
+  affects: [F-11.12]
+  why: A query that walks a ref read each repository and each issue again by its key right after a search had given them, which was 7 of the 11 requests of the three-repository example; it now costs 4. The records are kept by the web adapter of @dxos/echo-orm, for every service it reads.
+  rejected: Passing the rows from one step of the federator to the next, which saves the same requests inside one query alone and not between the queries of one GraphQL document.
 ```

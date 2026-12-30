@@ -237,4 +237,31 @@ describe('camera', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  test('animateCamera on a straight path between views of one zoom keeps that zoom, where an arc zooms out', ({
+    expect,
+  }) => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    try {
+      const from = { x: 0, y: 0, zoom: 1 };
+      const to = { x: -4000, y: 0, zoom: 1 };
+      const zoomsOf = (path: 'arc' | 'straight') => {
+        const applied: Camera[] = [];
+        const start = performance.now();
+        animateCamera(from, to, viewport, (camera) => applied.push(camera), undefined, 400, undefined, path);
+        for (let elapsed = 0; elapsed <= 400; elapsed += 50) {
+          frames.shift()?.(start + elapsed);
+        }
+        frames.length = 0;
+        return applied.map((camera) => camera.zoom);
+      };
+      expect(Math.min(...zoomsOf('arc'))).toBeLessThan(0.9);
+      for (const zoom of zoomsOf('straight')) {
+        expect(zoom).toBeCloseTo(1, 6);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
