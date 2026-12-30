@@ -8,7 +8,7 @@ import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Tag from '@dxos/react-ui/Tag';
 
 import { AssistantNamespace } from '../../namespace.ts';
-import { type ThreadRow, type ThreadRowStatus } from './session-inspector.ts';
+import { type ThreadRowStatus } from './session-inspector.ts';
 
 const STATUS_HUES: Record<ThreadRowStatus, Tag.TagHue> = {
   idle: 'neutral',
@@ -19,14 +19,17 @@ const STATUS_HUES: Record<ThreadRowStatus, Tag.TagHue> = {
 };
 
 /** Props of {@link ThreadStatusTag}. */
-export type ThreadStatusTagProps = Pick<ThreadRow, 'kind' | 'status'>;
+export type ThreadStatusTagProps = {
+  /** What the thread is doing, or how it ended. */
+  status: ThreadRowStatus;
+};
 
-/** A thread's kind and status in one tag, coloured by the status. */
-export const ThreadStatusTag = ({ kind, status }: ThreadStatusTagProps) => {
+/** A thread's status, coloured by it. */
+export const ThreadStatusTag = ({ status }: ThreadStatusTagProps) => {
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
   return (
     <Tag.Tag hue={STATUS_HUES[status]} classNames='whitespace-nowrap'>
-      {`${t(`inspector.kind.${kind}.label`)} · ${t(`inspector.status.${status}.label`)}`}
+      {t(`inspector.status.${status}.label`)}
     </Tag.Tag>
   );
 };

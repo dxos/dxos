@@ -145,6 +145,10 @@ export const TestSelect: Story = {
     await openTab('usage');
     await shows('usage', '4,900');
 
+    // Only a thread that is active or failed carries a status.
+    const threadRows = canvas.getAllByTestId('assistant.inspector.row.thread').map((element) => element.textContent);
+    await expect(threadRows).toEqual(['Main', 'Check the weather', 'Research fernsRunning']);
+
     // Each thread shows its own messages only.
     await userEvent.click(await row('Check the weather'));
     await shows('usage', '1,200');

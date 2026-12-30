@@ -162,7 +162,8 @@ const ThreadFacts = ({ trajectory, scope: { thread }, events }: ThreadFactsProps
   const row = listThreads(view.lanes).find(({ id }) => id === thread);
   const facts: readonly Fact[] = [
     { label: t('inspector.id.label'), value: thread ?? t('inspector.kind.main.label') },
-    { label: t('inspector.status.label'), value: row && <ThreadStatusTag kind={row.kind} status={row.status} /> },
+    { label: t('inspector.kind.label'), value: row && t(`inspector.kind.${row.kind}.label`) },
+    { label: t('inspector.status.label'), value: row && <ThreadStatusTag status={row.status} /> },
     { label: t('inspector.purpose.label'), value: lane?.purpose },
     {
       label: t('inspector.owner.label'),
