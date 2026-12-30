@@ -482,6 +482,20 @@ feat F-14: Session inspector
   req F-14.11: The inspector never writes to the feed or the database, and never starts an agent.
 ```
 
+```mdl
+feat F-15: Behaviour from other plugins
+  req F-15.1: A plugin adds behaviour around a chat's turns by contributing a `HarnessExtension` capability: tools, texts kept in the model's view, and follow-ups. The members are those of `org.dxos.assistant.harness#Extension`.
+  req F-15.2:
+    when: the assistant's own agent process starts for a chat on this device
+    then: it builds each contributed extension for that chat; one contributed later applies to processes started after it
+  req F-15.3:
+    when: a chat runs elsewhere, or on a process that a plugin contributes in place of the assistant's (`chat.session.process`)
+    then: it gets no contributed extensions
+  req F-15.4:
+    when: a contributed extension fails, or does not answer in time
+    then: the turn goes on without that answer
+```
+
 ## Acceptance
 
 ```mdl
@@ -1895,7 +1909,7 @@ decision D-98: The inspector shows main as failed when its last turn ended in an
 ```
 
 ```mdl
-decision D-99: A plugin adds behaviour around the turns of every chat with the `HarnessExtension` capability, whose definitions the agent process builds for each chat. Not a setting: enabling the plugin is the choice.
+decision D-99: A plugin adds behaviour around the turns of the chats that the assistant's own agent process runs on this device, with the `HarnessExtension` capability, whose definitions that process builds for each chat. A chat on a process that a plugin contributes gets none. Not a setting: enabling the plugin is the choice.
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
