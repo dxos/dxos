@@ -6,6 +6,8 @@
 
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Reactivity from 'effect/reactivity/Reactivity';
 import * as Schema from 'effect/Schema';
@@ -59,15 +61,23 @@ export const database = (options: DatabaseOptions): Layer.Layer<SqlClient.SqlCli
       const service = yield* SqlService;
       const connection = makeConnection(service, name);
       const transactionAcquirer = Effect.gen(function* () {
-        // Begun without interruption: a transaction nobody rolls back holds the host's lock until it times out.
-        const state = yield* Effect.acquireRelease(
-          Effect.map(service.begin({ database: name }), ({ transaction }): TransactionState => ({
-            id: transaction,
-            open: true,
-          })),
-          ({ id, open }) => (open ? service.rollback({ transaction: id }).pipe(Effect.ignore) : Effect.void),
+        // Begun apart from the caller, whose interruption then need not wait for an answer that may never come.
+        const beginning = yield* Effect.acquireRelease(
+          service.begin({ database: name }).pipe(
+            Effect.map(({ transaction }): TransactionState => ({ id: transaction, open: true })),
+            Effect.forkDetach({ startImmediately: true }),
+          ),
+          (beginning) => {
+            // A transaction nobody rolls back holds the host's lock until it times out.
+            const rollback = Effect.flatMap(Fiber.await(beginning), (exit) =>
+              Exit.isSuccess(exit) && exit.value.open
+                ? service.rollback({ transaction: exit.value.id }).pipe(Effect.ignore)
+                : Effect.void,
+            );
+            return beginning.pollUnsafe() === undefined ? Effect.asVoid(Effect.forkDetach(rollback)) : rollback;
+          },
         );
-        return makeConnection(service, name, state);
+        return makeConnection(service, name, yield* Fiber.join(beginning));
       });
       return yield* SqlClient.make({
         driver: 'dxos-sql-service',

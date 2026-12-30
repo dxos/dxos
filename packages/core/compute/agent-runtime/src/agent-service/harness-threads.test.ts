@@ -11,11 +11,21 @@ import * as Stream from 'effect/Stream';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, Harness, Lanes, type MakeTurnProducer, TrajectoryStore, type TurnRequest } from '@dxos/assistant';
+import {
+  Alarm,
+  Harness,
+  Lanes,
+  type MakeTurnProducer,
+  SessionStore,
+  TrajectoryStore,
+  type TurnRequest,
+} from '@dxos/assistant';
 import { storageServiceLayer } from '@dxos/compute-runtime';
+import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as StorageService from '@dxos/compute/StorageService';
-import { Database, type Feed } from '@dxos/echo';
+import * as Trajectory from '@dxos/compute/Trajectory';
+import { Database, Feed, Filter } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { type ContentBlock, Message } from '@dxos/types';
 
@@ -139,7 +149,7 @@ const makeConversation = Effect.gen(function* () {
       stop: provide(harness.stop),
       close: provide(harness.close),
     }));
-  return { db, open };
+  return { db, feed: session.feed, open };
 });
 
 const layer = () =>
@@ -584,6 +594,94 @@ describe('Harness threads', () => {
     );
   }
 
+  for (const [title, lags] of [
+    ['a prompt the read does not show yet', true],
+    ['a prompt whose write is still in flight', false],
+  ] as const) {
+    it.live(
+      `a stop withdraws ${title}`,
+      Effect.fnUntraced(
+        function* (_) {
+          const asked: string[] = [];
+          const { db, feed, open } = yield* makeConversation;
+          const agent = yield* open({ threading: {}, makeTurnProducer: scripted(asked, () => Effect.void) });
+          const { service, land } = holdAppend(db, lags);
+          const stopped = yield* Effect.forkChild(agent.submit('stopped', service), { startImmediately: true });
+          if (lags) {
+            yield* Fiber.join(stopped);
+          }
+          expect(yield* agent.stop).toHaveLength(1);
+
+          yield* land;
+          yield* Fiber.join(stopped);
+          yield* agent.run;
+          expect(asked).toEqual([]);
+          expect(yield* new SessionStore().loadQueued(feed)).toEqual([]);
+          yield* agent.submit('next');
+          yield* agent.run;
+          expect(asked).toEqual(['next']);
+        },
+        Effect.provide(layer()),
+        TestHelpers.provideTestContext,
+      ),
+      { timeout: 30_000 },
+    );
+  }
+
+  it.live(
+    'a prompt whose write is in flight when the person stops the process is not left for the next one',
+    Effect.fnUntraced(
+      function* (_) {
+        const asked: string[] = [];
+        const person = new AbortController();
+        const { db, feed, open } = yield* makeConversation.pipe(
+          Effect.provideService(Cancellation.Service, { signal: person.signal }),
+        );
+        const agent = yield* open({ threading: {}, makeTurnProducer: scripted(asked, () => Effect.void) });
+        const { service, land } = holdAppend(db, false);
+        const submitting = yield* Effect.forkChild(agent.submit('stopped', service), { startImmediately: true });
+        person.abort();
+        yield* Fiber.interrupt(submitting);
+        yield* agent.close;
+
+        yield* land;
+        yield* untilWithdrawn(feed);
+        expect(yield* new SessionStore().loadQueued(feed)).toEqual([]);
+        const events = yield* TrajectoryStore.read(feed);
+        expect(events.map(({ payload }) => payload._tag)).toEqual(['message', 'promptCancel']);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a stopped prompt that never becomes readable stops waking the agent',
+    Effect.fnUntraced(
+      function* (_) {
+        const asked: string[] = [];
+        const { db, open } = yield* makeConversation;
+        const agent = yield* open({ threading: {}, makeTurnProducer: scripted(asked, () => Effect.void) });
+        yield* agent.submit('lost', holdAppend(db, true).service);
+        yield* agent.stop;
+
+        let wakes = 0;
+        for (let wake = yield* agent.run; wake.at !== undefined; wake = yield* agent.run) {
+          wakes++;
+          expect(wakes).toBeLessThan(50);
+        }
+        expect(wakes).toBeGreaterThan(0);
+        yield* agent.submit('next');
+        yield* agent.run;
+        expect(asked).toEqual(['next']);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
   it.live(
     'a prompt that never becomes readable stops waking the agent',
     Effect.fnUntraced(
@@ -608,3 +706,23 @@ describe('Harness threads', () => {
     { timeout: 30_000 },
   );
 });
+
+/** Waits until the feed holds the withdrawal of a prompt. */
+const untilWithdrawn = Effect.fnUntraced(function* (feed: Feed.Feed) {
+  const withdrawn = yield* Deferred.make<void>();
+  const events = yield* Feed.query(feed, Filter.type(Trajectory.Event), { branches: 'all' });
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      events.subscribe(
+        () => {
+          if (events.results.some(({ payload }) => payload._tag === 'promptCancel')) {
+            Deferred.doneUnsafe(withdrawn, Effect.void);
+          }
+        },
+        { fire: true },
+      ),
+    ),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  );
+  yield* Deferred.await(withdrawn);
+}, Effect.scoped);

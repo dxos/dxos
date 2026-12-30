@@ -12,7 +12,7 @@ import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
-import { expect } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import {
@@ -27,6 +27,7 @@ import {
 } from '@dxos/assistant';
 import { storageServiceLayer } from '@dxos/compute-runtime';
 import * as Cancellation from '@dxos/compute/Cancellation';
+import * as Process from '@dxos/compute/Process';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
@@ -58,7 +59,8 @@ const prompt = (content: string) => ({
 
 /** A harness on a fresh conversation, or on `session`'s, stepped by the test in place of a process. */
 const makeHarnessWith = Effect.fnUntraced(function* (
-  options: Pick<Harness.HarnessOptions, 'delegationStrategy' | 'makeTurnProducer' | 'threading'>,
+  options: Pick<Harness.HarnessOptions, 'delegationStrategy' | 'makeTurnProducer' | 'threading'> &
+    Partial<Pick<Harness.HarnessOptions, 'host'>>,
   conversation?: AgentService.SessionHandle,
   store?: SqlService.Service,
 ) {
@@ -227,6 +229,44 @@ const openTurns = (feed: Feed.Feed) =>
   Effect.map(TrajectoryStore.load(feed, Reducer.session), ({ state }) => state.turns);
 
 describe('Harness lifecycle', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.live(
+    'a prompt that may have been stopped stays held while the browser refuses its locks',
+    Effect.fnUntraced(
+      function* (_) {
+        const { db } = yield* Database.Service;
+        const { state, service } = yield* unreliable;
+        const session = yield* AgentService.createSession();
+        const took: string[] = [];
+        const makeTurnProducer = scripted((asked) => Effect.sync(() => took.push(asked)));
+        const before = yield* makeHarnessWith({ makeTurnProducer }, session, service);
+        yield* before.submit(prompt('Left behind.'));
+        yield* before.close;
+        Origins.forget(db);
+
+        state.failures = Number.POSITIVE_INFINITY;
+        const next = yield* makeHarnessWith({ makeTurnProducer }, session, service);
+        yield* next.discardInherited;
+        vi.stubGlobal('location', { href: 'http://composer.example/' });
+        vi.stubGlobal('navigator', { locks: { request: () => Promise.reject(new Error('refused')) } });
+        yield* next.run();
+        yield* next.run();
+        expect(took).toEqual([]);
+
+        vi.unstubAllGlobals();
+        state.failures = 0;
+        yield* next.run();
+        expect(took).toEqual([]);
+        expect(yield* queue(session.feed)).toEqual([]);
+      },
+      Effect.scoped,
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
   it.live(
     'while the record of what this device began cannot be read, no open turn is run again; ours is once it can',
     Effect.fnUntraced(
@@ -605,6 +645,35 @@ describe('Harness lifecycle', () => {
         yield* agent.submit(prompt('third'));
         yield* agent.run();
         expect(yield* replies(feed)).toEqual(['Reply 1.']);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a prompt sent while a stop runs is still due after it',
+    Effect.fnUntraced(
+      function* (_) {
+        let sent = Effect.void;
+        const child = Process.ID.make('child');
+        const agent = yield* makeHarnessWith({
+          // The stop ends the children after it has withdrawn what was queued.
+          host: { ...host, stopChild: () => Effect.suspend(() => sent) },
+          delegationStrategy: {
+            reconcile: () => Effect.succeed([{ id: 'task', spawn: Effect.succeed(child) }]),
+            onComplete: () => Effect.void,
+          },
+        });
+        yield* agent.submit(prompt('first'));
+        yield* agent.run({ steps: 1 });
+        sent = Effect.asVoid(agent.submit(prompt('second')));
+
+        yield* agent.stop;
+        expect(agent.harness.wake().at).toBeLessThanOrEqual(yield* Clock.currentTimeMillis);
+        yield* agent.run({ steps: 1 });
+        expect(yield* replies(agent.feed)).toEqual(['Reply 1.', 'Reply 2.']);
       },
       Effect.provide(layer()),
       TestHelpers.provideTestContext,
