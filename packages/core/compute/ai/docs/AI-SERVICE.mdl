@@ -697,7 +697,7 @@ decision D-20: `EdgeResolver` sends the catalog's `maxTokens` as `maxOutputToken
 ```
 
 ```mdl
-decision D-21: A Gemini tool call's older signature is read where stored messages become a prompt, and stored messages are not rewritten.
+decision D-21: A Gemini tool call's older signature is read where stored messages become a prompt, and stored messages are not rewritten. Fills in [D-5].
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi
@@ -706,7 +706,7 @@ decision D-21: A Gemini tool call's older signature is read where stored message
 ```
 
 ```mdl
-decision D-22: A cache count the provider did not report stays absent, from the wire to the usage records, and is never written as zero. The totals in a stored `Pipeline.State` are the exception: they are zero, since a reader that requires the fields would skip the whole state.
+decision D-22: A cache count the provider did not report stays absent, from the wire to the usage records, and is never written as zero. The totals in a stored `Pipeline.State` are the exception: they are zero, since a reader that requires the fields would skip the whole state. Fills in [D-13].
   date: 2026-12-28
   by: agent:claude-code
   for: user:dmaretskyi

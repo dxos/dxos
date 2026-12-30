@@ -74,12 +74,14 @@ export const planCompaction = (
   }: { total: number; limit: number; target: number; keep: number; minimum: number },
 ): Range[] => {
   const cuts = cutPoints(items);
-  const turns = keptTurnsFrom(items.map(({ message }) => message));
+  const step = stepFrom(items, cuts);
+  // Prompts queued during the step each start a turn, so by turns alone the step could be left out.
+  const turns = Math.min(step, keptTurnsFrom(items.map(({ message }) => message)));
   const older = rangesBefore(items, cuts, turns, { minimum });
   if (older.ranges.length > 0 && total - older.freed <= limit) {
     return older.ranges;
   }
-  const end = Math.max(turns, keptFrom(items, cuts, keep));
+  const end = Math.max(turns, Math.min(step, keptFrom(items, cuts, keep)));
   return rangesBefore(items, cuts, end, { minimum, excess: total - target }).ranges;
 };
 
@@ -156,10 +158,14 @@ const cutPoints = (items: readonly PlanItem[]): number[] => {
   return cuts;
 };
 
-/** The index the messages left as they are start at. */
+/** The index the step in progress starts at, whose results the model has not read yet; the end when there is none. */
+const stepFrom = (items: readonly PlanItem[], cuts: readonly number[]): number => {
+  const last = items.findLastIndex((item) => item.current === true && item.message.sender.role !== 'user');
+  return cuts.findLast((cut) => cut <= (last === -1 ? items.length : last)) ?? 0;
+};
+
+/** The index the newest messages, up to `keep` tokens, start at. */
 const keptFrom = (items: readonly PlanItem[], cuts: readonly number[], keep: number): number => {
-  const lastStep = items.findLastIndex((item) => item.current === true && item.message.sender.role !== 'user');
-  const newest = cuts.findLast((cut) => cut <= (lastStep === -1 ? items.length : lastStep)) ?? 0;
   let tokens = 0;
   let from = items.length;
   // A message no summary can cover stays anyway, so a long prompt does not take the place of the messages before it.
@@ -167,5 +173,5 @@ const keptFrom = (items: readonly PlanItem[], cuts: readonly number[], keep: num
   while (from > 0 && tokens + cost(items[from - 1]) <= keep) {
     tokens += cost(items[--from]);
   }
-  return Math.min(newest, cuts.find((cut) => cut >= from) ?? items.length);
+  return cuts.find((cut) => cut >= from) ?? items.length;
 };

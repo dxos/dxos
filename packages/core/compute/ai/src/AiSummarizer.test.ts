@@ -3,7 +3,11 @@
 //
 
 import { describe, expect, it } from '@effect/vitest';
+import * as LanguageModel from 'effect/ai/LanguageModel';
+import type * as Response from 'effect/ai/Response';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Stream from 'effect/Stream';
 
 import { Obj } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -96,6 +100,36 @@ describe('AiSummarizer', () => {
       },
       Effect.provide(ScriptedLanguageModel.layer([{ parts: [], finishReason: 'length' }])),
       TestHelpers.provideTestContext,
+    ),
+  );
+
+  const PARTIAL = [
+    { type: 'text-start', id: '0' },
+    { type: 'text-delta', id: '0', delta: 'Goal: offline dra' },
+  ] as const;
+  const finish = (reason: Response.FinishReason) =>
+    ({ type: 'finish', reason, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } }) as const;
+
+  it.effect.each<{ name: string; end: readonly Response.StreamPartEncoded[] }>([
+    { name: 'stops at the output limit', end: [finish('length')] },
+    { name: 'is stopped by a content filter', end: [finish('content-filter')] },
+    { name: 'ends in an error', end: [finish('error')] },
+    { name: 'reports an error in the stream', end: [{ type: 'error', error: 'overloaded' }, finish('stop')] },
+    { name: 'has its stream cut off', end: [] },
+  ])('a summary whose model $name is a failure, not a shorter summary', ({ end }) =>
+    Effect.gen(function* () {
+      const error = yield* AiSummarizer.summarize([message('user', 'Hello.')]).pipe(Effect.flip);
+      expect(error).toBeInstanceOf(SummarizationError);
+    }).pipe(
+      Effect.provide(
+        Layer.effect(
+          LanguageModel.LanguageModel,
+          LanguageModel.make({
+            generateText: () => Effect.succeed([]),
+            streamText: () => Stream.fromIterable([...PARTIAL, ...end]),
+          }),
+        ),
+      ),
     ),
   );
 });

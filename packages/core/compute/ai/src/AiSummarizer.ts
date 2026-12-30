@@ -12,7 +12,6 @@ import * as Stream from 'effect/Stream';
 import * as TokenX from 'tokenx';
 
 import { Obj } from '@dxos/echo';
-import { log } from '@dxos/log';
 import { ContentBlock, Message } from '@dxos/types';
 import { trim } from '@dxos/util';
 
@@ -73,7 +72,9 @@ const generate = Effect.fnUntraced(function* (instructions: string, request: str
         if (part.type === 'text-delta') {
           text += part.delta;
         } else if (part.type === 'finish') {
-          finishReason = part.reason;
+          finishReason ??= part.reason;
+        } else if (part.type === 'error') {
+          finishReason = 'error';
         }
       }),
     ),
@@ -81,11 +82,19 @@ const generate = Effect.fnUntraced(function* (instructions: string, request: str
   if (text.trim() === '') {
     return yield* Effect.fail(new SummarizationError({ message: `The model wrote no summary (${finishReason}).` }));
   }
-  if (finishReason === 'length') {
-    log.warn('summary cut off at the output limit', { length: text.length });
+  // The messages it would stand for are not sent again, so part of a summary loses what the rest would have said.
+  if (finishReason === undefined || UNFINISHED.has(finishReason)) {
+    return yield* Effect.fail(
+      new SummarizationError({
+        message: `The model did not finish the summary (${finishReason ?? 'stream cut off'}).`,
+      }),
+    );
   }
   return text.trim();
 });
+
+/** Finish reasons of an answer that stops before its end. */
+const UNFINISHED: ReadonlySet<string> = new Set(['length', 'content-filter', 'error']);
 
 /** Tokens kept free for the summary where the catalog does not state how much the model may write. */
 const DEFAULT_OUTPUT_TOKENS = 16_000;

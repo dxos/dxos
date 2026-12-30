@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import { describe, it } from '@effect/vitest';
+import { describe, it, test } from '@effect/vitest';
 import * as Prompt from 'effect/ai/Prompt';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
@@ -990,6 +990,15 @@ describe('AiPreprocessor.estimateTokens', () => {
       expect(tokens).toBeGreaterThan(0);
     }),
   );
+});
+
+describe('AiPreprocessor.estimateMessages', () => {
+  test('counts the text of a status, which the prompt holds', ({ expect }) => {
+    const status = (statusText: string) =>
+      Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'status', statusText }] });
+    const [short, long] = AiPreprocessor.estimateMessages([status('Reading.'), status('reading '.repeat(500))]);
+    expect(long - short).toBeGreaterThan(400);
+  });
 });
 
 const searchCall = (toolCallId: string): ContentBlock.ToolCall => ({

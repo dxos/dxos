@@ -316,7 +316,8 @@ export const computeContextWindow = ({
   laterMessages = [],
 }: ComputeContextWindowInput): ContextWindowBreakdown => {
   const { active, reported: reportedFrom } = trimToLatestSummary([...messages, ...laterMessages]);
-  const lastRequest = findLastUsage(active.slice(0, Math.max(0, active.length - laterMessages.length)), reportedFrom);
+  const own = active.slice(0, Math.max(0, active.length - laterMessages.length));
+  const lastRequest = findLastUsage(own, reportedFrom);
   const requestEnd = lastRequest ? lastRequest.index + 1 : active.length;
 
   const estimated = emptyCounts();
@@ -344,7 +345,7 @@ export const computeContextWindow = ({
   };
 
   // The last call may report its cache without an input total, which the breakdown cannot use.
-  const cachedTokens = active
+  const cachedTokens = own
     .slice(reportedFrom)
     .flatMap((message) => message.blocks)
     .findLast(ContentBlock.is('stats'))?.usage?.cacheReadTokens;

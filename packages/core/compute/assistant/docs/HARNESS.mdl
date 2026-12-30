@@ -679,7 +679,7 @@ feat F-10: The context window
     when: the messages to summarize do not fit the window of the model that summarizes them
     then: they are read in parts that do, each with the summary of the parts before it
   req F-10.8:
-    when: a summary fails, is empty or is stopped
+    when: a summary fails, is empty, does not reach its end or is stopped
     then: no summary is recorded and the conversation is as it was; unless the turn was stopped, the request is sent
           as it is, and the next attempt in that turn comes when the request has grown by 5% of the window
   req F-10.9:
@@ -1453,4 +1453,24 @@ decision D-76: Tests in CI compare consecutive requests as they are sent, for co
   for: user:dmaretskyi
   affects: [F-10.6]
   why: The prefix is ours to keep and can be checked for nothing, while Google's cache is best effort and each live run costs money.
+```
+
+```mdl
+decision D-77: A summary that stops before its end, at the output limit, by a content filter, on an error or because its stream was cut off, is a failed one. Fills in [D-73].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.8]
+  why: What it stands for is not sent again, so the model would go on without what the missing part held.
+  rejected:
+    - Keeping it with a warning in the log, which nobody who talks to the agent sees.
+```
+
+```mdl
+decision D-78: The manual cache tests run against Anthropic unless another provider is named, and cover both modes and a compaction. Fills in [D-76].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.6]
+  why: Anthropic needs only a key, while Gemini through EDGE creates an identity on each run. Its cache reads up to a marker, so each request can be held to nearly all of the one before it.
 ```

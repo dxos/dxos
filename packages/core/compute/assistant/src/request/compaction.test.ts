@@ -6,9 +6,9 @@ import { describe, expect, test } from 'vitest';
 
 import { type ContentBlock, Message } from '@dxos/types';
 
-import { keptTurnsFrom } from './compaction.ts';
+import { type PlanItem, keptTurnsFrom, planCompaction } from './compaction.ts';
 
-const message = (role: 'user' | 'assistant', ...blocks: ContentBlock.Any[]) =>
+const message = (role: 'user' | 'assistant' | 'tool', ...blocks: ContentBlock.Any[]) =>
   Message.make({ sender: { role }, blocks });
 
 const turn = (index: number) => [
@@ -31,5 +31,37 @@ describe('keptTurnsFrom', () => {
     const image = message('user', { _tag: 'image', source: { type: 'http', url: 'https://example.com/a.png' } });
     expect(keptTurnsFrom([...turns(6), notice])).toBe(2);
     expect(keptTurnsFrom([...turns(6), image])).toBe(4);
+  });
+});
+
+describe('planCompaction', () => {
+  const call = { toolCallId: 'call', name: 'read', providerExecuted: false } as const;
+  const prompt = (text: string): PlanItem => ({ message: message('user', { _tag: 'text', text }), tokens: 10 });
+  /** Two old turns, then a turn whose one step has just returned, and the prompts queued while it ran. */
+  const items = (queued: number): PlanItem[] => [
+    ...turns(2).map((message) => ({ message, tokens: 20_000, part: 'main' })),
+    prompt('Read it.'),
+    {
+      message: message('assistant', { _tag: 'toolCall', ...call, input: '{}' }),
+      tokens: 10,
+      part: 'turn',
+      current: true,
+    },
+    {
+      message: message('tool', { _tag: 'toolResult', ...call, result: '…' }),
+      tokens: 10_000,
+      part: 'turn',
+      current: true,
+    },
+    ...Array.from({ length: queued }, (_, index) => prompt(`Queued ${index}.`)),
+  ];
+  const plan = (queued: number, total: number) =>
+    planCompaction(items(queued), { total, limit: 80_000, target: 50_000, keep: 5_000, minimum: 5_000 });
+
+  // 5 is as many turns as a compaction leaves whole, so with them the step is no longer among those.
+  test.each([0, 4, 5, 9])('leaves the step just made whole with %i prompts queued after it', (queued) => {
+    expect(plan(queued, 90_100)).toEqual([{ from: 0, to: 3 }]);
+    // Also when the turns before it do not free enough.
+    expect(plan(queued, 200_000)).toEqual([{ from: 0, to: 3 }]);
   });
 });

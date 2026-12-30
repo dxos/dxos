@@ -171,6 +171,15 @@ describe('findDivergence', () => {
     expect(findDivergence(request({ anthropic: 1 }), request({ anthropic: 2 }))?.at).toBe('prompt part 0');
   });
 
+  it('tells two messages from one that holds the parts of both', () => {
+    const prompt = (...messages: string[][]): AiProtocol.GenerateRequest => ({
+      model: Model.gemini4Carbon.id,
+      prompt: messages.map((texts) => ({ role: 'user', content: texts.map((text) => ({ type: 'text', text })) })),
+    });
+    expect(findDivergence(prompt(['A'], ['B']), prompt(['A', 'B']))?.at).toBe('prompt part 1');
+    expect(findDivergence(prompt(['A']), prompt(['A'], ['B']))).toBeUndefined();
+  });
+
   it('leaves out the cache marker, which moves to the last message of every request', () => {
     const marker = { anthropic: { cacheControl: { type: 'ephemeral', ttl: '5m' } } };
     expect(findDivergence(request('a', marker), request('a'))).toBeUndefined();

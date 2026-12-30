@@ -23,13 +23,13 @@ export type Divergence = {
 const EXCERPT = 200;
 
 /**
- * The prompt as the sequence a provider reads: one entry per part, with its role. A message's own options are left out:
- * they hold the Anthropic cache marker, which moves to the last message of every request and is not text the model reads.
+ * The prompt as the sequence a provider reads: one entry per part, with its role and whether it opens a message, since
+ * the same parts split into other messages are another prompt. A message's own options are left out: they hold the Anthropic cache marker, which moves to the last message of every request and is not text the model reads.
  */
 const parts = ({ prompt }: AiProtocol.GenerateRequest): string[] =>
   prompt.flatMap(({ role, content }) =>
-    (typeof content === 'string' ? [{ type: 'text', text: content }] : content).map((part) =>
-      JSON.stringify({ role, part }),
+    (typeof content === 'string' ? [{ type: 'text', text: content }] : content).map((part, index) =>
+      JSON.stringify({ role, opens: index === 0, part }),
     ),
   );
 

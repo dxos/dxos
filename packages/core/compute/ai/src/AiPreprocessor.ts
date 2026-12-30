@@ -198,8 +198,9 @@ const estimateBlockTokens = (block: ContentBlock.Any): number => {
     case 'image':
     case 'file':
       return ATTACHMENT_TOKENS;
-    case 'stats':
     case 'status':
+      return TokenX.estimateTokenCount(`<status>${block.statusText}</status>`);
+    case 'stats':
     case 'anchor':
       return 0;
     default:
