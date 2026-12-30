@@ -3,233 +3,232 @@
 //
 
 import { describe, it } from '@effect/vitest';
-import * as LanguageModel from 'effect/ai/LanguageModel';
-import * as Tool from 'effect/ai/Tool';
-import * as Toolkit from 'effect/ai/Toolkit';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
-import * as Stream from 'effect/Stream';
-import { expect } from 'vitest';
+import { beforeEach, expect } from 'vitest';
 
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
-import { AiModelResolver, AiParser, AiPreprocessor, AiService, AiUsage, Model } from '@dxos/ai';
-import { EdgeResolver } from '@dxos/ai/protocol';
-import { ChatCompletionsAdapter, GeminiResolver } from '@dxos/ai/resolvers';
-import { EdgeAiHttpClient, EdgeHttpClient, createEphemeralEdgeIdentity } from '@dxos/edge-client';
+import { AiService, AiUsage, Model } from '@dxos/ai';
+import { TrajectoryStore } from '@dxos/assistant';
+import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Skill from '@dxos/compute/Skill';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
-import { type ContentBlock, Message } from '@dxos/types';
 
 import { makeCodeModeTurnProducer } from './producer.ts';
+import { inputOf, live } from './testing/live-model.ts';
+import { CONVERSATION, missingFacts, summaryText } from './testing/planted-facts.ts';
 
 //
-// Proves against Google itself that prompt caching works for the model Composer's coding agent uses.
-//
-//   DX_RUN_MANUAL_TESTS=1 moon run agent-code-mode:test -- src/prompt-cache.manual.test.ts
-//
-// Off by default: the model resolver's test spends an estimated $0.20 of the platform's money (16 requests), the two agent tests
-// an estimated $0.10 each, and each run creates one throwaway identity on EDGE preview, from a key made in the test
-// process and never stored. `-- -t 'model resolver'` runs the first alone. DX_EDGE_URL points it at another EDGE; the app's
-// path passes only against one that reports Gemini's cached tokens (dxos/edge, ai-service SPEC.mdl D-15).
+// Proves against a real provider that its prompt cache serves a long chat, and works again after a compaction. See
+// `testing/live-model.ts` for how to run it and what it needs. A run makes about 70 requests.
 //
 
-const EDGE_URL = process.env.DX_EDGE_URL ?? 'https://preview.dxos.network';
+/** Enough turns that some stand before the last five, which must not be rewritten. */
+const TURNS = 8;
 
-const MODEL = Model.gemini4Carbon.id;
+/** Words of the first prompt's notes: a provider caches no prompt under a few thousand tokens. */
+const OPENING_WORDS = 1_500;
 
-/**
- * The least share of input the later requests of a conversation read from the cache, taken together. Google recomputes
- * the last 2,050 tokens of every request, so of the 11-17k prompts in turns 6 to 8 here a working cache served 83%. A broken prefix
- * serves at most the system prompt, or nothing. Requests are judged together because caching is best effort: Google may
- * drop one entry, and one miss in the five or more requests still leaves the share above this.
- */
-const MIN_CACHED_SHARE = 0.45;
+/** A window the planted conversation and a few turns fill, which holds the five turns a compaction leaves whole. */
+const SMALL_WINDOW: Model.Limits = { contextWindow: 40_000, maxTokens: 4_000 };
 
-/** One signed EDGE client for the whole file, so that a run creates one identity. */
-let edgeClient: Promise<EdgeHttpClient> | undefined;
-const getEdgeClient = () =>
-  (edgeClient ??= createEphemeralEdgeIdentity().then((identity) => {
-    const client = new EdgeHttpClient(EDGE_URL);
-    client.setIdentity(identity);
-    return client;
-  }));
-
-const edgeHttpClient = (service: 'protocol' | 'vertex') =>
-  Layer.unwrap(
-    Effect.promise(getEdgeClient).pipe(Effect.map((client) => EdgeAiHttpClient.layer(() => client, { service }))),
-  );
-
-/** Gemini over EDGE's raw Vertex route, which answers with Google's own usage, whatever EDGE's mapping makes of it. */
-const googleUsage = AiModelResolver.buildAiService.pipe(
-  Layer.provide(GeminiResolver.make()),
-  Layer.provide(
-    ChatCompletionsAdapter.clientLayer({
-      baseUrl: 'http://edge.internal',
-      apiFormat: 'openai',
-      provider: 'vertex',
-      streamUsage: true,
-    }),
-  ),
-  Layer.provide(edgeHttpClient('vertex')),
-);
-
-/** The service Composer uses: EDGE's AI protocol. */
-const appService = AiModelResolver.buildAiService.pipe(
-  Layer.provide(EdgeResolver.make()),
-  Layer.provide(edgeHttpClient('protocol')),
-);
-
-/** `service` with every call's usage kept in `calls`. */
-const recorded = (service: Layer.Layer<AiService.AiService>, calls: AiUsage.Call[]) =>
-  Layer.effect(
-    AiService.AiService,
-    Effect.map(AiService.AiService, (upstream) => AiUsage.instrument(upstream, (call) => calls.push(call))),
-  ).pipe(Layer.provide(service));
+/** More turns than it takes to fill {@link SMALL_WINDOW}, whatever a provider counts per word. */
+const MAX_TURNS = 25;
 
 /** Text no other run has sent, so that a hit can only come from this conversation. */
 const filler = (words: number): string =>
   Array.from({ length: words }, () => Math.random().toString(36).slice(2, 6)).join(' ');
 
-const inputOf = ({ inputTokens, cacheReadTokens = 0 }: AiUsage.Call): number => inputTokens + cacheReadTokens;
+/** Every read the agent made: which file, and the text it got. */
+let reads: { path: string; text: string }[] = [];
+let calls: AiUsage.Call[] = [];
+let resultWords = 0;
 
-/** Prints each request and the total, and answers the share of the input that was read from the cache. */
-const reportShare = (name: string, calls: readonly AiUsage.Call[]): number => {
-  const pricing = AiUsage.pricingOf(MODEL);
-  for (const [index, call] of calls.entries()) {
-    log.info(name, {
-      request: index + 1,
-      input: inputOf(call),
-      cached: call.cacheReadTokens ?? 'not reported',
-      usd: pricing && AiUsage.cost(call, pricing).toFixed(4),
-    });
-  }
-  const share =
-    calls.reduce((sum, call) => sum + (call.cacheReadTokens ?? 0), 0) /
-    calls.reduce((sum, call) => sum + inputOf(call), 0);
-  const usd = pricing && calls.reduce((sum, call) => sum + AiUsage.cost(call, pricing), 0).toFixed(4);
-  log.info(`${name}: total`, { cachedShare: share.toFixed(3), usd });
-  return share;
-};
+const ReadFile = Operation.make({
+  meta: {
+    key: DXN.make('com.example.operation.readFile'),
+    name: 'Read file',
+    description: 'Returns the text of a file.',
+  },
+  input: Schema.Struct({ path: Schema.String }),
+  output: Schema.String,
+});
 
-/** A turn is one call and one answer; a model that does more is stopped before it spends more. */
-const MAX_STEPS = 3;
+const ReadSkill = Skill.make({
+  key: 'com.example.skill.readFile',
+  name: 'Reading files',
+  tools: Skill.toolDefinitions({ operations: [ReadFile] }),
+});
 
-const message = (role: 'user' | 'assistant' | 'tool', blocks: ContentBlock.Any[]): Message.Message =>
-  Message.make({ sender: { role }, blocks });
-
-const ReadToolkit = Toolkit.make(
-  Tool.make('read', {
-    description: 'Reads a file.',
-    parameters: Schema.Struct({ path: Schema.String }),
-    success: Schema.String,
-  }),
+const handlers = OperationHandlerSet.make(
+  ReadFile.pipe(
+    Operation.withHandler(({ path }) =>
+      Effect.sync(() => {
+        const text = filler(resultWords);
+        reads.push({ path, text });
+        return text;
+      }),
+    ),
+  ),
 );
 
-describe('prompt caching, live', { tags: ['manual'] }, () => {
-  it.live(
-    'the model resolver: a tool loop is served mostly from the cache, also in a long conversation',
-    Effect.fnUntraced(function* (_) {
-      const calls: AiUsage.Call[] = [];
-      const system = `For each request call read exactly once, then answer with the single word ok. Reference: ${filler(1_600)}`;
+const MODES = [
+  {
+    name: 'standard mode',
+    agent: {},
+    ask: (path: string) => `Read ${path} once with the read file tool. Then answer with the single word ok.`,
+  },
+  {
+    name: 'code mode',
+    agent: { makeTurnProducer: makeCodeModeTurnProducer() },
+    ask: (path: string) =>
+      `Run one program that reads ${path} once with the read file operation and prints all the text it returns. ` +
+      'Then answer with the single word ok.',
+  },
+];
 
-      /** Runs one turn on `history` and answers with the history after it, as the app stores and resends it. */
-      const runTurn = Effect.fnUntraced(function* (history: readonly Message.Message[], index: number) {
-        const messages = [...history, message('user', [{ _tag: 'text', text: `Read src/${index}.ts.` }])];
-        for (let step = 1; step <= MAX_STEPS; step++) {
-          const prompt = yield* AiPreprocessor.preprocessPrompt(messages, { system });
-          const blocks = yield* LanguageModel.streamText({
-            prompt,
-            toolkit: ReadToolkit,
-            disableToolCallResolution: true,
-          }).pipe(AiParser.parseResponse(), Stream.runCollect);
-          messages.push(message('assistant', Array.from(blocks)));
-          const toolCalls = blocks.filter((block) => block._tag === 'toolCall');
-          if (toolCalls.length === 0) {
-            return messages;
-          }
-          messages.push(
-            message(
-              'tool',
-              toolCalls.map(({ toolCallId, name }) => ({
-                _tag: 'toolResult' as const,
-                toolCallId,
-                name,
-                result: JSON.stringify(filler(450)),
-                providerExecuted: false,
-              })),
-            ),
-          );
-        }
-        return yield* Effect.die(new Error(`Turn ${index} did not end in ${MAX_STEPS} steps.`));
-      });
-
-      /** Runs turns `from` to `to` and answers with the history after them and the calls they made. */
-      const runTurns = Effect.fnUntraced(function* (history: readonly Message.Message[], from: number, to: number) {
-        const start = calls.length;
-        for (let index = from; index <= to; index++) {
-          history = yield* runTurn(history, index);
-        }
-        return { history, calls: calls.slice(start) };
-      });
-
-      yield* Effect.gen(function* () {
-        const opening = yield* runTurns([], 1, 5);
-        const later = yield* runTurns(opening.history, 6, 8);
-
-        // The first request has nothing to read from.
-        expect(reportShare('opening turns', opening.calls.slice(1))).toBeGreaterThan(MIN_CACHED_SHARE);
-        expect(reportShare('later turns', later.calls)).toBeGreaterThan(MIN_CACHED_SHARE);
-      }).pipe(
-        Effect.provide(
-          Layer.merge(
-            AiService.languageModel(DXN.getName(MODEL), { thinking: false }).pipe(
-              Layer.provide(recorded(googleUsage, calls)),
-            ),
-            ReadToolkit.toLayer({ read: () => Effect.succeed('') }),
-          ),
-        ),
-      );
+/** `service` with every call's usage kept in `calls`, and its models given `limits`. */
+const recorded = (service: Layer.Layer<AiService.AiService>, limits?: Model.Limits) =>
+  Layer.effect(
+    AiService.AiService,
+    Effect.map(AiService.AiService, (upstream) => {
+      const instrumented = AiUsage.instrument(upstream, (call) => calls.push(call));
+      return limits === undefined
+        ? instrumented
+        : {
+            ...instrumented,
+            languageModel: (...args: Parameters<AiService.Service['languageModel']>) =>
+              Layer.merge(instrumented.languageModel(...args), Layer.succeed(Model.CurrentLimits, limits)),
+          };
     }),
-    { timeout: 900_000 },
-  );
+  ).pipe(Layer.provide(service));
 
-  describe.each([
-    { name: "Google's own usage", service: googleUsage },
-    { name: "the app's path", service: appService },
-  ])('a code-mode agent, by $name', ({ name, service }) => {
-    const calls: AiUsage.Call[] = [];
+const layer = (
+  agent: AgentService.Options,
+  service: Layer.Layer<AiService.AiService>,
+  limits?: Model.Limits,
+): ReturnType<typeof AssistantTestLayer> =>
+  AssistantTestLayer({
+    model: live.model,
+    agent,
+    operationHandlers: handlers,
+    skills: [ReadSkill],
+    aiService: recorded(service, limits),
+  });
+
+/** Prints each request, as the provider counted it, and what the run cost. */
+const report = (name: string): void => {
+  const pricing = AiUsage.pricingOf(live.model.toString());
+  // The catalog does not price every model's cache; these are Anthropic's rates.
+  const rates = pricing && {
+    ...pricing,
+    cacheRead: pricing.cacheRead ?? pricing.input * 0.1,
+    cacheWrite: pricing.cacheWrite ?? pricing.input * 1.25,
+  };
+  const usd = (call: AiUsage.Call) => (rates ? AiUsage.cost(call, rates) : Number.NaN);
+  const rows = calls.map((call, index) =>
+    [
+      index + 1,
+      inputOf(call),
+      call.inputTokens,
+      call.cacheReadTokens ?? 'not reported',
+      call.cacheWriteTokens ?? 'not reported',
+      call.outputTokens,
+      usd(call).toFixed(4),
+    ].join(' | '),
+  );
+  log.info(
+    [
+      `${name}, ${live.model}`,
+      'request | input | uncached | cache read | cache write | output | usd',
+      ...rows,
+      `total usd ${calls.reduce((sum, call) => sum + usd(call), 0).toFixed(4)}`,
+    ].join('\n'),
+  );
+};
+
+describe.each(live.services)('prompt caching by $name, live', { tags: ['manual'] }, ({ service }) => {
+  describe.each(MODES)('$name', ({ name, agent, ask }) => {
+    beforeEach(() => {
+      reads = [];
+      calls = [];
+    });
+
+    /** One turn, which has to read its own file: an answer without the call would leave no result to cache. */
+    const runTurn = Effect.fnUntraced(function* (session: AgentService.SessionHandle, turn: number, notes = '') {
+      const path = `src/${turn}.ts`;
+      yield* session.submitPrompt(`${notes}${ask(path)}`);
+      yield* session.waitForCompletion();
+      expect(reads.map((read) => read.path)).toContain(path);
+    });
+
     it.live(
-      'is served mostly from the cache, within a turn and across turns',
+      'each request reads the one before it from the cache, also once old turns stand before the last five',
       Effect.fnUntraced(
         function* (_) {
-          const session = yield* AgentService.createSession();
-          yield* session.submitPrompt(
-            "Run exactly two programs, one after the other. First: print('x'.repeat(100)). Second: print(1 + 1). " +
-              'Then answer with the single word ok.',
-          );
-          yield* session.waitForCompletion();
-          yield* session.submitPrompt('Run one program: print(2 + 2). Then answer with the single word ok.');
-          yield* session.waitForCompletion();
+          resultWords = 450;
+          const session = yield* AgentService.createSession({ skills: [ReadSkill] });
+          for (let turn = 1; turn <= TURNS; turn++) {
+            yield* runTurn(session, turn, turn === 1 ? `Notes, to be ignored: ${filler(OPENING_WORDS)}\n\n` : '');
+          }
+          report(`${name}: ${TURNS} turns`);
 
-          expect(calls.length).toBeGreaterThanOrEqual(5);
-          expect(
-            // The first request has nothing to read from.
-            reportShare(name, calls.slice(1)),
-          ).toBeGreaterThan(MIN_CACHED_SHARE);
+          // Every result is in the conversation the model was sent, not only returned to the agent's code.
+          const history = JSON.stringify(yield* TrajectoryStore.history(session.feed));
+          expect(reads.filter(({ text }) => !history.includes(text))).toEqual([]);
+          expect(calls.length).toBeGreaterThanOrEqual(TURNS * 2);
+          expect(live.cacheFaults(calls)).toEqual([]);
         },
-        Effect.provide(
-          AssistantTestLayer({
-            model: MODEL,
-            agent: { makeTurnProducer: makeCodeModeTurnProducer() },
-            aiService: recorded(service, calls),
-          }),
-        ),
+        Effect.provide(layer(agent, service)),
         TestHelpers.provideTestContext,
       ),
-      { timeout: 600_000 },
+      { timeout: 900_000 },
+    );
+
+    it.live(
+      'a compaction keeps the facts, shortens the next request, and costs the cache once',
+      Effect.fnUntraced(
+        function* (_) {
+          resultWords = 1_000;
+          const session = yield* AgentService.createSession({ skills: [ReadSkill] });
+          yield* TrajectoryStore.appendMessages(session.feed, CONVERSATION);
+          const summaries = Effect.map(TrajectoryStore.read(session.feed), (events) =>
+            events.flatMap(({ payload }) => (payload._tag === 'compact' ? [payload.summary] : [])),
+          );
+          // The calls of the turns before the one that compacts.
+          let before: readonly AiUsage.Call[] = [];
+          for (let turn = 1; turn <= MAX_TURNS && (yield* summaries).length === 0; turn++) {
+            before = [...calls];
+            yield* runTurn(session, turn);
+          }
+          // That turn ended with a request of the agent, which the turns after it go on from.
+          const last = calls.length - 1;
+          yield* runTurn(session, MAX_TURNS + 1);
+          yield* runTurn(session, MAX_TURNS + 2);
+          const after = calls.slice(last);
+          report(`${name}: compaction`);
+
+          const written = yield* summaries;
+          expect(written).toHaveLength(1);
+          const summary = summaryText(written[0]);
+          log.info('summary', { summary });
+          expect(missingFacts(summary)).toEqual([]);
+
+          expect(before.length).toBeGreaterThan(0);
+          expect(after.length).toBeGreaterThanOrEqual(5);
+          expect(inputOf(after[0])).toBeLessThan(inputOf(before[before.length - 1]));
+          expect(live.cacheFaults(before)).toEqual([]);
+          expect(live.cacheFaults(after)).toEqual([]);
+        },
+        Effect.provide(layer(agent, service, SMALL_WINDOW)),
+        TestHelpers.provideTestContext,
+      ),
+      { timeout: 900_000 },
     );
   });
 });
