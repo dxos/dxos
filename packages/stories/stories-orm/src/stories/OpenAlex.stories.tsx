@@ -29,6 +29,7 @@ import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
 import { createDatabaseSource } from '@dxos/react-ui-explorer';
+import { SourceLayout } from '@dxos/react-ui-explorer/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -40,7 +41,7 @@ import { OrmBrowser, type RecordList, type RunQuery, StatusRow } from '../compon
 import { PublicationSearch } from '../components/PublicationSearch/index.ts';
 import { withLatencies } from '../orm/index.ts';
 import { MAX_AUTHORS, MAX_ORGANIZATIONS } from '../search/index.ts';
-import { ConnectionsPanel, SourceLayout, authorsOf, openAlex, worksOf } from '../testing/index.ts';
+import { ConnectionsPanel, authorsOf, openAlex, worksOf } from '../testing/index.ts';
 import {
   type LatencyArgs,
   LatencyStatus,

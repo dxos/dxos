@@ -136,7 +136,9 @@ component SchemaFields
     rowHeight?: number                  # fixed rows that cut short; unset, a long type wraps
     hidden?: number                     # fields left out, counted in a last row
     onTargetClick?: (target: string) => void
+```
 
+```mdl
 component ObjectCard
   desc: |
     An object or a relation drawn from the schema of its type: a header, the fields that have a value, and a row for each field
@@ -173,7 +175,8 @@ component ObjectBrowser
 ```mdl
 component SchemaCompanion
   desc: |
-    SchemaBrowser in its `column` layout as a companion of a plank, under a picker of the type in the middle.
+    SchemaGraph, upright, as a companion of a plank: one type and the types joined to it, under a picker of the type
+    in the middle.
   props:
     attendableId?: string               # the plank, whose place in the explorer it shares
     subject?: Obj.Unknown               # the object the plank shows; none beside a space's Explorer
@@ -181,13 +184,40 @@ component SchemaCompanion
 ```
 
 ```mdl
-component ObjectCompanion
+component DatabaseCompanion
   desc: |
-    The object browser as a companion of a plank: ObjectBrowser in its `column` layout, or Hypercube with its columns
-    running down, by a toggle in its toolbar.
+    The object browser as a companion of a plank: ObjectBrowser in its `column` layout, one column at a time.
   props:
     attendableId?: string
     subject?: Obj.Unknown
+    db?: Database.Database
+```
+
+```mdl
+component OperationsCompanion
+  desc: |
+    The operations that take or give a type, as a companion of a plank: a list, and the signature of the one chosen.
+  props:
+    attendableId?: string
+    subject?: Obj.Unknown
+```
+
+```mdl
+component OntologyArticle
+  desc: |
+    The article of a space's Ontology node: every type of the space on a canvas, joined by refs and relations or by
+    operations, under a toolbar that searches, scopes and resizes the boxes.
+  props:
+    attendableId?: string
+    db?: Database.Database
+```
+
+```mdl
+component DatabaseArticle
+  desc: |
+    The article of a space's Explorer node: ExplorerArticle over the whole database, which opens on the object browser.
+  props:
+    attendableId?: string
     db?: Database.Database
 ```
 
@@ -441,23 +471,24 @@ feat F-10: Toolbar
     then: a reset button stands at its end in place of the search icon, and clears the text
   req F-10.9: Clearing the text, by the reset button or by hand, shows every box bright and leaves the pan and zoom as they are.
   req F-10.10: A column's type selector is as wide as the column.
-  req F-10.11: The view selector lists Ontology, Browser and Hypercube first, in that order, then the graph layouts.
+  req F-10.11: The view selector lists Browser and Navigator first, in that order, then the graph layouts, and keeps the width of its widest option.
+  req F-10.12: The Ontology is an article of its own, on a node of the space beside the Explorer node; the requirements above that name the Ontology view hold for it.
+  req F-10.13: A toggle in the Ontology's toolbar joins the types by their refs and relations or by the operations that take and give them.
+  req F-10.14: Opening a type from the Ontology opens the Explorer node on the browser, listing that type.
 ```
 
 ```mdl
 feat F-11: Companions
-  uses: [SchemaCompanion, ObjectCompanion, ExplorerArticle]
+  uses: [SchemaCompanion, DatabaseCompanion, OperationsCompanion, OntologyArticle, DatabaseArticle]
 
-  req F-11.1: Every ECHO object, and each space's Explorer node, has a Schema companion and an Objects companion.
-  req F-11.2: Beside an object the Schema companion opens on the type of the object, and the Objects companion on the object itself as Hypercube shows it.
-  req F-11.3: A toggle in the Objects companion switches between columns and Hypercube; the choice is kept with the viewer's place. Beside the Explorer node it opens on columns.
-  req F-11.4: Beside the Explorer node the article and the companions are on one type: a type chosen in the schema, in the article or in the companion, is the type the object browser lists, and the type the first column lists is the one the schema companion has in the middle.
-  req F-11.5:
-    when: the swap button is pressed, in the toolbar of the Ontology or the Browser view or in a companion beside the Explorer node
-    then: the article shows the other of the schema and the object browser, and the companion shows the one the article had
+  req F-11.1: Every ECHO object has a Schema, a Database and an Operations companion.
+  req F-11.2: Beside an object each companion opens on the type of the object.
+  req F-11.3: A space's Ontology node has no Schema companion, and no Operations companion while its lines are operations; its Explorer node has no Database companion.
+  req F-11.4: Beside a node of a space the article and the companions are on one type: a type chosen in the schema, in the article or in the companion, is the type the object browser lists, and the type the first column lists is the one the schema companion has in the middle.
+  req F-11.5: The Database companion shows one column at a time, with buttons beside the type picker for the column before and after.
   req F-11.6:
     when: the browse button of the type in the Schema companion is pressed
-    then: the Objects companion opens on that type
+    then: the Database companion opens on that type
 ```
 
 ## Acceptance
@@ -1328,6 +1359,119 @@ decision D-82: A signature takes the look of the schema browser's fields: the na
   for: user:richburdon
   affects: [F-9.9, OperationDetail, SchemaFields]
   why: One component means one look. The browser's is the plainer and is drawn many times on the canvas, so the signature follows it.
+```
+
+```mdl
+decision D-83: Every component of plugin-explorer moves to `@dxos/react-ui-explorer`, with its models, fixtures and stories; the plugin keeps containers only. The Lattice component is removed.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [Visualization, SchemaBrowser, ObjectBrowser]
+```
+
+```mdl
+decision D-84: Hypercube is renamed ObjectNavigator, and is called Navigator in the view selector. Supersedes the name in [D-68], [D-72], [D-73] and [D-79].
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [ObjectBrowser, F-10.11]
+```
+
+```mdl
+decision D-85: The Ontology is an article of its own, OntologyArticle, on a second node of each space; the Explorer node's article is DatabaseArticle, and ExplorerArticle no longer has an Ontology view. Supersedes [D-80].
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [OntologyArticle, DatabaseArticle, ExplorerArticle, F-10.12]
+  why: The ontology is the map of the schema, and the database is what is navigated by it; each is a view with its own companions. With two articles there is nothing to swap, so the swap button goes.
+```
+
+```mdl
+decision D-86: The Ontology has two layers: semantic, where the lines are refs and relations, and kinetic, where they are the operations that take and give the types. A toggle in the toolbar picks one.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [OntologyArticle, SchemaBrowser, F-10.13]
+```
+
+```mdl
+decision D-87: The Objects companion is renamed the Database companion and shows the columns of ObjectBrowser only, one at a time. Supersedes [D-79].
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [DatabaseCompanion, F-11.5]
+```
+
+```mdl
+decision D-88: An Operations companion lists the operations that take or give the type the plank is on.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [OperationsCompanion, F-11.1]
+```
+
+```mdl
+decision D-89: A node does not offer the companion that repeats its article: the Ontology has no Schema companion, nor an Operations companion on its kinetic layer, and the Explorer has no Database companion.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [F-11.3]
+```
+
+```mdl
+decision D-90: The Schema companion draws SchemaGraph, upright: the chosen type with the types joined to it above and below. Supersedes the `column` layout in [D-73].
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [SchemaCompanion, SchemaBrowser]
+```
+
+```mdl
+decision D-91: SchemaGraph draws one type and its neighbours, by refs and relations or by operations, lying or upright; ObjectGraph draws one object and the cards joined to it. Both are in `@dxos/react-ui-explorer`.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [SchemaBrowser, ObjectCard]
+```
+
+```mdl
+decision D-92: A type in a field's row is coloured by what it is: a type of the space, a built-in of ECHO such as Ref, or a type of the language. A type of the space is a button that centres its box, underlined on hover only. Supersedes the colours of [D-82].
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [SchemaFields]
+```
+
+```mdl
+decision D-93: Toggling the size of the Ontology's boxes fits the diagram again, and a box that is clicked stays marked.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [OntologyArticle, SchemaBrowser]
+```
+
+```mdl
+decision D-94: An article and its companions keep their place under one key, the plank's id, for a stored Graph as for a node of a space.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ExplorerArticle, F-11.4]
+  why: The article kept it under the graph's URI and the companions under the plank's id, so a type chosen in one did not reach the other.
+```
+
+```mdl
+decision D-95: The Database companion takes its type from what was chosen outside it, not from its own first column.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [DatabaseCompanion]
+  why: A type the browser chose itself came back as a new type to open on, which cleared the card that was just selected.
+```
+
+```mdl
+decision D-96: The picker of the Schema companion lists only the types that have a box; a relation drawn as a line between two types is not in it.
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SchemaCompanion]
+  why: Such a relation has no box to stand in the middle, so the graph has nothing to centre on.
+```
+
+```mdl
+decision D-97: Every story file has a Default story with no play; a story that is only a test is hidden from the sidebar.
+  date: 2026-12-30
+  by: user:richburdon
+  affects: [SchemaBrowser, ObjectBrowser, ExplorerArticle]
+  why: A play that runs on load moves the story the viewer is looking at.
 ```
 
 ## Appendix: Extension Definitions

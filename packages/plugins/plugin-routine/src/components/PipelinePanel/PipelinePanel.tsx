@@ -4,7 +4,7 @@
 
 import React, { useMemo } from 'react';
 
-import { Hypercube, type HypercubeNode, createMemorySource, toHue } from '@dxos/react-ui-explorer';
+import { ObjectNavigator, type ObjectNavigatorNode, createMemorySource, toHue } from '@dxos/react-ui-explorer';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import type * as Tag from '@dxos/react-ui/Tag';
@@ -95,7 +95,7 @@ export const PipelinePanel = ({
   const { t } = Hooks.useTranslation(RoutineNamespace.key);
 
   const source = useMemo(() => {
-    const nodes: HypercubeNode[] = [
+    const nodes: ObjectNavigatorNode[] = [
       {
         id: SOURCE,
         label: sourceName ?? t('pipeline.source.label'),
@@ -111,7 +111,7 @@ export const PipelinePanel = ({
           { label: t('pipeline.runs.label'), value: String(runs), column: 'end' },
         ],
       },
-      ...stages.map((stage, index): HypercubeNode => {
+      ...stages.map((stage, index): ObjectNavigatorNode => {
         const sink = stage.kind === 'sink';
         // Only a filter passes or drops each item; a batch folds many items into fewer outputs.
         const dropped = stage.kind === 'filter' && stage.out < stage.in;
@@ -173,7 +173,7 @@ export const PipelinePanel = ({
         <p className='text-sm text-fg-muted'>{t(`pipeline.empty.${state === 'draft' ? 'draft' : 'untested'}.label`)}</p>
       ) : null}
       {/* Remounted per chain: the viewer's connectors are measured for the cards it mounted with. */}
-      <Hypercube.Root
+      <ObjectNavigator.Root
         key={stages.map((stage) => stage.id).join('/')}
         source={source}
         defaultFocus={[SOURCE]}
@@ -185,8 +185,8 @@ export const PipelinePanel = ({
         fieldMode='all'
         onOpen={(nodeId) => nodeId === SOURCE && onOpenSource?.()}
       >
-        <Hypercube.Viewport classNames='dx-grow' data-testid='routine.pipeline.stages' />
-      </Hypercube.Root>
+        <ObjectNavigator.Viewport classNames='dx-grow' data-testid='routine.pipeline.stages' />
+      </ObjectNavigator.Root>
     </Layout.Flex>
   );
 };

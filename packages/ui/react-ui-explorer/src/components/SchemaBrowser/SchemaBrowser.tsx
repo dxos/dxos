@@ -14,6 +14,7 @@ import React, {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 
 import { type Type } from '@dxos/echo';
@@ -48,6 +49,7 @@ import {
   HEADER_HEIGHT,
   LANE,
   ROW_HEIGHT,
+  type SchemaCenter,
   isDetailed,
   layoutSchema,
   visibleFields,
@@ -55,11 +57,14 @@ import {
 import {
   type Direction,
   type SchemaEntity,
+  type SchemaModel,
   createSchemaModel,
+  getNeighborhood,
   nextBox,
   searchEntities,
   toFieldItem,
 } from './schema-model.ts';
+import { type OperationSignature, createOperationModel, createOperationsModel } from './schema-operations.ts';
 import { SchemaColumn } from './SchemaColumn.tsx';
 
 const EntityNode = Schema.Struct({ kind: Schema.Literal(ENTITY_KIND), ...nodeBase });
@@ -157,7 +162,7 @@ const EntityView = ({ node }: NodeViewProps) => {
   return (
     <Card.Root
       classNames={mx(
-        'dx-cover gap-0 overflow-hidden border-separator p-0',
+        'dx-cover gap-0 overflow-hidden border-separator p-0 hover:border-focus',
         // The canvas is no surface level of its own, so the card's relative level alone paints it as the canvas.
         'bg-card-surface',
         // Drawn inside the box, which the canvas clips to its own bounds.
@@ -197,9 +202,14 @@ const EntityView = ({ node }: NodeViewProps) => {
       {detailed && (
         <SchemaFields
           classNames='border-t border-separator px-2'
-          fields={fields.map(toFieldItem)}
+          // A type can be gone to only where it is drawn, and is not the box the field is in.
+          fields={fields.map(toFieldItem).map(({ target, ...field }) => ({
+            ...field,
+            target: target !== undefined && target !== node.id && entities.has(target) ? target : undefined,
+          }))}
           rowHeight={ROW_HEIGHT}
           hidden={hidden}
+          onTargetClick={frame}
         />
       )}
       {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
@@ -365,13 +375,14 @@ export const schemaNodes = createNodeRegistry(
       palette: false,
       portsPerSide: 1,
       bare: true,
+      ring: false,
     },
   },
   defaultNodePrototypes,
 );
 
 /** The flat look with a hairline link, so that many links in one gutter stay apart. */
-const SCHEMA_THEMES = createThemeRegistry({
+export const SCHEMA_THEMES = createThemeRegistry({
   styleSets: { [FLAT_STYLE_SET.id]: { ...FLAT_STYLE_SET, link: { ...FLAT_STYLE_SET.link, width: 1 } } },
 });
 
@@ -411,6 +422,10 @@ export type SchemaBrowserProps = Util.ThemedClassName<{
   detailed?: boolean;
   /** Called with whether the boxes list their fields, which a host that leaves `detailed` unset does not know. */
   onDetailedChange?: (detailed: boolean) => void;
+  /** What the lines of the canvas are: the refs and relations of the types, or the operations that take and give them. */
+  layer?: SchemaGraphLayer;
+  /** What can be done with the types, which the kinetic layer draws. */
+  operations?: readonly OperationSignature[];
 }>;
 
 /**
@@ -418,17 +433,88 @@ export type SchemaBrowserProps = Util.ThemedClassName<{
  * between those that refer to it and those it refers to.
  */
 export const SchemaBrowser = ({ layout = 'canvas', ...props }: SchemaBrowserProps) =>
-  layout === 'column' ? <SchemaColumn {...props} /> : <SchemaCanvas {...props} />;
+  layout === 'column' ? <SchemaColumn {...props} /> : <TypesCanvas {...props} />;
 
 SchemaBrowser.displayName = 'SchemaBrowser';
 
+const TypesCanvas = ({
+  types,
+  layer = 'semantic',
+  operations = NO_OPERATIONS,
+  ...props
+}: Omit<SchemaBrowserProps, 'layout'>) => {
+  const whole = useMemo(() => createSchemaModel(types), [types]);
+  const model = useMemo(
+    () => (layer === 'kinetic' ? createOperationsModel(whole, operations) : whole),
+    [whole, layer, operations],
+  );
+  return <SchemaCanvas model={model} arrangement={layer === 'kinetic' ? layer : undefined} {...props} />;
+};
+
+/** What joins the types of a graph: their refs and relations, or the operations that take or give them. */
+export type SchemaGraphLayer = 'semantic' | 'kinetic';
+
+/** Which way the types stand from the one in the middle. */
+export type SchemaGraphOrientation = 'horizontal' | 'vertical';
+
+const NO_OPERATIONS: readonly OperationSignature[] = [];
+
+export type SchemaGraphProps = Util.ThemedClassName<{
+  /** The types the graph may draw, of which it draws the ones joined to `typename`. */
+  types: readonly Type.AnyEntity[];
+  /** The type in the middle. */
+  typename: string;
+  layer?: SchemaGraphLayer;
+  /** Boxes with their fields either side of the type, or their headers alone above and below it, which is compact. */
+  orientation?: SchemaGraphOrientation;
+  /** What can be done with the types, which the kinetic layer draws. */
+  operations?: readonly OperationSignature[];
+}> &
+  Pick<SchemaBrowserProps, 'badges' | 'counts' | 'onOpen' | 'onSelect'>;
+
 /**
- * An entity-relationship diagram of a set of types, laid out in memory whenever they change and drawn read-only on a
+ * One type and the types joined to it: by its refs and relations, with those that point at it on its left and those it
+ * points at on its right, or by the operations that take or give it, each of which is a line to the other types it names.
+ */
+export const SchemaGraph = ({
+  types,
+  typename,
+  layer = 'semantic',
+  orientation = 'horizontal',
+  operations = NO_OPERATIONS,
+  ...props
+}: SchemaGraphProps) => {
+  const whole = useMemo(() => createSchemaModel(types), [types]);
+  const model = useMemo(
+    () => (layer === 'kinetic' ? createOperationModel(whole, typename, operations) : getNeighborhood(whole, typename)),
+    [whole, typename, layer, operations],
+  );
+  const stacked = orientation === 'vertical';
+  const center = useMemo(() => ({ id: typename, stacked }), [typename, stacked]);
+  return (
+    <SchemaCanvas model={model} center={center} selected={typename} {...(stacked && { detailed: false })} {...props} />
+  );
+};
+
+SchemaGraph.displayName = 'SchemaGraph';
+
+type SchemaCanvasProps = Omit<SchemaBrowserProps, 'layout' | 'types' | 'layer' | 'operations'> & {
+  model: SchemaModel;
+  /** Names the lines where they are not the types' own, as the same boxes joined by other lines are another drawing. */
+  arrangement?: string;
+  /** The type the others stand round; without one the types are arranged by their edges. */
+  center?: SchemaCenter;
+};
+
+/**
+ * A diagram of a model's types and what joins them, laid out in memory whenever they change and drawn read-only on a
  * canvas that pans and zooms.
  */
 const SchemaCanvas = ({
   classNames,
-  types,
+  model,
+  center,
+  arrangement,
   badges = NO_BADGES,
   counts,
   onOpen,
@@ -440,25 +526,44 @@ const SchemaCanvas = ({
   onViewChange,
   detailed: detailedProp,
   onDetailedChange,
-}: Omit<SchemaBrowserProps, 'layout'>) => {
+}: SchemaCanvasProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const model = useMemo(() => createSchemaModel(types), [types]);
   const matches = useMemo(
     () => (search.trim() ? new Set(searchEntities(model.entities, search)) : undefined),
     [model, search],
   );
   const detailed = detailedProp ?? isDetailed(model.entities);
   useEffect(() => onDetailedChange?.(detailed), [detailed, onDetailedChange]);
-  const document = useMemo(() => layoutSchema(model, schemaNodes, detailed), [model, detailed]);
+  const document = useMemo(() => layoutSchema(model, schemaNodes, detailed, center), [model, detailed, center]);
   // Kept outside the canvas, which is made again for another set of types.
   const focusRef = useRef<Focus>(undefined);
   // The same types on the other lattice are another drawing, with a camera of its own. The lattice the diagram would
   // choose is named by the types alone, as it was before there was a choice, so a camera kept then is still found.
-  const drawing = useMemo(() => {
-    const ids = model.entities.map(({ id }) => id);
-    return (detailed === isDetailed(model.entities) ? ids : [detailed ? 'detailed' : 'compact', ...ids]).join();
-  }, [model, detailed]);
+  const types = useMemo(
+    () =>
+      [
+        ...model.entities.map(({ id }) => id),
+        // Round one type the same boxes may be joined by other lines, which is another drawing.
+        ...(center === undefined
+          ? []
+          : [center.id, center.stacked ? 'stacked' : 'star', ...model.edges.map(({ id }) => id)]),
+        ...(arrangement === undefined ? [] : [arrangement, ...model.edges.map(({ id }) => id)]),
+      ].join(),
+    [model, center, arrangement],
+  );
+  const drawing = useMemo(
+    () => (detailed === isDetailed(model.entities) ? types : [detailed ? 'detailed' : 'compact', types].join()),
+    [model, detailed, types],
+  );
   const cameraKey = useMemo(() => hashOf(drawing), [drawing]);
+  // The same types with or without their fields are another arrangement, which is fitted and not opened where the
+  // viewer last left it, so that showing or hiding the fields leaves the drawing in the middle.
+  const typesRef = useRef<string>(undefined);
+  const refit = useMemo(() => typesRef.current === types, [drawing]);
+  useEffect(() => {
+    typesRef.current = types;
+  }, [types]);
+  const initialCamera = refit ? undefined : view?.cameras?.[cameraKey];
   const handleCameraChange = useCallback(
     (camera: { x: number; y: number; zoom: number }) => {
       const { [cameraKey]: _, ...others } = view?.cameras ?? {};
@@ -468,6 +573,16 @@ const SchemaCanvas = ({
       });
     },
     [cameraKey, view, onViewChange],
+  );
+  // A host that marks no box leaves the mark to the canvas, which then keeps the box that was last clicked.
+  const [clicked, setClicked] = useState<string>();
+  const marked = selected ?? clicked;
+  const handleSelect = useCallback(
+    (typename: string) => {
+      setClicked(typename);
+      onSelect?.(typename);
+    },
+    [onSelect],
   );
   const context = useMemo(
     () => ({
@@ -479,11 +594,11 @@ const SchemaCanvas = ({
       onFocus: (id: string) => {
         focusRef.current = { id };
       },
-      selected,
-      onSelect,
+      selected: marked,
+      onSelect: handleSelect,
       matches,
     }),
-    [model, badges, counts, detailed, onOpen, selected, onSelect, matches],
+    [model, badges, counts, detailed, onOpen, marked, handleSelect, matches],
   );
 
   if (model.entities.length === 0) {
@@ -509,8 +624,8 @@ const SchemaCanvas = ({
         backgroundGrid='none'
         linkEndScale={LINK_END_SCALE}
         // The canvas restores a camera only where it does not fit the drawing.
-        initialDisplay={{ snap: false, guides: false, fit: !view?.cameras?.[cameraKey] }}
-        initialCamera={view?.cameras?.[cameraKey]}
+        initialDisplay={{ snap: false, guides: false, fit: !initialCamera }}
+        initialCamera={initialCamera}
         onCameraChange={onViewChange && handleCameraChange}
         readonly
       >

@@ -5,7 +5,12 @@
 import { random } from '@dxos/random';
 import { type Hue } from '@dxos/ui-types';
 
-import { type HypercubeNode, type MemoryGraph, type MemoryReference, type MemoryRelation } from '../model/index.ts';
+import {
+  type MemoryGraph,
+  type MemoryReference,
+  type MemoryRelation,
+  type ObjectNavigatorNode,
+} from '../model/index.ts';
 
 export type SampleGraphOptions = {
   seed?: number;
@@ -27,7 +32,7 @@ export const createSampleGraph = ({ seed = 1 }: SampleGraphOptions = {}): Memory
     icon: string,
     hue: Hue,
     count: number,
-    build: (index: number) => Omit<HypercubeNode, 'id' | 'typename' | 'icon' | 'hue'>,
+    build: (index: number) => Omit<ObjectNavigatorNode, 'id' | 'typename' | 'icon' | 'hue'>,
   ) =>
     Array.from({ length: count }, (_, index) => ({ id: `${typename}-${index}`, typename, icon, hue, ...build(index) }));
 
@@ -57,10 +62,10 @@ export const createSampleGraph = ({ seed = 1 }: SampleGraphOptions = {}): Memory
   }));
 
   const [hub] = people;
-  const ids = (nodes: HypercubeNode[]) => nodes.map((node) => node.id);
+  const ids = (nodes: ObjectNavigatorNode[]) => nodes.map((node) => node.id);
   const references: MemoryReference[] = [];
   const relations: MemoryRelation[] = [];
-  const ref = (source: HypercubeNode, property: string, target: HypercubeNode) =>
+  const ref = (source: ObjectNavigatorNode, property: string, target: ObjectNavigatorNode) =>
     references.push({ source: source.id, property, targets: [target.id] });
 
   for (const person of people) {

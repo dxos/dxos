@@ -7,8 +7,10 @@ import { describe, test } from 'vitest';
 
 import { DXN, Obj, Ref, Type } from '@dxos/echo';
 
+import { createSchemaModel } from './schema-model.ts';
 import {
   type OperationSignature,
+  createOperationModel,
   describeOperationType,
   getSchemaTypenames,
   getTypeOperations,
@@ -120,5 +122,49 @@ describe('getTypeOperations', () => {
   test('lists none for a type no operation names, and each operation once', ({ expect }) => {
     expect(getTypeOperations(CONTACT, definitions)).toEqual([]);
     expect(getTypeOperations(COMPANY, [...definitions, ...definitions])).toHaveLength(2);
+  });
+});
+
+describe('createOperationModel', () => {
+  const model = createSchemaModel([Company, Contact]);
+  const find = operation(
+    'find',
+    Schema.Struct({ company: Ref.Ref(Company) }),
+    Schema.Struct({ contacts: Schema.Array(Type.getSchema(Contact)) }),
+    { name: 'Find contacts' },
+  );
+  const merge = operation(
+    'merge',
+    Schema.Struct({ contact: Ref.Ref(Contact), company: Ref.Ref(Company) }),
+    Schema.Void,
+  );
+  const rename = operation('rename', Schema.Struct({ contact: Ref.Ref(Contact) }), Schema.Void);
+
+  test('an operation is an arrow from the type it takes to the type it gives', ({ expect }) => {
+    const { entities, edges } = createOperationModel(model, CONTACT, [find]);
+    expect(entities.map(({ id }) => id).toSorted()).toEqual([COMPANY, CONTACT]);
+    expect(edges).toMatchObject([{ from: COMPANY, to: CONTACT, label: 'Find contacts', directed: true }]);
+  });
+
+  test('two types an operation takes are joined by a plain line from the one in the middle', ({ expect }) => {
+    const { edges } = createOperationModel(model, CONTACT, [merge]);
+    expect(edges).toMatchObject([{ from: CONTACT, to: COMPANY, label: 'merge', directed: false }]);
+  });
+
+  test('a box keeps the fields of its type, and an operation that names one type has no line', ({ expect }) => {
+    const { entities, edges } = createOperationModel(model, CONTACT, [find, rename]);
+    expect(entities.find(({ id }) => id === CONTACT)?.fields.map(({ name }) => name)).toEqual(['name', 'employer']);
+    expect(edges.map(({ label }) => label)).toEqual(['Find contacts']);
+  });
+
+  test('an operation that does not name the type in the middle joins nothing', ({ expect }) => {
+    const other = operation('audit', Schema.Struct({ company: Ref.Ref(Company) }), Schema.Void);
+    const { entities, edges } = createOperationModel(model, CONTACT, [other]);
+    expect(entities.map(({ id }) => id)).toEqual([CONTACT]);
+    expect(edges).toEqual([]);
+  });
+
+  test('a type that is not among the boxes has no graph', ({ expect }) => {
+    expect(createOperationModel(model, 'com.example.type.none', [find])).toEqual({ entities: [], edges: [] });
   });
 });

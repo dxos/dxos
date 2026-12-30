@@ -130,6 +130,9 @@
       "path": "../../ui/react-ui-editor"
     },
     {
+      "path": "../../ui/react-ui-explorer"
+    },
+    {
       "path": "../../ui/react-ui-form"
     },
     {
@@ -155,9 +158,6 @@
     },
     {
       "path": "../plugin-document"
-    },
-    {
-      "path": "../plugin-explorer"
     },
     {
       "path": "../plugin-space"

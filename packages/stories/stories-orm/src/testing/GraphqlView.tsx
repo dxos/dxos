@@ -9,6 +9,7 @@ import { type Database, type Type } from '@dxos/echo';
 import * as Graphql from '@dxos/echo-graphql';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type EditorController } from '@dxos/react-ui-editor';
+import { type SourceTab } from '@dxos/react-ui-explorer/testing';
 import { GraphqlEditor } from '@dxos/react-ui-query';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
 import * as Button from '@dxos/react-ui/Button';
@@ -156,5 +157,30 @@ export const GraphqlView = ({ db, types, examples, session }: GraphqlViewProps) 
         <JsonHighlighter data={answer.data} classNames='text-xs' testId='graphql-view.result' />
       </Panel.Body>
     </Panel.Root>
+  );
+};
+
+/**
+ * A tab that asks a source in GraphQL, of the database the source is mounted into; none until there is a database.
+ * A tab that is not shown is unmounted, so what the reader typed is kept here.
+ */
+export const useGraphqlTab = (
+  db: Database.Database | undefined,
+  types: readonly Type.AnyEntity[],
+  examples: readonly GraphqlExample[],
+): SourceTab[] => {
+  const session = useRef<GraphqlSession>({});
+  return useMemo(
+    () =>
+      db
+        ? [
+            {
+              value: 'graphql',
+              label: 'GraphQL',
+              content: <GraphqlView db={db} types={types} examples={examples} session={session} />,
+            },
+          ]
+        : [],
+    [db, types, examples],
   );
 };

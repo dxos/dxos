@@ -7,7 +7,7 @@ Components that browse the types and the objects of a space.
   below, for a narrow container such as a companion.
 - `ObjectBrowser` lists objects in columns, each column following a reference from the selection in the one before.
   `layout="columns"` shows the columns side by side; `layout="column"` shows one column at a time.
-- `Hypercube` (and `HypercubeView`, which feeds it from a graph model) walks the object graph as cards; `flow="down"`
+- `ObjectNavigator` (and `ObjectNavigatorView`, which feeds it from a graph model) walks the object graph as cards; `flow="down"`
   stacks it in one column.
 - `ObjectCard` is the card both object views draw.
 - `SchemaFields` lists the fields of a schema, each beside its type; the schema browser and the description of an
@@ -15,7 +15,7 @@ Components that browse the types and the objects of a space.
 
 Each has a storybook with an `Article` story (full width) and a `Companion` story (one narrow column).
 
-## Hypercube
+## ObjectNavigator
 
 Navigates an object graph as three kinds of columns: the objects that point at the focus (ancestors), the
 focused objects, and the objects the focus points at (descendants). A set of references (an array property, or

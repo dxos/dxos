@@ -34,11 +34,11 @@ import {
   GanttView,
   GraphView,
   GridView,
-  HypercubeView,
   InboxView,
   KanbanView,
   ListboxView,
   MasonryView,
+  ObjectNavigatorView,
   OrderedListView,
   PickerView,
   SearchListView,
@@ -266,7 +266,7 @@ export const TracksCalendarMonth: Story = story('Tracks / Calendar.Grid', Calend
 export const TracksCalendarWeek: Story = story('Tracks / Calendar.Week', CalendarWeekView);
 export const TracksGantt: Story = story('Tracks / Gantt', GanttView);
 export const TracksTimeline: Story = story('Tracks / Timeline', TimelineView);
-export const TracksHypercube: Story = story('Tracks / Hypercube', HypercubeView);
+export const TracksNavigator: Story = story('Tracks / ObjectNavigator', ObjectNavigatorView);
 
 //
 // Masonry: columns packed by height.

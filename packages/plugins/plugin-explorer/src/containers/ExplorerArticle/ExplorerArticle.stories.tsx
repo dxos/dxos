@@ -63,7 +63,6 @@ const meta: Meta<StoryArgs> = {
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
     withPluginManager({
-      // The schema view shows the types that plugins contribute, which those given to the client alone are not.
       capabilities: [Capability.contribute(AppCapabilities.Schema, TYPES)],
       plugins: [
         ...CorePlugins.make(),
@@ -130,6 +129,9 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** The article as it opens for a graph nobody has chosen a view of, which is on the force layout. */
+export const Default: Story = {};
+
 export const Force: Story = {
   args: {
     variant: 'force',
@@ -163,23 +165,5 @@ export const Lattice: Story = {
 export const Swarm: Story = {
   args: {
     variant: 'swarm',
-  },
-};
-
-export const Hypercube: Story = {
-  args: {
-    variant: 'hypercube',
-  },
-};
-
-export const Schema: Story = {
-  args: {
-    variant: 'schema',
-  },
-};
-
-export const Browser: Story = {
-  args: {
-    variant: 'browser',
   },
 };

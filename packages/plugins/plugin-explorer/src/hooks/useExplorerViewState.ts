@@ -18,10 +18,10 @@ const ExplorerViewStateSchema = Schema.Struct({
   browsed: Schema.optional(Schema.String),
   browser: Schema.optional(BrowserState),
   schema: Schema.optional(SchemaBrowserView),
+  /** What the lines of the ontology are; the types' refs and relations when unset. */
+  layer: Schema.optional(Schema.Literals(['semantic', 'kinetic'])),
   /** Whether the schema's boxes list their fields; unset until the viewer chooses. */
   detailed: Schema.optional(Schema.Boolean),
-  /** How the companion shows objects: `columns` or `hypercube`; unset until the viewer chooses. */
-  objects: Schema.optional(Schema.String),
 });
 
 export type ExplorerViewState = Schema.Schema.Type<typeof ExplorerViewStateSchema>;

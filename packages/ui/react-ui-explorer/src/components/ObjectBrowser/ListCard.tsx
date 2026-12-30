@@ -12,13 +12,13 @@ import { type ThemedClassName } from '@dxos/ui-types';
 
 import { translationKey } from '#translations';
 
-import { type HypercubeEdgeGroup, type HypercubeNode } from '../../model/index.ts';
+import { type ObjectNavigatorEdgeGroup, type ObjectNavigatorNode } from '../../model/index.ts';
 import { DEFAULT_NODE_ICON, DIM_TRANSITION, DIMMED, HOVER_BORDER } from './NodeCard.tsx';
 
 export type ListCardProps = ThemedClassName<{
-  group: HypercubeEdgeGroup;
+  group: ObjectNavigatorEdgeGroup;
   /** Resolved rows, in the group's order; ids the source cannot resolve are left out. */
-  nodes: readonly HypercubeNode[];
+  nodes: readonly ObjectNavigatorNode[];
   /** Rows chosen in this column. */
   selected?: readonly string[];
   /** Objects matching the current search; the rest are greyed out. Unset when nothing is being searched. */
@@ -47,7 +47,7 @@ export const ListCard = forwardRef<HTMLDivElement, ListCardProps>(
         {...props}
         classNames={[HOVER_BORDER, DIM_TRANSITION, dimmed && DIMMED, classNames]}
         grid
-        data-testid='hypercube.list'
+        data-testid='object-navigator.list'
         ref={forwardedRef}
       >
         <Card.Header ref={headerRef}>

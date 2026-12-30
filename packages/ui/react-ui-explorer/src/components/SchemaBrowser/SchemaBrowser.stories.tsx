@@ -16,6 +16,7 @@ import * as Spec from '@dxos/compute/Spec';
 import * as SpecReview from '@dxos/compute/SpecReview';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Blob, Collection, Tag, View } from '@dxos/echo';
+import { invariant } from '@dxos/invariant';
 import * as Button from '@dxos/react-ui/Button';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
@@ -25,7 +26,7 @@ import * as Types from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { COMPANION_FRAME_TEST_ID, CompanionFrame } from '../../testing/index.ts';
+import { NARROW_FRAME_TEST_ID, NarrowFrame } from '../../testing/index.ts';
 import { SchemaBrowser } from './SchemaBrowser.tsx';
 
 const meta: Meta<typeof SchemaBrowser> = {
@@ -46,8 +47,7 @@ type Story = StoryObj<typeof meta>;
 const STEP = 2;
 const END_CLEARANCE = 6;
 
-/** The article: every type on a canvas that pans and zooms. */
-export const Article: Story = {
+export const Default: Story = {
   args: {
     types: [
       Types.Organization.Organization,
@@ -61,6 +61,11 @@ export const Article: Story = {
     ],
     badges: { 'org.dxos.type.person': 'crm' },
   },
+};
+
+/** The article: every type on a canvas that pans and zooms. */
+export const Article: Story = {
+  ...Default,
   // A box names its type in full at its foot, and has no title to show on hover.
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -70,6 +75,28 @@ export const Article: Story = {
     await expect(person).not.toHaveAttribute('title');
     const foot = within(person).getByTestId('schema-browser.typename').getBoundingClientRect();
     await expect(foot.bottom).toBeLessThanOrEqual(person.getBoundingClientRect().bottom + 1);
+
+    // The name of a type in a field goes to that type's box, which the camera brings to the middle of the view.
+    const organization = boxes.find((element) => element.dataset.typename === 'org.dxos.type.organization');
+    invariant(organization, 'no box for Organization');
+    const target = within(person)
+      .getAllByTestId('schema-fields.target')
+      .find((element) => element.textContent === 'Organization');
+    invariant(target, 'no field of Person names Organization');
+    await userEvent.click(target);
+    // The story's root has no height of its own, so the view is measured.
+    const view = canvas.getByTestId('scene-view').getBoundingClientRect();
+    const offCenter = () => {
+      const box = organization.getBoundingClientRect();
+      return Math.max(
+        Math.abs(box.left + box.width / 2 - (view.left + view.width / 2)),
+        Math.abs(box.top + box.height / 2 - (view.top + view.height / 2)),
+      );
+    };
+    await waitFor(() => expect(offCenter()).toBeLessThan(4), { timeout: 5_000 });
+    // With no host to mark a box, the one that was gone to is the one marked.
+    await expect(organization.className).toContain('outline-focus');
+    await expect(person.className).not.toContain('outline-focus');
   },
 };
 
@@ -220,9 +247,9 @@ export const Companion: Story = {
   },
   decorators: [
     (Story) => (
-      <CompanionFrame>
+      <NarrowFrame>
         <Story />
-      </CompanionFrame>
+      </NarrowFrame>
     ),
   ],
   play: async ({ canvasElement }) => {
@@ -231,7 +258,7 @@ export const Companion: Story = {
     await expect(column).toHaveAttribute('data-focus', 'org.dxos.type.person');
     await expect(canvas.getAllByTestId('schema-browser.entity')).toHaveLength(1);
     // Nothing is wider than the pane.
-    const frame = canvas.getByTestId(COMPANION_FRAME_TEST_ID).getBoundingClientRect();
+    const frame = canvas.getByTestId(NARROW_FRAME_TEST_ID).getBoundingClientRect();
     const box = canvas.getByTestId('schema-browser.entity').getBoundingClientRect();
     await expect(box.left).toBeGreaterThanOrEqual(frame.left);
     await expect(box.right).toBeLessThanOrEqual(frame.right);

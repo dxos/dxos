@@ -28,11 +28,26 @@ export type SchemaField = {
   target?: string;
 };
 
-/** A field as `SchemaFields` lists it: a ref by the short name of its target, and `[]` or `{}` after several. */
+const PRIMITIVE_KINDS = ['none', 'string', 'number', 'boolean', 'ref'];
+
+/** The name ECHO gives a format, by the value its annotation holds: `markdown` is `Markdown`, `lnglat` is `GeoPoint`. */
+const FORMAT_NAMES = new Map(
+  Object.entries(TypeFormat)
+    // The primitives keep the names the language gives them.
+    .filter(([, value]) => !PRIMITIVE_KINDS.includes(String(value)))
+    .map(([name, value]) => [String(value), name]),
+);
+
+/** What a ref to any object reads as, since it has no type to name. */
+const ANY_REF = 'Ref<Object>';
+
+/**
+ * A field as `SchemaFields` lists it: a ref with the short name of its target, or to any object where it names
+ * none, a format by its name, and `[]` or `{}` after several.
+ */
 export const toFieldItem = ({ name, kind, many, keyed, target }: SchemaField): SchemaFieldItem => ({
   name,
-  type: `${target ? shortTypename(target) : kind}${many ? (keyed ? '{}' : '[]') : ''}`,
-  reference: target !== undefined,
+  type: `${target ? `Ref<${shortTypename(target)}>` : kind === 'ref' ? ANY_REF : (FORMAT_NAMES.get(kind) ?? kind)}${many ? (keyed ? '{}' : '[]') : ''}`,
   target,
 });
 
@@ -57,6 +72,8 @@ export type SchemaEdge = {
   /** The property (a dotted path when it is nested), or the short name of the relation. */
   label: string;
   cardinality: SchemaCardinality;
+  /** An arrow to `to` when true and a plain line when false, in place of the ends the cardinality draws. */
+  directed?: boolean;
 };
 
 export type SchemaModel = {
@@ -137,6 +154,22 @@ export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel
     entities: [...entities.values()],
     edges: edges.filter(({ from, to }) => entities.has(from) && entities.has(to)),
   };
+};
+
+/**
+ * The part of the model about one type: the type, those an edge joins it to, and those edges. A relation drawn as a box
+ * stands for a link, so what it joins the type to comes with it.
+ */
+export const getNeighborhood = ({ entities, edges }: SchemaModel, id: string): SchemaModel => {
+  const touching = (ids: ReadonlySet<string>) => edges.filter(({ from, to }) => ids.has(from) || ids.has(to));
+  const near = touching(new Set([id]));
+  const byId = new Map(entities.map((entity) => [entity.id, entity]));
+  const relations = new Set(
+    near.flatMap(({ from, to }) => [from, to]).filter((end) => end !== id && byId.get(end)?.kind === 'relation'),
+  );
+  const kept = [...new Set([...near, ...touching(relations)])];
+  const ids = new Set([id, ...kept.flatMap(({ from, to }) => [from, to])]);
+  return { entities: entities.filter((entity) => ids.has(entity.id)), edges: kept };
 };
 
 /** A type an edge joins another to, with what the edges between the two are called. */

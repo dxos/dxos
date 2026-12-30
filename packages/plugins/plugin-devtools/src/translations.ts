@@ -11,7 +11,7 @@ import type * as Theme from '@dxos/react-ui/Theme';
 import { DevtoolsNamespace } from './namespace.ts';
 
 export const translations = [
-  // The services article's Hypercube view labels its columns from react-ui-explorer.
+  // The services article's ObjectNavigator view labels its columns from react-ui-explorer.
   ...explorerTranslations,
   ...introspectTranslations,
   // The panels' tables (credentials, feeds, …) read their column menus from react-ui-table.
@@ -37,7 +37,7 @@ export const translations = [
         'services-arrangement-crossings.label': 'Layered',
         'services-arrangement-rank.label': 'Ranked',
         'services-arrangement-force.label': 'Force',
-        'services-arrangement-hypercube.label': 'Explore',
+        'services-arrangement-navigator.label': 'Explore',
         'services-explore-service.placeholder': 'Service',
         'services-explore-navigation.label': 'Navigation',
         'services-explore-center.label': 'Re-center on click',

@@ -6,12 +6,9 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Type } from '@dxos/echo';
-import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Status from '@dxos/react-ui/Status';
-import * as Toolbar from '@dxos/react-ui/Toolbar';
 import type * as Util from '@dxos/react-ui/Util';
 
 import { translationKey } from '#translations';
@@ -37,7 +34,7 @@ import {
   DEFAULT_SEARCH_DEBOUNCE_MS,
 } from './BrowserColumn.tsx';
 
-/** Columns side by side, or one at a time where a pane has the width of one. */
+/** Columns side by side, or each as wide as the pane, which then scrolls from one to the next. */
 export type ObjectBrowserLayout = 'columns' | 'column';
 
 export type ObjectBrowserProps = Util.ThemedClassName<{
@@ -96,10 +93,9 @@ export const ObjectBrowser = ({
   const state = useMemo(() => reconcile(chosen, types, initial), [chosen, types, initial]);
   const update = (change: (state: BrowserState) => BrowserState) => setChosen(change(state));
 
-  // The one column a narrow pane shows; a column that is closed takes the viewer back to the last that is left.
-  const [shown, setShown] = useState(0);
-  const active = Math.min(shown, state.columns.length - 1);
-  const renderColumn = (column: BrowserState['columns'][number], index: number, fill = false) => (
+  // A pane with the width of one column shows the same columns, each as wide as the pane.
+  const fill = layout === 'column';
+  const renderColumn = (column: BrowserState['columns'][number], index: number) => (
     <BrowserColumn
       // Another list has its own scroll position and search text.
       key={[index, column.source && getSourceId(column.source), getSelectionKey(state.columns[index - 1])].join()}
@@ -111,79 +107,43 @@ export const ObjectBrowser = ({
       context={state.columns[index - 1]?.selection}
       contextTypenames={getColumnTypenames(state, index)}
       fill={fill}
+      onPrevious={fill && index > 0 ? () => showColumn(index - 1) : undefined}
+      onNext={fill && index < state.columns.length - 1 ? () => showColumn(index + 1) : undefined}
       onSourceChange={(next) => update((state) => pickSource(state, index, next))}
       onFilterChange={(filter) => update((state) => setFilter(state, index, filter))}
       onSelect={(item, options) => update((state) => selectCard(state, index, item, { types, ...options }))}
-      onListKeyDown={fill ? handleStepKeys : handleListKeys}
+      onListKeyDown={handleListKeys}
       canOpen={canOpen}
       onOpen={onOpen}
       onRefSelect={(item, path) => update((state) => selectRef(state, index, item, path))}
     />
   );
-  const step = (offset: number) => setShown(Math.max(0, Math.min(state.columns.length - 1, active + offset)));
-  const handleStepKeys = (event: KeyboardEvent<HTMLElement>) => {
-    const offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (offset !== 0 && !event.defaultPrevented) {
-      event.preventDefault();
-      step(offset);
-    }
+  const viewportRef = useRef<HTMLDivElement>(null);
+  // Every column is as wide as the pane, so the one at `index` starts that many widths along.
+  const showColumn = (index: number) => {
+    const viewport = viewportRef.current;
+    viewport?.scrollTo({ left: index * viewport.clientWidth, behavior: 'smooth' });
   };
-
-  if (layout === 'column') {
-    return (
-      <Flex
-        column
-        classNames={['w-full min-h-0', classNames]}
-        role='group'
-        aria-label={t('object-browser.label')}
-        data-testid='object-browser'
-        data-browser
-        data-layout='column'
-      >
-        <Toolbar.Root classNames='shrink-0 border-b border-separator'>
-          <Button.Root
-            variant='ghost'
-            iconOnly
-            icon='ph--caret-left--regular'
-            label={t('object-browser.previous.label')}
-            disabled={active === 0}
-            data-testid='object-browser.previous'
-            onClick={() => step(-1)}
-          />
-          <Toolbar.Text classNames='grow text-center text-fg-subtle' data-testid='object-browser.position'>
-            {t('object-browser.position.label', { index: active + 1, count: state.columns.length })}
-          </Toolbar.Text>
-          <Button.Root
-            variant='ghost'
-            iconOnly
-            icon='ph--caret-right--regular'
-            label={t('object-browser.next.label')}
-            disabled={active === state.columns.length - 1}
-            data-testid='object-browser.next'
-            onClick={() => step(1)}
-          />
-        </Toolbar.Root>
-        <Flex classNames='dx-grow'>{renderColumn(state.columns[active], active, true)}</Flex>
-      </Flex>
-    );
-  }
-
-  return (
+  const columns = (
     <ScrollArea.Root orientation='horizontal' classNames={['w-full', classNames]}>
       <ScrollArea.Viewport
+        ref={viewportRef}
         role='group'
         aria-label={t('object-browser.label')}
-        classNames='flex'
+        // Each column stops at the start of the pane, so a scroll never rests between two of them.
+        classNames={['flex', fill && 'snap-x snap-mandatory']}
         data-testid='object-browser'
         data-browser
+        data-layout={layout}
       >
         {state.columns.map((column, index) => renderColumn(column, index))}
-        {state.columns.length === 1 && state.columns[0].selection.length === 0 && (
+        {!fill && state.columns.length === 1 && state.columns[0].selection.length === 0 && (
           <Status.Empty classNames={[COLUMN_WIDTH, 'h-full']}>{t('object-browser.unselected.message')}</Status.Empty>
         )}
       </ScrollArea.Viewport>
     </ScrollArea.Root>
   );
+  return columns;
 };
 
 ObjectBrowser.displayName = 'ObjectBrowser';
@@ -199,7 +159,8 @@ const reconcile = (
   return kept ?? (filter ? setFilter(initial, 0, filter) : initial);
 };
 
-const getLargestType = (
+/** The object type with the most objects, which is the one the browser opens on where none is asked for. */
+export const getLargestType = (
   types: readonly Type.AnyEntity[],
   counts: Readonly<Record<string, number>>,
 ): string | undefined => {

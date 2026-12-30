@@ -75,7 +75,7 @@ export const isDetailed = (entities: readonly SchemaEntity[]): boolean => entiti
 export const bundleEdges = (edges: readonly SchemaEdge[]): SchemaEdge[] => {
   const bundles = new Map<string, { edge: SchemaEdge; names: Set<string> }>();
   for (const edge of edges) {
-    const key = [edge.from, edge.to, edge.cardinality].join();
+    const key = [edge.from, edge.to, edge.cardinality, edge.directed].join();
     const bundle = bundles.get(key) ?? { edge, names: new Set() };
     bundle.names.add(edge.label.split('.')[0]);
     bundles.set(key, bundle);
@@ -377,27 +377,84 @@ const placeLoose = (
 };
 
 /**
+ * Cells for the types round one: it in the middle, those it points at in the column to its right and those that point
+ * at it in the column to its left, and what is joined to it through one of those a column further out on that side.
+ */
+export const starSlots = (edges: Edges, center: string): Map<string, Slot> => {
+  const columns = new Map([[center, 0]]);
+  let reached = [center];
+  while (reached.length > 0) {
+    const next: string[] = [];
+    for (const id of reached) {
+      const column = columns.get(id) ?? 0;
+      for (const { from, to } of edges) {
+        const other = from === id ? to : to === id ? from : undefined;
+        if (other === undefined || columns.has(other)) {
+          continue;
+        }
+        // Past the first column a type keeps to the side of the one that reached it.
+        columns.set(other, column === 0 ? (from === id ? 1 : -1) : column + Math.sign(column));
+        next.push(other);
+      }
+    }
+    reached = next;
+  }
+  const counts = new Map<number, number>();
+  columns.forEach((column) => counts.set(column, (counts.get(column) ?? 0) + 1));
+  const taken = new Map<number, number>();
+  return new Map(
+    [...columns].map(([id, column]) => {
+      const index = taken.get(column) ?? 0;
+      taken.set(column, index + 1);
+      return [id, { column, row: index - Math.floor(((counts.get(column) ?? 1) - 1) / 2) }];
+    }),
+  );
+};
+
+/**
+ * The cells of `starSlots` in one column, which is as wide as one box: what points at the middle above it, and
+ * what it points at below.
+ */
+export const stackSlots = (edges: Edges, center: string): Map<string, Slot> => {
+  const ordered = [...starSlots(edges, center)].toSorted(
+    ([, left], [, right]) => left.column - right.column || left.row - right.row,
+  );
+  const middle = ordered.findIndex(([id]) => id === center);
+  return new Map(ordered.map(([id], index) => [id, { column: 0, row: index - middle }]));
+};
+
+/** The type the others of a drawing stand round, and whether they do so in one column. */
+export type SchemaCenter = { id: string; stacked?: boolean };
+
+/** The ends of the line an edge draws. */
+const endsOf = ({ cardinality, directed }: SchemaEdge): NonNullable<GraphModel['edges'][number]['ends']> =>
+  directed !== undefined
+    ? { ...(directed && { head: 'arrow' as const }) }
+    : {
+        // The canvas has a marker for "many" but none for "one", which is therefore a plain end.
+        ...(cardinality !== 'one-to-many' && { tail: 'crowsfoot' as const }),
+        ...(cardinality !== 'many-to-one' && { head: 'crowsfoot' as const }),
+      };
+
+/**
  * The model as a scene held in memory: the canvas places each type on a cell of a lattice, arranged by its edges, and
  * routes the edges through the gutters between the cells. A type's ref to itself is a field of its box alone. `nodes`
- * has the box's node type, whose ports the edges are routed between.
+ * has the box's node type, whose ports the edges are routed between. With `center` the types stand round that one.
  */
 export const layoutSchema = (
   { entities, edges }: SchemaModel,
   nodes: NodeRegistry,
   detailed = isDetailed(entities),
+  center?: SchemaCenter,
 ): Scene.SceneDocument => {
   const graph: GraphModel = {
     nodes: entities.map(({ id, label }) => ({ id, label })),
-    edges: bundleEdges(edges.filter(({ from, to }) => from !== to)).map(({ id, from, to, label, cardinality }) => ({
-      id,
-      from,
-      to,
-      label,
-      // The canvas has a marker for "many" but none for "one", which is therefore a plain end.
-      ends: {
-        ...(cardinality !== 'one-to-many' && { tail: 'crowsfoot' as const }),
-        ...(cardinality !== 'many-to-one' && { head: 'crowsfoot' as const }),
-      },
+    edges: bundleEdges(edges.filter(({ from, to }) => from !== to)).map((edge) => ({
+      id: edge.id,
+      from: edge.from,
+      to: edge.to,
+      label: edge.label,
+      ends: endsOf(edge),
     })),
   };
   const { lattice, force } = detailed ? DETAILED : COMPACT;
@@ -413,8 +470,19 @@ export const layoutSchema = (
     return graphDocument(graphLayout(graph, options));
   }
 
-  // Each group of joined types is arranged alone, since one arrangement of them all spreads the groups over the canvas.
   const pitch = { x: lattice.width + lattice.gutterX, y: lattice.height + lattice.gutterY };
+  if (center !== undefined && entities.some(({ id }) => id === center.id)) {
+    const slots = (center.stacked ? stackSlots : starSlots)(graph.edges, center.id);
+    return graphDocument(
+      graphLayout(
+        graph,
+        options,
+        Object.fromEntries([...slots].map(([id, { column, row }]) => [id, { x: column * pitch.x, y: row * pitch.y }])),
+      ),
+    );
+  }
+
+  // Each group of joined types is arranged alone, since one arrangement of them all spreads the groups over the canvas.
   const groups = componentsOf(graph).map((group) => {
     if (group.nodes.length > MAX_ROUTED) {
       return widen(bestSlots(group));

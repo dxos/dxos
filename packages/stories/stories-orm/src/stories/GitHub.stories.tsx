@@ -24,6 +24,7 @@ import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
 import { createDatabaseSource } from '@dxos/react-ui-explorer';
+import { SourceLayout } from '@dxos/react-ui-explorer/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
 import * as Button from '@dxos/react-ui/Button';
@@ -34,7 +35,7 @@ import { TagIndex } from '@dxos/schema';
 import { Event, Issue, Organization, Person, Repo } from '@dxos/types';
 
 import { StatusRow } from '../components/OrmBrowser/index.ts';
-import { ConnectionsPanel, type GraphqlExample, SourceLayout, gitHub } from '../testing/index.ts';
+import { ConnectionsPanel, type GraphqlExample, gitHub, useGraphqlTab } from '../testing/index.ts';
 import {
   COLUMN_TIMEOUT,
   type LatencyArgs,
@@ -84,6 +85,7 @@ const GitHubColumnsStory = ({ orgs, users, repositories, issues, latency }: GitH
     [space, orgs, users, repositories, issues, latency],
   );
   const { value: source, error } = useScoped(open);
+  const tabs = useGraphqlTab(space?.db, GitHubMount.types, GRAPHQL_EXAMPLES);
   if (!source) {
     return <Status error={error} progress='Opening GitHub…' />;
   }
@@ -94,7 +96,7 @@ const GitHubColumnsStory = ({ orgs, users, repositories, issues, latency }: GitH
       types={GitHubMount.types}
       typename={REPO}
       limit={GITHUB_LIMIT}
-      graphql={space && { db: space.db, examples: GRAPHQL_EXAMPLES }}
+      tabs={tabs}
       status={
         <StatusRow data-testid='orm.fixture'>
           <LatencyStatus latency={latency} /> · A web API with the query syntax of GitHub, answered in this page:{' '}
@@ -139,6 +141,7 @@ const GitHubPluginStory = ({ token, searchDebounceMs }: GitHubPluginStoryProps) 
       }),
     );
   }, [db, token]);
+  const tabs = useGraphqlTab(db, GitHubMount.types, GRAPHQL_EXAMPLES);
   if (!space || !db || !source) {
     return <Loading data={{ space: !!space }} />;
   }
@@ -150,7 +153,7 @@ const GitHubPluginStory = ({ token, searchDebounceMs }: GitHubPluginStoryProps) 
       typename={REPO}
       limit={GITHUB_LIMIT}
       searchDebounceMs={searchDebounceMs}
-      graphql={{ db, examples: GRAPHQL_EXAMPLES }}
+      tabs={tabs}
       aside={
         <ConnectionsPanel
           db={db}

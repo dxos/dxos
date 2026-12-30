@@ -22,9 +22,9 @@ import {
   RadialTreeView,
   TidyTreeView,
 } from './graphs.tsx';
-import { HypercubeView } from './hypercube.tsx';
 import { ListboxView, OrderedListView, PickerView, SearchListView, SelectListView, StatusListView } from './linear.tsx';
 import { ConversationView, InboxView } from './mail.tsx';
+import { ObjectNavigatorView } from './object-navigator.tsx';
 import { DashboardView, MasonryView, SpatialBoardView } from './spatial.tsx';
 import { StackView, ThreadView, VirtualStackView } from './stacks.tsx';
 import { CalendarMonthView, CalendarWeekView, GanttView, GridView, TableView, TimelineView } from './tracks.tsx';
@@ -95,7 +95,7 @@ export const GROUPS: { label: string; items: Choice[] }[] = [
       choice('graph-bundle', 'Graph (bundle)', GraphBundleView),
       choice('graph-lattice', 'Graph (lattice)', GraphLatticeView),
       choice('graph-swarm', 'Graph (swarm)', GraphSwarmView),
-      choice('hypercube', 'Hypercube', HypercubeView),
+      choice('navigator', 'Navigator', ObjectNavigatorView),
     ],
   },
   {

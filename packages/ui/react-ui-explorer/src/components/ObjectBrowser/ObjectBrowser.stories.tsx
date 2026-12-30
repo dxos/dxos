@@ -17,7 +17,7 @@ import { Employer, HasRelationship, Milestone, Organization, Person, Task } from
 
 import { translations } from '#translations';
 
-import { COMPANION_FRAME_TEST_ID, CompanionFrame } from '../../testing/index.ts';
+import { NARROW_FRAME_TEST_ID, NarrowFrame } from '../../testing/index.ts';
 import { createDatabaseSource } from './database-source.ts';
 import { ObjectBrowser } from './ObjectBrowser.tsx';
 
@@ -109,7 +109,7 @@ const CompanionStory = () => {
   const { space } = useClientStory();
   const source = useMemo(() => space && createDatabaseSource(space.db, TYPES), [space]);
   return (
-    <CompanionFrame>
+    <NarrowFrame>
       {source ? (
         <ObjectBrowser
           classNames='h-full'
@@ -120,7 +120,7 @@ const CompanionStory = () => {
       ) : (
         <Loading data={{ space: !!space }} />
       )}
-    </CompanionFrame>
+    </NarrowFrame>
   );
 };
 
@@ -188,6 +188,8 @@ const findCard = async (canvas: Canvas, index: number) => {
 
 const ORGANIZATIONS = `type:${Type.getTypename(Organization.Organization)}`;
 const PEOPLE = `incoming:${Type.getTypename(Person.Person)}#organization`;
+
+export const Default: Story = {};
 
 /**
  * The article: columns side by side. Ends once the objects are listed: the objects of a story that ended before are
@@ -305,27 +307,39 @@ export const LateTypes: Story = {
   },
 };
 
-/** The companion: one column at a time, with steps between the column a selection opens and the one it was made in. */
+/** The companion: the same columns, each as wide as the pane, which scrolls to the one a selection opens. */
 export const Companion: Story = {
   render: CompanionStory,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const organization = await findCard(canvas, 0);
     await expect(readColumns(canvas)).toEqual([{ source: ORGANIZATIONS, count: String(ORGANIZATION_COUNT) }]);
-    const frame = canvas.getByTestId(COMPANION_FRAME_TEST_ID).getBoundingClientRect();
-    const column = canvas.getByTestId('object-browser.column').getBoundingClientRect();
-    await expect(Math.round(column.width)).toBe(Math.round(frame.width - 1));
-    await expect(canvas.getByTestId('object-browser.next')).toBeDisabled();
+    const frame = canvas.getByTestId(NARROW_FRAME_TEST_ID).getBoundingClientRect();
+    const viewport = canvas.getByTestId('object-browser');
+    const widthOf = (column: HTMLElement) => Math.round(column.getBoundingClientRect().width);
+    // Inside the frame's two borders.
+    await expect(widthOf(canvas.getByTestId('object-browser.column'))).toBe(Math.round(frame.width - 2));
 
-    // The selection opens a column, which the pane shows in place of the first once it is stepped to.
+    // The selection opens a column as wide as the first, and the pane scrolls until it alone is shown.
     await userEvent.click(organization);
-    await waitFor(() => expect(canvas.getByTestId('object-browser.next')).toBeEnabled(), TIMEOUT);
-    await userEvent.click(canvas.getByTestId('object-browser.next'));
-    await waitFor(() => expect(readColumns(canvas)).toHaveLength(1), TIMEOUT);
-    await waitFor(() => expect(readColumns(canvas)[0].source).not.toBe(ORGANIZATIONS), TIMEOUT);
-    await expect(canvas.getByTestId('object-browser.position')).toHaveTextContent('Column 2 of 2');
+    await waitFor(() => expect(readColumns(canvas)).toHaveLength(2), TIMEOUT);
+    const [first, second] = canvas.getAllByTestId('object-browser.column');
+    await expect(widthOf(second)).toBe(widthOf(first));
+    await waitFor(() => expect(Math.round(viewport.scrollLeft)).toBe(widthOf(first)), TIMEOUT);
 
-    await userEvent.click(canvas.getByTestId('object-browser.previous'));
-    await waitFor(() => expect(readColumns(canvas)[0].source).toBe(ORGANIZATIONS), TIMEOUT);
+    // A scroll that stops between two columns comes to rest on one of them.
+    viewport.scrollTo({ left: widthOf(first) * 0.3 });
+    await waitFor(() => expect(Math.round(viewport.scrollLeft) % widthOf(first)).toBe(0), TIMEOUT);
+
+    // The buttons beside each column's type step between the columns, and are off at the end they would step past.
+    const [firstBar, secondBar] = [first, second].map((column) => within(column));
+    await expect(firstBar.getByTestId('object-browser.previous')).toBeDisabled();
+    await expect(secondBar.getByTestId('object-browser.next')).toBeDisabled();
+    viewport.scrollTo({ left: widthOf(first) });
+    await waitFor(() => expect(Math.round(viewport.scrollLeft)).toBe(widthOf(first)), TIMEOUT);
+    await userEvent.click(secondBar.getByTestId('object-browser.previous'));
+    await waitFor(() => expect(Math.round(viewport.scrollLeft)).toBe(0), TIMEOUT);
+    await userEvent.click(firstBar.getByTestId('object-browser.next'));
+    await waitFor(() => expect(Math.round(viewport.scrollLeft)).toBe(widthOf(first)), TIMEOUT);
   },
 };

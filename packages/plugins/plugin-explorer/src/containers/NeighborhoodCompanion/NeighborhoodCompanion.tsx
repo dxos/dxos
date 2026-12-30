@@ -4,7 +4,9 @@
 
 import React, { useCallback, useState } from 'react';
 
+import * as TypeOptions from '@dxos/app-toolkit/TypeOptions';
 import { Obj } from '@dxos/echo';
+import { Visualization } from '@dxos/react-ui-explorer';
 import { type TreeNode } from '@dxos/react-ui-graph';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -14,7 +16,6 @@ import * as Tooltip from '@dxos/react-ui/Tooltip';
 import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
 
-import { Visualization } from '#components';
 import { DEFAULT_NEIGHBORHOOD_DEPTH, useNeighborhoodModel } from '#hooks';
 
 import { ExplorerNamespace } from '../../namespace.ts';
@@ -93,6 +94,7 @@ export const NeighborhoodCompanion = ({ role = 'article', subject }: Neighborhoo
           model={model}
           variant='neighborhood'
           focus={subject.id}
+          isListed={TypeOptions.isUserObject}
           onSurfaceClick={handleDismiss}
         >
           <Visualization.Graph onNodeHover={handleHover} />

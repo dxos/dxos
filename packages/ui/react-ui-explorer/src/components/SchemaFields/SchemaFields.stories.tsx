@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Organization, Person } from '@dxos/types';
@@ -22,7 +22,7 @@ const PERSON = getTypeFields(Person.Person, TYPES).map(toFieldItem);
 
 /** What an operation takes, where a type may be long and a field may be left out. */
 const SIGNATURE: SchemaFieldsProps['fields'] = [
-  { name: 'organization', type: 'Ref<Organization>', reference: true },
+  { name: 'organization', type: 'Ref<Organization>' },
   { name: 'role', type: 'string', optional: true },
   { name: 'filter', type: '{ since: string; until: string; tags: string[]; includeArchived: boolean }' },
   { name: 'limit', type: 'number', optional: true },
@@ -32,20 +32,20 @@ const meta = {
   title: 'ui/react-ui-explorer/SchemaFields',
   component: SchemaFields,
   decorators: [
-    // The first decorator is the innermost, so the frame is what holds the list.
+    // The first decorator is the innermost, so the frame is what holds the list, which takes the frame's whole width.
     (Story) => (
-      <div className='dx-base-surface m-4 w-72 rounded-md border border-separator' data-testid='story.frame'>
+      <div className='w-full p-2' data-testid='story.frame'>
         <Story />
       </div>
     ),
     withTheme(),
-    withLayout({ layout: 'column' }),
+    // As wide as a box of the schema's canvas.
+    withLayout({ layout: 'column', classNames: 'w-64' }),
   ],
   parameters: {
     layout: 'fullscreen',
     translations,
   },
-  args: { classNames: 'p-2' },
 } satisfies Meta<typeof SchemaFields>;
 
 export default meta;
@@ -54,7 +54,13 @@ type Story = StoryObj<typeof meta>;
 
 /** Rows of one height, as a box on the schema's canvas needs: every row is a line and none is taller. */
 export const Default: Story = {
-  args: { fields: PERSON, rowHeight: ROW_HEIGHT },
+  args: { fields: PERSON, rowHeight: ROW_HEIGHT, onTargetClick: fn() },
+};
+
+/** The checks of the default story, kept out of the sidebar. */
+export const Spec: Story = {
+  ...Default,
+  tags: ['!dev'],
   play: async ({ canvasElement }) => {
     const rows = within(canvasElement).getAllByTestId('schema-fields.field');
     await expect(rows).toHaveLength(PERSON.length);
@@ -74,7 +80,7 @@ export const Hidden: Story = {
   },
 };
 
-/** Without a row height a long type wraps under itself, an optional field is marked, and nothing is cut short. */
+/** An inline shape is the word `object` in its row, and is written out, highlighted, in a tooltip; an optional field is marked. */
 export const Signature: Story = {
   args: { fields: SIGNATURE },
   play: async ({ canvasElement }) => {
@@ -82,8 +88,20 @@ export const Signature: Story = {
     const frame = canvas.getByTestId('story.frame').getBoundingClientRect();
     const [, role, filter] = canvas.getAllByTestId('schema-fields.field');
     await expect(role).toHaveTextContent('role?');
-    await expect(filter.getBoundingClientRect().height).toBeGreaterThan(role.getBoundingClientRect().height);
+    await expect(filter).toHaveTextContent(/^filterobject$/);
+    await expect(filter.getBoundingClientRect().height).toBe(role.getBoundingClientRect().height);
     await expect(filter.getBoundingClientRect().right).toBeLessThanOrEqual(frame.right);
+
+    // The tooltip is drawn outside the story's root.
+    await userEvent.hover(within(filter).getByText('object'));
+    const shape = await within(document.body).findByTestId('schema-fields.shape', undefined, { timeout: 5_000 });
+    await expect(shape).toHaveTextContent('includeArchived: boolean');
+
+    // Left open, the tooltip would be what a reader of the story sees first.
+    await userEvent.unhover(within(filter).getByText('object'));
+    await waitFor(() => expect(within(document.body).queryByTestId('schema-fields.shape')).toBeNull(), {
+      timeout: 5_000,
+    });
   },
 };
 

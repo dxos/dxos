@@ -8,10 +8,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as Hooks from '@dxos/app-toolkit/Hooks';
 import { Filter, Query } from '@dxos/echo';
 import { QueryBuilder } from '@dxos/echo-query';
-import * as ForceGraph from '@dxos/plugin-explorer/ForceGraph';
 import * as ExplorerHooks from '@dxos/plugin-explorer/Hooks';
 import { type Space, useFlush, useQuery } from '@dxos/react-client/echo';
 import { type ChatEditorProps } from '@dxos/react-ui-chat';
+import { ForceGraph } from '@dxos/react-ui-explorer';
 import { type EditorController, QueryEditor } from '@dxos/react-ui-query';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
 import * as Button from '@dxos/react-ui/Button';
@@ -63,7 +63,7 @@ const GraphModuleContainer = ({ space }: { space: Space }) => {
         <SearchBar space={space} onSubmit={handleSubmit} />
       </Panel.Header>
       <Panel.Body classNames='relative min-h-0'>
-        <ForceGraph.Root classNames='min-h-[50vh]' model={model} />
+        <ForceGraph classNames='min-h-[50vh]' model={model} />
 
         {open && (
           <div

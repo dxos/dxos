@@ -1265,8 +1265,8 @@ const NodeFrame = memo(
     // A screen pixel at any zoom.
     const hairline = 1 / Math.max(props.zoom, 0.05);
     // An outline's border is part of what the kind draws, so selecting or hovering it leaves its colour alone: the
-    // selection frame marks it, and a ring turned off stays off.
-    const marked = def?.outline !== true;
+    // selection frame marks it, and a ring turned off stays off. A kind may also mark itself in place of the ring.
+    const marked = def?.outline !== true && def?.ring !== false;
     // A line is nothing but its stroke, so one recoloured while it is selected or its vertices are edited could not
     // be seen in its own look as it is worked on: the selection frame and the vertex handles mark it.
     const line = def?.editor === 'vertices';

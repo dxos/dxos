@@ -12,11 +12,11 @@ import { getHashHue } from '@dxos/ui-theme';
 import { type ChromaticPalette, type Hue, hues } from '@dxos/ui-types';
 
 import {
-  type HypercubeDirection,
-  type HypercubeEdgeGroup,
-  type HypercubeNode,
-  type HypercubeProperty,
-  type HypercubeSource,
+  type ObjectNavigatorDirection,
+  type ObjectNavigatorEdgeGroup,
+  type ObjectNavigatorNode,
+  type ObjectNavigatorProperty,
+  type ObjectNavigatorSource,
 } from '../../model/index.ts';
 import { shortTypename } from '../../util/index.ts';
 
@@ -36,7 +36,7 @@ export const objectStyle = (object: Obj.Unknown): { icon?: string; hue: Hue } =>
 
 const shortName = (typename: string | undefined) => (typename ? shortTypename(typename) : 'Relation');
 
-const properties = (object: Obj.Unknown, label: string): HypercubeProperty[] =>
+const properties = (object: Obj.Unknown, label: string): ObjectNavigatorProperty[] =>
   Object.entries(object)
     .filter(
       (entry): entry is [string, string | number | boolean] =>
@@ -48,15 +48,15 @@ const properties = (object: Obj.Unknown, label: string): HypercubeProperty[] =>
     .slice(0, MAX_PROPERTIES)
     .map(([key, value]) => ({ label: key, value: String(value) }));
 
-type Bucket = { group: Omit<HypercubeEdgeGroup, 'nodes' | 'many'>; many: boolean; nodes: string[] };
+type Bucket = { group: Omit<ObjectNavigatorEdgeGroup, 'nodes' | 'many'>; many: boolean; nodes: string[] };
 
 const referencePort = (property: string) => `ref:${property}`;
 
 /**
- * Adapts a space graph (objects as nodes, references and relations as edges) to the hypercube viewer.
+ * Adapts a space graph (objects as nodes, references and relations as edges) to the navigator viewer.
  * References group by property on the referencing object; relations group by relation type.
  */
-export const createGraphSource = (graph: GraphModel.Data<SpaceGraphNode, SpaceGraphEdge>): HypercubeSource => {
+export const createGraphSource = (graph: GraphModel.Data<SpaceGraphNode, SpaceGraphEdge>): ObjectNavigatorSource => {
   const objects = new Map<string, Obj.Unknown>();
   for (const node of graph.nodes) {
     if (node.type === 'object' && node.data.object) {
@@ -65,12 +65,18 @@ export const createGraphSource = (graph: GraphModel.Data<SpaceGraphNode, SpaceGr
   }
 
   // Edge groups per node and direction, in the order edges arrive.
-  const buckets: Record<HypercubeDirection, Map<string, Map<string, Bucket>>> = {
+  const buckets: Record<ObjectNavigatorDirection, Map<string, Map<string, Bucket>>> = {
     incoming: new Map(),
     outgoing: new Map(),
   };
 
-  const add = (direction: HypercubeDirection, id: string, group: Bucket['group'], many: boolean, nodeId: string) => {
+  const add = (
+    direction: ObjectNavigatorDirection,
+    id: string,
+    group: Bucket['group'],
+    many: boolean,
+    nodeId: string,
+  ) => {
     const groups = buckets[direction].get(id) ?? new Map<string, Bucket>();
     buckets[direction].set(id, groups);
     const bucket = groups.get(group.key) ?? { group, many, nodes: [] };
@@ -114,7 +120,7 @@ export const createGraphSource = (graph: GraphModel.Data<SpaceGraphNode, SpaceGr
     }
   }
 
-  const groupsOf = (id: string, direction: HypercubeDirection): HypercubeEdgeGroup[] =>
+  const groupsOf = (id: string, direction: ObjectNavigatorDirection): ObjectNavigatorEdgeGroup[] =>
     [...(buckets[direction].get(id)?.values() ?? [])].map(({ group, many, nodes }) => ({
       ...group,
       // A one-element set stays a list only for arrays and relation sets the schema declares as many.
@@ -122,7 +128,7 @@ export const createGraphSource = (graph: GraphModel.Data<SpaceGraphNode, SpaceGr
       nodes,
     }));
 
-  const nodes = new Map<string, HypercubeNode>();
+  const nodes = new Map<string, ObjectNavigatorNode>();
   for (const node of graph.nodes) {
     const object = objects.get(node.id);
     if (!object) {

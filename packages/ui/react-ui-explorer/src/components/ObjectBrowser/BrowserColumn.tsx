@@ -78,8 +78,11 @@ export type BrowserColumnProps = {
   onRefSelect: (item: BrowserItem, path: string) => void;
   /** Keys pressed in the list that move out of it. */
   onListKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
-  /** Takes the width it is given, where it is the only column shown. */
+  /** Is as wide as the pane it scrolls in, and stops at its start. */
   fill?: boolean;
+  /** Steps to the column before or after, where `fill` shows one at a time; unset at the end with none. */
+  onPrevious?: () => void;
+  onNext?: () => void;
 } & Pick<ColumnContextValue, 'canOpen' | 'onOpen'>;
 
 /** A list of cards under a picker of what to list and a search of it. */
@@ -97,6 +100,8 @@ export const BrowserColumn = ({
   onRefSelect,
   onListKeyDown,
   fill,
+  onPrevious,
+  onNext,
   canOpen,
   onOpen,
 }: BrowserColumnProps) => {
@@ -104,7 +109,7 @@ export const BrowserColumn = ({
   const { types } = source;
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (index > 0 && !fill) {
+    if (index > 0) {
       rootRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     }
   }, [index]);
@@ -167,7 +172,7 @@ export const BrowserColumn = ({
 
   return (
     <Panel.Root
-      classNames={fill ? 'w-full min-w-0' : [COLUMN_WIDTH, 'border-e border-separator']}
+      classNames={[fill ? 'w-full shrink-0 snap-start' : COLUMN_WIDTH, 'border-e border-separator']}
       data-testid='object-browser.column'
       data-source={sourceId}
       data-count={count}
@@ -181,6 +186,28 @@ export const BrowserColumn = ({
             value={sourceId}
             onValueChange={onSourceChange}
           />
+          {fill && (
+            <>
+              <Button.Root
+                variant='ghost'
+                iconOnly
+                icon='ph--caret-left--regular'
+                label={t('object-browser.previous.label')}
+                disabled={!onPrevious}
+                data-testid='object-browser.previous'
+                onClick={onPrevious}
+              />
+              <Button.Root
+                variant='ghost'
+                iconOnly
+                icon='ph--caret-right--regular'
+                label={t('object-browser.next.label')}
+                disabled={!onNext}
+                data-testid='object-browser.next'
+                onClick={onNext}
+              />
+            </>
+          )}
         </Toolbar.Root>
         <Toolbar.Root>
           <SearchInput

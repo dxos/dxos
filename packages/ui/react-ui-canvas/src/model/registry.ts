@@ -146,6 +146,11 @@ export type NodeDef = {
    * Being part of the drawing, it keeps its colour while the node is selected or hovered.
    */
   outline?: boolean;
+  /**
+   * Whether the frame draws a ring round the node while it is selected or under the pointer; false for a type whose
+   * view marks those itself (a card that changes the colour of its own rounded border, say).
+   */
+  ring?: boolean;
   /** The type draws past its frame (a stroke centred on the frame's edge), so the frame does not clip it. */
   unclipped?: boolean;
   /**

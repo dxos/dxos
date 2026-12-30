@@ -13,27 +13,27 @@ import * as Typography from '@dxos/react-ui/Typography';
 import { type ThemedClassName } from '@dxos/ui-types';
 
 import {
-  type HypercubeField,
-  type HypercubeNode,
-  type HypercubeProperty,
   IN_PORT,
+  type ObjectNavigatorField,
+  type ObjectNavigatorNode,
+  type ObjectNavigatorProperty,
   OUT_PORT,
 } from '../../model/index.ts';
 
-export type HypercubeCardMode = 'compact' | 'full';
+export type ObjectNavigatorCardMode = 'compact' | 'full';
 
 /** Which fields a full card shows: every property, or only the references (the fields that carry ports). */
-export type HypercubeFieldMode = 'all' | 'references';
+export type ObjectNavigatorFieldMode = 'all' | 'references';
 
 /** Registers the element a set of ports sits beside, so links attach at its height. */
 export type PortRef = (ports: readonly string[]) => RefCallback<HTMLElement>;
 
 export type NodeCardProps = ThemedClassName<{
-  node: HypercubeNode;
-  mode?: HypercubeCardMode;
-  fieldMode?: HypercubeFieldMode;
+  node: ObjectNavigatorNode;
+  mode?: ObjectNavigatorCardMode;
+  fieldMode?: ObjectNavigatorFieldMode;
   /** Reference fields, in port order; a full card draws each with a port level with its value. */
-  fields?: readonly HypercubeField[];
+  fields?: readonly ObjectNavigatorField[];
   /** Relation ports; a full card puts them on its header. */
   relations?: readonly string[];
   selected?: boolean;
@@ -42,7 +42,7 @@ export type NodeCardProps = ThemedClassName<{
   portRef?: PortRef;
   onSelect?: (event: { additive: boolean }) => void;
   /** Called when a reference field is clicked, to select what it points at. */
-  onSelectField?: (field: HypercubeField) => void;
+  onSelectField?: (field: ObjectNavigatorField) => void;
   /** Opens what the node stands for; with the node's `openLabel`, the header carries a button for it. */
   onOpen?: () => void;
 }>;
@@ -78,11 +78,11 @@ const StaticField = ({ label, value }: { label: string; value: string }) => (
   </>
 );
 
-const PropertyFields = ({ properties }: { properties: readonly HypercubeProperty[] }) =>
+const PropertyFields = ({ properties }: { properties: readonly ObjectNavigatorProperty[] }) =>
   properties.map((property) => <StaticField key={property.label} label={property.label} value={property.value} />);
 
 /** The node's properties: one column, or two when any property names its column. */
-const Properties = ({ properties }: { properties: readonly HypercubeProperty[] }) => {
+const Properties = ({ properties }: { properties: readonly ObjectNavigatorProperty[] }) => {
   if (!properties.some((property) => property.column)) {
     return <PropertyFields properties={properties} />;
   }
@@ -108,9 +108,9 @@ const ReferenceField = ({
   valueRef,
   onSelect,
 }: {
-  field: HypercubeField;
+  field: ObjectNavigatorField;
   valueRef?: RefCallback<HTMLElement>;
-  onSelect?: (field: HypercubeField) => void;
+  onSelect?: (field: ObjectNavigatorField) => void;
 }) => (
   <>
     <FieldLabel label={field.label} />
@@ -168,7 +168,7 @@ export const NodeCard = forwardRef<HTMLDivElement, NodeCardProps>(
         grid
         selected={selected}
         onClick={onSelect ? handleClick : undefined}
-        data-testid='hypercube.node'
+        data-testid='object-navigator.node'
         data-node-id={node.id}
         ref={forwardedRef}
       >
@@ -188,7 +188,7 @@ export const NodeCard = forwardRef<HTMLDivElement, NodeCardProps>(
                 event.stopPropagation();
                 onOpen();
               }}
-              data-testid='hypercube.node.open'
+              data-testid='object-navigator.node.open'
             />
           )}
         </Card.Header>

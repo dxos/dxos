@@ -8,6 +8,7 @@ import { Annotation, DXN, Obj, Ref } from '@dxos/echo';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 
 import { shortTypename } from '../../util/index.ts';
+import { type SchemaEdge, type SchemaModel } from './schema-model.ts';
 
 /** The part of an operation's definition that says what it takes and gives. */
 export type OperationSignature = {
@@ -167,6 +168,103 @@ export const getSchemaTypenames = (root: SchemaAST.AST): ReadonlySet<string> => 
 
 const ANY_OBJECT = Annotation.getTypeAnnotation(Obj.Unknown)?.typename;
 
+const nameOf = ({ key, name }: OperationSignature['meta']): string =>
+  name ?? String(key).split('.').at(-1) ?? String(key);
+
+/**
+ * The types round one as its operations join them: an edge for every other type an operation of `typename` names,
+ * called by the operation. It is an arrow from the type the operation takes to the one it gives, and a plain line
+ * between two types it takes, or two it gives. `model` has the boxes of the types, of which the ones no such operation
+ * names are left out; an operation that names `typename` alone has no line.
+ */
+export const createOperationModel = (
+  { entities }: SchemaModel,
+  typename: string,
+  definitions: readonly OperationSignature[],
+): SchemaModel => {
+  const byId = new Map(entities.map((entity) => [entity.id, entity]));
+  if (!byId.has(typename)) {
+    return { entities: [], edges: [] };
+  }
+  const joined = new Set([typename]);
+  const edges = new Map<string, SchemaEdge>();
+  const keys = new Set<string>();
+  for (const { meta, input, output } of definitions) {
+    const taken = getSchemaTypenames(input.ast);
+    const given = getSchemaTypenames(output.ast);
+    const key = String(meta.key);
+    if ((!taken.has(typename) && !given.has(typename)) || keys.has(key)) {
+      continue;
+    }
+    keys.add(key);
+    const name = nameOf(meta);
+    for (const id of new Set([...taken, ...given])) {
+      if (!byId.has(id) || id === typename) {
+        continue;
+      }
+      joined.add(id);
+      const forward = taken.has(typename) && given.has(id);
+      const back = taken.has(id) && given.has(typename);
+      const add = (from: string, to: string, directed: boolean) =>
+        edges.set(`${from}#${key}>${to}`, {
+          id: `${from}#${key}>${to}`,
+          from,
+          to,
+          label: name,
+          cardinality: 'many-to-many',
+          directed,
+        });
+      forward && add(typename, id, true);
+      back && add(id, typename, true);
+      !forward && !back && add(typename, id, false);
+    }
+  }
+  return {
+    entities: entities.filter(({ id }) => joined.has(id)),
+    edges: [...edges.values()],
+  };
+};
+
+/**
+ * All the types as the operations join them: an arrow from each type an operation takes to each it gives, called by
+ * the operation, and a plain line between the types of an operation that only takes, or only gives. Every box of
+ * `model` is kept, joined or not.
+ */
+export const createOperationsModel = (
+  { entities }: SchemaModel,
+  definitions: readonly OperationSignature[],
+): SchemaModel => {
+  const ids = new Set(entities.map(({ id }) => id));
+  const edges = new Map<string, SchemaEdge>();
+  const keys = new Set<string>();
+  for (const { meta, input, output } of definitions) {
+    const key = String(meta.key);
+    if (keys.has(key)) {
+      continue;
+    }
+    keys.add(key);
+    const taken = [...getSchemaTypenames(input.ast)].filter((id) => ids.has(id));
+    const given = [...getSchemaTypenames(output.ast)].filter((id) => ids.has(id));
+    const add = (from: string, to: string, directed: boolean) =>
+      edges.set(`${from}#${key}>${to}`, {
+        id: `${from}#${key}>${to}`,
+        from,
+        to,
+        label: nameOf(meta),
+        cardinality: 'many-to-many',
+        directed,
+      });
+    const arrows = taken.flatMap((from) => given.filter((to) => to !== from).map((to) => [from, to]));
+    if (arrows.length > 0) {
+      arrows.forEach(([from, to]) => add(from, to, true));
+    } else {
+      const named = [...new Set([...taken, ...given])];
+      named.forEach((from, index) => named.slice(index + 1).forEach((to) => add(from, to, false)));
+    }
+  }
+  return { entities, edges: [...edges.values()] };
+};
+
 /** The operations whose input or output names the type, by name. */
 export const getTypeOperations = (typename: string, definitions: readonly OperationSignature[]): TypeOperation[] => {
   const keys = new Set<string>();
@@ -181,7 +279,7 @@ export const getTypeOperations = (typename: string, definitions: readonly Operat
     return [
       {
         key,
-        name: meta.name ?? key.split('.').at(-1) ?? key,
+        name: nameOf(meta),
         ...(meta.description && { description: meta.description }),
         ...(meta.icon && { icon: meta.icon }),
         ...(plugin && { plugin }),

@@ -11,68 +11,91 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Obj } from '@dxos/echo';
 
 import {
+  DatabaseArticle,
+  DatabaseCompanion,
   ExplorerArticle,
   NeighborhoodCompanion,
-  ObjectCompanion,
+  OntologyArticle,
+  OperationsCompanion,
   SchemaCompanion,
-  SpaceExplorerArticle,
 } from '#containers';
 import { Graph } from '#types';
 
-import { OBJECTS_COMPANION_DATA, SCHEMA_COMPANION_DATA, SPACE_EXPLORER_NODE_TYPE } from '../constants.ts';
+import {
+  DATABASE_COMPANION_DATA,
+  DATABASE_NODE_TYPE,
+  ONTOLOGY_NODE_TYPE,
+  OPERATIONS_COMPANION_DATA,
+  SCHEMA_COMPANION_DATA,
+} from '../constants.ts';
 
-export default Capability.makeModule(() =>
-  Effect.succeed(
-    Capability.contribute(Capabilities.ReactSurface, [
-      Surface.create({
-        id: 'article',
-        // TODO(wittjosiah): Split into multiple surfaces if this filter proves too strict for non-article roles.
-        filter: AppSurface.oneOf(
-          AppSurface.object(AppSurface.Article, Graph.Graph),
-          AppSurface.object(AppSurface.Section, Graph.Graph),
-        ),
-        component: ExplorerArticle,
-        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
-      }),
-      Surface.create({
-        id: 'spaceExplorer',
-        filter: AppSurface.literal(AppSurface.Article, SPACE_EXPLORER_NODE_TYPE),
-        component: SpaceExplorerArticle,
-        props: ({ role, data: { attendableId, properties } }) => ({ role, attendableId, db: properties?.space?.db }),
-      }),
-      // The plank's object is the companion's subject; beside a space's explorer there is none, and the node has the space.
-      Surface.create({
-        id: 'schemaCompanion',
-        filter: AppSurface.literal(AppSurface.Article, SCHEMA_COMPANION_DATA),
-        component: SchemaCompanion,
-        props: ({ role, data: { attendableId, companionTo, properties } }) => ({
-          role,
-          attendableId,
-          subject: Obj.isObject(companionTo) ? companionTo : undefined,
-          db: properties?.space?.db,
-        }),
-      }),
-      Surface.create({
-        id: 'objectCompanion',
-        filter: AppSurface.literal(AppSurface.Article, OBJECTS_COMPANION_DATA),
-        component: ObjectCompanion,
-        props: ({ role, data: { attendableId, companionTo, properties } }) => ({
-          role,
-          attendableId,
-          subject: Obj.isObject(companionTo) ? companionTo : undefined,
-          db: properties?.space?.db,
-        }),
-      }),
-      // Neighborhood companion offered on any ECHO object; `companionTo` is the active node.
-      Surface.create({
-        id: 'neighborhood',
-        filter: AppSurface.allOf(
-          AppSurface.literal(AppSurface.Article, 'neighborhood'),
-          AppSurface.companion(AppSurface.Article),
-        ),
-        component: NeighborhoodCompanion,
-        props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
-      }),
-    ]),
-  ),
-);
+/** The surfaces of the plugin, which a story may contribute without the plugin. */
+export const surfaces = Capability.contribute(Capabilities.ReactSurface, [
+  Surface.create({
+    id: 'article',
+    // TODO(wittjosiah): Split into multiple surfaces if this filter proves too strict for non-article roles.
+    filter: AppSurface.oneOf(
+      AppSurface.object(AppSurface.Article, Graph.Graph),
+      AppSurface.object(AppSurface.Section, Graph.Graph),
+    ),
+    component: ExplorerArticle,
+    props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
+  }),
+  Surface.create({
+    id: 'ontology',
+    filter: AppSurface.literal(AppSurface.Article, ONTOLOGY_NODE_TYPE),
+    component: OntologyArticle,
+    props: ({ role, data: { attendableId, properties } }) => ({ role, attendableId, db: properties?.space?.db }),
+  }),
+  Surface.create({
+    id: 'spaceExplorer',
+    filter: AppSurface.literal(AppSurface.Article, DATABASE_NODE_TYPE),
+    component: DatabaseArticle,
+    props: ({ role, data: { attendableId, properties } }) => ({ role, attendableId, db: properties?.space?.db }),
+  }),
+  // The plank's object is the companion's subject; beside a node of a space there is none, and the node has the space.
+  Surface.create({
+    id: 'schemaCompanion',
+    filter: AppSurface.literal(AppSurface.Article, SCHEMA_COMPANION_DATA),
+    component: SchemaCompanion,
+    props: ({ role, data: { attendableId, companionTo, properties } }) => ({
+      role,
+      attendableId,
+      subject: Obj.isObject(companionTo) ? companionTo : undefined,
+      db: properties?.space?.db,
+    }),
+  }),
+  Surface.create({
+    id: 'databaseCompanion',
+    filter: AppSurface.literal(AppSurface.Article, DATABASE_COMPANION_DATA),
+    component: DatabaseCompanion,
+    props: ({ role, data: { attendableId, companionTo, properties } }) => ({
+      role,
+      attendableId,
+      subject: Obj.isObject(companionTo) ? companionTo : undefined,
+      db: properties?.space?.db,
+    }),
+  }),
+  Surface.create({
+    id: 'operationsCompanion',
+    filter: AppSurface.literal(AppSurface.Article, OPERATIONS_COMPANION_DATA),
+    component: OperationsCompanion,
+    props: ({ role, data: { attendableId, companionTo } }) => ({
+      role,
+      attendableId,
+      subject: Obj.isObject(companionTo) ? companionTo : undefined,
+    }),
+  }),
+  // Neighborhood companion offered on any ECHO object; `companionTo` is the active node.
+  Surface.create({
+    id: 'neighborhood',
+    filter: AppSurface.allOf(
+      AppSurface.literal(AppSurface.Article, 'neighborhood'),
+      AppSurface.companion(AppSurface.Article),
+    ),
+    component: NeighborhoodCompanion,
+    props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
+  }),
+]);
+
+export default Capability.makeModule(() => Effect.succeed(surfaces));

@@ -12,24 +12,24 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 
 import {
-  type HypercubeEdgeGroup,
-  type HypercubeNode,
-  type HypercubeSource,
+  type ObjectNavigatorEdgeGroup,
+  type ObjectNavigatorNode,
+  type ObjectNavigatorSource,
   createMemorySource,
   nodePorts,
 } from '../../model/index.ts';
 import { createSampleGraph } from '../../testing/index.ts';
 import { ListCard } from './ListCard.tsx';
-import { type HypercubeCardMode, type HypercubeFieldMode, NodeCard } from './NodeCard.tsx';
+import { NodeCard, type ObjectNavigatorCardMode, type ObjectNavigatorFieldMode } from './NodeCard.tsx';
 
 const TYPES = ['Organization', 'Person', 'Project', 'Task', 'Document'];
 
 /** The first group in either direction of any node that satisfies `match`. */
 const findGroup = (
-  source: HypercubeSource,
-  nodes: readonly HypercubeNode[],
-  match: (group: HypercubeEdgeGroup) => boolean,
-): HypercubeEdgeGroup | undefined => {
+  source: ObjectNavigatorSource,
+  nodes: readonly ObjectNavigatorNode[],
+  match: (group: ObjectNavigatorEdgeGroup) => boolean,
+): ObjectNavigatorEdgeGroup | undefined => {
   for (const node of nodes) {
     for (const direction of ['incoming', 'outgoing'] as const) {
       const group = source.getEdges(node.id, direction).find(match);
@@ -40,7 +40,7 @@ const findGroup = (
   }
 };
 
-const resolve = (source: HypercubeSource, group: HypercubeEdgeGroup) =>
+const resolve = (source: ObjectNavigatorSource, group: ObjectNavigatorEdgeGroup) =>
   group.nodes.flatMap((id) => source.getNode(id) ?? []);
 
 const Caption = ({ children }: { children: ReactNode }) => (
@@ -49,18 +49,18 @@ const Caption = ({ children }: { children: ReactNode }) => (
 
 type CardColumnProps = {
   title: string;
-  mode: HypercubeCardMode;
-  fieldMode?: HypercubeFieldMode;
-  source: HypercubeSource;
-  samples: readonly HypercubeNode[];
-  uniformList?: HypercubeEdgeGroup;
-  mixedList?: HypercubeEdgeGroup;
-  person?: HypercubeNode;
+  mode: ObjectNavigatorCardMode;
+  fieldMode?: ObjectNavigatorFieldMode;
+  source: ObjectNavigatorSource;
+  samples: readonly ObjectNavigatorNode[];
+  uniformList?: ObjectNavigatorEdgeGroup;
+  mixedList?: ObjectNavigatorEdgeGroup;
+  person?: ObjectNavigatorNode;
 };
 
 /** Every kind of card in one mode; list cards have a single form, so both columns show them alike. */
 const CardColumn = ({ title, mode, fieldMode, source, samples, uniformList, mixedList, person }: CardColumnProps) => {
-  const card = (node: HypercubeNode, selected?: boolean) => (
+  const card = (node: ObjectNavigatorNode, selected?: boolean) => (
     <NodeCard
       key={node.id}
       node={node}
@@ -104,7 +104,7 @@ const CardsStory = () => {
   const graph = useMemo(() => createSampleGraph(), []);
   const source = useMemo(() => createMemorySource(graph), [graph]);
   const samples = TYPES.flatMap((typename) => graph.nodes.find((node) => node.typename === typename) ?? []);
-  const typenames = (group: HypercubeEdgeGroup) => new Set(resolve(source, group).map((node) => node.typename));
+  const typenames = (group: ObjectNavigatorEdgeGroup) => new Set(resolve(source, group).map((node) => node.typename));
   const uniformList = findGroup(source, graph.nodes, (group) => group.many && group.kind === 'reference');
   const mixedList = findGroup(source, graph.nodes, (group) => group.many && typenames(group).size > 1);
   const person = samples.find((node) => node.typename === 'Person');

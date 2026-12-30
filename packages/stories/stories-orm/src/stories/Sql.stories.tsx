@@ -19,6 +19,7 @@ import { requirePublicKey } from '@dxos/protocols/buf';
 import { type Space, useSpace, useSpaces } from '@dxos/react-client/echo';
 import { useIdentity } from '@dxos/react-client/halo';
 import { useClientStory, withClientProvider, withMultiClientProvider } from '@dxos/react-client/testing';
+import { SourceLayout } from '@dxos/react-ui-explorer/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -35,7 +36,7 @@ import {
   StatusRow,
 } from '../components/OrmBrowser/index.ts';
 import { isRelationTo, withLatencies } from '../orm/index.ts';
-import { SourceLayout, type Sources, countRows, mounts, openSources, seedSpace } from '../testing/index.ts';
+import { type Sources, countRows, mounts, openSources, seedSpace } from '../testing/index.ts';
 import {
   type LatencyArgs,
   LatencyStatus,

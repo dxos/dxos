@@ -7,8 +7,16 @@ import { describe, test } from 'vitest';
 import { type Type } from '@dxos/echo';
 import { Channel, Event, File, Message, Organization, Person, Repo, Task, TaskSet, Video } from '@dxos/types';
 
-import { MAX_FIELDS, MAX_ROUTED, bundleEdges, layoutSchema, visibleFields } from './schema-layout.ts';
-import { type SchemaField, type SchemaModel, createSchemaModel } from './schema-model.ts';
+import {
+  MAX_FIELDS,
+  MAX_ROUTED,
+  bundleEdges,
+  layoutSchema,
+  stackSlots,
+  starSlots,
+  visibleFields,
+} from './schema-layout.ts';
+import { type SchemaField, type SchemaModel, createSchemaModel, getNeighborhood } from './schema-model.ts';
 import { schemaNodes } from './SchemaBrowser.tsx';
 
 const TYPES = [
@@ -214,3 +222,76 @@ const bent = ({ boxes, links }: Pick<ReturnType<typeof layout>, 'boxes' | 'links
     );
     return from && to && (from.x === to.x || from.y === to.y) ? [] : [id];
   });
+
+describe('starSlots', () => {
+  test('what points at the middle is on its left, and what it points at on its right', ({ expect }) => {
+    const slots = starSlots(
+      [
+        { from: 'task', to: 'person' },
+        { from: 'message', to: 'person' },
+        { from: 'person', to: 'organization' },
+      ],
+      'person',
+    );
+    expect(slots.get('person')).toEqual({ column: 0, row: 0 });
+    expect(slots.get('organization')).toEqual({ column: 1, row: 0 });
+    expect([slots.get('task'), slots.get('message')]).toEqual([
+      { column: -1, row: 0 },
+      { column: -1, row: 1 },
+    ]);
+  });
+
+  test('what is reached through another type stands a column further out on that side', ({ expect }) => {
+    const slots = starSlots(
+      [
+        { from: 'employer', to: 'person' },
+        { from: 'employer', to: 'organization' },
+      ],
+      'person',
+    );
+    expect(slots.get('employer')).toEqual({ column: -1, row: 0 });
+    expect(slots.get('organization')).toEqual({ column: -2, row: 0 });
+  });
+});
+
+describe('stackSlots', () => {
+  test('one column holds what points at the middle above it and what it points at below', ({ expect }) => {
+    const slots = stackSlots(
+      [
+        { from: 'task', to: 'person' },
+        { from: 'message', to: 'person' },
+        { from: 'person', to: 'organization' },
+      ],
+      'person',
+    );
+    expect(Object.fromEntries(slots)).toEqual({
+      task: { column: 0, row: -2 },
+      message: { column: 0, row: -1 },
+      person: { column: 0, row: 0 },
+      organization: { column: 0, row: 1 },
+    });
+  });
+});
+
+describe('getNeighborhood', () => {
+  test('keeps the type, the types an edge joins it to, and only those edges', ({ expect }) => {
+    const model = createSchemaModel(TYPES);
+    const person = 'org.dxos.type.person';
+    const near = getNeighborhood(model, person);
+    expect(near.entities.map(({ id }) => id)).toContain(person);
+    expect(near.entities.length).toBeLessThan(model.entities.length);
+    const relations = new Set(near.entities.filter(({ kind }) => kind === 'relation').map(({ id }) => id));
+    expect(
+      near.edges.every(({ from, to }) => from === person || to === person || relations.has(from) || relations.has(to)),
+    ).toBe(true);
+    const joined = new Set(near.edges.flatMap(({ from, to }) => [from, to]));
+    expect(near.entities.every(({ id }) => id === person || joined.has(id))).toBe(true);
+  });
+
+  test('round one type the layout puts that type at the origin', ({ expect }) => {
+    const person = 'org.dxos.type.person';
+    const near = getNeighborhood(createSchemaModel(TYPES), person);
+    const [layout] = layoutSchema(near, schemaNodes, true, { id: person }).layouts;
+    expect(layout.elements[person]).toMatchObject({ center: { x: 0, y: 0 } });
+  });
+});

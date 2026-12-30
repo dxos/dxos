@@ -54,7 +54,7 @@ export const useFlip = ({ contentRef, trigger, enabled, onTransition }: UseFlipO
     for (const card of cards) {
       next.set(card.dataset.flipId ?? '', boxOf(card));
     }
-    for (const row of content.querySelectorAll<HTMLElement>('[data-hypercube-item] [data-node-id]')) {
+    for (const row of content.querySelectorAll<HTMLElement>('[data-navigator-item] [data-node-id]')) {
       const id = row.dataset.nodeId;
       if (id && !next.has(id)) {
         next.set(id, boxOf(row));

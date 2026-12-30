@@ -77,7 +77,7 @@ export const Tested: Story = {
     ]);
     await expect(chain[2]).toBe('skip-free-mail 6 5');
     // Every stage is a card of its own, after the source.
-    await expect(canvasElement.querySelectorAll('[data-hypercube-item]')).toHaveLength(6);
+    await expect(canvasElement.querySelectorAll('[data-navigator-item]')).toHaveLength(6);
   },
 };
 

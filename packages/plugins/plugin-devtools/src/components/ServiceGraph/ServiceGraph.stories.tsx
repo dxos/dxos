@@ -14,7 +14,7 @@ import { translations } from '#translations';
 import { COMPOSER_SERVICES } from './composer-services.ts';
 import { SERVICE_ARRANGEMENTS, ServiceGraph } from './ServiceGraph.tsx';
 import { ServiceGraphView } from './ServiceGraphView.tsx';
-import { ServiceHypercube } from './ServiceHypercube.tsx';
+import { ServiceNavigator } from './ServiceNavigator.tsx';
 import { LARGE_SERVICES, SERVICES } from './testing.ts';
 
 const meta = {
@@ -66,19 +66,19 @@ export const Arrangements: Story = {
 };
 
 /** One provider at a time: its dependents to the left, its requirements to the right; click a card to re-center. */
-export const Hypercube: Story = {
+export const ObjectNavigator: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
   render: ({ hostId, services }) => (
-    <ServiceHypercube hostId={hostId} services={services} defaultFocus={['system/process-manager']} />
+    <ServiceNavigator hostId={hostId} services={services} defaultFocus={['system/process-manager']} />
   ),
 };
 
 /** The larger stack, focused on a provider in the middle of it, so both dependents and requirements fan out. */
-export const HypercubeLarge: Story = {
+export const ObjectNavigatorLarge: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
   args: { services: LARGE_SERVICES },
   render: ({ hostId, services }) => (
-    <ServiceHypercube hostId={hostId} services={services} defaultFocus={['system/ProcessManager']} />
+    <ServiceNavigator hostId={hostId} services={services} defaultFocus={['system/ProcessManager']} />
   ),
 };
 
@@ -88,19 +88,19 @@ export const ComposerGraph: Story = {
   args: { services: COMPOSER_SERVICES, orientation: 'horizontal', arrangement: 'crossings' },
 };
 
-/** The same services in the Hypercube, opened on the most linked provider. */
-export const ComposerHypercube: Story = {
+/** The same services in the ObjectNavigator, opened on the most linked provider. */
+export const ComposerNavigator: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
   args: { services: COMPOSER_SERVICES },
-  render: ({ hostId, services }) => <ServiceHypercube hostId={hostId} services={services} />,
+  render: ({ hostId, services }) => <ServiceNavigator hostId={hostId} services={services} />,
 };
 
 /** Every Composer service in the middle column: what each depends on to the right, what depends on it to the left. */
-export const ComposerHypercubeAll: Story = {
+export const ComposerNavigatorAll: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
   args: { services: COMPOSER_SERVICES },
   render: ({ hostId, services }) => (
-    <ServiceHypercube
+    <ServiceNavigator
       hostId={hostId}
       services={services}
       defaultFocus={services.map((service) => service.id)}
@@ -110,19 +110,19 @@ export const ComposerHypercubeAll: Story = {
 };
 
 /** The Composer services nothing else requires, the top of the stack, with what they need beside them. */
-export const ComposerHypercubeRoots: Story = {
+export const ComposerNavigatorRoots: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
   args: { services: COMPOSER_SERVICES },
   render: ({ hostId, services }) => {
     const required = new Set(services.flatMap((service) => service.requires.map((requirement) => requirement.key)));
     const roots = services.filter((service) => !required.has(service.key)).map((service) => service.id);
-    return <ServiceHypercube hostId={hostId} services={services} defaultFocus={roots} cardMode='compact' />;
+    return <ServiceNavigator hostId={hostId} services={services} defaultFocus={roots} cardMode='compact' />;
   },
 };
 
 /** The whole Composer graph on one page: the roots of the stack, then every column of what they require. */
-export const ComposerHypercubeExpanded: Story = {
+export const ComposerNavigatorExpanded: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
   args: { services: COMPOSER_SERVICES },
-  render: ({ hostId, services }) => <ServiceHypercube hostId={hostId} services={services} expanded />,
+  render: ({ hostId, services }) => <ServiceNavigator hostId={hostId} services={services} expanded />,
 };
