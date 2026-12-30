@@ -122,9 +122,7 @@ const EntityView = ({ node }: NodeViewProps) => {
       return;
     }
     onFocus?.(id);
-    if (target.kind !== 'missing') {
-      onSelect?.(target.typename);
-    }
+    onSelect?.(target.typename);
     // After the choice has resized the canvas (a column beside it opens), so the box lands at its centre. A step to
     // another box is a pan: the canvas's arc would zoom out and back in on the way.
     fitWhenSettled(() => navigation.fitNodes([id], { path: 'straight' }));
@@ -171,7 +169,7 @@ const EntityView = ({ node }: NodeViewProps) => {
       classNames={mx(
         'dx-cover gap-0 overflow-hidden border-separator p-0',
         // The canvas is no surface level of its own, so the card's relative level alone paints it as the canvas.
-        kind === 'missing' ? 'border-dashed' : 'bg-card-surface',
+        'bg-card-surface',
         // Drawn inside the box, which the canvas clips to its own bounds.
         selected === typename && 'outline outline-2 -outline-offset-2 outline-focus',
         matches && !matches.has(node.id) && 'opacity-30',
@@ -214,7 +212,6 @@ const EntityView = ({ node }: NodeViewProps) => {
           {hidden > 0 && (
             <li className='px-2 text-xs text-description'>{t('schema.more-fields.label', { count: hidden })}</li>
           )}
-          {kind === 'missing' && <li className='px-2 text-xs text-description'>{t('schema.missing-type.label')}</li>}
         </ul>
       )}
       {/* Rows a query source mounts are not counted, so a type with none says nothing in place of zero. */}
@@ -229,19 +226,17 @@ const EntityView = ({ node }: NodeViewProps) => {
           {t('schema.object-count.label', { count })}
         </Flex>
       )}
-      {kind !== 'missing' && (
-        <Flex
-          align='start'
-          // Follows the count at the foot of the box, or stands there alone.
-          classNames={mx('shrink-0 px-2 text-xs text-fg-subtle', count === 0 && 'mt-auto')}
-          style={{ height: FOOT_HEIGHT }}
-          data-testid='schema-diagram.typename'
-        >
-          <span className='truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
-            {typename}
-          </span>
-        </Flex>
-      )}
+      <Flex
+        align='start'
+        // Follows the count at the foot of the box, or stands there alone.
+        classNames={mx('shrink-0 px-2 text-xs text-fg-subtle', count === 0 && 'mt-auto')}
+        style={{ height: FOOT_HEIGHT }}
+        data-testid='schema-diagram.typename'
+      >
+        <span className='truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
+          {typename}
+        </span>
+      </Flex>
     </Card.Root>
   );
 };

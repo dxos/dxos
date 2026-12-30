@@ -152,12 +152,12 @@ describe('createSchemaModel', () => {
     ]);
   });
 
-  test('ends a ref to a type that is not listed on a missing box', ({ expect }) => {
-    const { entities } = createSchemaModel([Contact]);
-    expect(entities.map(({ label, kind }) => [label, kind])).toEqual([
-      ['Contact', 'object'],
-      ['Company', 'missing'],
-      ['Note', 'missing'],
+  test('draws no box and no edge for a ref to a type that is not listed', ({ expect }) => {
+    const { entities, edges } = createSchemaModel([Contact]);
+    expect(entities.map(({ label, kind }) => [label, kind])).toEqual([['Contact', 'object']]);
+    // A contact's ref to another contact is the one that stays.
+    expect(edges.map(({ from, label, to }) => [from, label, to])).toEqual([
+      ['com.example.type.contact', 'history.author', 'com.example.type.contact'],
     ]);
   });
 

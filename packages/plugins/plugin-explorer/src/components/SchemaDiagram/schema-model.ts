@@ -30,7 +30,7 @@ export type SchemaField = {
 /** A box: a type, a relation that has fields of its own, or a type that is referred to but not listed. */
 export type SchemaEntity = {
   id: string;
-  kind: 'object' | 'relation' | 'missing';
+  kind: 'object' | 'relation';
   typename: string;
   label: string;
   icon?: string;
@@ -83,7 +83,7 @@ export const getRelationEnds = (type: Type.AnyRelation): { source?: string; targ
 /**
  * The entity-relationship model of `types`: a box per object type and an edge per ref property, nested ones included.
  * A relation is an edge between the types it joins, or a box joined to both when it has fields or joins a type to
- * itself. A ref to a type that is not listed ends on a `missing` box, and one to any object has no edge.
+ * itself. A ref to a type that is not listed, or to any object, has no edge: the field's row still names its type.
  */
 export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel => {
   const listed = latestVersions(types);
@@ -124,20 +124,10 @@ export const createSchemaModel = (types: readonly Type.AnyEntity[]): SchemaModel
     }
   }
 
-  for (const id of edges.flatMap(({ from, to }) => [from, to])) {
-    if (!entities.has(id)) {
-      entities.set(id, {
-        id,
-        kind: 'missing',
-        typename: id,
-        label: shortTypename(id),
-        hue: 'neutral',
-        fields: [],
-      });
-    }
-  }
-
-  return { entities: [...entities.values()], edges };
+  return {
+    entities: [...entities.values()],
+    edges: edges.filter(({ from, to }) => entities.has(from) && entities.has(to)),
+  };
 };
 
 /** The fields of a type in schema order, but its id; `types` name the targets of refs to types stored in a space. */

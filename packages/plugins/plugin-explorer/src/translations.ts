@@ -63,7 +63,6 @@ export const translations = [
         'schema.object-count.label_one': '{{count}} object',
         'schema.object-count.label_other': '{{count}} objects',
         'schema.browse.label': 'Browse objects',
-        'schema.missing-type.label': 'Not in this set of types',
         'schema.more-fields.label': '+{{count}} more',
         'object-card.refs.label': 'References',
         'object-card.any-type.label': 'Any type',
