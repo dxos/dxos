@@ -366,6 +366,9 @@ export const WithTasks: Story = {
   },
 };
 
+/** Settles once `WithPluginUrlPrompt`'s chat holds its message; renewed for each run. */
+let promptSeeded = Promise.withResolvers<void>();
+
 /**
  * Agent-facing plugin-url prompt: the chat is seeded with an assistant turn that emits a
  * `plugin-url-prompt` surface, as the model does once it has built and served a plugin (see the
@@ -388,12 +391,18 @@ export const WithPluginUrlPrompt: Story = {
           ],
         }),
       ]);
+      promptSeeded.resolve();
     },
   }),
   args: {
     layout: [[StoryRole.Chat]],
   },
+  beforeEach: () => {
+    promptSeeded = Promise.withResolvers();
+  },
   play: async ({ canvasElement }) => {
+    // The app boots after the story mounts, so the limit below starts once the chat is seeded.
+    await promptSeeded.promise;
     const canvas = within(canvasElement);
     await expect(await canvas.findByTestId('assistant.pluginUrlPrompt.load', {}, { timeout: 10_000 })).toBeVisible();
   },
