@@ -15,8 +15,14 @@ import { ErrorRow } from '../types.ts';
 
 const decodeError = Schema.decodeUnknownOption(ErrorRow);
 
+/** Props of {@link ErrorWidget}. */
+export type ErrorWidgetProps = WidgetProps & {
+  /** Shows the actions without letting the reader take one. */
+  readOnly?: boolean;
+};
+
 /** The error row ({@link errorTag}): what failed, and buttons the thread's delegated `data-action` listener turns into events. */
-export const ErrorWidget = ({ children }: WidgetProps) => {
+export const ErrorWidget = ({ children, readOnly }: ErrorWidgetProps) => {
   const error = useMemo(() => decodeError(safeParseJson(getXmlTextChild(children ?? []) ?? '')), [children]);
   if (error._tag === 'None') {
     return null;
@@ -34,6 +40,7 @@ export const ErrorWidget = ({ children }: WidgetProps) => {
               {actions.map(({ action, label }) => (
                 <Button.Root
                   key={action}
+                  disabled={readOnly}
                   variant='valence'
                   data-action={action}
                   data-value={action}
