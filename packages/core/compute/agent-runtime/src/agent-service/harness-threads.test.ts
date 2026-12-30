@@ -15,7 +15,7 @@ import { Alarm, Harness, Lanes, type MakeTurnProducer, TrajectoryStore, type Tur
 import { storageServiceLayer } from '@dxos/compute-runtime';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as StorageService from '@dxos/compute/StorageService';
-import { type Database, type Feed } from '@dxos/echo';
+import { Database, type Feed } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { type ContentBlock, Message } from '@dxos/types';
 
@@ -82,26 +82,64 @@ const mainTurn = (feed: Feed.Feed) =>
     String(state.lanes.find((lane) => lane.kind === 'turn' && lane.status === 'running')?.id),
   );
 
+/**
+ * The conversation's database with its next append held back until `land`: one that `lags` is acknowledged at once and
+ * readable late, as with an index that trails the write; else the writer waits for it.
+ */
+const holdAppend = (db: Database.Database, lags: boolean) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let landed: Promise<void> = Promise.resolve();
+  const service = Database.makeService(
+    new Proxy(db, {
+      get: (target, key) => {
+        if (key === 'appendToFeed') {
+          return (...args: Parameters<Database.Database['appendToFeed']>) => {
+            landed = held.then(() => target.appendToFeed(...args));
+            return lags ? Promise.resolve() : landed;
+          };
+        }
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }),
+  );
+  const land = Effect.promise(() => {
+    release();
+    return landed;
+  });
+  return { service, land };
+};
+
 const makeConversation = Effect.gen(function* () {
+  const { db } = yield* Database.Service;
   const session = yield* AgentService.createSession();
   const storage = storageServiceLayer(yield* KeyValueStore.KeyValueStore, 'harness/');
   const services = yield* Effect.context<Exclude<Harness.Services, StorageService.StorageService>>();
-  const provide = <A, E>(effect: Effect.Effect<A, E, Harness.Services>) =>
-    effect.pipe(Effect.provideService(StorageService.StorageService, storage), Effect.provide(services), Effect.orDie);
+  const provide = <A, E>(effect: Effect.Effect<A, E, Harness.Services>, database = Database.makeService(db)) =>
+    effect.pipe(
+      Effect.provideService(StorageService.StorageService, storage),
+      Effect.provideService(Database.Service, database),
+      Effect.provide(services),
+      Effect.orDie,
+    );
   /** A harness on the conversation; a second one stands for the process that resumes it. */
   const open = (options: Pick<Harness.HarnessOptions, 'makeTurnProducer' | 'threading'>) =>
     Effect.map(provide(Harness.make({ chat: session.chat, feed: session.feed, host, ...options })), (harness) => ({
-      submit: (content: string) =>
+      submit: (content: string, database?: Database.Service['Service']) =>
         provide(
           harness.submit({
             message: Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: content }] }),
           }),
+          database,
         ),
       run: provide(harness.run()),
       stop: provide(harness.stop),
       close: provide(harness.close),
     }));
-  return { open };
+  return { db, open };
 });
 
 const layer = () =>
@@ -503,6 +541,66 @@ describe('Harness threads', () => {
         yield* resumed.run;
         expect(claude).toContain('Message from another thread: heads up');
         expect(own).not.toContain('Message from another thread: heads up');
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  for (const [title, lags] of [
+    ['a prompt the read does not show yet', true],
+    ['a prompt whose write is still in flight', false],
+  ] as const) {
+    it.live(
+      `${title} is still owed a turn once the one before it has run`,
+      Effect.fnUntraced(
+        function* (_) {
+          const asked: string[] = [];
+          const { db, open } = yield* makeConversation;
+          const agent = yield* open({ threading: {}, makeTurnProducer: scripted(asked, () => Effect.void) });
+          const { service, land } = holdAppend(db, lags);
+          yield* agent.submit('first');
+          const second = yield* Effect.forkChild(agent.submit('second', service), { startImmediately: true });
+          if (lags) {
+            yield* Fiber.join(second);
+          }
+
+          const wake = yield* agent.run;
+          expect(asked).toEqual(['first']);
+          // Settled, the process would end; with no wake, nothing would look for the prompt again.
+          expect(wake.settled).toBe(false);
+          expect(wake.at).toBeDefined();
+
+          yield* land;
+          yield* Fiber.join(second);
+          yield* agent.run;
+          expect(asked).toEqual(['first', 'second']);
+        },
+        Effect.provide(layer()),
+        TestHelpers.provideTestContext,
+      ),
+      { timeout: 30_000 },
+    );
+  }
+
+  it.live(
+    'a prompt that never becomes readable stops waking the agent',
+    Effect.fnUntraced(
+      function* (_) {
+        const asked: string[] = [];
+        const { db, open } = yield* makeConversation;
+        const agent = yield* open({ threading: {}, makeTurnProducer: scripted(asked, () => Effect.void) });
+        yield* agent.submit('first');
+        yield* agent.submit('lost', holdAppend(db, true).service);
+
+        let wakes = 0;
+        for (let wake = yield* agent.run; wake.at !== undefined; wake = yield* agent.run) {
+          wakes++;
+          expect(wakes).toBeLessThan(50);
+        }
+        expect(wakes).toBeGreaterThan(0);
+        expect(asked).toEqual(['first']);
       },
       Effect.provide(layer()),
       TestHelpers.provideTestContext,

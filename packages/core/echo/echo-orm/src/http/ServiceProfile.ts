@@ -44,6 +44,8 @@ export type HttpRecords = {
   /** Absent on the last page. */
   cursor?: string;
   total?: number;
+  /** Records that match remain, and the service does not give them. */
+  cut?: boolean;
 };
 
 /** Every name a service takes, in `select` or as a filter or sort. */
@@ -59,14 +61,18 @@ export type ServiceProfile = {
   maxPageSize: number;
   /** The most values one `in` filter holds. */
   maxKeys: number;
+  /** The most values an `in` filter on `param` of `collection` holds, where that is not `maxKeys`. */
+  maxValues?: (collection: string, param: string) => number | undefined;
   /** The most records that page numbers reach. */
   maxOffset: number;
+  /** The service has `gte` and `lte` of its own, so a bound on a decimal or a date is sent as it is. */
+  inclusiveBounds?: boolean;
   /** Fails for a filter the service cannot spell. */
   request(baseUrl: string, plan: HttpPlan, key?: string): Result.Result<Request, SourceAdapter.UnsupportedQueryError>;
   /** The record at `id`'s own address; the caller must not pass `''`, `'.'` or `'..'`, which address something else. */
   requestOne(baseUrl: string, collection: string, id: string, select: readonly string[], key?: string): Request;
-  /** `limited` when the service refused for rate or budget. */
-  response(response: Response): Effect.Effect<HttpRecords | 'limited', SourceAdapter.SourceError>;
+  /** Reads the answer to `request`; `limited` when the service refused for rate or budget. */
+  response(response: Response, request: Request): Effect.Effect<HttpRecords | 'limited', SourceAdapter.SourceError>;
   /** Reads the names the service takes out of its refusal of another; undefined when `refusal` lists none. */
   validNames(refusal: string): ValidNames | undefined;
 };

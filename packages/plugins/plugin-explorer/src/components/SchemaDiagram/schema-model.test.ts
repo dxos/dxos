@@ -7,7 +7,31 @@ import { describe, test } from 'vitest';
 
 import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 
-import { createSchemaModel, getTypeRefs, readRefTargets } from './schema-model.ts';
+import { type Box, createSchemaModel, getTypeRefs, nextBox, readRefTargets, searchEntities } from './schema-model.ts';
+
+describe('nextBox', () => {
+  // A row of three, and one box below the middle and to the right of it.
+  const box = (id: string, x: number, y: number): Box => ({ id, x, y, width: 10, height: 10 });
+  const boxes = [box('a', 0, 0), box('b', 20, 0), box('c', 40, 0), box('d', 30, 20)];
+
+  test('moves to the nearest box in the direction of the key', ({ expect }) => {
+    expect(nextBox(boxes, 'a', 'right')).toBe('b');
+    expect(nextBox(boxes, 'c', 'left')).toBe('b');
+    expect(nextBox(boxes, 'b', 'down')).toBe('d');
+    expect(nextBox(boxes, 'd', 'up')).toBe('b');
+  });
+
+  test('follows a row before it leaves it', ({ expect }) => {
+    expect(nextBox(boxes, 'b', 'right')).toBe('c');
+  });
+
+  test('stays where no box lies that way, and has no answer for a box that is not drawn', ({ expect }) => {
+    expect(nextBox(boxes, 'a', 'left')).toBeUndefined();
+    expect(nextBox(boxes, 'a', 'up')).toBeUndefined();
+    expect(nextBox(boxes, 'a', 'down')).toBeUndefined();
+    expect(nextBox(boxes, 'missing', 'right')).toBeUndefined();
+  });
+});
 
 describe('createSchemaModel', () => {
   test('makes a box per type, with the name and kind of each field but its id', ({ expect }) => {
@@ -128,12 +152,12 @@ describe('createSchemaModel', () => {
     ]);
   });
 
-  test('ends a ref to a type that is not listed on a missing box', ({ expect }) => {
-    const { entities } = createSchemaModel([Contact]);
-    expect(entities.map(({ label, kind }) => [label, kind])).toEqual([
-      ['Contact', 'object'],
-      ['Company', 'missing'],
-      ['Note', 'missing'],
+  test('draws no box and no edge for a ref to a type that is not listed', ({ expect }) => {
+    const { entities, edges } = createSchemaModel([Contact]);
+    expect(entities.map(({ label, kind }) => [label, kind])).toEqual([['Contact', 'object']]);
+    // A contact's ref to another contact is the one that stays.
+    expect(edges.map(({ from, label, to }) => [from, label, to])).toEqual([
+      ['com.example.type.contact', 'history.author', 'com.example.type.contact'],
     ]);
   });
 
@@ -192,6 +216,22 @@ class Team extends Type.makeObject<Team>(DXN.make('com.example.type.team', '0.1.
     labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   }),
 ) {}
+
+describe('searchEntities', () => {
+  const { entities } = createSchemaModel([Company, Note]);
+
+  test('finds a box by its label, its typename or the name of a field, whatever the case', ({ expect }) => {
+    expect(searchEntities(entities, 'COMP')).toEqual(['com.example.type.company']);
+    expect(searchEntities(entities, 'type.note')).toEqual(['com.example.type.note']);
+    expect(searchEntities(entities, 'website')).toEqual(['com.example.type.company']);
+  });
+
+  test('needs every word, and finds nothing for no text', ({ expect }) => {
+    expect(searchEntities(entities, 'company website')).toEqual(['com.example.type.company']);
+    expect(searchEntities(entities, 'company text')).toEqual([]);
+    expect(searchEntities(entities, '  ')).toEqual([]);
+  });
+});
 
 class Note extends Type.makeObject<Note>(DXN.make('com.example.type.note', '0.2.0'))(
   Schema.Struct({ text: Schema.String }),

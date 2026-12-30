@@ -89,10 +89,19 @@ export const ExtensionProvider = MarkdownNamespace.make<MarkdownExtensionProvide
 /**
  * Read-only decorations safe to mount in any rendered markdown, not only in an editing session — an assistant
  * chat's messages, for one. Unlike {@link ExtensionProvider}, which is handed an edited document and may add
- * editing affordances, a contribution here is a plain extension that decorates the text it is given, such as
- * pills for a plugin's links.
+ * editing affordances, a contribution here only decorates the text it is given, such as pills for a
+ * plugin's links.
  */
-export const RenderExtension = MarkdownNamespace.make<Extension>()('renderExtension');
+export const RenderExtension = MarkdownNamespace.make<RenderExtensionProvider>()('renderExtension');
+
+/** Builds a {@link RenderExtension} for one rendering. */
+export type RenderExtensionProvider = (context: RenderExtensionContext) => Extension;
+
+/** Where the rendered markdown lives. */
+export type RenderExtensionContext = {
+  /** The space's database, which a decoration reads what a link names from; absent when none is known. */
+  db?: Database.Database;
+};
 
 /**
  * Hook-shaped contribution computing the editor's subject binding and review affordances (see

@@ -21,7 +21,7 @@ import {
 } from '@codemirror/view';
 import * as Result from 'effect/Result';
 
-import { OQL } from '@dxos/echo-query';
+import * as OQL from '@dxos/echo-oql';
 
 export type KeywordCompletion = {
   /** Where the word being typed starts; a completion replaces from here to the caret. */

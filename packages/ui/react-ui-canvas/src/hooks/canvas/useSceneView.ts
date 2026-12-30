@@ -64,8 +64,10 @@ export type UseSceneViewOptions = {
 export type SceneView = {
   /** Fit mode: the camera keeps the scene framed until the user pans or zooms. */
   fitting: Atom.Atom<boolean>;
-  /** Enters fit mode, which the caller follows by framing the scene. */
-  enterFit: () => void;
+  /** Enters fit mode, which the caller follows by framing the scene in the size this gives: the view's, measured now. */
+  enterFit: () => Size | undefined;
+  /** The view's size, read from its element now. */
+  measure: () => Size | undefined;
   exitFit: () => void;
 };
 
@@ -290,10 +292,18 @@ export const useSceneView = ({
     return () => clearTimeout(timeout);
   }, [onCameraChange, atRoot, camera]);
 
+  const measure = useCallback(() => {
+    const element = rootRef.current;
+    return element ? { width: element.clientWidth, height: element.clientHeight } : undefined;
+  }, [rootRef]);
   const enterFit = useCallback(() => {
     setFitting(true);
-    fittedRef.current = { scene: sceneId, key: fitKey };
-  }, [setFitting, sceneId, fitKey]);
+    // Measured now: a panel beside the canvas that closes with this fit resizes it before the observer reports it,
+    // and a fit to the old size would be followed by another to the new.
+    const size = measure();
+    fittedRef.current = { scene: sceneId, key: size ? `${size.width}x${size.height}:${refitKey ?? ''}` : fitKey };
+    return size;
+  }, [setFitting, sceneId, fitKey, measure, refitKey]);
 
-  return { fitting: fittingAtom, enterFit, exitFit };
+  return { fitting: fittingAtom, enterFit, measure, exitFit };
 };

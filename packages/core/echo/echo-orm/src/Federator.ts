@@ -212,6 +212,8 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
   const findAdapter = ({ source }: Mount.Mount): SourceAdapter.SourceAdapter | undefined =>
     Object.hasOwn(adapters, source) ? adapters[source] : undefined;
 
+  const isJoinless = (mount: Mount.Mount): boolean => findAdapter(mount)?.joinless === true;
+
   const [issue] = Mount.validateSet(mounts);
   if (issue) {
     throw new Error(issue.message);
@@ -545,7 +547,7 @@ export const make = ({ mounts, adapters, ids, spaceId }: FederatorOptions): Fede
       const queryHash = yield* hashQuery(query);
       const cursor = encoded === undefined ? undefined : yield* readCursor(encoded, queryHash);
       const { resolveId, probes } = yield* resolveIds(namedIds(query, spaceId), cursor);
-      const plan = yield* makePlan(query, mounts, resolveId);
+      const plan = yield* makePlan(query, mounts, resolveId, isJoinless);
 
       const positions = new Map(Object.entries(cursor?.positions ?? {}));
       const missing = new Map(Object.entries(cursor?.missing ?? {}));
@@ -859,6 +861,7 @@ const makePlan = (
   query: QueryAST.Query,
   mounts: readonly Mount.Mount[],
   resolveId: ResolveId,
+  isJoinless: (mount: Mount.Mount) => boolean,
 ): Effect.Effect<Plan, QueryRefusedError> =>
   Effect.gen(function* () {
     const traversal = findCore(query);
@@ -866,7 +869,7 @@ const makePlan = (
       return { legs: route(query, mounts, resolveId) };
     }
 
-    const { legs: anchors, hop } = yield* makePlan(traversal.anchor, mounts, resolveId);
+    const { legs: anchors, hop } = yield* makePlan(traversal.anchor, mounts, resolveId, isJoinless);
     const links = findLinks(traversal, anchors, mounts);
     const crosses = links.some(({ anchor, target }) => anchor.mount.name !== target.mount.name);
     if (hop) {
@@ -883,7 +886,9 @@ const makePlan = (
       links.length > 0 &&
       totalLimit(traversal.anchor) !== undefined &&
       anchors.some(({ mount }) => mount.name !== anchors[0].mount.name);
-    if (!crosses && !shared) {
+    // A source that follows no ref has its two types joined here, as two sources are.
+    const joined = crosses || links.some(({ anchor }) => isJoinless(anchor.mount));
+    if (!joined && !shared) {
       // With no link at all, the source says what is wrong with the traversal.
       const linked = anchors.filter((leg) => links.length === 0 || links.some(({ anchor }) => anchor === leg));
       return {

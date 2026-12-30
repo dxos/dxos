@@ -3,22 +3,76 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
-import { type Database } from '@dxos/echo';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
+import { type Database, Type } from '@dxos/echo';
+import * as Layout from '@dxos/react-ui/Layout';
 
-import { SchemaDiagram, type SchemaDiagramProps, createDatabaseSource } from '#components';
+import {
+  OperationList,
+  SchemaDiagram,
+  type SchemaDiagramProps,
+  createDatabaseSource,
+  getTypeOperations,
+  shortTypename,
+} from '#components';
 import { type TypeScope, useSpaceTypes } from '#hooks';
 
-export type SpaceSchemaProps = Pick<SchemaDiagramProps, 'classNames' | 'onOpen' | 'view' | 'onViewChange'> & {
+export type SpaceSchemaProps = Pick<
+  SchemaDiagramProps,
+  'classNames' | 'onOpen' | 'view' | 'onViewChange' | 'home' | 'search' | 'detailed' | 'onDetailedChange'
+> & {
   db: Database.Database;
   scope?: TypeScope;
 };
 
-/** The types a space's objects may have; mounted only while shown, since the article's other views do not read them. */
-export const SpaceSchema = ({ db, scope, ...props }: SpaceSchemaProps) => {
+/**
+ * The types a space's objects may have, and beside them the operations of the type that is chosen; mounted only while
+ * shown, since the article's other views do not read them.
+ */
+export const SpaceSchema = ({ db, scope, classNames, home, ...props }: SpaceSchemaProps) => {
   const types = useSpaceTypes(db, { scope });
   const source = useMemo(() => createDatabaseSource(db, types), [db, types]);
   const counts = useAtomValue(source.counts);
-  return <SchemaDiagram {...props} types={types} counts={counts} />;
+  const [selected, setSelected] = useState<string>();
+  // Home shows the whole diagram, with no type chosen.
+  useEffect(() => setSelected(undefined), [home]);
+
+  const manager = PluginManagerProvider.usePluginManager();
+  const handlers = useAtomValue(manager.capabilities.atomByModule(Capabilities.OperationHandler));
+  const plugins = useAtomValue(manager.plugins);
+  const operations = useMemo(
+    () =>
+      selected
+        ? getTypeOperations(
+            selected,
+            Object.entries(handlers).flatMap(([moduleId, sets]) => {
+              const profile = plugins.find((plugin) => plugin.modules.some((module) => module.id === moduleId))?.meta
+                .profile;
+              const plugin = profile?.name ?? profile?.key;
+              return sets.flatMap((set) => set.definitions().map((definition) => ({ ...definition, plugin })));
+            }),
+          )
+        : [],
+    [selected, handlers, plugins],
+  );
+  const type = selected ? types.find((type) => Type.getTypename(type) === selected) : undefined;
+
+  // One grid with or without the column, so that choosing a type does not mount the diagram again.
+  return (
+    <Layout.Grid cols={type ? ['fill', '20rem'] : ['fill']} classNames={[classNames, 'divide-x divide-separator']}>
+      <SchemaDiagram
+        {...props}
+        classNames='h-full'
+        types={types}
+        counts={counts}
+        home={home}
+        selected={type && selected}
+        onSelect={setSelected}
+      />
+      {type && selected && <OperationList title={shortTypename(selected)} operations={operations} />}
+    </Layout.Grid>
+  );
 };

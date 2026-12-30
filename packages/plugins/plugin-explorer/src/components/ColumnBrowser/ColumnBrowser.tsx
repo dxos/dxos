@@ -7,8 +7,8 @@ import React, { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 
 
 import { Type } from '@dxos/echo';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Status from '@dxos/react-ui/Status';
 import type * as Util from '@dxos/react-ui/Util';
 
 import { ExplorerNamespace } from '../../namespace.ts';
@@ -117,9 +117,7 @@ export const ColumnBrowser = ({
           />
         ))}
         {state.columns.length === 1 && state.columns[0].selection.length === 0 && (
-          <Flex center classNames={[COLUMN_WIDTH, 'h-full text-description']} role='status'>
-            {t('column-browser.unselected.message')}
-          </Flex>
+          <Status.Empty classNames={[COLUMN_WIDTH, 'h-full']}>{t('column-browser.unselected.message')}</Status.Empty>
         )}
       </ScrollArea.Viewport>
     </ScrollArea.Root>
