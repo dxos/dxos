@@ -24,7 +24,8 @@ import { storageServiceLayer } from '@dxos/compute-runtime';
 import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as StorageService from '@dxos/compute/StorageService';
-import { Database, type Feed } from '@dxos/echo';
+import * as Trajectory from '@dxos/compute/Trajectory';
+import { Database, Feed, Filter } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { type ContentBlock, Message } from '@dxos/types';
 
@@ -644,13 +645,8 @@ describe('Harness threads', () => {
         yield* agent.close;
 
         yield* land;
-        const queued = Effect.map(new SessionStore().loadQueued(feed), (messages) => messages.length);
-        yield* queued.pipe(
-          Effect.delay('20 millis'),
-          Effect.repeat({ until: (length) => length === 0 }),
-          Effect.timeoutOption('5 seconds'),
-        );
-        expect(yield* queued).toBe(0);
+        yield* untilWithdrawn(feed);
+        expect(yield* new SessionStore().loadQueued(feed)).toEqual([]);
         const events = yield* TrajectoryStore.read(feed);
         expect(events.map(({ payload }) => payload._tag)).toEqual(['message', 'promptCancel']);
       },
@@ -710,3 +706,23 @@ describe('Harness threads', () => {
     { timeout: 30_000 },
   );
 });
+
+/** Waits until the feed holds the withdrawal of a prompt. */
+const untilWithdrawn = Effect.fnUntraced(function* (feed: Feed.Feed) {
+  const withdrawn = yield* Deferred.make<void>();
+  const events = yield* Feed.query(feed, Filter.type(Trajectory.Event), { branches: 'all' });
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      events.subscribe(
+        () => {
+          if (events.results.some(({ payload }) => payload._tag === 'promptCancel')) {
+            Deferred.doneUnsafe(withdrawn, Effect.void);
+          }
+        },
+        { fire: true },
+      ),
+    ),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  );
+  yield* Deferred.await(withdrawn);
+}, Effect.scoped);

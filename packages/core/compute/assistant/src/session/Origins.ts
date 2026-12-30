@@ -112,8 +112,12 @@ export const prune = Effect.fnUntraced(function* (
 ): Effect.fn.Return<void, never, Database.Service> {
   const { db } = yield* Database.Service;
   const trajectory = TrajectoryCache.trajectoryId(feed);
-  const own = recorded.get(db)?.get(trajectory);
+  const feeds = recorded.get(db);
+  const own = feeds?.get(trajectory);
   own?.forEach((id) => over(id) && own.delete(id));
+  if (own?.size === 0) {
+    feeds?.delete(trajectory);
+  }
   yield* withStore(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
