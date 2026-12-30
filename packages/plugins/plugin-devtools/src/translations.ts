@@ -79,6 +79,7 @@ export const translations = [
         'network.label': 'Network',
         'agent.label': 'Agent',
         'sessions.label': 'Sessions',
+        'no-active-space.message': 'Open a space to see it here',
         'dashboard.label': 'Dashboard',
         'search.label': 'Search',
         'edge.label': 'EDGE',
