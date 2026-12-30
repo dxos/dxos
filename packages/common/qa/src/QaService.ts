@@ -9,6 +9,7 @@ import * as Schema from 'effect/Schema';
 import * as Service from '@dxos/compute/Service';
 import * as ServiceStub from '@dxos/compute/ServiceStub';
 
+import { CurrentCounts } from './current.ts';
 import { DemoList } from './demos.ts';
 import { SERVICE_KEY } from './key.ts';
 import { CommitList, History, Matrix, RunDetail, RunList } from './matrix.ts';
@@ -55,6 +56,13 @@ export const TestTotalsQuery = Schema.Struct({
 });
 export interface TestTotalsQuery extends Schema.Schema.Type<typeof TestTotalsQuery> {}
 
+export const CurrentCountsQuery = Schema.Struct({
+  branch: Schema.optional(Schema.String),
+  /** `CURRENT_DAYS` when absent. */
+  days: limit(90),
+});
+export interface CurrentCountsQuery extends Schema.Schema.Type<typeof CurrentCountsQuery> {}
+
 export const DemosQuery = Schema.Struct({
   /** 50 when absent. */
   limit: limit(200),
@@ -90,6 +98,7 @@ export const Contract = Service.make(SERVICE_KEY, {
     getMatrix: { payload: MatrixQuery, success: Matrix },
     getHistory: { payload: HistoryQuery, success: Schema.NullOr(History) },
     getTestTotals: { payload: TestTotalsQuery, success: TestTotalsList },
+    getCurrentCounts: { payload: CurrentCountsQuery, success: CurrentCounts },
     listDemos: { payload: DemosQuery, success: DemoList },
     listCommits: { payload: CommitsQuery, success: CommitList },
   },

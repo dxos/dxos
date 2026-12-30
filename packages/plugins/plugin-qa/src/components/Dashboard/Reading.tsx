@@ -18,7 +18,7 @@ import { DashboardLoading } from './DashboardLoading.tsx';
 import { Updated } from './Updated.tsx';
 
 /** What was last read, also while it is read again and after that failed. */
-const lastRead = <A, E>(result: AsyncResult.AsyncResult<A, E>): AsyncResult.Success<A, E> | undefined =>
+export const lastRead = <A, E>(result: AsyncResult.AsyncResult<A, E>): AsyncResult.Success<A, E> | undefined =>
   AsyncResult.isSuccess(result)
     ? result
     : AsyncResult.isFailure(result)

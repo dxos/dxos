@@ -4,6 +4,7 @@
 
 import { useAtom, useAtomValue } from '@effect/atom-react/Hooks';
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
+import * as AsyncResult from 'effect/reactivity/AsyncResult';
 import React, { type ReactNode, useContext, useMemo } from 'react';
 
 import { type Matrix, QaService } from '@dxos/qa';
@@ -16,14 +17,14 @@ import { type Design, type Flow } from '#model';
 import { FLOWS } from '../../model/flow-index.ts';
 import { QaNamespace } from '../../namespace.ts';
 import { CommitsProvider } from '../Commits/index.ts';
-import { Overview } from '../Overview/index.ts';
+import { Overview, type OverviewProps } from '../Overview/index.ts';
 import { overviewLayout, savedLayout } from '../Overview/layout.ts';
 import { queriesOf } from '../queries.ts';
 import { Results } from '../Results/index.ts';
 import { TestDetailPanel } from '../TestDetail/index.ts';
 import { savedView } from '../view-store.ts';
 import { DemosDashboard } from './DemosDashboard.tsx';
-import { Reading } from './Reading.tsx';
+import { Reading, lastRead } from './Reading.tsx';
 
 export type QaDashboardProps = {
   client: QaService.Reader;
@@ -36,6 +37,21 @@ export type QaDashboardProps = {
 
 type LoadedProps = Required<Pick<QaDashboardProps, 'client' | 'flows'>> &
   Pick<QaDashboardProps, 'onOpen'> & { design: Exclude<Design, 'demos'>; matrix: Matrix; actions: ReactNode };
+
+type MainOverviewProps = Pick<LoadedProps, 'client'> & Omit<OverviewProps, 'current'>;
+
+/** The overview, with how every test of main last went. */
+const MainOverview = ({ client, ...props }: MainOverviewProps) => {
+  const result = useAtomValue(queriesOf(client).current);
+  const counts = lastRead(result)?.value;
+  const problem = AsyncResult.matchWithError(result, {
+    onInitial: () => undefined,
+    onError: QaService.describeFailure,
+    onDefect: (defect) => String(defect),
+    onSuccess: () => undefined,
+  });
+  return <Overview {...props} current={{ counts, problem }} />;
+};
 
 const Loaded = ({ client, design, flows, matrix, actions, onOpen }: LoadedProps) => {
   const registry = useContext(RegistryContext);
@@ -54,7 +70,8 @@ const Loaded = ({ client, design, flows, matrix, actions, onOpen }: LoadedProps)
       {/* A narrow plank has room for one of the two, and the detail closes back to the dashboard. */}
       <Layout.Flex grow classNames={selection ? 'hidden min-w-0 @4xl:flex' : 'min-w-0'}>
         {design === 'overview' ? (
-          <Overview
+          <MainOverview
+            client={client}
             matrix={matrix}
             flows={flows}
             layout={layout}

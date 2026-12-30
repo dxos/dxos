@@ -77,6 +77,26 @@ describe('queriesOf', () => {
     registry.dispose();
   });
 
+  test('the counts are those of main, read once with each answer of the matrix', async ({ expect }) => {
+    const { client: counted } = makeCounted();
+    const asked: QaService.CurrentCountsQuery[] = [];
+    const client: QaService.Reader = {
+      ...counted,
+      getCurrentCounts: (query) =>
+        Effect.suspend(() => {
+          asked.push(query);
+          return counted.getCurrentCounts(query);
+        }),
+    };
+    const registry = AtomRegistry.make();
+    const { current, mainMatrix } = queriesOf(client);
+    const closes = [registry.mount(mainMatrix), registry.mount(current)];
+    await expect.poll(() => AsyncResult.isSuccess(registry.get(current))).toBe(true);
+    expect(asked).toEqual([{ branch: 'main' }]);
+    closes.forEach((close) => close());
+    registry.dispose();
+  });
+
   test('the demos are read page after page, up to the last', async ({ expect }) => {
     const [demo] = seedDemos(seedReports());
     const total = DEMOS_PAGE * 2;
