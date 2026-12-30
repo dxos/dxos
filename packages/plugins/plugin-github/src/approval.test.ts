@@ -9,13 +9,7 @@ import { describe, expect, test } from 'vitest';
 
 import { PullRequest } from '@dxos/types';
 
-import {
-  APPROVAL_MARKER,
-  approvalCommentBody,
-  isApprovalComment,
-  isApprovalRefused,
-  liveApproval,
-} from './approval.ts';
+import { APPROVAL_MARKER, approvalCommentBody, isApprovalComment, isApprovalRefused } from './approval.ts';
 import { detailFields } from './pull-request.ts';
 import { type GitHubApi } from './services/index.ts';
 
@@ -93,14 +87,13 @@ const detail = (
   deletions: 1,
   reviewDecision: null,
   statusCheckRollup: null,
-  latestOpinionatedReviews: { pageInfo: { hasNextPage: false }, nodes: reviews },
-  baseChanges: { nodes: [] },
+  latestOpinionatedReviews: { nodes: reviews },
   comments: { nodes: comments },
   ...overrides,
 });
 
-/** Where that pull request stands. */
-const approvalOf = (...args: Parameters<typeof detail>) => liveApproval(detail(...args));
+/** Where that pull request stands, as it is stored and shown. */
+const approvalOf = (...args: Parameters<typeof detail>) => PullRequest.getApproval(detailFields(detail(...args)));
 
 describe('which comments approve', () => {
   const written = approvalCommentBody('Good.', HEAD);
@@ -126,7 +119,7 @@ describe('which comments approve', () => {
 
   test('a commit named further down counts for nothing', () => {
     const body = `${APPROVAL_MARKER}\n\nThe other marker:\n<!-- dxos:approval commit=${HEAD} -->`;
-    expect(approvalOf([], [comment('ada', LATER, { body })])?.state).toBe('unconfirmed');
+    expect(approvalOf([], [comment('ada', LATER, { body })])?.state).toBe('approved');
   });
 
   test('only from someone who can write to the repository', () => {
@@ -169,62 +162,23 @@ describe('who approves', () => {
   });
 });
 
-describe('an answer that proves no approval', () => {
+describe('an incomplete answer', () => {
   const named = [comment('ada', LATER)];
-
-  test('one that lacks something that could speak against it', () => {
-    const pageInfo = { hasNextPage: false };
-    const missing: [string, GitHubApi.PullRequestDetail][] = [
-      ['the reviews', detail([], named, { latestOpinionatedReviews: null })],
-      ['one review', detail([null], named)],
-      ['more reviews', detail([], named, { latestOpinionatedReviews: { pageInfo: { hasNextPage: true }, nodes: [] } })],
-      ['whether there are more', detail([], named, { latestOpinionatedReviews: { nodes: [] } })],
-      ['who asks for changes', detail([review('bob', 'CHANGES_REQUESTED', EARLIER, { author: null })], named)],
-      ['base changes', detail([], named, { baseChanges: undefined })],
-      ['one base change', detail([], named, { baseChanges: { nodes: [null] } })],
-    ];
-    for (const [what, answer] of missing) {
-      expect(liveApproval(answer)?.state, what).toBe('unconfirmed');
-    }
-    expect(approvalOf([], named, { latestOpinionatedReviews: { pageInfo, nodes: [] } })?.state).toBe('approved');
-  });
 
   test('a comment nobody can be named for approves nothing and stands in no way', () => {
     expect(approvalOf([], [null, comment('bob', LATER, { author: null }), ...named])?.state).toBe('approved');
     expect(approvalOf([], [comment('bob', LATER, { author: null })])).toBeUndefined();
   });
 
-  test('one without the comments', () => {
+  test('one without the comments says nothing of approvals', () => {
     expect(approvalOf([review('ada', 'APPROVED', LATER)], [], { comments: undefined })).toBeUndefined();
   });
 
-  test('one where the base branch changed since', () => {
-    const changed = (createdAt: string) => approvalOf([], named, { baseChanges: { nodes: [{ createdAt }] } })?.state;
-    expect(changed('2026-10-02T11:00:00Z')).toBe('unconfirmed');
-    expect(changed(LATER)).toBe('unconfirmed');
-    expect(changed(EARLIER)).toBe('approved');
-  });
-
-  test('one with a request for changes that may be of a member the token cannot see', () => {
-    const request = (reviewDecision: GitHubApi.PullRequestDetail['reviewDecision'], __typename = 'User') => {
-      const overrides = { authorAssociation: 'CONTRIBUTOR', author: { login: 'bob', __typename } };
-      return approvalOf([review('bob', 'CHANGES_REQUESTED', EARLIER, overrides)], named, { reviewDecision })?.state;
-    };
-    expect(request('CHANGES_REQUESTED')).toBe('unconfirmed');
-    expect(request(null)).toBe('unconfirmed');
-    // GitHub decided and does not count it, or it is a bot's, which is no member.
-    expect(request('REVIEW_REQUIRED')).toBe('approved');
-    expect(request(null, 'Bot')).toBe('approved');
-  });
-});
-
-describe('a stored pull request', () => {
-  test('never reads as approved, whatever the read that was stored could prove', () => {
-    const answer = detail([], [comment('ada', LATER)]);
-    expect(liveApproval(answer)?.state).toBe('approved');
-    const fields = detailFields(answer);
-    expect(PullRequest.getApproval(fields)?.state).toBe('unconfirmed');
-    expect(PullRequest.getApproval({ ...fields, headSha: OLDER })?.state).toBe('outdated');
+  test('one without the reviews is not read, though it has the approval comments', () => {
+    expect(approvalOf([], named)?.state).toBe('approved');
+    for (const latestOpinionatedReviews of [null, undefined]) {
+      expect(detailFields(detail([], named, { latestOpinionatedReviews }))).not.toHaveProperty('reviews');
+    }
   });
 });
 
@@ -253,12 +207,10 @@ describe('which verdict stands', () => {
     ).toBeUndefined();
   });
 
-  test('a comment of someone whose review was dismissed is unconfirmed, since GitHub does not date the dismissal', () => {
+  test("a dismissed review leaves its author's approval comments standing", () => {
     const dismissed = review('ada', 'DISMISSED', LATER);
-    expect(approvalOf([dismissed], [comment('ada', EARLIER)])?.state).toBe('unconfirmed');
-    expect(approvalOf([dismissed], [comment('ada', '2026-10-02T11:00:00Z')])?.state).toBe('unconfirmed');
-    // A new review is one GitHub does date.
-    expect(approvalOf([dismissed, review('ada', 'APPROVED', '2026-10-02T11:00:00Z')])?.state).toBe('approved');
+    expect(approvalOf([dismissed], [comment('ada', EARLIER)])?.state).toBe('approved');
+    expect(approvalOf([dismissed], [comment('ada', '2026-10-02T11:00:00Z')])?.state).toBe('approved');
   });
 
   test('a request for changes in the same second as an approval stands', () => {
@@ -293,16 +245,18 @@ describe('commits after the approval', () => {
     );
   });
 
-  test('a comment that names no whole commit, or several, is unconfirmed whenever it was posted', () => {
+  test('a comment that names no whole commit, or several, approves whenever it was posted', () => {
     const body = (...commits: string[]) =>
       [...commits.map((commit) => `<!-- dxos:approval commit=${commit} -->`), APPROVAL_MARKER].join('\n\n');
     for (const commits of [[], [HEAD.slice(0, 9)], [HEAD, OLDER]]) {
-      expect(approvalOf([], [comment('ada', LATER, { body: body(...commits) })])?.state).toBe('unconfirmed');
+      expect(approvalOf([], [comment('ada', LATER, { body: body(...commits) })])?.state).toBe('approved');
     }
   });
 
   test('the description says who approved, and that newer commits came after', () => {
     const outdated = approvalOf([], [comment('ada', LATER, { body: approvalCommentBody(undefined, OLDER) })]);
-    expect(outdated && PullRequest.describeApproval(outdated)).toMatch(/^Approved, new commits since: ada, .*2026/);
+    expect(PullRequest.getReviewMark({ state: 'open', reviewed: true, approval: outdated }).description).toMatch(
+      /^Approved, new commits since: ada, .*2026/,
+    );
   });
 });

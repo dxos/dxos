@@ -10,11 +10,9 @@ import * as Tooltip from '@dxos/react-ui/Tooltip';
 import { PullRequest } from '@dxos/types';
 import { mx } from '@dxos/ui-theme';
 
-import { APPROVAL_GLYPH } from '../../util/pull-request-icons.ts';
+import { REVIEW_GLYPH } from '../../util/pull-request-icons.ts';
 
-export type PullRequestApprovalProps = {
-  /** From `PullRequest.getApproval`; nothing renders without one. */
-  approval?: PullRequest.Approval;
+export type PullRequestApprovalProps = PullRequest.ReviewMarkProps & {
   /** Shows the glyph alone, for a pill or a row with no room for the words. */
   iconOnly?: boolean;
   /** Sizes the tag to the text around it, for a row of `dx-tag-inline` tags. */
@@ -22,33 +20,29 @@ export type PullRequestApprovalProps = {
 };
 
 /**
- * Whether people approved a pull request, asked for changes, or approved commits that newer ones came or
- * may have come after. Hovering, or a screen reader, says who and when. It sits beside the state and the checks, which
+ * Whether people approved a pull request, asked for changes, approved commits that newer ones came after, or
+ * did not answer yet. Hovering, or a screen reader, says who and when. It sits beside the state and the checks, which
  * it does not stand for: an approved pull request may be closed or failing.
  */
-export const PullRequestApproval = ({ approval, iconOnly, inline }: PullRequestApprovalProps) => {
-  if (!approval) {
-    return null;
-  }
-
-  const { icon, classNames, hue } = APPROVAL_GLYPH[approval.state];
-  const description = PullRequest.describeApproval(approval);
-  const marker = { 'role': 'img', 'aria-label': description, 'data-testid': 'pull-request.approval' };
+export const PullRequestApproval = ({ state, reviewed, approval, iconOnly, inline }: PullRequestApprovalProps) => {
+  const review = PullRequest.getReviewMark({ state, reviewed, approval });
+  const { icon, classNames, hue } = REVIEW_GLYPH[review.state];
+  const marker = { 'role': 'img', 'aria-label': review.description, 'data-testid': 'pull-request.approval' };
   return (
-    <Tooltip.Trigger asChild content={description}>
+    <Tooltip.Trigger asChild content={review.description}>
       {iconOnly ? (
-        <span {...marker} data-approval={approval.state} className='inline-flex shrink-0'>
+        <span {...marker} data-approval={review.state} className='inline-flex shrink-0'>
           <Icon.Icon icon={icon} size='sm' classNames={classNames} />
         </span>
       ) : (
         <Tag.Tag
           {...marker}
-          data-approval={approval.state}
+          data-approval={review.state}
           hue={hue}
           classNames={mx('shrink-0 gap-1', inline && 'dx-tag-inline')}
         >
           <Icon.Icon icon={icon} size={inline ? 'xs' : 'sm'} />
-          {PullRequest.approvalLabel(approval)}
+          {review.label}
         </Tag.Tag>
       )}
     </Tooltip.Trigger>

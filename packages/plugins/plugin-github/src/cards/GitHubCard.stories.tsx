@@ -228,7 +228,12 @@ export const Approvals: Story = {
   render: () => <ApprovalsStory />,
   play: async ({ canvasElement }) => {
     const tags = await within(canvasElement).findAllByTestId('pull-request.approval');
-    await expect(tags.map((tag) => tag.dataset.approval)).toEqual(['unconfirmed', 'outdated', 'changes_requested']);
+    await expect(tags.map((tag) => tag.dataset.approval)).toEqual([
+      'pending',
+      'approved',
+      'outdated',
+      'changes_requested',
+    ]);
     await expect(within(canvasElement).getByText('merged')).toBeVisible();
   },
 };

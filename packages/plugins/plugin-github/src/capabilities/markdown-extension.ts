@@ -10,19 +10,13 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Project from '@dxos/compute/Project';
 import { type Database, Filter, Obj, Query } from '@dxos/echo';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
-import { describePullRequest } from '@dxos/react-ui-task';
+import { describePullRequest, describeUnknownPullRequest } from '@dxos/react-ui-task';
 import { PullRequest, Repo, TaskSet } from '@dxos/types';
 
 import { GitHubOperation } from '#types';
 
 import { GITHUB_SOURCE } from '../constants.ts';
-import {
-  PULL_REQUEST_ICON,
-  type PullRequestLinkWatcher,
-  githubLinks,
-  githubReferences,
-  referenceUrl,
-} from '../extensions/index.ts';
+import { type PullRequestLinkWatcher, githubLinks, githubReferences, referenceUrl } from '../extensions/index.ts';
 import { newestPullRequest, samePullRequest } from '../pull-request.ts';
 import { type PullRequestLookup, createPullRequestLookup } from './pull-request-lookup.ts';
 
@@ -191,8 +185,7 @@ const watchMirroredRepos = (db: Database.Database) => {
 export const createPullRequestLinkWatcher =
   (db: Database.Database, lookup?: PullRequestLookup): PullRequestLinkWatcher =>
   (reference, onChange) => {
-    const showUnknown = () =>
-      onChange({ icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames, badge: null });
+    const showUnknown = () => onChange(describeUnknownPullRequest());
     showUnknown();
     let unsubscribe: (() => void)[] = [];
     let stopLookup: (() => void) | undefined;

@@ -22,7 +22,7 @@ import {
   useEditorPreview,
   useTextEditor,
 } from '@dxos/react-ui-editor';
-import { describePullRequest } from '@dxos/react-ui-task';
+import { describePullRequest, describeUnknownPullRequest } from '@dxos/react-ui-task';
 import * as Card from '@dxos/react-ui/Card';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -39,7 +39,7 @@ import { trim } from '@dxos/util';
 
 import * as GitHubPlugin from '#meta';
 
-import { PULL_REQUEST_ICON, type PullRequestLinkWatcher, githubLinks } from '../extensions/index.ts';
+import { type PullRequestLinkWatcher, githubLinks } from '../extensions/index.ts';
 import { APPROVAL_FIXTURES, FIXTURE_HEAD, FixtureLinkSourcePlugin } from '../testing/index.ts';
 
 /** The popover's card is whatever `CardContent` surface the resolved object's type has — this plugin's, for a PR or issue. */
@@ -75,25 +75,23 @@ const PreviewCard = () => {
 };
 
 const REVIEWED = { headSha: FIXTURE_HEAD };
+const UNANSWERED = { ...REVIEWED, reviews: APPROVAL_FIXTURES.none };
 
 /** Pull request number → what the space stores of it; any other one is not stored, and claims no state. */
 const STORED = new Map<number, Parameters<typeof describePullRequest>[0]>([
-  [1, { state: 'open' }],
+  [1, { state: 'open', ...UNANSWERED }],
   [2, { state: 'open', ...REVIEWED, reviews: APPROVAL_FIXTURES.approved }],
   [3, { state: 'open', ...REVIEWED, reviews: APPROVAL_FIXTURES.outdated }],
   [4, { state: 'open', ...REVIEWED, reviews: APPROVAL_FIXTURES.changesRequested }],
   [5, { state: 'merged', ...REVIEWED, reviews: APPROVAL_FIXTURES.approved }],
-  [6, { state: 'draft' }],
-  [7, { state: 'closed' }],
+  [6, { state: 'draft', ...UNANSWERED }],
+  [7, { state: 'closed', ...UNANSWERED }],
+  [8, { state: 'open' }],
 ]);
 
 const watchPullRequest: PullRequestLinkWatcher = ({ number }, onChange) => {
   const stored = STORED.get(number);
-  onChange(
-    stored
-      ? describePullRequest(stored)
-      : { icon: PULL_REQUEST_ICON.icon, iconClassNames: PULL_REQUEST_ICON.classNames },
-  );
+  onChange(stored ? describePullRequest(stored) : describeUnknownPullRequest());
   return () => {};
 };
 
@@ -178,7 +176,7 @@ export const Default: Story = {
   },
 };
 
-/** The pill's icon is the state; an approval adds a second one after the number, with who and when on hover. */
+/** The pill's icon is the state; a second one after the number is the review, with who and when on hover. */
 export const PullRequestStates: Story = {
   args: {
     text: [
@@ -191,17 +189,19 @@ export const PullRequestStates: Story = {
         'Merged after approval',
         'Draft',
         'Closed',
+        'Reviews not read yet',
       ].map((label, index) => `- ${label}: https://github.com/dxos/dxos/pull/${index + 1}`),
       '- Not read yet: https://github.com/dxos/dxos/pull/99',
     ].join('\n\n'),
   },
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.querySelectorAll('dx-anchor')).toHaveLength(8), { timeout: 10_000 });
+    await waitFor(() => expect(canvasElement.querySelectorAll('dx-anchor')).toHaveLength(9), { timeout: 10_000 });
     const pills = [...canvasElement.querySelectorAll('dx-anchor')];
-    await expect(pills.map((pill) => pill.querySelectorAll('dx-icon').length)).toEqual([1, 2, 2, 2, 2, 1, 1, 1]);
+    await expect(pills.map((pill) => pill.querySelectorAll('dx-icon').length)).toEqual(Array(9).fill(2));
+    // One digit each but the last, so nothing makes one of these pills wider than another.
+    const widths = pills.slice(0, 8).map((pill) => pill.getBoundingClientRect().width);
+    await expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(0.5);
     await expect(pills[4].querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--git-merge--regular');
-    await expect(pills[1].querySelector('dx-icon[title]')?.getAttribute('aria-label')).toMatch(
-      /^Approval unconfirmed: dmaretskyi/,
-    );
+    await expect(pills[1].querySelector('dx-icon[title]')?.getAttribute('aria-label')).toMatch(/^Approved: dmaretskyi/);
   },
 };

@@ -114,16 +114,17 @@ const readDetails = Effect.fn('readDetails')(function* (
   return details;
 });
 
-/** How one pull request's refresh ended: the names of the fields it changed, or that GitHub gave no answer. */
+/** How one pull request's refresh ended: the names of the fields it changed, no answer from GitHub, or not its turn. */
 export type RefreshOutcome =
   | { readonly status: 'read'; readonly updated: readonly string[] }
-  | { readonly status: 'failed' };
+  | { readonly status: 'failed' }
+  | { readonly status: 'skipped' };
 
 /**
  * Re-read stored pull requests from GitHub and write back the fields that changed: what {@link selectRefresh}
  * picks for `window`, in one GraphQL request per repository and a second only where a conversation moved. One
  * the token cannot reach is read alone and anonymously, which gives its state but not its checks or approvals;
- * `fallbackLimit` bounds those. One that fails leaves the others refreshed.
+ * `fallbackLimit` bounds those. One that fails leaves the others refreshed, and one left out is `skipped`.
  */
 export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(function* (
   pullRequests: readonly PullRequest.PullRequest[],
@@ -131,6 +132,7 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
   { window = 0, fallbackLimit = REFRESH_BATCH_SIZE }: { window?: number; fallbackLimit?: number } = {},
 ) {
   const outcomes: RefreshOutcome[] = [];
+  const asked: PullRequest.PullRequest[] = [];
   // A space can store a pull request more than once, and the turn of closed ones may come for only one of them.
   const apply = (pullRequest: PullRequest.PullRequest, fields: PullRequestFields): RefreshOutcome => {
     const updated = applyPullRequestFields(pullRequest, fields);
@@ -166,17 +168,20 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
     for (const pullRequest of group) {
       const detail = details?.get(pullRequest.number);
       if (detail) {
+        asked.push(pullRequest);
         outcomes.push(apply(pullRequest, detailFields(detail)));
       } else if (details) {
         unread.push(pullRequest);
       } else {
+        asked.push(pullRequest);
         outcomes.push({ status: 'failed' });
       }
     }
   }
 
+  const fallback = selectFallback(unread, window, fallbackLimit);
   const alone = yield* Effect.forEach(
-    selectFallback(unread, window, fallbackLimit),
+    fallback,
     (pullRequest) =>
       fetchPullRequestWithFallback(pullRequest, access).pipe(
         Effect.map((pull) => apply(pullRequest, pullFields(pull))),
@@ -190,7 +195,11 @@ export const refreshStoredPullRequests = Effect.fn('refreshStoredPullRequests')(
       ),
     { concurrency: FALLBACK_CONCURRENCY },
   );
-  return [...outcomes, ...alone];
+  asked.push(...fallback);
+  const skipped = pullRequests
+    .filter((pullRequest) => !asked.some((other) => samePullRequest(other, pullRequest)))
+    .map((): RefreshOutcome => ({ status: 'skipped' }));
+  return [...outcomes, ...alone, ...skipped];
 });
 
 /**
