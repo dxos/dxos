@@ -263,6 +263,11 @@ feat F-5: A service operation requires permissions from its caller
   req F-5.2: `Gateway.invoke` does the check of the requirements before it calls the service.
   req F-5.3: The check of a service operation and the check of data permissions are two different checks.
   req F-5.4: An operation that reads or changes data must pass the two checks.
+  req F-5.5: An operation does something that data access does not do. An operation that only reads is hidden: the
+    Explorer does not show it on a type or on an item. The Access tab shows its requirements.
+  req F-5.6: An operation does not have to come from a service. An operation of the graph has no mount and uses no
+    credential. It can require a data permission.
+  req F-5.7: The answer of a permission check does not include the status of the service.
 ```
 
 ```mdl
@@ -295,11 +300,21 @@ feat F-7: The Explorer shows the ontology and its access
   req F-7.6: The view of an item shows its name, icon, fields, facets, annotations and foreign keys.
   req F-7.7: The view of an item shows the origin of each value.
   req F-7.12: The view of an item shows each `Conflict`: the value that the object uses and the other values.
-  req F-7.8: The bottom of the view of an item shows the adjacent objects as cards, incoming and outgoing. It uses the
-    force graph that the Explorer has.
+  req F-7.8: The bottom of the view of an item shows the adjacent objects as cards on a canvas with a grid. Incoming
+    objects are on the left and outgoing objects are on the right. Each arrow has the name of its relation.
   req F-7.9: The Access tab shows the read and write permissions of each actor, with their scopes.
   req F-7.10: The Access tab shows the vault. The vault is a list of credentials with metadata and without values.
   req F-7.11: The Access tab shows the operations of each service and their requirements.
+  req F-7.13: The Access tab has four parts: people, agents, groups and services.
+  req F-7.14: The services part shows no resource of a service and no status of a service.
+  req F-7.15: The view of an item shows the operations that take its type, with their parameters. The lookup is the
+    one that the view of the types uses. A reader can start an operation there.
+  req F-7.16: Each kind of thing has one row, one pill and one card at most. All views use them.
+  req F-7.17: A permission grant is a pill. All grant pills look the same. The card of a grant shows its commands, its
+    scope and how the actor holds it.
+  req F-7.18: The answer of a permission check is a check mark or a cross. It is not a pill.
+  req F-7.19: A facet that the reader cannot read shows a lock and the word "withheld" in the place of its fields.
+  req F-7.20: A facet shows the persons that can read it, three at most.
 ```
 
 ## Acceptance
@@ -638,4 +653,41 @@ decision D-31: A resource of a service has no group. A grant to a HALO group or 
   why: The members of a repository or a channel in a service are facts of that service. In HALO the same access is a grant, so one group can hold grants in many services.
   rejected:
     - A group for each resource, with members from the service: the group then comes from a service.
+```
+
+```mdl
+decision D-32: An operation does something that data does not do. An operation that only reads is hidden. An operation does not have to come from a service.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [ServiceOperation, F-5.5, F-5.6, F-7.15]
+```
+
+```mdl
+decision D-33: The status of a service is a concern of the infrastructure. The answer of a permission check does not include it, and the services part of the Access tab shows no resource of a service.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [F-5.7, F-7.14]
+```
+
+```mdl
+decision D-34: Each kind of thing has one row, one pill and one card. A permission grant is a pill with a card, and all grant pills look the same. The answer of a check is a check mark or a cross.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [F-7.16, F-7.17, F-7.18]
+```
+
+```mdl
+decision D-35: The Access tab has the parts people, agents, groups and services. The view of an item shows its operations with parameters, a withheld facet as a lock in the body, and the adjacent objects as cards on a grid with named arrows.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [F-7.8, F-7.13, F-7.15, F-7.19, F-7.20]
+```
+
+```mdl
+decision D-36: The hidden mark is the `visible` mark that operations have. An operation without it is internal. Fills in [D-32].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.5]
+  why: The mark is in the operation model, so the story adds no new mark.
 ```
