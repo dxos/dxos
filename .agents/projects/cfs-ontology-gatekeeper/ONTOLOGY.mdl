@@ -4,38 +4,19 @@ name: Ontology
 version: 0.1.0
 ---
 
-One graph of typed objects over several external systems, and one model of who may read and change it.
-A company keeps its people in a directory, its code in GitHub, its work in Linear, its talk in Slack
-and its customers in a CRM. Each system is a **mount**. The ontology gives one object for each real
-thing, whichever systems know it, and each system adds its own part of that object as a **facet**.
+One graph of typed objects from many external systems, and one model of access to it.
+Each external system is a **mount**. One item in the world is one object. Each system adds its data to the
+object as a **facet**.
 
-```
- directory ─┐                      ┌─ core fields      (from the mapping of a type)
- github ────┤  rows → keys ─ match ┼─ facets           (one per system that adds data)
- slack ─────┤                      └─ foreign keys     (one per system that knows the object)
- linear ────┤
- crm ───────┘      data read and write: common permissions, one check for all data
-                   service operations: their own requirements, checked by the Gateway,
-                   which alone holds the credential
-```
+- **Identity is a set of foreign keys.** Rows of one type that have the same key are one object [F-2].
+- **A facet is a named record on an object.** One system supplies it [F-1].
+- **Access has two checks.** Data permissions control data. Each service operation has its
+  requirements [F-4], [F-5].
+- **A caller does not hold a credential.** Only the `Gateway` holds credentials [F-6].
 
-Three ideas carry the design:
-
-- **Identity is a set of foreign keys.** A mapping says which keys its rows carry. Rows of one type
-  that share a key are one object. No mapping names a table or column of another system [F-2].
-- **A facet is a named record on an object.** It is stored the way an instance annotation is, and it
-  is a concept of its own because it has an owner, a subject type and an origin [F-1].
-- **Data access and service operations are checked apart.** Reading and writing data needs the
-  common data permissions, whatever system the data came from [F-4]. A service has operations, each
-  operation requires permissions of its own, and the `Gateway` calls the service with the token
-  from the vault. A caller never holds a credential [F-5], [F-6].
-
-**Today**: `Mount` maps one table to one type and each row is an object of its own with one key,
-`{ source: <mount name>, id: <table>/<key> }`. The same typename in two mounts gives two sets of
-objects. Facets, key matching, provenance, the `Gateway` and the vault do not exist. `Annotation`,
-`meta.keys`, `Filter.foreignKeys` and `Operation.requires` exist and this design builds on them. The
-first implementation is a story layer in the Explorer plugin that changes neither `Mount` nor
-`Annotation` [D-2].
+**Today**: `Mount` maps one table to one type, and each row is one object with one key. Facets, key
+matches, provenance, the `Gateway` and the vault are not available. A story layer in the Explorer plugin
+is the first implementation [D-2].
 
 ## Extensions
 
@@ -53,694 +34,491 @@ first implementation is a story layer in the Explorer plugin that changes neithe
 
 ```mdl
 type FacetDefinition
-  desc: A named record of fields that objects of one type may carry.
   fields:
-    id: string                 # a global name, such as `io.alienlabs.facet.compensation`
+    id: string                 # `io.alienlabs.facet.compensation`
     of: TypeRef                # the subject type
-    fields: FieldMap           # the fields of the record; a facet is never a scalar
-```
-
-```mdl
-type FacetValue
-  desc: What reading a facet of an object gives.
-  literals: present | absent | withheld
-  note: >
-    `present` carries the record. `absent` means no system gave one. `withheld` means one exists and
-    the reader may not read it.
+    fields: FieldMap
 ```
 
 ```mdl
 service Facet
-  desc: Defines facets and reads them from objects. It stores a facet as an instance annotation under the facet's id.
   ops:
     Facet.make(definition: { id: string, of: TypeRef, fields: FieldMap }) → FacetDefinition
-    Facet.get(object: Obj, facet: FacetDefinition) → FacetValue
-    Facet.list(object: Obj) → FacetDefinition[]       # the facets the object carries, withheld ones included
+    Facet.get(object: Obj, facet: FacetDefinition) → present | absent | withheld
 ```
 
 ```mdl
-feat F-1: An object carries one facet for each system that adds data to it
-  uses: [FacetDefinition, FacetValue, Facet]
+feat F-1: An object has one facet for each system that adds data to it
+  uses: [FacetDefinition, Facet]
 
-  req F-1.1: A facet is defined once, with an id, a subject type and its fields. `Facet.make` takes the fields, not a
-    struct schema.
-  req F-1.2: A facet is stored on the object as an instance annotation under the facet's id. No new storage is added.
-  req F-1.3: A facet is a different concept from an annotation. An annotation describes an object to tools. A facet is
-    data of the object that one owner supplies.
-  req F-1.4: Reading a facet tells `absent` from `withheld`.
-  req F-1.5: Core fields stay on the object's own schema. A facet never replaces them.
+  req F-1.1: `Facet.make` gets an id, a subject type and fields. It does not get a struct.
+  req F-1.2: A facet is an instance annotation on the object. The key is the id of the facet.
+  req F-1.3: A facet is not an annotation. An annotation gives information about an object to tools. A facet is data
+    of the object.
+  req F-1.4: `Facet.get` gives `absent` when no system supplies the facet. It gives `withheld` when the reader cannot
+    read the facet.
+  req F-1.5: The core fields stay in the schema of the object.
 ```
 
 ## Mapping and identity
 
 ```mdl
 type ForeignKey
-  desc: One name an external system gives an object.
   fields:
-    source: string             # the system, as a forward domain: `github.com`, `slack.com`
-    id: string                 # the system's own identifier, with no table prefix: `omar-h`
+    source: string             # a forward domain: `github.com`
+    id: string                 # the identifier in that system: `omar-h`
 ```
 
 ```mdl
 type KeyMapping
-  desc: How a row gives one foreign key.
   fields:
-    source: string             # the key's `source`
-    columns: string[]          # columns of this mapping's own table that hold the id
+    source: string
+    columns: string[]          # columns of the table of this mapping
 ```
 
 ```mdl
 type FieldMapping
-  desc: How one column becomes one field. It is the field mapping of `Mount` with one more field.
   fields:
     field: string
     column: string
-    facet?: string             # a facet id; the value goes into that facet of the row's object, not onto the object
+    facet?: string             # a facet id. The value goes into this facet.
 ```
 
 ```mdl
 type TypeMapping
-  desc: One table as one type.
   fields:
     typename: string
     table: string
-    keys: KeyMapping[]         # the row's own key, and any key of another system that the row holds
+    keys: KeyMapping[]
     fields: FieldMapping[]
 ```
 
 ```mdl
 type FacetMapping
-  desc: One table as a facet of objects of a type. Its rows make no object of their own type.
   fields:
     facet: string              # a facet id
     of: string                 # the subject typename
     table: string
-    keys: KeyMapping[]         # the keys that find the subject
+    keys: KeyMapping[]
     fields: FieldMapping[]
 ```
 
 ```mdl
 type Mount
-  desc: The mapping of one external system.
   fields:
-    name: string               # a label local to the space; not a key source
+    name: string
     types: TypeMapping[]
     facets: FacetMapping[]
-    credential: string         # the id of the Credential the Gateway uses for this system
+    credential: string         # the id of a Credential
 ```
 
 ```mdl
-feat F-2: Rows that share a foreign key are one object
+feat F-2: Rows that have the same foreign key are one object
   uses: [ForeignKey, KeyMapping, TypeMapping, FacetMapping, Mount]
 
-  req F-2.1: A mapping names only tables and columns of its own system.
-  req F-2.2: Every mapping declares the keys its rows carry. A mapping may declare a key whose `source` is another
-    system, when its row holds that system's identifier.
-  req F-2.3: Two rows mapped to the same type are the same object when they share a key. The match is transitive.
-  req F-2.4: A key matches only within one type.
-  req F-2.5: The object's `meta.keys` holds every key of every row that makes it.
-  req F-2.6: A key `source` is a forward domain, the form that stored keys have now.
-  req F-2.7: A field mapping with `facet` puts its value in that facet of the row's own object. One row can give core
-    fields and facet fields.
-  req F-2.8: A row of a `FacetMapping` adds its facet to the object that carries one of its keys.
-  req F-2.9: A row of a `FacetMapping` whose keys match no object makes an object of the subject type that has the
-    facet and its keys, and no core fields.
-  req F-2.10: A reference in a row names its target by a key of the target, so it resolves to the one matched object.
+  req F-2.1: A mapping refers only to tables and columns of its system.
+  req F-2.2: A mapping declares the keys of its rows. A key can have the `source` of a different system.
+  req F-2.3: Two rows of the same type that have the same key are one object.
+  req F-2.4: A key applies to one type only.
+  req F-2.5: The `meta.keys` of the object contains all the keys of its rows.
+  req F-2.6: The `source` of a key is a forward domain.
+  req F-2.7: A `FieldMapping` with `facet` puts its value into that facet of the object of the row.
+  req F-2.8: A row of a `FacetMapping` adds its facet to the object that has one of its keys.
+  req F-2.9: If no object has a key of the row, the row makes an object with the facet and no core fields.
+  req F-2.10: A reference in a row gives a key of its target. The reference goes to the object that has this key.
 ```
 
-A directory that holds GitHub logins, and a GitHub mount that knows nothing of the directory:
-
 ```
-directory  types:  Person  ← people   keys: [directory.alienlabs.io ← id, github.com ← github_login]
-                                       fields: fullName ← full_name
-                                               baseSalary ← salary   facet: io.alienlabs.facet.compensation
-github     facets: com.github.facet.account of Person ← users   keys: [github.com ← login]
+directory  Person ← people   keys: directory.alienlabs.io ← id, github.com ← github_login
+                             fullName ← full_name
+                             baseSalary ← salary   (facet: io.alienlabs.facet.compensation)
+github     facet com.github.facet.account of Person ← users   keys: github.com ← login
 ```
 
 ## Provenance
 
 ```mdl
 type Origin
-  desc: Where one value of an object came from.
   fields:
-    kind: first-party | orm    # `first-party` is data written in ECHO; `orm` is data read from a mount
-    mount?: string             # `orm` only
-    table?: string             # `orm` only
-    column?: string            # `orm` only
-```
-
-```mdl
-type ObjectProvenance
-  desc: The origin of every part of one object.
-  fields:
-    fields: Record<string, Origin>
-    facets: Record<string, { origin: Origin, fields: Record<string, Origin> }>
-    keys: { key: ForeignKey, origin: Origin }[]
+    kind: first-party | orm    # `first-party` is data that ECHO stores. `orm` is data from a mount.
+    mount?: string
+    table?: string
+    column?: string
 ```
 
 ```mdl
 service Provenance
-  desc: Answers where each value of an object came from.
   ops:
-    Provenance.of(object: Obj) → ObjectProvenance
+    Provenance.of(object: Obj) → { fields: Record<string, Origin>, facets: Record<string, Origin>, keys: Origin[] }
 ```
 
 ```mdl
-feat F-3: Every value of an object has a known origin
-  uses: [Origin, ObjectProvenance, Provenance]
+feat F-3: Each value of an object has a known origin
+  uses: [Origin, Provenance]
 
-  req F-3.1: `Provenance.of` gives an origin for every core field, every facet, every facet field and every key of an
-    object.
-  req F-3.2: An origin is `first-party`, or `orm` with the mount, table and column.
-  req F-3.3: Provenance is not part of the object's schema and a query for the object does not return it.
+  req F-3.1: `Provenance.of` gives an origin for each core field, each facet field and each key.
+  req F-3.2: Provenance is not in the schema of the object.
 ```
 
 ## Access
 
 ```mdl
 type Actor
-  desc: Something that reads or changes data.
   fields:
     id: string
     kind: person | agent | service
-    actsFor?: Actor            # `agent` only: the person whose grants it uses
+    actsFor?: Actor            # for an agent: the person
     groups: Group[]
 ```
 
 ```mdl
 type Group
-  desc: A set of actors that holds grants. It is the group of the permission package.
+  desc: The group of the permission package.
   fields:
     id: string
     members: Actor[]
 ```
 
 ```mdl
-type Scope
-  desc: What a grant covers.
-  literals: type | resource | facet | object
-  note: >
-    `type` covers every object of a type. `resource` covers what one resource of a system holds, such as a
-    repository, a channel or a pipeline. `facet` covers one facet of a type. `object` covers one object.
-```
-
-```mdl
 type AccessGrant
-  desc: One grant of the permission package, as the Explorer shows it.
   fields:
     holder: Actor | Group
-    command: read | write | string   # `read` and `write` are the common data permissions; else a permission a service operation requires
-    scope: Scope
-    subject: string                  # the typename, resource, facet id or object id
-    heldThrough: direct | group | delegation
+    permission: read | write | string    # `read` and `write` are the data permissions
+    scope: type | resource | facet | object
+    subject: string
 ```
 
 ```mdl
-feat F-4: An actor reads and writes what its grants admit
-  uses: [Actor, Group, Scope, AccessGrant]
+feat F-4: Data permissions control all data
+  uses: [Actor, Group, AccessGrant]
 
-  req F-4.1: Every actor has a set of grants of the permission package to read and to write data.
-  req F-4.2: A grant is scoped to a type, or to something specific: a resource of a system, a facet, or one object.
-  req F-4.3: An actor holds a grant directly, through a group, or by delegation from the person it acts for.
-  req F-4.4: Access has groups. It has no roles.
-  req F-4.5: Every access decision is the result of the permission package's check. Nothing keeps a second list.
-  req F-4.6: A reader gets an object without the facets it may not read, and each of those reads as `withheld`.
-  req F-4.7: `read` and `write` are common permissions for all data. They govern a value the same way whether it was
-    written in ECHO or read from a mount.
+  req F-4.1: `read` and `write` are the permissions for all data. They apply to ECHO data and to data from a mount.
+  req F-4.2: A grant has a scope: a type, a resource of a system, a facet, or one object.
+  req F-4.3: An actor holds a grant directly, through a group, or from the person that an agent acts for.
+  req F-4.4: Access has groups. Access has no roles.
+  req F-4.5: The check of the permission package makes each access decision.
 ```
 
-## Services, operations and the vault
+## Services and credentials
 
 ```mdl
 type ServiceOperation
-  desc: One method of an external service. It is called an operation, though it is not a standalone operation.
+  desc: One method of an external service.
   fields:
-    service: string            # the key source of the system: `github.com`
+    service: string            # `github.com`
     name: string               # `listPullRequests`
-    requires: Requirement[]    # what the caller must hold; a subject may be bound to an argument
-    effect: read | write
+    requires: Requirement[]
 ```
 
 ```mdl
 type Credential
-  desc: The metadata of one secret the Gateway holds. It has no field for the secret.
+  desc: The metadata of one secret. There is no field for the secret.
   fields:
     id: string
-    label: string
     kind: api-key | oauth-token | service-account | signing-secret | password
-    service: string            # the key source of the system it authenticates
-    scopes: string[]           # what the system grants it
+    service: string
+    scopes: string[]
     owner: Actor | Group
-    created: Date
-    rotated?: Date
     expires?: Date
-    lastUsed?: Date
     status: active | expiring | expired | revoked
 ```
 
 ```mdl
-type MountStatus
-  desc: Whether a mount can be read.
-  literals: connected | expiring | disconnected
-  note: It follows the status of the mount's credential. `expired` and `revoked` give `disconnected`.
-```
-
-```mdl
 service Gateway
-  desc: Stands between callers and external services. It is the only holder of credentials.
+  desc: The only holder of credentials.
   ops:
-    Gateway.invoke(caller: Actor, operation: ServiceOperation, input: unknown) → unknown   # denied when the caller's grants do not meet `requires`
+    Gateway.invoke(caller: Actor, operation: ServiceOperation, input: unknown) → unknown
     Gateway.operations(service: string) → ServiceOperation[]
-    Gateway.allowed(caller: Actor, operation: ServiceOperation, input: unknown) → boolean  # the same check as `invoke`, with no call
-    Gateway.credentials() → Credential[]                                                    # metadata only
-    Gateway.status(mount: Mount) → MountStatus
+    Gateway.credentials() → Credential[]
+    Gateway.status(mount: Mount) → connected | expiring | disconnected
 ```
 
 ```mdl
 feat F-5: A service operation requires permissions from its caller
   uses: [ServiceOperation, Gateway]
 
-  req F-5.1: Every method of a service is a `ServiceOperation` that declares the permissions it requires, in the way
-    an operation declares them with `Operation.requires`.
-  req F-5.2: `Gateway.invoke` checks the caller's grants against the operation's requirements before it calls the
-    service.
-  req F-5.3: An agent calls an operation with the grants of the person it acts for.
-  req F-5.4: Data access is checked separately from service operations. A read or write of data is checked against
-    the data permissions of [F-4.7] and never against the requirements of a service operation.
-  req F-5.5: A service operation that returns or changes data is checked twice: its own requirements for the call, and
-    the data permissions for the data.
+  req F-5.1: Each method of a service is a `ServiceOperation`. It declares its requirements as `Operation.requires` does.
+  req F-5.2: `Gateway.invoke` does the check of the requirements before it calls the service.
+  req F-5.3: The check of a service operation and the check of data permissions are two different checks.
+  req F-5.4: An operation that reads or changes data must pass the two checks.
 ```
 
 ```mdl
-feat F-6: No caller ever holds a credential
-  uses: [Credential, Gateway, MountStatus]
+feat F-6: A caller does not hold a credential
+  uses: [Credential, Gateway]
 
-  req F-6.1: A raw credential is never accessible to a person or an agent. No permission grants it.
-  req F-6.2: The `Gateway` attaches the credential to the call it makes to the service. The credential is in no input,
-    output or error of `Gateway.invoke`.
-  req F-6.3: The vault lists each credential with its metadata. `Credential` has no field that holds the secret.
-  req F-6.4: A mount's status follows its credential's status.
+  req F-6.1: No person and no agent can get a credential. No permission gives a credential.
+  req F-6.2: The `Gateway` adds the credential to the call to the service. The caller does not see the credential.
+  req F-6.3: `Gateway.credentials` gives metadata only.
+  req F-6.4: The status of a mount comes from the status of its credential.
 ```
 
 ## Explorer
-
-The Explorer of the company ontology has a shell with a title, a "View as" selector and two tabs.
 
 ```mdl
 component Explorer
   props:   { mounts: Mount[], actors: Actor[], groups: Group[] }
   state:   { viewAs: Actor, tab: ontology | access, selected?: Obj }
-  slots:   { ontology: OntologyTab, access: AccessTab }
-  actions: { selectActor(actor: Actor), selectTab(tab), selectObject(object: Obj) }
 ```
 
 ```mdl
-component OntologyTab
-  props:   { viewAs: Actor, selected?: Obj }
-  slots:   { mounts: MountsRail, types: SchemaDiagram, browser: ColumnBrowser, item: ItemView }
-  note: The tab's label is "Ontology" with the subtext "ECHO". It shows entities and sources.
-```
+feat F-7: The Explorer shows the ontology and its access
+  uses: [Explorer]
 
-```mdl
-component MountsRail
-  props:   { mounts: Mount[] }
-  emits:   { onSelectMount(mount: Mount), onOpenCredential(credential: Credential) }
-  note: One row per mount, with its icon, its name, and a row of status and counts.
-```
-
-```mdl
-component ItemView
-  props:   { object: Obj, viewAs: Actor }
-  slots:   { neighbours: Visualization }
-  emits:   { onSelectObject(object: Obj) }
-  note: >
-    Shows the object's name, icon, core fields, facets, annotations and foreign keys, each with its origin.
-    Below them, the objects one reference away, as cards around it, incoming apart from outgoing.
-```
-
-```mdl
-component AccessTab
-  props:   { viewAs: Actor, actors: Actor[], groups: Group[] }
-  slots:   { actors: ActorList, groups: GroupList, permissions: GrantList, services: OperationList, vault: CredentialList }
-  emits:   { onSelectActor(actor: Actor), onOpenScope(scope: Scope, subject: string) }
-  note: The tab's label is "Access" with the subtext "HALO". It shows actors, groups and permissions.
-```
-
-```mdl
-feat F-7: The Explorer shows the ontology and its access side by side
-  uses: [Explorer, OntologyTab, MountsRail, ItemView, AccessTab]
-
-  req F-7.1: The Explorer has two tabs. "Ontology", with the subtext "ECHO", shows entities and sources. "Access",
-    with the subtext "HALO", shows actors, groups and permissions.
-  req F-7.2: The Ontology tab lists the connected mounts, each with an icon, a name and a row of status and counts.
-  req F-7.3: The item view shows an object's name, icon, fields, facets, annotations and foreign keys.
-  req F-7.4: The item view shows the origin of each field, facet and key.
-  req F-7.5: A "View as" selector lists the people and the other actors. Everything in both tabs is what the selected
-    actor may read.
-  req F-7.6: The Access tab shows the selected actor's permissions to read and to write, each with its scope.
-  req F-7.7: In the map of types, each type shows the avatars of the actors that may read it.
-  req F-7.8: Below an object's details, the item view shows its immediate graph: the objects that refer to it and the
-    objects it refers to, as cards. It uses the Explorer's existing force graph with cards.
-  req F-7.9: The Access tab holds the vault: the credentials of the end services, such as API keys and OAuth tokens,
-    listed with their metadata and never with their values.
-  req F-7.10: The Access tab lists each service's operations with the permissions each requires, and marks each as
-    allowed or denied for the selected actor.
-  req F-7.11: A mount in the rail names its credential and its status. An access avatar and a withheld mark open the
-    Access tab on the grant that explains them. A scope in the Access tab opens that type or object in the Ontology tab.
+  req F-7.1: The Explorer has two tabs. "Ontology" has the subtext "ECHO". It shows entities and sources.
+  req F-7.2: "Access" has the subtext "HALO". It shows actors, groups and permissions.
+  req F-7.3: A "View as" selector shows the persons and the other actors.
+  req F-7.4: The Ontology tab shows each mount with an icon, a name, and a row of status and statistics.
+  req F-7.5: The Ontology tab shows the avatars of the persons that have access, on the rail.
+  req F-7.6: The view of an item shows its name, icon, fields, facets, annotations and foreign keys.
+  req F-7.7: The view of an item shows the origin of each value.
+  req F-7.8: The bottom of the view of an item shows the adjacent objects as cards, incoming and outgoing. It uses the
+    force graph that the Explorer has.
+  req F-7.9: The Access tab shows the read and write permissions of each actor, with their scopes.
+  req F-7.10: The Access tab shows the vault. The vault is a list of credentials with metadata and without values.
+  req F-7.11: The Access tab shows the operations of each service and their requirements.
 ```
 
 ## Acceptance
 
 ```mdl
 scenario T-1: Two systems, one person
-  given: a directory row with keys `directory.alienlabs.io:p_omar` and `github.com:omar-h`, and a GitHub `users` row with key `github.com:omar-h`
-  when: the mounts are read
-  then:
-    - there is one Person
-    - its `meta.keys` holds both keys
-    - it has the facet `com.github.facet.account`
+  given: a directory row with keys `directory.alienlabs.io:p_omar` and `github.com:omar-h`, and a GitHub row with key `github.com:omar-h`
+  when: we read the mounts
+  then: there is one Person, with the two keys and the facet `com.github.facet.account`
 ```
 
 ```mdl
-scenario T-2: One row, core fields and a facet
-  given: a `people` row with `full_name` and `salary`, where the mapping of `salary` names the compensation facet
-  when: the row is read
-  then: the Person has `fullName` as a field and `baseSalary` in its compensation facet, and no `baseSalary` field
+scenario T-2: One row gives a field and a facet
+  given: a `people` row where the mapping of `salary` has the compensation facet
+  when: we read the row
+  then: `baseSalary` is in the compensation facet and is not a field of the Person
 ```
 
 ```mdl
-scenario T-3: A facet the reader may not read
-  given: an actor with a grant to read Person and none for the compensation facet
-  when: it reads a Person that has compensation
-  then: the Person is returned, and `Facet.get` for compensation gives `withheld`
+scenario T-3: A facet that the reader cannot read
+  given: an actor that can read Person and cannot read the compensation facet
+  when: the actor reads a Person
+  then: the actor gets the Person, and `Facet.get` gives `withheld` for compensation
 ```
 
 ```mdl
-scenario T-4: A reference lands on the matched object
-  given: a pull request whose author is the GitHub login `omar-h`
-  when: its author is followed
-  then: it is the Person that also carries the directory key
+scenario T-4: A key applies to one type
+  given: a Person and a Repo that have the key `github.com:cairn`
+  when: we read the mounts
+  then: there are two objects
 ```
 
 ```mdl
-scenario T-5: A key does not cross types
-  given: a Person and a Repo that both carry the key `github.com:cairn`
-  when: the mounts are read
-  then: they are two objects
+scenario T-5: The Gateway refuses an agent
+  given: an agent of a person that does not have the permission that `mergePullRequest` requires
+  when: the agent calls `mergePullRequest`
+  then: the `Gateway` refuses the call and does not call the service
 ```
 
 ```mdl
-scenario T-6: An agent is denied a write
-  given: an agent that acts for a person who holds read and not write on a repository
-  when: it calls `mergePullRequest` on that repository through the `Gateway`
-  then: the call is denied and the service is not called
-```
-
-```mdl
-scenario T-7: The credential stays in the Gateway
-  given: an actor that is allowed `listPullRequests`
-  when: it calls it through the `Gateway`
-  then: it gets the pull requests, and nothing it receives holds the credential
-```
-
-```mdl
-scenario T-8: An expired credential disconnects its mount
-  given: a mount whose credential has status `expired`
-  when: the mounts are listed
-  then: the mount's status is `disconnected`
-```
-
-```mdl
-scenario T-9: Origin of a mounted and of a native value
-  given: a Person with `fullName` from the directory and a note written in ECHO
-  when: `Provenance.of` is called
-  then: `fullName` is `orm` with mount, table and column, and the note is `first-party`
+scenario T-6: The credential stays in the Gateway
+  given: an actor that has the permission that `listPullRequests` requires
+  when: the actor calls `listPullRequests`
+  then: the actor gets the pull requests and does not get the credential
 ```
 
 ## Changelog
 
 ```mdl
-decision D-1: A facet is a concept of its own, though it is implemented much as an annotation is, because its use cases differ.
+decision D-1: A facet is a different concept from an annotation, because its use is different. Its implementation is almost the same.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-1, FacetDefinition]
+  affects: [F-1.3]
 ```
 
 ```mdl
-decision D-2: For now, facets are implemented with mapped annotations.
+decision D-2: For now, mapped annotations are the implementation of facets.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-1.2, Facet]
+  affects: [F-1.2]
 ```
 
 ```mdl
-decision D-3: `Facet.make` takes the struct's fields, not a struct.
+decision D-3: `Facet.make` gets the fields of the struct, not a struct.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-1.1, Facet]
+  affects: [F-1.1]
 ```
 
 ```mdl
-decision D-4: A mapping can send some fields of a table to the primary type and some to facets, and a table can map to a facet of a type.
+decision D-4: A table can map to a facet of a type. Some fields of a table can go to the primary type and some to facets.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-2.7, F-2.8, FieldMapping, FacetMapping]
+  affects: [F-2.7, F-2.8]
 ```
 
 ```mdl
-decision D-5: Objects are looked up by foreign keys. A mapping does not go into another system's columns and schema. When a mapping declares keys it can override the system id: the directory may hold GitHub handles, so it adds that as a key beside its own id, the GitHub mount declares one key, and ECHO matches on the resulting keys.
+decision D-5: Foreign keys find objects. A mapping does not use the columns and schema of other systems. A mapping can declare a key with the id of a different system. For example, the directory has GitHub handles, and adds that key to its own key. The GitHub mount declares one key. ECHO matches the keys.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-2, KeyMapping]
+  affects: [F-2]
 ```
 
 ```mdl
-decision D-6: Key sources keep the forward-domain form that existing foreign keys use, such as `github.com`.
+decision D-6: Key sources stay forward domains, such as `github.com`.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-2.6, ForeignKey]
-  why: Moving to reverse-DNS names is a rename with a migration of stored keys.
+  affects: [F-2.6]
+  why: The existing foreign keys use them, and a change is a migration.
 ```
 
 ```mdl
-decision D-7: The Explorer shows the connected mounts, each with an icon, a name and a row of status and counts.
+decision D-7: The Explorer shows the connected mounts: icon, name, and a row of status and statistics.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-7.2, MountsRail]
+  affects: [F-7.4]
 ```
 
 ```mdl
-decision D-8: The Explorer shows an item with its name, icon, fields, facets, annotations and foreign keys.
+decision D-8: The Explorer shows an item: name, icon, fields, facets, annotations and foreign keys.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-7.3, ItemView]
+  affects: [F-7.6]
 ```
 
 ```mdl
-decision D-9: There is an API that tells where each field came from: first-party, or the ORM and which mount.
+decision D-9: An API gives the origin of each field: first-party, or ORM and the mount.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-3, Provenance]
+  affects: [F-3]
 ```
 
 ```mdl
-decision D-10: A "View as" selector shows the users and actors. Each has a set of permissions of the permission package to read and write data, and the Explorer shows them. Those permissions are scoped to a type or to specific resources.
+decision D-10: A "View as" selector shows users and actors. Each user has a set of permissions of the permission package to read and write data, and the Explorer shows them. The scope of a permission is a type or specific resources.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-4.1, F-4.2, F-7.5, F-7.6]
+  affects: [F-4.2, F-7.3, F-7.9]
 ```
 
 ```mdl
-decision D-11: The ontology shows the avatars of the people who have access, on the rail.
+decision D-11: The ontology shows the avatars of the persons that have access, on the rail.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-7.7]
+  affects: [F-7.5]
 ```
 
 ```mdl
-decision D-12: The bottom of the object view shows the immediate graph, as incoming and outgoing cards, with the existing force graph with cards.
+decision D-12: The bottom of the object view shows the immediate graph as incoming and outgoing cards. It uses the existing force graph with cards.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-7.8, ItemView]
+  affects: [F-7.8]
 ```
 
 ```mdl
-decision D-13: The Explorer has two tabs. "Ontology", with the subtext "ECHO", shows entities and sources. "Access", with the subtext "HALO", shows actors, groups and permissions.
+decision D-13: There are two tabs. "Ontology", subtext "ECHO", shows entities and sources. "Access", subtext "HALO", shows actors, groups and permissions.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-7.1, OntologyTab, AccessTab]
+  affects: [F-7.1, F-7.2]
 ```
 
 ```mdl
-decision D-14: Access holds a credentials vault: end-service credentials, API keys, OAuth tokens and the like, not visible, listed with metadata.
+decision D-14: Access contains a credentials vault: end-service credentials, API keys, OAuth tokens. The values are not visible. The vault shows a list with metadata.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-6.3, F-7.9, Credential]
+  affects: [F-6.3, F-7.10]
 ```
 
 ```mdl
 decision D-15: Access has groups and no roles.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-4.4, Group]
+  affects: [F-4.4]
 ```
 
 ```mdl
-decision D-16: Raw credentials are never accessible. Services have methods, and a method requires permissions from the caller, as operations already do. Service methods are called operations too, though they are not standalone operations. The service broker or gateway uses the token from the vault internally, and end users and agents never see the token.
+decision D-16: Raw credentials are never accessible. Services have methods, and a method requires permissions from the caller, as operations do. We call service methods operations, although they are not standalone operations. The service broker or gateway uses the token from the vault internally. End users and agents never see the token.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-5, F-6, Gateway, ServiceOperation]
+  affects: [F-5, F-6]
 ```
 
 ```mdl
-decision D-17: Reading a facet has three results: present, absent and withheld. Fills in [D-1].
+decision D-17: CRUD is separate from service operations. Common permissions control the read and write of data, and their check is separate.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [F-4.1, F-5.3]
+```
+
+```mdl
+decision D-18: `Facet.get` has three results: present, absent and withheld. Fills in [D-1].
   date: 2026-12-31
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-1.4, F-4.6, FacetValue]
-  why: A reader must tell "no system has this" from "you may not read this", and an annotation read cannot say it.
+  affects: [F-1.4]
+  why: An annotation cannot show that a facet exists and that the reader cannot read it.
 ```
 
 ```mdl
-decision D-18: Rows match when they share any key, transitively, and only within one type. Fills in [D-5].
+decision D-19: A key applies to one type only, and its id has no table name. Fills in [D-5] and [D-6].
   date: 2026-12-31
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-2.3, F-2.4]
-  why: With forward-domain sources a key does not say what kind of thing it names, so `github.com:cairn` could be a user or a repository.
-  rejected:
-    - A kind in the source, such as `com.github.user`: it needs the rename that [D-6] declined.
+  affects: [F-2.4, ForeignKey]
+  why: A forward domain does not tell if `github.com:cairn` is a user or a repository.
 ```
 
 ```mdl
-decision D-19: A key id is the system's bare identifier. The table stays in the row's address and is not part of the key. Fills in [D-5].
-  date: 2026-12-31
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [ForeignKey, F-2.5]
-  why: A table name in the id would make one system's mapping depend on another system's layout.
-```
-
-```mdl
-decision D-20: A facet row that matches no object makes an object with that facet and no core fields. Fills in [D-5].
+decision D-20: A facet row with no match makes an object that has no core fields. Fills in [D-5].
   date: 2026-12-31
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-2.9]
-  why: With matching by keys no mount is the one that makes objects, so a thing only one system knows still exists.
-  rejected:
-    - Drop the row: a contractor with only a GitHub account would vanish, with their pull requests left pointing at nothing.
+  why: If we discard the row, references to a person that only one system knows have no target.
 ```
 
 ```mdl
-decision D-21: A field mapping takes `facet`, and a mount takes a `facets` list of whole tables. Fills in [D-4].
+decision D-21: An operation that reads or changes data must pass the two checks. Fills in [D-17].
   date: 2026-12-31
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [FieldMapping, FacetMapping, Mount]
+  affects: [F-5.4]
 ```
 
 ```mdl
-decision D-22: Provenance gives one origin per core field, facet, facet field and key, and is kept apart from the object's schema. Fills in [D-9].
+decision D-22: An agent uses the grants of its person. The status of a mount comes from its credential. Fills in [D-10] and [D-14].
   date: 2026-12-31
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-3.1, F-3.3, Origin, ObjectProvenance]
+  affects: [F-4.3, F-6.4]
 ```
 
 ```mdl
-decision D-23: CRUD is separate from service operations. There are common permissions for reading and writing data, and they are checked separately.
-  date: 2026-12-31
-  by: user:dmaretskyi
-  affects: [F-4.7, F-5.4]
-```
-
-```mdl
-decision D-24: A grant's scope is one of type, resource, facet or object. Fills in [D-10].
-  date: 2026-12-31
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [Scope, F-4.2]
-```
-
-```mdl
-decision D-25: An agent uses the grants of the person it acts for. Fills in [D-10] and [D-16].
-  date: 2026-12-31
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-4.3, F-5.3, Actor]
-```
-
-```mdl
-decision D-26: A mount's status follows its credential's status. Fills in [D-7] and [D-14].
-  date: 2026-12-31
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-6.4, MountStatus]
-```
-
-```mdl
-decision D-27: A service operation that returns or changes data passes both checks: its own requirements and the data permissions. Fills in [D-23].
-  date: 2026-12-31
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-5.5]
-  rejected:
-    - Reading a mount's rows as a service operation, so that one check covers both: [D-23] keeps them apart.
-```
-
-```mdl
-decision D-28: The Access tab lists each service's operations with their requirements, and the two tabs link to each other. Fills in [D-13] and [D-16].
-  date: 2026-12-31
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-7.10, F-7.11]
-```
-
-```mdl
-question Q-1: When two mounts each map a table to the same type and both give the same core field, which value does the object have?
-  date: 2026-12-31
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-2.3, TypeMapping]
-  options:
-    - Refuse: two type mappings that give the same field fail validation.
-    - Precedence: the mounts have an order and the first one that has a value gives it.
-    - One owner: only one mount may map a type, and every other mount adds facets.
-```
-
-```mdl
-question Q-2: What does a facet table give when several of its rows match one object?
-  date: 2026-12-31
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-2.8, FacetMapping]
-  options:
-    - Refuse: a facet is one record, and a second row for one object fails.
-    - Keyed record: the facet holds one record per row, by the row's key.
-    - Separate objects: such a table maps to a type and a relation, not to a facet.
-```
-
-```mdl
-question Q-3: What is the id of an object that is made of rows from several mounts?
+question Q-1: Two mounts map the same type and give the same core field. Which value does the object get?
   date: 2026-12-31
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-2.3]
-  context: The id must not change when a second system is mounted, or references to the object break.
   options:
-    - Lowest key: derived from the first key in a fixed order of sources.
-    - Stored binding: a record in the space binds a key set to an id, made on first sight.
+    - Refuse: the mounts are not valid.
+    - Order: the first mount that has a value gives the value.
+    - One owner: one mount maps the type, and the other mounts add facets.
 ```
 
 ```mdl
-question Q-4: Does a type declare the facets its objects are expected to have?
+question Q-2: Many rows of a facet table match one object. What is the facet?
   date: 2026-12-31
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-1.1, FacetDefinition]
-  context: The facet names its subject type now. A form or an item view cannot list the facets of a type without a registry of facets.
+  affects: [F-2.8]
   options:
-    - On the facet only: the facet names its type, and a registry answers "the facets of Person".
-    - On the type: the type lists its facets.
+    - Refuse: a facet is one record.
+    - Keyed record: the facet has one record for each row.
+```
+
+```mdl
+question Q-3: What is the id of an object that many mounts make?
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.3]
+  context: The id must not change when we add a mount.
+  options:
+    - First key: we calculate the id from the first key in a fixed order of sources.
+    - Stored: the space stores the id for a set of keys.
 ```
