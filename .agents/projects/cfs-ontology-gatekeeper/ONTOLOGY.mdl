@@ -126,6 +126,13 @@ feat F-2: Rows that have the same foreign key are one object
   req F-2.8: A row of a `FacetMapping` adds its facet to the object that has one of its keys.
   req F-2.9: If no object has a key of the row, the row makes an object with the facet and no core fields.
   req F-2.10: A reference in a row gives a key of its target. The reference goes to the object that has this key.
+  req F-2.11: If two mounts give different values for one core field, the object gets the value of the first mount.
+    The order of mounts is the order of their `tag`. The object keeps the other values as a `Conflict`.
+  req F-2.12: If many rows of a `FacetMapping` match one object, the facet is the first row. The order of rows is the
+    order of their keys. The object keeps the other rows as a `Conflict`.
+  req F-2.13: The id of an object is a hash of its typename and its first key. The first key is the first key of the
+    row of the first mount. This extends the `hash` id of a row, which is a hash of the mount, the table and the key.
+  req F-2.14: A lookup with a foreign key of the object gives the object, for each key in `meta.keys`.
 ```
 
 ```
@@ -136,6 +143,16 @@ github     facet com.github.facet.account of Person ← users   keys: github.com
 ```
 
 ## Provenance
+
+```mdl
+type Conflict
+  desc: A value that a mount gave and that the object does not use.
+  fields:
+    field?: string             # a core field
+    facet?: string             # a facet id
+    value: unknown
+    origin: Origin
+```
 
 ```mdl
 type Origin
@@ -149,14 +166,15 @@ type Origin
 ```mdl
 service Provenance
   ops:
-    Provenance.of(object: Obj) → { fields: Record<string, Origin>, facets: Record<string, Origin>, keys: Origin[] }
+    Provenance.of(object: Obj) → { fields: Record<string, Origin>, facets: Record<string, Origin>, keys: Origin[], conflicts: Conflict[] }
 ```
 
 ```mdl
 feat F-3: Each value of an object has a known origin
-  uses: [Origin, Provenance]
+  uses: [Origin, Conflict, Provenance]
 
   req F-3.1: `Provenance.of` gives an origin for each core field, each facet field and each key.
+  req F-3.3: `Provenance.of` gives each `Conflict` of the object.
   req F-3.2: Provenance is not in the schema of the object.
 ```
 
@@ -272,6 +290,7 @@ feat F-7: The Explorer shows the ontology and its access
   req F-7.5: The Ontology tab shows the avatars of the persons that have access, on the rail.
   req F-7.6: The view of an item shows its name, icon, fields, facets, annotations and foreign keys.
   req F-7.7: The view of an item shows the origin of each value.
+  req F-7.12: The view of an item shows each `Conflict`: the value that the object uses and the other values.
   req F-7.8: The bottom of the view of an item shows the adjacent objects as cards, incoming and outgoing. It uses the
     force graph that the Explorer has.
   req F-7.9: The Access tab shows the read and write permissions of each actor, with their scopes.
@@ -321,6 +340,20 @@ scenario T-6: The credential stays in the Gateway
   given: an actor that has the permission that `listPullRequests` requires
   when: the actor calls `listPullRequests`
   then: the actor gets the pull requests and does not get the credential
+```
+
+```mdl
+scenario T-7: Two mounts give one field
+  given: two mounts that map Person, with tags 1 and 2, and that give different values of `jobTitle` for one person
+  when: we read the mounts
+  then: `jobTitle` is the value of the mount with tag 1, and `Provenance.of` gives one `Conflict` with the other value
+```
+
+```mdl
+scenario T-8: The id does not change
+  given: a Person from the directory mount
+  when: we add the GitHub mount, which adds a facet and no new first key
+  then: the id of the Person is the same
 ```
 
 ## Changelog
@@ -521,4 +554,48 @@ question Q-3: What is the id of an object that many mounts make?
   options:
     - First key: we calculate the id from the first key in a fixed order of sources.
     - Stored: the space stores the id for a set of keys.
+```
+
+```mdl
+decision D-23: When two mounts give the same core field, the object shows the conflict and uses one value.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  answers: Q-1
+  affects: [F-2.11, F-7.12]
+```
+
+```mdl
+decision D-24: When many rows of a facet table match one object, the object shows the conflict and uses one row.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  answers: Q-2
+  affects: [F-2.12, F-7.12]
+```
+
+```mdl
+decision D-25: The id of an object extends the id generation that exists. Foreign keys do the match.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  answers: Q-3
+  affects: [F-2.13, F-2.14]
+```
+
+```mdl
+decision D-26: The value that the object uses comes from the first mount in the order of `tag`, and the first row in the order of keys. Fills in [D-23] and [D-24].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.11, F-2.12, Conflict]
+  why: The `tag` of a mount is a fixed number, so the same data always gives the same value.
+```
+
+```mdl
+decision D-27: The id is a hash of the typename and the first key of the object. Fills in [D-25].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.13]
+  why: The `hash` id of a row is a hash of the mount, the table and the key. A key source and a typename replace the mount and the table, so the id does not use the layout of a system.
+  rejected:
+    - A hash of all the keys: the id changes when a system adds a key.
 ```
