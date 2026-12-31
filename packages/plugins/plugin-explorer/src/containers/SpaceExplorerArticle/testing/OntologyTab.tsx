@@ -157,6 +157,7 @@ const MountsRail = ({ model, mount: selected, onMountChange, onCredential, onBro
               <li key={entry.name}>
                 <ServiceCard
                   mount={entry}
+                  status
                   selected={active}
                   testId='company.mount'
                   onSelect={() => onMountChange(active ? undefined : entry.name)}

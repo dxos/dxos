@@ -134,14 +134,16 @@ export const StatusTag = ({ status }: { status: Gateway.MountStatus | Credential
 
 export type ServiceCardProps = PropsWithChildren<{
   mount: Mount;
+  /** Shows whether the mount can be read, which is no matter of who may read it. */
+  status?: boolean;
   selected?: boolean;
   /** Makes the whole card a control. */
   onSelect?: () => void;
   testId?: string;
 }>;
 
-/** A service as it looks wherever the story shows one: its glyph, name and state, its address, then what is said of it. */
-export const ServiceCard = ({ mount, selected, onSelect, testId, children }: ServiceCardProps) => (
+/** A service as it looks wherever the story shows one: its glyph and name, its address, then what is said of it. */
+export const ServiceCard = ({ mount, status = false, selected, onSelect, testId, children }: ServiceCardProps) => (
   <div
     className={`flex flex-col gap-1 rounded-md border bg-card-surface p-2 text-start ${
       selected ? 'border-accent-bg' : 'border-separator'
@@ -163,7 +165,7 @@ export const ServiceCard = ({ mount, selected, onSelect, testId, children }: Ser
     <div className='flex items-center gap-2'>
       <Icon.Icon icon={mount.icon} hue={SYSTEM_HUES[mount.name]} />
       <span className='grow truncate text-sm font-medium'>{mount.label}</span>
-      <StatusTag status={Gateway.status(mount)} />
+      {status && <StatusTag status={Gateway.status(mount)} />}
     </div>
     <div className='truncate text-xs text-fg-subtle'>{mount.source}</div>
     {children}
@@ -236,12 +238,8 @@ const scopeLabel = (model: AccessModel, scope: Scope): string => {
   }
 };
 
-const SCOPE_ICONS: Readonly<Record<Scope['kind'], string>> = {
-  resource: 'ph--folder--regular',
-  type: 'ph--cube--regular',
-  facet: 'ph--stack--regular',
-  object: 'ph--dot-outline--regular',
-};
+/** The one glyph that stands for a permission, whatever it covers. */
+const PERMISSION_ICON = 'ph--key--regular';
 
 type GrantCardProps = { model: AccessModel; holding: Holding };
 
@@ -288,12 +286,6 @@ export const GrantCard = ({ model, holding: { grant, scope, definitions, held } 
 const verbOf = ({ definitions }: Holding): 'read' | 'write' | 'call' =>
   !definitions.every(isReadPermission) ? 'write' : definitions.some(isDataPermission) ? 'read' : 'call';
 
-const VERB_HUES: Readonly<Record<ReturnType<typeof verbOf>, Tag.TagHue>> = {
-  read: 'sky',
-  write: 'amber',
-  call: 'neutral',
-};
-
 export type GrantPillProps = GrantCardProps & { onGoto: (goto: Goto) => void };
 
 /** One grant as a pill, whose card opens on hover or focus and which leads to what it covers. */
@@ -314,8 +306,8 @@ export const GrantPill = ({ model, holding, onGoto }: GrantPillProps) => {
           data-verb={verb}
           onClick={() => goto && onGoto(goto)}
         >
-          <Tag.Tag hue={VERB_HUES[verb]} classNames='max-w-full gap-1'>
-            <Icon.Icon icon={SCOPE_ICONS[scope.kind]} size='xs' classNames='shrink-0' />
+          <Tag.Tag hue='neutral' classNames='min-w-0 max-w-full gap-1'>
+            <Icon.Icon icon={PERMISSION_ICON} size='xs' classNames='shrink-0' />
             <span className='truncate'>
               {verb} · {scopeLabel(model, scope)}
             </span>
@@ -328,6 +320,19 @@ export const GrantPill = ({ model, holding, onGoto }: GrantPillProps) => {
     </HoverCard.Root>
   );
 };
+
+export type VerdictProps = { allowed: boolean; title?: string };
+
+/** The answer to a check as a plain mark, so that it is not taken for a permission. */
+export const Verdict = ({ allowed, title = allowed ? 'Allowed' : 'Denied' }: VerdictProps) => (
+  <span className='flex shrink-0' role='img' aria-label={title} title={title}>
+    <Icon.Icon
+      icon={allowed ? 'ph--check--regular' : 'ph--x--regular'}
+      size='xs'
+      classNames={allowed ? 'text-success-text' : 'text-error-text'}
+    />
+  </span>
+);
 
 /** The name of a service operation, whose card says what it does and what it requires of its caller. */
 export const OperationName = ({ operation }: { operation: Gateway.ServiceOperation }) => (

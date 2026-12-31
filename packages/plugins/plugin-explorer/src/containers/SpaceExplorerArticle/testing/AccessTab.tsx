@@ -52,6 +52,7 @@ import {
   StatusTag,
   SYSTEM_LABELS,
   SystemGlyph,
+  Verdict,
   groupName,
   resourceName,
   shortName,
@@ -75,36 +76,26 @@ type AnswerProps = {
   model: AccessModel;
   actor: Actor;
   result: Check.Result;
-  unavailable?: boolean;
   /** Which of the checks refused, where more than one was made. */
   denial?: string;
   onGoto: (goto: Goto) => void;
 };
 
 /** The answer of a check: the grant that allows it, or a refusal that says why on hover. */
-const Answer = ({ model, actor, result, unavailable, denial = '', onGoto }: AnswerProps) => {
+const Answer = ({ model, actor, result, denial = '', onGoto }: AnswerProps) => {
   if (Check.isAllowed(result)) {
     const [grant] = result.chain;
     const holding = grant && holdingOf(model, actor, grant);
     return (
       <Flex gap='xs' align='center' classNames='min-w-0' data-answer='allowed'>
-        <Tag.Tag hue='success' classNames='shrink-0'>
-          allowed
-        </Tag.Tag>
-        {unavailable && (
-          <Tag.Tag hue='error' classNames='shrink-0' title='The gateway has no credential the service still takes'>
-            not callable
-          </Tag.Tag>
-        )}
+        <Verdict allowed />
         {holding && <GrantPill model={model} holding={holding} onGoto={onGoto} />}
       </Flex>
     );
   }
   return (
     <Flex align='center' classNames='min-w-0' data-answer='denied'>
-      <Tag.Tag hue='error' classNames='shrink-0' title={`${denial}${Check.describeReason(result.reason)}`}>
-        denied
-      </Tag.Tag>
+      <Verdict allowed={false} title={`Denied: ${denial}${Check.describeReason(result.reason)}`} />
     </Flex>
   );
 };
@@ -320,7 +311,7 @@ const Services = ({ model, actor, holders, onGoto }: ServicesProps) => (
                 key={operation.name}
                 className={
                   actor
-                    ? 'grid grid-cols-[9.5rem_6rem_minmax(0,1fr)] items-center gap-x-2'
+                    ? 'grid grid-cols-[minmax(0,10rem)_7rem_minmax(0,1fr)] items-center gap-x-2'
                     : 'flex min-w-0 items-center'
                 }
                 data-testid='company.access.operation'
@@ -338,7 +329,6 @@ const Services = ({ model, actor, holders, onGoto }: ServicesProps) => (
                       model={model}
                       actor={actor}
                       result={shown.answer}
-                      unavailable={shown.status === 'disconnected'}
                       denial={
                         shown.requirements.every(({ result }) => Check.isAllowed(result))
                           ? `the call is allowed, the data is not (/data/${operation.effect}): `
