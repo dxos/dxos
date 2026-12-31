@@ -98,6 +98,22 @@ export const Browser: Story = {
   },
 };
 
+/** The schema beside the database is joined by relations, or by operations once its toggle is pressed. */
+export const Layers: Story = {
+  tags: TEST_ONLY,
+  play: async ({ canvasElement }) => {
+    const pane = within(await within(canvasElement).findByTestId('deck.companion', undefined, LOAD));
+    const kinetic = await pane.findByTestId('explorer.layer.kinetic', undefined, LOAD);
+    await waitFor(() => expect(pane.getByTestId('explorer.schema-companion.type')).toHaveTextContent('Person'), LOAD);
+    // The picker shows the icon of the type, as the browser's does.
+    await expect(pane.getByTestId('explorer.schema-companion.type').querySelector('svg')).not.toBeNull();
+    await expect(pane.queryAllByText('Find people')).toHaveLength(0);
+    await userEvent.click(kinetic);
+    await waitFor(() => expect(pane.getAllByText('Find people').length).toBeGreaterThan(0), LOAD);
+    await expect(kinetic).toHaveAttribute('aria-checked', 'true');
+  },
+};
+
 export const Navigator: Story = {
   args: { view: 'navigator' },
 };

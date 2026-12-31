@@ -16,7 +16,6 @@ import * as Input from '@dxos/react-ui/Input';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as ScrollContainer from '@dxos/react-ui/ScrollContainer';
-import * as Select from '@dxos/react-ui/Select';
 import * as Status from '@dxos/react-ui/Status';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Util from '@dxos/react-ui/Util';
@@ -24,6 +23,7 @@ import * as Util from '@dxos/react-ui/Util';
 import { translationKey } from '#translations';
 
 import { DEFAULT_ICON, ObjectCard } from '../ObjectCard/index.ts';
+import { OptionPicker } from '../Pickers/OptionPicker.tsx';
 import { getTypeRefs, readRefTargets } from '../SchemaBrowser/index.ts';
 import {
   type BrowserColumn as BrowserColumnState,
@@ -311,7 +311,8 @@ const SourcePicker = ({ types, contextTypenames, value, onValueChange }: SourceP
         ? t(`object-card.${end}.label`)
         : label;
   const groups = GROUPS.map((group) => ({
-    group,
+    key: group,
+    label: t(`object-browser.group.${group}.label`),
     items: options
       .filter((option) => option.group === group)
       .map((option) => ({
@@ -323,34 +324,20 @@ const SourcePicker = ({ types, contextTypenames, value, onValueChange }: SourceP
   })).filter(({ items }) => items.length > 0);
 
   return (
-    <Select.Root
+    <OptionPicker
       classNames='grow'
-      items={groups.flatMap(({ items }) => items)}
-      value={value === undefined ? [] : [value]}
-      onValueChange={({ value: [id] }) => {
+      groups={groups}
+      value={value}
+      onValueChange={(id) => {
         const option = options.find((option) => option.id === id);
         if (option) {
           onValueChange(option.source);
         }
       }}
-    >
-      <Select.Trigger
-        classNames='w-full'
-        aria-label={t('object-browser.type.label')}
-        placeholder={t('object-browser.type.placeholder')}
-        data-testid='object-browser.type'
-      />
-      <Select.Content>
-        {groups.map(({ group, items }) => (
-          <Select.ItemGroup key={group}>
-            <Select.ItemGroupLabel>{t(`object-browser.group.${group}.label`)}</Select.ItemGroupLabel>
-            {items.map((item) => (
-              <Select.Item key={item.value} item={item} />
-            ))}
-          </Select.ItemGroup>
-        ))}
-      </Select.Content>
-    </Select.Root>
+      label={t('object-browser.type.label')}
+      placeholder={t('object-browser.type.placeholder')}
+      data-testid='object-browser.type'
+    />
   );
 };
 

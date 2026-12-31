@@ -13,13 +13,12 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Operation from '@dxos/compute/Operation';
 import { type Database } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { type SchemaBrowserView, type SchemaGraphLayer } from '@dxos/react-ui-explorer';
+import { LayerToggle, OptionPicker, type SchemaBrowserView, type SchemaGraphLayer } from '@dxos/react-ui-explorer';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as Select from '@dxos/react-ui/Select';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
@@ -31,12 +30,6 @@ import { SpaceSchema } from './SpaceSchema.tsx';
 
 /** The one item of the toggle that makes the boxes list their fields. */
 const DETAILED = 'detailed';
-
-/** What the lines may be, with the icon of each. */
-const LAYERS: { value: SchemaGraphLayer; icon: string }[] = [
-  { value: 'semantic', icon: 'ph--share-network--regular' },
-  { value: 'kinetic', icon: 'ph--function--regular' },
-];
 
 const SCOPE_ICONS: Record<TypeScope, string> = {
   populated: 'ph--funnel--regular',
@@ -106,16 +99,7 @@ export const OntologyArticle = ({ role, attendableId, db }: OntologyArticleProps
   const [layerState, setLayerState] = useOntologyLayer(attendableId);
   const layer: SchemaGraphLayer = layerState.layer ?? 'semantic';
   const operations = useOperationSignatures();
-  const handleLayerChange = useCallback(
-    (value: string) => {
-      const next = LAYERS.find((layer) => layer.value === value)?.value;
-      // One of the two is always on, so pressing the one that is on changes nothing.
-      if (next) {
-        setLayerState({ layer: next });
-      }
-    },
-    [setLayerState],
-  );
+  const handleLayerChange = useCallback((layer: SchemaGraphLayer) => setLayerState({ layer }), [setLayerState]);
 
   // What the diagram shows where the viewer has not chosen, which depends on how many types it draws.
   const [detailed, setDetailed] = useState<boolean>();
@@ -176,18 +160,7 @@ export const OntologyArticle = ({ role, attendableId, db }: OntologyArticleProps
               }
               data-testid='explorer.schema-search'
             />
-            <Toolbar.ToggleGroup type='single' value={layer} onValueChange={handleLayerChange}>
-              {LAYERS.map(({ value, icon }) => (
-                <ToggleGroup.Item
-                  key={value}
-                  value={value}
-                  icon={icon}
-                  iconOnly
-                  label={t(`layer.${value}.label`)}
-                  data-testid={`explorer.layer.${value}`}
-                />
-              ))}
-            </Toolbar.ToggleGroup>
+            <LayerToggle value={layer} onValueChange={handleLayerChange} />
             <Toolbar.ToggleGroup
               type='multiple'
               value={detailed ? [DETAILED] : []}
@@ -201,14 +174,14 @@ export const OntologyArticle = ({ role, attendableId, db }: OntologyArticleProps
                 data-testid='explorer.schema-detailed'
               />
             </Toolbar.ToggleGroup>
-            <Select.Root items={scopes} value={[scope]} onValueChange={({ value }) => handleScopeChange(value[0])}>
-              <Select.Trigger fixed aria-label={t('type-scope.label')} data-testid='explorer.type-scope' />
-              <Select.Content>
-                {scopes.map((item) => (
-                  <Select.Item key={item.value} item={item} />
-                ))}
-              </Select.Content>
-            </Select.Root>
+            <OptionPicker
+              fixed
+              items={scopes}
+              value={scope}
+              onValueChange={handleScopeChange}
+              label={t('type-scope.label')}
+              data-testid='explorer.type-scope'
+            />
           </Toolbar.Root>
         </Panel.Header>
       )}

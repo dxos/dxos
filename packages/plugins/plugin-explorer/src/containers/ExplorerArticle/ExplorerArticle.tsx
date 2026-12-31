@@ -13,6 +13,7 @@ import {
   type ExplorerArticleVariant,
   GraphQuery,
   ObjectNavigatorView,
+  OptionPicker,
   VARIANTS,
   Visualization,
   isVariant,
@@ -22,7 +23,6 @@ import { useQueryBuilder } from '@dxos/react-ui-query';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as Select from '@dxos/react-ui/Select';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
@@ -194,14 +194,14 @@ export const ExplorerArticle = ({
                 onSelect={handleSearchSelect}
               />
             )}
-            <Select.Root items={views} value={[selected]} onValueChange={({ value }) => handleVariantChange(value[0])}>
-              <Select.Trigger fixed aria-label={t('view.label')} data-testid='explorer.view' />
-              <Select.Content>
-                {views.map((item) => (
-                  <Select.Item key={item.value} item={item} />
-                ))}
-              </Select.Content>
-            </Select.Root>
+            <OptionPicker
+              fixed
+              items={views}
+              value={selected}
+              onValueChange={handleVariantChange}
+              label={t('view.label')}
+              data-testid='explorer.view'
+            />
           </Toolbar.Root>
         </Panel.Header>
       )}

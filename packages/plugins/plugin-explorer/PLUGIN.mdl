@@ -486,6 +486,7 @@ feat F-11: Companions
   req F-11.3: A space's Ontology node has no Schema companion, and no Operations companion while its lines are operations; its Explorer node has no Database companion.
   req F-11.4: Beside a node of a space the article and the companions are on one type: a type chosen in the schema, in the article or in the companion, is the type the object browser lists, and the type the first column lists is the one the schema companion has in the middle.
   req F-11.5: The Database companion shows one column at a time, with buttons beside the type picker for the column before and after.
+  req F-11.7: A toggle in the Schema companion, to the right of its type picker, joins the types by relations or by operations.
   req F-11.6:
     when: the browse button of the type in the Schema companion is pressed
     then: the Database companion opens on that type
@@ -1481,6 +1482,13 @@ decision D-98: The layer an Ontology is on is kept apart from the rest of the vi
   for: user:richburdon
   affects: [OntologyArticle, F-11.3]
   why: The app graph reads the layer to leave out the Operations companion, and it is loaded where there is no window; the aspect of the whole place takes its schema from components.
+```
+
+```mdl
+decision D-99: The Schema companion has the toggle between relations and operations, to the right of its type picker, and the picker shows each type's icon. The pickers and the toggle are components of `@dxos/react-ui-explorer` (OptionPicker, TypePicker, LayerToggle) that the articles, the companions and the object browser share.
+  date: 2026-12-31
+  by: user:richburdon
+  affects: [SchemaCompanion, OntologyArticle, ExplorerArticle, ObjectBrowser]
 ```
 
 ## Appendix: Extension Definitions

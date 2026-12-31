@@ -6,11 +6,18 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useMemo } from 'react';
 
-import { type Database, Obj } from '@dxos/echo';
-import { SchemaGraph, countTypes, createSchemaModel, getLargestType, shortTypename } from '@dxos/react-ui-explorer';
+import { type Database, Obj, Type } from '@dxos/echo';
+import {
+  LayerToggle,
+  SchemaGraph,
+  type SchemaGraphLayer,
+  TypePicker,
+  countTypes,
+  createSchemaModel,
+  getLargestType,
+} from '@dxos/react-ui-explorer';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as Select from '@dxos/react-ui/Select';
 import * as Status from '@dxos/react-ui/Status';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
@@ -19,7 +26,9 @@ import {
   type TypeScope,
   getBrowsedTypename,
   useExplorerViewState,
+  useOntologyLayer,
   useOpenCompanion,
+  useOperationSignatures,
   useSpaceTypes,
 } from '#hooks';
 
@@ -66,14 +75,18 @@ export const SchemaCompanion = ({ role = 'article', attendableId, subject, db: d
     [handleSelect, openCompanion],
   );
   // A relation that is only a line between two types has no box to stand in the middle.
-  const items = useMemo(
-    () =>
-      createSchemaModel(types).entities.map(({ typename }) => ({ value: typename, label: shortTypename(typename) })),
-    [types],
-  );
+  const boxed = useMemo(() => {
+    const typenames = new Set(createSchemaModel(types).entities.map(({ typename }) => typename));
+    return types.filter((type) => typenames.has(Type.getTypename(type)));
+  }, [types]);
 
   // The type that was chosen may be one the scope has since left out.
-  const known = selected !== undefined && items.some(({ value }) => value === selected);
+  const known = selected !== undefined && boxed.some((type) => Type.getTypename(type) === selected);
+
+  const [layerState, setLayerState] = useOntologyLayer(attendableId);
+  const layer: SchemaGraphLayer = layerState.layer ?? 'semantic';
+  const handleLayerChange = useCallback((layer: SchemaGraphLayer) => setLayerState({ layer }), [setLayerState]);
+  const operations = useOperationSignatures();
 
   if (!db) {
     return null;
@@ -83,23 +96,16 @@ export const SchemaCompanion = ({ role = 'article', attendableId, subject, db: d
     <Panel.Root role={role}>
       <Panel.Header>
         <Toolbar.Root>
-          <Select.Root
-            items={items}
-            value={known ? [selected] : []}
-            onValueChange={({ value }) => value[0] && handleSelect(value[0])}
-          >
-            <Select.Trigger
-              classNames='grow'
-              aria-label={t('schema-companion.type.label')}
-              placeholder={t('schema-companion.type.placeholder')}
-              data-testid='explorer.schema-companion.type'
-            />
-            <Select.Content>
-              {items.map((item) => (
-                <Select.Item key={item.value} item={item} />
-              ))}
-            </Select.Content>
-          </Select.Root>
+          <TypePicker
+            classNames='grow'
+            types={boxed}
+            value={known ? selected : undefined}
+            onValueChange={handleSelect}
+            label={t('schema-companion.type.label')}
+            placeholder={t('schema-companion.type.placeholder')}
+            data-testid='explorer.schema-companion.type'
+          />
+          <LayerToggle value={layer} onValueChange={handleLayerChange} />
         </Toolbar.Root>
       </Panel.Header>
       <Panel.Body>
@@ -109,6 +115,8 @@ export const SchemaCompanion = ({ role = 'article', attendableId, subject, db: d
             classNames='dx-base-surface h-full'
             types={types}
             typename={selected}
+            layer={layer}
+            operations={operations}
             counts={counts}
             onSelect={handleSelect}
             onOpen={handleOpen}
