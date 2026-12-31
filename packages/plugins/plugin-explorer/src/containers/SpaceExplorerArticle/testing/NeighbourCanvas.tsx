@@ -22,15 +22,11 @@ import {
   useCanvasNavigation,
 } from '@dxos/react-ui-canvas';
 import * as Card from '@dxos/react-ui/Card';
-import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import { type Node, type Point, type Scene, type Size, linkMarkers, nodeBase } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
-import { describeType } from '#components';
-
-import { COMPANY_TYPES } from './company.ts';
-import { shortName } from './parts.tsx';
+import { ObjectRow, shortName } from './parts.tsx';
 import { type Neighbour } from './view.ts';
 
 const CARD_KIND = 'neighbour-card';
@@ -171,7 +167,6 @@ const CardView = ({ node }: NodeViewProps) => {
     return null;
   }
   const { id, typename, title } = entity;
-  const { icon, hue, name } = describeType(COMPANY_TYPES, typename);
   const handleSelect = () => onSelect?.({ id, typename });
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -199,11 +194,7 @@ const CardView = ({ node }: NodeViewProps) => {
       })}
     >
       <Flex align='center' gap='sm' classNames='h-full px-2'>
-        <Icon.Icon icon={icon ?? 'ph--cube--regular'} hue={hue} />
-        <div className='min-w-0 grow' title={title}>
-          <div className='truncate text-xs font-medium leading-4'>{title}</div>
-          <div className='truncate text-xs leading-4 text-fg-subtle'>{name}</div>
-        </div>
+        <ObjectRow typename={typename} title={title} />
       </Flex>
     </Card.Root>
   );

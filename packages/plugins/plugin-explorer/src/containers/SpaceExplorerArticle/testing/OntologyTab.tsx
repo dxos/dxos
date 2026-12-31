@@ -20,7 +20,7 @@ import * as Gateway from './Gateway.ts';
 import { type Explain, ItemView, type Selection } from './ItemView.tsx';
 import { type Mount } from './mapping.ts';
 import { MOUNTS, SOURCES } from './mounts.ts';
-import { ActorAvatar, Section, ServiceCard, StatusTag, shortName } from './parts.tsx';
+import { ActorPill, CredentialRow, FacetRow, Section, ServiceCard } from './parts.tsx';
 import { type Goto, type Reader, type View } from './view.ts';
 
 export type OntologyTabProps = {
@@ -62,15 +62,14 @@ const TypeReaders = ({ typename, readers, onActor }: TypeReadersProps) => {
   return (
     <Flex align='center' classNames='shrink-0 -space-x-1' data-testid='company.readers' data-typename={typename}>
       {shown.map(({ actor, visible, total }) => (
-        <button
+        <ActorPill
           key={actor.id}
-          className='flex rounded-full'
-          title={`${actor.name} reads ${visible === total ? 'all' : `${visible} of ${total}`}`}
-          data-testid='company.reader-face'
-          onClick={(event) => open(event, actor.id)}
-        >
-          <ActorAvatar actor={actor} size='xs' partial={visible < total} />
-        </button>
+          actor={actor}
+          note={`Reads ${visible === total ? 'all' : `${visible} of ${total}`}`}
+          partial={visible < total}
+          testId='company.reader-face'
+          onSelect={(event) => open(event, actor.id)}
+        />
       ))}
       {sorted.length > shown.length && (
         <span
@@ -113,7 +112,7 @@ const contributionsOf = ({ types, facets = [] }: Mount) => [
       table,
       typename,
       kind: 'facet' as const,
-      name: `${typeName(typename)} · ${shortName(facet)}`,
+      name: facet,
     })),
     ...relations.map((relation) => ({
       table,
@@ -126,7 +125,7 @@ const contributionsOf = ({ types, facets = [] }: Mount) => [
     table,
     typename: of,
     kind: 'facet' as const,
-    name: `${typeName(of)} · ${shortName(facet)}`,
+    name: facet,
   })),
 ];
 
@@ -187,22 +186,19 @@ const MountsRail = ({ model, mount: selected, onMountChange, onCredential, onBro
                     <span className='shrink-0 font-mono text-fg-subtle'>{table}</span>
                     <Icon.Icon icon='ph--arrow-right--regular' size='xs' classNames='text-fg-subtle' />
                     <Icon.Icon icon={CONTRIBUTION_ICONS[kind]} size='xs' />
-                    <span className='truncate'>{name}</span>
+                    {kind === 'facet' ? <FacetRow id={name} /> : <span className='truncate'>{name}</span>}
                   </button>
                 </li>
               ))}
             </ul>
             {credential && (
-              <button
-                className='mt-2 flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 text-start text-xs hover:bg-hover-surface'
-                data-testid='company.mount.credential'
-                title='Show in the vault'
-                onClick={() => onCredential(credential.id)}
-              >
-                <Icon.Icon icon='ph--vault--regular' size='xs' classNames='text-fg-subtle' />
-                <span className='grow truncate'>{credential.label}</span>
-                <StatusTag status={credential.status} />
-              </button>
+              <div className='pt-2'>
+                <CredentialRow
+                  credential={credential}
+                  testId='company.mount.credential'
+                  onSelect={() => onCredential(credential.id)}
+                />
+              </div>
             )}
           </Section>
         )}

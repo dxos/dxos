@@ -26,18 +26,14 @@ export type OperationField = {
   optional: boolean;
 };
 
-/** An operation that takes or gives a type. */
-export type TypeOperation = {
+/** An operation as a reader is told of it. */
+export type OperationDescription = {
   key: string;
   name: string;
   description?: string;
   icon?: string;
   /** The name of the plugin that contributes it. */
   plugin?: string;
-  /** Whether the type is in what the operation takes. */
-  input: boolean;
-  /** Whether the type is in what the operation gives. */
-  output: boolean;
   /** The fields of what it takes; none when that is not a struct. */
   inputs: OperationField[];
   /** The fields of what it gives; none when that is not a struct. */
@@ -46,6 +42,14 @@ export type TypeOperation = {
   inputType: string;
   /** What it gives, as one type. */
   outputType: string;
+};
+
+/** An operation that takes or gives a type. */
+export type TypeOperation = OperationDescription & {
+  /** Whether the type is in what the operation takes. */
+  input: boolean;
+  /** Whether the type is in what the operation gives. */
+  output: boolean;
 };
 
 const typenameOf = (ast: SchemaAST.AST): string | undefined => Annotation.getTypeAnnotation(Schema.make(ast))?.typename;
@@ -167,32 +171,46 @@ export const getSchemaTypenames = (root: SchemaAST.AST): ReadonlySet<string> => 
 
 const ANY_OBJECT = Annotation.getTypeAnnotation(Obj.Unknown)?.typename;
 
+/** What an operation's definition tells a reader. */
+export const describeOperation = ({ meta, input, output, plugin }: OperationSignature): OperationDescription => {
+  const key = String(meta.key);
+  return {
+    key,
+    name: meta.name ?? key.split('.').at(-1) ?? key,
+    ...(meta.description && { description: meta.description }),
+    ...(meta.icon && { icon: meta.icon }),
+    ...(plugin && { plugin }),
+    inputs: getOperationFields(input.ast),
+    outputs: getOperationFields(output.ast),
+    inputType: describeOperationType(input.ast),
+    outputType: describeOperationType(output.ast),
+  };
+};
+
+/** A field as `since?: string`. */
+export const describeField = ({ name, type, optional }: OperationField): string =>
+  `${name}${optional ? '?' : ''}: ${type}`;
+
+/** What an operation gives, a struct by its fields. */
+export const describeOutput = ({ outputs, outputType }: Pick<OperationDescription, 'outputs' | 'outputType'>): string =>
+  outputs.length > 0 ? `{ ${outputs.map(describeField).join(', ')} }` : outputType;
+
+/** What an operation takes and gives, as `(repo: Ref<Repo>) → PullRequest[]`. */
+export const describeSignature = (operation: OperationDescription): string =>
+  `(${operation.inputs.map(describeField).join(', ')}) → ${describeOutput(operation)}`;
+
 /** The operations whose input or output names the type, by name. */
 export const getTypeOperations = (typename: string, definitions: readonly OperationSignature[]): TypeOperation[] => {
   const keys = new Set<string>();
-  const operations = definitions.flatMap(({ meta, input, output, plugin }): TypeOperation[] => {
-    const key = String(meta.key);
-    const taken = getSchemaTypenames(input.ast).has(typename);
-    const given = getSchemaTypenames(output.ast).has(typename);
-    if ((!taken && !given) || keys.has(key)) {
+  const operations = definitions.flatMap((definition): TypeOperation[] => {
+    const key = String(definition.meta.key);
+    const input = getSchemaTypenames(definition.input.ast).has(typename);
+    const output = getSchemaTypenames(definition.output.ast).has(typename);
+    if ((!input && !output) || keys.has(key)) {
       return [];
     }
     keys.add(key);
-    return [
-      {
-        key,
-        name: meta.name ?? key.split('.').at(-1) ?? key,
-        ...(meta.description && { description: meta.description }),
-        ...(meta.icon && { icon: meta.icon }),
-        ...(plugin && { plugin }),
-        input: taken,
-        output: given,
-        inputs: getOperationFields(input.ast),
-        outputs: getOperationFields(output.ast),
-        inputType: describeOperationType(input.ast),
-        outputType: describeOperationType(output.ast),
-      },
-    ];
+    return [{ ...describeOperation(definition), input, output }];
   });
   return operations.toSorted(
     (first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key),

@@ -80,7 +80,12 @@ const service = (mount: ServiceName, methods: readonly Method[]): ServiceOperati
   return methods.map((method) => {
     const { name, description, argument, resources, input, about, gives, facet, effect = 'read' } = method;
     const definition = Operation.make({
-      meta: { key: DXN.make(`io.alienlabs.operation.${mount}.${name}`), name, description },
+      meta: {
+        key: DXN.make(`io.alienlabs.operation.${mount}.${name}`),
+        name,
+        description,
+        icon: effect === 'write' ? 'ph--pencil-simple--regular' : 'ph--eye--regular',
+      },
       input: Schema.Struct(input),
       output: outputOf(method),
     }).pipe(

@@ -16,7 +16,7 @@ import { type AccessModel, type Actor } from './access.ts';
 import { type CompanyObject } from './company.ts';
 import * as Gateway from './Gateway.ts';
 import { isVisible } from './handlers.ts';
-import { OperationLine, RAIL, ROWS, Section, ServiceTag, Verdict } from './parts.tsx';
+import { CompanyOperationRow, RAIL, ROWS, Section, ServicePill, Verdict } from './parts.tsx';
 import { explainVerb, verbByKey } from './verbs.ts';
 import { type View, titleIn } from './view.ts';
 
@@ -108,7 +108,7 @@ export const ObjectOperations = ({ model, actor, view, object }: ObjectOperation
     >
       {operations.length === 0 && <p className='text-xs text-fg-subtle'>No operation takes this type.</p>}
       {operations.map(({ definition, operation }) => (
-        <OperationRow
+        <OfferRow
           key={operation.key}
           definition={definition}
           operation={operation}
@@ -121,9 +121,9 @@ export const ObjectOperations = ({ model, actor, view, object }: ObjectOperation
   );
 };
 
-type OperationRowProps = Taking & { object: CompanyObject; title: string; offer: Offer };
+type OfferRowProps = Taking & { object: CompanyObject; title: string; offer: Offer };
 
-const OperationRow = ({ definition, operation, object, title, offer }: OperationRowProps) => {
+const OfferRow = ({ definition, operation, object, title, offer }: OfferRowProps) => {
   const { verdict, obstacle, run } = offer;
   const [result, setResult] = useState<Result>();
   const service = Gateway.operationByKey(operation.key);
@@ -137,7 +137,11 @@ const OperationRow = ({ definition, operation, object, title, offer }: Operation
     >
       <div className='col-span-2 flex min-w-0 items-center gap-2 py-0.5'>
         <div className='min-w-0 grow'>
-          <OperationLine operation={definition} service={service} filled={filled && { argument: filled.name, title }} />
+          <CompanyOperationRow
+            operation={definition}
+            service={service}
+            filled={filled && { argument: filled.name, title }}
+          />
         </div>
         {verdict && (
           <Verdict
@@ -158,7 +162,7 @@ const OperationRow = ({ definition, operation, object, title, offer }: Operation
           </Button.Root>
         </span>
       </div>
-      <div className={RAIL}>{service && <ServiceTag name={service.mount} />}</div>
+      <div className={RAIL}>{service && <ServicePill name={service.mount} />}</div>
       {result && (
         <>
           <p

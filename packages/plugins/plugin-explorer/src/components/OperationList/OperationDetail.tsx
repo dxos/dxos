@@ -2,20 +2,24 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { Fragment } from 'react';
+import React, { Fragment, type ReactNode } from 'react';
 
 import { Form } from '@dxos/react-ui-form';
 import * as Hooks from '@dxos/react-ui/Hooks';
 
 import { ExplorerNamespace } from '../../namespace.ts';
-import { type OperationField, type TypeOperation } from '../SchemaDiagram/index.ts';
+import { type OperationDescription, type OperationField } from '../SchemaDiagram/index.ts';
 
 export type OperationDetailProps = {
-  operation: TypeOperation;
+  operation: OperationDescription;
+  /** The service it runs through, where one stands behind it. */
+  service?: ReactNode;
+  /** The permissions it requires of its caller. */
+  permissions?: ReactNode;
 };
 
 /** What an operation is and what it takes and gives, laid out as a form that is only read. */
-export const OperationDetail = ({ operation }: OperationDetailProps) => {
+export const OperationDetail = ({ operation, service, permissions }: OperationDetailProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const { key, name, plugin, description, inputs, outputs, inputType, outputType } = operation;
   return (
@@ -32,6 +36,16 @@ export const OperationDetail = ({ operation }: OperationDetailProps) => {
             {plugin && (
               <Form.Field label={t('operations.plugin.label')}>
                 <span className='truncate'>{plugin}</span>
+              </Form.Field>
+            )}
+            {service && (
+              <Form.Field label={t('operations.service.label')}>
+                <div className='flex min-w-0 flex-wrap gap-1'>{service}</div>
+              </Form.Field>
+            )}
+            {permissions && (
+              <Form.Field label={t('operations.permissions.label')}>
+                <div className='flex min-w-0 flex-wrap gap-1'>{permissions}</div>
               </Form.Field>
             )}
           </Form.FieldSet>

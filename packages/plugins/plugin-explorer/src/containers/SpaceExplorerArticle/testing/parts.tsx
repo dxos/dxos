@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { Fragment, type PropsWithChildren, type ReactNode } from 'react';
+import React, { Fragment, type MouseEvent, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Avatar from '@dxos/react-ui/Avatar';
@@ -12,7 +12,7 @@ import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
 
-import { type OperationField, describeOperationType, getOperationFields } from '#components';
+import { OperationDetail, OperationRow, type OperationRowProps, describeOperation, describeType } from '#components';
 
 import {
   type AccessModel,
@@ -25,11 +25,15 @@ import {
   findActor,
   findGroup,
   findResource,
+  holdingsOf,
   isDataPermission,
   isReadPermission,
+  membersOf,
 } from './access.ts';
-import { type CredentialStatus } from './credentials.ts';
+import { COMPANY_TYPES, FACETS } from './company.ts';
+import { type Credential, type CredentialStatus } from './credentials.ts';
 import * as Gateway from './Gateway.ts';
+import { type Group } from './halo.ts';
 import { type Mount, type Origin } from './mapping.ts';
 import { MOUNTS } from './mounts.ts';
 import { type Goto, gotoOf, nameOf } from './view.ts';
@@ -62,7 +66,7 @@ const KIND_HUES: Readonly<Record<ActorKind, Avatar.RootProps['hue']>> = {
   service: 'amber',
 };
 
-export type ActorAvatarProps = {
+type ActorAvatarProps = {
   actor: Actor;
   size?: Avatar.RootProps['size'];
   /** Drawn as an outline, for one who reads some of a thing and not all of it. */
@@ -70,7 +74,7 @@ export type ActorAvatarProps = {
 };
 
 /** An actor's face: initials for a person, a glyph for an agent or a service. */
-export const ActorAvatar = ({ actor, size = 'sm', partial }: ActorAvatarProps) => (
+const ActorAvatar = ({ actor, size = 'md', partial }: ActorAvatarProps) => (
   <Avatar.Root
     size={size}
     fallback={actor.name}
@@ -85,38 +89,214 @@ export const ActorAvatar = ({ actor, size = 'sm', partial }: ActorAvatarProps) =
   />
 );
 
-const MOUNT_ICONS = new Map(MOUNTS.map(({ name, icon }) => [name, icon]));
+type DescribedProps = { card: ReactNode; children: ReactElement };
 
-/** What each service is called; the graph is none. */
-export const SYSTEM_LABELS: ReadonlyMap<string, string> = new Map(MOUNTS.map(({ name, label }) => [name, label]));
-
-export const SystemGlyph = ({ system }: { system: SystemName }) => (
-  <Icon.Icon
-    icon={MOUNT_ICONS.get(system) ?? 'ph--graph--regular'}
-    hue={SYSTEM_HUES[system]}
-    size='xs'
-    classNames='shrink-0'
-  />
+/** Opens a card on hover or focus of what it holds. */
+const Described = ({ card, children }: DescribedProps) => (
+  <HoverCard.Root positioning={{ placement: 'bottom-start' }}>
+    <HoverCard.Trigger asChild>{children}</HoverCard.Trigger>
+    {/* The surface is as wide as what opens it unless it is held to a width of its own. */}
+    <HoverCard.Content arrow={false} classNames='w-80 min-w-0 max-w-80 p-0'>
+      {card}
+    </HoverCard.Content>
+  </HoverCard.Root>
 );
 
-/** A service by its glyph and name. */
-export const ServiceTag = ({ name, title }: { name: string; title?: string }) => (
+const HEAD = 'px-3 py-2';
+
+const ROW_BUTTON = 'flex w-full min-w-0 items-center rounded-sm px-1 py-0.5 text-start hover:bg-hover-surface';
+
+export type ActorCardProps = {
+  actor: Actor;
+  /** What is said of the actor where the card is opened. */
+  note?: string;
+};
+
+/** All there is to say of who an actor is. */
+export const ActorCard = ({ actor, note }: ActorCardProps) => {
+  const lender = findActor(actor.actsFor);
+  return (
+    <Flex gap='sm' align='center' classNames={HEAD} data-testid='company.actor.card'>
+      <ActorAvatar actor={actor} />
+      <div className='min-w-0 grow'>
+        <div className='truncate text-sm font-medium'>{actor.name}</div>
+        <div className='truncate text-xs text-fg-subtle'>
+          {KIND_LABELS[actor.kind]} · {actor.title}
+          {lender ? ` · acts for ${lender.name}` : ''}
+        </div>
+        <div className='truncate font-mono text-xs text-fg-subtle'>{actor.principal}</div>
+        {note && <div className='text-xs'>{note}</div>}
+      </div>
+    </Flex>
+  );
+};
+
+export type ActorPillProps = ActorCardProps & {
+  partial?: boolean;
+  onSelect?: (event: MouseEvent) => void;
+  testId?: string;
+};
+
+/** An actor as a face alone, whose card opens on hover or focus. */
+export const ActorPill = ({ actor, note, partial, onSelect, testId }: ActorPillProps) => (
+  <Described card={<ActorCard actor={actor} note={note} />}>
+    <button className='flex rounded-full' data-testid={testId} onClick={onSelect}>
+      <ActorAvatar actor={actor} size='xs' partial={partial} />
+    </button>
+  </Described>
+);
+
+export type ActorRowProps = {
+  actor: Actor;
+  /** Makes the row a control of its own, with the card on hover; a picker, whose item is the control, gives none. */
+  onSelect?: () => void;
+  testId?: string;
+};
+
+/** An actor in a list: the face beside the name and the title. */
+export const ActorRow = ({ actor, onSelect, testId }: ActorRowProps) => {
+  const content = (
+    <span className='flex min-w-0 items-center gap-3 py-0.5' data-testid='company.actor.row'>
+      <ActorAvatar actor={actor} />
+      <span className='min-w-0'>
+        <span className='block truncate'>{actor.name}</span>
+        <span className='block truncate text-fg-subtle'>{actor.title}</span>
+      </span>
+    </span>
+  );
+  return onSelect ? (
+    <Described card={<ActorCard actor={actor} />}>
+      <button className={ROW_BUTTON} data-testid={testId} onClick={onSelect}>
+        {content}
+      </button>
+    </Described>
+  ) : (
+    content
+  );
+};
+
+/** A number of things by name. */
+export const count = (total: number, one: string): string => `${total} ${one}${total === 1 ? '' : 's'}`;
+
+const SYSTEMS: readonly SystemName[] = ['directory', 'github', 'linear', 'slack', 'crm', 'graph'];
+
+/** The systems that hold a grant's resource, each once, in the order the mounts have. */
+export const systemsOf = (holdings: readonly Holding[]): SystemName[] => {
+  const reached = new Set(holdings.flatMap(({ scope }) => findResource(scope.resource)?.system ?? []));
+  return SYSTEMS.filter((system) => reached.has(system));
+};
+
+/** How many people are in a group at any depth, and how many groups are its direct members. */
+export const describeMembers = (group: Group): string => {
+  const groups = group.members.filter(findGroup).length;
+  const people = `${membersOf(group).length} ${membersOf(group).length === 1 ? 'person' : 'people'}`;
+  return groups > 0 ? `${people} · ${count(groups, 'group')}` : people;
+};
+
+/** What a group was given itself, without what the groups it is in were. */
+export const givenTo = (model: AccessModel, group: Group): Holding[] =>
+  holdingsOf(model, group).filter(({ held }) => held.kind !== 'group');
+
+/** All there is to say of what a group is. */
+export const GroupCard = ({ group }: { group: Group }) => (
+  <div className={HEAD} data-testid='company.group.card'>
+    <div className='truncate text-sm font-medium' data-testid='company.access.group'>
+      {group.name}
+    </div>
+    <div className='text-xs text-fg-subtle'>{group.description}</div>
+    <div className='truncate font-mono text-xs text-fg-subtle'>{group.principal}</div>
+  </div>
+);
+
+export type GroupRowProps = {
+  model: AccessModel;
+  group: Group;
+  /** The groups between it and the member it is listed for. */
+  through?: readonly string[];
+  selected?: boolean;
+  onSelect: () => void;
+  testId?: string;
+};
+
+/** A group in a list: its name, who is in it, and how many services it was given something of. */
+export const GroupRow = ({ model, group, through = [], selected, onSelect, testId }: GroupRowProps) => {
+  const services = systemsOf(givenTo(model, group)).filter((system) => system !== 'graph').length;
+  return (
+    <Described card={<GroupCard group={group} />}>
+      <button
+        className={`${ROW_BUTTON} gap-x-3 ${selected ? 'bg-hover-surface' : ''}`}
+        aria-pressed={selected}
+        data-testid={testId}
+        data-group={group.id}
+        onClick={onSelect}
+      >
+        <Icon.Icon icon='ph--users-three--regular' size='xs' classNames='shrink-0 text-fg-subtle' />
+        <span className='min-w-0 grow truncate'>
+          {group.name}
+          {through.length > 0 && (
+            <span className='text-fg-subtle'> through {through.map(groupName).join(', in ')}</span>
+          )}
+        </span>
+        <span className='w-36 shrink-0 text-end tabular-nums text-fg-subtle'>{describeMembers(group)}</span>
+        <span
+          className='w-16 shrink-0 text-end tabular-nums text-fg-subtle'
+          data-testid='company.access.group.services'
+        >
+          {count(services, 'service')}
+        </span>
+      </button>
+    </Described>
+  );
+};
+
+const MOUNT_ICONS = new Map(MOUNTS.map(({ name, icon }) => [name, icon]));
+
+/** What each system is called. */
+const SYSTEM_LABELS: ReadonlyMap<string, string> = new Map([
+  ...MOUNTS.map(({ name, label }) => [name, label] as const),
+  ['graph', 'Graph'],
+]);
+
+type ServiceTagProps = { name: string; title?: string };
+
+/** The look of a service's pill, bare where a card already holds it. */
+const ServiceTag = ({ name, title }: ServiceTagProps) => (
   <Tag.Tag hue={SYSTEM_HUES[name] ?? 'neutral'} classNames='shrink-0 gap-1' data-origin={name} title={title}>
-    <Icon.Icon icon={MOUNT_ICONS.get(name) ?? 'ph--database--regular'} size='xs' classNames='shrink-0' />
+    <Icon.Icon icon={MOUNT_ICONS.get(name) ?? 'ph--graph--regular'} size='xs' classNames='shrink-0' />
     <span>{SYSTEM_LABELS.get(name) ?? name}</span>
   </Tag.Tag>
 );
 
-/** Where a value came from: the graph, or a service, whose table and column the tag gives on hover. */
-export const OriginTag = ({ origin }: { origin: Origin }) =>
-  origin.kind === 'first-party' ? (
-    <Tag.Tag hue={SYSTEM_HUES.graph} classNames='shrink-0' data-origin='first-party' title='Written in the graph'>
-      first-party
-    </Tag.Tag>
+export type ServicePillProps = {
+  name: string;
+  /** What the service gave here, which its card says as well. */
+  note?: string;
+};
+
+/** A service, or the graph itself, by its glyph and name; a service's card opens on hover or focus. */
+export const ServicePill = ({ name, note }: ServicePillProps) => {
+  const mount = MOUNTS.find((entry) => entry.name === name);
+  return mount ? (
+    <Described
+      card={<ServiceCard mount={mount}>{note && <div className='break-words text-xs'>{note}</div>}</ServiceCard>}
+    >
+      <button className='flex shrink-0'>
+        <ServiceTag name={name} />
+      </button>
+    </Described>
   ) : (
-    <ServiceTag
+    <ServiceTag name={name} title={note} />
+  );
+};
+
+/** Where a value came from: the graph, or a service, whose table and column its card gives. */
+export const OriginPill = ({ origin }: { origin: Origin }) =>
+  origin.kind === 'first-party' ? (
+    <ServicePill name='graph' note='Written in the graph' />
+  ) : (
+    <ServicePill
       name={origin.mount}
-      title={`${origin.source}: table ${origin.table}${origin.column ? `, column ${origin.column}` : ''}`}
+      note={`From table ${origin.table}${origin.column ? `, column ${origin.column}` : ''}`}
     />
   );
 
@@ -250,6 +430,14 @@ const scopeLabel = (model: AccessModel, scope: Scope): string => {
 /** The one glyph that stands for a permission, whatever it covers. */
 const PERMISSION_ICON = 'ph--key--regular';
 
+/** The look of a permission's pill, bare where it is required and nobody holds it yet. */
+const PermissionTag = ({ label }: { label: string }) => (
+  <Tag.Tag hue='neutral' classNames='min-w-0 max-w-full gap-1' title={label}>
+    <Icon.Icon icon={PERMISSION_ICON} size='xs' classNames='shrink-0' />
+    <span className='truncate'>{label}</span>
+  </Tag.Tag>
+);
+
 type GrantCardProps = { model: AccessModel; holding: Holding };
 
 /** All there is to say of one grant: its commands, what they are on, how it is held and until when. */
@@ -315,12 +503,7 @@ export const GrantPill = ({ model, holding, onGoto }: GrantPillProps) => {
           data-verb={verb}
           onClick={() => goto && onGoto(goto)}
         >
-          <Tag.Tag hue='neutral' classNames='min-w-0 max-w-full gap-1'>
-            <Icon.Icon icon={PERMISSION_ICON} size='xs' classNames='shrink-0' />
-            <span className='truncate'>
-              {verb} · {scopeLabel(model, scope)}
-            </span>
-          </Tag.Tag>
+          <PermissionTag label={`${verb} · ${scopeLabel(model, scope)}`} />
         </button>
       </HoverCard.Trigger>
       <HoverCard.Content arrow={false} classNames='w-80 p-0'>
@@ -343,88 +526,123 @@ export const Verdict = ({ allowed, title = allowed ? 'Allowed' : 'Denied' }: Ver
   </span>
 );
 
-const describeField = ({ name, type, optional }: OperationField): string => `${name}${optional ? '?' : ''}: ${type}`;
-
-/** What an operation gives, a struct by its fields. */
-const describeOutput = ({ output }: Operation.Definition.Any): string => {
-  const fields = getOperationFields(output.ast);
-  return fields.length > 0 ? `{ ${fields.map(describeField).join(', ')} }` : describeOperationType(output.ast);
-};
-
-/** What an operation takes and gives, as `(repo: Ref<Repo>) → PullRequest[]`. */
-export const signatureOf = (operation: Operation.Definition.Any): string =>
-  `(${getOperationFields(operation.input.ast).map(describeField).join(', ')}) → ${describeOutput(operation)}`;
-
-export type OperationLineProps = {
+export type CompanyOperationRowProps = Pick<OperationRowProps, 'filled'> & {
   operation: Operation.Definition.Any;
   /** The service operation it is; absent where no service stands behind it. */
   service?: Gateway.ServiceOperation;
-  /** The argument an object already fills, and what that object is called. */
-  filled?: { argument: string; title: string };
 };
 
-/**
- * An operation as it reads wherever the story names one: its name whole, then what it takes and gives in what room is
- * left. A card on hover says what it does and what it requires of its caller.
- */
-export const OperationLine = ({ operation, service, filled }: OperationLineProps) => {
-  const { name = shortName(operation.meta.key), description, icon } = operation.meta;
-  const serviceIcon = service?.effect === 'write' ? 'ph--pencil-simple--regular' : 'ph--eye--regular';
-  const signature = signatureOf(operation);
+/** The plugin's row of an operation, with the plugin's card on hover, which here says the service and the permission too. */
+export const CompanyOperationRow = ({ operation, service, filled }: CompanyOperationRowProps) => {
+  const description = describeOperation(operation);
+  const requirements = Operation.getRequirements(operation);
   return (
-    <span className='flex min-w-0 items-center gap-1'>
-      <HoverCard.Root positioning={{ placement: 'bottom-start' }}>
-        <HoverCard.Trigger asChild>
-          <button
-            className='flex shrink-0 items-center gap-1 whitespace-nowrap text-start'
-            data-testid='company.operation.name'
-          >
-            <Icon.Icon
-              icon={service ? serviceIcon : (icon ?? 'ph--function--regular')}
-              size='xs'
-              classNames='shrink-0 text-fg-subtle'
-            />
-            <span className='font-mono'>{name}</span>
-          </button>
-        </HoverCard.Trigger>
-        <HoverCard.Content arrow={false} classNames='w-96 p-0'>
-          <Card.Root border={false}>
-            <Card.Header>
-              <Card.Title classNames='grow font-mono text-sm'>{name}</Card.Title>
-              {service && <ServiceTag name={service.mount} />}
-            </Card.Header>
-            <Card.Body classNames='text-xs'>
-              <p>{description}</p>
-              <p className='break-words font-mono'>{signature}</p>
-              {Operation.getRequirements(operation).map(({ command, subject }) => (
-                <p key={command} className='font-mono text-fg-subtle'>
-                  needs {command} on {subject}
-                </p>
-              ))}
-            </Card.Body>
-          </Card.Root>
-        </HoverCard.Content>
-      </HoverCard.Root>
-      <span
-        className='min-w-0 truncate font-mono text-fg-subtle'
-        title={signature}
-        data-testid='company.operation.signature'
-      >
-        (
-        {getOperationFields(operation.input.ast).map((field, index) => (
-          <Fragment key={field.name}>
-            {index > 0 && ', '}
-            {field.name === filled?.argument ? (
-              <span className='text-fg-muted' data-filled={field.name}>
-                {field.name}: {filled.title}
-              </span>
-            ) : (
-              describeField(field)
-            )}
+    <OperationRow
+      operation={description}
+      filled={filled}
+      card={
+        <OperationDetail
+          operation={description}
+          service={service && <ServiceTag name={service.mount} />}
+          permissions={
+            requirements.length > 0 &&
+            requirements.map(({ command, subject }) => (
+              <PermissionTag key={command} label={`${command} · ${subject ?? 'anything'}`} />
+            ))
+          }
+        />
+      }
+    />
+  );
+};
+
+const ownerName = (id: string): string => findActor(id)?.name ?? groupName(id);
+
+/** A row of dots where a value would be, which is all there is of one here. */
+const DOTS = '••••••••••••';
+
+const CredentialHead = ({ credential }: { credential: Credential }) => (
+  <>
+    <Icon.Icon icon='ph--vault--regular' size='xs' classNames='shrink-0 text-fg-subtle' />
+    <span className='min-w-0 grow truncate'>{credential.label}</span>
+    <StatusTag status={credential.status} />
+  </>
+);
+
+export type CredentialRowProps = { credential: Credential; onSelect: () => void; testId?: string };
+
+/** A credential as a line: its name and whether it still works. */
+export const CredentialRow = ({ credential, onSelect, testId }: CredentialRowProps) => (
+  <Described card={<CredentialCard credential={credential} />}>
+    <button className={`${ROW_BUTTON} gap-1.5 text-xs`} data-testid={testId} onClick={onSelect}>
+      <CredentialHead credential={credential} />
+    </button>
+  </Described>
+);
+
+/** All that is known of a credential, which is everything but its value. */
+export const CredentialCard = ({ credential }: { credential: Credential }) => {
+  const mounts = Gateway.mountsOf(credential);
+  const facts: [string, ReactNode][] = [
+    ['Service', credential.service],
+    ['Kind', credential.kind],
+    ['Scopes', credential.scopes.join(', ')],
+    ['Owner', ownerName(credential.owner)],
+    ['Created', credential.created],
+    ['Rotated', credential.rotated ?? 'never'],
+    ['Expires', credential.expires ?? 'never'],
+    ['Last used', credential.lastUsed ?? 'never'],
+    [
+      'Mounts',
+      mounts.length > 0 ? mounts.map(({ name }) => <ServiceTag key={name} name={name} />) : 'none reads through it',
+    ],
+    [
+      'Operations',
+      mounts.length > 0
+        ? Gateway.operations(credential.service)
+            .map(({ name }) => name)
+            .join(', ')
+        : 'none is called with it',
+    ],
+  ];
+  return (
+    <div className='p-2 text-xs'>
+      <Flex gap='sm' align='center' classNames='pb-1 font-medium'>
+        <CredentialHead credential={credential} />
+      </Flex>
+      <Flex gap='sm' align='center' classNames='pb-1 text-fg-subtle'>
+        <span aria-hidden className='tracking-widest'>
+          {DOTS}
+        </span>
+        <span>ends in ··{credential.tail}</span>
+      </Flex>
+      <dl className='grid grid-cols-[5rem_minmax(0,1fr)] gap-x-2'>
+        {facts.map(([name, value]) => (
+          <Fragment key={name}>
+            <dt className='text-fg-subtle'>{name}</dt>
+            <dd className='truncate'>{value}</dd>
           </Fragment>
         ))}
-        ) → {describeOutput(operation)}
-      </span>
+      </dl>
+    </div>
+  );
+};
+
+/** An object of the ontology as a line: the glyph of its type and its title. */
+export const ObjectRow = ({ typename, title }: { typename: string; title: string }) => {
+  const { icon, hue, name } = describeType(COMPANY_TYPES, typename);
+  return (
+    <span className='flex min-w-0 grow items-center gap-1.5 text-xs' title={`${name}: ${title}`}>
+      <Icon.Icon icon={icon ?? 'ph--cube--regular'} hue={hue} size='xs' classNames='shrink-0' />
+      <span className='truncate'>{title}</span>
     </span>
   );
 };
+
+/** A facet as a line: what a reader calls it, and its id. */
+export const FacetRow = ({ id }: { id: string }) => (
+  <span className='flex min-w-0 grow items-center gap-2 text-xs' title={id}>
+    <span className='shrink-0 font-medium'>{FACETS.find((facet) => facet.id === id)?.label ?? shortName(id)}</span>
+    <span className='truncate text-fg-subtle'>{id}</span>
+  </span>
+);

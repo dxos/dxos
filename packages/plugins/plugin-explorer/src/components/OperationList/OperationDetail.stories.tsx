@@ -33,8 +33,6 @@ export const Default: Story = {
       name: 'Answer question',
       plugin: 'Tasks',
       description: "Answer a question in a task's history.",
-      input: true,
-      output: false,
       inputs: [
         { name: 'task', type: 'Ref<Task>', optional: false },
         { name: 'question', type: 'string', optional: false },
@@ -62,8 +60,6 @@ export const LongTypes: Story = {
       key: 'dxn:org.dxos.operation.assistant.sendMessage',
       name: 'Send message',
       plugin: 'Assistant',
-      input: true,
-      output: false,
       inputs: [
         { name: 'chat', type: 'Chat', optional: false },
         { name: 'subject', type: 'AnyObject', optional: true },
@@ -98,8 +94,6 @@ export const Bare: Story = {
     operation: {
       key: 'dxn:org.example.operation.currentTask',
       name: 'currentTask',
-      input: false,
-      output: true,
       inputs: [],
       outputs: [],
       inputType: 'void',

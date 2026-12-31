@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Type } from '@dxos/echo';
 import { Check } from '@dxos/permission';
@@ -21,7 +21,6 @@ import {
   type Holder,
   type Holding,
   ReadObject,
-  type SystemName,
   check,
   explain,
   findActor,
@@ -31,7 +30,6 @@ import {
   holdersOf,
   holdingOf,
   holdingsOf,
-  membersOf,
   requirementOf,
 } from './access.ts';
 import { OBJECT_TYPES } from './company.ts';
@@ -41,19 +39,23 @@ import { type Explain } from './ItemView.tsx';
 import { pathsFrom } from './membership.ts';
 import { MOUNTS } from './mounts.ts';
 import {
-  ActorAvatar,
+  ActorCard,
+  ActorRow,
+  CompanyOperationRow,
+  CredentialCard,
   GrantPill,
-  KIND_LABELS,
-  OperationLine,
+  GroupCard,
+  GroupRow,
   Section,
   ServiceCard,
-  StatusTag,
-  SYSTEM_LABELS,
-  SystemGlyph,
+  ServicePill,
   Verdict,
-  groupName,
+  count,
+  describeMembers,
+  givenTo,
   resourceName,
   shortName,
+  systemsOf,
 } from './parts.tsx';
 import { type Goto, type Reader, companyObject, facetTargetOf, nameOf, resourcesOf } from './view.ts';
 
@@ -166,9 +168,8 @@ const Permissions = ({ model, holdings, onGoto, testId = 'company.access.permiss
   <div className='flex flex-col gap-2 text-xs' data-testid={testId}>
     {systemsOf(holdings).map((system) => (
       <div key={system} className='flex flex-col gap-1' data-system={system}>
-        <h4 className='flex items-center gap-1 text-fg-subtle'>
-          <SystemGlyph system={system} />
-          {SYSTEM_LABELS.get(system) ?? 'Graph'}
+        <h4 className='flex'>
+          <ServicePill name={system} />
         </h4>
         <div className='flex flex-wrap gap-1'>
           {holdings
@@ -185,8 +186,6 @@ const Permissions = ({ model, holdings, onGoto, testId = 'company.access.permiss
 type MatrixProps = Pick<AccessTabProps, 'model' | 'actor' | 'readers' | 'onActorChange'> & {
   kinds: readonly ActorKind[];
 };
-
-const SYSTEMS: readonly SystemName[] = ['directory', 'github', 'linear', 'slack', 'crm', 'graph'];
 
 /** Who reads what: an actor on each row and a type in each column, filled where all is read and ringed where some is. */
 const Matrix = ({ model, actor: selected, readers, onActorChange, kinds }: MatrixProps) => {
@@ -213,7 +212,9 @@ const Matrix = ({ model, actor: selected, readers, onActorChange, kinds }: Matri
               onClick={() => onActorChange(actor.id)}
             >
               <td className='py-0.5 pe-3'>
-                <div className='w-40 truncate'>{actor.name}</div>
+                <div className='w-56'>
+                  <ActorRow actor={actor} />
+                </div>
               </td>
               {types.map(({ typename, name }) => {
                 const reader = readers[typename]?.find((entry) => entry.actor.id === actor.id);
@@ -272,7 +273,7 @@ const Services = ({ model, actor, onGoto }: ServicesProps) => (
                 data-operation={operation.name}
                 data-permitted={actor ? permitted.length > 0 : undefined}
               >
-                <OperationLine operation={operation.operation} service={operation} />
+                <CompanyOperationRow operation={operation.operation} service={operation} />
                 {actor && shown && (
                   <>
                     <span
@@ -303,65 +304,24 @@ const Services = ({ model, actor, onGoto }: ServicesProps) => (
   </div>
 );
 
-const ownerName = (id: string): string => findActor(id)?.name ?? groupName(id);
-
-/** A row of dots where a value would be, which is all there is of one here. */
-const DOTS = '••••••••••••';
-
 const Vault = ({ focused }: { focused?: string }) => {
   const focusedRef = useRef<HTMLLIElement>(null);
   useEffect(() => focusedRef.current?.scrollIntoView({ block: 'nearest' }), [focused]);
   return (
-    <ul className='flex flex-col gap-2 text-xs' data-testid='company.access.vault'>
-      {Gateway.credentials().map((credential) => {
-        const mounts = Gateway.mountsOf(credential);
-        const operations = Gateway.operations(credential.service);
-        const facts: [string, ReactNode][] = [
-          ['Service', credential.service],
-          ['Scopes', credential.scopes.join(', ')],
-          ['Owner', ownerName(credential.owner)],
-          ['Created', credential.created],
-          ['Rotated', credential.rotated ?? 'never'],
-          ['Expires', credential.expires ?? 'never'],
-          ['Last used', credential.lastUsed ?? 'never'],
-          ['Mounts', mounts.length > 0 ? mounts.map(({ label }) => label).join(', ') : 'none reads through it'],
-          ['Operations', mounts.length > 0 ? operations.map(({ name }) => name).join(', ') : 'none is called with it'],
-        ];
-        return (
-          <li
-            key={credential.id}
-            ref={credential.id === focused ? focusedRef : undefined}
-            className={
-              credential.id === focused
-                ? 'rounded-sm p-2 outline outline-1 outline-focus'
-                : 'rounded-sm p-2 outline outline-1 outline-separator-subtle'
-            }
-            data-testid='company.access.credential'
-            data-credential={credential.id}
-          >
-            <Flex gap='sm' align='center' classNames='pb-1'>
-              <Icon.Icon icon='ph--key--regular' size='xs' classNames='text-fg-subtle' />
-              <span className='truncate font-medium'>{credential.label}</span>
-              <span className='grow text-fg-subtle'>{credential.kind}</span>
-              <StatusTag status={credential.status} />
-            </Flex>
-            <Flex gap='sm' align='center' classNames='pb-1 text-fg-subtle'>
-              <span aria-hidden className='tracking-widest'>
-                {DOTS}
-              </span>
-              <span>ends in ··{credential.tail}</span>
-            </Flex>
-            <dl className='grid grid-cols-[5rem_minmax(0,1fr)] gap-x-2'>
-              {facts.map(([name, value]) => (
-                <React.Fragment key={name}>
-                  <dt className='text-fg-subtle'>{name}</dt>
-                  <dd className='truncate'>{value}</dd>
-                </React.Fragment>
-              ))}
-            </dl>
-          </li>
-        );
-      })}
+    <ul className='flex flex-col gap-2' data-testid='company.access.vault'>
+      {Gateway.credentials().map((credential) => (
+        <li
+          key={credential.id}
+          ref={credential.id === focused ? focusedRef : undefined}
+          className={`rounded-sm outline outline-1 ${
+            credential.id === focused ? 'outline-focus' : 'outline-separator-subtle'
+          }`}
+          data-testid='company.access.credential'
+          data-credential={credential.id}
+        >
+          <CredentialCard credential={credential} />
+        </li>
+      ))}
     </ul>
   );
 };
@@ -414,15 +374,10 @@ const Actors = ({ model, actor, onActorChange, kinds }: ActorsProps) => {
                 <Listbox.Item
                   key={entry.id}
                   id={entry.id}
-                  classNames='py-1 [--dx-item-columns:2.75rem_minmax(0,1fr)]!'
+                  classNames='px-2 [--dx-item-columns:minmax(0,1fr)]!'
                   data-testid='company.access.actor'
                 >
-                  {/* An avatar stands for the whole row, so it is centred on both lines and not on the name's line. */}
-                  <Listbox.ItemIcon classNames='self-center!'>
-                    <ActorAvatar actor={entry} size='md' />
-                  </Listbox.ItemIcon>
-                  <Listbox.ItemText />
-                  <Listbox.ItemDescription />
+                  <ActorRow actor={entry} />
                 </Listbox.Item>
               ))}
           </Listbox.ItemGroup>
@@ -438,100 +393,49 @@ type GroupRowsProps = {
   /** Who is in the groups, for each of which its row says through which others. */
   member?: Actor;
   selected?: string;
-  onSelect?: (id: string) => void;
+  onSelect: (id: string) => void;
 };
 
-/** The systems that hold a grant's resource, each once, in the order the mounts have. */
-const systemsOf = (holdings: readonly Holding[]): SystemName[] => {
-  const reached = new Set(holdings.flatMap(({ scope }) => findResource(scope.resource)?.system ?? []));
-  return SYSTEMS.filter((system) => reached.has(system));
-};
-
-const count = (total: number, one: string): string => `${total} ${one}${total === 1 ? '' : 's'}`;
-
-/** How many people are in a group at any depth, and how many groups are its direct members. */
-const describeMembers = (group: Group): string => {
-  const groups = group.members.filter(findGroup).length;
-  const people = `${membersOf(group).length} ${membersOf(group).length === 1 ? 'person' : 'people'}`;
-  return groups > 0 ? `${people} · ${count(groups, 'group')}` : people;
-};
-
-/** What a group was given itself, without what the groups it is in were. */
-const givenTo = (model: AccessModel, group: Group): Holding[] =>
-  holdingsOf(model, group).filter(({ held }) => held.kind !== 'group');
-
-/** Groups as rows: the name, who is in it, and how many services it was given something of. */
+/** Groups as rows, of a member each with the groups it is held through. */
 const GroupRows = ({ model, groups, member, selected, onSelect }: GroupRowsProps) => {
   const paths = useMemo(() => (member ? pathsFrom(model.groups, member.id) : undefined), [model, member]);
   return (
     <ul className='flex flex-col gap-0.5 text-xs'>
-      {groups.map((group) => {
-        const through = paths?.get(group.id)?.slice(0, -1) ?? [];
-        return (
-          <li key={group.id} data-group={group.id}>
-            <button
-              className={`grid w-full grid-cols-[minmax(0,1fr)_9rem_5rem] items-center gap-x-3 rounded-sm px-1 py-0.5 text-start hover:bg-hover-surface ${
-                group.id === selected ? 'bg-hover-surface' : ''
-              }`}
-              title={group.description}
-              aria-pressed={group.id === selected}
-              onClick={() => onSelect?.(group.id)}
-            >
-              <span className='truncate'>
-                {group.name}
-                {through.length > 0 && (
-                  <span className='text-fg-subtle'> through {through.map(groupName).join(', in ')}</span>
-                )}
-              </span>
-              <span className='text-end tabular-nums text-fg-subtle'>{describeMembers(group)}</span>
-              <span className='text-end tabular-nums text-fg-subtle' data-testid='company.access.group.services'>
-                {count(systemsOf(givenTo(model, group)).filter((system) => system !== 'graph').length, 'service')}
-              </span>
-            </button>
-          </li>
-        );
-      })}
+      {groups.map((group) => (
+        <li key={group.id}>
+          <GroupRow
+            model={model}
+            group={group}
+            through={paths?.get(group.id)?.slice(0, -1)}
+            selected={group.id === selected}
+            onSelect={() => onSelect(group.id)}
+          />
+        </li>
+      ))}
       {groups.length === 0 && <li className='text-fg-subtle'>A member of no group.</li>}
     </ul>
   );
 };
 
-type MembersProps = { members: readonly string[]; onGroup: (id: string) => void; onActor: (actor: Actor) => void };
-
-const MEMBER = 'flex w-full items-center gap-2 rounded-sm px-1 py-0.5 text-start hover:bg-hover-surface';
+type MembersProps = {
+  model: AccessModel;
+  members: readonly string[];
+  onGroup: (id: string) => void;
+  onActor: (actor: Actor) => void;
+};
 
 /** Groups and actors by id, each of which opens. */
-const Members = ({ members, onGroup, onActor }: MembersProps) => (
-  <ul className='grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-1 text-xs'>
+const Members = ({ model, members, onGroup, onActor }: MembersProps) => (
+  <ul className='flex flex-col gap-0.5 text-xs'>
     {members.map((id) => {
       const inner = findGroup(id);
       const actor = findActor(id);
       return (
         <li key={id}>
           {inner && (
-            <button
-              className={MEMBER}
-              title={inner.description}
-              data-testid='company.access.member-group'
-              data-group={id}
-              onClick={() => onGroup(id)}
-            >
-              <Icon.Icon icon='ph--users-three--regular' classNames='shrink-0 text-fg-subtle' />
-              <span className='min-w-0'>
-                <span className='block truncate'>{inner.name}</span>
-                <span className='block truncate text-fg-subtle'>Group · {describeMembers(inner)}</span>
-              </span>
-            </button>
+            <GroupRow model={model} group={inner} testId='company.access.member-group' onSelect={() => onGroup(id)} />
           )}
-          {actor && (
-            <button className={MEMBER} data-testid='company.access.member' onClick={() => onActor(actor)}>
-              <ActorAvatar actor={actor} size='sm' />
-              <span className='min-w-0'>
-                <span className='block truncate'>{actor.name}</span>
-                <span className='block truncate text-fg-subtle'>{actor.title}</span>
-              </span>
-            </button>
-          )}
+          {actor && <ActorRow actor={actor} testId='company.access.member' onSelect={() => onActor(actor)} />}
         </li>
       );
     })}
@@ -567,7 +471,6 @@ export const AccessTab = ({
   const kinds = SECTIONS.find(({ value }) => value === section)?.kinds ?? [];
   const shown = actor && kinds.includes(actor.kind) ? actor : undefined;
   const holdings = useMemo(() => (shown ? holdingsOf(model, shown) : []), [model, shown]);
-  const lender = findActor(shown?.actsFor);
   const group = model.groups.find(({ id }) => id === groupId) ?? model.groups[0];
   const parents = model.groups.filter(({ members }) => group && members.includes(group.id));
   const given = useMemo(() => (group ? givenTo(model, group) : []), [model, group]);
@@ -612,17 +515,9 @@ export const AccessTab = ({
           <ScrollArea.Root orientation='vertical' classNames='h-full border-e border-separator'>
             <ScrollArea.Viewport>
               {shown && (
-                <Flex gap='sm' align='center' classNames='border-b border-separator px-3 py-2'>
-                  <ActorAvatar actor={shown} size='md' />
-                  <div className='min-w-0 grow'>
-                    <div className='truncate text-sm font-medium'>{shown.name}</div>
-                    <div className='truncate text-xs text-fg-subtle'>
-                      {KIND_LABELS[shown.kind]} · {shown.title}
-                      {lender ? ` · acts for ${lender.name}` : ''}
-                    </div>
-                  </div>
-                  <span className='shrink-0 font-mono text-xs text-fg-subtle'>{shown.principal}</span>
-                </Flex>
+                <div className='border-b border-separator'>
+                  <ActorCard actor={shown} />
+                </div>
               )}
               {shown && <Explained model={model} actor={shown} explain={asked} onGoto={onGoto} />}
               {shown && (
@@ -688,26 +583,25 @@ export const AccessTab = ({
             <ScrollArea.Viewport classNames='max-w-[56rem]'>
               {group && (
                 <>
-                  <Flex gap='sm' align='center' classNames='border-b border-separator px-3 py-2'>
-                    <div className='min-w-0 grow'>
-                      <div className='truncate text-sm font-medium' data-testid='company.access.group'>
-                        {group.name}
-                      </div>
-                      <div className='truncate text-xs text-fg-subtle'>{group.description}</div>
-                    </div>
-                    <span className='shrink-0 font-mono text-xs text-fg-subtle'>{group.principal}</span>
-                  </Flex>
+                  <div className='border-b border-separator'>
+                    <GroupCard group={group} />
+                  </div>
                   <Section
                     title='Members'
                     icon='ph--users--regular'
                     note={describeMembers(group)}
                     testId='company.access.members'
                   >
-                    <Members members={group.members} onGroup={setGroupId} onActor={openActor} />
+                    <Members model={model} members={group.members} onGroup={setGroupId} onActor={openActor} />
                   </Section>
                   {parents.length > 0 && (
                     <Section title='Member of' icon='ph--users-three--regular' testId='company.access.parents'>
-                      <Members members={parents.map(({ id }) => id)} onGroup={setGroupId} onActor={openActor} />
+                      <Members
+                        model={model}
+                        members={parents.map(({ id }) => id)}
+                        onGroup={setGroupId}
+                        onActor={openActor}
+                      />
                     </Section>
                   )}
                   <Section
@@ -744,11 +638,7 @@ export const AccessTab = ({
         <div className='grid grow grid-cols-[minmax(0,1fr)_minmax(22rem,30rem)] overflow-hidden'>
           <ScrollArea.Root orientation='vertical' classNames='h-full border-e border-separator'>
             <ScrollArea.Viewport>
-              <Section
-                title='Services'
-                icon='ph--plugs--regular'
-                note='the operations the gateway calls each with'
-              >
+              <Section title='Services' icon='ph--plugs--regular' note='what each lets be asked of it'>
                 <Services model={model} onGoto={onGoto} />
               </Section>
             </ScrollArea.Viewport>

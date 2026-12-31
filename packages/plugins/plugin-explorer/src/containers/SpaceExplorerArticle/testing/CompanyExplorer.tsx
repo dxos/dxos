@@ -16,7 +16,7 @@ import { AccessTab } from './AccessTab.tsx';
 import { setViewer } from './handlers.ts';
 import { type Explain } from './ItemView.tsx';
 import { OntologyTab } from './OntologyTab.tsx';
-import { ActorAvatar, KIND_LABELS } from './parts.tsx';
+import { ActorPill, ActorRow, KIND_LABELS } from './parts.tsx';
 import { EVERYTHING, useAccessModel, useReaderSpace } from './useReaderSpace.ts';
 import { type Goto, readersOf, viewOf } from './view.ts';
 
@@ -138,7 +138,7 @@ export const CompanyExplorer = ({
           )}
           <span className='whitespace-nowrap ps-2 text-sm text-fg-subtle'>View as</span>
           <span className='flex items-center gap-1 rounded-md bg-input-surface ps-2'>
-            {actor ? <ActorAvatar actor={actor} size='sm' /> : <Icon.Icon icon='ph--eye--regular' />}
+            {actor ? <ActorPill actor={actor} /> : <Icon.Icon icon='ph--eye--regular' />}
             <Select.Root
               items={items}
               value={[actorId ?? EVERYTHING]}
@@ -150,8 +150,14 @@ export const CompanyExplorer = ({
                   const entry = findActor(item.value);
                   return (
                     <Select.Item key={item.value} item={item}>
-                      {entry ? <ActorAvatar actor={entry} size='sm' /> : <Icon.Icon icon='ph--eye--regular' />}
-                      <Select.ItemText>{item.label}</Select.ItemText>
+                      {entry ? (
+                        <ActorRow actor={entry} />
+                      ) : (
+                        <>
+                          <Icon.Icon icon='ph--eye--regular' />
+                          <Select.ItemText>{item.label}</Select.ItemText>
+                        </>
+                      )}
                       <Select.ItemIndicator />
                     </Select.Item>
                   );

@@ -4,3 +4,4 @@
 
 export * from './OperationDetail.tsx';
 export * from './OperationList.tsx';
+export * from './OperationRow.tsx';

@@ -313,7 +313,7 @@ export const AccessGroups: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByTestId('company.access.section.groups', undefined, LOAD));
     const row = await waitFor(() => {
-      const found = canvasElement.querySelector<HTMLElement>('[data-group="engineering"] button');
+      const found = canvasElement.querySelector<HTMLElement>('[data-group="engineering"]');
       invariant(found, 'no Engineering group');
       return found;
     }, LOAD);

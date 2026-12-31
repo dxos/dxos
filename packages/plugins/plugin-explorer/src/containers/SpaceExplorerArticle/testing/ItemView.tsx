@@ -21,7 +21,7 @@ import * as Facet from './Facet.ts';
 import { type Origin } from './mapping.ts';
 import { NeighbourCanvas } from './NeighbourCanvas.tsx';
 import { ObjectOperations } from './ObjectOperations.tsx';
-import { ActorAvatar, OriginTag, RAIL, ROWS, Section, shortName } from './parts.tsx';
+import { ActorPill, FacetRow, ObjectRow, OriginPill, RAIL, ROWS, Section, shortName } from './parts.tsx';
 import * as Provenance from './Provenance.ts';
 import {
   type Neighbour,
@@ -146,7 +146,7 @@ const Row = ({ name, value, shown, origin, writable, tagged = true }: RowProps) 
       {shown ?? value}
     </dd>
     <dd className={RAIL}>
-      <span className='flex min-w-0 grow'>{tagged && <OriginTag origin={origin} />}</span>
+      <span className='flex min-w-0 grow'>{tagged && <OriginPill origin={origin} />}</span>
       {writable && (
         <span title={describeWritable(writable)} data-writable={writable.kind} className='flex shrink-0'>
           <Icon.Icon
@@ -196,7 +196,7 @@ const Conflicts = ({ name, used, conflicts }: ConflictsProps) => {
               <span className={index === 0 ? 'min-w-0 grow break-words' : 'min-w-0 grow break-words text-fg-muted'}>
                 {origin ? formatValue(value) : 'withheld'}
               </span>
-              {origin && <OriginTag origin={origin} />}
+              {origin && <OriginPill origin={origin} />}
             </li>
           ))}
         </ul>
@@ -210,7 +210,7 @@ type NeighbourRowsProps = { neighbours: readonly Neighbour[]; onSelect: (selecti
 const NeighbourRows = ({ neighbours, onSelect }: NeighbourRowsProps) => (
   <ul className='flex flex-col gap-0.5 text-xs' data-testid='company.neighbours'>
     {neighbours.map(({ direction, via, relation, id, typename, title }, index) => {
-      const { icon, hue, name } = describeType(COMPANY_TYPES, typename);
+      const { name } = describeType(COMPANY_TYPES, typename);
       return (
         <li key={`${direction}:${via}:${id}:${index}`}>
           <button
@@ -225,8 +225,7 @@ const NeighbourRows = ({ neighbours, onSelect }: NeighbourRowsProps) => (
               size='xs'
               classNames={direction === 'out' ? 'text-accent-text' : 'text-fg-subtle'}
             />
-            <Icon.Icon icon={icon ?? 'ph--cube--regular'} hue={hue} size='xs' />
-            <span className='min-w-0 grow truncate'>{title}</span>
+            <ObjectRow typename={typename} title={title} />
             <span className='shrink-0 text-fg-subtle'>{relation ? shortName(via) : via}</span>
           </button>
         </li>
@@ -335,11 +334,10 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                 <div key={facet.id} data-testid='company.item.facet' data-facet={facet.name} data-state={value._tag}>
                   <div className={ROWS}>
                     <div className='col-span-2 flex min-w-0 items-center gap-2 self-start py-0.5'>
-                      <span className='shrink-0 font-medium'>{facet.label}</span>
-                      <span className='min-w-0 grow truncate text-fg-subtle'>{facet.id}</span>
+                      <FacetRow id={facet.id} />
                     </div>
                     <div className={`${RAIL} gap-2`}>
-                      {value._tag === 'present' && noted && <OriginTag origin={noted.origin} />}
+                      {value._tag === 'present' && noted && <OriginPill origin={noted.origin} />}
                       {readers.length > 0 && (
                         <span
                           className='flex shrink-0 items-center -space-x-1'
@@ -348,7 +346,7 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                           data-count={readers.length}
                         >
                           {readers.slice(0, 3).map((entry) => (
-                            <ActorAvatar key={entry.id} actor={entry} size='xs' />
+                            <ActorPill key={entry.id} actor={entry} note='May read this facet' />
                           ))}
                           {readers.length > 3 && <span className='ps-2 text-fg-subtle'>+{readers.length - 3}</span>}
                         </span>

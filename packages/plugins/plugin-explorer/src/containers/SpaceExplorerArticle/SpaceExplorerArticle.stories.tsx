@@ -131,7 +131,7 @@ export const Operations: Story = {
     const items = await canvas.findAllByTestId('operation-list.item', undefined, LOAD);
     await expect(items).toHaveLength(1);
     await expect(items[0]).toHaveTextContent('Find people');
-    await expect(items[0]).toHaveTextContent('out');
+    await expect(items[0]).toHaveTextContent('(organization: Ref<Organization>) → { people: Person[] }');
     // The list narrows the canvas, and the box chosen is framed at the centre of what is left of it.
     const surface = person.closest('.dx-base-surface');
     invariant(surface, 'no surface round the diagram');
