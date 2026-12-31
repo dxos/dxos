@@ -40,8 +40,19 @@ export type Snapshot = {
   failed: Record<string, string>;
 };
 
-/** Keys that no service gives, noted by hand; the address says whose they are. */
-export type PersonLinks = { links: { email: string; keys: Key[] }[] };
+/** Accounts that are one person, which no service says. */
+export type PersonLink = {
+  /** An address of the person, which is one more key. */
+  email?: string;
+  keys: Key[];
+  /**
+   * The fetch script makes the suggested links anew each time and leaves all others alone. Those with no source are kept
+   * by hand as the manual ones are. A rejected one joins nothing, and keeps its keys from being suggested again.
+   */
+  source?: 'manual' | 'suggested' | 'rejected';
+};
+
+export type PersonLinks = { links: PersonLink[] };
 
 /** The ids of the groups, which the code defines; who is in them is in a file. */
 export type GroupId = 'core-team' | 'hub-admins' | 'community';

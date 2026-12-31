@@ -5,8 +5,9 @@
 // The rows of a snapshot as the mounts read them: what a mapping cannot say of one row, since it needs another.
 
 import { type MountSource, type Row } from '../mapping.ts';
+import { linkRows } from './links.ts';
 import { DISCORD_MOUNT, EMAIL_SOURCE, GITHUB_MOUNT, HUB_MOUNT, LINEAR_MOUNT, POSTHOG_MOUNT } from './mounts.ts';
-import { type PersonLinks, type Snapshot, SOURCES, normalizeAddress } from './snapshot.ts';
+import { type PersonLinks, type Snapshot, SOURCES } from './snapshot.ts';
 
 /** The key of a release: the repository and the tag. */
 const releaseKey = (repo: Row[string], tag: Row[string]): string | null =>
@@ -29,10 +30,6 @@ export const tableReader =
 /** The authors that are people: a bot writes messages too. */
 export const discordPeople = (snapshot: Snapshot): readonly Row[] =>
   tableReader(snapshot)(SOURCES.discord, 'authors').filter(({ bot }) => bot !== true);
-
-/** One row for each key of each person, under a column named by the source of the key. */
-const linkRows = ({ links }: PersonLinks): Row[] =>
-  links.flatMap(({ email, keys }) => keys.map(({ source, id }) => ({ email: normalizeAddress(email), [source]: id })));
 
 /** The mounts with the rows of a snapshot. */
 export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[] => {
@@ -84,7 +81,17 @@ export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[]
     return pullKey && issues.has(row.issueId) ? [{ ...row, pullKey }] : [];
   });
 
-  // PostHog knows whoever opened the application, and here only those are people that another service knows as well.
+  // The mapping of a key names one source, and a sender is known by a DID or by an id of PostHog alone.
+  const sentBy = (row: Row): Row => {
+    const isDid = String(row.senderId ?? '').startsWith('did:');
+    return { ...row, senderDid: isDid ? row.senderId : null, senderId: isDid ? null : row.senderId };
+  };
+  const feedback = rowsOf(SOURCES.linear, 'feedback').map(sentBy);
+  const tickets = rowsOf(SOURCES.posthog, 'tickets').map(sentBy);
+  const responses = rowsOf(SOURCES.posthog, 'survey_responses').map(sentBy);
+
+  // PostHog knows whoever opened the application, and here only those are people that another service knows as well or
+  // that sent feedback.
   const known = new Set(
     [
       ...[...accounts, ...rowsOf(SOURCES.github, 'member_emails'), ...rowsOf(SOURCES.github, 'maintainers'), ...users]
@@ -92,13 +99,23 @@ export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[]
         .map(({ email }) => [EMAIL_SOURCE, email]),
       ...accounts.map(({ identityDid }) => [SOURCES.hub, identityDid]),
       ...linked.flatMap((row) => Object.entries(row)),
+      ...[...feedback, ...tickets, ...responses].flatMap(({ senderDid, senderId }) => [
+        [SOURCES.hub, senderDid],
+        [SOURCES.posthog, senderId],
+      ]),
     ].map((key) => key.join(' ')),
   );
+  // One person may have used the application under several ids.
+  const personIds = Map.groupBy(rowsOf(SOURCES.posthog, 'person_ids'), ({ distinctId }) => distinctId);
   const persons = rowsOf(SOURCES.posthog, 'persons').filter((row) =>
     [
       [SOURCES.posthog, row.distinctId],
       [SOURCES.hub, row.identityDid],
       [EMAIL_SOURCE, row.email],
+      ...(personIds.get(row.distinctId) ?? []).flatMap(({ otherId, identityDid }) => [
+        [SOURCES.posthog, otherId],
+        [SOURCES.hub, identityDid],
+      ]),
     ].some(([source, id]) => id && known.has(`${source} ${id}`)),
   );
 
@@ -127,7 +144,7 @@ export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[]
           .filter((row) => released.has(row.releaseKey)),
       },
     },
-    { mount: LINEAR_MOUNT, tables: { ...snapshot.mounts[SOURCES.linear], attached_pulls: attachments } },
+    { mount: LINEAR_MOUNT, tables: { ...snapshot.mounts[SOURCES.linear], attached_pulls: attachments, feedback } },
     {
       mount: DISCORD_MOUNT,
       tables: {
@@ -140,6 +157,9 @@ export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[]
       tables: {
         ...snapshot.mounts[SOURCES.posthog],
         persons,
+        person_ids: persons.flatMap(({ distinctId }) => personIds.get(distinctId) ?? []),
+        tickets,
+        survey_responses: responses,
         insights: rowsOf(SOURCES.posthog, 'insights').map((row) => ({
           ...row,
           label: row.name ?? `Insight ${row.id}`,

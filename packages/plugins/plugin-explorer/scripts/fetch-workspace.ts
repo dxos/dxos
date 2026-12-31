@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { refreshLinks } from '../src/containers/SpaceExplorerArticle/testing/dxos/links.ts';
 import {
   FILES,
   type GroupMembers,
@@ -24,7 +25,7 @@ import {
   tableOf,
   withService,
 } from '../src/containers/SpaceExplorerArticle/testing/dxos/snapshot.ts';
-import type { Key, Row } from '../src/containers/SpaceExplorerArticle/testing/mapping.ts';
+import type { Row } from '../src/containers/SpaceExplorerArticle/testing/mapping.ts';
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY = resolve(PACKAGE, '../../..');
@@ -291,6 +292,24 @@ const packageNames = (): string[] =>
       return name?.startsWith('@dxos/') && !flag(manifest, 'private') ? [name] : [];
     });
 
+/** The oldest commit of each address that wrote one, which is surely pushed. */
+const authorCommits = (): { hash: string; name: string; email: string }[] => {
+  const log = execFileSync('git', ['log', '--reverse', '--format=%H%x09%aN%x09%aE'], {
+    cwd: REPOSITORY,
+    encoding: 'utf8',
+    maxBuffer: 1 << 28,
+  });
+  const authors = new Map<string, { hash: string; name: string; email: string }>();
+  for (const line of log.split('\n').filter(Boolean)) {
+    const [hash, name, email] = line.split('\t');
+    const key = normalizeAddress(email);
+    if (!authors.has(key)) {
+      authors.set(key, { hash, name, email: key });
+    }
+  }
+  return [...authors.values()];
+};
+
 const fetchNpm = async (releaseTags: ReadonlySet<string>): Promise<Record<string, Table>> => {
   const found = await each(packageNames(), async (name) => {
     try {
@@ -533,23 +552,46 @@ const fetchGithub = async (): Promise<Record<string, Table>> => {
     };
   });
 
-  // An address is given for no member, so it is read from the commits the member made here.
-  const emails = await each(members, async (member) => {
+  // A profile gives an address where its owner shows it; the others are read from the commits of a member.
+  const login = (member: Json) => text(member, 'login');
+  const profiles = await each(members, async (member) => {
+    const profile = await request(`${GITHUB_API}/users/${login(member)}`, { headers });
+    return { login: login(member), name: text(profile, 'name'), email: address(profile, 'email') };
+  });
+  const recent = await each(members, async (member) => {
     const commits = await query(
-      `query ($owner: String!, $author: ID!) { repository(owner: $owner, name: "dxos") {
-        defaultBranchRef { target { ... on Commit {
-          history(first: 100, author: { id: $author }) { nodes { author { email } } }
-        } } }
+      `query ($owner: String!, $author: ID!) { organization(login: $owner) {
+        repositories(first: 25, orderBy: { field: PUSHED_AT, direction: DESC }) { nodes {
+          defaultBranchRef { target { ... on Commit {
+            history(first: 30, author: { id: $author }) { nodes { author { name email } } }
+          } } }
+        } }
       } }`,
       { owner: ORGANIZATION, author: text(member, 'id') },
     );
-    const found = list(commits, 'repository.defaultBranchRef.target.history.nodes').flatMap(
-      (row) => address(row, 'author.email') ?? [],
-    );
-    return [...new Set(found)]
-      .filter((email) => !email.endsWith('noreply.github.com'))
-      .map((email) => ({ login: text(member, 'login'), email }));
+    return list(commits, 'organization.repositories.nodes')
+      .flatMap((repo) => list(repo, 'defaultBranchRef.target.history.nodes'))
+      .map((row) => ({ login: login(member), name: text(row, 'author.name'), email: address(row, 'author.email') }));
   });
+  // GitHub says whose address each author of this repository has, by one commit of each.
+  const commits = authorCommits();
+  const owners = await query(
+    `query ($owner: String!) { repository(owner: $owner, name: "dxos") {
+      ${commits.map(({ hash }, index) => `c${index}: object(oid: "${hash}") { ... on Commit { author { user { login } } } }`).join('\n')}
+    } }`,
+    { owner: ORGANIZATION },
+  );
+  const logins = new Set(members.map(login));
+  const authored = commits.map(({ name, email }, index) => ({
+    login: text(owners, `repository.c${index}.author.user.login`),
+    name,
+    email,
+  }));
+  const emails = new Map(
+    [...profiles, ...recent.flat(), ...authored]
+      .filter((row) => logins.has(row.login) && row.email && !row.email.endsWith('noreply.github.com'))
+      .map((row) => [`${row.login} ${row.email}`, row]),
+  );
 
   const npm = await fetchNpm(new Set(releases.map(({ repo, tag }) => `${repo}@${tag}`)));
   return {
@@ -562,7 +604,7 @@ const fetchGithub = async (): Promise<Record<string, Table>> => {
       LIMITS.members,
       number(organization, 'organization.membersWithRole.totalCount') ?? members.length,
     ),
-    member_emails: all(emails.flat(), LIMITS.memberEmails),
+    member_emails: all([...emails.values()], LIMITS.memberEmails),
     teams: all(
       teams.map((row) => ({
         id: text(row, 'id'),
@@ -616,6 +658,9 @@ const fetchGithub = async (): Promise<Record<string, Table>> => {
   };
 };
 
+/** The label of the issues that are made of what users send from the application. */
+const FEEDBACK_LABEL = 'Composer Feedback Form';
+
 const fetchLinear = async (): Promise<Record<string, Table>> => {
   const headers = { Authorization: secret(secrets('linear'), 'LINEAR_API_KEY') };
   const connection = async (name: string, fields: string) => {
@@ -633,15 +678,49 @@ const fetchLinear = async (): Promise<Record<string, Table>> => {
     return nodes;
   };
   const [users, teams, projects, documents] = await Promise.all([
-    connection('users', 'id name displayName email admin active createdAt'),
+    connection('users', 'id name displayName email admin active createdAt gitHubUserId'),
     connection('teams', 'id key name description private'),
     connection('projects', 'id name state targetDate url lead { id } teams(first: 1) { nodes { id } }'),
     connection('documents', 'id title url createdAt updatedAt creator { id } project { id }'),
   ]);
   const issues = await connection(
     'issues',
-    `id identifier title url priority createdAt updatedAt state { name } team { id } assignee { id } project { id }
+    `id identifier title url priority createdAt updatedAt state { name } team { id } assignee { id } creator { id } project { id }
      attachments(first: 10) { nodes { url } }`,
+  );
+  const reports = await graphql(
+    'https://api.linear.app/graphql',
+    headers,
+    `
+      query ($label: String!) {
+        issues(first: 250, filter: { labels: { name: { eqIgnoreCase: $label } } }) {
+          nodes {
+            id
+            identifier
+            url
+            createdAt
+            description
+            state {
+              name
+            }
+            team {
+              id
+            }
+          }
+        }
+      }
+    `,
+    { label: FEEDBACK_LABEL },
+  );
+  // The tracker names an account by its number, which is no key of a member.
+  const github = new Map(
+    await each(
+      users.flatMap((row) => text(row, 'gitHubUserId') ?? []),
+      async (id): Promise<[string, string | null]> => [
+        id,
+        text(await request(`${GITHUB_API}/user/${id}`, { headers: githubHeaders() }), 'login'),
+      ],
+    ),
   );
   const attachments = issues.flatMap((issue) =>
     list(issue, 'attachments.nodes').map((row) => ({
@@ -660,8 +739,26 @@ const fetchLinear = async (): Promise<Record<string, Table>> => {
         admin: flag(row, 'admin'),
         active: flag(row, 'active'),
         createdAt: text(row, 'createdAt'),
+        githubLogin: github.get(text(row, 'gitHubUserId') ?? '') ?? null,
       })),
       LIMITS.linear,
+    ),
+    // Of what the user wrote nothing is taken: only who sent it, and as which response.
+    feedback: tableOf(
+      list(reports, 'issues.nodes').map((row) => {
+        const body = text(row, 'description') ?? '';
+        return {
+          id: text(row, 'id'),
+          identifier: text(row, 'identifier'),
+          teamId: text(row, 'team.id'),
+          url: text(row, 'url'),
+          state: text(row, 'state.name'),
+          createdAt: text(row, 'createdAt'),
+          senderId: /PostHog person:\W*`([^`]+)`/.exec(body)?.[1] ?? null,
+          responseId: /survey-response:\W*`([0-9a-f-]{36})`/.exec(body)?.[1] ?? null,
+        };
+      }),
+      { limit: 250, of: `labelled ${FEEDBACK_LABEL}` },
     ),
     teams: all(
       teams.map((row) => ({
@@ -708,6 +805,7 @@ const fetchLinear = async (): Promise<Record<string, Table>> => {
         updatedAt: text(row, 'updatedAt'),
         teamId: text(row, 'team.id'),
         assigneeId: text(row, 'assignee.id'),
+        creatorId: text(row, 'creator.id'),
         projectId: text(row, 'project.id'),
       })),
       LIMITS.linear,
@@ -793,8 +891,27 @@ const fetchDiscord = async (): Promise<Record<string, Table>> => {
   const authors = new Map(
     rows.map(({ authorId, username, displayName, bot }) => [authorId, { id: authorId, username, displayName, bot }]),
   );
+  // A message does not say what its author is called on this server. One who left it is no member.
+  const nicknames = new Map(
+    await each(
+      [...authors.values()].filter(({ bot }) => !bot),
+      async ({ id }): Promise<[string | null, string | null]> => {
+        const member = await api(`guilds/${guild}/members/${id}`).catch((error: unknown) => {
+          if (error instanceof Error && error.message.startsWith('404 ')) {
+            return undefined;
+          }
+          throw error;
+        });
+        return [id, text(member, 'nick')];
+      },
+      3,
+    ),
+  );
   return {
-    authors: tableOf([...authors.values()], { limit: LIMITS.persons, of: 'who wrote one of the messages' }),
+    authors: tableOf(
+      [...authors.values()].map((row) => ({ ...row, nickname: nicknames.get(row.id) ?? null })),
+      { limit: LIMITS.persons, of: 'who wrote one of the messages' },
+    ),
     channels: all(channels, LIMITS.channels),
     threads: tableOf(threads, { limit: LIMITS.threads, of: 'active' }),
     messages: {
@@ -824,11 +941,12 @@ const fetchPosthog = async (): Promise<Record<string, Table>> => {
       }
     }
   };
-  const [persons, events, insights, dashboards, activity] = await Promise.all([
+  const [persons, events, insights, dashboards, tickets, activity, responses] = await Promise.all([
     load('persons/', LIMITS.persons),
     load('event_definitions/', LIMITS.posthog),
     load('insights/', LIMITS.posthog),
     load('dashboards/', LIMITS.posthog),
+    load('conversations/tickets/', LIMITS.posthog),
     request(`${url}/query/`, {
       headers,
       query: {
@@ -840,8 +958,20 @@ const fetchPosthog = async (): Promise<Record<string, Table>> => {
         },
       },
     }),
+    request(`${url}/query/`, {
+      headers,
+      query: {
+        query: {
+          kind: 'HogQLQuery',
+          query:
+            "select toString(uuid), distinct_id, toString(timestamp) from events where event = 'survey sent' " +
+            `and timestamp > now() - interval 730 day limit ${LIMITS.posthog}`,
+        },
+      },
+    }),
   ]);
   const results = at(activity, 'results');
+  const answers = at(responses, 'results');
   const counts = new Map(
     (Array.isArray(results) ? results : []).flatMap((row): [string, { events: number; lastSeen: string }][] =>
       Array.isArray(row) ? [[String(row[0]), { events: Number(row[1]), lastSeen: String(row[2]) }]] : [],
@@ -866,6 +996,35 @@ const fetchPosthog = async (): Promise<Record<string, Table>> => {
       }),
       LIMITS.persons,
       persons.total,
+    ),
+    person_ids: tableOf(
+      persons.rows.flatMap((row) => {
+        const ids = at(row, 'distinct_ids');
+        const distinct = Array.isArray(ids) ? ids.map(String) : [];
+        const distinctId = distinct.find((id) => id.startsWith('did:')) ?? distinct[0];
+        return distinct
+          .filter((id) => id !== distinctId)
+          .map((id) => ({ distinctId, otherId: id, identityDid: id.startsWith('did:') ? id : null }));
+      }),
+      { limit: LIMITS.persons * 5, of: 'of the persons taken' },
+    ),
+    // What was written, and the address with it, are left where they are.
+    tickets: all(
+      tickets.rows.map((row) => ({
+        id: text(row, 'id'),
+        number: number(row, 'ticket_number'),
+        status: text(row, 'status'),
+        createdAt: text(row, 'created_at'),
+        senderId: text(row, 'distinct_id'),
+      })),
+      LIMITS.posthog,
+      tickets.total,
+    ),
+    survey_responses: tableOf(
+      (Array.isArray(answers) ? answers : []).flatMap((row): Row[] =>
+        Array.isArray(row) ? [{ id: String(row[0]), senderId: String(row[1]), createdAt: String(row[2]) }] : [],
+      ),
+      { limit: LIMITS.posthog, of: 'the last two years' },
     ),
     events: all(
       events.rows.map((row) => ({
@@ -931,37 +1090,23 @@ const readSnapshot = (): Snapshot =>
     ? { ...EMPTY, ...JSON.parse(readFileSync(pathOf(FILES.snapshot), 'utf8')) }
     : EMPTY;
 
-/** The most writers of the server that start as the community; each is one whose view the story works out. */
-const COMMUNITY = 8;
-
-/** Writes the files a person keeps, where there are none yet; one that is there is theirs and stays as it is. */
-const seedFiles = async ({ mounts }: Snapshot): Promise<string[]> => {
+/** Writes the files a person keeps, and leaves what is in them by hand as it is. */
+const keepFiles = (snapshot: Snapshot): string[] => {
   const written: string[] = [];
-  if (!existsSync(pathOf(FILES.links))) {
-    const links: PersonLinks = { links: [] };
+  const kept: PersonLinks = existsSync(pathOf(FILES.links))
+    ? JSON.parse(readFileSync(pathOf(FILES.links), 'utf8'))
+    : { links: [] };
+  const links = refreshLinks(snapshot, kept);
+  const suggested = links.links.filter(({ source }) => source === 'suggested').length;
+  console.log(`links: ${suggested} suggested, ${links.links.length - suggested} kept by hand`);
+  if (JSON.stringify(links) !== JSON.stringify(kept) || !existsSync(pathOf(FILES.links))) {
     save(FILES.links, links);
     written.push(FILES.links);
   }
-  const members = mounts[SOURCES.github]?.members;
-  if (!existsSync(pathOf(FILES.members)) && members) {
-    const viewer = await request(`${GITHUB_API}/user`, { headers: githubHeaders() });
-    const keys = (source: string, ids: readonly unknown[]): Key[] => ids.map((id) => ({ source, id: String(id) }));
-    const authors = (mounts[SOURCES.discord]?.authors ?? []).filter(({ bot }) => !bot);
-    const groups: GroupMembers = {
-      groups: {
-        'core-team': keys(
-          SOURCES.github,
-          members.map(({ login }) => login),
-        ),
-        // Whoever runs this holds the key of the hub.
-        'hub-admins': keys(SOURCES.github, [text(viewer, 'login')]),
-        'community': keys(
-          SOURCES.discord,
-          authors.slice(0, COMMUNITY).map(({ id }) => id),
-        ),
-      },
-    };
-    save(FILES.members, groups);
+  // Who is in a group is for a person to say: a service has bots and strangers among its members.
+  if (!existsSync(pathOf(FILES.members))) {
+    const members: GroupMembers = { groups: { 'core-team': [], 'hub-admins': [], 'community': [] } };
+    save(FILES.members, members);
     written.push(FILES.members);
   }
   return written;
@@ -1003,7 +1148,7 @@ const main = async () => {
     }
   }
   save(FILES.snapshot, snapshot);
-  const written = await seedFiles(snapshot);
+  const written = keepFiles(snapshot);
   console.log(`${((Date.now() - NOW) / 1000).toFixed(1)} s; wrote ${[FILES.snapshot, ...written].join(', ')}`);
   if (Object.keys(snapshot.failed).length > 0) {
     process.exitCode = 1;

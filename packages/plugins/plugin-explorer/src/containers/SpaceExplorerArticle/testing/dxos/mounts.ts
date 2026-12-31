@@ -13,6 +13,7 @@ import {
   DiscordUser,
   Document,
   EventDefinition,
+  Feedback,
   GithubAccount,
   HubAccount,
   ImplementedBy,
@@ -20,6 +21,7 @@ import {
   InvitationCode,
   LinearUser,
   NpmRelease,
+  OpenedBy,
   Package,
   PackageVersion,
   Plan,
@@ -49,6 +51,7 @@ const TASK = Type.getTypename(Task.Task);
 const CHANNEL = Type.getTypename(Channel.Channel);
 const TEAM = Type.getTypename(Team);
 const PROJECT = Type.getTypename(Project);
+const FEEDBACK = Type.getTypename(Feedback);
 
 const column = (field: string, name: string = field): FieldMapping => ({ kind: 'column', field, column: name });
 
@@ -103,7 +106,7 @@ export const HUB_MOUNT: Mount = {
       ],
     },
     {
-      // Keys that no service gives, noted by hand.
+      // Keys that no service gives, suggested by a name or noted by hand.
       typename: PERSON,
       table: 'links',
       keys: [
@@ -246,6 +249,7 @@ export const GITHUB_MOUNT: Mount = {
         { kind: 'enum', field: 'status', column: 'state', values: ISSUE_STATE },
         ref('assignee.contact', ['assignee'], PERSON, GITHUB),
       ],
+      relations: [{ typename: Type.getTypename(OpenedBy), columns: ['author'], target: PERSON, source: GITHUB }],
     },
     {
       typename: Type.getTypename(Release),
@@ -346,7 +350,8 @@ export const LINEAR_MOUNT: Mount = {
     {
       typename: PERSON,
       table: 'users',
-      keys: [{ source: LINEAR, columns: ['id'] }, EMAIL],
+      // The tracker knows the account on GitHub of a user who connected it.
+      keys: [{ source: LINEAR, columns: ['id'] }, EMAIL, { source: GITHUB, columns: ['githubLogin'] }],
       resource: 'linear:users',
       writable: false,
       fields: [
@@ -388,6 +393,28 @@ export const LINEAR_MOUNT: Mount = {
         { kind: 'enum', field: 'status', column: 'state', values: LINEAR_STATUS },
         { kind: 'enum', field: 'priority', column: 'priority', values: LINEAR_PRIORITY },
         ref('assignee.contact', ['assigneeId'], PERSON, LINEAR),
+      ],
+      relations: [{ typename: Type.getTypename(OpenedBy), columns: ['creatorId'], target: PERSON, source: LINEAR }],
+    },
+    {
+      // An issue that was made of feedback, which PostHog may have as the response to a survey.
+      typename: FEEDBACK,
+      table: 'feedback',
+      keys: [
+        { source: LINEAR, columns: ['id'] },
+        { source: POSTHOG, columns: ['responseId'] },
+      ],
+      resource: 'linear:team:{teamId}',
+      writable: false,
+      fields: [
+        { kind: 'template', field: 'name', template: 'Feedback {identifier}' },
+        { kind: 'const', field: 'channel', value: 'issue' },
+        column('status', 'state'),
+        column('sentAt', 'createdAt'),
+        column('url'),
+        ref('sender', ['senderDid'], PERSON, HUB),
+        ref('sender', ['senderId'], PERSON, POSTHOG),
+        ref('issue', ['id'], TASK, LINEAR),
       ],
     },
     {
@@ -520,6 +547,48 @@ export const POSTHOG_MOUNT: Mount = {
         column('description'),
         column('updatedAt'),
         ref('dashboard', ['dashboardId'], Type.getTypename(Dashboard), POSTHOG),
+      ],
+    },
+    {
+      // Every id a person used the application under; that of an identity is the DID the hub has as well.
+      typename: PERSON,
+      table: 'person_ids',
+      keys: [
+        { source: POSTHOG, columns: ['distinctId'] },
+        { source: POSTHOG, columns: ['otherId'] },
+        { source: HUB, columns: ['identityDid'] },
+      ],
+      resource: 'posthog:persons',
+      writable: false,
+      fields: [],
+    },
+    {
+      typename: FEEDBACK,
+      table: 'tickets',
+      keys: [{ source: POSTHOG, columns: ['id'] }],
+      resource: 'posthog:feedback',
+      writable: false,
+      fields: [
+        { kind: 'template', field: 'name', template: 'Ticket {number}' },
+        { kind: 'const', field: 'channel', value: 'support ticket' },
+        column('status'),
+        column('sentAt', 'createdAt'),
+        ref('sender', ['senderDid'], PERSON, HUB),
+        ref('sender', ['senderId'], PERSON, POSTHOG),
+      ],
+    },
+    {
+      typename: FEEDBACK,
+      table: 'survey_responses',
+      keys: [{ source: POSTHOG, columns: ['id'] }],
+      resource: 'posthog:feedback',
+      writable: false,
+      fields: [
+        { kind: 'template', field: 'name', template: 'Survey response {createdAt}' },
+        { kind: 'const', field: 'channel', value: 'survey' },
+        column('sentAt', 'createdAt'),
+        ref('sender', ['senderDid'], PERSON, HUB),
+        ref('sender', ['senderId'], PERSON, POSTHOG),
       ],
     },
   ],

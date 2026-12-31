@@ -255,11 +255,37 @@ export class Insight extends Type.makeObject<Insight>(DXN.make('network.dxos.typ
   ),
 ) {}
 
+/** What a user sent from the feedback form of the application. It holds none of what they wrote. */
+export class Feedback extends Type.makeObject<Feedback>(DXN.make('network.dxos.type.feedback', '0.1.0'))(
+  Schema.Struct({
+    name: Schema.String,
+    /** Which way it came. */
+    channel: text,
+    status: text,
+    sentAt: text,
+    url: text,
+    sender: Schema.optional(Ref.Ref(Person.Person)),
+    /** The issue the feedback was filed as. */
+    issue: Schema.optional(Ref.Ref(Task.Task)),
+  }).pipe(
+    Schema.annotate({ title: 'Feedback' }),
+    Annotation.LabelAnnotation.set(['name']),
+    Annotation.IconAnnotation.set({ icon: 'ph--megaphone--regular', hue: 'amber' }),
+    Annotation.UserType.set(),
+  ),
+) {}
+
 /** Who opened a pull request. */
 export class AuthoredBy extends Type.makeRelation<AuthoredBy>(DXN.make('network.dxos.relation.authoredBy', '0.1.0'))({
   source: PullRequest.PullRequest,
   target: Person.Person,
 })(Schema.Struct({}).pipe(Schema.annotate({ title: 'Authored by' }))) {}
+
+/** Who opened an issue, which need not be who it is assigned to. */
+export class OpenedBy extends Type.makeRelation<OpenedBy>(DXN.make('network.dxos.relation.openedBy', '0.1.0'))({
+  source: Task.Task,
+  target: Person.Person,
+})(Schema.Struct({}).pipe(Schema.annotate({ title: 'Opened by' }))) {}
 
 /** The pull request attached to an issue. */
 export class ImplementedBy extends Type.makeRelation<ImplementedBy>(
@@ -361,6 +387,8 @@ export const TYPES: readonly Type.AnyEntity[] = [
   EventDefinition,
   Insight,
   Dashboard,
+  Feedback,
   AuthoredBy,
+  OpenedBy,
   ImplementedBy,
 ];

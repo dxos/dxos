@@ -148,6 +148,23 @@ export const SampleAsCommunity: Story = {
   },
 };
 
+/** What a person wrote is one step from them, in the list and on the canvas, and opens from there. */
+export const SampleMessages: Story = {
+  args: { source: 'sample' },
+  play: async ({ canvasElement }) => {
+    const canvas = await choosePerson(canvasElement, /Tove Kask/);
+    await expect(canvas.getByTestId('company.item.neighbours')).toHaveTextContent('Are the apples ripe?');
+    const [message] = canvas
+      .getAllByTestId('company.neighbour')
+      .filter((neighbour) => neighbour.textContent?.includes('Are the apples ripe?'));
+    await userEvent.click(message);
+    await waitFor(
+      () => expect(canvas.getByTestId('company.item.title')).toHaveTextContent('Are the apples ripe?'),
+      LOAD,
+    );
+  },
+};
+
 /** A call that passes its check is reported, and is not sent. */
 export const SampleOperations: Story = {
   args: { source: 'sample', as: 'hub-admins' },
@@ -177,6 +194,6 @@ export const SamplePeople: Story = {
   args: { source: 'sample', people: true },
   play: async ({ canvasElement }) => {
     const table = await within(canvasElement).findByTestId('dxos.people', undefined, LOAD);
-    await expect(table.querySelector('[data-service="linear"]')).toHaveTextContent(/^Linear321/);
+    await expect(table.querySelector('[data-service="linear"]')).toHaveTextContent(/^Linear330/);
   },
 };

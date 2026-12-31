@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 
 import { Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { Person, PullRequest, Task } from '@dxos/types';
+import { Message, Person, PullRequest, Task } from '@dxos/types';
 
 import * as Gateway from '../Gateway.ts';
 import { type View, neighboursOf, titleOf, viewOf } from '../view.ts';
@@ -17,7 +17,17 @@ import { PAGE_LIMITS, pageOf } from './page.ts';
 import { peopleOf } from './people.ts';
 import { SAMPLE } from './sample.ts';
 import { SOURCES, type WorkspaceFiles, tableOf, withService } from './snapshot.ts';
-import { HubAccount, ImplementedBy, NpmRelease, PackageVersion, Release, WorkflowRun } from './types.ts';
+import {
+  AuthoredBy,
+  Feedback,
+  HubAccount,
+  ImplementedBy,
+  NpmRelease,
+  OpenedBy,
+  PackageVersion,
+  Release,
+  WorkflowRun,
+} from './types.ts';
 
 const PERSON = Type.getTypename(Person.Person);
 
@@ -104,9 +114,9 @@ describe('a person of the workspace', () => {
     expect(counts).toEqual([
       ['hub', 2, 2],
       ['github', 2, 2],
-      ['linear', 3, 2],
+      ['linear', 3, 3],
       ['discord', 2, 2],
-      ['posthog', 2, 1],
+      ['posthog', 3, 2],
     ]);
   });
 });
@@ -143,6 +153,34 @@ describe('the hub account', () => {
   });
 });
 
+describe('the feedback of a user', () => {
+  const FEEDBACK = Type.getTypename(Feedback);
+
+  test('leads to the person that sent it, by any id they used the application under', async ({ expect }) => {
+    const { workspace, ...model } = await load();
+    const view = viewOf({ workspace, ...model });
+    const senderOf = (id: string) =>
+      neighboursOf(view, idOf(workspace, FEEDBACK, SOURCES.posthog, id)).find(({ via }) => via === 'sender')?.id;
+    expect(senderOf('response-1')).toBe(idOf(workspace, PERSON, SOURCES.discord, '1001'));
+    expect(senderOf('ticket-1')).toBe(idOf(workspace, PERSON, SOURCES.linear, 'lin-ilse'));
+    expect(senderOf('ticket-2')).toBeUndefined();
+  });
+
+  test('is one object where an issue was made of a response', async ({ expect }) => {
+    const { workspace } = await load();
+    expect(workspace.objects.filter(({ typename }) => typename === FEEDBACK)).toHaveLength(3);
+    expect(idOf(workspace, FEEDBACK, SOURCES.linear, 'lin-issue')).toBe(
+      idOf(workspace, FEEDBACK, SOURCES.posthog, 'response-1'),
+    );
+  });
+
+  test('is not for the community to read', async ({ expect }) => {
+    const model = await load();
+    const view = viewOf(model, actorIn(model.workspace, 'community'));
+    expect(view.objects.some((object) => object?.typename === FEEDBACK)).toBe(false);
+  });
+});
+
 describe('a release', () => {
   test('is what its package versions refer to, and a version of no release refers to none', async ({ expect }) => {
     const model = await load();
@@ -167,6 +205,25 @@ describe('a release', () => {
 });
 
 describe('work', () => {
+  test('of every service leads from the person that did it', async ({ expect }) => {
+    const { workspace, ...model } = await load();
+    const reached = (source: string, id: string) =>
+      neighboursOf(viewOf({ workspace, ...model }), idOf(workspace, PERSON, source, id))
+        .filter(({ direction }) => direction === 'in')
+        .map(({ via, id }) => `${via} ${id}`);
+    const message = (id: string) => idOf(workspace, Type.getTypename(Message.Message), SOURCES.discord, id);
+    const task = (source: string, id: string) => idOf(workspace, Type.getTypename(Task.Task), source, id);
+    const pull = idOf(workspace, Type.getTypename(PullRequest.PullRequest), SOURCES.github, 'examplecorp/orchard/7');
+    // The hub knows her by the link alone, and her message by her account on Discord.
+    expect(reached(SOURCES.hub, 'did:halo:SAMPLETOVE')).toContain(`sender.contact ${message('4001')}`);
+    const nia = reached(SOURCES.github, 'nia-q');
+    expect(nia).toContain(`sender.contact ${message('4002')}`);
+    expect(nia).toContain(`${Type.getTypename(OpenedBy)} ${task(SOURCES.linear, 'lin-issue')}`);
+    const bram = reached(SOURCES.linear, 'lin-bram');
+    expect(bram).toContain(`${Type.getTypename(AuthoredBy)} ${pull}`);
+    expect(bram).toContain(`assignee.contact ${task(SOURCES.github, 'examplecorp/orchard/5')}`);
+  });
+
   test('a run leads to its pull request by the commit, and to the person that started it', async ({ expect }) => {
     const model = await load();
     const run = idOf(model.workspace, Type.getTypename(WorkflowRun), SOURCES.github, '901');
@@ -233,6 +290,30 @@ describe('a snapshot', () => {
     expect(next.failed).toEqual({});
     expect(next.mounts[SOURCES.hub]).toEqual({ plan: [{ name: 'pro' }] });
     expect(next.mounts[SOURCES.linear]).toBe(SAMPLE.snapshot.mounts[SOURCES.linear]);
+  });
+
+  test('is cut for a page with the messages of the core team first, then of those with a match', ({ expect }) => {
+    const { limit } = PAGE_LIMITS[SOURCES.discord].messages;
+    const { snapshot } = SAMPLE;
+    const [sample] = snapshot.mounts[SOURCES.discord].messages;
+    // The newest are all of a stranger, and the next of one with an account.
+    const by = (authorId: string, count: number, day: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        ...sample,
+        id: `${authorId}-${index}`,
+        authorId,
+        createdAt: `2026-12-${day}T00:00:00.000Z`,
+      }));
+    const messages = [...by('9999', limit, 29), ...by('1002', limit, 28), ...by('1001', 20, 10)];
+    const tables = { ...snapshot.mounts[SOURCES.discord], messages };
+    const page = pageOf({
+      ...SAMPLE,
+      snapshot: { ...snapshot, mounts: { ...snapshot.mounts, [SOURCES.discord]: tables } },
+    });
+    const authors = page.mounts[SOURCES.discord].messages.map(({ authorId }) => authorId);
+    expect(authors).toHaveLength(limit);
+    expect(authors.slice(0, 20)).toEqual(Array.from({ length: 20 }, () => '1001'));
+    expect(new Set(authors.slice(20))).toEqual(new Set(['1002']));
   });
 
   test('is cut for a page with the linked accounts first, and makes no object of a cut row', async ({ expect }) => {

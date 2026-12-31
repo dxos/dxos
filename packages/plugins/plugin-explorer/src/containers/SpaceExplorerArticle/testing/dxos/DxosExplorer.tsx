@@ -12,12 +12,13 @@ import { type AccessModel } from '../access.ts';
 import { useLoaded } from '../useReaderSpace.ts';
 import { WorkspaceExplorer, type WorkspaceExplorerProps } from '../WorkspaceExplorer.tsx';
 import { makeDxos } from './dxos.ts';
+import { GROUPS } from './halo.ts';
 import { loadFiles } from './load.ts';
 import { pageOf } from './page.ts';
 import { type PeopleOfService, peopleOf } from './people.ts';
 import { PeopleTable } from './PeopleTable.tsx';
 import { SAMPLE } from './sample.ts';
-import { FETCH_COMMAND, type GroupId, type Snapshot, type WorkspaceFiles } from './snapshot.ts';
+import { FETCH_COMMAND, FILES, type GroupId, type Snapshot, type WorkspaceFiles } from './snapshot.ts';
 
 /** Where the rows are from: the files of the fetch script, the invented sample, or no files at all. */
 export type WorkspaceSource = 'files' | 'sample' | 'none';
@@ -58,6 +59,16 @@ export const NoSnapshot = () => (
   </div>
 );
 
+/** Says that a group has nobody to look as. */
+const NoMember = ({ group }: { group: GroupId }) => (
+  <div className='dx-fill flex items-center justify-center p-4 text-sm' data-testid='dxos.no-member'>
+    <p>
+      Nobody is in the group {GROUPS[group].name}. Add a key of a person to{' '}
+      <code>{`${FILES.directory}/${FILES.members}`}</code>.
+    </p>
+  </div>
+);
+
 export type DxosExplorerProps = Omit<WorkspaceExplorerProps, 'model' | 'actor'> & {
   source?: WorkspaceSource;
   /** The group whose first member looks; everything where unset, since the code names no person. */
@@ -79,5 +90,10 @@ export const DxosExplorer = ({ source = 'files', as, people = false, ...props }:
   if (people) {
     return <PeopleTable workspace={model.workspace} snapshot={snapshot} people={loaded.people} />;
   }
-  return <WorkspaceExplorer {...props} model={model} actor={as && model.workspace.findGroup(as)?.members[0]} />;
+  const actor = as && model.workspace.findGroup(as)?.members[0];
+  // With no actor the explorer withholds nothing, which is not what a member of the group reads.
+  if (as && !actor) {
+    return <NoMember group={as} />;
+  }
+  return <WorkspaceExplorer {...props} model={model} actor={actor} />;
 };

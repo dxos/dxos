@@ -62,6 +62,7 @@ const RESOURCES: readonly Resource[] = [
   resource('discord:channels:private', 'Private channels', 'discord'),
   resource('posthog:project', 'Events and insights', 'posthog'),
   resource('posthog:persons', 'Use by person', 'posthog'),
+  resource('posthog:feedback', 'Feedback', 'posthog'),
 ];
 
 /** What anyone may read. The name the hub gives a person is among it, and the rest of the account is not. */
@@ -71,7 +72,7 @@ const accessOf = (teams: readonly Resource[]): AccessEntry[] => [
   { holder: EVERYONE, reads: PUBLIC },
   {
     holder: 'core-team',
-    reads: ['hub:plans', 'github:org', 'linear:users', 'posthog:project', 'posthog:persons'],
+    reads: ['hub:plans', 'github:org', 'linear:users', 'posthog:project', 'posthog:persons', 'posthog:feedback'],
     writes: [
       GRAPH,
       'github:repos:public',
