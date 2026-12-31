@@ -551,6 +551,11 @@ export type State = {
   readonly minKey: number;
   /** Whether this run maintains `cursor.min` alongside `cursor.max` (opt-in; see {@link Cursor.min}). */
   readonly trackRange: boolean;
+  /**
+   * How far above `minKey` a range run dedups by foreign id instead of by key, for a source whose newest-first
+   * listing can put a key ahead of a slightly higher one; see {@link dedupStage}.
+   */
+  readonly minKeySlack: number;
   /** Foreign ids already committed (seeded from the feed, extended as pages commit). */
   readonly dedupSet: Set<string>;
   /**
@@ -605,13 +610,18 @@ export class Service extends Context.Service<Service, State>()('@dxos/link/Curso
  */
 export type LayerOptions = Omit<
   State,
-  'dedupSet' | 'foreignIndex' | 'formatCursor' | 'minKey' | 'trackRange' | 'extent'
+  'dedupSet' | 'foreignIndex' | 'formatCursor' | 'minKey' | 'trackRange' | 'minKeySlack' | 'extent'
 > & {
   readonly formatCursor?: (key: number) => string;
   /** Low-water key at run start. Only relevant with `trackRange: true`. Defaults to 0 (unset). */
   readonly minKey?: number;
   /** Opt into maintaining `cursor.min` alongside `cursor.max`. Defaults to `false`. */
   readonly trackRange?: boolean;
+  /**
+   * See {@link State.minKeySlack}. Defaults to 0. The dedup seed must hold every item committed within the slack,
+   * or the run commits it again.
+   */
+  readonly minKeySlack?: number;
   /** Caller-supplied accumulator to read the run's observed key {@link Extent} back afterward. */
   readonly extent?: Extent;
   /** Overrides {@link DEFAULT_DEDUP_SEED_TAIL} — set per pipeline when its commit page size warrants it. */
@@ -667,6 +677,7 @@ export const layer = (options: LayerOptions): Layer.Layer<Service, never, Databa
         ...options,
         minKey: options.minKey ?? 0,
         trackRange: options.trackRange ?? false,
+        minKeySlack: options.minKeySlack ?? 0,
         formatCursor: options.formatCursor ?? formatKey,
         extent: options.extent ?? { maxKey: 0, minKey: 0 },
         dedupSet,
@@ -814,7 +825,8 @@ export const skipCommitted = <In>(
 /**
  * Reusable dedup stage: drops items already committed (`dedupSet`) and items strictly inside the synced
  * range (`minKey < key < maxKey`) — a cheap shortcut past the already-synced middle. Boundary keys fall
- * through to `dedupSet`, since items can share a key. A single-directional run keeps the original
+ * through to `dedupSet`, since items can share a key, and so do keys within `minKeySlack` above `minKey`: a capped
+ * run may have committed a key listed ahead of higher ones it never reached. A single-directional run keeps the original
  * `key < maxKey` shortcut. Folds every considered item's key into {@link State.extent} *before* the
  * drop decision, so a capped range-tracking run shrinks its window even when a whole page drops (see
  * {@link Extent}). Reads {@link Service}; provider-agnostic via `getForeignId`/`getKey`. Pair with
@@ -835,7 +847,7 @@ export const dedupStage = <In>(
 ): Stage.Stage<In, In, never, Service> =>
   Stage.map(id, (item: In) =>
     Effect.gen(function* () {
-      const { maxKey, minKey, trackRange, dedupSet, extent, deltaHandled } = yield* Service;
+      const { maxKey, minKey, minKeySlack, trackRange, dedupSet, extent, deltaHandled } = yield* Service;
       const foreignId = getForeignId(item);
       const key = getKey(item);
       if (isDelta(item)) {
@@ -863,7 +875,7 @@ export const dedupStage = <In>(
       // A range run drops only the strict interior `(min, max)` so the region below `min` still
       // commits; a single-directional run keeps `key < maxKey` (also dropping a `key === 0` fallback
       // below an advanced `max`, which the range form would not).
-      const interior = trackRange ? minKey < key && key < maxKey : key < maxKey;
+      const interior = trackRange ? minKey + minKeySlack < key && key < maxKey : key < maxKey;
       if (interior) {
         return undefined;
       }
