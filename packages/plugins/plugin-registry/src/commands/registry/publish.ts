@@ -26,6 +26,7 @@ import * as BundleDescriber from '../../BundleDescriber.ts';
 import { buildInProcess, isViteBuild } from './build.ts';
 import { RegistryCommandError } from './errors.ts';
 import { PublishError } from './errors.ts';
+import { isServiceConfig, publishService } from './publish-service.ts';
 import { AUTH_OPTION_DESCRIPTIONS, NSID, putRecord, resolveSession } from './util.ts';
 
 /** Manifest emitted by the build (subset consumed here). Extends `Config2.Plugin` with build-time fields. */
@@ -131,6 +132,9 @@ export const publish = Command.make(
         const configFile = findDxConfigFile(dir);
         if (!configFile) {
           return yield* Effect.fail(new PublishError({ message: 'No dx.config.ts found.', context: { dir } }));
+        }
+        if (isServiceConfig(yield* fs.readFileString(configFile))) {
+          return yield* publishService({ ...options, dir });
         }
         const config = yield* Effect.tryPromise({
           try: () => loadDxConfig(configFile),
