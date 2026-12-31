@@ -11,7 +11,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
@@ -30,6 +30,7 @@ import type * as Runner from './Runner.ts';
 import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
+import * as WorkerSandboxRelay from './WorkerSandboxRelay.ts';
 import * as WorkerSandboxWorkerd from './WorkerSandboxWorkerd.ts';
 import { serve } from './WorkerSandboxWorkerdEntry.ts';
 
@@ -181,6 +182,12 @@ type SetupOptions = {
   readonly enabledSkills?: Effect.Effect<readonly string[]>;
 };
 
+/** Where the isolate's host runs: beside it, or in another worker that relays to the host (`Compute.runScript`). */
+type Hosting = 'local' | 'relayed';
+
+/** The hosting the suite runs under, set by its `describe.each`. */
+let hosting: Hosting = 'local';
+
 const setup = async ({ publishedTypes, plugins, skills, enabledSkills }: SetupOptions = {}) => {
   const builder = new EchoTestBuilder();
   await builder.open();
@@ -209,16 +216,23 @@ const setup = async ({ publishedTypes, plugins, skills, enabledSkills }: SetupOp
   let refreshes = 0;
   // A host's working set, as compute-service keeps one for a script's caller: what the isolate's database reports.
   const reports: Parameters<WorkerSandbox.WorkingSet['put']>[0][] = [];
+  const spawn = WorkerSandboxWorkerd.spawn({
+    loader,
+    runtime: { modules: { [WorkerSandboxWorkerd.RUNTIME_MODULE]: { js: '' } } },
+  });
+  const echo = (): WorkerSandbox.EchoAccess => ({
+    DataService: peer.host.dataService,
+    QueryService: peer.host.queryService,
+    FeedService: peer.host.feedService,
+  });
   const sandbox = WorkerSandbox.make({
-    spawn: WorkerSandboxWorkerd.spawn({
-      loader,
-      runtime: { modules: { [WorkerSandboxWorkerd.RUNTIME_MODULE]: { js: '' } } },
-    }),
-    echo: () => ({
-      DataService: peer.host.dataService,
-      QueryService: peer.host.queryService,
-      FeedService: peer.host.feedService,
-    }),
+    ...(hosting === 'local'
+      ? { spawn, echo }
+      : {
+          spawn: WorkerSandboxWorkerd.remote((init, post, attach) =>
+            WorkerSandboxRelay.serve({ init, spawn, echo: echo(), host: { post, attach } }),
+          ),
+        }),
     refresh: async () => {
       refreshes++;
     },
@@ -260,7 +274,11 @@ const setup = async ({ publishedTypes, plugins, skills, enabledSkills }: SetupOp
   return { db, run, loaded, reports, evaluations, refreshes: () => refreshes };
 };
 
-describe('worker sandbox in a workerd isolate', () => {
+describe.each<Hosting>(['local', 'relayed'])('worker sandbox in a workerd isolate (%s)', (mode) => {
+  beforeEach(() => {
+    hosting = mode;
+  });
+
   test('runs the Effect dialect against its own ECHO client, writing through to the host', async () => {
     const { db, run, refreshes } = await setup();
     db.add(Obj.make(Task, { title: 'Write the docs', status: 'open' }));

@@ -57,6 +57,8 @@ export type WorkerHandle = {
   readonly terminate: () => void;
   /** For a worker that is a security boundary: what of the host's services it is served instead of all of them. */
   readonly limit?: (echo: EchoAccess) => EchoAccess;
+  /** The worker's ECHO client is served by whatever hosts it, so this host serves it only `SandboxHostRpcs`. */
+  readonly servesEcho?: boolean;
 };
 
 /**
@@ -83,9 +85,11 @@ export type WorkingSet = NonNullable<Parameters<EchoClient['constructDatabase']>
 
 export type Options = {
   /**
-   * Host-side ECHO services, resolved per evaluation so the served set follows the host lifecycle.
+   * Host-side ECHO services, resolved per evaluation so the served set follows the host lifecycle. Absent where the
+   * spawner's worker is served ECHO by its own host (`WorkerSandboxWorkerd.remote`): this host's writes are then
+   * flushed before the worker starts, so it opens on them.
    */
-  readonly echo: (spaceId: SpaceId) => EchoAccess;
+  readonly echo?: (spaceId: SpaceId) => EchoAccess;
   /** For services that cannot report or wait for heads (EDGE's): re-reads both sides' documents after a flush. */
   readonly refresh?: () => Promise<void>;
   /** The host's working set for the space, which the worker's database opens over and reports to. */
@@ -130,12 +134,22 @@ export const make = (options: Options): Sandbox.Sandbox => ({
           new Sandbox.EvaluationError({ message: `Database ${db.spaceId} has no root to open in the worker.` }),
         );
       }
+      const echoOf = options.echo;
       // The host's services can be unavailable (a client mid-reconnect); that is this call's failure.
-      const echo = yield* Effect.try({
-        try: () => options.echo(db.spaceId),
-        catch: (error) =>
-          new Sandbox.EvaluationError({ message: `No ECHO services for the worker: ${describe(error)}` }),
-      });
+      const echo =
+        echoOf === undefined
+          ? undefined
+          : yield* Effect.try({
+              try: () => echoOf(db.spaceId),
+              catch: (error) =>
+                new Sandbox.EvaluationError({ message: `No ECHO services for the worker: ${describe(error)}` }),
+            });
+      if (echo === undefined) {
+        yield* Wire.flush(db).pipe(
+          Effect.mapError(({ message }) => new Sandbox.EvaluationError({ message })),
+          Effect.asVoid,
+        );
+      }
       const workingSet = options.workingSet?.(db.spaceId);
       const init: SandboxInit = {
         code,
@@ -143,7 +157,7 @@ export const make = (options: Options): Sandbox.Sandbox => ({
         names: Object.keys(dialect.bindings(context)),
         handover: options.refresh === undefined ? 'heads' : 'flush',
         workingSet: workingSet !== undefined,
-        feeds: echo.FeedService !== undefined,
+        feeds: echo?.FeedService !== undefined,
         space,
         types: registrySnapshot(db),
         skills: context.skills,
@@ -168,54 +182,47 @@ export const make = (options: Options): Sandbox.Sandbox => ({
         ({ terminate }) => Effect.sync(terminate),
       );
 
-      const served = handle.limit?.(echo) ?? echo;
-      const server = Rpc.serve(
-        handle.port,
-        SandboxRpcs,
-        Layer.merge(
-          makeClientServicesHandlers({ services: () => served }),
-          SandboxHostRpcs.toLayer({
-            'Sandbox.print': ({ values }) => Effect.sync(() => context.print(...values)),
-            'Sandbox.attach': ({ attachment }) => Effect.sync(() => context.attach?.(attachment)),
-            'Sandbox.invokeOperation': ({ key, input }) => invokeOperation(context, key, input),
-            'Sandbox.invokeDefinition': ({ key, input, heads }) =>
-              invokeDefinition(context, key, input, heads, refresh),
-            // The worker asks only when told the host has one.
-            'Sandbox.workingSetGet': () =>
-              workingSet === undefined ? Effect.succeed({ rows: [] }) : Effect.promise(() => workingSet.get()),
-            'Sandbox.workingSetPut': ({ report }) =>
-              workingSet === undefined ? Effect.void : Effect.promise(() => workingSet.put(report)),
-            'Sandbox.resolveType': ({ uri }) => resolveType(context, uri),
-            'Sandbox.lookupOperation': ({ key }) => lookupOperation(context, key),
-            'Registry.list': () => listRegistry(context, options.publishedTypes),
-            'Sandbox.enabledSkills': () =>
-              documentationOf(context).pipe(
-                Effect.flatMap(({ enabledSkills }) => enabledSkills),
-                Effect.orDie,
+      const host = SandboxHostRpcs.toLayer({
+        'Sandbox.print': ({ values }) => Effect.sync(() => context.print(...values)),
+        'Sandbox.attach': ({ attachment }) => Effect.sync(() => context.attach?.(attachment)),
+        'Sandbox.invokeOperation': ({ key, input }) => invokeOperation(context, key, input),
+        'Sandbox.invokeDefinition': ({ key, input, heads }) => invokeDefinition(context, key, input, heads, refresh),
+        // The worker asks only when told the host has one.
+        'Sandbox.workingSetGet': () =>
+          workingSet === undefined ? Effect.succeed({ rows: [] }) : Effect.promise(() => workingSet.get()),
+        'Sandbox.workingSetPut': ({ report }) =>
+          workingSet === undefined ? Effect.void : Effect.promise(() => workingSet.put(report)),
+        'Sandbox.resolveType': ({ uri }) => resolveType(context, uri),
+        'Sandbox.lookupOperation': ({ key }) => lookupOperation(context, key),
+        'Registry.list': () => listRegistry(context, options.publishedTypes),
+        'Sandbox.enabledSkills': () =>
+          documentationOf(context).pipe(
+            Effect.flatMap(({ enabledSkills }) => enabledSkills),
+            Effect.orDie,
+          ),
+        'Sandbox.services': () => listServices(context),
+        'Sandbox.search': (request) => searchServices(context, request),
+        'Sandbox.serviceCall': ({ key, method, payload }) => callService(context, key, method, payload),
+        'Sandbox.complete': ({ value, failure, heads }) =>
+          Effect.sync(() => {
+            written = heads;
+          }).pipe(
+            Effect.andThen(
+              Deferred.complete(
+                settled,
+                failure === null
+                  ? Effect.succeed(value)
+                  : Effect.fail(new Sandbox.EvaluationError({ message: failure })),
               ),
-            'Sandbox.services': () => listServices(context),
-            'Sandbox.search': (request) => searchServices(context, request),
-            'Sandbox.serviceCall': ({ key, method, payload }) => callService(context, key, method, payload),
-            'Sandbox.complete': ({ value, failure, heads }) =>
-              Effect.sync(() => {
-                written = heads;
-              }).pipe(
-                Effect.andThen(
-                  Deferred.complete(
-                    settled,
-                    failure === null
-                      ? Effect.succeed(value)
-                      : Effect.fail(new Sandbox.EvaluationError({ message: failure })),
-                  ),
-                ),
-                Effect.asVoid,
-              ),
-          }),
-        ),
-        // Both ends must agree on the timing middleware; neither applies it, since this connection
-        // is internal to one evaluation and has no dashboard reading it.
-        { disableTracing: true, concurrency: 'unbounded', timing: false },
-      );
+            ),
+            Effect.asVoid,
+          ),
+      });
+      const server = handle.servesEcho
+        ? Rpc.serve(handle.port, SandboxHostRpcs, host, SERVE_OPTIONS)
+        : echo === undefined
+          ? yield* Effect.fail(new Sandbox.EvaluationError({ message: 'No ECHO services for the worker.' }))
+          : Rpc.serve(handle.port, SandboxRpcs, Layer.merge(servedEcho(handle, echo), host), SERVE_OPTIONS);
       // The worker dying is the other way every stage of this ends, including the one BEFORE the
       // channel exists: `open()` waits for a handshake a dead worker will never send, so a failed
       // spawn — a missing entry module, a crash while loading it — would otherwise hang there
@@ -278,6 +285,21 @@ export const make = (options: Options): Sandbox.Sandbox => ({
       ),
     ),
 });
+
+/**
+ * How a host serves a worker's channel. Both ends must agree on the timing middleware; neither applies it, since the
+ * connection is internal to one evaluation and has no dashboard reading it.
+ */
+export const SERVE_OPTIONS = { disableTracing: true, concurrency: 'unbounded', timing: false } as const;
+
+/**
+ * The ECHO handlers a worker is served: limited once per worker, since a limit keeps the subscriptions the worker
+ * opened.
+ */
+export const servedEcho = (handle: WorkerHandle, echo: EchoAccess) => {
+  const served = handle.limit?.(echo) ?? echo;
+  return makeClientServicesHandlers({ services: () => served });
+};
 
 /** Runs one operation here, where its handler and the conversation it belongs to live. */
 const invokeOperation = (

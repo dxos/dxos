@@ -72,17 +72,6 @@ const COMPATIBILITY_FLAGS = ['nodejs_compat', 'nodejs_als', 'no_handle_cross_req
 export const spawn =
   ({ loader, runtime }: SpawnOptions) =>
   async (_entry: URL | undefined, init: SandboxInit): Promise<WorkerSandbox.WorkerHandle> => {
-    // The server greets the worker on open, which may be before the isolate attaches.
-    let attached: (deliver: WorkerdBridge.Send) => void = () => {};
-    const delivery = new Promise<WorkerdBridge.Send>((resolve) => {
-      attached = resolve;
-    });
-    let detach: () => void = () => {};
-    const detached = new Promise<void>((resolve) => {
-      detach = resolve;
-    });
-    const port = new WorkerdBridge.Port(async (batch) => (await delivery)(batch));
-
     // A fresh id per evaluation: the loader caches isolates by id, and no program may see another's state.
     const isolate = loader.get(`code-mode-${crypto.randomUUID()}`, async () => ({
       compatibilityDate: COMPATIBILITY_DATE,
@@ -92,29 +81,56 @@ export const spawn =
       env: {},
       globalOutbound: null,
     }));
-
-    const run = isolate.getEntrypoint().run(
-      init,
-      async (batch) => port.receive(batch),
-      (deliver) => {
-        attached(deliver);
-        return detached;
-      },
-    );
-    // Settles only on a failure: code that does not parse, or a runtime that failed before its channel opened.
-    const stopped = run.then(
-      () => new Promise<string | undefined>(() => {}),
-      (error: unknown) => (error instanceof Error ? error.message : String(error)),
-    );
     const spaceId = SpaceId.make(init.space.spaceId);
     return {
-      port,
-      stopped,
-      // An isolate cannot be killed: this releases its channel home.
-      terminate: () => detach(),
+      ...connect(init, (...args) => isolate.getEntrypoint().run(...args)),
       limit: (echo) => limitToSpace(echo, spaceId),
     };
   };
+
+/**
+ * A `WorkerSandbox` spawner for an isolate another worker hosts (EDGE's `Compute.runScript`): `run` reaches it, and
+ * that worker serves the isolate's ECHO client itself, so this host serves only what the isolate asks it beyond ECHO.
+ * Used with `refresh`, as {@link spawn} is.
+ */
+export const remote =
+  (run: Entrypoint['run']) =>
+  async (_entry: URL | undefined, init: SandboxInit): Promise<WorkerSandbox.WorkerHandle> => ({
+    ...connect(init, run),
+    servesEcho: true,
+  });
+
+/** This host's end of the channel to an isolate that `run` starts. */
+const connect = (
+  init: SandboxInit,
+  run: Entrypoint['run'],
+): Pick<WorkerSandbox.WorkerHandle, 'port' | 'stopped' | 'terminate'> => {
+  // The server greets the worker on open, which may be before the isolate attaches.
+  let attached: (deliver: WorkerdBridge.Send) => void = () => {};
+  const delivery = new Promise<WorkerdBridge.Send>((resolve) => {
+    attached = resolve;
+  });
+  let detach: () => void = () => {};
+  const detached = new Promise<void>((resolve) => {
+    detach = resolve;
+  });
+  const port = new WorkerdBridge.Port(async (batch) => (await delivery)(batch));
+  const running = run(
+    init,
+    async (batch) => port.receive(batch),
+    (deliver) => {
+      attached(deliver);
+      return detached;
+    },
+  );
+  // Settles only on a failure: code that does not parse, or a runtime that failed before its channel opened.
+  const stopped = running.then(
+    () => new Promise<string | undefined>(() => {}),
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  // An isolate cannot be killed: this releases its channel home.
+  return { port, stopped, terminate: () => detach() };
+};
 
 /** The isolate's entrypoint, with the model's code as the body of a function over the dialect's names. */
 const program = ({ code, names }: SandboxInit): string =>

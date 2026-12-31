@@ -18,6 +18,7 @@ import * as InvocationRegistry from './InvocationRegistry.ts';
 import type * as PluginActivation from './PluginActivation.ts';
 import * as PluginService from './PluginService.ts';
 import * as HostProviders from './services/index.ts';
+import { scriptHost } from './services/script-host.ts';
 
 /**
  * What EDGE hands the bundle for one invocation, or for one process's life in a facet: the routers its calls go
@@ -94,6 +95,7 @@ export const make = ({
       ...(scope.context === undefined ? {} : { context: scope.context }),
     }),
     ...hostServices,
+    ...scriptHost(scope.operations, refreshWorkingSet),
     ...InvocationRegistry.capabilityProviders(
       activation.capabilities,
       hostServices.map((provider) => provider.tag.key),

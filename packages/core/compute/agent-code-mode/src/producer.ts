@@ -29,6 +29,7 @@ import * as Documentation from '@dxos/assistant-toolkit/Documentation';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as ScriptHost from '@dxos/compute/ScriptHost';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Database, Obj, Ref } from '@dxos/echo';
@@ -40,6 +41,8 @@ import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
 import { type CallLabel, EVAL_TOOL_NAME, labelEvalCall, labelEvaluation, makeEvalToolkit } from './eval-tool.ts';
 import type * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
+import * as WorkerSandbox from './WorkerSandbox.ts';
+import * as WorkerSandboxWorkerd from './WorkerSandboxWorkerd.ts';
 
 /**
  * Calls without tools that a capped request makes for its answer: one ends unanswered when the model still calls a tool
@@ -118,9 +121,18 @@ const runCodeModeTurn = ({
 }: RunTurnOptions): Effect.Effect<Message.Message[], AiRequest.RunError, AiRequest.RunRequirements> =>
   Effect.gen(function* () {
     // Resolved from the environment when a host provided one, so an out-of-process sandbox can be
-    // installed as a layer without every caller passing it; the in-process one is the fallback.
+    // installed as a layer without every caller passing it; a host that only keeps isolates (EDGE, for a
+    // plugin bundle) gets a sandbox over them, and the in-process one is the fallback.
+    const scriptHost = yield* Effect.serviceOption(ScriptHost.Service);
     const sandbox =
-      options.sandbox ?? Option.getOrElse(yield* Effect.serviceOption(Sandbox.Service), () => Sandbox.inProcess);
+      options.sandbox ??
+      Option.getOrElse(yield* Effect.serviceOption(Sandbox.Service), () =>
+        Option.match(scriptHost, {
+          onNone: () => Sandbox.inProcess,
+          onSome: ({ runScript, refresh }) =>
+            WorkerSandbox.make({ spawn: WorkerSandboxWorkerd.remote(runScript), refresh }),
+        }),
+      );
     const dialect = options.dialect ?? sandbox.defaultDialect ?? EffectDialect;
 
     // The turn's own services, not the producer's database-only runtime: the sandbox runs the
