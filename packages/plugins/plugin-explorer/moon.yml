@@ -7,3 +7,13 @@ tags:
   - ts-test-storybook
   - pack
   - storybook
+
+tasks:
+  # Reads the rows of the DXOS workspace into `workspace-data`, which git ignores, for the DxosWorkspace story. It needs
+  # the token files in `.secrets` and a `gh` that is logged in.
+  fetch-workspace:
+    # The script imports source files alone, so node runs it as it is and nothing is built first.
+    command: node scripts/fetch-workspace.ts
+    options:
+      cache: false
+      runInCI: false
