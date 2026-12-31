@@ -549,7 +549,6 @@ export type Holder = {
   id: string;
   group?: Group;
   actor?: Actor;
-  writes: boolean;
 };
 
 /** Who was given a resource, or a type or a facet of it, each once. A grant on one object gives one object alone, so it is not counted. */
@@ -561,9 +560,7 @@ export const holdersOf = (model: AccessModel, id: string): Holder[] => {
     const [group, actor] = [model.groups.find(holds), model.actors.find(holds)];
     const holder = group ?? actor;
     if (entry && holder && entry.scope.kind !== 'object' && entry.scope.resource === id) {
-      const writes =
-        (holders.get(holder.id)?.writes ?? false) || entry.definitions.some((one) => !isReadPermission(one));
-      holders.set(holder.id, { id: holder.id, group, actor, writes });
+      holders.set(holder.id, { id: holder.id, group, actor });
     }
   }
   return [...holders.values()];

@@ -48,6 +48,9 @@
       "path": "../../common/util"
     },
     {
+      "path": "../../core/compute/assistant-toolkit"
+    },
+    {
       "path": "../../core/compute/compute"
     },
     {
@@ -118,6 +121,9 @@
     },
     {
       "path": "../plugin-client"
+    },
+    {
+      "path": "../plugin-crm"
     },
     {
       "path": "../plugin-preview"

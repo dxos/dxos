@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { Fragment, useMemo } from 'react';
+import React, { Fragment, type ReactNode, useMemo } from 'react';
 
 import { type Database, Filter, Obj, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
@@ -20,7 +20,8 @@ import { COMPANY_TYPES, FACETS } from './company.ts';
 import * as Facet from './Facet.ts';
 import { type Origin } from './mapping.ts';
 import { NeighbourCanvas } from './NeighbourCanvas.tsx';
-import { ActorAvatar, OriginTag, Section, shortName } from './parts.tsx';
+import { ObjectOperations } from './ObjectOperations.tsx';
+import { ActorAvatar, OriginTag, RAIL, ROWS, Section, shortName } from './parts.tsx';
 import * as Provenance from './Provenance.ts';
 import {
   type Neighbour,
@@ -68,6 +69,43 @@ const formatValue = (value: unknown): string => {
   return typeof value === 'string' ? value : JSON.stringify(value);
 };
 
+/** One part of a nested value: what it is in a muted tone, then what it holds, so that the two do not read as one text. */
+const Part = ({ value }: { value: Record<string, unknown> }) => {
+  const entries = Object.entries(value).filter(([, entry]) => formatValue(entry) !== '');
+  // A pair such as a kind and an address says what the first is by its place, so its keys are not shown.
+  const pair = entries.length === 2;
+  return (
+    <span className='inline-flex min-w-0 items-baseline gap-1 rounded-sm bg-hover-surface px-1'>
+      {entries.map(([key, entry], index) =>
+        pair ? (
+          <span key={key} className={index === 0 ? 'text-fg-subtle' : 'truncate'}>
+            {formatValue(entry)}
+          </span>
+        ) : (
+          <span key={key} className='inline-flex min-w-0 items-baseline gap-1'>
+            <span className='text-fg-subtle'>{key}</span>
+            <span className='truncate'>{formatValue(entry)}</span>
+          </span>
+        ),
+      )}
+    </span>
+  );
+};
+
+/** A value as it is shown: a nested one as its parts, any other as its text. */
+const renderValue = (value: unknown): ReactNode => {
+  const parts = (Array.isArray(value) ? value : [value]).filter(isRecord);
+  return parts.length === 0 ? (
+    formatValue(value)
+  ) : (
+    <span className='flex min-w-0 flex-wrap gap-1'>
+      {parts.map((part, index) => (
+        <Part key={index} value={part} />
+      ))}
+    </span>
+  );
+};
+
 const WRITE_ICONS: Readonly<Record<Writable['kind'], string>> = {
   'writable': 'ph--pencil-simple--regular',
   'read-only-source': 'ph--lock-simple--regular',
@@ -90,6 +128,8 @@ const describeWritable = (writable: Writable): string => {
 type RowProps = {
   name: string;
   value: string;
+  /** The value where it is more than its text. */
+  shown?: ReactNode;
   origin: Origin;
   writable?: Writable;
   /** False where the heading above already says where the value came from. */
@@ -97,13 +137,13 @@ type RowProps = {
 };
 
 /** One value with where it came from and whether the reader may write it. */
-const Row = ({ name, value, origin, writable, tagged = true }: RowProps) => (
+const Row = ({ name, value, shown, origin, writable, tagged = true }: RowProps) => (
   <>
     <dt className='truncate py-0.5 text-fg-subtle' title={name}>
       {name}
     </dt>
     <dd className='truncate py-0.5' title={value}>
-      {value}
+      {shown ?? value}
     </dd>
     <dd className={RAIL}>
       <span className='flex min-w-0 grow'>{tagged && <OriginTag origin={origin} />}</span>
@@ -122,11 +162,6 @@ const Row = ({ name, value, origin, writable, tagged = true }: RowProps) => (
 
 /** What tells two origins apart at the size of a tag. */
 const originLabel = (origin: Origin): string => (origin.kind === 'first-party' ? 'first-party' : origin.mount);
-
-const ROWS = 'grid grid-cols-[7rem_minmax(5rem,1fr)_9rem] items-center gap-x-3 text-xs';
-
-/** The last cell of a row: where the value came from, who reads it and whether the reader may write it, apart from the value. */
-const RAIL = 'flex min-w-0 items-center gap-1 self-stretch border-s border-separator py-0.5 ps-3';
 
 type ConflictsProps = {
   /** The field or facet that more than one row gives. */
@@ -209,7 +244,7 @@ const HIDDEN_ANNOTATIONS = new Set<string>([
 
 /**
  * All there is to say of one object as its reader has it: its fields, facets, other annotations and foreign keys,
- * each with where it came from, and the objects one step away.
+ * each with where it came from, the operations that take it, and the objects one step away.
  */
 export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplain }: ItemViewProps) => {
   const [object] = useQuery(db, selection ? Filter.id(Obj.ID.make(selection.id)) : Filter.nothing());
@@ -266,6 +301,7 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                 <Row
                   name={field}
                   value={refs.has(field) ? 'see neighbours' : formatValue(Reflect.get(object, field))}
+                  shown={refs.has(field) ? undefined : renderValue(Reflect.get(object, field))}
                   origin={origin}
                   writable={company && fieldWritable(model, actor, company, field, origin)}
                 />
@@ -302,11 +338,11 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                       <span className='shrink-0 font-medium'>{facet.label}</span>
                       <span className='min-w-0 grow truncate text-fg-subtle'>{facet.id}</span>
                     </div>
-                    <div className={`${RAIL} flex-wrap`}>
+                    <div className={`${RAIL} gap-2`}>
                       {value._tag === 'present' && noted && <OriginTag origin={noted.origin} />}
                       {readers.length > 0 && (
                         <span
-                          className='flex w-full items-center -space-x-1 pt-0.5'
+                          className='flex shrink-0 items-center -space-x-1'
                           title={`May read this facet: ${readers.map(({ name }) => name).join(', ')}`}
                           data-testid='company.item.facet.readers'
                           data-count={readers.length}
@@ -317,19 +353,22 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                           {readers.length > 3 && <span className='ps-2 text-fg-subtle'>+{readers.length - 3}</span>}
                         </span>
                       )}
-                      {value._tag === 'withheld' && (
-                        <button
-                          className='flex items-center gap-1 text-fg-subtle hover:text-accent-text'
-                          data-testid='company.item.withheld'
-                          title='Why is this withheld?'
-                          onClick={() => onExplain({ kind: 'facet', object: object.id, facet: facet.id })}
-                        >
-                          <Icon.Icon icon='ph--eye-slash--regular' size='xs' />
-                          <Tag.Tag hue='rose'>withheld</Tag.Tag>
-                        </button>
-                      )}
                     </div>
                   </div>
+                  {value._tag === 'withheld' && (
+                    <div className={ROWS}>
+                      <button
+                        className='col-span-2 flex items-center gap-1.5 py-0.5 text-start text-fg-subtle hover:text-accent-text'
+                        data-testid='company.item.withheld'
+                        title='Why is this withheld?'
+                        onClick={() => onExplain({ kind: 'facet', object: object.id, facet: facet.id })}
+                      >
+                        <Icon.Icon icon='ph--lock-simple--regular' size='xs' />
+                        <span>withheld</span>
+                      </button>
+                      <div className={RAIL} />
+                    </div>
+                  )}
                   {value._tag === 'present' && (
                     <dl className={ROWS}>
                       {Object.entries(value.value).map(([field, entry]) => {
@@ -339,6 +378,7 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                             key={field}
                             name={field}
                             value={formatValue(entry)}
+                            shown={renderValue(entry)}
                             origin={origin}
                             writable={company && facetWritable(model, actor, company, facet.id, origin)}
                             tagged={originLabel(origin) !== (noted ? originLabel(noted.origin) : undefined)}
@@ -375,6 +415,16 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
             ))}
           </dl>
         </Section>
+
+        {company && (
+          <ObjectOperations
+            key={`${company.id} ${actor?.id}`}
+            model={model}
+            actor={actor}
+            view={view}
+            object={company}
+          />
+        )}
 
         <Section title='Neighbours' icon='ph--graph--regular' testId='company.item.neighbours'>
           <NeighbourRows neighbours={neighbours} onSelect={onSelect} />

@@ -11,7 +11,6 @@ import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Tabs from '@dxos/react-ui/Tabs';
-import * as Tag from '@dxos/react-ui/Tag';
 
 import { describeType } from '#components';
 
@@ -22,7 +21,6 @@ import {
   type Holder,
   type Holding,
   ReadObject,
-  type Resource,
   type SystemName,
   check,
   explain,
@@ -46,7 +44,7 @@ import {
   ActorAvatar,
   GrantPill,
   KIND_LABELS,
-  OperationName,
+  OperationLine,
   Section,
   ServiceCard,
   StatusTag,
@@ -246,54 +244,14 @@ const Matrix = ({ model, actor: selected, readers, onActorChange, kinds }: Matri
   );
 };
 
-type HoldersProps = {
-  model: AccessModel;
-  resource: Resource;
-  onGroup: (id: string) => void;
-  onActor: (actor: Actor) => void;
-};
-
-/** A resource and who was given it: groups by name, and the actors that hold it alone. */
-const Holders = ({ model, resource, onGroup, onActor }: HoldersProps) => (
-  <li
-    className='grid grid-cols-[10rem_minmax(0,1fr)] items-baseline gap-x-2 py-0.5'
-    data-testid='company.access.resource'
-    data-resource={resource.id}
-  >
-    <span className='truncate' title={resource.name}>
-      {resource.name}
-    </span>
-    <span className='flex min-w-0 flex-wrap gap-1'>
-      {holdersOf(model, resource.id).map((holder) => (
-        <button
-          key={holder.id}
-          className='max-w-full'
-          data-testid='company.access.holder'
-          data-holder={holder.id}
-          title={`${holderName(holder)} ${holder.writes ? 'reads and writes' : 'reads'} ${resource.name}`}
-          onClick={() => (holder.actor ? onActor(holder.actor) : onGroup(holder.id))}
-        >
-          <Tag.Tag hue={holder.group ? 'indigo' : 'neutral'} classNames='max-w-full gap-1'>
-            {holder.group && <Icon.Icon icon='ph--users-three--regular' size='xs' classNames='shrink-0' />}
-            <span className='truncate'>{holderName(holder)}</span>
-            {holder.writes && <Icon.Icon icon='ph--pencil-simple--regular' size='xs' classNames='shrink-0' />}
-          </Tag.Tag>
-        </button>
-      ))}
-    </span>
-  </li>
-);
-
 type ServicesProps = {
   model: AccessModel;
   actor?: Actor;
   onGoto: (goto: Goto) => void;
-  /** Shows under each service its resources with who was given each. */
-  holders?: Pick<HoldersProps, 'onGroup' | 'onActor'>;
 };
 
 /** What each service lets be asked of it, what each call requires, and whether the chosen actor may make it. */
-const Services = ({ model, actor, holders, onGoto }: ServicesProps) => (
+const Services = ({ model, actor, onGoto }: ServicesProps) => (
   <div
     className='grid grid-cols-[repeat(auto-fill,minmax(26rem,1fr))] items-start gap-2'
     data-testid='company.access.services'
@@ -309,21 +267,19 @@ const Services = ({ model, actor, holders, onGoto }: ServicesProps) => (
             return (
               <li
                 key={operation.name}
-                className={
-                  actor
-                    ? 'grid grid-cols-[minmax(0,10rem)_7rem_minmax(0,1fr)] items-center gap-x-2'
-                    : 'flex min-w-0 items-center'
-                }
+                className={actor ? 'grid grid-cols-[minmax(0,1fr)_3.5rem_13rem] items-center gap-x-2' : undefined}
                 data-testid='company.access.operation'
                 data-operation={operation.name}
                 data-permitted={actor ? permitted.length > 0 : undefined}
               >
-                <OperationName operation={operation} />
+                <OperationLine operation={operation.operation} service={operation} />
                 {actor && shown && (
                   <>
-                    <span className='truncate text-fg-subtle'>
-                      {permitted.length} of {resources.length} {operation.argument}
-                      {resources.length === 1 ? '' : 's'}
+                    <span
+                      className='truncate text-end text-fg-subtle'
+                      title={`${permitted.length} of ${count(resources.length, operation.argument)}`}
+                    >
+                      {permitted.length} of {resources.length}
                     </span>
                     <Answer
                       model={model}
@@ -342,15 +298,6 @@ const Services = ({ model, actor, holders, onGoto }: ServicesProps) => (
             );
           })}
         </ul>
-        {holders && (
-          <ul className='border-t border-separator pt-1 text-xs' data-testid='company.access.resources'>
-            {model.resources
-              .filter(({ system }) => system === mount.name)
-              .map((resource) => (
-                <Holders key={resource.id} model={model} resource={resource} {...holders} />
-              ))}
-          </ul>
-        )}
       </ServiceCard>
     ))}
   </div>
@@ -464,9 +411,15 @@ const Actors = ({ model, actor, onActorChange, kinds }: ActorsProps) => {
             {model.actors
               .filter((entry) => entry.kind === kind)
               .map((entry) => (
-                <Listbox.Item key={entry.id} id={entry.id} data-testid='company.access.actor'>
-                  <Listbox.ItemIcon>
-                    <ActorAvatar actor={entry} size='sm' />
+                <Listbox.Item
+                  key={entry.id}
+                  id={entry.id}
+                  classNames='py-1 [--dx-item-columns:2.75rem_minmax(0,1fr)]!'
+                  data-testid='company.access.actor'
+                >
+                  {/* An avatar stands for the whole row, so it is centred on both lines and not on the name's line. */}
+                  <Listbox.ItemIcon classNames='self-center!'>
+                    <ActorAvatar actor={entry} size='md' />
                   </Listbox.ItemIcon>
                   <Listbox.ItemText />
                   <Listbox.ItemDescription />
@@ -794,9 +747,9 @@ export const AccessTab = ({
               <Section
                 title='Services'
                 icon='ph--plugs--regular'
-                note='what each requires of its caller, and who was given each resource'
+                note='the operations the gateway calls each with'
               >
-                <Services model={model} onGoto={onGoto} holders={{ onGroup: openGroup, onActor: openActor }} />
+                <Services model={model} onGoto={onGoto} />
               </Section>
             </ScrollArea.Viewport>
           </ScrollArea.Root>

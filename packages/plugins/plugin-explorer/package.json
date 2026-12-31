@@ -165,9 +165,11 @@
     "topojson-client": "catalog:"
   },
   "devDependencies": {
+    "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/echo-orm": "workspace:*",
     "@dxos/permission": "workspace:*",
+    "@dxos/plugin-crm": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",

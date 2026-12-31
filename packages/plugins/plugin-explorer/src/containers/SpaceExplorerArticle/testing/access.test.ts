@@ -338,7 +338,7 @@ describe('the gateway', () => {
     const [repo] = list ? Gateway.resourcesOf(model, list) : [];
     const outcome = list && repo ? Gateway.invoke(model, actor('emp_omar'), list, repo.id) : undefined;
     expect(outcome).toMatchObject({ _tag: 'Called', operation: 'listPullRequests' });
-    expect(Object.keys(outcome ?? {}).sort()).toEqual(['_tag', 'operation', 'resource', 'service']);
+    expect(Object.keys(outcome ?? {}).sort()).toEqual(['_tag', 'objects', 'operation', 'resource', 'service']);
     for (const credential of Gateway.credentials()) {
       expect(Object.keys(credential)).not.toEqual(expect.arrayContaining(['value', 'secret', 'token', 'key']));
     }

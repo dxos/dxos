@@ -13,6 +13,7 @@ import { Loading } from '@dxos/react-ui/testing';
 
 import { findActor } from './access.ts';
 import { AccessTab } from './AccessTab.tsx';
+import { setViewer } from './handlers.ts';
 import { type Explain } from './ItemView.tsx';
 import { OntologyTab } from './OntologyTab.tsx';
 import { ActorAvatar, KIND_LABELS } from './parts.tsx';
@@ -58,6 +59,10 @@ export const CompanyExplorer = ({
   const model = useAccessModel();
 
   const actor = findActor(actorId);
+  useEffect(() => {
+    setViewer(actor);
+    return () => setViewer(undefined);
+  }, [actor]);
   const view = useMemo(() => model && viewOf(model, actor), [model, actor]);
   const readers = useMemo(() => (model ? readersOf(model) : {}), [model]);
   const reader = useReaderSpace(actor?.id ?? EVERYTHING, view);
@@ -109,8 +114,9 @@ export const CompanyExplorer = ({
       >
         <Flex gap='sm' align='center' classNames='shrink-0'>
           <Icon.Icon icon='ph--planet--regular' size='md' />
-          <h1 className='text-base font-medium'>Alien Labs</h1>
+          <h1 className='text-base font-semibold'>Alien Labs</h1>
         </Flex>
+        <div role='separator' aria-orientation='vertical' className='h-5 shrink-0 border-s border-separator' />
         <Tabs.List classNames='shrink-0'>
           {TABS.map(({ value, label, subtext, icon }) => (
             <Tabs.Trigger key={value} value={value} data-testid={`company.tab.${value}`}>

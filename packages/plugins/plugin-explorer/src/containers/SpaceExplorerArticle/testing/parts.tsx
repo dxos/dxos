@@ -4,12 +4,15 @@
 
 import React, { Fragment, type PropsWithChildren, type ReactNode } from 'react';
 
+import * as Operation from '@dxos/compute/Operation';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Card from '@dxos/react-ui/Card';
 import * as HoverCard from '@dxos/react-ui/HoverCard';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
+
+import { type OperationField, describeOperationType, getOperationFields } from '#components';
 
 import {
   type AccessModel,
@@ -171,6 +174,12 @@ export const ServiceCard = ({ mount, status = false, selected, onSelect, testId,
     {children}
   </div>
 );
+
+/** The columns of every row of the item view, so that its sections line up: a name, a value, and the rail. */
+export const ROWS = 'grid grid-cols-[7rem_minmax(5rem,1fr)_12rem] items-center gap-x-3 text-xs';
+
+/** The last cell of a row: where the value came from, who reads it and whether the reader may write it, apart from the value. */
+export const RAIL = 'flex min-w-0 items-center gap-1 self-stretch border-s border-separator py-0.5 ps-3';
 
 export type SectionProps = PropsWithChildren<{
   title: string;
@@ -334,34 +343,88 @@ export const Verdict = ({ allowed, title = allowed ? 'Allowed' : 'Denied' }: Ver
   </span>
 );
 
-/** The name of a service operation, whose card says what it does and what it requires of its caller. */
-export const OperationName = ({ operation }: { operation: Gateway.ServiceOperation }) => (
-  <HoverCard.Root positioning={{ placement: 'bottom-start' }}>
-    <HoverCard.Trigger asChild>
-      <button className='flex min-w-0 items-center gap-1 text-start' data-testid='company.operation.name'>
-        <Icon.Icon
-          icon={operation.effect === 'write' ? 'ph--pencil-simple--regular' : 'ph--eye--regular'}
-          size='xs'
-          classNames='shrink-0 text-fg-subtle'
-        />
-        <span className='truncate font-mono'>{operation.name}</span>
-      </button>
-    </HoverCard.Trigger>
-    <HoverCard.Content arrow={false} classNames='w-96 p-0'>
-      <Card.Root border={false}>
-        <Card.Header>
-          <Card.Title classNames='grow font-mono text-sm'>{operation.name}</Card.Title>
-          <ServiceTag name={operation.mount} />
-        </Card.Header>
-        <Card.Body classNames='text-xs'>
-          <p>{operation.description}</p>
-          {operation.requires.map(({ command }) => (
-            <p key={command} className='font-mono text-fg-subtle'>
-              needs {command} on .args.{operation.argument}
-            </p>
-          ))}
-        </Card.Body>
-      </Card.Root>
-    </HoverCard.Content>
-  </HoverCard.Root>
-);
+const describeField = ({ name, type, optional }: OperationField): string => `${name}${optional ? '?' : ''}: ${type}`;
+
+/** What an operation gives, a struct by its fields. */
+const describeOutput = ({ output }: Operation.Definition.Any): string => {
+  const fields = getOperationFields(output.ast);
+  return fields.length > 0 ? `{ ${fields.map(describeField).join(', ')} }` : describeOperationType(output.ast);
+};
+
+/** What an operation takes and gives, as `(repo: Ref<Repo>) → PullRequest[]`. */
+export const signatureOf = (operation: Operation.Definition.Any): string =>
+  `(${getOperationFields(operation.input.ast).map(describeField).join(', ')}) → ${describeOutput(operation)}`;
+
+export type OperationLineProps = {
+  operation: Operation.Definition.Any;
+  /** The service operation it is; absent where no service stands behind it. */
+  service?: Gateway.ServiceOperation;
+  /** The argument an object already fills, and what that object is called. */
+  filled?: { argument: string; title: string };
+};
+
+/**
+ * An operation as it reads wherever the story names one: its name whole, then what it takes and gives in what room is
+ * left. A card on hover says what it does and what it requires of its caller.
+ */
+export const OperationLine = ({ operation, service, filled }: OperationLineProps) => {
+  const { name = shortName(operation.meta.key), description, icon } = operation.meta;
+  const serviceIcon = service?.effect === 'write' ? 'ph--pencil-simple--regular' : 'ph--eye--regular';
+  const signature = signatureOf(operation);
+  return (
+    <span className='flex min-w-0 items-center gap-1'>
+      <HoverCard.Root positioning={{ placement: 'bottom-start' }}>
+        <HoverCard.Trigger asChild>
+          <button
+            className='flex shrink-0 items-center gap-1 whitespace-nowrap text-start'
+            data-testid='company.operation.name'
+          >
+            <Icon.Icon
+              icon={service ? serviceIcon : (icon ?? 'ph--function--regular')}
+              size='xs'
+              classNames='shrink-0 text-fg-subtle'
+            />
+            <span className='font-mono'>{name}</span>
+          </button>
+        </HoverCard.Trigger>
+        <HoverCard.Content arrow={false} classNames='w-96 p-0'>
+          <Card.Root border={false}>
+            <Card.Header>
+              <Card.Title classNames='grow font-mono text-sm'>{name}</Card.Title>
+              {service && <ServiceTag name={service.mount} />}
+            </Card.Header>
+            <Card.Body classNames='text-xs'>
+              <p>{description}</p>
+              <p className='break-words font-mono'>{signature}</p>
+              {Operation.getRequirements(operation).map(({ command, subject }) => (
+                <p key={command} className='font-mono text-fg-subtle'>
+                  needs {command} on {subject}
+                </p>
+              ))}
+            </Card.Body>
+          </Card.Root>
+        </HoverCard.Content>
+      </HoverCard.Root>
+      <span
+        className='min-w-0 truncate font-mono text-fg-subtle'
+        title={signature}
+        data-testid='company.operation.signature'
+      >
+        (
+        {getOperationFields(operation.input.ast).map((field, index) => (
+          <Fragment key={field.name}>
+            {index > 0 && ', '}
+            {field.name === filled?.argument ? (
+              <span className='text-fg-muted' data-filled={field.name}>
+                {field.name}: {filled.title}
+              </span>
+            ) : (
+              describeField(field)
+            )}
+          </Fragment>
+        ))}
+        ) → {describeOutput(operation)}
+      </span>
+    </span>
+  );
+};

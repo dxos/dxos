@@ -234,6 +234,15 @@ export const ExplorerArticle = ({
               data-testid='explorer.home'
               onClick={handleHome}
             />
+            {/* The types are where every other view is reached from, so the way back to them is always in reach. */}
+            <Button.Root
+              variant={selected === 'schema' ? 'primary' : 'ghost'}
+              iconOnly
+              icon={SCHEMA_VIEW.icon}
+              label={SCHEMA_VIEW.label}
+              data-testid='explorer.schema'
+              onClick={() => handleVariantChange('schema')}
+            />
             {/* A query over objects narrows neither the types nor the columns; the types have a search of their own. */}
             {selected === 'schema' ? (
               <Input.Root

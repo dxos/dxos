@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import React from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
@@ -24,6 +25,7 @@ import { translations } from '#translations';
 import { ACTORS } from './testing/access.ts';
 import { COMPANY_TYPES } from './testing/company.ts';
 import { CompanyExplorer } from './testing/CompanyExplorer.tsx';
+import { COMPANY_OPERATIONS } from './testing/handlers.ts';
 import { MappingView } from './testing/MappingView.tsx';
 import { MOUNTS } from './testing/mounts.ts';
 
@@ -35,7 +37,10 @@ const meta = {
     withLayout({ layout: 'fullscreen' }),
     withPluginManager({
       // The ontology view shows the types that plugins contribute, which those given to the client alone are not.
-      capabilities: [Capability.contribute(AppCapabilities.Schema, [...COMPANY_TYPES])],
+      capabilities: [
+        Capability.contribute(AppCapabilities.Schema, [...COMPANY_TYPES]),
+        Capability.contribute(Capabilities.OperationHandler, COMPANY_OPERATIONS),
+      ],
       plugins: [
         ...CorePlugins.make(),
         StorybookPlugin.make({}),
@@ -222,6 +227,46 @@ export const ExplorerAsAgent: Story = {
   play: choosePerson(/Dario Kessler/),
 };
 
+/** A type chosen in the ontology lists the operations that take it or give it, in the explorer's own panel. */
+export const Operations: Story = {
+  play: async ({ canvasElement }) => {
+    const box = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>(
+        `[data-testid="schema-diagram.entity"][data-typename="${PERSON}"]`,
+      );
+      invariant(found, 'no box for a person');
+      return found;
+    }, LOAD);
+    await userEvent.click(box);
+    const list = await within(canvasElement).findByTestId('operation-list', undefined, LOAD);
+    for (const name of ['updateCompensation', 'Research person', 'Schedule a one-to-one']) {
+      await expect(list).toHaveTextContent(name);
+    }
+    // The data says what a read would, so no read is offered.
+    await expect(list).not.toHaveTextContent('readPerson');
+  },
+};
+
+/** An engineer calls two operations on a colleague: the one that asks nothing of him is accepted, and the gateway denies the other. */
+export const OperationsOnObject: Story = {
+  args: { actor: 'emp_omar' },
+  play: async (context) => {
+    await choosePerson(/Felix Andersen/)(context);
+    const section = within(context.canvasElement).getByTestId('company.item.operations');
+    const run = async (name: string) => {
+      const row = section.querySelector<HTMLElement>(`[data-operation="${name}"]`);
+      invariant(row, `no operation ${name}`);
+      await userEvent.click(within(row).getByTestId('company.item.operation.run'));
+      return within(row).findByTestId('company.item.operation.outcome');
+    };
+    const allowed = await run('Summarize open work');
+    await expect(allowed).toHaveAttribute('data-outcome', 'Called');
+    const denied = await run('updateCompensation');
+    await expect(denied).toHaveAttribute('data-outcome', 'Denied');
+    await expect(denied).toHaveTextContent(/^Denied: \S/);
+  },
+};
+
 /** Who may do what: actors, groups, the grants each holds and how, the services and the vault. */
 export const Access: Story = {
   args: { tab: 'access' },
@@ -261,20 +306,18 @@ export const AccessAsAgent: Story = {
   },
 };
 
-/** A resource says which groups it was given to, and a group what it was given across the services. */
+/** A group says who is in it, and what it was given across the services. */
 export const AccessGroups: Story = {
   args: { tab: 'access' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByTestId('company.access.section.services', undefined, LOAD));
-    const holder = await waitFor(() => {
-      const found = canvasElement.querySelector<HTMLElement>(
-        '[data-resource="github:repo:9005"] [data-holder="engineering"]',
-      );
-      invariant(found, 'the private repository is not given to Engineering');
+    await userEvent.click(await canvas.findByTestId('company.access.section.groups', undefined, LOAD));
+    const row = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('[data-group="engineering"] button');
+      invariant(found, 'no Engineering group');
       return found;
     }, LOAD);
-    await userEvent.click(holder);
+    await userEvent.click(row);
     await expect(canvas.getByTestId('company.access.group')).toHaveTextContent('Engineering');
     await expect(
       within(canvas.getByTestId('company.access.members')).getAllByTestId('company.access.member'),
