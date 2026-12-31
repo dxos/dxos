@@ -33,7 +33,7 @@ sequenceDiagram
   User->>PA: check rows, click delegate-tasks
   PA->>Op: invoke { tasks: Ref[] }
   Op->>ECHO: CreateChat (Feed + Chat + default Binding)
-  Op->>ECHO: chat.tasks.push; linkCompanion(project); db.add(chat)
+  Op->>ECHO: chat.tasks.push#59; linkCompanion(project)#59; db.add(chat)
   Op->>ECHO: Task.setStatus('started'), delegate, history
   Op->>ECHO: Binding(skills, project) on chat.feed
   Op->>AS: RunPromptInChat(chat, OPENING_PROMPT)
@@ -42,14 +42,14 @@ sequenceDiagram
   AS->>TR: AgentRequestBegin … CompleteBlock … AgentRequestEnd
   AS->>ECHO: feed ← assistant Messages (incl. stats block)
   AS->>DS: reconcile(chat, activeIds)
-  DS->>ECHO: sweep started/no-process → failed; todo+ready → started
+  DS->>ECHO: sweep started/no-process → failed#59; todo+ready → started
   DS->>Sub: Process.spawn(RunInstructions) → pid
   AS->>TR: DelegationSpawned {taskId, pid} (parallel change)
-  Sub->>ECHO: own Feed; CompleteBlock events (parentPid = agent pid)
+  Sub->>ECHO: own Feed#59; CompleteBlock events (parentPid = agent pid)
   Sub-->>AS: onChildEvent(exited)
   AS->>DS: onComplete(chat, taskId, exit)
-  DS->>ECHO: task.status = done|failed; feed ← notification Message
-  UI-->>User: chat renders feed; TracePanel renders spans + process tree
+  DS->>ECHO: task.status = done|failed#59; feed ← notification Message
+  UI-->>User: chat renders feed#59; TracePanel renders spans + process tree
 ```
 
 ## 2. Step-by-step
