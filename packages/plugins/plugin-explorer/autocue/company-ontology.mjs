@@ -146,7 +146,11 @@ export const steps = [
       });
       await demo.click({ selector: '[data-testid="company.reader"]', label: 'View as' });
       await demo.click({ selector: `[role="option"]:has-text("${ENGINEER}")`, label: ENGINEER });
+      // The story fills a space for each viewer on first use, which leaves the page blank for a few seconds.
+      await demo.speed({ factor: 8 });
       await waitFor(page, '[data-testid="company.visible"]:has-text("withheld")');
+      await waitFor(page, `[data-testid="company.readers"][data-typename="${PERSON}"]`);
+      await demo.speed({ factor: 1 });
       await browsePersons(demo, page);
       await openPerson(demo, page, SUBJECT);
       await waitFor(page, facet('compensation', 'withheld'));
@@ -164,7 +168,7 @@ export const steps = [
       await waitFor(page, '[data-testid="company.access.explained"] [data-answer="denied"]');
       // The pointer is left over an operation, whose card would open over the page.
       await demo.hover({ selector: '[data-testid="company.access.explained"]' });
-      await page.waitForTimeout(BEAT);
+      await page.waitForTimeout(BEAT * 1.75);
     },
   },
   {
@@ -194,7 +198,7 @@ export const steps = [
       await waitFor(page, '[data-testid="company.access.operation"]');
       await demo.hover({ selector: '[data-testid="company.access.vault-note"]' });
       await waitFor(page, '[data-testid="company.access.credential"]');
-      await page.waitForTimeout(BEAT);
+      await page.waitForTimeout(BEAT * 2);
     },
   },
   {
@@ -221,13 +225,13 @@ export const steps = [
   {
     name: 'One graph, with access checked on each facet and operation',
     run: async ({ demo, page }) => {
-      await scrollItem(page, '[data-testid="company.item.fields"]');
-      await waitFor(page, facet('compensation', 'withheld'));
       await demo.caption({
         value: 'One graph, with access checked on each facet and operation',
         subtitle: 'Each value has its source, and no caller holds a credential',
-        hold: 7_000,
       });
+      await scrollItem(page, '[data-testid="company.item.fields"]');
+      await waitFor(page, facet('compensation', 'withheld'));
+      await page.waitForTimeout(7_000);
     },
   },
 ];
