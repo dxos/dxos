@@ -54,7 +54,7 @@ feat F-1: A script gets the rows, and the story reads them from a file
   req F-1.3: `Fetch.run` writes counts to its output. It does not write a row or a token to its output.
   req F-1.4: The snapshot keeps the rows as the service gives them. The mounts do the mapping.
   req F-1.5: When the story finds no snapshot, it shows the command that makes one.
-  req F-1.6: The `DX_HUB_ENV` variable gives the name of the credential file of the hub. The default is the dev hub.
+  req F-1.8: The `DX_HUB_ENV` variable gives the name of the credential file of the hub. The default is the dev hub.
   req F-1.6: When a service gives an error, `Fetch.run` writes the other services and reports the error.
 ```
 
@@ -398,7 +398,7 @@ decision D-16: The identity DID is the key between PostHog, the hub and a feedba
 decision D-17: The snapshot uses the production hub.
   date: 2026-12-31
   by: user:dmaretskyi
-  affects: [F-1.6, Hub]
+  affects: [F-1.8, Hub]
 ```
 
 ```mdl
@@ -406,7 +406,7 @@ decision D-18: A variable selects the credential file of the hub, and the dev hu
   date: 2026-12-31
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-1.6]
+  affects: [F-1.8]
   why: A run with no variable must not read the personal data of production users.
 ```
 
