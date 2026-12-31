@@ -2,26 +2,24 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { Fragment, useCallback, useEffect, useMemo } from 'react';
+import React, { Fragment, useMemo } from 'react';
 
 import { type Database, Filter, Obj, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
-import * as SelectionModel from '@dxos/graph/SelectionModel';
 import { Check } from '@dxos/permission';
 import * as Collapsible from '@dxos/react-ui/Collapsible';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Tag from '@dxos/react-ui/Tag';
-import { DxAnchorActivate } from '@dxos/ui-types';
 
-import { ForceGraph, type ForceGraphProps, describeType } from '#components';
-import { useNeighborhoodModel } from '#hooks';
+import { describeType } from '#components';
 
 import { type AccessModel, type Actor, explain } from './access.ts';
 import { COMPANY_TYPES, FACETS } from './company.ts';
 import * as Facet from './Facet.ts';
 import { type Origin } from './mapping.ts';
+import { NeighbourCanvas } from './NeighbourCanvas.tsx';
 import { ActorAvatar, OriginTag, Section, shortName } from './parts.tsx';
 import * as Provenance from './Provenance.ts';
 import {
@@ -169,41 +167,6 @@ const Conflicts = ({ name, used, conflicts }: ConflictsProps) => {
         </ul>
       </Collapsible.Content>
     </Collapsible.Root>
-  );
-};
-
-type NeighbourGraphProps = { object: Obj.Unknown; onSelect: (id: string) => void };
-
-/** The objects one step away, drawn by the explorer's own force graph over the reader's space. */
-const NeighbourGraph = ({ object, onSelect }: NeighbourGraphProps) => {
-  const model = useNeighborhoodModel(object, 1);
-  const selection = useMemo(() => new SelectionModel.SelectionModel({ mode: 'single' }), [object.id]);
-  // A click on a node selects it in the graph's own model, which is how the graph says what was clicked.
-  useEffect(
-    () =>
-      selection.subscribe((selected) => {
-        const [id] = [...selected].filter((id) => id !== object.id);
-        if (id) {
-          onSelect(id);
-        }
-      }),
-    [selection, object.id, onSelect],
-  );
-  // The explorer's graphs show a node's card where the pointer rests on it, which the preview plugin draws.
-  const handleInspect = useCallback<NonNullable<ForceGraphProps['onInspect']>>((node, event) => {
-    const entity = node?.data?.data.object;
-    // A node is drawn in SVG and a card is anchored to an HTML element, so it opens against the graph's own box.
-    const trigger = event.target instanceof Element ? event.target.closest('div') : null;
-    if (!entity || !Obj.isObject(entity) || !trigger) {
-      return;
-    }
-    const eid = Obj.getURI(entity);
-    trigger.dispatchEvent(new DxAnchorActivate({ eid, kind: 'card', trigger, label: Obj.getLabel(entity) ?? eid }));
-  }, []);
-  return (
-    <div className='relative h-56 border-t border-separator' data-testid='company.neighbours.graph'>
-      {model && <ForceGraph model={model} selection={selection} drag onInspect={handleInspect} />}
-    </div>
   );
 };
 
@@ -416,14 +379,10 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
         <Section title='Neighbours' icon='ph--graph--regular' testId='company.item.neighbours'>
           <NeighbourRows neighbours={neighbours} onSelect={onSelect} />
         </Section>
-        <NeighbourGraph
-          object={object}
-          onSelect={(id) => {
-            const neighbour = neighbours.find((entry) => entry.id === id);
-            if (neighbour) {
-              onSelect({ id, typename: neighbour.typename });
-            }
-          }}
+        <NeighbourCanvas
+          object={{ id: object.id, typename, title: Obj.getLabel(object) ?? titleIn(view, object.id) ?? name }}
+          neighbours={neighbours}
+          onSelect={onSelect}
         />
       </ScrollArea.Viewport>
     </ScrollArea.Root>
