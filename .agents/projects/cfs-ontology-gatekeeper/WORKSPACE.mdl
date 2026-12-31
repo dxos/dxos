@@ -76,7 +76,7 @@ type Person
 type PersonLinks
   desc: Key pairs that no service gives. A file on the local disk that git ignores.
   fields:
-    links: { email: string, keys: ForeignKey[] }[]
+    links: { keys: ForeignKey[], source: manual | suggested | rejected }[]
 ```
 
 ```mdl
@@ -87,8 +87,15 @@ feat F-2: The services agree on who a person is
   req F-2.2: Each mount declares the `email` key when its row has an address. Rows with the same address are one
     person.
   req F-2.3: The hub mount declares the `discord.com` key from the Discord user id of an invitation code.
-  req F-2.4: The GitHub mount gets the address of an organization member from the commits of that member.
+  req F-2.4: The GitHub mount gets the addresses of an organization member from the commits and the profile of that
+    member. The Linear mount declares the `github.com` key when the user has a connected GitHub account.
   req F-2.5: `PersonLinks` adds the keys that no service gives. A mount reads it as one more table.
+  req F-2.8: `Fetch.run` writes a `suggested` link only when a name or a handle in one service is equal to a name, a
+    handle or the local part of an address in a different service, and the match is the only one on each side.
+  req F-2.9: `Fetch.run` does not change a `manual` link. It does not write again a link that is `rejected`.
+  req F-2.10: The PostHog mount and the hub mount declare the `hub.dxos.network` key from the identity DID.
+  req F-2.11: The work of a person refers to the merged person: a Discord message, a pull request, an issue and a
+    feedback item. The page keeps the work of the `Core team` first, then the work of persons with a match.
   req F-2.6: A person with no hub account is an object. Its core fields come from the next mount in tag order.
   req F-2.7: The story shows how many persons each service gives, and how many of them have a match.
 ```
@@ -164,7 +171,8 @@ component Discord
 component PostHog
   desc: The `Composer` project. Source `posthog.com`. Tag 5.
   tables:
-    persons → Person facet `com.posthog.person`  # only a person with a key match
+    persons → Person facet `com.posthog.person`  # a person with a key match, or a person that sent feedback
+    tickets, surveys → Feedback
     events → EventDefinition
     insights → Insight
     dashboards → Dashboard
@@ -205,6 +213,26 @@ feat F-5: A release in GitHub and a version in npm are one release
   req F-5.5: A package version with no release in GitHub has no ref. It is not an error.
 ```
 
+## Feedback
+
+```mdl
+type Feedback
+  desc: One item that a user of Composer sent. It has a ref to the person that sent it.
+  sources: PostHog support tickets, PostHog survey answers, Linear issues with the label `Composer Feedback Form`
+```
+
+```mdl
+feat F-7: A feedback item goes back to the person that sent it
+  uses: [Feedback, Person]
+
+  req F-7.1: The sender of a feedback item is the identity DID of the item. The DID gives the person, then the hub
+    account of that person.
+  req F-7.2: A redeemed invitation code of the hub gives the Discord user of a DID, when the hub gives the Discord
+    user id.
+  req F-7.3: An item with no DID, or with a DID that no service knows, has no sender.
+  req F-7.4: A Linear issue and a survey answer for the same submission are one item.
+```
+
 ## Access
 
 ```mdl
@@ -215,8 +243,8 @@ feat F-6: The repository holds no person and no credential
   req F-6.2: The actors of the story come from the persons of the snapshot. The code names no person.
   req F-6.3: The code defines the groups: `Everyone`, `Core team`, `Hub admins`, `Community`. A local file gives the
     members.
-  req F-6.4: `Fetch.run` makes the first file of group members: the organization members are the `Core team`. A
-    person can then change the file. A later run does not change it.
+  req F-6.4: `Fetch.run` makes the file of group members with each group empty, when there is no file. A person
+    writes the members. A later run does not change the file.
   req F-6.5: A test uses fictional rows in the shape of each service. A test does not read the snapshot.
   req F-6.6: The credentials vault of the story shows the name, the kind and the scope of each credential. It does
     not read a credential file.
@@ -302,4 +330,60 @@ decision D-9: A local file, `PersonLinks`, adds the keys that no service gives.
   for: user:dmaretskyi
   affects: [PersonLinks, F-2.5]
   why: No service links a GitHub login to a hub account, and a commit gives an address only for some members.
+```
+
+```mdl
+decision D-10: The `Core team` group is four persons that the user named. No other person and no bot is a member.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [F-6.3]
+```
+
+```mdl
+decision D-11: The match must work for the `Core team` and for most persons across Discord, GitHub, the hub and Linear.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [F-2]
+```
+
+```mdl
+decision D-12: A person shows the Discord messages of that person.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [F-2.11]
+```
+
+```mdl
+decision D-13: Feedback from PostHog goes back to the Composer user of the hub and to the Discord user.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [F-7]
+```
+
+```mdl
+decision D-14: `Fetch.run` makes each group empty and does not add a member. Fills in [D-10].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.4]
+  why: The first run put a bot in the `Core team` from the list of organization members.
+```
+
+```mdl
+decision D-15: A link is `manual`, `suggested` or `rejected`. A suggestion needs an exact match that is the only one on each side. Fills in [D-11].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PersonLinks, F-2.8, F-2.9]
+  why: A link that is not correct shows the data of one person to a different person.
+  rejected: A match on part of a name.
+```
+
+```mdl
+decision D-16: The identity DID is the key between PostHog, the hub and a feedback item. `Feedback` is a type with a ref to the sender. Fills in [D-13].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Feedback, F-2.10, F-7]
+  why: Composer gives the DID to PostHog as the id of the user, and a hub account holds the same DID.
 ```
