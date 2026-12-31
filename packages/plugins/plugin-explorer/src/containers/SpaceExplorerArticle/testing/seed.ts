@@ -5,13 +5,12 @@
 import { Annotation, type Database, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { Channel, Task } from '@dxos/types';
 
-import { COMPANY, COMPANY_TYPES, FACETS, REVIEWED, ReviewedAnnotation } from './company.ts';
 import * as Facet from './Facet.ts';
 import { type Linked, toProps } from './mapping.ts';
 import * as Provenance from './Provenance.ts';
 import { type View } from './view.ts';
 
-/** How much of the company a reader was given. */
+/** How much of a workspace a reader was given. */
 export type SeedResult = {
   /** The objects the reader has, of all there are. */
   visible: number;
@@ -19,10 +18,6 @@ export type SeedResult = {
   /** The facets that were left off the objects the reader has. */
   withheld: number;
 };
-
-const TYPES = new Map(COMPANY_TYPES.map((type) => [Type.getTypename(type), type]));
-
-const FACET_DEFINITIONS = new Map(FACETS.map((facet) => [facet.id, facet]));
 
 type Identity = { id: Obj.ID; [Obj.Meta]: { keys: { source: string; id: string }[] } };
 
@@ -39,10 +34,12 @@ const DEFAULTS: Readonly<Record<string, Record<string, unknown>>> = {
 };
 
 /**
- * Adds a reader's view of the company to the database: each object with its keys in `meta.keys`, each facet the
+ * Adds a reader's view of a workspace to the database: each object with its keys in `meta.keys`, each facet the
  * reader may read as an annotation, and a record of where every value came from.
  */
-export const seedCompany = (db: Database.Database, { objects: linked }: View): SeedResult => {
+export const seedWorkspace = (db: Database.Database, { workspace, objects: linked }: View): SeedResult => {
+  const types = new Map(workspace.types.map((type) => [Type.getTypename(type), type]));
+  const facets = new Map(workspace.facets.map((facet) => [facet.id, facet]));
   const made = new Map<number, Obj.Unknown | undefined>();
 
   const make = (index: number): Obj.Unknown | undefined => {
@@ -52,7 +49,7 @@ export const seedCompany = (db: Database.Database, { objects: linked }: View): S
     // Marked before its refs are made, so that a cycle of refs ends.
     made.set(index, undefined);
     const object = linked[index];
-    const type = object && TYPES.get(object.typename);
+    const type = object && types.get(object.typename);
     if (!object || !type || !Type.isObject(type)) {
       return undefined;
     }
@@ -61,7 +58,7 @@ export const seedCompany = (db: Database.Database, { objects: linked }: View): S
       return referred && Ref.make(referred);
     });
     const identity: Identity = {
-      id: COMPANY[index].id,
+      id: workspace.objects[index].id,
       [Obj.Meta]: { keys: object.keys.map(({ source, id }) => ({ source, id })) },
     };
     const created =
@@ -75,7 +72,7 @@ export const seedCompany = (db: Database.Database, { objects: linked }: View): S
   const annotate = (created: Obj.Unknown, object: Linked) =>
     Obj.update(created, (created) => {
       for (const { facet, fields } of object.facets) {
-        const definition = FACET_DEFINITIONS.get(facet);
+        const definition = facets.get(facet);
         if (definition) {
           definition.put(
             created,
@@ -86,17 +83,17 @@ export const seedCompany = (db: Database.Database, { objects: linked }: View): S
       if (object.withheld.length > 0) {
         Annotation.set(created, Facet.WithheldAnnotation, object.withheld);
       }
-      const reviewed = REVIEWED.find(
-        ({ typename, key }) =>
-          typename === object.typename && object.keys.some(({ source, id }) => source === key.source && id === key.id),
-      );
-      if (reviewed) {
-        Annotation.set(created, ReviewedAnnotation, reviewed.on);
-      }
+      workspace.marks
+        .filter(
+          ({ typename, key }) =>
+            typename === object.typename &&
+            object.keys.some(({ source, id }) => source === key.source && id === key.id),
+        )
+        .forEach(({ annotate }) => annotate(created));
       Annotation.set(created, Provenance.RecordAnnotation, Provenance.record(object));
     });
 
-  const result = { visible: 0, total: COMPANY.length, withheld: 0 };
+  const result = { visible: 0, total: workspace.objects.length, withheld: 0 };
   linked.forEach((object, index) => {
     const created = make(index);
     if (!object || !created) {
@@ -109,7 +106,7 @@ export const seedCompany = (db: Database.Database, { objects: linked }: View): S
   });
   linked.forEach((object, index) => {
     for (const { typename, target } of object?.relations ?? []) {
-      const type = TYPES.get(typename);
+      const type = types.get(typename);
       const [source, end] = [made.get(index), made.get(target)];
       if (type && Type.isRelation(type) && source && end) {
         db.add(Relation.make(type, { [Relation.Source]: source, [Relation.Target]: end }));

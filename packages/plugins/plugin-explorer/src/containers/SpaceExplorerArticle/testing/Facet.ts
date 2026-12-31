@@ -17,7 +17,7 @@ export type Fields = { readonly [name: string]: Schema.Codec<unknown, unknown, n
  * a facet that is withheld is told from one no system gave.
  */
 export const WithheldAnnotation = Annotation.make({
-  id: 'io.alienlabs.annotation.withheld',
+  id: 'org.dxos.workspace.annotation.withheld',
   schema: Schema.Array(Schema.String),
 });
 

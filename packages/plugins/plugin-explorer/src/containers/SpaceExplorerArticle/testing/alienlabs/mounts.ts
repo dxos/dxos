@@ -5,6 +5,7 @@
 import { Type } from '@dxos/echo';
 import { Channel, Message, Organization, Person, PullRequest, Repo, Task } from '@dxos/types';
 
+import { type FieldMapping, type Mount, type MountSource } from '../mapping.ts';
 import {
   CRM_COMPANIES,
   CRM_CONTACTS,
@@ -27,7 +28,6 @@ import {
   SLACK_MESSAGES,
   SLACK_USERS,
 } from './data.ts';
-import { type FieldMapping, type Mount, type MountSource } from './mapping.ts';
 import {
   AuthoredBy,
   Compensation,
@@ -480,6 +480,3 @@ export const SOURCES: readonly MountSource[] = [
     },
   },
 ];
-
-/** The mounts alone. */
-export const MOUNTS: readonly Mount[] = SOURCES.map(({ mount }) => mount);

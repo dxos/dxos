@@ -16,32 +16,23 @@ import { describeType } from '#components';
 
 import {
   type AccessModel,
-  type Actor,
-  type ActorKind,
   type Holder,
   type Holding,
   ReadObject,
   check,
   explain,
-  findActor,
-  findGroup,
-  findResource,
   groupsOf,
   holdersOf,
   holdingOf,
   holdingsOf,
   requirementOf,
 } from './access.ts';
-import { OBJECT_TYPES } from './company.ts';
 import * as Gateway from './Gateway.ts';
-import { type Group } from './halo.ts';
 import { type Explain } from './ItemView.tsx';
 import { pathsFrom } from './membership.ts';
-import { MOUNTS } from './mounts.ts';
 import {
   ActorCard,
   ActorRow,
-  CompanyOperationRow,
   CredentialCard,
   GrantPill,
   GroupCard,
@@ -50,6 +41,7 @@ import {
   ServiceCard,
   ServicePill,
   Verdict,
+  WorkspaceOperationRow,
   count,
   describeMembers,
   givenTo,
@@ -57,7 +49,8 @@ import {
   shortName,
   systemsOf,
 } from './parts.tsx';
-import { type Goto, type Reader, companyObject, facetTargetOf, nameOf, resourcesOf } from './view.ts';
+import { type Goto, type Reader, facetTargetOf, nameOf, workspaceObject } from './view.ts';
+import { type Actor, type ActorKind, type Group } from './workspace.ts';
 
 export type AccessTabProps = {
   model: AccessModel;
@@ -114,15 +107,16 @@ const Explained = ({ model, actor, explain: asked, onGoto }: ExplainedProps) => 
   if (!asked) {
     return null;
   }
+  const { workspace } = model;
   const rows: { label: string; need: string; holders: string; result: Check.Result }[] = [];
   let title = '';
   if (asked.kind === 'facet') {
-    const object = companyObject(asked.object);
+    const object = workspaceObject(model, asked.object);
     const target = object && facetTargetOf(object, asked.facet);
     title = `May ${actor.name} read the ${shortName(asked.facet)} facet of ${nameOf(model, asked.object)}?`;
     if (target) {
       rows.push({
-        label: resourceName(target.resource),
+        label: resourceName(workspace, target.resource),
         need: `/data/read/facet where .args.facet is ${shortName(asked.facet)}`,
         holders: describeHolders(model, target.resource),
         result: explain(model, actor, 'read', target),
@@ -130,9 +124,9 @@ const Explained = ({ model, actor, explain: asked, onGoto }: ExplainedProps) => 
     }
   } else {
     title = `May ${actor.name} read ${shortName(asked.typename)} objects?`;
-    for (const resource of resourcesOf(asked.typename)) {
+    for (const resource of workspace.resourcesOfType(asked.typename)) {
       rows.push({
-        label: resourceName(resource),
+        label: resourceName(workspace, resource),
         need: `/data/read/object where .args.type is ${shortName(asked.typename)}`,
         holders: describeHolders(model, resource),
         result: check(model, actor, requirementOf(ReadObject), { resource, type: asked.typename }),
@@ -166,14 +160,14 @@ type PermissionsProps = {
 /** Grants as pills, those of each service together. */
 const Permissions = ({ model, holdings, onGoto, testId = 'company.access.permissions' }: PermissionsProps) => (
   <div className='flex flex-col gap-2 text-xs' data-testid={testId}>
-    {systemsOf(holdings).map((system) => (
+    {systemsOf(model.workspace, holdings).map((system) => (
       <div key={system} className='flex flex-col gap-1' data-system={system}>
         <h4 className='flex'>
           <ServicePill name={system} />
         </h4>
         <div className='flex flex-wrap gap-1'>
           {holdings
-            .filter(({ scope }) => findResource(scope.resource)?.system === system)
+            .filter(({ scope }) => model.workspace.findResource(scope.resource)?.system === system)
             .map((holding) => (
               <GrantPill key={holding.grant.id} model={model} holding={holding} onGoto={onGoto} />
             ))}
@@ -189,7 +183,11 @@ type MatrixProps = Pick<AccessTabProps, 'model' | 'actor' | 'readers' | 'onActor
 
 /** Who reads what: an actor on each row and a type in each column, filled where all is read and ringed where some is. */
 const Matrix = ({ model, actor: selected, readers, onActorChange, kinds }: MatrixProps) => {
-  const types = useMemo(() => OBJECT_TYPES.map((type) => describeType(OBJECT_TYPES, Type.getTypename(type))), []);
+  const { objectTypes, actors } = model.workspace;
+  const types = useMemo(
+    () => objectTypes.map((type) => describeType(objectTypes, Type.getTypename(type))),
+    [objectTypes],
+  );
   return (
     <table className='text-xs' data-testid='company.access.matrix'>
       <thead>
@@ -203,7 +201,7 @@ const Matrix = ({ model, actor: selected, readers, onActorChange, kinds }: Matri
         </tr>
       </thead>
       <tbody>
-        {model.actors
+        {actors
           .filter(({ kind }) => kinds.includes(kind))
           .map((actor) => (
             <tr
@@ -257,10 +255,10 @@ const Services = ({ model, actor, onGoto }: ServicesProps) => (
     className='grid grid-cols-[repeat(auto-fill,minmax(26rem,1fr))] items-start gap-2'
     data-testid='company.access.services'
   >
-    {MOUNTS.map((mount) => (
+    {model.workspace.mounts.map((mount) => (
       <ServiceCard key={mount.name} mount={mount}>
         <ul className='flex flex-col gap-1 pt-1 text-xs'>
-          {Gateway.operations(mount.source).map((operation) => {
+          {Gateway.operations(model.workspace, mount.source).map((operation) => {
             const resources = Gateway.resourcesOf(model, operation);
             const calls = actor ? resources.map(({ id }) => Gateway.explain(model, actor, operation, id)) : [];
             const permitted = calls.filter((call) => call.permitted);
@@ -273,7 +271,7 @@ const Services = ({ model, actor, onGoto }: ServicesProps) => (
                 data-operation={operation.name}
                 data-permitted={actor ? permitted.length > 0 : undefined}
               >
-                <CompanyOperationRow operation={operation.operation} service={operation} />
+                <WorkspaceOperationRow operation={operation.operation} service={operation} />
                 {actor && shown && (
                   <>
                     <span
@@ -304,12 +302,12 @@ const Services = ({ model, actor, onGoto }: ServicesProps) => (
   </div>
 );
 
-const Vault = ({ focused }: { focused?: string }) => {
+const Vault = ({ model, focused }: { model: AccessModel; focused?: string }) => {
   const focusedRef = useRef<HTMLLIElement>(null);
   useEffect(() => focusedRef.current?.scrollIntoView({ block: 'nearest' }), [focused]);
   return (
     <ul className='flex flex-col gap-2' data-testid='company.access.vault'>
-      {Gateway.credentials().map((credential) => (
+      {model.workspace.credentials.map((credential) => (
         <li
           key={credential.id}
           ref={credential.id === focused ? focusedRef : undefined}
@@ -351,7 +349,7 @@ type ActorsProps = Pick<AccessTabProps, 'model' | 'actor' | 'onActorChange'> & {
 const Actors = ({ model, actor, onActorChange, kinds }: ActorsProps) => {
   const items = useMemo(
     () =>
-      model.actors
+      model.workspace.actors
         .filter(({ kind }) => kinds.includes(kind))
         .map(({ id, name, title }) => ({ value: id, label: name, description: title })),
     [model, kinds],
@@ -368,7 +366,7 @@ const Actors = ({ model, actor, onActorChange, kinds }: ActorsProps) => {
         {kinds.map((kind) => (
           <Listbox.ItemGroup key={kind}>
             {kinds.length > 1 && <Listbox.ItemGroupLabel>{AGENT_HEADINGS[kind]}</Listbox.ItemGroupLabel>}
-            {model.actors
+            {model.workspace.actors
               .filter((entry) => entry.kind === kind)
               .map((entry) => (
                 <Listbox.Item
@@ -398,7 +396,7 @@ type GroupRowsProps = {
 
 /** Groups as rows, of a member each with the groups it is held through. */
 const GroupRows = ({ model, groups, member, selected, onSelect }: GroupRowsProps) => {
-  const paths = useMemo(() => (member ? pathsFrom(model.groups, member.id) : undefined), [model, member]);
+  const paths = useMemo(() => (member ? pathsFrom(model.workspace.groups, member.id) : undefined), [model, member]);
   return (
     <ul className='flex flex-col gap-0.5 text-xs'>
       {groups.map((group) => (
@@ -428,8 +426,8 @@ type MembersProps = {
 const Members = ({ model, members, onGroup, onActor }: MembersProps) => (
   <ul className='flex flex-col gap-0.5 text-xs'>
     {members.map((id) => {
-      const inner = findGroup(id);
-      const actor = findActor(id);
+      const inner = model.workspace.findGroup(id);
+      const actor = model.workspace.findActor(id);
       return (
         <li key={id}>
           {inner && (
@@ -455,6 +453,7 @@ export const AccessTab = ({
   credential,
   onGoto,
 }: AccessTabProps) => {
+  const { workspace } = model;
   const [section, setSection] = useState<Section>(credential ? 'services' : sectionOf(actor));
   const [groupId, setGroupId] = useState<string>();
   useEffect(() => {
@@ -471,8 +470,8 @@ export const AccessTab = ({
   const kinds = SECTIONS.find(({ value }) => value === section)?.kinds ?? [];
   const shown = actor && kinds.includes(actor.kind) ? actor : undefined;
   const holdings = useMemo(() => (shown ? holdingsOf(model, shown) : []), [model, shown]);
-  const group = model.groups.find(({ id }) => id === groupId) ?? model.groups[0];
-  const parents = model.groups.filter(({ members }) => group && members.includes(group.id));
+  const group = workspace.groups.find(({ id }) => id === groupId) ?? workspace.groups[0];
+  const parents = workspace.groups.filter(({ members }) => group && members.includes(group.id));
   const given = useMemo(() => (group ? givenTo(model, group) : []), [model, group]);
   const inherited = useMemo(
     () => (group ? holdingsOf(model, group).filter(({ held }) => held.kind === 'group') : []),
@@ -524,10 +523,10 @@ export const AccessTab = ({
                 <Section
                   title='Groups'
                   icon='ph--users-three--regular'
-                  note={`${groupsOf(shown).length} that ${shown.name} is in, directly or through another`}
+                  note={`${groupsOf(workspace, shown).length} that ${shown.name} is in, directly or through another`}
                   testId='company.access.groups'
                 >
-                  <GroupRows model={model} groups={groupsOf(shown)} member={shown} onSelect={openGroup} />
+                  <GroupRows model={model} groups={groupsOf(workspace, shown)} member={shown} onSelect={openGroup} />
                 </Section>
               )}
               {shown && (
@@ -575,7 +574,7 @@ export const AccessTab = ({
                 note='owned by HALO; a group reaches a service by its grants'
                 testId='company.access.groups'
               >
-                <GroupRows model={model} groups={model.groups} selected={group?.id} onSelect={setGroupId} />
+                <GroupRows model={model} groups={workspace.groups} selected={group?.id} onSelect={setGroupId} />
               </Section>
             </ScrollArea.Viewport>
           </ScrollArea.Root>
@@ -589,7 +588,7 @@ export const AccessTab = ({
                   <Section
                     title='Members'
                     icon='ph--users--regular'
-                    note={describeMembers(group)}
+                    note={describeMembers(workspace, group)}
                     testId='company.access.members'
                   >
                     <Members model={model} members={group.members} onGroup={setGroupId} onActor={openActor} />
@@ -650,7 +649,7 @@ export const AccessTab = ({
                   Held by the gateway and never shown to a person or an agent. Nobody is granted a credential: actors
                   are granted operations, and the gateway attaches the credential when it makes the call.
                 </p>
-                <Vault focused={credential} />
+                <Vault model={model} focused={credential} />
               </Section>
             </ScrollArea.Viewport>
           </ScrollArea.Root>

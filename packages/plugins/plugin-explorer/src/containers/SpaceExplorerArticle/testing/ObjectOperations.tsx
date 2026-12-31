@@ -12,13 +12,14 @@ import * as Button from '@dxos/react-ui/Button';
 
 import { type TypeOperation, getTypeOperations, shortTypename } from '#components';
 
-import { type AccessModel, type Actor } from './access.ts';
-import { type CompanyObject } from './company.ts';
+import { type AccessModel } from './access.ts';
 import * as Gateway from './Gateway.ts';
 import { isVisible } from './handlers.ts';
-import { CompanyOperationRow, RAIL, ROWS, Section, ServicePill, Verdict } from './parts.tsx';
+import { RAIL, ROWS, Section, ServicePill, Verdict, WorkspaceOperationRow } from './parts.tsx';
 import { explainVerb, verbByKey } from './verbs.ts';
 import { type View, titleIn } from './view.ts';
+import { type Actor, type WorkspaceObject } from './workspace.ts';
+import { useWorkspace } from './WorkspaceContext.ts';
 
 type Taking = { definition: Operation.Definition.Any; operation: TypeOperation };
 
@@ -48,12 +49,12 @@ type Offer = {
   run?: () => Result;
 };
 
-const DONE: Result = { tag: 'Called', text: 'Accepted. The demo changes no data.' };
-
 /** What an operation comes to for an object and a caller: a service's by the gateway, any other by its own requirements. */
-const offerOf = (key: string, model: AccessModel, actor: Actor | undefined, object: CompanyObject): Offer => {
-  const operation = Gateway.operationByKey(key);
-  const verb = verbByKey(key);
+const offerOf = (key: string, model: AccessModel, actor: Actor | undefined, object: WorkspaceObject): Offer => {
+  const { workspace } = model;
+  const done: Result = { tag: 'Called', text: workspace.accepted };
+  const operation = Gateway.operationByKey(workspace, key);
+  const verb = verbByKey(workspace, key);
   const about = operation?.about ?? verb?.about;
   const obstacle = about && about.type !== object.typename ? `Needs a ${about.argument} as well` : undefined;
   if (operation) {
@@ -73,7 +74,7 @@ const offerOf = (key: string, model: AccessModel, actor: Actor | undefined, obje
       obstacle,
       run: () => {
         const outcome = Gateway.invoke(model, actor, operation, resource, object);
-        return outcome._tag === 'Called' ? DONE : { tag: outcome._tag, text: Gateway.describeOutcome(outcome) };
+        return outcome._tag === 'Called' ? done : { tag: outcome._tag, text: Gateway.describeOutcome(outcome) };
       },
     };
   }
@@ -84,7 +85,7 @@ const offerOf = (key: string, model: AccessModel, actor: Actor | undefined, obje
   const verdict = explainVerb(model, actor, verb, object);
   return {
     verdict,
-    run: () => (verdict.permitted ? DONE : { tag: 'Denied', text: verdict.reason ?? '' }),
+    run: () => (verdict.permitted ? done : { tag: 'Denied', text: verdict.reason ?? '' }),
   };
 };
 
@@ -93,7 +94,7 @@ export type ObjectOperationsProps = {
   /** Who would make the calls; nobody makes none. */
   actor?: Actor;
   view: View;
-  object: CompanyObject;
+  object: WorkspaceObject;
 };
 
 /** The operations that take an object's type, whether the reader may call each on this one, and what came of calling it. */
@@ -121,12 +122,12 @@ export const ObjectOperations = ({ model, actor, view, object }: ObjectOperation
   );
 };
 
-type OfferRowProps = Taking & { object: CompanyObject; title: string; offer: Offer };
+type OfferRowProps = Taking & { object: WorkspaceObject; title: string; offer: Offer };
 
 const OfferRow = ({ definition, operation, object, title, offer }: OfferRowProps) => {
   const { verdict, obstacle, run } = offer;
   const [result, setResult] = useState<Result>();
-  const service = Gateway.operationByKey(operation.key);
+  const service = Gateway.operationByKey(useWorkspace(), operation.key);
   const filled = operation.inputs.find(({ type }) => type === `Ref<${shortTypename(object.typename)}>`);
   return (
     <div
@@ -137,7 +138,7 @@ const OfferRow = ({ definition, operation, object, title, offer }: OfferRowProps
     >
       <div className='col-span-2 flex min-w-0 items-center gap-2 py-0.5'>
         <div className='min-w-0 grow'>
-          <CompanyOperationRow
+          <WorkspaceOperationRow
             operation={definition}
             service={service}
             filled={filled && { argument: filled.name, title }}

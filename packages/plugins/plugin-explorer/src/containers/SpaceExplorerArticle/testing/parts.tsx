@@ -16,37 +16,19 @@ import { OperationDetail, OperationRow, type OperationRowProps, describeOperatio
 
 import {
   type AccessModel,
-  type Actor,
-  type ActorKind,
   type Held,
   type Holding,
-  type Scope,
-  type SystemName,
-  findActor,
-  findGroup,
-  findResource,
   holdingsOf,
   isDataPermission,
   isReadPermission,
   membersOf,
 } from './access.ts';
-import { COMPANY_TYPES, FACETS } from './company.ts';
 import { type Credential, type CredentialStatus } from './credentials.ts';
 import * as Gateway from './Gateway.ts';
-import { type Group } from './halo.ts';
 import { type Mount, type Origin } from './mapping.ts';
-import { MOUNTS } from './mounts.ts';
 import { type Goto, gotoOf, nameOf } from './view.ts';
-
-/** The colour each system is marked with wherever it is named. */
-export const SYSTEM_HUES: Readonly<Record<string, Tag.TagHue>> = {
-  directory: 'amber',
-  github: 'violet',
-  linear: 'indigo',
-  slack: 'pink',
-  crm: 'cyan',
-  graph: 'emerald',
-};
+import { type Actor, type ActorKind, GRAPH, type Group, type Scope, type Workspace } from './workspace.ts';
+import { useWorkspace } from './WorkspaceContext.ts';
 
 export const KIND_LABELS: Readonly<Record<ActorKind, string>> = {
   person: 'Person',
@@ -114,7 +96,7 @@ export type ActorCardProps = {
 
 /** All there is to say of who an actor is. */
 export const ActorCard = ({ actor, note }: ActorCardProps) => {
-  const lender = findActor(actor.actsFor);
+  const lender = useWorkspace().findActor(actor.actsFor);
   return (
     <Flex gap='sm' align='center' classNames={HEAD} data-testid='company.actor.card'>
       <ActorAvatar actor={actor} />
@@ -178,18 +160,17 @@ export const ActorRow = ({ actor, onSelect, testId }: ActorRowProps) => {
 /** A number of things by name. */
 export const count = (total: number, one: string): string => `${total} ${one}${total === 1 ? '' : 's'}`;
 
-const SYSTEMS: readonly SystemName[] = ['directory', 'github', 'linear', 'slack', 'crm', 'graph'];
-
 /** The systems that hold a grant's resource, each once, in the order the mounts have. */
-export const systemsOf = (holdings: readonly Holding[]): SystemName[] => {
+export const systemsOf = ({ mounts, findResource }: Workspace, holdings: readonly Holding[]): string[] => {
   const reached = new Set(holdings.flatMap(({ scope }) => findResource(scope.resource)?.system ?? []));
-  return SYSTEMS.filter((system) => reached.has(system));
+  return [...mounts.map(({ name }) => name), GRAPH].filter((system) => reached.has(system));
 };
 
 /** How many people are in a group at any depth, and how many groups are its direct members. */
-export const describeMembers = (group: Group): string => {
-  const groups = group.members.filter(findGroup).length;
-  const people = `${membersOf(group).length} ${membersOf(group).length === 1 ? 'person' : 'people'}`;
+export const describeMembers = (workspace: Workspace, group: Group): string => {
+  const groups = group.members.filter(workspace.findGroup).length;
+  const total = membersOf(workspace, group).length;
+  const people = `${total} ${total === 1 ? 'person' : 'people'}`;
   return groups > 0 ? `${people} · ${count(groups, 'group')}` : people;
 };
 
@@ -220,7 +201,8 @@ export type GroupRowProps = {
 
 /** A group in a list: its name, who is in it, and how many services it was given something of. */
 export const GroupRow = ({ model, group, through = [], selected, onSelect, testId }: GroupRowProps) => {
-  const services = systemsOf(givenTo(model, group)).filter((system) => system !== 'graph').length;
+  const { workspace } = model;
+  const services = systemsOf(workspace, givenTo(model, group)).filter((system) => system !== GRAPH).length;
   return (
     <Described card={<GroupCard group={group} />}>
       <button
@@ -234,10 +216,13 @@ export const GroupRow = ({ model, group, through = [], selected, onSelect, testI
         <span className='min-w-0 grow truncate'>
           {group.name}
           {through.length > 0 && (
-            <span className='text-fg-subtle'> through {through.map(groupName).join(', in ')}</span>
+            <span className='text-fg-subtle'>
+              {' '}
+              through {through.map((id) => groupName(workspace, id)).join(', in ')}
+            </span>
           )}
         </span>
-        <span className='w-36 shrink-0 text-end tabular-nums text-fg-subtle'>{describeMembers(group)}</span>
+        <span className='w-36 shrink-0 text-end tabular-nums text-fg-subtle'>{describeMembers(workspace, group)}</span>
         <span
           className='w-16 shrink-0 text-end tabular-nums text-fg-subtle'
           data-testid='company.access.group.services'
@@ -249,23 +234,23 @@ export const GroupRow = ({ model, group, through = [], selected, onSelect, testI
   );
 };
 
-const MOUNT_ICONS = new Map(MOUNTS.map(({ name, icon }) => [name, icon]));
-
-/** What each system is called. */
-const SYSTEM_LABELS: ReadonlyMap<string, string> = new Map([
-  ...MOUNTS.map(({ name, label }) => [name, label] as const),
-  ['graph', 'Graph'],
-]);
+/** What marks the graph itself, which is no service. */
+const GRAPH_MARK = { label: 'Graph', icon: 'ph--graph--regular', hue: 'emerald' } as const;
 
 type ServiceTagProps = { name: string; title?: string };
 
 /** The look of a service's pill, bare where a card already holds it. */
-const ServiceTag = ({ name, title }: ServiceTagProps) => (
-  <Tag.Tag hue={SYSTEM_HUES[name] ?? 'neutral'} classNames='shrink-0 gap-1' data-origin={name} title={title}>
-    <Icon.Icon icon={MOUNT_ICONS.get(name) ?? 'ph--graph--regular'} size='xs' classNames='shrink-0' />
-    <span>{SYSTEM_LABELS.get(name) ?? name}</span>
-  </Tag.Tag>
-);
+const ServiceTag = ({ name, title }: ServiceTagProps) => {
+  const { mounts, services } = useWorkspace();
+  const { label, icon } = mounts.find((mount) => mount.name === name) ?? GRAPH_MARK;
+  const hue = name in services ? services[name].hue : GRAPH_MARK.hue;
+  return (
+    <Tag.Tag hue={hue} classNames='shrink-0 gap-1' data-origin={name} title={title}>
+      <Icon.Icon icon={icon} size='xs' classNames='shrink-0' />
+      <span>{label}</span>
+    </Tag.Tag>
+  );
+};
 
 export type ServicePillProps = {
   name: string;
@@ -275,7 +260,7 @@ export type ServicePillProps = {
 
 /** A service, or the graph itself, by its glyph and name; a service's card opens on hover or focus. */
 export const ServicePill = ({ name, note }: ServicePillProps) => {
-  const mount = MOUNTS.find((entry) => entry.name === name);
+  const mount = useWorkspace().mounts.find((entry) => entry.name === name);
   return mount ? (
     <Described
       card={<ServiceCard mount={mount}>{note && <div className='break-words text-xs'>{note}</div>}</ServiceCard>}
@@ -326,34 +311,37 @@ export type ServiceCardProps = PropsWithChildren<{
 }>;
 
 /** A service as it looks wherever the story shows one: its glyph and name, its address, then what is said of it. */
-export const ServiceCard = ({ mount, status = false, selected, onSelect, testId, children }: ServiceCardProps) => (
-  <div
-    className={`flex flex-col gap-1 rounded-md border bg-card-surface p-2 text-start ${
-      selected ? 'border-accent-bg' : 'border-separator'
-    } ${onSelect ? 'cursor-pointer hover:bg-hover-surface' : ''}`}
-    role={onSelect ? 'button' : undefined}
-    tabIndex={onSelect ? 0 : undefined}
-    aria-pressed={onSelect ? !!selected : undefined}
-    data-testid={testId}
-    data-mount={mount.name}
-    data-service={mount.name}
-    onClick={onSelect}
-    onKeyDown={(event) => {
-      if (onSelect && (event.key === 'Enter' || event.key === ' ')) {
-        event.preventDefault();
-        onSelect();
-      }
-    }}
-  >
-    <div className='flex items-center gap-2'>
-      <Icon.Icon icon={mount.icon} hue={SYSTEM_HUES[mount.name]} />
-      <span className='grow truncate text-sm font-medium'>{mount.label}</span>
-      {status && <StatusTag status={Gateway.status(mount)} />}
+export const ServiceCard = ({ mount, status = false, selected, onSelect, testId, children }: ServiceCardProps) => {
+  const workspace = useWorkspace();
+  return (
+    <div
+      className={`flex flex-col gap-1 rounded-md border bg-card-surface p-2 text-start ${
+        selected ? 'border-accent-bg' : 'border-separator'
+      } ${onSelect ? 'cursor-pointer hover:bg-hover-surface' : ''}`}
+      role={onSelect ? 'button' : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      aria-pressed={onSelect ? !!selected : undefined}
+      data-testid={testId}
+      data-mount={mount.name}
+      data-service={mount.name}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (onSelect && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
+    >
+      <div className='flex items-center gap-2'>
+        <Icon.Icon icon={mount.icon} hue={workspace.services[mount.name]?.hue} />
+        <span className='grow truncate text-sm font-medium'>{mount.label}</span>
+        {status && <StatusTag status={Gateway.status(workspace, mount)} />}
+      </div>
+      <div className='truncate text-xs text-fg-subtle'>{mount.source}</div>
+      {children}
     </div>
-    <div className='truncate text-xs text-fg-subtle'>{mount.source}</div>
-    {children}
-  </div>
-);
+  );
+};
 
 /** The columns of every row of the item view, so that its sections line up: a name, a value, and the rail. */
 export const ROWS = 'grid grid-cols-[7rem_minmax(5rem,1fr)_12rem] items-center gap-x-3 text-xs';
@@ -384,30 +372,32 @@ export const Section = ({ title, icon, note, testId, children }: SectionProps) =
 /** The last part of a dotted name, which is what a reader calls a type or a facet. */
 export const shortName = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
 
-export const groupName = (id: string): string => findGroup(id)?.name ?? id;
+export const groupName = ({ findGroup }: Workspace, id: string): string => findGroup(id)?.name ?? id;
 
-export const resourceName = (id: string): string => findResource(id)?.name ?? id;
+export const resourceName = ({ findResource }: Workspace, id: string): string => findResource(id)?.name ?? id;
 
 /** How a grant is held, in words; there are groups and delegation, and nothing else. */
-const describeHeld = (held: Held): string => {
+const describeHeld = (workspace: Workspace, held: Held): string => {
   switch (held.kind) {
     case 'direct':
       return 'Directly';
     case 'group':
-      return `Through group ${held.path.map(groupName).join(', in group ')}`;
+      return `Through group ${held.path.map((id) => groupName(workspace, id)).join(', in group ')}`;
     case 'delegation':
-      return `Lent by ${findActor(held.by)?.name ?? held.by}${held.through ? `, out of group ${groupName(held.through)}` : ''}`;
+      return `Lent by ${workspace.findActor(held.by)?.name ?? held.by}${
+        held.through ? `, out of group ${groupName(workspace, held.through)}` : ''
+      }`;
   }
 };
 
 const describeScope = (model: AccessModel, scope: Scope): string => {
   switch (scope.kind) {
     case 'resource':
-      return `Everything in ${resourceName(scope.resource)}`;
+      return `Everything in ${resourceName(model.workspace, scope.resource)}`;
     case 'type':
-      return `${shortName(scope.typename)} objects in ${resourceName(scope.resource)}`;
+      return `${shortName(scope.typename)} objects in ${resourceName(model.workspace, scope.resource)}`;
     case 'facet':
-      return `The ${shortName(scope.facet)} facet in ${resourceName(scope.resource)}`;
+      return `The ${shortName(scope.facet)} facet in ${resourceName(model.workspace, scope.resource)}`;
     case 'object':
       return `${scope.facet ? `The ${shortName(scope.facet)} facet of ` : ''}${nameOf(model, scope.object)}`;
   }
@@ -417,7 +407,7 @@ const describeScope = (model: AccessModel, scope: Scope): string => {
 const scopeLabel = (model: AccessModel, scope: Scope): string => {
   switch (scope.kind) {
     case 'resource':
-      return resourceName(scope.resource);
+      return resourceName(model.workspace, scope.resource);
     case 'type':
       return shortName(scope.typename);
     case 'facet':
@@ -442,7 +432,7 @@ type GrantCardProps = { model: AccessModel; holding: Holding };
 
 /** All there is to say of one grant: its commands, what they are on, how it is held and until when. */
 export const GrantCard = ({ model, holding: { grant, scope, definitions, held } }: GrantCardProps) => {
-  const system = findResource(scope.resource)?.system;
+  const system = model.workspace.findResource(scope.resource)?.system;
   const facts: [string, ReactNode][] = [
     [
       'Allows',
@@ -452,7 +442,7 @@ export const GrantCard = ({ model, holding: { grant, scope, definitions, held } 
         </div>
       )),
     ],
-    ['Held', describeHeld(held)],
+    ['Held', describeHeld(model.workspace, held)],
     ...(grant.expiresAt !== undefined
       ? [['Until', new Date(grant.expiresAt).toISOString().slice(0, 10)] satisfies [string, ReactNode]]
       : []),
@@ -463,7 +453,7 @@ export const GrantCard = ({ model, holding: { grant, scope, definitions, held } 
         <Card.Title lines={2} classNames='grow text-sm'>
           {describeScope(model, scope)}
         </Card.Title>
-        {system && system !== 'graph' && <ServiceTag name={system} />}
+        {system && system !== GRAPH && <ServiceTag name={system} />}
       </Card.Header>
       <Card.Body>
         <dl className='grid grid-cols-[3rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs'>
@@ -489,7 +479,7 @@ export type GrantPillProps = GrantCardProps & { onGoto: (goto: Goto) => void };
 export const GrantPill = ({ model, holding, onGoto }: GrantPillProps) => {
   const { scope, held } = holding;
   const verb = verbOf(holding);
-  const goto = gotoOf(scope);
+  const goto = gotoOf(model, scope);
   return (
     <HoverCard.Root positioning={{ placement: 'bottom-start' }}>
       <HoverCard.Trigger asChild>
@@ -526,14 +516,14 @@ export const Verdict = ({ allowed, title = allowed ? 'Allowed' : 'Denied' }: Ver
   </span>
 );
 
-export type CompanyOperationRowProps = Pick<OperationRowProps, 'filled'> & {
+export type WorkspaceOperationRowProps = Pick<OperationRowProps, 'filled'> & {
   operation: Operation.Definition.Any;
   /** The service operation it is; absent where no service stands behind it. */
   service?: Gateway.ServiceOperation;
 };
 
 /** The plugin's row of an operation, with the plugin's card on hover, which here says the service and the permission too. */
-export const CompanyOperationRow = ({ operation, service, filled }: CompanyOperationRowProps) => {
+export const WorkspaceOperationRow = ({ operation, service, filled }: WorkspaceOperationRowProps) => {
   const description = describeOperation(operation);
   const requirements = Operation.getRequirements(operation);
   return (
@@ -556,7 +546,8 @@ export const CompanyOperationRow = ({ operation, service, filled }: CompanyOpera
   );
 };
 
-const ownerName = (id: string): string => findActor(id)?.name ?? groupName(id);
+const ownerName = (workspace: Workspace, id: string): string =>
+  workspace.findActor(id)?.name ?? groupName(workspace, id);
 
 /** A row of dots where a value would be, which is all there is of one here. */
 const DOTS = '••••••••••••';
@@ -582,13 +573,14 @@ export const CredentialRow = ({ credential, onSelect, testId }: CredentialRowPro
 
 /** All that is known of a credential, which is everything but its value. */
 export const CredentialCard = ({ credential }: { credential: Credential }) => {
-  const mounts = Gateway.mountsOf(credential);
+  const workspace = useWorkspace();
+  const mounts = Gateway.mountsOf(workspace, credential);
   const facts: [string, ReactNode][] = [
     ['Service', credential.service],
     ['Kind', credential.kind],
     ['Scopes', credential.scopes.join(', ')],
-    ['Owner', ownerName(credential.owner)],
-    ['Created', credential.created],
+    ['Owner', ownerName(workspace, credential.owner)],
+    ['Created', credential.created ?? 'not noted'],
     ['Rotated', credential.rotated ?? 'never'],
     ['Expires', credential.expires ?? 'never'],
     ['Last used', credential.lastUsed ?? 'never'],
@@ -599,7 +591,7 @@ export const CredentialCard = ({ credential }: { credential: Credential }) => {
     [
       'Operations',
       mounts.length > 0
-        ? Gateway.operations(credential.service)
+        ? Gateway.operations(workspace, credential.service)
             .map(({ name }) => name)
             .join(', ')
         : 'none is called with it',
@@ -614,7 +606,7 @@ export const CredentialCard = ({ credential }: { credential: Credential }) => {
         <span aria-hidden className='tracking-widest'>
           {DOTS}
         </span>
-        <span>ends in ··{credential.tail}</span>
+        {credential.tail && <span>ends in ··{credential.tail}</span>}
       </Flex>
       <dl className='grid grid-cols-[5rem_minmax(0,1fr)] gap-x-2'>
         {facts.map(([name, value]) => (
@@ -630,7 +622,7 @@ export const CredentialCard = ({ credential }: { credential: Credential }) => {
 
 /** An object of the ontology as a line: the glyph of its type and its title. */
 export const ObjectRow = ({ typename, title }: { typename: string; title: string }) => {
-  const { icon, hue, name } = describeType(COMPANY_TYPES, typename);
+  const { icon, hue, name } = describeType(useWorkspace().types, typename);
   return (
     <span className='flex min-w-0 grow items-center gap-1.5 text-xs' title={`${name}: ${title}`}>
       <Icon.Icon icon={icon ?? 'ph--cube--regular'} hue={hue} size='xs' classNames='shrink-0' />
@@ -640,9 +632,12 @@ export const ObjectRow = ({ typename, title }: { typename: string; title: string
 };
 
 /** A facet as a line: what a reader calls it, and its id. */
-export const FacetRow = ({ id }: { id: string }) => (
-  <span className='flex min-w-0 grow items-center gap-2 text-xs' title={id}>
-    <span className='shrink-0 font-medium'>{FACETS.find((facet) => facet.id === id)?.label ?? shortName(id)}</span>
-    <span className='truncate text-fg-subtle'>{id}</span>
-  </span>
-);
+export const FacetRow = ({ id }: { id: string }) => {
+  const { facets } = useWorkspace();
+  return (
+    <span className='flex min-w-0 grow items-center gap-2 text-xs' title={id}>
+      <span className='shrink-0 font-medium'>{facets.find((facet) => facet.id === id)?.label ?? shortName(id)}</span>
+      <span className='truncate text-fg-subtle'>{id}</span>
+    </span>
+  );
+};

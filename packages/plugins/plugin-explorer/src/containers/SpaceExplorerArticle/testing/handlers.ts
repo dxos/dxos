@@ -13,22 +13,21 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { Annotation, Obj, Ref } from '@dxos/echo';
 
-import { type Actor, loadAccess } from './access.ts';
-import * as Facet from './Facet.ts';
+import { type AccessModel } from './access.ts';
 import * as Gateway from './Gateway.ts';
-import { Compensation } from './types.ts';
-import { type Verb, VERBS, argumentOf, explainVerb, makeMessage } from './verbs.ts';
-import { companyObject } from './view.ts';
+import { type Verb, argumentOf, explainVerb, makeMessage } from './verbs.ts';
+import { workspaceObject } from './view.ts';
+import { type Actor, type WorkspaceDefinition } from './workspace.ts';
 
 /** Why a call gave nothing. */
 export class CallError extends Data.TaggedError('CallError')<{ readonly message: string }> {}
 
 // A handler is given its input alone, so the explorer says here who it is viewed as.
-let viewer: Actor | undefined;
+let viewer: { model: AccessModel; actor: Actor } | undefined;
 
-/** Sets whom the calls are made for; nobody may call an operation. */
-export const setViewer = (actor: Actor | undefined): void => {
-  viewer = actor;
+/** Sets whom the calls are made for, and in which workspace; nobody may call an operation. */
+export const setViewer = (caller: typeof viewer): void => {
+  viewer = caller;
 };
 
 /** Whether the definition is marked for people to see; one that is not is internal. */
@@ -42,46 +41,56 @@ const prepare = Effect.fnUntraced(function* (argument: string, input: unknown) {
     return yield* new CallError({ message: `The call needs a ref at ${argument}` });
   }
   const object = yield* Effect.promise(() => ref.load());
-  const company = Obj.isObject(object) ? companyObject(object.id) : undefined;
-  if (!viewer || !Obj.isObject(object) || !company) {
-    return yield* new CallError({ message: viewer ? 'The company has no such object' : 'Nobody makes the call' });
+  if (!viewer) {
+    return yield* new CallError({ message: 'Nobody makes the call' });
   }
-  return { caller: viewer, object, company, model: yield* Effect.promise(loadAccess) };
+  const { model, actor: caller } = viewer;
+  const given = Obj.isObject(object) ? workspaceObject(model, object.id) : undefined;
+  if (!Obj.isObject(object) || !given) {
+    return yield* new CallError({ message: 'The workspace has no such object' });
+  }
+  return { caller, object, given, model };
 });
 
 const callService = Effect.fnUntraced(function* (operation: Gateway.ServiceOperation, input: unknown) {
-  const { caller, object, company, model } = yield* prepare(operation.about.argument, input);
-  const resource = Gateway.resourceFor(operation, company);
+  const { caller, object, given, model } = yield* prepare(operation.about.argument, input);
+  const resource = Gateway.resourceFor(operation, given);
   if (!resource) {
     return yield* new CallError({ message: `${operation.mount} holds nothing of the object` });
   }
-  const outcome = Gateway.invoke(model, caller, operation, resource, company);
+  const outcome = Gateway.invoke(model, caller, operation, resource, given);
   if (outcome._tag !== 'Called') {
     return yield* new CallError({ message: Gateway.describeOutcome(outcome) });
   }
   switch (operation.returns) {
-    case 'facet':
-      return Option.getOrUndefined(Facet.get(object, Compensation));
+    case 'facet': {
+      const value = model.workspace.facets.find(({ id }) => id === operation.data.facet)?.read(object);
+      return value?._tag === 'present' ? value.value : undefined;
+    }
     case 'message':
-      return makeMessage(caller.name, input);
+      return makeMessage(caller.name, input, model.workspace.today);
     default:
       return object;
   }
 });
 
 const callVerb = Effect.fnUntraced(function* (verb: Verb, input: unknown) {
-  const { caller, object, company, model } = yield* prepare(verb.about.argument, input);
-  const { permitted, reason } = explainVerb(model, caller, verb, company);
+  const { caller, object, given, model } = yield* prepare(verb.about.argument, input);
+  const { permitted, reason } = explainVerb(model, caller, verb, given);
   if (!permitted || !verb.give) {
     return yield* new CallError({ message: reason ?? 'The demo does not do the work of this operation' });
   }
   return verb.give(object, input, caller);
 });
 
-/** The operations people may choose from, with their handlers. */
-export const COMPANY_OPERATIONS: OperationHandlerSet.OperationHandlerSet = OperationHandlerSet.make(
-  ...Gateway.operations()
-    .filter(({ operation }) => isVisible(operation))
-    .map((entry) => entry.operation.pipe(Operation.withHandler((input: unknown) => callService(entry, input)))),
-  ...VERBS.map((verb) => verb.operation.pipe(Operation.withHandler((input: unknown) => callVerb(verb, input)))),
-);
+/** The operations of a workspace that people may choose from, with their handlers. */
+export const makeHandlers = ({
+  operations,
+  verbs = [],
+}: Pick<WorkspaceDefinition, 'operations' | 'verbs'>): OperationHandlerSet.OperationHandlerSet =>
+  OperationHandlerSet.make(
+    ...operations
+      .filter(({ operation }) => isVisible(operation))
+      .map((entry) => entry.operation.pipe(Operation.withHandler((input: unknown) => callService(entry, input)))),
+    ...verbs.map((verb) => verb.operation.pipe(Operation.withHandler((input: unknown) => callVerb(verb, input)))),
+  );

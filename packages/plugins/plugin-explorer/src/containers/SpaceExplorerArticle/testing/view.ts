@@ -2,28 +2,19 @@
 // Copyright 2026 DXOS.org
 //
 
-// What one reader has of the company, and what the screens ask of it: who reads a type, what an object is next to,
+// What one reader has of a workspace, and what the screens ask of it: who reads a type, what an object is next to,
 // and whether a value may be written. All of it is plain data over the access model.
 
 import { Check } from '@dxos/permission';
 
-import {
-  type AccessModel,
-  type Actor,
-  GRAPH,
-  type Scope,
-  type Target,
-  explain,
-  facetTarget,
-  partTarget,
-  readAccess,
-} from './access.ts';
-import { COMPANY, type CompanyObject } from './company.ts';
+import { type AccessModel, type Target, explain, facetTarget, partTarget, readAccess } from './access.ts';
 import { EVERYTHING, type Linked, type MappedField, type Origin, type Part, link, project } from './mapping.ts';
+import { type Actor, GRAPH, type Scope, type Workspace, type WorkspaceObject } from './workspace.ts';
 
-/** The company as one reader has it; an entry is undefined where the reader has nothing of the object. */
+/** A workspace as one reader has it; an entry is undefined where the reader has nothing of the object. */
 export type View = {
-  /** In the order of `COMPANY`, so that an index names the same object for every reader. */
+  workspace: Workspace;
+  /** In the order of the workspace's objects, so that an index names the same object for every reader. */
   objects: readonly (Linked | undefined)[];
 };
 
@@ -37,18 +28,22 @@ export const viewOf = (model: AccessModel, actor?: Actor): View => {
   views.set(model, made);
   const key = actor?.id ?? EVERYONE;
   const view = made.get(key) ?? {
-    objects: link(COMPANY.map((object) => project(object, actor ? readAccess(model, actor, object) : EVERYTHING))),
+    workspace: model.workspace,
+    objects: link(
+      model.workspace.objects.map((object) => project(object, actor ? readAccess(model, actor, object) : EVERYTHING)),
+    ),
   };
   made.set(key, view);
   return view;
 };
 
-const indexById = new Map<string, number>(COMPANY.map(({ id }, index) => [id, index]));
-
 /** The object of that id as every source gave it, whoever reads. */
-export const companyObject = (id: string | undefined): CompanyObject | undefined => {
-  const index = id === undefined ? undefined : indexById.get(id);
-  return index === undefined ? undefined : COMPANY[index];
+export const workspaceObject = (
+  { workspace }: Pick<AccessModel, 'workspace'>,
+  id: string | undefined,
+): WorkspaceObject | undefined => {
+  const index = workspace.indexOf(id);
+  return index === undefined ? undefined : workspace.objects[index];
 };
 
 const TITLES = ['fullName', 'name', 'title', 'blocks.0.text', 'body'];
@@ -77,8 +72,8 @@ export const titleOf = ({ fields, facets, keys }: Pick<Linked, 'fields' | 'facet
   '';
 
 /** What the object of that id is called in a reader's view; undefined where the reader has nothing of it. */
-export const titleIn = ({ objects }: View, id: string): string | undefined => {
-  const index = indexById.get(id);
+export const titleIn = ({ workspace, objects }: View, id: string): string | undefined => {
+  const index = workspace.indexOf(id);
   const object = index === undefined ? undefined : objects[index];
   return object && titleOf(object);
 };
@@ -96,8 +91,8 @@ export type Neighbour = {
 };
 
 /** The objects one step from an object in the reader's view, which holds no object the reader may not read. */
-export const neighboursOf = ({ objects }: View, id: string): Neighbour[] => {
-  const index = indexById.get(id);
+export const neighboursOf = ({ workspace, objects }: View, id: string): Neighbour[] => {
+  const index = workspace.indexOf(id);
   const object = index === undefined ? undefined : objects[index];
   if (index === undefined || !object) {
     return [];
@@ -105,7 +100,16 @@ export const neighboursOf = ({ objects }: View, id: string): Neighbour[] => {
   const to = (direction: Neighbour['direction'], via: string, relation: boolean, target: number): Neighbour[] => {
     const other = objects[target];
     return other
-      ? [{ direction, via, relation, id: COMPANY[target].id, typename: other.typename, title: titleOf(other) }]
+      ? [
+          {
+            direction,
+            via,
+            relation,
+            id: workspace.objects[target].id,
+            typename: other.typename,
+            title: titleOf(other),
+          },
+        ]
       : [];
   };
   return [
@@ -126,11 +130,11 @@ export type Reader = { actor: Actor; visible: number; total: number };
 /** Who reads each type, by typename: every actor that has at least one object of it, with how many of all there are. */
 export const readersOf = (model: AccessModel): Record<string, Reader[]> => {
   const totals = new Map<string, number>();
-  for (const { typename } of COMPANY) {
+  for (const { typename } of model.workspace.objects) {
     totals.set(typename, (totals.get(typename) ?? 0) + 1);
   }
   const readers: Record<string, Reader[]> = {};
-  for (const actor of model.actors) {
+  for (const actor of model.workspace.actors) {
     const counts = new Map<string, number>();
     for (const object of viewOf(model, actor).objects) {
       if (object) {
@@ -165,14 +169,14 @@ const sameOrigin = (left: Origin, right: Origin): boolean =>
   (left.kind !== 'orm' || right.kind !== 'orm' || (left.mount === right.mount && left.table === right.table));
 
 /** The part of an object that a value of that origin came from. */
-const partOf = (object: CompanyObject, origin: Origin, has: (part: Part) => boolean): Part | undefined =>
+const partOf = (object: WorkspaceObject, origin: Origin, has: (part: Part) => boolean): Part | undefined =>
   object.parts.find((part) => sameOrigin(part.origin, origin) && has(part)) ?? object.parts.find(has);
 
 /** Whether the reader may write a field of the object, given where the reader's copy says it came from. */
 export const fieldWritable = (
   model: AccessModel,
   actor: Actor | undefined,
-  object: CompanyObject,
+  object: WorkspaceObject,
   field: string,
   origin: Origin,
 ): Writable => {
@@ -181,7 +185,7 @@ export const fieldWritable = (
 };
 
 /** The target a facet of an object is, for a check; undefined where no source gave the object that facet. */
-export const facetTargetOf = (object: CompanyObject, facet: string): Target | undefined => {
+export const facetTargetOf = (object: WorkspaceObject, facet: string): Target | undefined => {
   const found = object.parts.flatMap(({ facets }) => facets).find((entry) => entry.facet === facet);
   return found && facetTarget(object, found);
 };
@@ -190,32 +194,10 @@ export const facetTargetOf = (object: CompanyObject, facet: string): Target | un
 export const facetWritable = (
   model: AccessModel,
   actor: Actor | undefined,
-  object: CompanyObject,
+  object: WorkspaceObject,
   facet: string,
   origin: Origin,
 ): Writable => writable(model, actor, origin, facetTargetOf(object, facet) ?? { resource: GRAPH, id: object.id });
-
-/** The resources that hold some part of an object of the type, which are the scopes a reader of it needs. */
-export const resourcesOf = (typename: string): string[] => [
-  ...new Set(
-    COMPANY.filter((object) => object.typename === typename).flatMap(({ parts }) =>
-      parts.filter(({ kind }) => kind !== 'facet').map(({ resource }) => resource ?? GRAPH),
-    ),
-  ),
-];
-
-/** The type most of whose objects lie in a resource, which is where a link from a scope leads. */
-export const typeOfResource = (resource: string): string | undefined => {
-  const counts = new Map<string, number>();
-  for (const { typename, parts } of COMPANY) {
-    if (
-      parts.some((part) => (part.resource ?? GRAPH) === resource || part.facets.some((f) => f.resource === resource))
-    ) {
-      counts.set(typename, (counts.get(typename) ?? 0) + 1);
-    }
-  }
-  return [...counts].sort(([, left], [, right]) => right - left)[0]?.[0];
-};
 
 /** What the object of that id is called, as one who reads everything has it. */
 export const nameOf = (model: AccessModel, id: string): string => titleIn(viewOf(model), id) ?? id;
@@ -224,14 +206,14 @@ export const nameOf = (model: AccessModel, id: string): string => titleIn(viewOf
 export type Goto = { typename: string; id?: string };
 
 /** Where in the ontology a scope leads: to its object, or to the type it is of or has most of. */
-export const gotoOf = (scope: Scope): Goto | undefined => {
+export const gotoOf = (model: AccessModel, scope: Scope): Goto | undefined => {
   if (scope.kind === 'type') {
     return { typename: scope.typename };
   }
   if (scope.kind === 'object') {
-    const object = companyObject(scope.object);
+    const object = workspaceObject(model, scope.object);
     return object && { typename: object.typename, id: object.id };
   }
-  const typename = typeOfResource(scope.resource);
+  const typename = model.workspace.typeOfResource(scope.resource);
   return typename === undefined ? undefined : { typename };
 };

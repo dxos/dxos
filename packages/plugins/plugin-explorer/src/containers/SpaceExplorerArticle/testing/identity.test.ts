@@ -10,15 +10,16 @@ import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { Person } from '@dxos/types';
 
-import { findActor, loadAccess } from './access.ts';
-import { COMPANY, COMPANY_TYPES, findObject } from './company.ts';
+import { ALIEN_LABS, COMPANY_TYPES, loadAccess } from './alienlabs/company.ts';
+import { DIRECTORY_SOURCE, GITHUB_SOURCE, SLACK_SOURCE, SOURCES } from './alienlabs/mounts.ts';
+import { SlackProfile } from './alienlabs/types.ts';
 import { identify, lookup, objectId } from './identity.ts';
 import { type MountSource, assemble } from './mapping.ts';
-import { DIRECTORY_SOURCE, GITHUB_SOURCE, SLACK_SOURCE, SOURCES } from './mounts.ts';
 import * as Provenance from './Provenance.ts';
-import { seedCompany } from './seed.ts';
-import { SlackProfile } from './types.ts';
+import { seedWorkspace } from './seed.ts';
 import { viewOf } from './view.ts';
+
+const { objects: COMPANY, findActor, findObject } = ALIEN_LABS;
 
 const PERSON = Type.getTypename(Person.Person);
 const TYPES = new Map(COMPANY_TYPES.map((type) => [Type.getTypename(type), type]));
@@ -79,9 +80,9 @@ describe('a reader space', () => {
     const db = await peer.createDatabase();
     const all = viewOf(await loadAccess(), findActor(reader));
     const view = reader
-      ? { objects: all.objects.map((object) => (object?.typename === PERSON ? object : undefined)) }
+      ? { ...all, objects: all.objects.map((object) => (object?.typename === PERSON ? object : undefined)) }
       : all;
-    seedCompany(db, view);
+    seedWorkspace(db, view);
     await db.flush({ indexes: true });
     return { db, view };
   };

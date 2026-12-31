@@ -7,9 +7,9 @@ import { describe, test } from 'vitest';
 import { Annotation, Obj } from '@dxos/echo';
 import { Person } from '@dxos/types';
 
+import { Compensation, PersonRemarks } from './alienlabs/types.ts';
 import { FIRST_PARTY, type Origin } from './mapping.ts';
 import * as Provenance from './Provenance.ts';
-import { Compensation, PersonRemarks } from './types.ts';
 
 const column = (name: string | undefined, facet?: string): Origin => ({
   kind: 'orm',

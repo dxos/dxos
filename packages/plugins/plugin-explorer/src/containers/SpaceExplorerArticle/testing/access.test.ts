@@ -10,28 +10,25 @@ import { Person, PullRequest } from '@dxos/types';
 
 import {
   type AccessModel,
-  type Actor,
   ReadFacet,
-  SERVICE_PERMISSIONS,
   explain,
   facetTarget,
-  findActor,
-  findGroup,
-  findResource,
   groupsOf,
   holdersOf,
   holdingOf,
   holdingsOf,
-  loadAccess,
   membersOf,
   permits,
   readAccess,
 } from './access.ts';
-import { COMPANY, type CompanyObject, findObject } from './company.ts';
+import { ALIEN_LABS, loadAccess } from './alienlabs/company.ts';
+import { DIRECTORY_SOURCE, GITHUB_SOURCE } from './alienlabs/mounts.ts';
+import { Compensation, GithubAccount, PersonRemarks } from './alienlabs/types.ts';
 import * as Gateway from './Gateway.ts';
 import { link, project } from './mapping.ts';
-import { DIRECTORY_SOURCE, GITHUB_SOURCE } from './mounts.ts';
-import { Compensation, GithubAccount, PersonRemarks } from './types.ts';
+import { type Actor, type WorkspaceObject } from './workspace.ts';
+
+const { objects: COMPANY, groups, resources, services, findObject, findActor, findGroup, findResource } = ALIEN_LABS;
 
 const PERSON = Type.getTypename(Person.Person);
 
@@ -43,7 +40,7 @@ const actor = (id: string): Actor => {
   return found;
 };
 
-const personOf = (id: string): CompanyObject => {
+const personOf = (id: string): WorkspaceObject => {
   const found = findObject(PERSON, { source: DIRECTORY_SOURCE, id });
   if (!found) {
     throw new Error(`no person ${id}`);
@@ -51,7 +48,7 @@ const personOf = (id: string): CompanyObject => {
   return found;
 };
 
-const facetOf = (object: CompanyObject, facet: string) => {
+const facetOf = (object: WorkspaceObject, facet: string) => {
   const found = object.parts.flatMap(({ facets }) => facets).find((entry) => entry.facet === facet);
   if (!found) {
     throw new Error(`no facet ${facet}`);
@@ -177,7 +174,7 @@ describe('reading data', () => {
     const count = (id: string) => view(model, actor(id)).filter(Boolean).length;
     expect(count('emp_omar')).toBeLessThan(COMPANY.length);
     expect(count('emp_omar')).toBeGreaterThan(count('service_payroll'));
-    expect(groupsOf(actor('service_payroll'))).toEqual([]);
+    expect(groupsOf(ALIEN_LABS, actor('service_payroll'))).toEqual([]);
     const types = new Set(view(model, actor('service_payroll')).flatMap((object) => object?.typename ?? []));
     expect([...types]).toEqual([PERSON]);
   });
@@ -193,15 +190,13 @@ describe('groups', () => {
   };
   const ENTERPRISE = { resource: 'github:repo:9005' };
 
-  test('a group is a principal of its own, and neither an actor nor a space', async ({ expect }) => {
-    const { groups } = await loadAccess();
+  test('a group is a principal of its own, and neither an actor nor a space', ({ expect }) => {
     expect(new Set(groups.map(({ principal }) => Principal.kind(principal)))).toEqual(new Set(['other']));
     expect(new Set(groups.map(({ principal }) => principal)).size).toBe(groups.length);
     expect(groups.flatMap(({ members }) => members).filter((id) => !findGroup(id) && !findActor(id))).toEqual([]);
   });
 
-  test('no resource is a group, and each is in one service', async ({ expect }) => {
-    const { groups, resources } = await loadAccess();
+  test('no resource is a group, and each is in one service', ({ expect }) => {
     expect(resources.filter(({ id }) => findGroup(id))).toEqual([]);
     expect(groups.filter((group) => 'system' in group)).toEqual([]);
     // Every resource a row is governed by is one that access is given to.
@@ -235,7 +230,7 @@ describe('groups', () => {
     const general = 'slack:channel:C0GENERAL';
     const [held] = holdingsOf(model, actor('emp_omar')).filter(({ scope }) => scope.resource === general);
     expect(held.held).toEqual({ kind: 'group', path: ['engineering', 'everyone'] });
-    expect(membersOf(find('everyone'))).toHaveLength(14);
+    expect(membersOf(ALIEN_LABS, find('everyone'))).toHaveLength(14);
 
     // Mireille is on the deal desk because Leadership is.
     const enterprise = { resource: 'crm:pipeline:pl_enterprise' };
@@ -268,8 +263,8 @@ describe('an agent', () => {
   test('may call a read operation its person can, and is denied the write one', async ({ expect }) => {
     const model = await loadAccess();
     const agent = actor('agent_dario');
-    const read = Gateway.findOperation('crm', 'readDeal');
-    const write = Gateway.findOperation('crm', 'updateDealStage');
+    const read = Gateway.findOperation(ALIEN_LABS, 'crm', 'readDeal');
+    const write = Gateway.findOperation(ALIEN_LABS, 'crm', 'updateDealStage');
     expect(read && write).toBeDefined();
     if (!read || !write) {
       return;
@@ -286,7 +281,7 @@ describe('an agent', () => {
     }
     const denied = Gateway.explain(model, agent, write, enterprise);
     expect(denied.permitted).toBe(false);
-    expect(denied.requirements[0].requirement.command).toBe(SERVICE_PERMISSIONS.crm.write.command);
+    expect(denied.requirements[0].requirement.command).toBe(services.crm.calls.write.command);
     expect(denied.requirements[0].result).toMatchObject({ _tag: 'Denied', reason: { kind: 'no-grant' } });
     // Dario himself may.
     expect(Gateway.explain(model, actor('emp_dario'), write, enterprise).permitted).toBe(true);
@@ -300,8 +295,8 @@ describe('the gateway', () => {
     const model = await loadAccess();
     const agent = actor('agent_dario');
     const [person, team] = [
-      Gateway.findOperation('directory', 'readPerson'),
-      Gateway.findOperation('directory', 'readTeam'),
+      Gateway.findOperation(ALIEN_LABS, 'directory', 'readPerson'),
+      Gateway.findOperation(ALIEN_LABS, 'directory', 'readTeam'),
     ];
     expect(person && team).toBeDefined();
     if (person && team) {
@@ -316,14 +311,14 @@ describe('the gateway', () => {
   });
 
   test('a mount stands as the credential it is called with does', ({ expect }) => {
-    expect(Gateway.status({ credential: 'github-app' })).toBe('connected');
-    expect(Gateway.status({ credential: 'slack-bot' })).toBe('expiring');
-    expect(Gateway.status({ credential: 'crm-oauth' })).toBe('disconnected');
+    expect(Gateway.status(ALIEN_LABS, { credential: 'github-app' })).toBe('connected');
+    expect(Gateway.status(ALIEN_LABS, { credential: 'slack-bot' })).toBe('expiring');
+    expect(Gateway.status(ALIEN_LABS, { credential: 'crm-oauth' })).toBe('disconnected');
   });
 
   test('a permitted call to a service whose credential has expired is not made', async ({ expect }) => {
     const model = await loadAccess();
-    const read = Gateway.findOperation('crm', 'readDeal');
+    const read = Gateway.findOperation(ALIEN_LABS, 'crm', 'readDeal');
     if (read) {
       expect(Gateway.invoke(model, actor('emp_dario'), read, 'crm:pipeline:pl_enterprise')).toEqual({
         _tag: 'Unavailable',
@@ -334,12 +329,12 @@ describe('the gateway', () => {
 
   test('no outcome and no credential has a field for a secret', async ({ expect }) => {
     const model = await loadAccess();
-    const list = Gateway.findOperation('github', 'listPullRequests');
+    const list = Gateway.findOperation(ALIEN_LABS, 'github', 'listPullRequests');
     const [repo] = list ? Gateway.resourcesOf(model, list) : [];
     const outcome = list && repo ? Gateway.invoke(model, actor('emp_omar'), list, repo.id) : undefined;
     expect(outcome).toMatchObject({ _tag: 'Called', operation: 'listPullRequests' });
     expect(Object.keys(outcome ?? {}).sort()).toEqual(['_tag', 'objects', 'operation', 'resource', 'service']);
-    for (const credential of Gateway.credentials()) {
+    for (const credential of ALIEN_LABS.credentials) {
       expect(Object.keys(credential)).not.toEqual(expect.arrayContaining(['value', 'secret', 'token', 'key']));
     }
   });

@@ -7,7 +7,7 @@ import * as Schema from 'effect/Schema';
 import { Annotation, DXN, Ref, Type } from '@dxos/echo';
 import { Organization, Person, PullRequest } from '@dxos/types';
 
-import * as Facet from './Facet.ts';
+import * as Facet from '../Facet.ts';
 
 // The types the company ontology declares beside those of @dxos/types. The label, icon and user-type annotations
 // are the story's: the explorer lists a type and titles its cards by them.

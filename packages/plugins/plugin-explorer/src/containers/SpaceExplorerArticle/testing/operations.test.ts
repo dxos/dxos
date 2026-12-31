@@ -8,13 +8,15 @@ import { Type } from '@dxos/echo';
 import { Person, Task } from '@dxos/types';
 
 import { getTypeOperations } from '../../../components/SchemaDiagram/schema-operations.ts';
-import { findActor, loadAccess } from './access.ts';
-import { COMPANY, findObject } from './company.ts';
+import { ALIEN_LABS, COMPANY_OPERATIONS, loadAccess } from './alienlabs/company.ts';
+import { DIRECTORY_SOURCE } from './alienlabs/mounts.ts';
+import { Deal } from './alienlabs/types.ts';
+import { VERBS } from './alienlabs/verbs.ts';
 import * as Gateway from './Gateway.ts';
-import { COMPANY_OPERATIONS, isVisible } from './handlers.ts';
-import { DIRECTORY_SOURCE } from './mounts.ts';
-import { Deal } from './types.ts';
-import { VERBS, explainVerb } from './verbs.ts';
+import { isVisible } from './handlers.ts';
+import { explainVerb } from './verbs.ts';
+
+const { objects: COMPANY, findActor, findObject } = ALIEN_LABS;
 
 const TASK = Type.getTypename(Task.Task);
 
@@ -60,7 +62,7 @@ describe('the operations people may choose from', () => {
   });
 
   test('a read is kept by the gateway, with its requirement, and is not offered', ({ expect }) => {
-    const reads = Gateway.operations().filter(({ effect }) => effect === 'read');
+    const reads = Gateway.operations(ALIEN_LABS).filter(({ effect }) => effect === 'read');
     const offered = COMPANY_OPERATIONS.definitions().map(({ meta }) => String(meta.key));
     expect(reads.length).toBeGreaterThan(0);
     for (const { operation, requires } of reads) {
@@ -88,9 +90,9 @@ describe('the operations people may choose from', () => {
   test('a call on an object finds the resource its service holds it in, and none in another service', ({ expect }) => {
     const person = findObject(Type.getTypename(Person.Person), { source: DIRECTORY_SOURCE, id: 'emp_omar' });
     const [readPerson, readPay, readRepo] = [
-      Gateway.findOperation('directory', 'readPerson'),
-      Gateway.findOperation('directory', 'readCompensation'),
-      Gateway.findOperation('github', 'readRepo'),
+      Gateway.findOperation(ALIEN_LABS, 'directory', 'readPerson'),
+      Gateway.findOperation(ALIEN_LABS, 'directory', 'readCompensation'),
+      Gateway.findOperation(ALIEN_LABS, 'github', 'readRepo'),
     ];
     if (!person || !readPerson || !readPay || !readRepo) {
       throw new Error('The fixture has no such person or operation.');
@@ -103,7 +105,7 @@ describe('the operations people may choose from', () => {
   test('a list gives the objects of its resource alone', async ({ expect }) => {
     const model = await loadAccess();
     const caller = findActor('emp_omar');
-    const list = Gateway.operations().find(({ name }) => name === 'listPullRequests');
+    const list = Gateway.operations(ALIEN_LABS).find(({ name }) => name === 'listPullRequests');
     if (!caller || !list) {
       throw new Error('The fixture has no such actor or operation.');
     }

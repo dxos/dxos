@@ -7,13 +7,7 @@
 
 import { Principal } from '@dxos/permission';
 
-import { type Membership } from './membership.ts';
-
-/** A collection of actors and of other groups, owned by HALO and a principal of its own. */
-export type Group = Membership & {
-  name: string;
-  description: string;
-};
+import { type AccessEntry, type Group } from '../workspace.ts';
 
 const group = (id: string, name: string, description: string, members: readonly string[]): Group => ({
   id,
@@ -65,17 +59,7 @@ export const GROUPS: readonly Group[] = [
   group('deal-desk', 'Deal desk', 'Prices and signs enterprise deals', ['leadership', 'emp_dario', 'emp_noor']),
 ];
 
-/** What one group or actor was given of the services' resources. */
-export type Access = {
-  /** The id of a group or an actor. */
-  holder: string;
-  /** Resource ids it reads and does not write. */
-  reads?: readonly string[];
-  /** Resource ids it reads and writes. */
-  writes?: readonly string[];
-};
-
-export const ACCESS: readonly Access[] = [
+export const ACCESS: readonly AccessEntry[] = [
   {
     holder: 'everyone',
     reads: [

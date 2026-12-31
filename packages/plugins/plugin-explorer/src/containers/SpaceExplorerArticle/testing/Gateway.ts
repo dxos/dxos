@@ -4,38 +4,28 @@
 
 // @import-as-namespace
 
-// The gateway stands between callers and the five services, and is the only holder of their credentials. A method of
+// The gateway stands between callers and the services, and is the only holder of their credentials. A method of
 // a service is an operation that says what it requires of its caller; the gateway checks that before it calls.
 // This check is apart from the data permissions that decide what of the graph an actor reads.
 
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
-import { DXN, type Obj, Ref, Type } from '@dxos/echo';
+import { DXN, type Obj, Type } from '@dxos/echo';
 import { Check, Requirement } from '@dxos/permission';
-import { Channel, Message, Organization, Person, PullRequest, Repo, Task } from '@dxos/types';
 
-import {
-  type AccessModel,
-  type Actor,
-  type Resource,
-  SERVICE_PERMISSIONS,
-  type ServiceName,
-  check,
-  explain as explainData,
-} from './access.ts';
-import { COMPANY, type CompanyObject } from './company.ts';
-import { type Credential, CREDENTIALS, type CredentialStatus } from './credentials.ts';
+import { type AccessModel, check, explain as explainData } from './access.ts';
+import { type Credential, type CredentialStatus } from './credentials.ts';
 import type * as Facet from './Facet.ts';
 import { type Mount } from './mapping.ts';
-import { MOUNTS } from './mounts.ts';
-import { Compensation, Deal, Pipeline, Team } from './types.ts';
+import { type Actor, type Resource, type ServiceCalls, type Workspace, type WorkspaceObject } from './workspace.ts';
 
 /** A method of a service, called an operation though it does not stand alone. */
 export type ServiceOperation = {
   /** The service, by key source. */
   service: string;
-  mount: ServiceName;
+  /** The name of the mount. */
+  mount: string;
   name: string;
   description: string;
   effect: 'read' | 'write';
@@ -56,7 +46,8 @@ export type ServiceOperation = {
 /** What a call gives: the object it is made on, a facet of it, those of a type in the resource, or a new message. */
 export type Returns = 'object' | 'facet' | 'list' | 'message';
 
-type Method = Pick<ServiceOperation, 'name' | 'description' | 'argument' | 'resources'> & {
+/** A method as a workspace writes it down. */
+export type Method = Pick<ServiceOperation, 'name' | 'description' | 'argument' | 'resources'> & {
   effect?: ServiceOperation['effect'];
   /** Every argument, the one that names the resource among them. */
   input: Facet.Fields;
@@ -75,22 +66,33 @@ const outputOf = ({ gives, facet, returns }: Method) => {
   return returns === 'list' ? Schema.Array(schema) : schema;
 };
 
-const service = (mount: ServiceName, methods: readonly Method[]): ServiceOperation[] => {
-  const source = MOUNTS.find(({ name }) => name === mount)?.source ?? mount;
-  return methods.map((method) => {
+export type DefineProps = {
+  /** The start of the keys, such as `io.alienlabs.operation`. */
+  namespace: string;
+  mount: Pick<Mount, 'name' | 'source'>;
+  calls: ServiceCalls;
+  methods: readonly Method[];
+};
+
+/** Declares the operations of a service, each with what it requires of its caller. */
+export const define = ({
+  namespace,
+  mount: { name: mount, source },
+  calls,
+  methods,
+}: DefineProps): ServiceOperation[] =>
+  methods.map((method) => {
     const { name, description, argument, resources, input, about, gives, facet, effect = 'read' } = method;
     const definition = Operation.make({
       meta: {
-        key: DXN.make(`io.alienlabs.operation.${mount}.${name}`),
+        key: DXN.make(`${namespace}.${mount}.${name}`),
         name,
         description,
         icon: effect === 'write' ? 'ph--pencil-simple--regular' : 'ph--eye--regular',
       },
       input: Schema.Struct(input),
       output: outputOf(method),
-    }).pipe(
-      Operation.requires(Requirement.make(SERVICE_PERMISSIONS[mount][effect], { subject: Requirement.arg(argument) })),
-    );
+    }).pipe(Operation.requires(Requirement.make(calls[effect], { subject: Requirement.arg(argument) })));
     // The data says what a read would, so only an operation that changes something is one for people to choose.
     const operation = effect === 'write' ? definition.pipe(Operation.visible) : definition;
     return {
@@ -108,189 +110,20 @@ const service = (mount: ServiceName, methods: readonly Method[]): ServiceOperati
       returns: method.returns ?? (facet ? 'facet' : 'object'),
     };
   });
-};
-
-const person = Ref.Ref(Person.Person);
-const repo = Ref.Ref(Repo.Repo);
-const team = Ref.Ref(Team);
-const issue = Ref.Ref(Task.Task);
-const channel = Ref.Ref(Channel.Channel);
-const pipeline = Ref.Ref(Pipeline);
-const deal = Ref.Ref(Deal);
-
-const OPERATIONS: readonly ServiceOperation[] = [
-  ...service('directory', [
-    {
-      name: 'readPerson',
-      description: 'Reads a person.',
-      argument: 'directory',
-      resources: 'directory:staff',
-      input: { directory: Schema.String, person },
-      about: { argument: 'person', of: Person.Person },
-      gives: Person.Person,
-    },
-    {
-      name: 'readTeam',
-      description: 'Reads a team.',
-      argument: 'directory',
-      resources: 'directory:staff',
-      input: { directory: Schema.String, team },
-      about: { argument: 'team', of: Team },
-      gives: Team,
-    },
-    {
-      name: 'readCompensation',
-      description: 'Reads what a person is paid.',
-      argument: 'payroll',
-      resources: 'directory:hr',
-      input: { payroll: Schema.String, person },
-      about: { argument: 'person', of: Person.Person },
-      gives: Person.Person,
-      facet: Compensation,
-    },
-    {
-      name: 'updateCompensation',
-      description: 'Changes what a person is paid.',
-      argument: 'payroll',
-      resources: 'directory:hr',
-      effect: 'write',
-      input: { payroll: Schema.String, person, baseSalary: Schema.Number },
-      about: { argument: 'person', of: Person.Person },
-      gives: Person.Person,
-      facet: Compensation,
-    },
-  ]),
-  ...service('github', [
-    {
-      name: 'readRepo',
-      description: 'Reads a repository.',
-      argument: 'repo',
-      resources: 'github:repo:',
-      input: { repo },
-      about: { argument: 'repo', of: Repo.Repo },
-      gives: Repo.Repo,
-    },
-    {
-      name: 'listPullRequests',
-      description: 'Lists the pull requests of a repository.',
-      argument: 'repo',
-      resources: 'github:repo:',
-      input: { repo },
-      about: { argument: 'repo', of: Repo.Repo },
-      gives: PullRequest.PullRequest,
-      returns: 'list',
-    },
-    {
-      name: 'mergePullRequest',
-      description: 'Merges a pull request.',
-      argument: 'repo',
-      resources: 'github:repo:',
-      effect: 'write',
-      input: { repo, pullRequest: Ref.Ref(PullRequest.PullRequest) },
-      about: { argument: 'pullRequest', of: PullRequest.PullRequest },
-      gives: PullRequest.PullRequest,
-    },
-    {
-      name: 'commentOnIssue',
-      description: 'Comments on an issue.',
-      argument: 'repo',
-      resources: 'github:repo:',
-      effect: 'write',
-      input: { repo, issue, text: Schema.String },
-      about: { argument: 'issue', of: Task.Task },
-      gives: Task.Task,
-    },
-  ]),
-  ...service('linear', [
-    {
-      name: 'listIssues',
-      description: 'Lists the issues of a team.',
-      argument: 'team',
-      resources: 'linear:team:',
-      input: { team },
-      about: { argument: 'team', of: Team },
-      gives: Task.Task,
-      returns: 'list',
-    },
-    {
-      name: 'updateIssue',
-      description: 'Changes an issue.',
-      argument: 'team',
-      resources: 'linear:team:',
-      effect: 'write',
-      input: { team, issue, status: Schema.String },
-      about: { argument: 'issue', of: Task.Task },
-      gives: Task.Task,
-    },
-  ]),
-  ...service('slack', [
-    {
-      name: 'readChannelHistory',
-      description: 'Reads what was said in a channel.',
-      argument: 'channel',
-      resources: 'slack:channel:',
-      input: { channel },
-      about: { argument: 'channel', of: Channel.Channel },
-      gives: Message.Message,
-      returns: 'list',
-    },
-    {
-      name: 'postMessage',
-      description: 'Says something in a channel.',
-      argument: 'channel',
-      resources: 'slack:channel:',
-      effect: 'write',
-      input: { channel, text: Schema.String },
-      about: { argument: 'channel', of: Channel.Channel },
-      gives: Message.Message,
-      returns: 'message',
-    },
-  ]),
-  ...service('crm', [
-    {
-      name: 'readDeal',
-      description: 'Reads a deal.',
-      argument: 'pipeline',
-      resources: 'crm:pipeline:',
-      input: { pipeline, deal },
-      about: { argument: 'deal', of: Deal },
-      gives: Deal,
-    },
-    {
-      name: 'updateDealStage',
-      description: 'Moves a deal to another stage.',
-      argument: 'pipeline',
-      resources: 'crm:pipeline:',
-      effect: 'write',
-      input: { pipeline, deal, stage: Schema.String },
-      about: { argument: 'deal', of: Deal },
-      gives: Deal,
-    },
-    {
-      name: 'readCompany',
-      description: 'Reads a company.',
-      argument: 'accounts',
-      resources: 'crm:accounts',
-      input: { accounts: Schema.String, company: Ref.Ref(Organization.Organization) },
-      about: { argument: 'company', of: Organization.Organization },
-      gives: Organization.Organization,
-    },
-  ]),
-];
 
 /** The operations of a service, by key source; of every service when none is named. */
-export const operations = (source?: string): readonly ServiceOperation[] =>
-  source === undefined ? OPERATIONS : OPERATIONS.filter((operation) => operation.service === source);
+export const operations = ({ operations }: Workspace, source?: string): readonly ServiceOperation[] =>
+  source === undefined ? operations : operations.filter((operation) => operation.service === source);
 
-export const findOperation = (mount: string, name: string): ServiceOperation | undefined =>
-  OPERATIONS.find((operation) => operation.mount === mount && operation.name === name);
+export const findOperation = ({ operations }: Workspace, mount: string, name: string): ServiceOperation | undefined =>
+  operations.find((operation) => operation.mount === mount && operation.name === name);
 
 /** The resources an operation's argument may name. */
 export const resourcesOf = (model: AccessModel, { resources }: ServiceOperation): Resource[] =>
-  model.resources.filter(({ id }) => id.startsWith(resources));
+  model.workspace.resources.filter(({ id }) => id.startsWith(resources));
 
 /** The resource of the operation's service that holds the object, or its facet; undefined where that service has none of it. */
-export const resourceFor = ({ resources, data }: ServiceOperation, { parts }: CompanyObject): string | undefined =>
+export const resourceFor = ({ resources, data }: ServiceOperation, { parts }: WorkspaceObject): string | undefined =>
   parts
     .flatMap((part) =>
       data.facet
@@ -301,24 +134,23 @@ export const resourceFor = ({ resources, data }: ServiceOperation, { parts }: Co
     )
     .find((resource) => resource?.startsWith(resources));
 
-const BY_KEY = new Map(OPERATIONS.map((entry) => [String(entry.operation.meta.key), entry]));
-
 /** The service operation a contributed definition is, by its key; undefined for one that no service offers. */
-export const operationByKey = (key: string): ServiceOperation | undefined => BY_KEY.get(key);
+export const operationByKey = ({ operations }: Workspace, key: string): ServiceOperation | undefined =>
+  operations.find(({ operation }) => String(operation.meta.key) === key);
 
 //
 // Credentials. A mount names the one it is called with; nothing else refers to a credential.
 //
 
-/** What is known of every credential in the vault; the secrets themselves are not in this program. */
-export const credentials = (): readonly Credential[] => CREDENTIALS;
-
 /** The credential the gateway calls a mount's service with. */
-export const credentialOf = ({ credential }: Pick<Mount, 'credential'>): Credential | undefined =>
-  CREDENTIALS.find(({ id }) => id === credential);
+export const credentialOf = (
+  { credentials }: Workspace,
+  { credential }: Pick<Mount, 'credential'>,
+): Credential | undefined => credentials.find(({ id }) => id === credential);
 
 /** The mounts the gateway calls with the credential. */
-export const mountsOf = ({ id }: Credential): Mount[] => MOUNTS.filter(({ credential }) => credential === id);
+export const mountsOf = ({ mounts }: Workspace, { id }: Credential): Mount[] =>
+  mounts.filter(({ credential }) => credential === id);
 
 /** Whether a mount can be read, which follows the credential it is called with. */
 export type MountStatus = 'connected' | 'expiring' | 'disconnected';
@@ -330,8 +162,8 @@ const MOUNT_STATUS: Readonly<Record<CredentialStatus, MountStatus>> = {
   revoked: 'disconnected',
 };
 
-export const status = (mount: Pick<Mount, 'credential'>): MountStatus => {
-  const credential = credentialOf(mount);
+export const status = (workspace: Workspace, mount: Pick<Mount, 'credential'>): MountStatus => {
+  const credential = credentialOf(workspace, mount);
   return credential ? MOUNT_STATUS[credential.status] : 'disconnected';
 };
 
@@ -361,7 +193,7 @@ export const explain = (
   operation: ServiceOperation,
   resource: string,
   /** The object the call is made on, for a caller that may be given that one alone. */
-  object?: CompanyObject,
+  object?: WorkspaceObject,
 ): Call => {
   const requirements = operation.requires.map((requirement) => ({
     requirement,
@@ -372,7 +204,7 @@ export const explain = (
     ...operation.data,
     ...(object?.typename === operation.data.type && { id: object.id }),
   });
-  const mount = MOUNTS.find(({ name }) => name === operation.mount);
+  const mount = model.workspace.mounts.find(({ name }) => name === operation.mount);
   const answers = [...requirements.map(({ result }) => result), data];
   return {
     operation,
@@ -380,7 +212,7 @@ export const explain = (
     data,
     permitted: answers.every(Check.isAllowed),
     answer: answers.find(Check.isDenied) ?? answers[0],
-    status: mount ? status(mount) : 'disconnected',
+    status: mount ? status(model.workspace, mount) : 'disconnected',
   };
 };
 
@@ -403,12 +235,17 @@ export type Outcome =
   | { _tag: 'Denied'; call: Call }
   | { _tag: 'Unavailable'; status: MountStatus };
 
-const resultOf = ({ returns, data }: ServiceOperation, resource: string, object?: CompanyObject): Obj.ID[] => {
+const resultOf = (
+  { objects }: Workspace,
+  { returns, data }: ServiceOperation,
+  resource: string,
+  object?: WorkspaceObject,
+): Obj.ID[] => {
   switch (returns) {
     case 'list':
-      return COMPANY.filter(
-        ({ typename, parts }) => typename === data.type && parts.some((part) => part.resource === resource),
-      ).map(({ id }) => id);
+      return objects
+        .filter(({ typename, parts }) => typename === data.type && parts.some((part) => part.resource === resource))
+        .map(({ id }) => id);
     case 'message':
       return [];
     default:
@@ -425,7 +262,7 @@ export const invoke = (
   caller: Actor,
   operation: ServiceOperation,
   resource: string,
-  object?: CompanyObject,
+  object?: WorkspaceObject,
 ): Outcome => {
   const call = explain(model, caller, operation, resource, object);
   if (!call.permitted) {
@@ -439,7 +276,7 @@ export const invoke = (
     service: operation.service,
     operation: operation.name,
     resource,
-    objects: resultOf(operation, resource, object),
+    objects: resultOf(model.workspace, operation, resource, object),
   };
 };
 

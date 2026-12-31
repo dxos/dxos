@@ -15,8 +15,7 @@ import * as Tag from '@dxos/react-ui/Tag';
 
 import { describeType } from '#components';
 
-import { type AccessModel, type Actor, explain } from './access.ts';
-import { COMPANY_TYPES, FACETS } from './company.ts';
+import { type AccessModel, explain } from './access.ts';
 import * as Facet from './Facet.ts';
 import { type Origin } from './mapping.ts';
 import { NeighbourCanvas } from './NeighbourCanvas.tsx';
@@ -27,13 +26,15 @@ import {
   type Neighbour,
   type View,
   type Writable,
-  companyObject,
   facetTargetOf,
   facetWritable,
   fieldWritable,
   neighboursOf,
   titleIn,
+  workspaceObject,
 } from './view.ts';
+import { type Actor } from './workspace.ts';
+import { useWorkspace } from './WorkspaceContext.ts';
 
 /** An object that is chosen, by what the explorer knows of it. */
 export type Selection = { id: string; typename: string };
@@ -207,39 +208,38 @@ const Conflicts = ({ name, used, conflicts }: ConflictsProps) => {
 
 type NeighbourRowsProps = { neighbours: readonly Neighbour[]; onSelect: (selection: Selection) => void };
 
-const NeighbourRows = ({ neighbours, onSelect }: NeighbourRowsProps) => (
-  <ul className='flex flex-col gap-0.5 text-xs' data-testid='company.neighbours'>
-    {neighbours.map(({ direction, via, relation, id, typename, title }, index) => {
-      const { name } = describeType(COMPANY_TYPES, typename);
-      return (
-        <li key={`${direction}:${via}:${id}:${index}`}>
-          <button
-            className='flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 text-start hover:bg-hover-surface'
-            data-direction={direction}
-            data-testid='company.neighbour'
-            title={`${direction === 'out' ? 'Refers to' : 'Referred to by'} ${name} at ${via}`}
-            onClick={() => onSelect({ id, typename })}
-          >
-            <Icon.Icon
-              icon={direction === 'out' ? 'ph--arrow-right--regular' : 'ph--arrow-left--regular'}
-              size='xs'
-              classNames={direction === 'out' ? 'text-accent-text' : 'text-fg-subtle'}
-            />
-            <ObjectRow typename={typename} title={title} />
-            <span className='shrink-0 text-fg-subtle'>{relation ? shortName(via) : via}</span>
-          </button>
-        </li>
-      );
-    })}
-  </ul>
-);
+const NeighbourRows = ({ neighbours, onSelect }: NeighbourRowsProps) => {
+  const { types } = useWorkspace();
+  return (
+    <ul className='flex flex-col gap-0.5 text-xs' data-testid='company.neighbours'>
+      {neighbours.map(({ direction, via, relation, id, typename, title }, index) => {
+        const { name } = describeType(types, typename);
+        return (
+          <li key={`${direction}:${via}:${id}:${index}`}>
+            <button
+              className='flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 text-start hover:bg-hover-surface'
+              data-direction={direction}
+              data-testid='company.neighbour'
+              title={`${direction === 'out' ? 'Refers to' : 'Referred to by'} ${name} at ${via}`}
+              onClick={() => onSelect({ id, typename })}
+            >
+              <Icon.Icon
+                icon={direction === 'out' ? 'ph--arrow-right--regular' : 'ph--arrow-left--regular'}
+                size='xs'
+                classNames={direction === 'out' ? 'text-accent-text' : 'text-fg-subtle'}
+              />
+              <ObjectRow typename={typename} title={title} />
+              <span className='shrink-0 text-fg-subtle'>{relation ? shortName(via) : via}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
 
 /** The annotations that are part of how the story works, not of what the object says. */
-const HIDDEN_ANNOTATIONS = new Set<string>([
-  Provenance.RecordAnnotation.key,
-  Facet.WithheldAnnotation.key,
-  ...FACETS.map(({ id }) => id),
-]);
+const HIDDEN_ANNOTATIONS = new Set<string>([Provenance.RecordAnnotation.key, Facet.WithheldAnnotation.key]);
 
 /**
  * All there is to say of one object as its reader has it: its fields, facets, other annotations and foreign keys,
@@ -257,14 +257,17 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
   }
 
   const typename = Obj.getTypename(object) ?? selection.typename;
-  const { icon, hue, name } = describeType(COMPANY_TYPES, typename);
-  const company = companyObject(object.id);
+  const { types, facets: definitions, actors } = model.workspace;
+  const { icon, hue, name } = describeType(types, typename);
+  const given = workspaceObject(model, object.id);
   const provenance = Provenance.of(object);
   const facets = Facet.list(
     object,
-    FACETS.filter(({ of }) => Type.getTypename(of) === typename),
+    definitions.filter(({ of }) => Type.getTypename(of) === typename),
   );
-  const annotations = Object.entries(Obj.getMeta(object).annotations).filter(([key]) => !HIDDEN_ANNOTATIONS.has(key));
+  const annotations = Object.entries(Obj.getMeta(object).annotations).filter(
+    ([key]) => !HIDDEN_ANNOTATIONS.has(key) && !definitions.some(({ id }) => id === key),
+  );
   const conflictsOf = (key: 'field' | 'facet', name: string) =>
     provenance.conflicts.filter((conflict) => conflict[key] === name);
   // A field whose value in use is withheld is on the object only as what else was given for it.
@@ -302,7 +305,7 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                   value={refs.has(field) ? 'see neighbours' : formatValue(Reflect.get(object, field))}
                   shown={refs.has(field) ? undefined : renderValue(Reflect.get(object, field))}
                   origin={origin}
-                  writable={company && fieldWritable(model, actor, company, field, origin)}
+                  writable={given && fieldWritable(model, actor, given, field, origin)}
                 />
                 <Conflicts
                   name={field}
@@ -326,9 +329,9 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
           <Flex column gap='sm'>
             {facets.map(({ facet, value }) => {
               const noted = provenance.facets[facet.id];
-              const target = company && facetTargetOf(company, facet.id);
+              const target = given && facetTargetOf(given, facet.id);
               const readers = target
-                ? model.actors.filter((entry) => Check.isAllowed(explain(model, entry, 'read', target)))
+                ? actors.filter((entry) => Check.isAllowed(explain(model, entry, 'read', target)))
                 : [];
               return (
                 <div key={facet.id} data-testid='company.item.facet' data-facet={facet.name} data-state={value._tag}>
@@ -378,7 +381,7 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                             value={formatValue(entry)}
                             shown={renderValue(entry)}
                             origin={origin}
-                            writable={company && facetWritable(model, actor, company, facet.id, origin)}
+                            writable={given && facetWritable(model, actor, given, facet.id, origin)}
                             tagged={originLabel(origin) !== (noted ? originLabel(noted.origin) : undefined)}
                           />
                         );
@@ -414,14 +417,8 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
           </dl>
         </Section>
 
-        {company && (
-          <ObjectOperations
-            key={`${company.id} ${actor?.id}`}
-            model={model}
-            actor={actor}
-            view={view}
-            object={company}
-          />
+        {given && (
+          <ObjectOperations key={`${given.id} ${actor?.id}`} model={model} actor={actor} view={view} object={given} />
         )}
 
         <Section title='Neighbours' icon='ph--graph--regular' testId='company.item.neighbours'>

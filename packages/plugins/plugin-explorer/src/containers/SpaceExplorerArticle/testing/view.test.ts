@@ -7,11 +7,13 @@ import { describe, test } from 'vitest';
 import { Type } from '@dxos/echo';
 import { Person, PullRequest } from '@dxos/types';
 
-import { type Actor, findActor, loadAccess } from './access.ts';
-import { COMPANY, findObject } from './company.ts';
-import { DIRECTORY_SOURCE, GITHUB_SOURCE } from './mounts.ts';
-import { AuthoredBy, Compensation, PersonRemarks } from './types.ts';
+import { ALIEN_LABS, loadAccess } from './alienlabs/company.ts';
+import { DIRECTORY_SOURCE, GITHUB_SOURCE } from './alienlabs/mounts.ts';
+import { AuthoredBy, Compensation, PersonRemarks } from './alienlabs/types.ts';
 import { facetWritable, fieldWritable, neighboursOf, readersOf, titleIn, titleOf, viewOf } from './view.ts';
+import { type Actor } from './workspace.ts';
+
+const { objects: COMPANY, findActor, findObject } = ALIEN_LABS;
 
 const PERSON = Type.getTypename(Person.Person);
 const PULL_REQUEST = Type.getTypename(PullRequest.PullRequest);

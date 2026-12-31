@@ -12,10 +12,11 @@ import { Flex } from '@dxos/react-ui/Layout';
 import { Loading } from '@dxos/react-ui/testing';
 import { Person } from '@dxos/types';
 
+import * as Provenance from '../Provenance.ts';
+import { EVERYTHING, useLoaded, useReaderSpace } from '../useReaderSpace.ts';
+import { viewOf } from '../view.ts';
+import { loadAccess } from './company.ts';
 import { DIRECTORY_MOUNT, DIRECTORY_SOURCE, GITHUB_MOUNT } from './mounts.ts';
-import * as Provenance from './Provenance.ts';
-import { EVERYTHING, useAccessModel, useReaderSpace } from './useReaderSpace.ts';
-import { viewOf } from './view.ts';
 
 /** The widest a line is, which is what a third of the page holds. */
 const LINE_WIDTH = 74;
@@ -83,7 +84,7 @@ const GITHUB_SNIPPET = {
  * system, and GitHub, which knows nothing of the directory, gives the same Person a facet by its own key alone.
  */
 export const MappingView = () => {
-  const model = useAccessModel();
+  const model = useLoaded(loadAccess);
   const view = useMemo(() => model && viewOf(model), [model]);
   const reader = useReaderSpace(EVERYTHING, view);
   const [person] = useQuery(

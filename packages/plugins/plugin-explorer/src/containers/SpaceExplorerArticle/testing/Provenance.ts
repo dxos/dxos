@@ -80,7 +80,7 @@ export type Recorded = Schema.Schema.Type<typeof Recorded>;
  * Where the record is kept: an instance annotation, so that it travels with the object and stays out of its schema.
  * It names only what mounts gave, so a field written later in the graph reads as first-party without a write here.
  */
-export const RecordAnnotation = Annotation.make({ id: 'io.alienlabs.annotation.provenance', schema: Recorded });
+export const RecordAnnotation = Annotation.make({ id: 'org.dxos.workspace.annotation.provenance', schema: Recorded });
 
 const keyOf = ({ source, id }: Key): string => `${source} ${id}`;
 

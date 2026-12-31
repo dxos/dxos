@@ -4,7 +4,7 @@
 
 // The mapping of a source's tables onto a graph of objects with facets: local types that mirror `Mount` of
 // @dxos/echo-orm and add foreign keys and facets to it, and the pure steps that turn rows into objects.
-// Nothing here knows ECHO; `company.ts` writes what these steps return.
+// Nothing here knows ECHO; `seed.ts` writes what these steps return.
 
 //
 // Mapping.
@@ -18,6 +18,11 @@ export type KeyMapping = {
   /** The system that issued the id, as a forward domain such as `github.com`. */
   source: string;
   columns: readonly string[];
+  /**
+   * The resource that governs who sees the key, where that is not the row's own, as a template over the columns. The key
+   * finds its object whoever reads.
+   */
+  resource?: string;
 };
 
 /** Puts the value into the named facet of the row's own object rather than onto the object. */
@@ -117,7 +122,11 @@ export const FIRST_PARTY: Origin = { kind: 'first-party' };
 
 export type Key = { source: string; id: string };
 
-export type KeyOrigin = Key & { origin: Origin };
+export type KeyOrigin = Key & {
+  origin: Origin;
+  /** The resource that governs the key; that of its part when absent. */
+  resource?: string;
+};
 
 /** The object a ref or a relation points at, by its key. */
 export type RefTarget = Key & { typename: string };
@@ -207,9 +216,19 @@ const originOf = ({ mount, table, writable }: Table, column?: string, facet?: st
 });
 
 const mapKeys = (table: Table, keys: readonly KeyMapping[], row: Row): KeyOrigin[] =>
-  keys.flatMap(({ source, columns }): KeyOrigin[] => {
+  keys.flatMap(({ source, columns, resource }): KeyOrigin[] => {
     const id = keyId(columns, row);
-    return id === undefined ? [] : [{ source, id, origin: originOf(table, columns.join(', ')) }];
+    const governed = resource === undefined ? undefined : render(resource, row);
+    return id === undefined
+      ? []
+      : [
+          {
+            source,
+            id,
+            origin: originOf(table, columns.join(', ')),
+            ...(governed !== undefined && { resource: governed }),
+          },
+        ];
   });
 
 /** The value of one field mapping for a row; nothing when a column it reads is null. */
@@ -364,8 +383,16 @@ const compareIds = (left: readonly Key[], right: readonly Key[]): number => {
   return right[index] === undefined ? 1 : left[index].id < right[index].id ? -1 : 1;
 };
 
-/** By the tag of the mount, then the kind of part, then the ids of the row's keys. */
+/** Whether a row gives its object keys and nothing that is shown. */
+const isBare = ({ kind, fields, facets }: Part): boolean =>
+  kind === 'type' && fields.length === 0 && facets.length === 0;
+
+/**
+ * By the tag of the mount, then the kind of part, then the ids of the row's keys. Rows of keys alone come last, so that
+ * a link added between systems leaves the id of an object as it was.
+ */
 const compareParts = (left: Part, right: Part): number =>
+  Number(isBare(left)) - Number(isBare(right)) ||
   // Two infinities differ by NaN, which leaves the kind to decide.
   (left.tag ?? Infinity) - (right.tag ?? Infinity) ||
   PRECEDENCE[left.kind] - PRECEDENCE[right.kind] ||
@@ -402,9 +429,11 @@ export const assemble = (sources: readonly MountSource[], native: readonly Part[
 export type Access = {
   part: (part: Part) => boolean;
   facet: (part: Part, facet: MappedFacet) => boolean;
+  /** Asked of a key that a resource of its own governs, and of no other; such a key is hidden where this is absent. */
+  key?: (part: Part, key: KeyOrigin) => boolean;
 };
 
-export const EVERYTHING: Access = { part: () => true, facet: () => true };
+export const EVERYTHING: Access = { part: () => true, facet: () => true, key: () => true };
 
 /** An object as one reader gets it. */
 export type Projected = {
@@ -482,8 +511,11 @@ export const project = ({ typename, parts }: Assembled, access: Access = EVERYTH
   }
 
   const keys = new Map<string, KeyOrigin>();
-  for (const { keys: given } of readable) {
-    for (const key of given) {
+  for (const part of readable) {
+    for (const key of part.keys) {
+      if (key.resource !== undefined && !access.key?.(part, key)) {
+        continue;
+      }
       const id = JSON.stringify([key.source, key.id]);
       if (!keys.has(id)) {
         keys.set(id, key);

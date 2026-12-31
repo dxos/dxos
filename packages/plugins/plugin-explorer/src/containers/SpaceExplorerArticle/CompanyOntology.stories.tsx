@@ -22,12 +22,9 @@ import { Organization, Person, PullRequest } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { ACTORS } from './testing/access.ts';
-import { COMPANY_TYPES } from './testing/company.ts';
-import { CompanyExplorer } from './testing/CompanyExplorer.tsx';
-import { COMPANY_OPERATIONS } from './testing/handlers.ts';
-import { MappingView } from './testing/MappingView.tsx';
-import { MOUNTS } from './testing/mounts.ts';
+import { ALIEN_LABS, COMPANY_OPERATIONS, COMPANY_TYPES } from './testing/alienlabs/company.ts';
+import { CompanyExplorer } from './testing/alienlabs/CompanyExplorer.tsx';
+import { MappingView } from './testing/alienlabs/MappingView.tsx';
 
 const meta = {
   title: 'plugins/plugin-explorer/containers/CompanyOntology',
@@ -57,9 +54,9 @@ const meta = {
     translations,
   },
   argTypes: {
-    actor: { control: 'select', options: ACTORS.map(({ id }) => id) },
+    actor: { control: 'select', options: ALIEN_LABS.actors.map(({ id }) => id) },
     tab: { control: 'inline-radio', options: ['ontology', 'access'] },
-    mount: { control: 'select', options: MOUNTS.map(({ name }) => name) },
+    mount: { control: 'select', options: ALIEN_LABS.mounts.map(({ name }) => name) },
   },
 } satisfies Meta<typeof CompanyExplorer>;
 

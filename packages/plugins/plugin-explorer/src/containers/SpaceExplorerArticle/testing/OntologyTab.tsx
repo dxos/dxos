@@ -14,14 +14,13 @@ import { type BrowserState, describeType, getTypeRefs, readRefTargets } from '#c
 
 import { useExplorerViewState } from '../../ExplorerArticle/view-state.ts';
 import { SpaceExplorerArticle } from '../SpaceExplorerArticle.tsx';
-import { type AccessModel, type Actor } from './access.ts';
-import { COMPANY_TYPES, SOURCE_BADGES } from './company.ts';
+import { type AccessModel } from './access.ts';
 import * as Gateway from './Gateway.ts';
 import { type Explain, ItemView, type Selection } from './ItemView.tsx';
 import { type Mount } from './mapping.ts';
-import { MOUNTS, SOURCES } from './mounts.ts';
 import { ActorPill, CredentialRow, FacetRow, Section, ServiceCard } from './parts.tsx';
 import { type Goto, type Reader, type View } from './view.ts';
+import { type Actor, type Workspace } from './workspace.ts';
 
 export type OntologyTabProps = {
   db: Database.Database;
@@ -87,8 +86,8 @@ const TypeReaders = ({ typename, readers, onActor }: TypeReadersProps) => {
 };
 
 /** What a mount gives the graph, counted from its mapping and its rows. */
-const statsOf = ({ name, types, facets = [] }: Mount) => {
-  const tables = SOURCES.find(({ mount }) => mount.name === name)?.tables ?? {};
+const statsOf = ({ sources }: Workspace, { name, types, facets = [] }: Mount) => {
+  const tables = sources.find(({ mount }) => mount.name === name)?.tables ?? {};
   return {
     tables: new Set([...types, ...facets].map(({ table }) => table)).size,
     rows: Object.values(tables).reduce((total, rows) => total + rows.length, 0),
@@ -102,12 +101,12 @@ const statsOf = ({ name, types, facets = [] }: Mount) => {
   };
 };
 
-const typeName = (typename: string): string => describeType(COMPANY_TYPES, typename).name;
+const typeName = ({ types }: Workspace, typename: string): string => describeType(types, typename).name;
 
 /** What a mount's tables become: a type, a relation, or a facet of a type. */
-const contributionsOf = ({ types, facets = [] }: Mount) => [
+const contributionsOf = (workspace: Workspace, { types, facets = [] }: Mount) => [
   ...types.flatMap(({ table, typename, fields, relations = [] }) => [
-    { table, typename, kind: 'type' as const, name: typeName(typename) },
+    { table, typename, kind: 'type' as const, name: typeName(workspace, typename) },
     ...[...new Set(fields.flatMap((field) => ('facet' in field && field.facet ? [field.facet] : [])))].map((facet) => ({
       table,
       typename,
@@ -118,7 +117,7 @@ const contributionsOf = ({ types, facets = [] }: Mount) => [
       table,
       typename,
       kind: 'relation' as const,
-      name: typeName(relation.typename),
+      name: typeName(workspace, relation.typename),
     })),
   ]),
   ...facets.map(({ table, of, facet }) => ({
@@ -141,16 +140,17 @@ type MountsRailProps = Pick<OntologyTabProps, 'model' | 'mount' | 'onMountChange
 
 /** The systems mounted into the graph, each with what it gives and whether its credential still lets it be read. */
 const MountsRail = ({ model, mount: selected, onMountChange, onCredential, onBrowse }: MountsRailProps) => {
-  const mount = MOUNTS.find(({ name }) => name === selected);
-  const credential = mount && Gateway.credentialOf(mount);
+  const { workspace } = model;
+  const mount = workspace.mounts.find(({ name }) => name === selected);
+  const credential = mount && Gateway.credentialOf(workspace, mount);
   return (
     <ScrollArea.Root orientation='vertical' classNames='dx-base-surface h-full' data-testid='company.mounts'>
       <ScrollArea.Viewport>
         <h3 className='px-3 pt-2 text-sm font-medium'>Services</h3>
         <ul className='flex flex-col gap-2 p-2' aria-label='Services'>
-          {MOUNTS.map((entry) => {
-            const stats = statsOf(entry);
-            const resources = model.resources.filter(({ system }) => system === entry.name).length;
+          {workspace.mounts.map((entry) => {
+            const stats = statsOf(workspace, entry);
+            const resources = workspace.resources.filter(({ system }) => system === entry.name).length;
             const active = entry.name === selected;
             return (
               <li key={entry.name}>
@@ -176,11 +176,11 @@ const MountsRail = ({ model, mount: selected, onMountChange, onCredential, onBro
         {mount && (
           <Section title={mount.label} icon={mount.icon} note='gives the graph' testId='company.mount.detail'>
             <ul className='flex flex-col gap-0.5 text-xs'>
-              {contributionsOf(mount).map(({ table, typename, kind, name }) => (
+              {contributionsOf(workspace, mount).map(({ table, typename, kind, name }) => (
                 <li key={`${table}:${kind}:${name}`}>
                   <button
                     className='flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 text-start hover:bg-hover-surface'
-                    title={`Browse ${typeName(typename)}`}
+                    title={`Browse ${typeName(workspace, typename)}`}
                     onClick={() => onBrowse(typename)}
                   >
                     <span className='shrink-0 font-mono text-fg-subtle'>{table}</span>
@@ -247,6 +247,7 @@ export const OntologyTab = ({
   onExplain,
   onCredential,
 }: OntologyTabProps) => {
+  const { workspace } = model;
   const [state, update] = useExplorerViewState(spaceId);
   const browsing = state.view === 'browser';
   const selection = browsing ? selectionOf(state.browser?.columns) : undefined;
@@ -277,7 +278,7 @@ export const OntologyTab = ({
             uri: Entity.getURI(object),
             typename,
             refs: type
-              ? getTypeRefs(type, COMPANY_TYPES).flatMap((ref) =>
+              ? getTypeRefs(type, workspace.types).flatMap((ref) =>
                   readRefTargets(ref, object).length > 0 ? [ref.path] : [],
                 )
               : [],
@@ -290,7 +291,7 @@ export const OntologyTab = ({
           }));
         });
     },
-    [db, update],
+    [db, workspace, update],
   );
 
   // A place to go to that was asked for on the other tab, taken once the reader's space is the one shown.
@@ -302,22 +303,24 @@ export const OntologyTab = ({
   }, [goto, go, onGone]);
 
   const contributed = useMemo(() => {
-    const found = MOUNTS.find(({ name }) => name === mount);
-    return found && contributionsOf(found);
-  }, [mount]);
+    const found = workspace.mounts.find(({ name }) => name === mount);
+    return found && contributionsOf(workspace, found);
+  }, [workspace, mount]);
   const badges = useMemo(
     () =>
       contributed
         ? Object.fromEntries(
-            COMPANY_TYPES.map((type) => Type.getTypename(type)).flatMap((typename) => {
-              const kinds = contributed.filter((entry) => entry.typename === typename && entry.kind !== 'relation');
-              const tables = [...new Set(kinds.map(({ table }) => table))];
-              const facetsOnly = kinds.length > 0 && kinds.every(({ kind }) => kind === 'facet');
-              return tables.length > 0 ? [[typename, `${tables.join(', ')}${facetsOnly ? ' · facet' : ''}`]] : [];
-            }),
+            workspace.types
+              .map((type) => Type.getTypename(type))
+              .flatMap((typename) => {
+                const kinds = contributed.filter((entry) => entry.typename === typename && entry.kind !== 'relation');
+                const tables = [...new Set(kinds.map(({ table }) => table))];
+                const facetsOnly = kinds.length > 0 && kinds.every(({ kind }) => kind === 'facet');
+                return tables.length > 0 ? [[typename, `${tables.join(', ')}${facetsOnly ? ' · facet' : ''}`]] : [];
+              }),
           )
-        : SOURCE_BADGES,
-    [contributed],
+        : workspace.sourceBadges,
+    [workspace, contributed],
   );
   const adornments = useMemo(
     () =>
