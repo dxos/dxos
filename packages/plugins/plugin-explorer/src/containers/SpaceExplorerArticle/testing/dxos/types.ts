@@ -299,6 +299,17 @@ export class ImplementedBy extends Type.makeRelation<ImplementedBy>(
 // Facets.
 //
 
+/** A person's place on the waitlist of the hub. */
+export const HubWaitlist = Facet.make({
+  id: 'network.dxos.hub.waitlist',
+  label: 'Hub waitlist',
+  of: Person.Person,
+  fields: {
+    status: text,
+    createdAt: text,
+  },
+});
+
 /** A person's account at the hub, which holds the personal data of a user. */
 export const HubAccount = Facet.make({
   id: 'network.dxos.hub.account',
@@ -357,6 +368,7 @@ export const NpmRelease = Facet.make({
 /** Every facet of the DXOS workspace. */
 export const FACETS: readonly Facet.Any[] = [
   HubAccount,
+  HubWaitlist,
   GithubAccount,
   LinearUser,
   DiscordUser,

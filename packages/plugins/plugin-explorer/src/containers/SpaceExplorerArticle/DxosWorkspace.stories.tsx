@@ -137,12 +137,13 @@ export const Sample: Story = {
   },
 };
 
-/** A member of the community looks at a person who has an account, and gets neither it nor the address. */
+/** A member of the community looks at a person who has an account, and gets neither it, the waitlist nor the address. */
 export const SampleAsCommunity: Story = {
   args: { source: 'sample', as: 'community' },
   play: async ({ canvasElement }) => {
     const canvas = await choosePerson(canvasElement, /Tove Kask/);
-    await expect(canvas.getByTestId('company.item.withheld')).toBeVisible();
+    // The account and the place on the waitlist.
+    await expect(canvas.getAllByTestId('company.item.withheld')).toHaveLength(2);
     await expect(canvas.getByTestId('company.item.keys')).not.toHaveTextContent('email');
     await expect(canvasElement).not.toHaveTextContent('tove@example.com');
   },

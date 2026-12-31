@@ -16,6 +16,7 @@ import {
   Feedback,
   GithubAccount,
   HubAccount,
+  HubWaitlist,
   ImplementedBy,
   Insight,
   InvitationCode,
@@ -154,6 +155,17 @@ export const HUB_MOUNT: Mount = {
         column('redemptionCount'),
         ref('redeemedBy', ['redeemedByIdentityDid'], PERSON, HUB),
       ],
+    },
+  ],
+  facets: [
+    {
+      facet: HubWaitlist.id,
+      of: PERSON,
+      table: 'waitlisted',
+      keys: [EMAIL],
+      resource: 'hub:waitlist',
+      writable: false,
+      fields: [column('status'), column('createdAt')],
     },
   ],
 };

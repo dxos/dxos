@@ -19,7 +19,7 @@ type Take = { limit: number; newest?: string };
 
 /** By key source, then by table; a table that is not named is taken whole. */
 export const PAGE_LIMITS: Readonly<Record<string, Readonly<Record<string, Take>>>> = {
-  [SOURCES.hub]: { account: { limit: 60 }, waitlist: { limit: 40, newest: 'createdAt' } },
+  [SOURCES.hub]: { account: { limit: 60 }, waitlist: { limit: 40 } },
   [SOURCES.github]: {
     repos: { limit: 40, newest: 'pushedAt' },
     pulls: { limit: 100 },
@@ -112,6 +112,10 @@ export const pageOf = (files: WorkspaceFiles): Snapshot => {
   ]);
   known.delete(null);
   const accounts = first(rowsOf(SOURCES.hub, 'account'), (row) => known.has(row.email) || known.has(row.identityDid));
+  const addresses = new Set(
+    sourcesOf(snapshot, files.links).flatMap(({ tables }) => (tables.waitlisted ?? []).map(({ email }) => email)),
+  );
+  const waitlist = first(newest(rowsOf(SOURCES.hub, 'waitlist'), 'createdAt'), ({ email }) => addresses.has(email));
 
   const packages = taken(SOURCES.github, 'packages');
   const names = new Set(packages.map(({ name }) => name));
@@ -136,7 +140,10 @@ export const pageOf = (files: WorkspaceFiles): Snapshot => {
   const issues = first(newest(rowsOf(SOURCES.linear, 'issues'), 'updatedAt'), ({ id }) => attachedIssues.has(id));
 
   const chosen: Record<string, Record<string, Row[]>> = {
-    [SOURCES.hub]: { account: taken(SOURCES.hub, 'account', accounts) },
+    [SOURCES.hub]: {
+      account: taken(SOURCES.hub, 'account', accounts),
+      waitlist: taken(SOURCES.hub, 'waitlist', waitlist),
+    },
     [SOURCES.github]: {
       pulls: taken(SOURCES.github, 'pulls', byPerson(pulls, standing, SOURCES.github, 'author')),
       issues: taken(

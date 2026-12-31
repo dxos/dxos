@@ -9,6 +9,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { Message, Person, PullRequest, Task } from '@dxos/types';
 
 import * as Gateway from '../Gateway.ts';
+import { type Row } from '../mapping.ts';
 import { type View, neighboursOf, titleOf, viewOf } from '../view.ts';
 import { type Workspace } from '../workspace.ts';
 import { makeDxos } from './dxos.ts';
@@ -21,6 +22,7 @@ import {
   AuthoredBy,
   Feedback,
   HubAccount,
+  HubWaitlist,
   ImplementedBy,
   NpmRelease,
   OpenedBy,
@@ -141,7 +143,7 @@ describe('the hub account', () => {
     const model = await load();
     const view = viewOf(model, actorIn(model.workspace, 'community'));
     const tove = readIn(view, idOf(model.workspace, PERSON, SOURCES.discord, '1002'));
-    expect(tove.withheld).toEqual([HubAccount.id]);
+    expect(tove.withheld).toEqual([HubAccount.id, HubWaitlist.id]);
     expect(tove.keys.map(({ source }) => source)).toEqual([SOURCES.hub, SOURCES.discord]);
     // The name in use is the hub's, and it is there for who may not read the account.
     expect(titleOf(readIn(view, idOf(model.workspace, PERSON, SOURCES.discord, '1001')))).toBe('Nia Quillon');
@@ -150,6 +152,51 @@ describe('the hub account', () => {
     expect(types).not.toContain('network.dxos.type.insight');
     expect(view.objects.flatMap((object) => (object ? titleOf(object) : []))).not.toContain('cellar');
     expect(JSON.stringify(view.objects)).not.toContain('@example.com');
+  });
+});
+
+describe('the waitlist of the hub', () => {
+  const withWaitlist = (...waitlist: Row[]): WorkspaceFiles => {
+    const { snapshot } = SAMPLE;
+    const mounts = { ...snapshot.mounts, [SOURCES.hub]: { ...snapshot.mounts[SOURCES.hub], waitlist } };
+    return { ...SAMPLE, snapshot: { ...snapshot, mounts } };
+  };
+
+  test('is a facet of whoever has the address, which the hub admins alone read', async ({ expect }) => {
+    const before = await load();
+    const model = await load(withWaitlist({ id: '1', email: 'bram@example.com', status: 'pending', createdAt: null }));
+    const id = idOf(model.workspace, PERSON, SOURCES.github, 'bram-o');
+    // The id is not made from the address, though the row of the hub comes first.
+    expect(id).toBe(idOf(before.workspace, PERSON, SOURCES.github, 'bram-o'));
+    const facetsFor = (group: string) =>
+      readIn(viewOf(model, actorIn(model.workspace, group)), id).facets.map(({ facet }) => facet);
+    expect(facetsFor('hub-admins')).toContain(HubWaitlist.id);
+    const bram = model.workspace.actors.find(({ name }) => name === 'Bram Osei');
+    const own = readIn(viewOf(model, bram), id);
+    expect(own.withheld).toContain(HubWaitlist.id);
+    expect(own.facets.map(({ facet }) => facet)).not.toContain(HubWaitlist.id);
+  });
+
+  test('makes no person of an address that nothing else has', async ({ expect }) => {
+    const { workspace } = await load(withWaitlist({ id: '1', email: 'nobody@example.com', status: 'pending' }));
+    expect(workspace.objects.filter(({ typename }) => typename === PERSON)).toHaveLength(4);
+  });
+});
+
+describe('an invitation code', () => {
+  test('that notes the name of a Discord user joins them to whoever redeemed it', async ({ expect }) => {
+    const { snapshot } = SAMPLE;
+    const code = snapshot.mounts[SOURCES.hub].code.map((row) => ({
+      ...row,
+      redeemedByIdentityDid: 'did:halo:SAMPLETOVE',
+      discordUserId: null,
+      discordUsername: 'tove.k',
+    }));
+    const mounts = { ...snapshot.mounts, [SOURCES.hub]: { ...snapshot.mounts[SOURCES.hub], code } };
+    const { workspace } = await load({ ...SAMPLE, links: { links: [] }, snapshot: { ...snapshot, mounts } });
+    expect(idOf(workspace, PERSON, SOURCES.discord, '1002')).toBe(
+      idOf(workspace, PERSON, SOURCES.hub, 'did:halo:SAMPLETOVE'),
+    );
   });
 });
 

@@ -210,7 +210,8 @@ const secret = (values: Record<string, string>, name: string): string => {
 const nameCode = (code: string): string => createHash('sha256').update(code).digest('hex').slice(0, 10);
 
 const fetchHub = async (): Promise<Record<string, Table>> => {
-  const values = secrets('hub');
+  // DX_HUB_ENV names another .secrets file, so the hub of a different environment needs no edit of the first.
+  const values = secrets(process.env.DX_HUB_ENV ?? 'hub');
   const url = secret(values, 'DX_HUB_URL').replace(/\/$/, '');
   const headers = { Authorization: `Bearer ${secret(values, 'DX_HUB_API_KEY')}` };
   const load = async (path: string, name: string) => {
@@ -244,7 +245,7 @@ const fetchHub = async (): Promise<Record<string, Table>> => {
         email: address(row, 'email'),
         name: text(row, 'name'),
         status: text(row, 'status'),
-        createdAt: text(row, 'createdAt'),
+        createdAt: text(row, 'created'),
         identityDid: text(row, 'identityDid'),
       })),
       LIMITS.waitlist,
@@ -267,6 +268,8 @@ const fetchHub = async (): Promise<Record<string, Table>> => {
         redemptionCount: number(row, 'redemptionCount'),
         revokedAt: text(row, 'revokedAt'),
         discordUserId: text(row, 'discordUserId'),
+        // The hub keeps the id to itself, and notes the name of the user that a code was made for.
+        discordUsername: /^Discord: (\S+)$/.exec(text(row, 'note') ?? '')?.[1] ?? null,
       })),
       LIMITS.codes,
     ),

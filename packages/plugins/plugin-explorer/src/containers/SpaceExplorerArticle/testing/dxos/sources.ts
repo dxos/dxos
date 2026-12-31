@@ -38,10 +38,12 @@ export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[]
 
   // The code a person redeemed may name their Discord account.
   const codes = rowsOf(SOURCES.hub, 'code');
+  const byUsername = new Map(discordPeople(snapshot).map(({ username, id }) => [username, id]));
   const discordIds = new Map<Row[string], Row[string]>(
-    codes.flatMap(({ redeemedByIdentityDid, discordUserId }) =>
-      redeemedByIdentityDid && discordUserId ? [[redeemedByIdentityDid, discordUserId]] : [],
-    ),
+    codes.flatMap(({ redeemedByIdentityDid, discordUserId, discordUsername }) => {
+      const id = discordUserId ?? (discordUsername && byUsername.get(discordUsername));
+      return redeemedByIdentityDid && id ? [[redeemedByIdentityDid, id]] : [];
+    }),
   );
   const accounts = rowsOf(SOURCES.hub, 'account').map((row): Row => ({
     ...row,
@@ -92,11 +94,17 @@ export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[]
 
   // PostHog knows whoever opened the application, and here only those are people that another service knows as well or
   // that sent feedback.
+  const waitlist = rowsOf(SOURCES.hub, 'waitlist');
+  const addressed = [
+    ...accounts,
+    ...rowsOf(SOURCES.github, 'member_emails'),
+    ...rowsOf(SOURCES.github, 'maintainers'),
+    ...users,
+    ...linked,
+  ];
   const known = new Set(
     [
-      ...[...accounts, ...rowsOf(SOURCES.github, 'member_emails'), ...rowsOf(SOURCES.github, 'maintainers'), ...users]
-        .filter(({ email }) => email)
-        .map(({ email }) => [EMAIL_SOURCE, email]),
+      ...[...addressed, ...waitlist].filter(({ email }) => email).map(({ email }) => [EMAIL_SOURCE, email]),
       ...accounts.map(({ identityDid }) => [SOURCES.hub, identityDid]),
       ...linked.flatMap((row) => Object.entries(row)),
       ...[...feedback, ...tickets, ...responses].flatMap(({ senderDid, senderId }) => [
@@ -119,6 +127,9 @@ export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[]
     ].some(([source, id]) => id && known.has(`${source} ${id}`)),
   );
 
+  // Whoever only waits is an entry and no person, so that the graph is not mostly people with nothing but a place.
+  const addresses = new Set([...addressed, ...persons].flatMap(({ email }) => email ?? []));
+
   return [
     {
       mount: HUB_MOUNT,
@@ -127,7 +138,8 @@ export const sourcesOf = (snapshot: Snapshot, links: PersonLinks): MountSource[]
         links: linked,
         plan: rowsOf(SOURCES.hub, 'plan'),
         code: codes,
-        waitlist: rowsOf(SOURCES.hub, 'waitlist').map((row) => ({ ...row, label: row.name ?? row.email ?? row.id })),
+        waitlisted: waitlist.filter(({ email }) => email && addresses.has(email)),
+        waitlist: waitlist.map((row) => ({ ...row, label: row.name ?? row.email ?? row.id })),
       },
     },
     {

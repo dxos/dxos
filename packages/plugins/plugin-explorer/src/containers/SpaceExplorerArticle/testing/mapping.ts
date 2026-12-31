@@ -398,9 +398,13 @@ const compareParts = (left: Part, right: Part): number =>
   PRECEDENCE[left.kind] - PRECEDENCE[right.kind] ||
   compareIds(left.keys, right.keys);
 
-/** The key an object's id is made from: the first of its first part that has one; none for an object with no key. */
+/**
+ * The key an object's id is made from: the first of its first part that has one; none for an object with no key. Everyone
+ * sees the id, so a key that a resource of its own governs, such as an address, is taken only where there is no other.
+ */
 export const firstKey = ({ parts }: Assembled): Key | undefined => {
-  const key = parts.find(({ keys }) => keys.length > 0)?.keys[0];
+  const keys = parts.flatMap((part) => part.keys);
+  const key = keys.find(({ resource }) => resource === undefined) ?? keys[0];
   return key && { source: key.source, id: key.id };
 };
 
