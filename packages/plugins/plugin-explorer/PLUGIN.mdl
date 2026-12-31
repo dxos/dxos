@@ -553,6 +553,52 @@ test QA-2: Showcase clip
       expect: the view turns or pans smoothly
 ```
 
+```mdl
+test QA-3: Walk the ontology of a company and who may read it
+  desc: |
+    The graph of Alien Labs, a fictional company, from five services: where each value comes from, a conflict, the
+    objects next to one, what an engineer may not read, and the operations he may run. The company-ontology demo flow
+    drives it [D-71].
+  actors: human
+  covers: [F-5.1, F-5.3, F-7.4]
+  status: unverified        # driven by the company-ontology demo flow
+  given:
+    - the CompanyOntology story is open with its default args, in Storybook
+  steps:
+    - name: One graph from five services
+      do: Look at the Ontology tab and move the pointer over the Services rail.
+      expect: a box for each type names the services that feed it, and the rail lists Directory, GitHub, Linear, Slack and CRM
+    - name: "Open a person: each value shows its source"
+      do: Click the browse button on the Person box, choose Omar Haddad, and scroll the item to its foreign keys.
+      expect: his fields come from the directory, he has a facet from each of GitHub, Slack, Linear and CRM, and a foreign key for each service
+    - name: Two services disagree on a job title
+      do: Choose Dario Kessler and open the conflict under jobTitle.
+      expect: Head of Sales from the directory is in use, and VP Sales, Americas from the CRM is not used
+    - name: Walk the graph from card to card
+      do: Scroll the item to its canvas and click the card of the Northpine Robotics deal.
+      expect: the item is the deal, and Dario Kessler is a card on the outgoing side
+    - name: "View as an engineer: compensation is withheld"
+      do: Choose Omar Haddad in View as, then browse the persons and choose Dario Kessler again.
+      expect: the compensation facet shows a lock and the word withheld, and the other facets show their values
+      note: Each viewer has a space of its own, so a change of viewer opens the Ontology view again.
+    - name: Click the lock to see why
+      do: Click withheld.
+      expect: the Access tab opens on Omar Haddad, with a cross and the permission that the read needs
+    - name: A group holds grants across services
+      do: Choose Groups, then Engineering, and move the pointer over a permission.
+      expect: Engineering has grants on GitHub, Linear and Slack, and the card of the grant says what it allows
+    - name: Services list operations, the vault its credentials
+      do: Choose Services.
+      expect: each service lists its operations, and each credential has metadata and a masked value
+    - name: "Run an operation: one accepted, one denied"
+      do: Go back to the Ontology tab, scroll the item to its operations, and run Summarize open work, then updateCompensation.
+      expect: the first says that it is accepted, and the second that it is denied and why
+      note: The story checks the call and changes no data.
+    - name: One graph, with access checked on each facet and operation
+      do: Scroll the item back to its top.
+      expect: Dario Kessler shows his values with their sources, and compensation is withheld
+```
+
 ---
 
 ## Changelog
@@ -1173,6 +1219,15 @@ decision D-70: The 24-box threshold of [F-5.8] is what the diagram shows until t
   for: user:richburdon
   affects: [F-5.8]
   why: [F-5.8] still read as a rule for every diagram, against the toggle of [F-5.18].
+```
+
+```mdl
+decision D-71: QA-3 walks the company graph in the CompanyOntology story, not in Composer, and is what the company-ontology demo flow names.
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-7.4]
+  why: Only the story has the services, the actors and their grants; Composer has the Ontology and Browser views without them.
 ```
 
 ## Appendix: Extension Definitions
