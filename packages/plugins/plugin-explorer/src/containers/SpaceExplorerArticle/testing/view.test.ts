@@ -9,9 +9,9 @@ import { Person, PullRequest } from '@dxos/types';
 
 import { type Actor, findActor, loadAccess } from './access.ts';
 import { COMPANY, findObject } from './company.ts';
-import { DIRECTORY_SOURCE } from './mounts.ts';
+import { DIRECTORY_SOURCE, GITHUB_SOURCE } from './mounts.ts';
 import { AuthoredBy, Compensation, PersonRemarks } from './types.ts';
-import { facetWritable, fieldWritable, neighboursOf, readersOf, titleOf, viewOf } from './view.ts';
+import { facetWritable, fieldWritable, neighboursOf, readersOf, titleIn, titleOf, viewOf } from './view.ts';
 
 const PERSON = Type.getTypename(Person.Person);
 const PULL_REQUEST = Type.getTypename(PullRequest.PullRequest);
@@ -108,7 +108,12 @@ describe('writing', () => {
 describe('titleOf', () => {
   test('names an object by the first field that names things', ({ expect }) => {
     const origin = { kind: 'first-party' } as const;
-    expect(titleOf({ fields: [{ path: 'title', value: 'A task', origin }], keys: [] })).toBe('A task');
-    expect(titleOf({ fields: [], keys: [{ source: 'github.com', id: 'r1', origin }] })).toBe('r1');
+    expect(titleOf({ fields: [{ path: 'title', value: 'A task', origin }], facets: [], keys: [] })).toBe('A task');
+    expect(titleOf({ fields: [], facets: [], keys: [{ source: 'github.com', id: 'r1', origin }] })).toBe('r1');
+  });
+
+  test('names an object that has no field by what a facet calls it', async ({ expect }) => {
+    const contractor = findObject(PERSON, { source: GITHUB_SOURCE, id: 'idrisb' });
+    expect(titleIn(viewOf(await loadAccess()), contractor?.id ?? '')).toBe('Idris Bekele');
   });
 });

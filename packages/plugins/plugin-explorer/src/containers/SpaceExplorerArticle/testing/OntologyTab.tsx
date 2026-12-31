@@ -6,7 +6,6 @@ import React, { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Database, Entity, Obj, Type } from '@dxos/echo';
-import { Listbox } from '@dxos/react-ui-list';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
@@ -146,50 +145,47 @@ type MountsRailProps = Pick<OntologyTabProps, 'model' | 'mount' | 'onMountChange
 
 /** The systems mounted into the graph, each with what it gives and whether its credential still lets it be read. */
 const MountsRail = ({ model, mount: selected, onMountChange, onCredential, onBrowse }: MountsRailProps) => {
-  const items = useMemo(
-    () => MOUNTS.map(({ name, label, icon, source }) => ({ value: name, label, icon, description: source })),
-    [],
-  );
   const mount = MOUNTS.find(({ name }) => name === selected);
   const credential = mount && Gateway.credentialOf(mount);
   return (
-    <ScrollArea.Root orientation='vertical' classNames='h-full' data-testid='company.mounts'>
+    <ScrollArea.Root orientation='vertical' classNames='dx-base-surface h-full' data-testid='company.mounts'>
       <ScrollArea.Viewport>
-        <Listbox.Root
-          size='sm'
-          items={items}
-          value={selected ?? ''}
-          onValueChange={onMountChange}
-          onDeselect={() => onMountChange(undefined)}
-        >
-          <Listbox.Content aria-label='Connected mounts'>
-            <Listbox.ItemGroup>
-              <Listbox.ItemGroupLabel>Connected mounts</Listbox.ItemGroupLabel>
-              {MOUNTS.map((entry) => {
-                const stats = statsOf(entry);
-                const resources = model.groups.filter(({ system }) => system === entry.name).length;
-                return (
-                  <Listbox.Item key={entry.name} id={entry.name} data-testid='company.mount' data-mount={entry.name}>
-                    <Listbox.ItemIcon hue={SYSTEM_HUES[entry.name]} />
-                    <Listbox.ItemText>
-                      <span className='flex items-center justify-between gap-2'>
-                        <span className='truncate'>{entry.label}</span>
-                        <StatusTag status={Gateway.status(entry)} />
-                      </span>
-                    </Listbox.ItemText>
-                    <Listbox.ItemDescription classNames='whitespace-normal text-xs'>
-                      {entry.source}
-                      <br />
-                      {stats.tables} tables · {stats.rows} rows
-                      <br />
-                      {stats.types} types · {stats.facets} facets · {resources} resources
-                    </Listbox.ItemDescription>
-                  </Listbox.Item>
-                );
-              })}
-            </Listbox.ItemGroup>
-          </Listbox.Content>
-        </Listbox.Root>
+        <h3 className='px-3 pt-2 text-sm font-medium'>Services</h3>
+        <ul className='flex flex-col gap-2 p-2' aria-label='Services'>
+          {MOUNTS.map((entry) => {
+            const stats = statsOf(entry);
+            const resources = model.groups.filter(({ system }) => system === entry.name).length;
+            const active = entry.name === selected;
+            return (
+              <li key={entry.name}>
+                <button
+                  className={
+                    active
+                      ? 'flex w-full flex-col gap-1 rounded-md border border-accent-bg bg-card-surface p-2 text-start'
+                      : 'flex w-full flex-col gap-1 rounded-md border border-separator bg-card-surface p-2 text-start hover:bg-hover-surface'
+                  }
+                  aria-pressed={active}
+                  data-testid='company.mount'
+                  data-mount={entry.name}
+                  onClick={() => onMountChange(active ? undefined : entry.name)}
+                >
+                  <span className='flex items-center gap-2'>
+                    <Icon.Icon icon={entry.icon} hue={SYSTEM_HUES[entry.name]} />
+                    <span className='grow truncate text-sm font-medium'>{entry.label}</span>
+                    <StatusTag status={Gateway.status(entry)} />
+                  </span>
+                  <span className='truncate text-xs text-fg-subtle'>{entry.source}</span>
+                  <span className='text-xs text-fg-subtle'>
+                    {stats.tables} tables · {stats.rows} rows · {resources} resources
+                  </span>
+                  <span className='text-xs text-fg-subtle'>
+                    {stats.types} types · {stats.facets} facets
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
 
         {mount && (
           <Section title={mount.label} icon={mount.icon} note='gives the graph' testId='company.mount.detail'>
@@ -350,19 +346,10 @@ export const OntologyTab = ({
     <div
       className={
         browsing
-          ? 'grid h-full grid-cols-[16rem_minmax(0,1fr)_26rem] overflow-hidden'
-          : 'grid h-full grid-cols-[16rem_minmax(0,1fr)] overflow-hidden'
+          ? 'grid h-full grid-cols-[minmax(0,1fr)_minmax(24rem,30rem)_16rem] overflow-hidden'
+          : 'grid h-full grid-cols-[minmax(0,1fr)_16rem] overflow-hidden'
       }
     >
-      <div className='overflow-hidden border-e border-separator'>
-        <MountsRail
-          model={model}
-          mount={mount}
-          onMountChange={onMountChange}
-          onCredential={onCredential}
-          onBrowse={(typename) => go({ typename })}
-        />
-      </div>
       <div className='overflow-hidden'>
         <SpaceExplorerArticle
           role={AppSurface.Article.role}
@@ -385,6 +372,15 @@ export const OntologyTab = ({
           />
         </div>
       )}
+      <div className='overflow-hidden border-s border-separator'>
+        <MountsRail
+          model={model}
+          mount={mount}
+          onMountChange={onMountChange}
+          onCredential={onCredential}
+          onBrowse={(typename) => go({ typename })}
+        />
+      </div>
     </div>
   );
 };

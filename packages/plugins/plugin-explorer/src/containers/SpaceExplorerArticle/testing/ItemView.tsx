@@ -2,12 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { Fragment, useCallback, useEffect, useMemo } from 'react';
 
 import { type Database, Filter, Obj, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import * as SelectionModel from '@dxos/graph/SelectionModel';
 import { Check } from '@dxos/permission';
+import * as Collapsible from '@dxos/react-ui/Collapsible';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
@@ -31,6 +32,7 @@ import {
   facetWritable,
   fieldWritable,
   neighboursOf,
+  titleIn,
 } from './view.ts';
 
 /** An object that is chosen, by what the explorer knows of it. */
@@ -113,6 +115,48 @@ const Row = ({ name, value, origin, writable }: RowProps) => (
 );
 
 const ROWS = 'grid grid-cols-[5.5rem_minmax(5rem,1fr)_minmax(0,auto)] items-center gap-x-2 gap-y-1 text-xs';
+
+type ConflictsProps = {
+  /** The field or facet that more than one row gives. */
+  name: string;
+  /** The value in use; absent where the reader may not read it. */
+  used?: { value: unknown; origin: Origin };
+  conflicts: readonly Provenance.Conflict[];
+};
+
+/** A mark on a field or facet that more than one row gives, which opens on the value in use and each of the others. */
+const Conflicts = ({ name, used, conflicts }: ConflictsProps) => {
+  if (conflicts.length === 0) {
+    return null;
+  }
+  const values = [
+    { state: 'in use', value: used?.value, origin: used?.origin },
+    ...conflicts.map(({ value, origin }) => ({ state: 'not used', value, origin })),
+  ];
+  return (
+    <Collapsible.Root classNames='col-span-full' data-testid='company.item.conflict' data-conflict={name}>
+      <Collapsible.Trigger data-testid='company.item.conflict.toggle'>
+        <Tag.Tag hue='warning' classNames='gap-1'>
+          <Icon.Icon icon='ph--warning--regular' size='xs' />
+          {conflicts.length === 1 ? '1 conflict' : `${conflicts.length} conflicts`}
+        </Tag.Tag>
+      </Collapsible.Trigger>
+      <Collapsible.Content>
+        <ul className='flex flex-col gap-1 py-1 ps-6 text-xs' data-testid='company.item.conflict.values'>
+          {values.map(({ state, value, origin }, index) => (
+            <li key={index} className='flex items-center gap-2' data-state={state}>
+              <span className='w-14 shrink-0 text-fg-subtle'>{state}</span>
+              <span className={index === 0 ? 'min-w-0 grow break-words' : 'min-w-0 grow break-words text-fg-muted'}>
+                {origin ? formatValue(value) : 'withheld'}
+              </span>
+              {origin && <OriginTag origin={origin} />}
+            </li>
+          ))}
+        </ul>
+      </Collapsible.Content>
+    </Collapsible.Root>
+  );
+};
 
 type NeighbourGraphProps = { object: Obj.Unknown; onSelect: (id: string) => void };
 
@@ -210,6 +254,12 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
     FACETS.filter(({ of }) => Type.getTypename(of) === typename),
   );
   const annotations = Object.entries(Obj.getMeta(object).annotations).filter(([key]) => !HIDDEN_ANNOTATIONS.has(key));
+  const conflictsOf = (key: 'field' | 'facet', name: string) =>
+    provenance.conflicts.filter((conflict) => conflict[key] === name);
+  // A field whose value in use is withheld is on the object only as what else was given for it.
+  const withheldFields = [...new Set(provenance.conflicts.flatMap(({ field }) => field ?? []))].filter(
+    (field) => !(field in provenance.fields),
+  );
   const refs = new Set(
     neighbours
       .filter(({ direction, relation }) => direction === 'out' && !relation)
@@ -217,28 +267,44 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
   );
 
   return (
-    <ScrollArea.Root orientation='vertical' classNames='h-full' data-testid='company.item'>
+    <ScrollArea.Root orientation='vertical' classNames='dx-base-surface h-full' data-testid='company.item'>
       <ScrollArea.Viewport>
         <Flex gap='sm' align='center' classNames='border-b border-separator px-3 py-2'>
           <Icon.Icon icon={icon ?? 'ph--cube--regular'} hue={hue} size='md' />
           <div className='min-w-0 grow'>
             <div className='truncate text-sm font-medium' data-testid='company.item.title'>
-              {Obj.getLabel(object) ?? name}
+              {Obj.getLabel(object) ?? titleIn(view, object.id) ?? name}
             </div>
             <div className='truncate text-xs text-fg-subtle'>{typename}</div>
           </div>
         </Flex>
 
         <Section title='Fields' icon='ph--list-dashes--regular' testId='company.item.fields'>
+          {Object.keys(provenance.fields).length === 0 && withheldFields.length === 0 && (
+            <p className='text-xs text-fg-subtle'>No system gave this object a field of its own.</p>
+          )}
           <dl className={ROWS}>
             {Object.entries(provenance.fields).map(([field, origin]) => (
-              <Row
-                key={field}
-                name={field}
-                value={refs.has(field) ? 'see neighbours' : formatValue(Reflect.get(object, field))}
-                origin={origin}
-                writable={company && fieldWritable(model, actor, company, field, origin)}
-              />
+              <Fragment key={field}>
+                <Row
+                  name={field}
+                  value={refs.has(field) ? 'see neighbours' : formatValue(Reflect.get(object, field))}
+                  origin={origin}
+                  writable={company && fieldWritable(model, actor, company, field, origin)}
+                />
+                <Conflicts
+                  name={field}
+                  used={{ value: Reflect.get(object, field), origin }}
+                  conflicts={conflictsOf('field', field)}
+                />
+              </Fragment>
+            ))}
+            {withheldFields.map((field) => (
+              <Fragment key={field}>
+                <dt className='truncate text-fg-subtle'>{field}</dt>
+                <dd className='col-span-2 text-fg-subtle'>withheld</dd>
+                <Conflicts name={field} conflicts={conflictsOf('field', field)} />
+              </Fragment>
             ))}
           </dl>
         </Section>
@@ -251,7 +317,7 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
               return (
                 <div key={facet.id} data-testid='company.item.facet' data-facet={facet.name} data-state={value._tag}>
                   <Flex gap='sm' align='center' classNames='pb-1 text-xs'>
-                    <span className='font-medium'>{facet.name}</span>
+                    <span className='font-medium'>{facet.label}</span>
                     <span className='grow truncate text-fg-subtle'>{facet.id}</span>
                     {value._tag === 'present' && noted && <OriginTag origin={noted.origin} />}
                     {value._tag === 'withheld' && (
@@ -282,6 +348,11 @@ export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplai
                       })}
                     </dl>
                   )}
+                  <Conflicts
+                    name={facet.name}
+                    used={value._tag === 'present' && noted ? { value: value.value, origin: noted.origin } : undefined}
+                    conflicts={conflictsOf('facet', facet.id)}
+                  />
                 </div>
               );
             })}

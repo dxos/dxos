@@ -154,9 +154,9 @@ describe('reading data', () => {
     const contractor = findObject(PERSON, { source: GITHUB_SOURCE, id: 'idrisb' });
     expect(contractor).toBeDefined();
     if (contractor) {
-      expect(project(contractor, readAccess(model, actor('emp_omar'), contractor))?.fields).toContainEqual(
-        expect.objectContaining({ path: 'fullName', value: 'Idris Bekele' }),
-      );
+      const seen = project(contractor, readAccess(model, actor('emp_omar'), contractor));
+      expect(seen?.facets.map(({ facet }) => facet)).toEqual([GithubAccount.id]);
+      expect(seen?.fields).toEqual([]);
       expect(project(contractor, readAccess(model, actor('emp_petra'), contractor))).toBeUndefined();
     }
   });

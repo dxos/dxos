@@ -9,7 +9,7 @@ import { Check } from '@dxos/permission';
 
 import { type AccessModel, type Actor, type Target, explain, facetTarget, partTarget, readAccess } from './access.ts';
 import { COMPANY, type CompanyObject } from './company.ts';
-import { EVERYTHING, type Linked, type Origin, type Part, link, project } from './mapping.ts';
+import { EVERYTHING, type Linked, type MappedField, type Origin, type Part, link, project } from './mapping.ts';
 
 /** The company as one reader has it; an entry is undefined where the reader has nothing of the object. */
 export type View = {
@@ -43,15 +43,34 @@ export const companyObject = (id: string | undefined): CompanyObject | undefined
 
 const TITLES = ['fullName', 'name', 'title', 'blocks.0.text', 'body'];
 
-/** What an object is called: the first of the fields that name things. */
-export const titleOf = (object: Pick<Linked, 'fields' | 'keys'>): string => {
-  for (const path of TITLES) {
-    const value = object.fields.find((field) => field.path === path)?.value;
-    if (typeof value === 'string' && value.length > 0) {
-      return value;
-    }
-  }
-  return object.keys[0]?.id ?? '';
+/** The fields of a facet that say whose it is, the fullest first. */
+const FACET_TITLES = ['name', 'displayName', 'handle', 'login'];
+
+const textAt = (paths: readonly string[], fields: readonly MappedField[]): string | undefined =>
+  paths
+    .map((path) => fields.find((field) => field.path === path)?.value)
+    .find((value): value is string => typeof value === 'string' && value.length > 0);
+
+/**
+ * What an object is called: the first of its fields that name things. One that only facet rows made has no fields, so
+ * it is called what a facet calls it, which is worked out here and written nowhere.
+ */
+export const titleOf = ({ fields, facets, keys }: Pick<Linked, 'fields' | 'facets' | 'keys'>): string =>
+  textAt(TITLES, fields) ??
+  FACET_TITLES.map((path) =>
+    textAt(
+      [path],
+      facets.flatMap((facet) => facet.fields),
+    ),
+  ).find((title) => title !== undefined) ??
+  keys[0]?.id ??
+  '';
+
+/** What the object of that id is called in a reader's view; undefined where the reader has nothing of it. */
+export const titleIn = ({ objects }: View, id: string): string | undefined => {
+  const index = indexById.get(id);
+  const object = index === undefined ? undefined : objects[index];
+  return object && titleOf(object);
 };
 
 /** An object one ref or relation away. */
@@ -187,8 +206,4 @@ export const typeOfResource = (group: string): string | undefined => {
 };
 
 /** What the object of that id is called, as one who reads everything has it. */
-export const nameOf = (model: AccessModel, id: string): string => {
-  const index = indexById.get(id);
-  const object = index === undefined ? undefined : viewOf(model).objects[index];
-  return object ? titleOf(object) : id;
-};
+export const nameOf = (model: AccessModel, id: string): string => titleIn(viewOf(model), id) ?? id;

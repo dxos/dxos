@@ -40,6 +40,18 @@ const recorded = Provenance.record({
     { source: 'directory.alienlabs.io', id: 'emp_ada', origin: column('id') },
     { source: 'example.org', id: 'ada', origin: FIRST_PARTY },
   ],
+  conflicts: [
+    {
+      field: 'jobTitle',
+      origin: column('title'),
+      fields: [{ path: 'jobTitle', value: 'Analyst', origin: column('title') }],
+    },
+    {
+      facet: Compensation.id,
+      origin: column(undefined, Compensation.id),
+      fields: [{ path: 'band', value: 'IC4', origin: column('band', Compensation.id) }],
+    },
+  ],
 });
 
 describe('Provenance.record', () => {
@@ -102,6 +114,10 @@ describe('Provenance.of', () => {
     expect(provenance.facets[Compensation.id].fields.equity).toEqual({ kind: 'first-party' });
     expect(provenance.facets[PersonRemarks.id].origin).toEqual(FIRST_PARTY);
     expect(provenance.keys).toEqual([{ source: 'directory.alienlabs.io', id: 'emp_ada', origin: column('id') }]);
+    expect(provenance.conflicts).toEqual([
+      { field: 'jobTitle', value: 'Analyst', origin: column('title') },
+      { facet: Compensation.id, value: { band: 'IC4' }, origin: column(undefined, Compensation.id) },
+    ]);
     // The record is kept beside the object, not in it.
     expect(Object.keys(person)).not.toContain('provenance');
   });

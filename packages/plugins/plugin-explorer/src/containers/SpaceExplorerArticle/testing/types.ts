@@ -121,6 +121,7 @@ export class AuthoredBy extends Type.makeRelation<AuthoredBy>(DXN.make('io.alien
 /** What a person is paid, which the directory keeps on the person's own row. */
 export const Compensation = Facet.make({
   id: 'io.alienlabs.facet.compensation',
+  label: 'Compensation',
   of: Person.Person,
   fields: { band: Schema.String, baseSalary: Schema.Number, currency: Schema.String, equity: Schema.Number },
 });
@@ -128,6 +129,7 @@ export const Compensation = Facet.make({
 /** A person's account on GitHub. */
 export const GithubAccount = Facet.make({
   id: 'io.alienlabs.facet.githubAccount',
+  label: 'GitHub account',
   of: Person.Person,
   fields: { login: Schema.String, name: Schema.String, avatarUrl: Schema.String },
 });
@@ -135,6 +137,7 @@ export const GithubAccount = Facet.make({
 /** A person's profile in the Slack workspace. */
 export const SlackProfile = Facet.make({
   id: 'io.alienlabs.facet.slackProfile',
+  label: 'Slack profile',
   of: Person.Person,
   fields: { handle: Schema.String, title: Schema.String, timezone: Schema.String },
 });
@@ -142,6 +145,7 @@ export const SlackProfile = Facet.make({
 /** A person's seat in the Linear workspace. */
 export const LinearUser = Facet.make({
   id: 'io.alienlabs.facet.linearUser',
+  label: 'Linear user',
   of: Person.Person,
   fields: { displayName: Schema.String, admin: Schema.Boolean },
 });
@@ -149,6 +153,7 @@ export const LinearUser = Facet.make({
 /** A person's seat in the CRM. */
 export const CrmUser = Facet.make({
   id: 'io.alienlabs.facet.crmUser',
+  label: 'CRM user',
   of: Person.Person,
   fields: { name: Schema.String, role: Schema.String },
 });
@@ -156,6 +161,7 @@ export const CrmUser = Facet.make({
 /** What a colleague wrote about a person in the graph itself; no system holds it. */
 export const PersonRemarks = Facet.make({
   id: 'io.alienlabs.facet.remarks',
+  label: 'Remarks',
   of: Person.Person,
   fields: { text: Schema.String, tags: Schema.Array(Schema.String) },
 });
@@ -163,6 +169,7 @@ export const PersonRemarks = Facet.make({
 /** What a colleague wrote about a company in the graph itself; no system holds it. */
 export const AccountRemarks = Facet.make({
   id: 'io.alienlabs.facet.accountRemarks',
+  label: 'Account remarks',
   of: Organization.Organization,
   fields: { text: Schema.String, tags: Schema.Array(Schema.String) },
 });

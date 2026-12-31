@@ -1402,23 +1402,39 @@ export type SlackUser = {
   handle: string;
   title: string;
   timezone: string;
+  /** The directory id the owner typed into the profile, which few do. */
+  staffId: string | null;
 };
 
 export const SLACK_USERS: readonly SlackUser[] = [
-  { id: 'U0MIREILLE', handle: 'mireille', title: 'Chief Executive Officer', timezone: 'Europe/Lisbon' },
-  { id: 'U0ASTRID', handle: 'astrid', title: 'Engineering Manager', timezone: 'Europe/Lisbon' },
-  { id: 'U0OMAR', handle: 'omar', title: 'Staff Engineer, cache engine', timezone: 'America/Toronto' },
-  { id: 'U0FELIX', handle: 'felix', title: 'Backend Engineer, cache engine', timezone: 'Europe/Lisbon' },
-  { id: 'U0JUNE', handle: 'june', title: 'Senior Engineer, API and billing', timezone: 'America/Toronto' },
-  { id: 'U0TOMAS', handle: 'tomas', title: 'Frontend Engineer', timezone: 'Europe/Lisbon' },
-  { id: 'U0ANIKA', handle: 'anika', title: 'Site Reliability Engineer', timezone: 'America/Toronto' },
-  { id: 'U0HANA', handle: 'hana', title: 'Software Engineer', timezone: 'America/Toronto' },
-  { id: 'U0LUCIA', handle: 'lucia', title: 'Product Manager', timezone: 'Europe/Lisbon' },
-  { id: 'U0BEN', handle: 'ben', title: 'Product Designer', timezone: 'Europe/Lisbon' },
-  { id: 'U0DARIO', handle: 'dario', title: 'Head of Sales', timezone: 'America/Toronto' },
-  { id: 'U0NOOR', handle: 'noor', title: 'Account Executive', timezone: 'America/Toronto' },
-  { id: 'U0KOFI', handle: 'kofi', title: 'Developer Advocate', timezone: 'America/Toronto' },
-  { id: 'U0PETRA', handle: 'petra', title: 'People Operations Lead', timezone: 'Europe/Lisbon' },
+  { id: 'U0MIREILLE', handle: 'mireille', title: 'Chief Executive Officer', timezone: 'Europe/Lisbon', staffId: null },
+  { id: 'U0ASTRID', handle: 'astrid', title: 'Engineering Manager', timezone: 'Europe/Lisbon', staffId: null },
+  { id: 'U0OMAR', handle: 'omar', title: 'Staff Engineer, cache engine', timezone: 'America/Toronto', staffId: null },
+  { id: 'U0FELIX', handle: 'felix', title: 'Backend Engineer, cache engine', timezone: 'Europe/Lisbon', staffId: null },
+  {
+    id: 'U0JUNE',
+    handle: 'june',
+    title: 'Senior Engineer, API and billing',
+    timezone: 'America/Toronto',
+    staffId: null,
+  },
+  { id: 'U0TOMAS', handle: 'tomas', title: 'Frontend Engineer', timezone: 'Europe/Lisbon', staffId: null },
+  { id: 'U0ANIKA', handle: 'anika', title: 'Site Reliability Engineer', timezone: 'America/Toronto', staffId: null },
+  { id: 'U0HANA', handle: 'hana', title: 'Software Engineer', timezone: 'America/Toronto', staffId: null },
+  { id: 'U0LUCIA', handle: 'lucia', title: 'Product Manager', timezone: 'Europe/Lisbon', staffId: null },
+  { id: 'U0BEN', handle: 'ben', title: 'Product Designer', timezone: 'Europe/Lisbon', staffId: null },
+  { id: 'U0DARIO', handle: 'dario', title: 'Head of Sales', timezone: 'America/Toronto', staffId: null },
+  // Dario's second account, from the workspace he sold from before the two were merged.
+  {
+    id: 'U0DKESSLER',
+    handle: 'dkessler',
+    title: 'Sales, North America',
+    timezone: 'America/New_York',
+    staffId: 'emp_dario',
+  },
+  { id: 'U0NOOR', handle: 'noor', title: 'Account Executive', timezone: 'America/Toronto', staffId: null },
+  { id: 'U0KOFI', handle: 'kofi', title: 'Developer Advocate', timezone: 'America/Toronto', staffId: null },
+  { id: 'U0PETRA', handle: 'petra', title: 'People Operations Lead', timezone: 'Europe/Lisbon', staffId: null },
 ];
 
 export type SlackChannel = {
@@ -2077,23 +2093,25 @@ export type CrmUser = {
   id: string;
   name: string;
   role: string;
+  /** The job title as the CRM has it, where someone filled it in. */
+  title: string | null;
 };
 
 export const CRM_USERS: readonly CrmUser[] = [
-  { id: 'cu_mireille', name: 'Mireille Castellan', role: 'Admin' },
-  { id: 'cu_astrid', name: 'Astrid Holm', role: 'Viewer' },
-  { id: 'cu_omar', name: 'Omar Haddad', role: 'Viewer' },
-  { id: 'cu_felix', name: 'Felix Andersen', role: 'Viewer' },
-  { id: 'cu_june', name: 'June Okonkwo', role: 'Viewer' },
-  { id: 'cu_tomas', name: 'Tomás Vidal', role: 'Viewer' },
-  { id: 'cu_anika', name: 'Anika Rao', role: 'Viewer' },
-  { id: 'cu_hana', name: 'Hana Sato', role: 'Viewer' },
-  { id: 'cu_lucia', name: 'Lucía Ferreira', role: 'Viewer' },
-  { id: 'cu_ben', name: 'Ben Achterberg', role: 'Viewer' },
-  { id: 'cu_dario', name: 'Dario Kessler', role: 'Seller' },
-  { id: 'cu_noor', name: 'Noor Abidi', role: 'Seller' },
-  { id: 'cu_kofi', name: 'Kofi Mensah', role: 'Seller' },
-  { id: 'cu_petra', name: 'Petra Lindholm', role: 'Viewer' },
+  { id: 'cu_mireille', name: 'Mireille Castellan', role: 'Admin', title: null },
+  { id: 'cu_astrid', name: 'Astrid Holm', role: 'Viewer', title: null },
+  { id: 'cu_omar', name: 'Omar Haddad', role: 'Viewer', title: null },
+  { id: 'cu_felix', name: 'Felix Andersen', role: 'Viewer', title: null },
+  { id: 'cu_june', name: 'June Okonkwo', role: 'Viewer', title: null },
+  { id: 'cu_tomas', name: 'Tomás Vidal', role: 'Viewer', title: null },
+  { id: 'cu_anika', name: 'Anika Rao', role: 'Viewer', title: null },
+  { id: 'cu_hana', name: 'Hana Sato', role: 'Viewer', title: null },
+  { id: 'cu_lucia', name: 'Lucía Ferreira', role: 'Viewer', title: null },
+  { id: 'cu_ben', name: 'Ben Achterberg', role: 'Viewer', title: null },
+  { id: 'cu_dario', name: 'Dario Kessler', role: 'Seller', title: 'VP Sales, Americas' },
+  { id: 'cu_noor', name: 'Noor Abidi', role: 'Seller', title: 'Senior Account Executive' },
+  { id: 'cu_kofi', name: 'Kofi Mensah', role: 'Seller', title: 'Developer Advocate' },
+  { id: 'cu_petra', name: 'Petra Lindholm', role: 'Viewer', title: null },
 ];
 
 export type CrmCompany = {

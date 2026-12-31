@@ -58,7 +58,10 @@ export type TypeMapping = {
   relations?: readonly RelationMapping[];
 };
 
-/** One table whose rows are a facet of an object of another type; a row mints no object if one carries its key. */
+/**
+ * One table whose rows are a facet of an object of another type. A row whose keys no object carries makes one that has
+ * the facet and no field of its own.
+ */
 export type FacetMapping = {
   facet: string;
   /** The typename of the objects the facet belongs to. */
@@ -68,14 +71,14 @@ export type FacetMapping = {
   resource: string;
   writable: boolean;
   fields: readonly FieldMapping[];
-  /** Fields of the object itself that the row fills where no type mapping's row has. */
-  fallback?: readonly FieldMapping[];
 };
 
 /** The mapping of one source. It names its own tables and columns alone, never those of another mount. */
 export type Mount = {
   name: string;
   label: string;
+  /** The place of the mount among the others: of two that give a field, the one of the lower tag is used. */
+  tag: number;
   /** The key source of the system's own ids. */
   source: string;
   icon: string;
@@ -145,10 +148,12 @@ export type Part = {
   /** A row of a type mapping, a row of a facet mapping, or a write made in the graph. */
   kind: 'type' | 'facet' | 'native';
   origin: Origin;
+  /** The tag of the part's mount; none for a write made in the graph. */
+  tag?: number;
   /** The resource that governs the part's keys, fields and relations; none for a write made in the graph. */
   resource?: string;
   keys: KeyOrigin[];
-  /** Fields of the object itself; those of a facet row fill in only where no other part has. */
+  /** Fields of the object itself, which a facet row has none of. */
   fields: MappedField[];
   facets: MappedFacet[];
   relations: MappedRelation[];
@@ -157,7 +162,19 @@ export type Part = {
 /** The parts that share keys, which make one object. */
 export type Assembled = {
   typename: string;
+  /** In order of precedence: where two give the same field or facet, the object has that of the first. */
   parts: Part[];
+};
+
+/** What a part gives that the object does not use, since an earlier part gives the same field or facet. */
+export type MappedConflict = {
+  /** The object's own field, where that is what is given twice. */
+  field?: string;
+  /** The facet id, where that is what is given twice. */
+  facet?: string;
+  origin: Origin;
+  /** The value that is not used, as the paths and values it was mapped to. */
+  fields: MappedField[];
 };
 
 const render = (template: string, row: Row): string | undefined => {
@@ -242,6 +259,7 @@ export const mapTypeRow = (mount: Mount, mapping: TypeMapping, row: Row): Part =
     typename: mapping.typename,
     kind: 'type',
     origin: originOf(table),
+    tag: mount.tag,
     ...(resource !== undefined && { resource }),
     keys: mapKeys(table, mapping.keys, row),
     fields: mapping.fields
@@ -270,7 +288,7 @@ export const mapTypeRow = (mount: Mount, mapping: TypeMapping, row: Row): Part =
   };
 };
 
-/** One row of a facet mapping: its keys, the facet, and the fields it may fill on an object that has none. */
+/** One row of a facet mapping: its keys and the facet. */
 export const mapFacetRow = (mount: Mount, mapping: FacetMapping, row: Row): Part => {
   const table = { mount, table: mapping.table, writable: mapping.writable };
   const resource = render(mapping.resource, row);
@@ -279,9 +297,10 @@ export const mapFacetRow = (mount: Mount, mapping: FacetMapping, row: Row): Part
     typename: mapping.of,
     kind: 'facet',
     origin: originOf(table),
+    tag: mount.tag,
     ...governed,
     keys: mapKeys(table, mapping.keys, row),
-    fields: (mapping.fallback ?? []).flatMap((field) => mapField(table, field, row)),
+    fields: [],
     facets: [
       {
         facet: mapping.facet,
@@ -333,6 +352,31 @@ export const matchKeys = (entries: readonly { typename: string; keys: readonly K
   return [...groups.values()];
 };
 
+/** The parts of one mount: its types' own rows come before its facet rows, and writes made in the graph after both. */
+const PRECEDENCE: Readonly<Record<Part['kind'], number>> = { type: 0, facet: 1, native: 2 };
+
+/** Compared by code unit, so that the order is the same in every locale. */
+const compareIds = (left: readonly Key[], right: readonly Key[]): number => {
+  const index = left.findIndex(({ id }, index) => id !== right[index]?.id);
+  if (index === -1) {
+    return left.length - right.length;
+  }
+  return right[index] === undefined ? 1 : left[index].id < right[index].id ? -1 : 1;
+};
+
+/** By the tag of the mount, then the kind of part, then the ids of the row's keys. */
+const compareParts = (left: Part, right: Part): number =>
+  // Two infinities differ by NaN, which leaves the kind to decide.
+  (left.tag ?? Infinity) - (right.tag ?? Infinity) ||
+  PRECEDENCE[left.kind] - PRECEDENCE[right.kind] ||
+  compareIds(left.keys, right.keys);
+
+/** The key an object's id is made from: the first of its first part that has one; none for an object with no key. */
+export const firstKey = ({ parts }: Assembled): Key | undefined => {
+  const key = parts.find(({ keys }) => keys.length > 0)?.keys[0];
+  return key && { source: key.source, id: key.id };
+};
+
 /** Every row of every mount as a part, then the parts that share keys as one object each. */
 export const assemble = (sources: readonly MountSource[], native: readonly Part[] = []): Assembled[] => {
   const parts = [
@@ -346,7 +390,7 @@ export const assemble = (sources: readonly MountSource[], native: readonly Part[
   ];
   return matchKeys(parts).map((group) => ({
     typename: parts[group[0]].typename,
-    parts: group.map((index) => parts[index]),
+    parts: group.map((index) => parts[index]).sort(compareParts),
   }));
 };
 
@@ -371,46 +415,75 @@ export type Projected = {
   relations: MappedRelation[];
   /** The facets the object has that the reader may not read. */
   withheld: string[];
+  /** What other parts gave for a field or facet the object has from an earlier one, as far as the reader may read it. */
+  conflicts: MappedConflict[];
 };
 
-const topField = (path: string): string => path.split('.')[0];
+/** The object's own field that a path leads into. */
+export const topField = (path: string): string => path.split('.')[0];
 
-/** The parts of a type's own rows come first, then writes made in the graph, then what facet rows fill in. */
-const PRECEDENCE: Readonly<Record<Part['kind'], number>> = { type: 0, native: 1, facet: 2 };
+/** The origin a value of several paths is credited to: the first that read a column, since a constant names none. */
+export const creditOf = (fields: readonly MappedField[], fallback: Origin): Origin =>
+  fields.find(({ origin }) => origin.kind === 'orm' && origin.column)?.origin ?? fields[0]?.origin ?? fallback;
+
+/** Whether two values are the same, whatever the order of their paths; `resolve` tells what a ref leads to. */
+const isSameValue = (
+  left: readonly MappedField[],
+  right: readonly MappedField[],
+  resolve: (ref: RefTarget) => unknown,
+): boolean => {
+  const textOf = (fields: readonly MappedField[]) =>
+    JSON.stringify(fields.map(({ path, value, ref }) => JSON.stringify([path, ref ? resolve(ref) : value])).sort());
+  return textOf(left) === textOf(right);
+};
 
 /**
- * Merges the parts the reader may read. A field belongs to the first part that has it, whole, in order of precedence
- * and then of mount; a facet likewise. Undefined when the reader may read nothing of the object.
+ * Merges the parts of an object. A field belongs to the first part that has it, whole, and a facet likewise, whoever
+ * reads: a reader who may not read the value in use does not get another in its place. Undefined when the reader may
+ * read nothing of the object.
  */
 export const project = ({ typename, parts }: Assembled, access: Access = EVERYTHING): Projected | undefined => {
-  const readable = parts
-    .filter((part) => access.part(part))
-    .sort((left, right) => PRECEDENCE[left.kind] - PRECEDENCE[right.kind]);
+  const readable = new Set(parts.filter((part) => access.part(part)));
   const facets = new Map<string, MappedFacet>();
   const withheld = new Set<string>();
+  const conflicts: MappedConflict[] = [];
+
+  const owners = new Map<string, { part: Part; fields: MappedField[] }>();
   for (const part of parts) {
-    for (const facet of part.facets) {
-      if (!access.facet(part, facet)) {
-        withheld.add(facet.facet);
-      } else if (!facets.has(facet.facet)) {
-        facets.set(facet.facet, facet);
+    for (const field of new Set(part.fields.map(({ path }) => topField(path)))) {
+      const fields = part.fields.filter(({ path }) => topField(path) === field);
+      const owner = owners.get(field);
+      if (!owner) {
+        owners.set(field, { part, fields });
+      } else if (
+        readable.has(part) &&
+        // That the value is the same as one the reader may not read is not told by leaving it out.
+        (!readable.has(owner.part) || !isSameValue(owner.fields, fields, (ref) => ref))
+      ) {
+        conflicts.push({ field, fields, origin: creditOf(fields, part.origin) });
       }
     }
   }
-  if (readable.length === 0 && facets.size === 0) {
+  for (const part of parts) {
+    for (const facet of part.facets) {
+      const isFirst = !facets.has(facet.facet) && !withheld.has(facet.facet);
+      const isReadable = access.facet(part, facet);
+      if (isFirst && isReadable) {
+        facets.set(facet.facet, facet);
+      } else if (isFirst) {
+        withheld.add(facet.facet);
+      } else if (isReadable) {
+        conflicts.push({ facet: facet.facet, fields: facet.fields, origin: facet.origin });
+      }
+    }
+  }
+  if (readable.size === 0 && facets.size === 0) {
     return undefined;
   }
 
-  const owners = new Map<string, Part>();
   const keys = new Map<string, KeyOrigin>();
-  for (const part of readable) {
-    for (const { path } of part.fields) {
-      const field = topField(path);
-      if (!owners.has(field)) {
-        owners.set(field, part);
-      }
-    }
-    for (const key of part.keys) {
+  for (const { keys: given } of readable) {
+    for (const key of given) {
       const id = JSON.stringify([key.source, key.id]);
       if (!keys.has(id)) {
         keys.set(id, key);
@@ -420,10 +493,11 @@ export const project = ({ typename, parts }: Assembled, access: Access = EVERYTH
   return {
     typename,
     keys: [...keys.values()],
-    fields: readable.flatMap((part) => part.fields.filter(({ path }) => owners.get(topField(path)) === part)),
+    fields: [...owners.values()].flatMap(({ part, fields }) => (readable.has(part) ? fields : [])),
     facets: [...facets.values()],
-    relations: readable.flatMap((part) => part.relations),
-    withheld: [...withheld].filter((facet) => !facets.has(facet)),
+    relations: [...readable].flatMap((part) => part.relations),
+    withheld: [...withheld],
+    conflicts,
   };
 };
 
@@ -472,6 +546,11 @@ export const link = (objects: readonly (Projected | undefined)[]): (Linked | und
         const index = targetOf(target);
         return index === undefined || dropped.has(index) ? [] : [{ typename, target: index }];
       }),
+      // Two mounts may refer to one object by different keys of it, which is no conflict.
+      conflicts: object.conflicts.filter(({ field, fields }) => {
+        const used = object.fields.filter(({ path }) => topField(path) === field);
+        return used.length === 0 || !isSameValue(used, fields, (ref) => targetOf(ref) ?? ref);
+      }),
     };
   });
 };
@@ -508,4 +587,13 @@ export const toProps = (
     setPath(props, path, target === undefined ? value : ref(target));
   }
   return props;
+};
+
+/** The value a conflict holds: that of the field, or the facet's record. A ref is given as the key it refers by. */
+export const conflictValue = ({ field, fields }: MappedConflict): unknown => {
+  const props = toProps(
+    fields.map((entry) => (entry.ref ? { ...entry, value: { source: entry.ref.source, id: entry.ref.id } } : entry)),
+    () => undefined,
+  );
+  return field === undefined ? props : props[field];
 };

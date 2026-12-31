@@ -28,8 +28,10 @@ export type Value<T> = { _tag: 'present'; value: T } | { _tag: 'absent' } | { _t
 export interface Any {
   /** The key of the annotation, such as `io.alienlabs.facet.compensation`. */
   readonly id: string;
-  /** The last part of the id, which is what a reader calls it. */
+  /** The last part of the id, which code and tests name it by. */
   readonly name: string;
+  /** What a reader calls it. */
+  readonly label: string;
   /** The type whose objects may carry it. */
   readonly of: Type.AnyEntity;
   readonly fieldNames: readonly string[];
@@ -51,18 +53,20 @@ export interface Facet<F extends Fields> extends Any {
 
 export type MakeProps<F extends Fields> = {
   id: string;
+  label: string;
   of: Type.AnyEntity;
   fields: F;
 };
 
 /** Declares a facet; the fields are those of a struct, which the facet makes itself. */
-export const make = <const F extends Fields>({ id, of, fields }: MakeProps<F>): Facet<F> => {
+export const make = <const F extends Fields>({ id, label, of, fields }: MakeProps<F>): Facet<F> => {
   const schema = Schema.Struct(fields);
   const annotation = Annotation.make({ id, schema });
   const decode = Schema.decodeUnknownSync(Schema.toType(schema));
   const facet: Facet<F> = {
     id,
     name: id.slice(id.lastIndexOf('.') + 1),
+    label,
     of,
     fields,
     fieldNames: Object.keys(fields),

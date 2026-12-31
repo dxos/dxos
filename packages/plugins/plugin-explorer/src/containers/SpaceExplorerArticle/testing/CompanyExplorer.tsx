@@ -113,9 +113,9 @@ export const CompanyExplorer = ({
         </Flex>
         <Tabs.List classNames='shrink-0'>
           {TABS.map(({ value, label, subtext, icon }) => (
-            <Tabs.Trigger key={value} value={value} classNames='h-auto py-1' data-testid={`company.tab.${value}`}>
+            <Tabs.Trigger key={value} value={value} data-testid={`company.tab.${value}`}>
               <Icon.Icon icon={icon} />
-              <span className='flex flex-col items-start leading-tight'>
+              <span className='flex items-baseline gap-1.5'>
                 <span>{label}</span>
                 <span className='text-xs font-normal text-fg-subtle'>{subtext}</span>
               </span>
@@ -123,27 +123,36 @@ export const CompanyExplorer = ({
           ))}
         </Tabs.List>
         <div className='grow' />
-        {reader && (
-          <span className='shrink-0 text-xs text-fg-subtle' data-testid='company.visible'>
-            {reader.seeded.visible} of {reader.seeded.total} objects
-            {reader.seeded.withheld > 0 ? ` · ${reader.seeded.withheld} facets withheld` : ''}
-          </span>
-        )}
         <Flex gap='sm' align='center' classNames='shrink-0' data-testid='company.view-as'>
-          <span className='whitespace-nowrap text-xs text-fg-subtle'>View as</span>
-          {actor ? <ActorAvatar actor={actor} size='sm' /> : <Icon.Icon icon='ph--eye--regular' />}
-          <Select.Root
-            items={items}
-            value={[actorId ?? EVERYTHING]}
-            onValueChange={({ value }) => handleActor(value[0] === EVERYTHING ? undefined : value[0])}
-          >
-            <Select.Trigger aria-label='View as' data-testid='company.reader' />
-            <Select.Content>
-              {items.map((item) => (
-                <Select.Item key={item.value} item={item} />
-              ))}
-            </Select.Content>
-          </Select.Root>
+          {reader && (
+            <span className='whitespace-nowrap text-sm text-fg-subtle' data-testid='company.visible'>
+              {reader.seeded.visible} of {reader.seeded.total} objects
+              {reader.seeded.withheld > 0 ? ` · ${reader.seeded.withheld} facets withheld` : ''}
+            </span>
+          )}
+          <span className='whitespace-nowrap ps-2 text-sm text-fg-subtle'>View as</span>
+          <span className='flex items-center gap-1 rounded-md bg-input-surface ps-2'>
+            {actor ? <ActorAvatar actor={actor} size='sm' /> : <Icon.Icon icon='ph--eye--regular' />}
+            <Select.Root
+              items={items}
+              value={[actorId ?? EVERYTHING]}
+              onValueChange={({ value }) => handleActor(value[0] === EVERYTHING ? undefined : value[0])}
+            >
+              <Select.Trigger aria-label='View as' classNames='bg-transparent' data-testid='company.reader' />
+              <Select.Content>
+                {items.map((item) => {
+                  const entry = findActor(item.value);
+                  return (
+                    <Select.Item key={item.value} item={item}>
+                      {entry ? <ActorAvatar actor={entry} size='sm' /> : <Icon.Icon icon='ph--eye--regular' />}
+                      <Select.ItemText>{item.label}</Select.ItemText>
+                      <Select.ItemIndicator />
+                    </Select.Item>
+                  );
+                })}
+              </Select.Content>
+            </Select.Root>
+          </span>
           {actor && (
             <Tag.Tag hue={actor.kind === 'person' ? 'sky' : actor.kind === 'agent' ? 'violet' : 'amber'}>
               {KIND_LABELS[actor.kind]}

@@ -67,11 +67,9 @@ export const ActorAvatar = ({ actor, size = 'sm', partial }: ActorAvatarProps) =
 );
 
 const MOUNT_ICONS = new Map(MOUNTS.map(({ name, icon }) => [name, icon]));
+const MOUNT_LABELS = new Map(MOUNTS.map(({ name, label }) => [name, label]));
 
-/**
- * Where a value came from: the graph, or the mount's table and column. The mount is the tag's colour and glyph, so
- * that the table and column fit beside the value.
- */
+/** Where a value came from: the graph, or a service, whose table and column the tag gives on hover. */
 export const OriginTag = ({ origin }: { origin: Origin }) =>
   origin.kind === 'first-party' ? (
     <Tag.Tag hue={SYSTEM_HUES.graph} classNames='shrink-0' data-origin='first-party' title='Written in the graph'>
@@ -80,15 +78,12 @@ export const OriginTag = ({ origin }: { origin: Origin }) =>
   ) : (
     <Tag.Tag
       hue={SYSTEM_HUES[origin.mount] ?? 'neutral'}
-      classNames='min-w-0 gap-1'
+      classNames='shrink-0 gap-1'
       data-origin={origin.mount}
-      title={`Mount ${origin.mount} (${origin.source}), table ${origin.table}${origin.column ? `, column ${origin.column}` : ''}`}
+      title={`${origin.source}: table ${origin.table}${origin.column ? `, column ${origin.column}` : ''}`}
     >
       <Icon.Icon icon={MOUNT_ICONS.get(origin.mount) ?? 'ph--database--regular'} size='xs' classNames='shrink-0' />
-      <span className='truncate'>
-        {origin.table}
-        {origin.column ? `.${origin.column}` : ''}
-      </span>
+      <span>{MOUNT_LABELS.get(origin.mount) ?? origin.mount}</span>
     </Tag.Tag>
   );
 

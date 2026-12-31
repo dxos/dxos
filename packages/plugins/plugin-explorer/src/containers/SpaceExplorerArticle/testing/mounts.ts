@@ -65,6 +65,7 @@ const column = (field: string, name: string = field): FieldMapping => ({ kind: '
 export const DIRECTORY_MOUNT: Mount = {
   name: 'directory',
   label: 'Directory',
+  tag: 1,
   source: DIRECTORY_SOURCE,
   icon: 'ph--identification-card--regular',
   credential: 'directory-db',
@@ -115,6 +116,7 @@ const GITHUB_STATUS = { open: 'todo', closed: 'done' };
 export const GITHUB_MOUNT: Mount = {
   name: 'github',
   label: 'GitHub',
+  tag: 2,
   source: GITHUB_SOURCE,
   icon: 'ph--github-logo--regular',
   credential: 'github-app',
@@ -211,7 +213,6 @@ export const GITHUB_MOUNT: Mount = {
       resource: 'github:users',
       writable: false,
       fields: [column('login'), column('name'), column('avatarUrl')],
-      fallback: [column('fullName', 'name'), column('nickname', 'login')],
     },
   ],
 };
@@ -232,6 +233,7 @@ const LINEAR_PRIORITY = { 1: 'urgent', 2: 'high', 3: 'medium', 4: 'low' };
 export const LINEAR_MOUNT: Mount = {
   name: 'linear',
   label: 'Linear',
+  tag: 3,
   source: LINEAR_SOURCE,
   icon: 'ph--kanban--regular',
   credential: 'linear-key',
@@ -289,15 +291,15 @@ export const LINEAR_MOUNT: Mount = {
       resource: 'linear:users',
       writable: false,
       fields: [column('displayName'), column('admin')],
-      fallback: [column('nickname', 'displayName')],
     },
   ],
 };
 
-/** Slack: channels and what was said in them. */
+/** Slack: channels and what was said in them. A profile may name its owner in the directory. */
 export const SLACK_MOUNT: Mount = {
   name: 'slack',
   label: 'Slack',
+  tag: 4,
   source: SLACK_SOURCE,
   icon: 'ph--slack-logo--regular',
   credential: 'slack-bot',
@@ -334,23 +336,38 @@ export const SLACK_MOUNT: Mount = {
       facet: SlackProfile.id,
       of: PERSON,
       table: 'users',
-      keys: [{ source: SLACK_SOURCE, columns: ['id'] }],
+      keys: [
+        { source: SLACK_SOURCE, columns: ['id'] },
+        { source: DIRECTORY_SOURCE, columns: ['staffId'] },
+      ],
       resource: 'slack:users',
       writable: false,
       fields: [column('handle'), column('title'), column('timezone')],
-      fallback: [column('nickname', 'handle'), column('jobTitle', 'title')],
     },
   ],
 };
 
-/** The CRM, whose deals and notes take writes. */
+/** The CRM, whose deals and notes take writes. It keeps a job title of its own for some of its users. */
 export const CRM_MOUNT: Mount = {
   name: 'crm',
   label: 'CRM',
+  tag: 5,
   source: CRM_SOURCE,
   icon: 'ph--handshake--regular',
   credential: 'crm-oauth',
   types: [
+    {
+      typename: PERSON,
+      table: 'users',
+      keys: [{ source: CRM_SOURCE, columns: ['id'] }],
+      resource: 'crm:users',
+      writable: false,
+      fields: [
+        column('jobTitle', 'title'),
+        { kind: 'column', field: 'name', column: 'name', facet: CrmUser.id },
+        { kind: 'column', field: 'role', column: 'role', facet: CrmUser.id },
+      ],
+    },
     {
       typename: ORGANIZATION,
       table: 'companies',
@@ -415,24 +432,12 @@ export const CRM_MOUNT: Mount = {
       ],
     },
   ],
-  facets: [
-    {
-      facet: CrmUser.id,
-      of: PERSON,
-      table: 'users',
-      keys: [{ source: CRM_SOURCE, columns: ['id'] }],
-      resource: 'crm:users',
-      writable: false,
-      fields: [column('name'), column('role')],
-      fallback: [column('fullName', 'name')],
-    },
-  ],
 };
 
 const repositories = new Map(GITHUB_REPOSITORIES.map((repo) => [repo.id, repo]));
 const channels = new Map(SLACK_CHANNELS.map((channel) => [channel.id, channel]));
 
-/** The five mounts with their rows, in the order that decides which of two rows gives a field both have. */
+/** The five mounts with their rows. */
 export const SOURCES: readonly MountSource[] = [
   { mount: DIRECTORY_MOUNT, tables: { teams: DIRECTORY_TEAMS, people: DIRECTORY_PEOPLE } },
   {

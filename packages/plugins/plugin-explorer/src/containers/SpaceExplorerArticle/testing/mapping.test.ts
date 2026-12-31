@@ -11,6 +11,8 @@ import {
   type MountSource,
   type TypeMapping,
   assemble,
+  conflictValue,
+  firstKey,
   link,
   mapFacetRow,
   mapTypeRow,
@@ -50,16 +52,21 @@ const users: FacetMapping = {
   resource: 'code:users',
   writable: false,
   fields: [{ kind: 'column', field: 'login', column: 'login' }],
-  fallback: [
-    { kind: 'column', field: 'fullName', column: 'name' },
-    { kind: 'column', field: 'nickname', column: 'login' },
-  ],
 };
 
-const hr: Mount = { name: 'hr', label: 'HR', source: 'hr.example', icon: '', credential: 'hr', types: [people] };
+const hr: Mount = {
+  name: 'hr',
+  label: 'HR',
+  tag: 1,
+  source: 'hr.example',
+  icon: '',
+  credential: 'hr',
+  types: [people],
+};
 const code: Mount = {
   name: 'code',
   label: 'Code',
+  tag: 2,
   source: 'code.example',
   icon: '',
   credential: 'code',
@@ -194,12 +201,12 @@ describe('mapTypeRow', () => {
 });
 
 describe('mapFacetRow', () => {
-  test('gives a facet and one key, and holds the fields of the object apart as a fallback', ({ expect }) => {
+  test('gives a facet and its key, and no field of the object', ({ expect }) => {
     const part = mapFacetRow(code, users, { login: 'adaq', name: 'ada-on-code' });
     expect(part).toMatchObject({ typename: PERSON, kind: 'facet', resource: 'code:users' });
     expect(part.keys).toMatchObject([{ source: 'code.example', id: 'adaq' }]);
     expect(fieldsOf(part.facets[0].fields)).toEqual({ login: 'adaq' });
-    expect(fieldsOf(part.fields)).toEqual({ fullName: 'ada-on-code', nickname: 'adaq' });
+    expect(part.fields).toEqual([]);
   });
 });
 
@@ -223,16 +230,13 @@ describe('assemble and project', () => {
     expect(found.facets.map(({ facet }) => facet)).toEqual([PAY, ACCOUNT]);
   });
 
-  test("a type's own row gives a field before a facet row's fallback does, which fills only what is left", ({
-    expect,
-  }) => {
-    expect(fieldsOf(person('Ada Quill').fields)).toMatchObject({ fullName: 'Ada Quill', nickname: 'adaq' });
-  });
-
-  test('a facet row that matches no object makes one from its fallback fields', ({ expect }) => {
-    const ghost = person('Ghost Writer');
-    expect(ghost.keys.map(({ source, id }) => `${source}:${id}`)).toEqual(['code.example:ghost']);
-    expect(ghost.facets.map(({ facet }) => facet)).toEqual([ACCOUNT]);
+  test('a facet row that matches no object makes one with the facet, its key and no core fields', ({ expect }) => {
+    const ghost = assembled
+      .map((object) => project(object))
+      .find((object) => object?.keys.some(({ id }) => id === 'ghost'));
+    expect(ghost?.fields).toEqual([]);
+    expect(ghost?.keys.map(({ source, id }) => `${source}:${id}`)).toEqual(['code.example:ghost']);
+    expect(ghost?.facets.map(({ facet }) => facet)).toEqual([ACCOUNT]);
   });
 
   test('a facet the reader may not read is absent and named as withheld', ({ expect }) => {
@@ -247,14 +251,141 @@ describe('assemble and project', () => {
     expect(assembled.map((object) => project(object, access)).every((object) => object === undefined)).toBe(true);
   });
 
-  test("a reader of the facet row alone gets the object from its fallback, with that row's key", ({ expect }) => {
+  test("a reader of the facet row alone gets the facet and that row's key, and no core fields", ({ expect }) => {
     const access: Access = {
       part: (part) => part.resource === 'code:users',
       facet: (_, facet) => facet.resource === 'code:users',
     };
     const [ada] = assembled.map((object) => project(object, access));
-    expect(fieldsOf(ada?.fields ?? [])).toEqual({ fullName: 'ada-on-code', nickname: 'adaq' });
+    expect(ada?.fields).toEqual([]);
     expect(ada?.keys.map(({ source }) => source)).toEqual(['code.example']);
+  });
+});
+
+describe('conflicts', () => {
+  const KEY = 'hr.example';
+  /** A mount whose staff table gives a person a job title, found by the HR key. */
+  const titles = (name: string, tag: number): Mount => ({
+    name,
+    label: name,
+    tag,
+    source: `${name}.example`,
+    icon: '',
+    credential: name,
+    types: [
+      {
+        typename: PERSON,
+        table: 'staff',
+        keys: [
+          { source: `${name}.example`, columns: ['id'] },
+          { source: KEY, columns: ['hrId'] },
+        ],
+        resource: `${name}:staff`,
+        writable: false,
+        fields: [{ kind: 'column', field: 'jobTitle', column: 'title' }],
+      },
+    ],
+  });
+  const staff = (name: string, tag: number, title: string): MountSource => ({
+    mount: titles(name, tag),
+    tables: { staff: [{ id: `${name}-1`, hrId: 'p1', title }] },
+  });
+  const one = (given: readonly MountSource[], access?: Access) => {
+    const assembled = assemble(given);
+    if (assembled.length !== 1) {
+      throw new Error(`${assembled.length} objects`);
+    }
+    return project(assembled[0], access);
+  };
+
+  test('the mount of the lower tag gives the field, in whatever order the mounts are listed', ({ expect }) => {
+    const [first, second] = [staff('one', 1, 'Engineer'), staff('two', 2, 'Developer')];
+    for (const given of [
+      [first, second],
+      [second, first],
+    ]) {
+      const object = one(given);
+      expect(fieldsOf(object?.fields ?? [])).toEqual({ jobTitle: 'Engineer' });
+      expect(object?.conflicts).toHaveLength(1);
+      expect(object?.conflicts[0]).toMatchObject({ field: 'jobTitle', origin: { mount: 'two', column: 'title' } });
+      expect(object?.conflicts.map(conflictValue)).toEqual(['Developer']);
+    }
+  });
+
+  test('equal values are no conflict', ({ expect }) => {
+    expect(one([staff('one', 1, 'Engineer'), staff('two', 2, 'Engineer')])?.conflicts).toEqual([]);
+  });
+
+  test('a reader who may not read the value in use gets no other in its place', ({ expect }) => {
+    const access: Access = { part: ({ resource }) => resource === 'two:staff', facet: () => true };
+    const object = one([staff('one', 1, 'Engineer'), staff('two', 2, 'Developer')], access);
+    expect(object?.fields).toEqual([]);
+    expect(object?.conflicts.map(conflictValue)).toEqual(['Developer']);
+  });
+
+  test('a value the reader may not read is no conflict of theirs', ({ expect }) => {
+    const access: Access = { part: ({ resource }) => resource === 'one:staff', facet: () => true };
+    const object = one([staff('one', 1, 'Engineer'), staff('two', 2, 'Developer')], access);
+    expect(fieldsOf(object?.fields ?? [])).toEqual({ jobTitle: 'Engineer' });
+    expect(object?.conflicts).toEqual([]);
+  });
+
+  test('of several rows of a facet table the first by key id is the facet, and the others are conflicts', ({
+    expect,
+  }) => {
+    const accounts: Mount = {
+      ...code,
+      types: [],
+      facets: [
+        {
+          ...users,
+          keys: [
+            { source: 'code.example', columns: ['login'] },
+            { source: KEY, columns: ['hrId'] },
+          ],
+        },
+      ],
+    };
+    // As text, `a10` is before `a9`.
+    const rows = ['a9', 'b1', 'a10'].map((login) => ({ login, hrId: 'p1' }));
+    const object = one([{ mount: accounts, tables: { users: rows } }]);
+    expect(object?.facets.map(({ facet, fields }) => [facet, fieldsOf(fields)])).toEqual([[ACCOUNT, { login: 'a10' }]]);
+    expect(object?.conflicts.map(conflictValue)).toEqual([{ login: 'a9' }, { login: 'b1' }]);
+    expect(object?.conflicts[0]).toMatchObject({ facet: ACCOUNT, origin: { mount: 'code', table: 'users' } });
+  });
+
+  test('refs by two keys of one object are no conflict', ({ expect }) => {
+    const change = (name: string, tag: number, source: string, author: string): MountSource => ({
+      mount: {
+        ...titles(name, tag),
+        types: [
+          {
+            typename: 'example.type.change',
+            table: 'changes',
+            keys: [{ source: 'code.example', columns: ['id'] }],
+            resource: 'code',
+            writable: false,
+            fields: [{ kind: 'ref', field: 'author', columns: ['author'], target: PERSON, source }],
+          },
+        ],
+      },
+      tables: { changes: [{ id: 'c1', author }] },
+    });
+    const conflictsWith = (login: string) =>
+      link(
+        assemble([...sources, change('three', 3, 'code.example', 'adaq'), change('four', 4, 'hr.example', login)]).map(
+          (object) => project(object),
+        ),
+      ).flatMap((object) => object?.conflicts ?? []);
+    expect(conflictsWith('p1')).toEqual([]);
+    expect(conflictsWith('p2').map(conflictValue)).toEqual([{ source: 'hr.example', id: 'p2' }]);
+  });
+
+  test('the first key is that of the mount of the lowest tag that has a row for the object', ({ expect }) => {
+    const [ada] = assemble([...sources].reverse()).filter(({ parts }) => parts.some(({ tag }) => tag === 1));
+    expect(firstKey(ada)).toEqual({ source: 'hr.example', id: expect.stringMatching(/^p/) });
+    const [alone] = assemble(sources.slice(1)).filter(({ typename }) => typename === PERSON);
+    expect(firstKey(alone)).toEqual({ source: 'code.example', id: 'adaq' });
   });
 });
 

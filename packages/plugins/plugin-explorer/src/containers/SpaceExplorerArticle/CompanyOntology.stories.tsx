@@ -104,13 +104,13 @@ const browse = async (canvasElement: HTMLElement, typename: string) => {
   };
 };
 
-/** Chooses a person in the browser, which fills the item view. */
+/** Chooses the person whose card reads so in the browser, which fills the item view under the title. */
 const choosePerson =
-  (name: RegExp): Play =>
+  (card: RegExp, title: RegExp = card): Play =>
   async ({ canvasElement }) => {
     const { canvas, open } = await browse(canvasElement, PERSON);
-    await open(0, name);
-    await waitFor(() => expect(canvas.getByTestId('company.item.title')).toHaveTextContent(name), LOAD);
+    await open(0, card);
+    await waitFor(() => expect(canvas.getByTestId('company.item.title')).toHaveTextContent(title), LOAD);
     await waitFor(() => expect(canvas.getAllByTestId('company.neighbour').length).toBeGreaterThan(0), LOAD);
   };
 
@@ -120,6 +120,35 @@ const choosePerson =
  */
 export const Explorer: Story = {
   play: choosePerson(/Omar Haddad/),
+};
+
+/**
+ * A person two systems disagree on: the CRM has another job title for him than the directory, and two Slack accounts
+ * name him as their owner. Each shows the value in use and the one that is not, with where both came from.
+ */
+export const Conflicts: Story = {
+  play: async (context) => {
+    await choosePerson(/Dario Kessler/)(context);
+    const open = async (name: string) => {
+      const conflict = context.canvasElement.querySelector<HTMLElement>(
+        `[data-testid="company.item.conflict"][data-conflict="${name}"]`,
+      );
+      invariant(conflict, `no conflict on ${name}`);
+      await userEvent.click(within(conflict).getByTestId('company.item.conflict.toggle'));
+      return within(conflict).findByTestId('company.item.conflict.values');
+    };
+    const title = await open('jobTitle');
+    await expect(title).toHaveTextContent(/in useHead of SalesDirectory/);
+    await expect(title).toHaveTextContent(/not usedVP Sales, AmericasCRM/);
+    const profile = await open('slackProfile');
+    await expect(profile).toHaveTextContent(/in usedario/);
+    await expect(profile).toHaveTextContent(/not useddkessler/);
+  },
+};
+
+/** A person only GitHub knows: a facet and a key and no field, called by the name the facet has. */
+export const FacetOnly: Story = {
+  play: choosePerson(/idrisb/, /Idris Bekele/),
 };
 
 /** The thirteen types and the one relation, each with the systems that feed it and the faces of those who read it. */

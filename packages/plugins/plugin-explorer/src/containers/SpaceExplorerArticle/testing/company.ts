@@ -2,9 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Obj, Type } from '@dxos/echo';
+import * as Effect from 'effect/Effect';
+
+import { type Obj, Type } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { Channel, Message, Organization, Person, PullRequest, Repo, Task } from '@dxos/types';
 
+import { identify } from './identity.ts';
 import { type Assembled, FIRST_PARTY, type Key, type Part, assemble } from './mapping.ts';
 import { CRM_SOURCE, DIRECTORY_SOURCE, MOUNTS, SOURCES } from './mounts.ts';
 import {
@@ -139,10 +143,11 @@ export const REVIEWED: readonly { typename: string; key: Key; on: string }[] = [
 export type CompanyObject = Assembled & { id: Obj.ID };
 
 /** The whole company, assembled once, so that a grant can name an object by id. */
-export const COMPANY: readonly CompanyObject[] = assemble(SOURCES, NATIVE).map((object) => ({
-  ...object,
-  id: Obj.ID.random(),
-}));
+export const COMPANY: readonly CompanyObject[] = await EffectEx.runPromise(
+  Effect.forEach(assemble(SOURCES, NATIVE), (object) =>
+    identify(object).pipe(Effect.map((id): CompanyObject => ({ ...object, id }))),
+  ),
+);
 
 /** The object of a type that carries the key. */
 export const findObject = (typename: string, { source, id }: Key): CompanyObject | undefined =>

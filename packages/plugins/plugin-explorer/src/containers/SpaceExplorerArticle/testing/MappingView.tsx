@@ -65,6 +65,7 @@ const EXAMPLE = 'emp_omar';
 /** The directory's mapping of its one table of people, as it is written in the mount. */
 const DIRECTORY_SNIPPET = {
   mount: DIRECTORY_MOUNT.name,
+  tag: DIRECTORY_MOUNT.tag,
   source: DIRECTORY_MOUNT.source,
   ...DIRECTORY_MOUNT.types.find(({ table }) => table === 'people'),
 };
@@ -72,6 +73,7 @@ const DIRECTORY_SNIPPET = {
 /** GitHub's mapping of its table of users, which names no column of any other system. */
 const GITHUB_SNIPPET = {
   mount: GITHUB_MOUNT.name,
+  tag: GITHUB_MOUNT.tag,
   source: GITHUB_MOUNT.source,
   ...GITHUB_MOUNT.facets?.find(({ table }) => table === 'users'),
 };
