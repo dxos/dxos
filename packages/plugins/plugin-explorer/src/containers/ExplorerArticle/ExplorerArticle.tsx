@@ -69,9 +69,11 @@ export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph> & 
   db?: Database.Database;
   /** Keys the view state that is kept, for a graph whose own id does not last. */
   viewStateId?: string;
+  /** A short label on a type's box in the ontology view, by typename. */
+  badges?: Readonly<Record<string, string>>;
 };
 
-export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateId }: ExplorerArticleProps) => {
+export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateId, badges }: ExplorerArticleProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [graph] = useObject(subject);
   // The saved query decides which objects are in the graph; a typed query only greys out the rest.
@@ -301,6 +303,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
             db={db}
             scope={scope}
             classNames='dx-base-surface h-full'
+            badges={badges}
             home={home}
             search={search}
             view={view.schema}

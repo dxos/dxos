@@ -8,9 +8,9 @@ import { type Database, Filter, Query } from '@dxos/echo';
 
 import { Graph } from '#types';
 
-import { ExplorerArticle } from '../ExplorerArticle/ExplorerArticle.tsx';
+import { ExplorerArticle, type ExplorerArticleProps } from '../ExplorerArticle/ExplorerArticle.tsx';
 
-export type SpaceExplorerArticleProps = {
+export type SpaceExplorerArticleProps = Pick<ExplorerArticleProps, 'badges'> & {
   role: string;
   attendableId: string;
   db?: Database.Database;
@@ -20,13 +20,22 @@ export type SpaceExplorerArticleProps = {
  * The explorer of a whole space: an {@link ExplorerArticle} over a Graph that is made here and stored nowhere, so a
  * space can be explored before anyone creates a Graph in it.
  */
-export const SpaceExplorerArticle = ({ role, attendableId, db }: SpaceExplorerArticleProps) => {
+export const SpaceExplorerArticle = ({ role, attendableId, db, badges }: SpaceExplorerArticleProps) => {
   const graph = useMemo(() => Graph.make({ query: { raw: '', ast: Query.select(Filter.everything()).ast } }), [db]);
   if (!db) {
     return null;
   }
 
-  return <ExplorerArticle role={role} attendableId={attendableId} subject={graph} db={db} viewStateId={attendableId} />;
+  return (
+    <ExplorerArticle
+      role={role}
+      attendableId={attendableId}
+      subject={graph}
+      db={db}
+      viewStateId={attendableId}
+      badges={badges}
+    />
+  );
 };
 
 SpaceExplorerArticle.displayName = 'SpaceExplorerArticle';
