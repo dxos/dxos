@@ -18,7 +18,7 @@ import { Person } from '@dxos/types';
 import {
   type AccessModel,
   type Actor,
-  type Group,
+  type Resource,
   SERVICE_PERMISSIONS,
   type ServiceName,
   check,
@@ -39,7 +39,7 @@ export type ServiceOperation = {
   effect: 'read' | 'write';
   /** The argument that names what the call is about, which the requirements read their subject from. */
   argument: string;
-  /** The start of the ids of the groups whose space the argument may lie in, such as `github:repo:`. */
+  /** The start of the ids of the resources the argument may name, such as `github:repo:`. */
   resources: string;
   /** The definition that carries the requirements, as any operation's does. */
   operation: Operation.Definition.Any;
@@ -181,9 +181,9 @@ export const operations = (source?: string): readonly ServiceOperation[] =>
 export const findOperation = (mount: string, name: string): ServiceOperation | undefined =>
   OPERATIONS.find((operation) => operation.mount === mount && operation.name === name);
 
-/** The groups whose space an operation's argument may lie in. */
-export const resourcesOf = (model: AccessModel, { resources }: ServiceOperation): Group[] =>
-  model.groups.filter(({ id }) => id.startsWith(resources));
+/** The resources an operation's argument may name. */
+export const resourcesOf = (model: AccessModel, { resources }: ServiceOperation): Resource[] =>
+  model.resources.filter(({ id }) => id.startsWith(resources));
 
 //
 // Credentials. A mount names the one it is called with; nothing else refers to a credential.
@@ -237,9 +237,9 @@ export type Call = {
 export const explain = (model: AccessModel, caller: Actor, operation: ServiceOperation, resource: string): Call => {
   const requirements = operation.requires.map((requirement) => ({
     requirement,
-    result: check(model, caller, requirement, { group: resource }, operation.argument),
+    result: check(model, caller, requirement, { resource }, operation.argument),
   }));
-  const data = explainData(model, caller, operation.effect, { group: resource, ...operation.data });
+  const data = explainData(model, caller, operation.effect, { resource, ...operation.data });
   const mount = MOUNTS.find(({ name }) => name === operation.mount);
   const answers = [...requirements.map(({ result }) => result), data];
   return {

@@ -191,10 +191,10 @@ type Actor
 
 ```mdl
 type Group
-  desc: The group of the permission package.
+  desc: A collection of actors and of other groups. HALO owns it. A group is not a space, and no service gives it.
   fields:
     id: string
-    members: Actor[]
+    members: (Actor | Group)[]
 ```
 
 ```mdl
@@ -214,6 +214,10 @@ feat F-4: Data permissions control all data
   req F-4.2: A grant has a scope: a type, a resource of a system, a facet, or one object.
   req F-4.3: An actor holds a grant directly, through a group, or from the person that an agent acts for.
   req F-4.4: Access has groups. Access has no roles.
+  req F-4.6: A grant to a group applies to each member of the group, and to each member of a group in it.
+  req F-4.8: HALO owns each group. A group can hold grants in more than one service. A service does not make a group.
+  req F-4.9: A resource of a service has no group of its own. A grant with that resource as its scope gives access to it.
+  req F-4.7: A group is a principal of its own. A group is not a space, and a space is not a group.
   req F-4.5: The check of the permission package makes each access decision.
 ```
 
@@ -598,4 +602,40 @@ decision D-27: The id is a hash of the typename and the first key of the object.
   why: The `hash` id of a row is a hash of the mount, the table and the key. A key source and a typename replace the mount and the table, so the id does not use the layout of a system.
   rejected:
     - A hash of all the keys: the id changes when a system adds a key.
+```
+
+```mdl
+decision D-28: A group is a collection of actors or of other groups. A permission can go to the whole group, and then each member can use it. A group is not a space.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [Group, F-4.6, F-4.7]
+```
+
+```mdl
+decision D-29: A group is a principal of its own kind, and the check follows membership through groups in groups. Fills in [D-28].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Group, F-4.5, F-4.7]
+  why: The permission package has identity and space principals only, and membership there is a fact about one space. A group principal lets one grant name a team, and a team can be in the group of a resource.
+  rejected:
+    - A space that stands for each group: a group then holds grants only on its own space and cannot be in another group.
+```
+
+```mdl
+decision D-30: A group is a first-order object that HALO owns. A group spans services. A group does not come from a service.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [Group, F-4.8]
+```
+
+```mdl
+decision D-31: A resource of a service has no group. A grant to a HALO group or to an actor, with the resource as its scope, gives access to the resource. Fills in [D-30].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [AccessGrant, F-4.2, F-4.9]
+  why: The members of a repository or a channel in a service are facts of that service. In HALO the same access is a grant, so one group can hold grants in many services.
+  rejected:
+    - A group for each resource, with members from the service: the group then comes from a service.
 ```

@@ -7,7 +7,17 @@
 
 import { Check } from '@dxos/permission';
 
-import { type AccessModel, type Actor, type Target, explain, facetTarget, partTarget, readAccess } from './access.ts';
+import {
+  type AccessModel,
+  type Actor,
+  GRAPH,
+  type Scope,
+  type Target,
+  explain,
+  facetTarget,
+  partTarget,
+  readAccess,
+} from './access.ts';
 import { COMPANY, type CompanyObject } from './company.ts';
 import { EVERYTHING, type Linked, type MappedField, type Origin, type Part, link, project } from './mapping.ts';
 
@@ -167,7 +177,7 @@ export const fieldWritable = (
   origin: Origin,
 ): Writable => {
   const part = partOf(object, origin, ({ fields }) => fields.some(({ path }) => path.split('.')[0] === field));
-  return writable(model, actor, origin, part ? partTarget(object, part) : { group: 'graph', id: object.id });
+  return writable(model, actor, origin, part ? partTarget(object, part) : { resource: GRAPH, id: object.id });
 };
 
 /** The target a facet of an object is, for a check; undefined where no source gave the object that facet. */
@@ -183,22 +193,24 @@ export const facetWritable = (
   object: CompanyObject,
   facet: string,
   origin: Origin,
-): Writable => writable(model, actor, origin, facetTargetOf(object, facet) ?? { group: 'graph', id: object.id });
+): Writable => writable(model, actor, origin, facetTargetOf(object, facet) ?? { resource: GRAPH, id: object.id });
 
-/** The groups whose space holds some part of an object of the type, which are the scopes a reader of it needs. */
+/** The resources that hold some part of an object of the type, which are the scopes a reader of it needs. */
 export const resourcesOf = (typename: string): string[] => [
   ...new Set(
     COMPANY.filter((object) => object.typename === typename).flatMap(({ parts }) =>
-      parts.filter(({ kind }) => kind !== 'facet').map(({ resource }) => resource ?? 'graph'),
+      parts.filter(({ kind }) => kind !== 'facet').map(({ resource }) => resource ?? GRAPH),
     ),
   ),
 ];
 
-/** The type most of whose objects lie in a group's space, which is where a link from a scope leads. */
-export const typeOfResource = (group: string): string | undefined => {
+/** The type most of whose objects lie in a resource, which is where a link from a scope leads. */
+export const typeOfResource = (resource: string): string | undefined => {
   const counts = new Map<string, number>();
   for (const { typename, parts } of COMPANY) {
-    if (parts.some((part) => (part.resource ?? 'graph') === group || part.facets.some((f) => f.resource === group))) {
+    if (
+      parts.some((part) => (part.resource ?? GRAPH) === resource || part.facets.some((f) => f.resource === resource))
+    ) {
       counts.set(typename, (counts.get(typename) ?? 0) + 1);
     }
   }
@@ -207,3 +219,19 @@ export const typeOfResource = (group: string): string | undefined => {
 
 /** What the object of that id is called, as one who reads everything has it. */
 export const nameOf = (model: AccessModel, id: string): string => titleIn(viewOf(model), id) ?? id;
+
+/** Where the Ontology tab is asked to go: a type's objects, or one of them. */
+export type Goto = { typename: string; id?: string };
+
+/** Where in the ontology a scope leads: to its object, or to the type it is of or has most of. */
+export const gotoOf = (scope: Scope): Goto | undefined => {
+  if (scope.kind === 'type') {
+    return { typename: scope.typename };
+  }
+  if (scope.kind === 'object') {
+    const object = companyObject(scope.object);
+    return object && { typename: object.typename, id: object.id };
+  }
+  const typename = typeOfResource(scope.resource);
+  return typename === undefined ? undefined : { typename };
+};

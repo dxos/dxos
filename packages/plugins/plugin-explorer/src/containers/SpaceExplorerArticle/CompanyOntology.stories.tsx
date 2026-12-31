@@ -229,6 +229,17 @@ export const Access: Story = {
 
 export const AccessAsEngineer: Story = {
   args: { tab: 'access', actor: 'emp_omar' },
+  play: async ({ canvasElement }) => {
+    const permissions = await within(canvasElement).findByTestId('company.access.permissions', undefined, LOAD);
+    const pill = within(permissions)
+      .getAllByTestId('company.access.scope')
+      .find((element) => element.textContent?.includes('#general'));
+    invariant(pill, 'no grant on the general channel');
+    await userEvent.hover(pill);
+    const card = await within(document.body).findByTestId('company.access.grant');
+    await expect(card).toHaveTextContent(/Through group Engineering, in group Alien Labs/);
+    await expect(card).toHaveTextContent('/service/slack/write');
+  },
 };
 
 export const AccessAsPeopleOperations: Story = {
@@ -247,6 +258,39 @@ export const AccessAsAgent: Story = {
       }, LOAD);
     await expect(await operation('readDeal')).toHaveAttribute('data-permitted', 'true');
     await expect(await operation('updateDealStage')).toHaveAttribute('data-permitted', 'false');
+  },
+};
+
+/** A resource says which groups it was given to, and a group what it was given across the services. */
+export const AccessGroups: Story = {
+  args: { tab: 'access' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTestId('company.access.section.services', undefined, LOAD));
+    const holder = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>(
+        '[data-resource="github:repo:9005"] [data-holder="engineering"]',
+      );
+      invariant(found, 'the private repository is not given to Engineering');
+      return found;
+    }, LOAD);
+    await userEvent.click(holder);
+    await expect(canvas.getByTestId('company.access.group')).toHaveTextContent('Engineering');
+    await expect(
+      within(canvas.getByTestId('company.access.members')).getAllByTestId('company.access.member'),
+    ).toHaveLength(7);
+    const given = within(canvas.getByTestId('company.access.given')).getByTestId('company.access.permissions');
+    await expect(
+      [...given.querySelectorAll<HTMLElement>('[data-system]')].map(({ dataset }) => dataset.system),
+    ).toEqual(['github', 'linear', 'slack']);
+    const [company] = within(canvas.getByTestId('company.access.parents')).getAllByTestId(
+      'company.access.member-group',
+    );
+    await userEvent.click(company);
+    await expect(canvas.getByTestId('company.access.group')).toHaveTextContent('Alien Labs');
+    await expect(
+      within(canvas.getByTestId('company.access.members')).getAllByTestId('company.access.member-group'),
+    ).toHaveLength(5);
   },
 };
 

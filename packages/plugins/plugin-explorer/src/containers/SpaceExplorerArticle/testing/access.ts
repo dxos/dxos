@@ -3,8 +3,8 @@
 //
 
 // Who may read and write what of the company, as grants of @dxos/permission that its own `check` decides.
-// A group is what the package has for one: a space that stands for its members. Each thing a system grants access to
-// (a repository, a channel, a pipeline, the compensation columns) is such a space.
+// A grant goes to an actor or to a group, and is on a resource: a thing a system grants access to, such as a repository,
+// a channel, a pipeline or the compensation columns.
 
 import * as Effect from 'effect/Effect';
 
@@ -16,19 +16,16 @@ import { Person } from '@dxos/types';
 import { type CompanyObject, findObject } from './company.ts';
 import { TODAY } from './credentials.ts';
 import {
-  CRM_PIPELINE_MEMBERS,
   CRM_PIPELINES,
   DIRECTORY_PEOPLE,
-  DIRECTORY_TEAMS,
-  GITHUB_COLLABORATORS,
   GITHUB_ORGS,
   GITHUB_REPOSITORIES,
-  LINEAR_TEAM_MEMBERS,
   LINEAR_TEAMS,
-  SLACK_CHANNEL_MEMBERS,
   SLACK_CHANNELS,
 } from './data.ts';
+import { ACCESS, type Group, GROUPS } from './halo.ts';
 import { type Access, type MappedFacet, type Part } from './mapping.ts';
+import { actorsIn, groupSource, pathsFrom } from './membership.ts';
 import { DIRECTORY_SOURCE } from './mounts.ts';
 import { Compensation, Team } from './types.ts';
 
@@ -84,7 +81,7 @@ export const isDataPermission = ({ command }: Permission.Definition): boolean =>
 export const isReadPermission = ({ command }: Permission.Definition): boolean => /\/read(\/|$)/.test(command);
 
 //
-// Actors and groups.
+// Actors, groups and resources.
 //
 
 export type ActorKind = 'person' | 'agent' | 'service';
@@ -103,130 +100,49 @@ export type Actor = {
 
 export type SystemName = 'directory' | 'github' | 'linear' | 'slack' | 'crm' | 'graph';
 
-/**
- * A group: a space that stands for its members, which is the one notion of a group the permission package has.
- * What the group may reach is what lies in its space, so each group is also the scope of its grants.
- */
-export type Group = {
-  /** The id of the source resource the group is the audience of, such as `github:repo:3`. */
+const groupById = new Map(GROUPS.map((entry) => [entry.id, entry]));
+
+export const findGroup = (id: string | undefined): Group | undefined => (id ? groupById.get(id) : undefined);
+
+/** A thing a system grants access to: a repository, a channel, a team's issues, a pipeline, a table of people. */
+export type Resource = {
+  /** What a mapping says governs a row, such as `github:repo:3`. */
   id: string;
   name: string;
   system: SystemName;
-  /** What makes someone a member. */
-  basis: string;
-  spaceId: string;
-  principal: Principal.Principal;
-  /** Actor ids. */
-  members: readonly string[];
 };
 
-/** The group that holds what is written in the graph itself. */
+/** The resource that holds what is written in the graph itself. */
 export const GRAPH = 'graph';
 const STAFF = 'directory:staff';
 const HR = 'directory:hr';
 
-/** What the package asks of a member; it is never read, since no policy here names a role. */
-const MEMBER = 'member';
+const resource = (id: string, name: string, system: SystemName): Resource => ({ id, name, system });
 
-const spaceIdOf = (id: string): string => id.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-
-const group = (id: string, name: string, system: SystemName, basis: string, members: readonly string[]): Group => {
-  const spaceId = spaceIdOf(id);
-  return { id, name, system, basis, spaceId, principal: Principal.space(spaceId), members: [...new Set(members)] };
-};
-
-const person = (column: 'githubLogin' | 'slackId' | 'linearId' | 'crmId', handles: readonly string[]): string[] =>
-  DIRECTORY_PEOPLE.filter((row) => handles.some((handle) => row[column] === handle)).map(({ id }) => id);
-
-const holders = (column: 'githubLogin' | 'slackId' | 'linearId' | 'crmId'): string[] =>
-  DIRECTORY_PEOPLE.filter((row) => row[column] !== null).map(({ id }) => id);
-
-const staff = DIRECTORY_PEOPLE.map(({ id }) => id);
-
-export const GROUPS: readonly Group[] = [
-  group(GRAPH, 'Alien Labs graph', 'graph', 'Everyone in the directory', staff),
-  group(STAFF, 'Staff directory', 'directory', 'Everyone in the directory', staff),
-  group(
-    HR,
-    'Compensation',
-    'directory',
-    'The People Operations team',
-    DIRECTORY_PEOPLE.filter(({ teamId }) => teamId === 'team_people').map(({ id }) => id),
+export const RESOURCES: readonly Resource[] = [
+  resource(GRAPH, 'Alien Labs graph', 'graph'),
+  resource(STAFF, 'Staff directory', 'directory'),
+  resource(HR, 'Payroll', 'directory'),
+  ...GITHUB_ORGS.map(({ login, name }) => resource(`github:org:${login}`, `${name} organization`, 'github')),
+  resource('github:users', 'GitHub members', 'github'),
+  ...GITHUB_REPOSITORIES.map(({ id, orgLogin, name }) =>
+    resource(`github:repo:${id}`, `${orgLogin}/${name}`, 'github'),
   ),
-  ...DIRECTORY_TEAMS.map((team) =>
-    group(
-      `team:${team.id}`,
-      `${team.name} team`,
-      'directory',
-      'The team in the directory',
-      DIRECTORY_PEOPLE.filter(({ teamId }) => teamId === team.id).map(({ id }) => id),
-    ),
-  ),
-  ...GITHUB_ORGS.map((org) => group(`github:org:${org.login}`, org.name, 'github', 'Public: everyone', staff)),
-  group('github:users', 'GitHub members', 'github', 'Has a GitHub account', holders('githubLogin')),
-  ...GITHUB_REPOSITORIES.map((repo) =>
-    group(
-      `github:repo:${repo.id}`,
-      `${repo.orgLogin}/${repo.name}`,
-      'github',
-      repo.private ? 'Collaborator of the private repository' : 'Public repository: everyone',
-      repo.private
-        ? person(
-            'githubLogin',
-            GITHUB_COLLABORATORS.filter(({ repoId }) => repoId === repo.id).map(({ login }) => login),
-          )
-        : staff,
-    ),
-  ),
-  group('linear:users', 'Linear workspace', 'linear', 'Has a Linear seat', holders('linearId')),
-  ...LINEAR_TEAMS.map((team) =>
-    group(
-      `linear:team:${team.id}`,
-      `${team.key} · ${team.name}`,
-      'linear',
-      team.private ? 'Member of the private team' : 'Open team: every Linear seat',
-      team.private
-        ? person(
-            'linearId',
-            LINEAR_TEAM_MEMBERS.filter(({ teamId }) => teamId === team.id).map(({ userId }) => userId),
-          )
-        : holders('linearId'),
-    ),
-  ),
-  group('slack:users', 'Slack workspace', 'slack', 'Has a Slack account', holders('slackId')),
-  ...SLACK_CHANNELS.map((channel) =>
-    group(
-      `slack:channel:${channel.id}`,
-      `#${channel.name}`,
-      'slack',
-      channel.isPrivate ? 'Member of the private channel' : 'Public channel: every Slack account',
-      channel.isPrivate
-        ? person(
-            'slackId',
-            SLACK_CHANNEL_MEMBERS.filter(({ channelId }) => channelId === channel.id).map(({ userId }) => userId),
-          )
-        : holders('slackId'),
-    ),
-  ),
-  group('crm:users', 'CRM users', 'crm', 'Has a CRM seat', holders('crmId')),
-  group('crm:accounts', 'Companies and contacts', 'crm', 'Has a CRM seat', holders('crmId')),
-  ...CRM_PIPELINES.map((pipeline) =>
-    group(
-      `crm:pipeline:${pipeline.id}`,
-      `${pipeline.name} pipeline`,
-      'crm',
-      'Member of the pipeline',
-      person(
-        'crmId',
-        CRM_PIPELINE_MEMBERS.filter(({ pipelineId }) => pipelineId === pipeline.id).map(({ userId }) => userId),
-      ),
-    ),
-  ),
+  resource('linear:users', 'Linear members', 'linear'),
+  ...LINEAR_TEAMS.map(({ id, key, name }) => resource(`linear:team:${id}`, `${key} · ${name}`, 'linear')),
+  resource('slack:users', 'Slack members', 'slack'),
+  ...SLACK_CHANNELS.map(({ id, name }) => resource(`slack:channel:${id}`, `#${name}`, 'slack')),
+  resource('crm:users', 'CRM users', 'crm'),
+  resource('crm:accounts', 'Companies and contacts', 'crm'),
+  ...CRM_PIPELINES.map(({ id, name }) => resource(`crm:pipeline:${id}`, `${name} pipeline`, 'crm')),
 ];
 
-const groupById = new Map(GROUPS.map((entry) => [entry.id, entry]));
+const resourceById = new Map(RESOURCES.map((entry) => [entry.id, entry]));
 
-export const findGroup = (id: string): Group | undefined => groupById.get(id);
+export const findResource = (id: string): Resource | undefined => resourceById.get(id);
+
+/** The role a signer must claim, though access has no roles. */
+const MEMBER = 'member';
 
 const identityOf = (id: string): Principal.Principal =>
   Principal.identity(`did:halo:${id.replace(/[^A-Za-z0-9]/g, '').toUpperCase()}`);
@@ -271,47 +187,61 @@ const actorById = new Map(ACTORS.map((actor) => [actor.id, actor]));
 
 export const findActor = (id: string | undefined): Actor | undefined => (id ? actorById.get(id) : undefined);
 
-/** The groups an actor is a member of. */
-export const groupsOf = (actor: Actor): Group[] => GROUPS.filter(({ members }) => members.includes(actor.id));
+/** The groups an actor is in, directly or through other groups. */
+export const groupsOf = ({ id }: Actor): Group[] => {
+  const paths = pathsFrom(GROUPS, id);
+  return GROUPS.filter((entry) => paths.has(entry.id));
+};
+
+/** The actors in a group, directly or through the groups in it. */
+export const membersOf = ({ id }: Group): Actor[] => actorsIn(GROUPS, id).flatMap((member) => findActor(member) ?? []);
 
 //
 // Scopes and grants.
 //
 
-/** What a grant is about. Every scope lies in one group's space, since a grant's subject is a space or an object in it. */
+/** What a grant is about. Every scope lies in one resource, given by its id. */
 export type Scope =
-  /** Everything in the group's space: the objects and facets its source resource governs. */
-  | { kind: 'resource'; group: string }
-  /** The objects of one type in the space. */
-  | { kind: 'type'; group: string; typename: string }
-  /** One facet, of every object in the space. */
-  | { kind: 'facet'; group: string; facet: string }
+  /** Everything of the resource: its objects and facets. */
+  | { kind: 'resource'; resource: string }
+  /** The objects of one type in the resource. */
+  | { kind: 'type'; resource: string; typename: string }
+  /** One facet, of every object in the resource. */
+  | { kind: 'facet'; resource: string; facet: string }
   /** One object, or one facet of it. */
-  | { kind: 'object'; group: string; object: Obj.ID; facet?: string };
+  | { kind: 'object'; resource: string; object: Obj.ID; facet?: string };
 
-/** How an actor comes to hold a grant. */
+/** How an actor or a group comes to hold a grant. */
 export type Held =
   | { kind: 'direct' }
-  | { kind: 'group'; group: string }
-  /** Given by another actor out of what they hold, directly or through a group. */
+  /** By the groups it is in: the one it is a direct member of first, and the one the grant is made out to last. */
+  | { kind: 'group'; path: readonly string[] }
+  /** Given by another actor out of what they hold, directly or through the group the grant was made out to. */
   | { kind: 'delegation'; by: string; through?: string };
 
 /** What is known of a grant beside its payload: the package's `meta` is untyped, so it is kept here. */
 export type GrantInfo = {
   scope: Scope;
   definitions: readonly Permission.Definition[];
-  held: Held;
+  /** How the one the grant is made out to holds it. */
+  held: Exclude<Held, { kind: 'group' }>;
 };
 
-/** A grant an actor or a group holds. */
-export type Holding = GrantInfo & { grant: Grant.Grant };
+/** A grant as one actor or group holds it. */
+export type Holding = Omit<GrantInfo, 'held'> & { grant: Grant.Grant; held: Held };
 
 const PERSON = Type.getTypename(Person.Person);
 
-const spaceOf = (id: string): string => groupById.get(id)?.spaceId ?? spaceIdOf(id);
+/**
+ * The space a resource is in a subject. The package's subjects are spaces and the objects in them, and a resource is what
+ * contains objects here, so it takes the place of the space.
+ */
+const spaceOf = (resource: string): string => resource.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
 const subjectOf = (scope: Scope): Subject.Subject =>
-  scope.kind === 'object' ? Subject.object(spaceOf(scope.group), scope.object) : Subject.space(spaceOf(scope.group));
+  scope.kind === 'object'
+    ? Subject.object(spaceOf(scope.resource), scope.object)
+    : Subject.space(spaceOf(scope.resource));
 
 const policyOf = (scope: Scope): Policy.Policy => {
   switch (scope.kind) {
@@ -335,6 +265,7 @@ const AGENT_DAYS = 7;
 export type AccessModel = {
   actors: readonly Actor[];
   groups: readonly Group[];
+  resources: readonly Resource[];
   grants: readonly Grant.Grant[];
   info: ReadonlyMap<string, GrantInfo>;
   source: Check.GrantSource;
@@ -343,7 +274,7 @@ export type AccessModel = {
   answers: Map<string, Check.Result>;
 };
 
-/** Every grant of the company, derived from the membership tables of its systems. */
+/** Every grant of the company, from what HALO holds of its groups and actors. */
 export const buildAccess: Effect.Effect<AccessModel> = Effect.gen(function* () {
   const grants: Grant.Grant[] = [];
   const info = new Map<string, GrantInfo>();
@@ -355,16 +286,19 @@ export const buildAccess: Effect.Effect<AccessModel> = Effect.gen(function* () {
   const permissions = (definitions: readonly Permission.Definition[], scope: Scope) =>
     definitions.map(({ command }) => Permission.make({ subject: subjectOf(scope), command, policy: policyOf(scope) }));
 
-  /** A grant the group's space issues: to all its members when no actor is named. */
-  const root = Effect.fnUntraced(function* (scope: Scope, definitions: readonly Permission.Definition[], to?: Actor) {
-    const space = Principal.space(spaceOf(scope.group));
+  /** A grant the resource issues, as the owner of what is in it. */
+  const root = Effect.fnUntraced(function* (
+    scope: Scope,
+    definitions: readonly Permission.Definition[],
+    { principal }: Actor | Group,
+  ) {
     const grant = yield* Grant.make({
-      issuer: space,
-      audience: to?.principal ?? space,
+      issuer: Principal.space(spaceOf(scope.resource)),
+      audience: principal,
       permissions: permissions(definitions, scope),
       delegable: true,
     });
-    return add(grant, { scope, definitions, held: to ? { kind: 'direct' } : { kind: 'group', group: scope.group } });
+    return add(grant, { scope, definitions, held: { kind: 'direct' } });
   });
 
   /** What a person lends an agent out of a grant they hold: fewer permissions, and for a week. */
@@ -378,7 +312,7 @@ export const buildAccess: Effect.Effect<AccessModel> = Effect.gen(function* () {
     if (!held) {
       return undefined;
     }
-    const viaGroup = held.held.kind === 'group' ? held.held.group : undefined;
+    const viaGroup = GROUPS.find(({ principal }) => principal === parent.audience)?.id;
     const grant = yield* Grant.attenuate(
       [parent],
       {
@@ -388,7 +322,7 @@ export const buildAccess: Effect.Effect<AccessModel> = Effect.gen(function* () {
         ),
         expiresAt: Grant.inDays(AGENT_DAYS, NOW),
       },
-      // A grant a space holds is re-granted by one of its members, whom the package asks to sign.
+      // The issuer of what is lent out of a group's grant is the group, so its signer says which member lent it.
       { now: NOW, ...(viaGroup && { signer: { did: by.principal, role: MEMBER } }) },
     ).pipe(Effect.orDie);
     return add(grant, {
@@ -398,30 +332,43 @@ export const buildAccess: Effect.Effect<AccessModel> = Effect.gen(function* () {
     });
   });
 
-  /** What the members of a system's resource hold: the data, and the calls of the system's operations. */
-  const reads = ({ system }: Group) => [ReadData, ...(isService(system) ? [SERVICE_PERMISSIONS[system].read] : [])];
-  const writes = ({ system }: Group) => [WriteData, ...(isService(system) ? [SERVICE_PERMISSIONS[system].write] : [])];
-  const privateRepos = new Set(GITHUB_REPOSITORIES.filter((repo) => repo.private).map(({ id }) => `github:repo:${id}`));
-  /** The resources whose members may write. */
-  const writable = (id: string) =>
-    id === HR ||
-    id === GRAPH ||
-    privateRepos.has(id) ||
-    ['linear:team:', 'slack:channel:', 'crm:pipeline:'].some((prefix) => id.startsWith(prefix));
+  /** What a reader and a writer of a resource hold: the data, and the calls of the system's operations. */
+  const reads = ({ system }: Resource) => [ReadData, ...(isService(system) ? [SERVICE_PERMISSIONS[system].read] : [])];
+  const writes = ({ system }: Resource) => [
+    WriteData,
+    ...(isService(system) ? [SERVICE_PERMISSIONS[system].write] : []),
+  ];
 
   const held = new Map<string, Grant.Grant>();
-  for (const entry of GROUPS) {
-    const { id } = entry;
-    if (id === STAFF) {
-      // The directory is read type by type, so that a table added to it later is not read by default.
-      held.set(`${id}:person`, yield* root({ kind: 'type', group: id, typename: PERSON }, [ReadObject]));
-      yield* root({ kind: 'type', group: id, typename: Type.getTypename(Team) }, [ReadObject]);
-      held.set(`${id}:calls`, yield* root({ kind: 'resource', group: id }, [SERVICE_PERMISSIONS.directory.read]));
-    } else if (!id.startsWith('team:')) {
-      held.set(
-        id,
-        yield* root({ kind: 'resource', group: id }, [...reads(entry), ...(writable(id) ? writes(entry) : [])]),
-      );
+  const keyOf = (holder: string, id: string, part = '') => `${holder} ${id} ${part}`;
+  for (const { holder: holderId, reads: read = [], writes: write = [] } of ACCESS) {
+    const holder = findGroup(holderId) ?? findActor(holderId);
+    for (const id of [...read, ...write]) {
+      const entry = findResource(id);
+      if (!holder || !entry) {
+        return yield* Effect.die(new Error(`no ${holder ? `resource ${id}` : `group or actor ${holderId}`}`));
+      }
+      if (id === STAFF) {
+        // The directory is read type by type, so that a table added to it later is not read by default.
+        held.set(
+          keyOf(holderId, id, 'people'),
+          yield* root({ kind: 'type', resource: id, typename: PERSON }, [ReadObject], holder),
+        );
+        yield* root({ kind: 'type', resource: id, typename: Type.getTypename(Team) }, [ReadObject], holder);
+        held.set(
+          keyOf(holderId, id, 'calls'),
+          yield* root({ kind: 'resource', resource: id }, [SERVICE_PERMISSIONS.directory.read], holder),
+        );
+      } else {
+        held.set(
+          keyOf(holderId, id),
+          yield* root(
+            { kind: 'resource', resource: id },
+            [...reads(entry), ...(write.includes(id) ? writes(entry) : [])],
+            holder,
+          ),
+        );
+      }
     }
   }
 
@@ -432,24 +379,24 @@ export const buildAccess: Effect.Effect<AccessModel> = Effect.gen(function* () {
     if (object) {
       own.set(
         actor.id,
-        yield* root({ kind: 'object', group: HR, object: object.id, facet: Compensation.id }, [ReadFacet], actor),
+        yield* root({ kind: 'object', resource: HR, object: object.id, facet: Compensation.id }, [ReadFacet], actor),
       );
     }
   }
 
-  // The services hold what they were given one by one; they are members of nothing.
+  // The services hold what they were given one by one; they are in no group.
   const sync = actorById.get(GITHUB_SYNC);
   const payroll = actorById.get(PAYROLL);
   if (sync) {
-    for (const entry of GROUPS.filter(({ system }) => system === 'github')) {
-      yield* root({ kind: 'resource', group: entry.id }, reads(entry), sync);
+    for (const entry of RESOURCES.filter(({ system }) => system === 'github')) {
+      yield* root({ kind: 'resource', resource: entry.id }, reads(entry), sync);
     }
   }
   if (payroll) {
-    yield* root({ kind: 'type', group: STAFF, typename: PERSON }, [ReadObject], payroll);
-    yield* root({ kind: 'facet', group: HR, facet: Compensation.id }, [ReadFacet], payroll);
-    yield* root({ kind: 'resource', group: STAFF }, [SERVICE_PERMISSIONS.directory.read], payroll);
-    yield* root({ kind: 'resource', group: HR }, [SERVICE_PERMISSIONS.directory.read], payroll);
+    yield* root({ kind: 'type', resource: STAFF, typename: PERSON }, [ReadObject], payroll);
+    yield* root({ kind: 'facet', resource: HR, facet: Compensation.id }, [ReadFacet], payroll);
+    yield* root({ kind: 'resource', resource: STAFF }, [SERVICE_PERMISSIONS.directory.read], payroll);
+    yield* root({ kind: 'resource', resource: HR }, [SERVICE_PERMISSIONS.directory.read], payroll);
   }
 
   // The agent holds only what its person lent it, read-only.
@@ -458,11 +405,11 @@ export const buildAccess: Effect.Effect<AccessModel> = Effect.gen(function* () {
   if (agent && lender) {
     const CRM_READ = [ReadData, SERVICE_PERMISSIONS.crm.read];
     const lent: readonly (readonly [Grant.Grant | undefined, readonly Permission.Definition[]])[] = [
-      [held.get(`${STAFF}:person`), [ReadObject]],
-      [held.get(`${STAFF}:calls`), [SERVICE_PERMISSIONS.directory.read]],
-      [held.get('crm:accounts'), CRM_READ],
-      [held.get('crm:users'), CRM_READ],
-      [held.get('crm:pipeline:pl_enterprise'), CRM_READ],
+      [held.get(keyOf('everyone', STAFF, 'people')), [ReadObject]],
+      [held.get(keyOf('everyone', STAFF, 'calls')), [SERVICE_PERMISSIONS.directory.read]],
+      [held.get(keyOf('everyone', 'crm:accounts')), CRM_READ],
+      [held.get(keyOf('everyone', 'crm:users')), CRM_READ],
+      [held.get(keyOf('deal-desk', 'crm:pipeline:pl_enterprise')), CRM_READ],
       [own.get(lender.id), [ReadFacet]],
     ];
     for (const [parent, definitions] of lent) {
@@ -475,17 +422,10 @@ export const buildAccess: Effect.Effect<AccessModel> = Effect.gen(function* () {
   return {
     actors: ACTORS,
     groups: GROUPS,
+    resources: RESOURCES,
     grants,
     info,
-    source: Check.fromGrants({
-      grants,
-      members: GROUPS.flatMap(({ spaceId, members }) =>
-        members.flatMap((id) => {
-          const actor = actorById.get(id);
-          return actor ? [{ spaceId, principal: actor.principal, role: MEMBER }] : [];
-        }),
-      ),
-    }),
+    source: groupSource({ grants, groups: GROUPS, actors: ACTORS }),
     named: new Set([...info.values()].flatMap(({ scope }) => (scope.kind === 'object' ? [scope.object] : []))),
     answers: new Map(),
   };
@@ -500,11 +440,10 @@ export const loadAccess = (): Promise<AccessModel> => (loaded ??= EffectEx.runPr
 // Checks.
 //
 
-/** What a check is about: an object in a group's space. */
+/** What a check is about: an object in a resource. */
 export type Target = {
-  /** The id of the group whose space it lies in. */
-  group: string;
-  /** The id of the object; the whole space when absent. */
+  resource: string;
+  /** The id of the object; the whole resource when absent. */
   id?: string;
   type?: string;
   facet?: string;
@@ -531,12 +470,21 @@ export const check = (
   model: AccessModel,
   actor: Actor,
   requirement: Requirement.Requirement,
-  { group, id, type, facet }: Target,
+  { resource, id, type, facet }: Target,
   argument: string = SUBJECT,
 ): Check.Result => {
   // Only an object some grant names needs an answer of its own.
   const named = id !== undefined && model.named.has(id) ? id : '';
-  const key = JSON.stringify([actor.id, requirement.command, requirement.policy, argument, group, type, facet, named]);
+  const key = JSON.stringify([
+    actor.id,
+    requirement.command,
+    requirement.policy,
+    argument,
+    resource,
+    type,
+    facet,
+    named,
+  ]);
   const known = model.answers.get(key);
   if (known) {
     return known;
@@ -545,7 +493,11 @@ export const check = (
     Check.check({
       principal: actor.principal,
       requirement,
-      args: { [argument]: id ? Subject.object(spaceOf(group), id) : Subject.space(spaceOf(group)), type, facet },
+      args: {
+        [argument]: id ? Subject.object(spaceOf(resource), id) : Subject.space(spaceOf(resource)),
+        type,
+        facet,
+      },
       source: model.source,
       now: NOW,
     }),
@@ -554,11 +506,11 @@ export const check = (
   return result;
 };
 
-/** The target a part of an object is, for a check: what is written in the graph lies in the graph's own space. */
+/** The target a part of an object is, for a check: what is written in the graph is a resource of its own. */
 export const partTarget = (object: CompanyObject, part: Part): Target => {
   const [facet] = part.kind === 'facet' ? part.facets : [];
   return {
-    group: part.resource ?? GRAPH,
+    resource: part.resource ?? GRAPH,
     id: object.id,
     type: object.typename,
     ...(facet && { facet: facet.facet }),
@@ -566,27 +518,60 @@ export const partTarget = (object: CompanyObject, part: Part): Target => {
 };
 
 export const facetTarget = (object: CompanyObject, facet: MappedFacet): Target => ({
-  group: facet.resource ?? GRAPH,
+  resource: facet.resource ?? GRAPH,
   id: object.id,
   type: object.typename,
   facet: facet.facet,
 });
 
-/** The grants an actor holds: those made out to it, and those of the groups it is a member of. */
-export const holdingsOf = (model: AccessModel, actor: Actor): Holding[] => {
-  const groups = new Set(groupsOf(actor).map(({ principal }) => principal));
+/** The grants an actor or a group holds: those made out to it, and those of the groups it is in. */
+export const holdingsOf = (model: AccessModel, { id, principal }: Actor | Group): Holding[] => {
+  const paths = pathsFrom(model.groups, id);
+  const through = new Map(
+    model.groups.flatMap((entry) => {
+      const path = paths.get(entry.id);
+      return path ? [[entry.principal, path] as const] : [];
+    }),
+  );
   return model.grants.flatMap((grant) => {
     const entry = model.info.get(grant.id);
-    return entry && (grant.audience === actor.principal || groups.has(grant.audience)) ? [{ ...entry, grant }] : [];
+    const path = through.get(grant.audience);
+    if (!entry || (grant.audience !== principal && !path)) {
+      return [];
+    }
+    return [{ ...entry, grant, ...(path && { held: { kind: 'group' as const, path } }) }];
   });
 };
 
-/** The grants made out to a group, which each of its members holds. */
-export const holdingsOfGroup = (model: AccessModel, { principal }: Group): Holding[] =>
-  model.grants.flatMap((grant) => {
+/** One that grants on a resource were made out to, and what it may do there. */
+export type Holder = {
+  /** The id of the group or actor. */
+  id: string;
+  group?: Group;
+  actor?: Actor;
+  writes: boolean;
+};
+
+/** Who was given a resource, or a type or a facet of it, each once. A grant on one object gives one object alone, so it is not counted. */
+export const holdersOf = (model: AccessModel, id: string): Holder[] => {
+  const holders = new Map<string, Holder>();
+  for (const grant of model.grants) {
     const entry = model.info.get(grant.id);
-    return entry && grant.audience === principal ? [{ ...entry, grant }] : [];
-  });
+    const holds = ({ principal }: Actor | Group) => principal === grant.audience;
+    const [group, actor] = [model.groups.find(holds), model.actors.find(holds)];
+    const holder = group ?? actor;
+    if (entry && holder && entry.scope.kind !== 'object' && entry.scope.resource === id) {
+      const writes =
+        (holders.get(holder.id)?.writes ?? false) || entry.definitions.some((one) => !isReadPermission(one));
+      holders.set(holder.id, { id: holder.id, group, actor, writes });
+    }
+  }
+  return [...holders.values()];
+};
+
+/** A grant as the actor holds it; undefined where it does not. */
+export const holdingOf = (model: AccessModel, actor: Actor, grant: Grant.Grant): Holding | undefined =>
+  holdingsOf(model, actor).find((holding) => holding.grant.id === grant.id);
 
 /**
  * Whether the actor may read, or write, the target with the common data permissions. They govern a value the same way

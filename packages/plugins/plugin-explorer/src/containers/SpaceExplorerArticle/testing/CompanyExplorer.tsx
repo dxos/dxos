@@ -14,10 +14,10 @@ import { Loading } from '@dxos/react-ui/testing';
 import { findActor } from './access.ts';
 import { AccessTab } from './AccessTab.tsx';
 import { type Explain } from './ItemView.tsx';
-import { type Goto, OntologyTab } from './OntologyTab.tsx';
+import { OntologyTab } from './OntologyTab.tsx';
 import { ActorAvatar, KIND_LABELS } from './parts.tsx';
 import { EVERYTHING, useAccessModel, useReaderSpace } from './useReaderSpace.ts';
-import { readersOf, viewOf } from './view.ts';
+import { type Goto, readersOf, viewOf } from './view.ts';
 
 export type CompanyTab = 'ontology' | 'access';
 

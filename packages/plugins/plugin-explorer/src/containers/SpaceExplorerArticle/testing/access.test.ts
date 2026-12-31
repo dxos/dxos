@@ -5,7 +5,7 @@
 import { describe, test } from 'vitest';
 
 import { Type } from '@dxos/echo';
-import { Check } from '@dxos/permission';
+import { Check, Principal } from '@dxos/permission';
 import { Person, PullRequest } from '@dxos/types';
 
 import {
@@ -16,9 +16,14 @@ import {
   explain,
   facetTarget,
   findActor,
+  findGroup,
+  findResource,
   groupsOf,
+  holdersOf,
+  holdingOf,
   holdingsOf,
   loadAccess,
+  membersOf,
   permits,
   readAccess,
 } from './access.ts';
@@ -116,9 +121,13 @@ describe('reading data', () => {
     const allowed = explain(model, petra, 'read', target);
     expect(Check.isAllowed(allowed)).toBe(true);
     if (Check.isAllowed(allowed)) {
-      // The grant is the group's own: its audience is the space whose members hold it.
+      // The grant is made out to her team.
       expect(allowed.chain).toHaveLength(1);
-      expect(model.info.get(allowed.chain[0].id)?.held).toEqual({ kind: 'group', group: 'directory:hr' });
+      expect(allowed.chain[0].audience).toBe(findGroup('people-operations')?.principal);
+      expect(holdingOf(model, petra, allowed.chain[0])?.held).toEqual({
+        kind: 'group',
+        path: ['people-operations'],
+      });
     }
     expect(permits(model, petra, 'write', target)).toBe(true);
   });
@@ -174,6 +183,74 @@ describe('reading data', () => {
   });
 });
 
+describe('groups', () => {
+  const find = (id: string) => {
+    const found = findGroup(id);
+    if (!found) {
+      throw new Error(`no group ${id}`);
+    }
+    return found;
+  };
+  const ENTERPRISE = { resource: 'github:repo:9005' };
+
+  test('a group is a principal of its own, and neither an actor nor a space', async ({ expect }) => {
+    const { groups } = await loadAccess();
+    expect(new Set(groups.map(({ principal }) => Principal.kind(principal)))).toEqual(new Set(['other']));
+    expect(new Set(groups.map(({ principal }) => principal)).size).toBe(groups.length);
+    expect(groups.flatMap(({ members }) => members).filter((id) => !findGroup(id) && !findActor(id))).toEqual([]);
+  });
+
+  test('no resource is a group, and each is in one service', async ({ expect }) => {
+    const { groups, resources } = await loadAccess();
+    expect(resources.filter(({ id }) => findGroup(id))).toEqual([]);
+    expect(groups.filter((group) => 'system' in group)).toEqual([]);
+    // Every resource a row is governed by is one that access is given to.
+    const governed = new Set(COMPANY.flatMap(({ parts }) => parts.flatMap(({ resource }) => resource ?? [])));
+    expect([...governed].filter((id) => !findResource(id))).toEqual([]);
+  });
+
+  test('one group holds grants in several services', async ({ expect }) => {
+    const model = await loadAccess();
+    const given = holdingsOf(model, find('engineering')).filter(({ held }) => held.kind === 'direct');
+    const systems = new Set(given.map(({ scope }) => findResource(scope.resource)?.system));
+    expect([...systems].sort()).toEqual(['github', 'linear', 'slack']);
+  });
+
+  test('a repository given to a group is given to each who is in it', async ({ expect }) => {
+    const model = await loadAccess();
+    const omar = actor('emp_omar');
+    const allowed = explain(model, omar, 'write', ENTERPRISE);
+    expect(Check.isAllowed(allowed)).toBe(true);
+    if (Check.isAllowed(allowed)) {
+      expect(holdingOf(model, omar, allowed.chain[0])?.held).toEqual({ kind: 'group', path: ['engineering'] });
+    }
+    expect(permits(model, actor('emp_ben'), 'read', ENTERPRISE)).toBe(false);
+    expect(holdersOf(model, ENTERPRISE.resource).map(({ id }) => id)).toEqual(
+      expect.arrayContaining(['leadership', 'engineering', 'emp_lucia']),
+    );
+  });
+
+  test('a grant to a group reaches who is in a group in it, and each group says so', async ({ expect }) => {
+    const model = await loadAccess();
+    const general = 'slack:channel:C0GENERAL';
+    const [held] = holdingsOf(model, actor('emp_omar')).filter(({ scope }) => scope.resource === general);
+    expect(held.held).toEqual({ kind: 'group', path: ['engineering', 'everyone'] });
+    expect(membersOf(find('everyone'))).toHaveLength(14);
+
+    // Mireille is on the deal desk because Leadership is.
+    const enterprise = { resource: 'crm:pipeline:pl_enterprise' };
+    const allowed = explain(model, actor('emp_mireille'), 'write', enterprise);
+    expect(Check.isAllowed(allowed)).toBe(true);
+    if (Check.isAllowed(allowed)) {
+      expect(holdingOf(model, actor('emp_mireille'), allowed.chain[0])?.held).toEqual({
+        kind: 'group',
+        path: ['leadership', 'deal-desk'],
+      });
+    }
+    expect(permits(model, actor('emp_omar'), 'read', enterprise)).toBe(false);
+  });
+});
+
 describe('an agent', () => {
   test('holds only what its person lent it, each grant with its person as the signer of the chain', async ({
     expect,
@@ -203,7 +280,7 @@ describe('an agent', () => {
     expect(Check.isAllowed(passed.data)).toBe(true);
     const [{ result }] = passed.requirements;
     if (Check.isAllowed(result)) {
-      // The agent's grant, then the pipeline's own grant that Dario holds as a member.
+      // The agent's grant, then the grant to the deal desk that Dario holds as a member.
       expect(result.chain).toHaveLength(2);
       expect(result.chain[0].signer?.did).toBe(actor('emp_dario').principal);
     }

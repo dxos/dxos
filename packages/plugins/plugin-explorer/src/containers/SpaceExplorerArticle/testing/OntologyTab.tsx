@@ -5,7 +5,7 @@
 import React, { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo } from 'react';
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { type Database, Entity, Obj, Type } from '@dxos/echo';
+import { type Database, Entity, Filter, Obj, Type } from '@dxos/echo';
 import * as Icon from '@dxos/react-ui/Icon';
 import { Flex } from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
@@ -20,11 +20,8 @@ import * as Gateway from './Gateway.ts';
 import { type Explain, ItemView, type Selection } from './ItemView.tsx';
 import { type Mount } from './mapping.ts';
 import { MOUNTS, SOURCES } from './mounts.ts';
-import { ActorAvatar, Section, StatusTag, SYSTEM_HUES, shortName } from './parts.tsx';
-import { type Reader, type View } from './view.ts';
-
-/** Where the Ontology tab is asked to go: a type's objects, or one of them. */
-export type Goto = { typename: string; id?: string };
+import { ActorAvatar, Section, ServiceCard, StatusTag, shortName } from './parts.tsx';
+import { type Goto, type Reader, type View } from './view.ts';
 
 export type OntologyTabProps = {
   db: Database.Database;
@@ -154,34 +151,23 @@ const MountsRail = ({ model, mount: selected, onMountChange, onCredential, onBro
         <ul className='flex flex-col gap-2 p-2' aria-label='Services'>
           {MOUNTS.map((entry) => {
             const stats = statsOf(entry);
-            const resources = model.groups.filter(({ system }) => system === entry.name).length;
+            const resources = model.resources.filter(({ system }) => system === entry.name).length;
             const active = entry.name === selected;
             return (
               <li key={entry.name}>
-                <button
-                  className={
-                    active
-                      ? 'flex w-full flex-col gap-1 rounded-md border border-accent-bg bg-card-surface p-2 text-start'
-                      : 'flex w-full flex-col gap-1 rounded-md border border-separator bg-card-surface p-2 text-start hover:bg-hover-surface'
-                  }
-                  aria-pressed={active}
-                  data-testid='company.mount'
-                  data-mount={entry.name}
-                  onClick={() => onMountChange(active ? undefined : entry.name)}
+                <ServiceCard
+                  mount={entry}
+                  selected={active}
+                  testId='company.mount'
+                  onSelect={() => onMountChange(active ? undefined : entry.name)}
                 >
-                  <span className='flex items-center gap-2'>
-                    <Icon.Icon icon={entry.icon} hue={SYSTEM_HUES[entry.name]} />
-                    <span className='grow truncate text-sm font-medium'>{entry.label}</span>
-                    <StatusTag status={Gateway.status(entry)} />
-                  </span>
-                  <span className='truncate text-xs text-fg-subtle'>{entry.source}</span>
-                  <span className='text-xs text-fg-subtle'>
+                  <div className='text-xs text-fg-subtle'>
                     {stats.tables} tables · {stats.rows} rows · {resources} resources
-                  </span>
-                  <span className='text-xs text-fg-subtle'>
+                  </div>
+                  <div className='text-xs text-fg-subtle'>
                     {stats.types} types · {stats.facets} facets
-                  </span>
-                </button>
+                  </div>
+                </ServiceCard>
               </li>
             );
           })}
@@ -276,26 +262,36 @@ export const OntologyTab = ({
 
   const go = useCallback(
     ({ typename, id }: Goto) => {
-      const object = id === undefined ? undefined : db.getObjectById(Obj.ID.make(id));
-      const type = object && Entity.getType(object);
-      const item: Item | undefined = object && {
-        id: object.id,
-        uri: Entity.getURI(object),
-        typename,
-        refs: type
-          ? getTypeRefs(type, COMPANY_TYPES).flatMap((ref) =>
-              readRefTargets(ref, object).length > 0 ? [ref.path] : [],
-            )
-          : [],
-      };
-      update(({ browser, ...kept }) => ({
-        ...kept,
-        view: 'browser',
-        browsed: typename,
-        ...(item && {
-          browser: { columns: [{ source: { kind: 'type', typename }, filter: '', selection: [item] }] },
-        }),
-      }));
+      if (id === undefined) {
+        update(({ browser, ...kept }) => ({ ...kept, view: 'browser', browsed: typename }));
+        return;
+      }
+      // An object of a type that no column has shown is not loaded yet, so it is asked for.
+      void db
+        .query(Filter.id(Obj.ID.make(id)))
+        .run()
+        .then(([object]) => {
+          if (!object) {
+            return;
+          }
+          const type = Entity.getType(object);
+          const item: Item = {
+            id: object.id,
+            uri: Entity.getURI(object),
+            typename,
+            refs: type
+              ? getTypeRefs(type, COMPANY_TYPES).flatMap((ref) =>
+                  readRefTargets(ref, object).length > 0 ? [ref.path] : [],
+                )
+              : [],
+          };
+          // The browser empties its columns when the type it opened on changes, so that type stays as it was.
+          update((kept) => ({
+            ...kept,
+            view: 'browser',
+            browser: { columns: [{ source: { kind: 'type', typename }, filter: '', selection: [item] }] },
+          }));
+        });
     },
     [db, update],
   );
@@ -346,7 +342,7 @@ export const OntologyTab = ({
     <div
       className={
         browsing
-          ? 'grid h-full grid-cols-[minmax(0,1fr)_minmax(24rem,30rem)_16rem] overflow-hidden'
+          ? 'grid h-full grid-cols-[minmax(0,1fr)_minmax(28rem,50%)_16rem] overflow-hidden'
           : 'grid h-full grid-cols-[minmax(0,1fr)_16rem] overflow-hidden'
       }
     >

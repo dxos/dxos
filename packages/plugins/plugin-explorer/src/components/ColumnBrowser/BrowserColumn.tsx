@@ -204,6 +204,7 @@ export const BrowserColumn = ({
             <CardList
               classNames='h-full'
               entities={page.entities}
+              revealId={column.selection.at(-1)?.id}
               onListKeyDown={onListKeyDown}
               onEdgesChange={setEdges}
             />
@@ -385,13 +386,15 @@ const FADE_HEIGHT = 'h-8';
 
 type CardListProps = {
   entities: Entity.Unknown[];
+  /** The card to bring into view, which a selection made outside the list may have left beyond the mounted ones. */
+  revealId?: string;
   onListKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   onEdgesChange?: (edges: ScrollEdges) => void;
 };
 
 /** Mounts only the cards near those in view. */
 const CardList = Util.composable<HTMLDivElement, CardListProps>(
-  ({ entities, onListKeyDown, onEdgesChange, children: _, ...props }, forwardedRef) => {
+  ({ entities, revealId, onListKeyDown, onEdgesChange, children: _, ...props }, forwardedRef) => {
     const [viewport, setViewport] = useState<HTMLElement | null>(null);
     const virtualizer = useVirtualizer({
       count: entities.length,
@@ -406,6 +409,15 @@ const CardList = Util.composable<HTMLDivElement, CardListProps>(
     });
 
     const size = virtualizer.getTotalSize();
+    const revealedRef = useRef<string | undefined>(undefined);
+    useEffect(() => {
+      const index = revealId === undefined ? -1 : entities.findIndex(({ id }) => id === revealId);
+      // Once for each selection, so that the list is the viewer's to scroll afterwards.
+      if (viewport && index >= 0 && revealedRef.current !== revealId) {
+        revealedRef.current = revealId;
+        virtualizer.scrollToIndex(index, { align: 'auto' });
+      }
+    }, [viewport, revealId, entities, virtualizer]);
     useEffect(() => {
       if (!viewport || !onEdgesChange) {
         return;
