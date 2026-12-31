@@ -36,6 +36,9 @@
       "path": "../../common/log"
     },
     {
+      "path": "../../common/permission"
+    },
+    {
       "path": "../../common/random"
     },
     {
@@ -103,6 +106,9 @@
     },
     {
       "path": "../../ui/react-ui-query"
+    },
+    {
+      "path": "../../ui/react-ui-syntax-highlighter"
     },
     {
       "path": "../../ui/ui-theme"

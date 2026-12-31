@@ -2,8 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-// The rows of Alien Labs, an invented company, as its five systems hold them. The account tables of Linear, Slack
-// and the CRM are left out, since the directory's identities name the same accounts, and long texts are cut.
+// The rows of Alien Labs, an invented company, as its five systems hold them, with long texts cut. A directory row
+// carries the person's account in each other system and their pay; each system has a users table of its own.
 
 export type DirectoryTeam = {
   id: string;
@@ -32,6 +32,15 @@ export type DirectoryPerson = {
   managerId: string | null;
   location: string;
   startedOn: string;
+  teamName: string;
+  githubLogin: string | null;
+  slackId: string;
+  linearId: string | null;
+  crmId: string;
+  band: string;
+  baseSalary: number;
+  currency: string;
+  equity: number;
 };
 
 export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
@@ -44,6 +53,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: null,
     location: 'Lisbon',
     startedOn: '2022-03-01',
+    teamName: 'Leadership',
+    githubLogin: 'mcastellan',
+    slackId: 'U0MIREILLE',
+    linearId: 'lin_mireille',
+    crmId: 'cu_mireille',
+    band: 'E2',
+    baseSalary: 185000,
+    currency: 'EUR',
+    equity: 2400000,
   },
   {
     id: 'emp_astrid',
@@ -54,6 +72,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_mireille',
     location: 'Lisbon',
     startedOn: '2022-06-13',
+    teamName: 'Engineering',
+    githubLogin: 'astrid-holm',
+    slackId: 'U0ASTRID',
+    linearId: 'lin_astrid',
+    crmId: 'cu_astrid',
+    band: 'M2',
+    baseSalary: 142000,
+    currency: 'EUR',
+    equity: 310000,
   },
   {
     id: 'emp_omar',
@@ -64,6 +91,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_astrid',
     location: 'Toronto',
     startedOn: '2022-09-05',
+    teamName: 'Engineering',
+    githubLogin: 'stonecutter',
+    slackId: 'U0OMAR',
+    linearId: 'lin_omar',
+    crmId: 'cu_omar',
+    band: 'IC5',
+    baseSalary: 198000,
+    currency: 'CAD',
+    equity: 260000,
   },
   {
     id: 'emp_felix',
@@ -74,6 +110,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_astrid',
     location: 'Lisbon',
     startedOn: '2023-04-17',
+    teamName: 'Engineering',
+    githubLogin: 'fxa',
+    slackId: 'U0FELIX',
+    linearId: 'lin_felix',
+    crmId: 'cu_felix',
+    band: 'IC3',
+    baseSalary: 88000,
+    currency: 'EUR',
+    equity: 64000,
   },
   {
     id: 'emp_june',
@@ -84,6 +129,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_astrid',
     location: 'Toronto',
     startedOn: '2023-01-09',
+    teamName: 'Engineering',
+    githubLogin: 'june-okonkwo',
+    slackId: 'U0JUNE',
+    linearId: 'lin_june',
+    crmId: 'cu_june',
+    band: 'IC4',
+    baseSalary: 171000,
+    currency: 'CAD',
+    equity: 120000,
   },
   {
     id: 'emp_tomas',
@@ -94,6 +148,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_astrid',
     location: 'Lisbon',
     startedOn: '2024-02-05',
+    teamName: 'Engineering',
+    githubLogin: 'tomasvidal',
+    slackId: 'U0TOMAS',
+    linearId: 'lin_tomas',
+    crmId: 'cu_tomas',
+    band: 'IC3',
+    baseSalary: 84000,
+    currency: 'EUR',
+    equity: 52000,
   },
   {
     id: 'emp_anika',
@@ -104,6 +167,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_astrid',
     location: 'Toronto',
     startedOn: '2023-08-21',
+    teamName: 'Engineering',
+    githubLogin: 'anikarao',
+    slackId: 'U0ANIKA',
+    linearId: 'lin_anika',
+    crmId: 'cu_anika',
+    band: 'IC4',
+    baseSalary: 166000,
+    currency: 'CAD',
+    equity: 98000,
   },
   {
     id: 'emp_hana',
@@ -114,6 +186,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_astrid',
     location: 'Toronto',
     startedOn: '2026-10-19',
+    teamName: 'Engineering',
+    githubLogin: 'hana-sato',
+    slackId: 'U0HANA',
+    linearId: 'lin_hana',
+    crmId: 'cu_hana',
+    band: 'IC2',
+    baseSalary: 124000,
+    currency: 'CAD',
+    equity: 30000,
   },
   {
     id: 'emp_lucia',
@@ -124,6 +205,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_mireille',
     location: 'Lisbon',
     startedOn: '2022-11-14',
+    teamName: 'Product & Design',
+    githubLogin: 'lucia-ferreira',
+    slackId: 'U0LUCIA',
+    linearId: 'lin_lucia',
+    crmId: 'cu_lucia',
+    band: 'M1',
+    baseSalary: 112000,
+    currency: 'EUR',
+    equity: 140000,
   },
   {
     id: 'emp_ben',
@@ -134,6 +224,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_lucia',
     location: 'Lisbon',
     startedOn: '2024-05-20',
+    teamName: 'Product & Design',
+    githubLogin: 'benachterberg',
+    slackId: 'U0BEN',
+    linearId: 'lin_ben',
+    crmId: 'cu_ben',
+    band: 'IC3',
+    baseSalary: 79000,
+    currency: 'EUR',
+    equity: 48000,
   },
   {
     id: 'emp_dario',
@@ -144,6 +243,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_mireille',
     location: 'Toronto',
     startedOn: '2023-03-06',
+    teamName: 'Go-to-Market',
+    githubLogin: null,
+    slackId: 'U0DARIO',
+    linearId: 'lin_dario',
+    crmId: 'cu_dario',
+    band: 'M2',
+    baseSalary: 160000,
+    currency: 'CAD',
+    equity: 280000,
   },
   {
     id: 'emp_noor',
@@ -154,6 +262,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_dario',
     location: 'Toronto',
     startedOn: '2024-09-03',
+    teamName: 'Go-to-Market',
+    githubLogin: null,
+    slackId: 'U0NOOR',
+    linearId: 'lin_noor',
+    crmId: 'cu_noor',
+    band: 'IC3',
+    baseSalary: 105000,
+    currency: 'CAD',
+    equity: 40000,
   },
   {
     id: 'emp_kofi',
@@ -164,6 +281,15 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_dario',
     location: 'Toronto',
     startedOn: '2023-10-02',
+    teamName: 'Go-to-Market',
+    githubLogin: 'kofi-mensah',
+    slackId: 'U0KOFI',
+    linearId: 'lin_kofi',
+    crmId: 'cu_kofi',
+    band: 'IC3',
+    baseSalary: 128000,
+    currency: 'CAD',
+    equity: 56000,
   },
   {
     id: 'emp_petra',
@@ -174,93 +300,16 @@ export const DIRECTORY_PEOPLE: readonly DirectoryPerson[] = [
     managerId: 'emp_mireille',
     location: 'Lisbon',
     startedOn: '2023-06-01',
+    teamName: 'People Operations',
+    githubLogin: null,
+    slackId: 'U0PETRA',
+    linearId: null,
+    crmId: 'cu_petra',
+    band: 'M1',
+    baseSalary: 96000,
+    currency: 'EUR',
+    equity: 90000,
   },
-];
-
-export type DirectoryIdentity = {
-  personId: string;
-  system: string;
-  handle: string;
-};
-
-export const DIRECTORY_IDENTITIES: readonly DirectoryIdentity[] = [
-  { personId: 'emp_mireille', system: 'github', handle: 'mcastellan' },
-  { personId: 'emp_mireille', system: 'slack', handle: 'U0MIREILLE' },
-  { personId: 'emp_mireille', system: 'linear', handle: 'lin_mireille' },
-  { personId: 'emp_mireille', system: 'crm', handle: 'cu_mireille' },
-  { personId: 'emp_astrid', system: 'github', handle: 'astrid-holm' },
-  { personId: 'emp_astrid', system: 'slack', handle: 'U0ASTRID' },
-  { personId: 'emp_astrid', system: 'linear', handle: 'lin_astrid' },
-  { personId: 'emp_astrid', system: 'crm', handle: 'cu_astrid' },
-  { personId: 'emp_omar', system: 'github', handle: 'stonecutter' },
-  { personId: 'emp_omar', system: 'slack', handle: 'U0OMAR' },
-  { personId: 'emp_omar', system: 'linear', handle: 'lin_omar' },
-  { personId: 'emp_omar', system: 'crm', handle: 'cu_omar' },
-  { personId: 'emp_felix', system: 'github', handle: 'fxa' },
-  { personId: 'emp_felix', system: 'slack', handle: 'U0FELIX' },
-  { personId: 'emp_felix', system: 'linear', handle: 'lin_felix' },
-  { personId: 'emp_felix', system: 'crm', handle: 'cu_felix' },
-  { personId: 'emp_june', system: 'github', handle: 'june-okonkwo' },
-  { personId: 'emp_june', system: 'slack', handle: 'U0JUNE' },
-  { personId: 'emp_june', system: 'linear', handle: 'lin_june' },
-  { personId: 'emp_june', system: 'crm', handle: 'cu_june' },
-  { personId: 'emp_tomas', system: 'github', handle: 'tomasvidal' },
-  { personId: 'emp_tomas', system: 'slack', handle: 'U0TOMAS' },
-  { personId: 'emp_tomas', system: 'linear', handle: 'lin_tomas' },
-  { personId: 'emp_tomas', system: 'crm', handle: 'cu_tomas' },
-  { personId: 'emp_anika', system: 'github', handle: 'anikarao' },
-  { personId: 'emp_anika', system: 'slack', handle: 'U0ANIKA' },
-  { personId: 'emp_anika', system: 'linear', handle: 'lin_anika' },
-  { personId: 'emp_anika', system: 'crm', handle: 'cu_anika' },
-  { personId: 'emp_hana', system: 'github', handle: 'hana-sato' },
-  { personId: 'emp_hana', system: 'slack', handle: 'U0HANA' },
-  { personId: 'emp_hana', system: 'linear', handle: 'lin_hana' },
-  { personId: 'emp_hana', system: 'crm', handle: 'cu_hana' },
-  { personId: 'emp_lucia', system: 'github', handle: 'lucia-ferreira' },
-  { personId: 'emp_lucia', system: 'slack', handle: 'U0LUCIA' },
-  { personId: 'emp_lucia', system: 'linear', handle: 'lin_lucia' },
-  { personId: 'emp_lucia', system: 'crm', handle: 'cu_lucia' },
-  { personId: 'emp_ben', system: 'github', handle: 'benachterberg' },
-  { personId: 'emp_ben', system: 'slack', handle: 'U0BEN' },
-  { personId: 'emp_ben', system: 'linear', handle: 'lin_ben' },
-  { personId: 'emp_ben', system: 'crm', handle: 'cu_ben' },
-  { personId: 'emp_dario', system: 'slack', handle: 'U0DARIO' },
-  { personId: 'emp_dario', system: 'linear', handle: 'lin_dario' },
-  { personId: 'emp_dario', system: 'crm', handle: 'cu_dario' },
-  { personId: 'emp_noor', system: 'slack', handle: 'U0NOOR' },
-  { personId: 'emp_noor', system: 'linear', handle: 'lin_noor' },
-  { personId: 'emp_noor', system: 'crm', handle: 'cu_noor' },
-  { personId: 'emp_kofi', system: 'github', handle: 'kofi-mensah' },
-  { personId: 'emp_kofi', system: 'slack', handle: 'U0KOFI' },
-  { personId: 'emp_kofi', system: 'linear', handle: 'lin_kofi' },
-  { personId: 'emp_kofi', system: 'crm', handle: 'cu_kofi' },
-  { personId: 'emp_petra', system: 'slack', handle: 'U0PETRA' },
-  { personId: 'emp_petra', system: 'crm', handle: 'cu_petra' },
-];
-
-export type DirectoryCompensation = {
-  personId: string;
-  band: string;
-  baseSalary: number;
-  currency: string;
-  equity: number;
-};
-
-export const DIRECTORY_COMPENSATION: readonly DirectoryCompensation[] = [
-  { personId: 'emp_mireille', band: 'E2', baseSalary: 185000, currency: 'EUR', equity: 2400000 },
-  { personId: 'emp_astrid', band: 'M2', baseSalary: 142000, currency: 'EUR', equity: 310000 },
-  { personId: 'emp_omar', band: 'IC5', baseSalary: 198000, currency: 'CAD', equity: 260000 },
-  { personId: 'emp_felix', band: 'IC3', baseSalary: 88000, currency: 'EUR', equity: 64000 },
-  { personId: 'emp_june', band: 'IC4', baseSalary: 171000, currency: 'CAD', equity: 120000 },
-  { personId: 'emp_tomas', band: 'IC3', baseSalary: 84000, currency: 'EUR', equity: 52000 },
-  { personId: 'emp_anika', band: 'IC4', baseSalary: 166000, currency: 'CAD', equity: 98000 },
-  { personId: 'emp_hana', band: 'IC2', baseSalary: 124000, currency: 'CAD', equity: 30000 },
-  { personId: 'emp_lucia', band: 'M1', baseSalary: 112000, currency: 'EUR', equity: 140000 },
-  { personId: 'emp_ben', band: 'IC3', baseSalary: 79000, currency: 'EUR', equity: 48000 },
-  { personId: 'emp_dario', band: 'M2', baseSalary: 160000, currency: 'CAD', equity: 280000 },
-  { personId: 'emp_noor', band: 'IC3', baseSalary: 105000, currency: 'CAD', equity: 40000 },
-  { personId: 'emp_kofi', band: 'IC3', baseSalary: 128000, currency: 'CAD', equity: 56000 },
-  { personId: 'emp_petra', band: 'M1', baseSalary: 96000, currency: 'EUR', equity: 90000 },
 ];
 
 export type GithubOrg = {
@@ -276,21 +325,22 @@ export const GITHUB_ORGS: readonly GithubOrg[] = [
 export type GithubUser = {
   login: string;
   name: string;
+  avatarUrl: string;
 };
 
 export const GITHUB_USERS: readonly GithubUser[] = [
-  { login: 'mcastellan', name: 'Mireille Castellan' },
-  { login: 'astrid-holm', name: 'Astrid Holm' },
-  { login: 'stonecutter', name: 'Omar Haddad' },
-  { login: 'fxa', name: 'Felix Andersen' },
-  { login: 'june-okonkwo', name: 'June Okonkwo' },
-  { login: 'tomasvidal', name: 'Tomás Vidal' },
-  { login: 'anikarao', name: 'Anika Rao' },
-  { login: 'hana-sato', name: 'Hana Sato' },
-  { login: 'lucia-ferreira', name: 'Lucía Ferreira' },
-  { login: 'benachterberg', name: 'Ben Achterberg' },
-  { login: 'kofi-mensah', name: 'Kofi Mensah' },
-  { login: 'idrisb', name: 'Idris Bekele' },
+  { login: 'mcastellan', name: 'Mireille Castellan', avatarUrl: 'https://avatars.alienlabs.io/mcastellan.png' },
+  { login: 'astrid-holm', name: 'Astrid Holm', avatarUrl: 'https://avatars.alienlabs.io/astrid-holm.png' },
+  { login: 'stonecutter', name: 'Omar Haddad', avatarUrl: 'https://avatars.alienlabs.io/stonecutter.png' },
+  { login: 'fxa', name: 'Felix Andersen', avatarUrl: 'https://avatars.alienlabs.io/fxa.png' },
+  { login: 'june-okonkwo', name: 'June Okonkwo', avatarUrl: 'https://avatars.alienlabs.io/june-okonkwo.png' },
+  { login: 'tomasvidal', name: 'Tomás Vidal', avatarUrl: 'https://avatars.alienlabs.io/tomasvidal.png' },
+  { login: 'anikarao', name: 'Anika Rao', avatarUrl: 'https://avatars.alienlabs.io/anikarao.png' },
+  { login: 'hana-sato', name: 'Hana Sato', avatarUrl: 'https://avatars.alienlabs.io/hana-sato.png' },
+  { login: 'lucia-ferreira', name: 'Lucía Ferreira', avatarUrl: 'https://avatars.alienlabs.io/lucia-ferreira.png' },
+  { login: 'benachterberg', name: 'Ben Achterberg', avatarUrl: 'https://avatars.alienlabs.io/benachterberg.png' },
+  { login: 'kofi-mensah', name: 'Kofi Mensah', avatarUrl: 'https://avatars.alienlabs.io/kofi-mensah.png' },
+  { login: 'idrisb', name: 'Idris Bekele', avatarUrl: 'https://avatars.alienlabs.io/idrisb.png' },
 ];
 
 export type GithubRepository = {
@@ -847,6 +897,28 @@ export const GITHUB_COLLABORATORS: readonly GithubCollaborator[] = [
   { repoId: 9006, login: 'mcastellan' },
 ];
 
+export type LinearUser = {
+  id: string;
+  displayName: string;
+  admin: boolean;
+};
+
+export const LINEAR_USERS: readonly LinearUser[] = [
+  { id: 'lin_mireille', displayName: 'mireille', admin: true },
+  { id: 'lin_astrid', displayName: 'astrid', admin: true },
+  { id: 'lin_omar', displayName: 'omar', admin: false },
+  { id: 'lin_felix', displayName: 'felix', admin: false },
+  { id: 'lin_june', displayName: 'june', admin: false },
+  { id: 'lin_tomas', displayName: 'tomas', admin: false },
+  { id: 'lin_anika', displayName: 'anika', admin: false },
+  { id: 'lin_hana', displayName: 'hana', admin: false },
+  { id: 'lin_lucia', displayName: 'lucia', admin: true },
+  { id: 'lin_ben', displayName: 'ben', admin: false },
+  { id: 'lin_dario', displayName: 'dario', admin: true },
+  { id: 'lin_noor', displayName: 'noor', admin: false },
+  { id: 'lin_kofi', displayName: 'kofi', admin: false },
+];
+
 export type LinearTeam = {
   id: string;
   key: string;
@@ -1323,6 +1395,30 @@ export const LINEAR_ISSUES: readonly LinearIssue[] = [
     priority: 2,
     assigneeId: 'lin_astrid',
   },
+];
+
+export type SlackUser = {
+  id: string;
+  handle: string;
+  title: string;
+  timezone: string;
+};
+
+export const SLACK_USERS: readonly SlackUser[] = [
+  { id: 'U0MIREILLE', handle: 'mireille', title: 'Chief Executive Officer', timezone: 'Europe/Lisbon' },
+  { id: 'U0ASTRID', handle: 'astrid', title: 'Engineering Manager', timezone: 'Europe/Lisbon' },
+  { id: 'U0OMAR', handle: 'omar', title: 'Staff Engineer, cache engine', timezone: 'America/Toronto' },
+  { id: 'U0FELIX', handle: 'felix', title: 'Backend Engineer, cache engine', timezone: 'Europe/Lisbon' },
+  { id: 'U0JUNE', handle: 'june', title: 'Senior Engineer, API and billing', timezone: 'America/Toronto' },
+  { id: 'U0TOMAS', handle: 'tomas', title: 'Frontend Engineer', timezone: 'Europe/Lisbon' },
+  { id: 'U0ANIKA', handle: 'anika', title: 'Site Reliability Engineer', timezone: 'America/Toronto' },
+  { id: 'U0HANA', handle: 'hana', title: 'Software Engineer', timezone: 'America/Toronto' },
+  { id: 'U0LUCIA', handle: 'lucia', title: 'Product Manager', timezone: 'Europe/Lisbon' },
+  { id: 'U0BEN', handle: 'ben', title: 'Product Designer', timezone: 'Europe/Lisbon' },
+  { id: 'U0DARIO', handle: 'dario', title: 'Head of Sales', timezone: 'America/Toronto' },
+  { id: 'U0NOOR', handle: 'noor', title: 'Account Executive', timezone: 'America/Toronto' },
+  { id: 'U0KOFI', handle: 'kofi', title: 'Developer Advocate', timezone: 'America/Toronto' },
+  { id: 'U0PETRA', handle: 'petra', title: 'People Operations Lead', timezone: 'Europe/Lisbon' },
 ];
 
 export type SlackChannel = {
@@ -1975,6 +2071,29 @@ export const SLACK_MESSAGES: readonly SlackMessage[] = [
     text: 'Offsite follow-up: the second SRE req is approved. Petra will post it in the first week of January.',
     threadTs: null,
   },
+];
+
+export type CrmUser = {
+  id: string;
+  name: string;
+  role: string;
+};
+
+export const CRM_USERS: readonly CrmUser[] = [
+  { id: 'cu_mireille', name: 'Mireille Castellan', role: 'Admin' },
+  { id: 'cu_astrid', name: 'Astrid Holm', role: 'Viewer' },
+  { id: 'cu_omar', name: 'Omar Haddad', role: 'Viewer' },
+  { id: 'cu_felix', name: 'Felix Andersen', role: 'Viewer' },
+  { id: 'cu_june', name: 'June Okonkwo', role: 'Viewer' },
+  { id: 'cu_tomas', name: 'Tomás Vidal', role: 'Viewer' },
+  { id: 'cu_anika', name: 'Anika Rao', role: 'Viewer' },
+  { id: 'cu_hana', name: 'Hana Sato', role: 'Viewer' },
+  { id: 'cu_lucia', name: 'Lucía Ferreira', role: 'Viewer' },
+  { id: 'cu_ben', name: 'Ben Achterberg', role: 'Viewer' },
+  { id: 'cu_dario', name: 'Dario Kessler', role: 'Seller' },
+  { id: 'cu_noor', name: 'Noor Abidi', role: 'Seller' },
+  { id: 'cu_kofi', name: 'Kofi Mensah', role: 'Seller' },
+  { id: 'cu_petra', name: 'Petra Lindholm', role: 'Viewer' },
 ];
 
 export type CrmCompany = {

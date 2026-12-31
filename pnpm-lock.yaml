@@ -14368,6 +14368,9 @@ importers:
       '@dxos/echo-orm':
         specifier: workspace:*
         version: link:../../core/echo/echo-orm
+      '@dxos/permission':
+        specifier: workspace:*
+        version: link:../../common/permission
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
@@ -14383,6 +14386,9 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
+      '@dxos/react-ui-syntax-highlighter':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme

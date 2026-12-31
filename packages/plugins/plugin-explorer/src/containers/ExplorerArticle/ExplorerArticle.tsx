@@ -35,7 +35,7 @@ import { type Graph } from '#types';
 
 import { ExplorerNamespace } from '../../namespace.ts';
 import { SpaceBrowser } from './SpaceBrowser.tsx';
-import { SpaceSchema } from './SpaceSchema.tsx';
+import { SpaceSchema, type SpaceSchemaProps } from './SpaceSchema.tsx';
 import { useExplorerViewState } from './view-state.ts';
 
 /**
@@ -71,9 +71,19 @@ export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph> & 
   viewStateId?: string;
   /** A short label on a type's box in the ontology view, by typename. */
   badges?: Readonly<Record<string, string>>;
+  /** Whatever is added at the foot of a type's box in the ontology view, by typename. */
+  adornments?: SpaceSchemaProps['adornments'];
 };
 
-export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateId, badges }: ExplorerArticleProps) => {
+export const ExplorerArticle = ({
+  role,
+  subject,
+  variant,
+  db: dbProp,
+  viewStateId,
+  badges,
+  adornments,
+}: ExplorerArticleProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [graph] = useObject(subject);
   // The saved query decides which objects are in the graph; a typed query only greys out the rest.
@@ -304,6 +314,7 @@ export const ExplorerArticle = ({ role, subject, variant, db: dbProp, viewStateI
             scope={scope}
             classNames='dx-base-surface h-full'
             badges={badges}
+            adornments={adornments}
             home={home}
             search={search}
             view={view.schema}

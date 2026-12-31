@@ -7,6 +7,7 @@ import * as Schema from 'effect/Schema';
 import React, {
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type RefObject,
   createContext,
   useCallback,
@@ -68,6 +69,7 @@ const createEntityNode = (props: CreateProps): Node => ({ kind: ENTITY_KIND, ...
 const EntityContext = createContext<{
   entities: ReadonlyMap<string, SchemaEntity>;
   badges: Readonly<Record<string, string>>;
+  adornments: Readonly<Record<string, ReactNode>>;
   /** Absent where the objects are not counted, so no box says how many it has. */
   counts?: Readonly<Record<string, number>>;
   /** Whether boxes list their fields. */
@@ -80,7 +82,7 @@ const EntityContext = createContext<{
   onSelect?: (typename: string) => void;
   /** The ids of the boxes a search found; absent when nothing is searched for. */
   matches?: ReadonlySet<string>;
-}>({ entities: new Map(), badges: {}, detailed: true });
+}>({ entities: new Map(), badges: {}, adornments: {}, detailed: true });
 
 const FieldRow = ({ name, kind, many, keyed, target }: SchemaField) => (
   <Flex asChild gap='sm' align='center' justify='between' classNames='px-2 text-xs' style={{ height: ROW_HEIGHT }}>
@@ -105,7 +107,7 @@ const ARROWS: Readonly<Record<string, Direction | undefined>> = {
 
 const EntityView = ({ node }: NodeViewProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
-  const { entities, badges, counts, detailed, onOpen, onFocus, selected, onSelect, matches } =
+  const { entities, badges, adornments, counts, detailed, onOpen, onFocus, selected, onSelect, matches } =
     useContext(EntityContext);
   const { commands: navigation } = useCanvasNavigation('SchemaDiagram');
   const entity = entities.get(node.id);
@@ -228,14 +230,16 @@ const EntityView = ({ node }: NodeViewProps) => {
       )}
       <Flex
         align='start'
+        gap='xs'
         // Follows the count at the foot of the box, or stands there alone.
         classNames={mx('shrink-0 px-2 text-xs text-fg-subtle', count === 0 && 'mt-auto')}
         style={{ height: FOOT_HEIGHT }}
         data-testid='schema-diagram.typename'
       >
-        <span className='truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
+        <span className='grow truncate' style={{ lineHeight: `${ROW_HEIGHT}px` }}>
           {typename}
         </span>
+        {adornments[typename]}
       </Flex>
     </Card.Root>
   );
@@ -394,12 +398,15 @@ const FIT_MARGIN = 10 / LANE;
 const LINK_END_SCALE = 0.5;
 
 const NO_BADGES: Readonly<Record<string, string>> = {};
+const NO_ADORNMENTS: Readonly<Record<string, ReactNode>> = {};
 
 export type SchemaDiagramProps = Util.ThemedClassName<{
   /** The object and relation types to draw. */
   types: readonly Type.AnyEntity[];
   /** A short label shown on a type's box, by typename. */
   badges?: Readonly<Record<string, string>>;
+  /** Whatever a host adds at the foot of a type's box, by typename; it is one row high. */
+  adornments?: Readonly<Record<string, ReactNode>>;
   /** How many objects there are of each type, by typename. */
   counts?: Readonly<Record<string, number>>;
   /** Puts a button on each object type's box. */
@@ -429,6 +436,7 @@ export const SchemaDiagram = ({
   classNames,
   types,
   badges = NO_BADGES,
+  adornments = NO_ADORNMENTS,
   counts,
   onOpen,
   selected,
@@ -472,6 +480,7 @@ export const SchemaDiagram = ({
     () => ({
       entities: new Map(model.entities.map((entity) => [entity.id, entity])),
       badges,
+      adornments,
       counts,
       detailed,
       onOpen,
@@ -482,7 +491,7 @@ export const SchemaDiagram = ({
       onSelect,
       matches,
     }),
-    [model, badges, counts, detailed, onOpen, selected, onSelect, matches],
+    [model, badges, adornments, counts, detailed, onOpen, selected, onSelect, matches],
   );
 
   if (model.entities.length === 0) {

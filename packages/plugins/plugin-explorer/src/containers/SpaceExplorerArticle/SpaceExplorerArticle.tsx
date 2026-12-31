@@ -10,7 +10,7 @@ import { Graph } from '#types';
 
 import { ExplorerArticle, type ExplorerArticleProps } from '../ExplorerArticle/ExplorerArticle.tsx';
 
-export type SpaceExplorerArticleProps = Pick<ExplorerArticleProps, 'badges'> & {
+export type SpaceExplorerArticleProps = Pick<ExplorerArticleProps, 'badges' | 'adornments'> & {
   role: string;
   attendableId: string;
   db?: Database.Database;
@@ -20,7 +20,7 @@ export type SpaceExplorerArticleProps = Pick<ExplorerArticleProps, 'badges'> & {
  * The explorer of a whole space: an {@link ExplorerArticle} over a Graph that is made here and stored nowhere, so a
  * space can be explored before anyone creates a Graph in it.
  */
-export const SpaceExplorerArticle = ({ role, attendableId, db, badges }: SpaceExplorerArticleProps) => {
+export const SpaceExplorerArticle = ({ role, attendableId, db, badges, adornments }: SpaceExplorerArticleProps) => {
   const graph = useMemo(() => Graph.make({ query: { raw: '', ast: Query.select(Filter.everything()).ast } }), [db]);
   if (!db) {
     return null;
@@ -34,6 +34,7 @@ export const SpaceExplorerArticle = ({ role, attendableId, db, badges }: SpaceEx
       db={db}
       viewStateId={attendableId}
       badges={badges}
+      adornments={adornments}
     />
   );
 };

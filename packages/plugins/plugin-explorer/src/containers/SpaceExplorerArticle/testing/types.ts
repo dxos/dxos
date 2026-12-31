@@ -5,7 +5,9 @@
 import * as Schema from 'effect/Schema';
 
 import { Annotation, DXN, Ref, Type } from '@dxos/echo';
-import { Organization, Person } from '@dxos/types';
+import { Organization, Person, PullRequest } from '@dxos/types';
+
+import * as Facet from './Facet.ts';
 
 // The types the company ontology declares beside those of @dxos/types. The label, icon and user-type annotations
 // are the story's: the explorer lists a type and titles its cards by them.
@@ -22,36 +24,6 @@ export class Team extends Type.makeObject<Team>(DXN.make('io.alienlabs.type.team
     Schema.annotate({ title: 'Team' }),
     Annotation.LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--users-three--regular', hue: 'sky' }),
-    Annotation.UserType.set(),
-  ),
-) {}
-
-/** One account a person has in a system other than the directory. */
-export class Identity extends Type.makeObject<Identity>(DXN.make('io.alienlabs.type.identity', '0.1.0'))(
-  Schema.Struct({
-    system: Schema.String,
-    handle: Schema.String,
-    person: Ref.Ref(Person.Person),
-  }).pipe(
-    Schema.annotate({ title: 'Identity' }),
-    Annotation.LabelAnnotation.set(['handle']),
-    Annotation.IconAnnotation.set({ icon: 'ph--identification-badge--regular', hue: 'sky' }),
-    Annotation.UserType.set(),
-  ),
-) {}
-
-/** What a person is paid. */
-export class Compensation extends Type.makeObject<Compensation>(DXN.make('io.alienlabs.type.compensation', '0.1.0'))(
-  Schema.Struct({
-    band: Schema.String,
-    baseSalary: Schema.Number,
-    currency: Schema.String,
-    equity: Schema.Number,
-    person: Ref.Ref(Person.Person),
-  }).pipe(
-    Schema.annotate({ title: 'Compensation' }),
-    Annotation.LabelAnnotation.set(['band']),
-    Annotation.IconAnnotation.set({ icon: 'ph--money--regular', hue: 'amber' }),
     Annotation.UserType.set(),
   ),
 ) {}
@@ -135,3 +107,79 @@ export class Note extends Type.makeObject<Note>(DXN.make('io.alienlabs.type.note
     Annotation.UserType.set(),
   ),
 ) {}
+
+/** Who opened a pull request; a relation, since the type itself holds the author's login as text. */
+export class AuthoredBy extends Type.makeRelation<AuthoredBy>(DXN.make('io.alienlabs.relation.authoredBy', '0.1.0'))({
+  source: PullRequest.PullRequest,
+  target: Person.Person,
+})(Schema.Struct({}).pipe(Schema.annotate({ title: 'Authored by' }))) {}
+
+//
+// Facets: what a system knows of an object whose type another system owns.
+//
+
+/** What a person is paid, which the directory keeps on the person's own row. */
+export const Compensation = Facet.make({
+  id: 'io.alienlabs.facet.compensation',
+  of: Person.Person,
+  fields: { band: Schema.String, baseSalary: Schema.Number, currency: Schema.String, equity: Schema.Number },
+});
+
+/** A person's account on GitHub. */
+export const GithubAccount = Facet.make({
+  id: 'io.alienlabs.facet.githubAccount',
+  of: Person.Person,
+  fields: { login: Schema.String, name: Schema.String, avatarUrl: Schema.String },
+});
+
+/** A person's profile in the Slack workspace. */
+export const SlackProfile = Facet.make({
+  id: 'io.alienlabs.facet.slackProfile',
+  of: Person.Person,
+  fields: { handle: Schema.String, title: Schema.String, timezone: Schema.String },
+});
+
+/** A person's seat in the Linear workspace. */
+export const LinearUser = Facet.make({
+  id: 'io.alienlabs.facet.linearUser',
+  of: Person.Person,
+  fields: { displayName: Schema.String, admin: Schema.Boolean },
+});
+
+/** A person's seat in the CRM. */
+export const CrmUser = Facet.make({
+  id: 'io.alienlabs.facet.crmUser',
+  of: Person.Person,
+  fields: { name: Schema.String, role: Schema.String },
+});
+
+/** What a colleague wrote about a person in the graph itself; no system holds it. */
+export const PersonRemarks = Facet.make({
+  id: 'io.alienlabs.facet.remarks',
+  of: Person.Person,
+  fields: { text: Schema.String, tags: Schema.Array(Schema.String) },
+});
+
+/** What a colleague wrote about a company in the graph itself; no system holds it. */
+export const AccountRemarks = Facet.make({
+  id: 'io.alienlabs.facet.accountRemarks',
+  of: Organization.Organization,
+  fields: { text: Schema.String, tags: Schema.Array(Schema.String) },
+});
+
+/** Every facet of the company ontology. */
+export const FACETS: readonly Facet.Any[] = [
+  Compensation,
+  GithubAccount,
+  SlackProfile,
+  LinearUser,
+  CrmUser,
+  PersonRemarks,
+  AccountRemarks,
+];
+
+/** When an object was last looked over by a person; an instance annotation that is no facet. */
+export const ReviewedAnnotation = Annotation.make({
+  id: 'io.alienlabs.annotation.reviewed',
+  schema: Schema.String,
+});

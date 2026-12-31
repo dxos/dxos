@@ -1,0 +1,329 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import React, { useCallback, useEffect, useMemo } from 'react';
+
+import { type Database, Filter, Obj, Type } from '@dxos/echo';
+import { useQuery } from '@dxos/echo-react';
+import * as SelectionModel from '@dxos/graph/SelectionModel';
+import { Check } from '@dxos/permission';
+import * as Icon from '@dxos/react-ui/Icon';
+import { Flex } from '@dxos/react-ui/Layout';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Tag from '@dxos/react-ui/Tag';
+import { DxAnchorActivate } from '@dxos/ui-types';
+
+import { ForceGraph, type ForceGraphProps, describeType } from '#components';
+import { useNeighborhoodModel } from '#hooks';
+
+import { type AccessModel, type Actor } from './access.ts';
+import { COMPANY_TYPES, FACETS } from './company.ts';
+import * as Facet from './Facet.ts';
+import { type Origin } from './mapping.ts';
+import { OriginTag, Section, shortName } from './parts.tsx';
+import * as Provenance from './Provenance.ts';
+import {
+  type Neighbour,
+  type View,
+  type Writable,
+  companyObject,
+  facetWritable,
+  fieldWritable,
+  neighboursOf,
+} from './view.ts';
+
+/** An object that is chosen, by what the explorer knows of it. */
+export type Selection = { id: string; typename: string };
+
+/** A question about access that the item view sends to the Access tab. */
+export type Explain = { kind: 'facet'; object: string; facet: string } | { kind: 'type'; typename: string };
+
+export type ItemViewProps = {
+  db: Database.Database;
+  model: AccessModel;
+  /** The reader; nobody is the one nothing is withheld from. */
+  actor?: Actor;
+  view: View;
+  selection?: Selection;
+  onSelect: (selection: Selection) => void;
+  onExplain: (explain: Explain) => void;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A value in a few words; a ref is named by the neighbours list, so it reads as an arrow here. */
+const formatValue = (value: unknown): string => {
+  if (value === undefined || value === null) {
+    return '';
+  }
+  if (Array.isArray(value)) {
+    return value.map(formatValue).filter(Boolean).join(', ');
+  }
+  if (isRecord(value)) {
+    return Object.values(value).map(formatValue).filter(Boolean).join(' · ');
+  }
+  return typeof value === 'string' ? value : JSON.stringify(value);
+};
+
+const WRITE_ICONS: Readonly<Record<Writable['kind'], string>> = {
+  'writable': 'ph--pencil-simple--regular',
+  'read-only-source': 'ph--lock-simple--regular',
+  'denied': 'ph--prohibit--regular',
+};
+
+const describeWritable = (writable: Writable): string => {
+  switch (writable.kind) {
+    case 'writable':
+      return 'You may write this';
+    case 'read-only-source':
+      return 'Not writable at its source: the mount only reads this column';
+    case 'denied':
+      return Check.isDenied(writable.result)
+        ? `You may not write this: ${Check.describeReason(writable.result.reason)}`
+        : 'You may not write this';
+  }
+};
+
+type RowProps = { name: string; value: string; origin: Origin; writable?: Writable };
+
+/** One value with where it came from and whether the reader may write it. */
+const Row = ({ name, value, origin, writable }: RowProps) => (
+  <>
+    <dt className='truncate text-fg-subtle' title={name}>
+      {name}
+    </dt>
+    <dd className='truncate' title={value}>
+      {value}
+    </dd>
+    <dd className='flex min-w-0 items-center justify-end gap-1'>
+      <OriginTag origin={origin} />
+      {writable && (
+        <span title={describeWritable(writable)} data-writable={writable.kind} className='flex shrink-0'>
+          <Icon.Icon
+            icon={WRITE_ICONS[writable.kind]}
+            size='xs'
+            classNames={writable.kind === 'writable' ? 'text-accent-text' : 'text-fg-subtle'}
+          />
+        </span>
+      )}
+    </dd>
+  </>
+);
+
+const ROWS = 'grid grid-cols-[5.5rem_minmax(5rem,1fr)_minmax(0,auto)] items-center gap-x-2 gap-y-1 text-xs';
+
+type NeighbourGraphProps = { object: Obj.Unknown; onSelect: (id: string) => void };
+
+/** The objects one step away, drawn by the explorer's own force graph over the reader's space. */
+const NeighbourGraph = ({ object, onSelect }: NeighbourGraphProps) => {
+  const model = useNeighborhoodModel(object, 1);
+  const selection = useMemo(() => new SelectionModel.SelectionModel({ mode: 'single' }), [object.id]);
+  // A click on a node selects it in the graph's own model, which is how the graph says what was clicked.
+  useEffect(
+    () =>
+      selection.subscribe((selected) => {
+        const [id] = [...selected].filter((id) => id !== object.id);
+        if (id) {
+          onSelect(id);
+        }
+      }),
+    [selection, object.id, onSelect],
+  );
+  // The explorer's graphs show a node's card where the pointer rests on it, which the preview plugin draws.
+  const handleInspect = useCallback<NonNullable<ForceGraphProps['onInspect']>>((node, event) => {
+    const entity = node?.data?.data.object;
+    // A node is drawn in SVG and a card is anchored to an HTML element, so it opens against the graph's own box.
+    const trigger = event.target instanceof Element ? event.target.closest('div') : null;
+    if (!entity || !Obj.isObject(entity) || !trigger) {
+      return;
+    }
+    const eid = Obj.getURI(entity);
+    trigger.dispatchEvent(new DxAnchorActivate({ eid, kind: 'card', trigger, label: Obj.getLabel(entity) ?? eid }));
+  }, []);
+  return (
+    <div className='relative h-56 border-t border-separator' data-testid='company.neighbours.graph'>
+      {model && <ForceGraph model={model} selection={selection} drag onInspect={handleInspect} />}
+    </div>
+  );
+};
+
+type NeighbourRowsProps = { neighbours: readonly Neighbour[]; onSelect: (selection: Selection) => void };
+
+const NeighbourRows = ({ neighbours, onSelect }: NeighbourRowsProps) => (
+  <ul className='flex flex-col gap-0.5 text-xs' data-testid='company.neighbours'>
+    {neighbours.map(({ direction, via, relation, id, typename, title }, index) => {
+      const { icon, hue, name } = describeType(COMPANY_TYPES, typename);
+      return (
+        <li key={`${direction}:${via}:${id}:${index}`}>
+          <button
+            className='flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 text-start hover:bg-hover-surface'
+            data-direction={direction}
+            data-testid='company.neighbour'
+            title={`${direction === 'out' ? 'Refers to' : 'Referred to by'} ${name} at ${via}`}
+            onClick={() => onSelect({ id, typename })}
+          >
+            <Icon.Icon
+              icon={direction === 'out' ? 'ph--arrow-right--regular' : 'ph--arrow-left--regular'}
+              size='xs'
+              classNames={direction === 'out' ? 'text-accent-text' : 'text-fg-subtle'}
+            />
+            <span className='shrink-0 text-fg-subtle'>{relation ? shortName(via) : via}</span>
+            <Icon.Icon icon={icon ?? 'ph--cube--regular'} hue={hue} size='xs' />
+            <span className='truncate'>{title}</span>
+          </button>
+        </li>
+      );
+    })}
+  </ul>
+);
+
+/** The annotations that are part of how the story works, not of what the object says. */
+const HIDDEN_ANNOTATIONS = new Set<string>([
+  Provenance.RecordAnnotation.key,
+  Facet.WithheldAnnotation.key,
+  ...FACETS.map(({ id }) => id),
+]);
+
+/**
+ * All there is to say of one object as its reader has it: its fields, facets, other annotations and foreign keys,
+ * each with where it came from, and the objects one step away.
+ */
+export const ItemView = ({ db, model, actor, view, selection, onSelect, onExplain }: ItemViewProps) => {
+  const [object] = useQuery(db, selection ? Filter.id(Obj.ID.make(selection.id)) : Filter.nothing());
+  const neighbours = useMemo(() => (selection ? neighboursOf(view, selection.id) : []), [view, selection?.id]);
+  if (!selection || !object || !Obj.isObject(object)) {
+    return (
+      <Flex center classNames='h-full px-6 text-center text-sm text-fg-subtle' data-testid='company.item.empty'>
+        Choose an object in the browser to see its fields, facets and keys, and where each came from.
+      </Flex>
+    );
+  }
+
+  const typename = Obj.getTypename(object) ?? selection.typename;
+  const { icon, hue, name } = describeType(COMPANY_TYPES, typename);
+  const company = companyObject(object.id);
+  const provenance = Provenance.of(object);
+  const facets = Facet.list(
+    object,
+    FACETS.filter(({ of }) => Type.getTypename(of) === typename),
+  );
+  const annotations = Object.entries(Obj.getMeta(object).annotations).filter(([key]) => !HIDDEN_ANNOTATIONS.has(key));
+  const refs = new Set(
+    neighbours
+      .filter(({ direction, relation }) => direction === 'out' && !relation)
+      .map(({ via }) => via.split('.')[0]),
+  );
+
+  return (
+    <ScrollArea.Root orientation='vertical' classNames='h-full' data-testid='company.item'>
+      <ScrollArea.Viewport>
+        <Flex gap='sm' align='center' classNames='border-b border-separator px-3 py-2'>
+          <Icon.Icon icon={icon ?? 'ph--cube--regular'} hue={hue} size='md' />
+          <div className='min-w-0 grow'>
+            <div className='truncate text-sm font-medium' data-testid='company.item.title'>
+              {Obj.getLabel(object) ?? name}
+            </div>
+            <div className='truncate text-xs text-fg-subtle'>{typename}</div>
+          </div>
+        </Flex>
+
+        <Section title='Fields' icon='ph--list-dashes--regular' testId='company.item.fields'>
+          <dl className={ROWS}>
+            {Object.entries(provenance.fields).map(([field, origin]) => (
+              <Row
+                key={field}
+                name={field}
+                value={refs.has(field) ? 'see neighbours' : formatValue(Reflect.get(object, field))}
+                origin={origin}
+                writable={company && fieldWritable(model, actor, company, field, origin)}
+              />
+            ))}
+          </dl>
+        </Section>
+
+        <Section title='Facets' icon='ph--stack--regular' note='instance annotations' testId='company.item.facets'>
+          {facets.length === 0 && <p className='text-xs text-fg-subtle'>No system gave this object a facet.</p>}
+          <Flex column gap='sm'>
+            {facets.map(({ facet, value }) => {
+              const noted = provenance.facets[facet.id];
+              return (
+                <div key={facet.id} data-testid='company.item.facet' data-facet={facet.name} data-state={value._tag}>
+                  <Flex gap='sm' align='center' classNames='pb-1 text-xs'>
+                    <span className='font-medium'>{facet.name}</span>
+                    <span className='grow truncate text-fg-subtle'>{facet.id}</span>
+                    {value._tag === 'present' && noted && <OriginTag origin={noted.origin} />}
+                    {value._tag === 'withheld' && (
+                      <button
+                        className='flex items-center gap-1 text-fg-subtle hover:text-accent-text'
+                        data-testid='company.item.withheld'
+                        title='Why is this withheld?'
+                        onClick={() => onExplain({ kind: 'facet', object: object.id, facet: facet.id })}
+                      >
+                        <Icon.Icon icon='ph--eye-slash--regular' size='xs' />
+                        <Tag.Tag hue='rose'>withheld</Tag.Tag>
+                      </button>
+                    )}
+                  </Flex>
+                  {value._tag === 'present' && (
+                    <dl className={ROWS}>
+                      {Object.entries(value.value).map(([field, entry]) => {
+                        const origin = noted?.fields[field] ?? { kind: 'first-party' as const };
+                        return (
+                          <Row
+                            key={field}
+                            name={field}
+                            value={formatValue(entry)}
+                            origin={origin}
+                            writable={company && facetWritable(model, actor, company, facet.id, origin)}
+                          />
+                        );
+                      })}
+                    </dl>
+                  )}
+                </div>
+              );
+            })}
+          </Flex>
+        </Section>
+
+        {annotations.length > 0 && (
+          <Section title='Annotations' icon='ph--tag--regular' testId='company.item.annotations'>
+            <dl className={ROWS}>
+              {annotations.map(([key, value]) => (
+                <Row key={key} name={shortName(key)} value={formatValue(value)} origin={{ kind: 'first-party' }} />
+              ))}
+            </dl>
+          </Section>
+        )}
+
+        <Section title='Foreign keys' icon='ph--key--regular' note='meta.keys' testId='company.item.keys'>
+          <dl className={ROWS}>
+            {provenance.keys.map(({ source, id, origin }) => (
+              <Row key={`${source} ${id}`} name={source} value={id} origin={origin} />
+            ))}
+          </dl>
+        </Section>
+
+        <Section
+          title='Neighbours'
+          icon='ph--graph--regular'
+          note={`${neighbours.length} one step away`}
+          testId='company.item.neighbours'
+        >
+          <NeighbourRows neighbours={neighbours} onSelect={onSelect} />
+        </Section>
+        <NeighbourGraph
+          object={object}
+          onSelect={(id) => {
+            const neighbour = neighbours.find((entry) => entry.id === id);
+            if (neighbour) {
+              onSelect({ id, typename: neighbour.typename });
+            }
+          }}
+        />
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
+  );
+};
