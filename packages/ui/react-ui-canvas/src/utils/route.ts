@@ -359,6 +359,9 @@ const routeEnd = (terminal: PortTerminal, port: Port): RouteEnd => ({
 });
 
 /** Port pairs searched per tier of fewest possible bends. */
+/** The minor grid cells between lanes of one gutter where they fit, which leaves room for a label on each. */
+const LANE_CELLS = 2;
+
 const PAIRS_PER_TIER = 3;
 
 /**
@@ -578,7 +581,7 @@ const resolveEnds = (
 
 /**
  * Every link's geometry, routed together: on a lattice scene the smart links take the gutters and are
- * then nudged apart (`@dxos/diagram`'s `Nudge`, one minor grid unit between lanes) so links sharing a
+ * then nudged apart (`@dxos/diagram`'s `Nudge`, `LANE_CELLS` minor grid units between lanes where they fit, else one) so links sharing a
  * gutter run side by side in their own lanes, ordered so their turn-offs do not cross (DESIGN §8b).
  * Other links, and any scene without a lattice, route one by one as `linkGeometry` does.
  *
@@ -651,6 +654,7 @@ export const viewLinkGeometry = (
     // A hull's frame covers the nodes inside it, so as an obstacle it would hold every lane inside it where it is.
     {
       spacing: grid,
+      preferred: grid * LANE_CELLS,
       obstacles: nodes.filter((node) => !isHullNode(node)).map((node) => rect(nodeBounds(node))),
     },
   );

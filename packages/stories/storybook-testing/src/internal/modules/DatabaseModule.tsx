@@ -9,10 +9,10 @@ import { ObjectsTree } from '@dxos/devtools';
 import { Filter, Json, Obj, Query } from '@dxos/echo';
 import { QueryBuilder } from '@dxos/echo-query';
 import { type EntityId } from '@dxos/keys';
-import * as ForceGraph from '@dxos/plugin-explorer/ForceGraph';
 import * as ExplorerHooks from '@dxos/plugin-explorer/Hooks';
 import { type Space, useFlush, useObject, useQuery } from '@dxos/react-client/echo';
 import { type ChatEditorProps } from '@dxos/react-ui-chat';
+import { ForceGraph } from '@dxos/react-ui-explorer';
 import { Masonry } from '@dxos/react-ui-masonry';
 import { type EditorController, QueryEditor } from '@dxos/react-ui-query';
 import { JsonHighlighter, Syntax } from '@dxos/react-ui-syntax-highlighter';
@@ -102,7 +102,7 @@ const DatabaseModuleContainer = ({ space, defaultView = 'graph' }: { space: Spac
       </Panel.Header>
       {/* A column, so the selected record docks below the view instead of floating over it. */}
       <Panel.Body classNames='relative min-h-0 flex flex-col'>
-        {view === 'graph' && <ForceGraph.Root classNames='flex-1 min-h-[50vh]' model={model} />}
+        {view === 'graph' && <ForceGraph classNames='flex-1 min-h-[50vh]' model={model} />}
 
         {view === 'object-tree' && (
           <ScrollArea.Root classNames='dx-grow'>

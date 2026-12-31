@@ -13,15 +13,15 @@ import {
   SERVICE_ARRANGEMENTS,
   type ServiceArrangement,
   ServiceGraphView,
-  ServiceHypercube,
+  ServiceNavigator,
 } from '../../components/ServiceGraph/index.ts';
 import { DevtoolsNamespace } from '../../namespace.ts';
 import { HOST_ID, useServices } from '../ServicesPanel/useServices.ts';
 
-/** The canvas arrangements, plus the Hypercube, which shows one service with its dependents and requirements. */
-type ArticleView = ServiceArrangement | 'hypercube';
+/** The canvas arrangements, plus the ObjectNavigator, which shows one service with its dependents and requirements. */
+type ArticleView = ServiceArrangement | 'navigator';
 
-const ARTICLE_VIEWS: readonly ArticleView[] = [...SERVICE_ARRANGEMENTS, 'hypercube'];
+const ARTICLE_VIEWS: readonly ArticleView[] = [...SERVICE_ARRANGEMENTS, 'navigator'];
 
 const isArticleView = (value: string): value is ArticleView => ARTICLE_VIEWS.some((view) => view === value);
 
@@ -57,8 +57,8 @@ export const ServicesArticle = ({ role }: ServicesArticleProps) => {
         </Toolbar.Root>
       </Panel.Header>
       <Panel.Body>
-        {arrangement === 'hypercube' ? (
-          <ServiceHypercube hostId={HOST_ID} services={services} />
+        {arrangement === 'navigator' ? (
+          <ServiceNavigator hostId={HOST_ID} services={services} />
         ) : (
           <ServiceGraphView hostId={HOST_ID} services={services} arrangement={arrangement} orientation='horizontal' />
         )}

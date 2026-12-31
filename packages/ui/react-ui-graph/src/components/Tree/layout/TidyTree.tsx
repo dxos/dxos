@@ -125,10 +125,12 @@ const renderTidyTree = (svgElement: SVGSVGElement, root: any, options: RenderOpt
   // Compute layout: nodeSize gives a stable, content-driven scale.
   // dx = vertical spacing between siblings; dy = horizontal spacing between depths.
   const dx = 18;
-  const dy = Math.max(60, (width - margin * 2) / Math.max(1, root.height + 1));
+  // A level more than the tree has, so the first and the last stand a step in from the sides, where their labels fit.
+  const levels = root.height + 1;
+  const dy = Math.max(60, width / (levels + 1));
   d3Tree<TreeNode>().nodeSize([dx, dy])(root);
 
-  // Center the tree vertically; lay it out horizontally from left.
+  // Center the tree both ways.
   let x0 = Infinity;
   let x1 = -x0;
   root.each((d: any) => {
@@ -140,10 +142,9 @@ const renderTidyTree = (svgElement: SVGSVGElement, root: any, options: RenderOpt
     }
   });
 
-  const treeWidth = width - margin * 2;
   const treeHeight = x1 - x0;
   const scaleY = treeHeight > 0 ? Math.min(1, (height - margin * 2) / treeHeight) : 1;
-  const offsetX = -treeWidth / 2;
+  const offsetX = -((levels - 1) * dy) / 2;
   const offsetY = -(x0 + x1) / 2;
 
   // Root group ensures consistent transforms on re-renders.

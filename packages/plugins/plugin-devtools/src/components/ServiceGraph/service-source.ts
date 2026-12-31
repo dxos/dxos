@@ -3,7 +3,11 @@
 //
 
 import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import { type HypercubeEdgeGroup, type HypercubeNode, type HypercubeSource } from '@dxos/react-ui-explorer';
+import {
+  type ObjectNavigatorEdgeGroup,
+  type ObjectNavigatorNode,
+  type ObjectNavigatorSource,
+} from '@dxos/react-ui-explorer';
 import { serviceName } from '@dxos/react-ui-trace';
 import { sidePort } from '@dxos/scene';
 
@@ -13,8 +17,8 @@ const BINDING_HUE = { local: 'emerald', host: 'neutral', remote: 'sky', missing:
 
 const requirementPort = (key: string) => `req:${key}`;
 
-/** A box of the service graph as a Hypercube card: a provider with its host and lifecycle, or an unsatisfied requirement. */
-const toCard = (id: string, node: ServiceNode, hostId: string): HypercubeNode => {
+/** A box of the service graph as a ObjectNavigator card: a provider with its host and lifecycle, or an unsatisfied requirement. */
+const toCard = (id: string, node: ServiceNode, hostId: string): ObjectNavigatorNode => {
   if (node.kind === 'external') {
     return {
       id,
@@ -49,13 +53,13 @@ const toCard = (id: string, node: ServiceNode, hostId: string): HypercubeNode =>
 };
 
 /**
- * The service graph as a Hypercube source: a provider's descendants are what it requires (one field per requirement),
+ * The service graph as a ObjectNavigator source: a provider's descendants are what it requires (one field per requirement),
  * its ancestors are the providers that require it, one card each.
  */
 export const createServiceSource = (
   hostId: string,
   services: readonly ServiceBroker.ServiceInfo[],
-): HypercubeSource => {
+): ObjectNavigatorSource => {
   const { nodes, edges } = toDsl(hostId, services);
   const cards = new Map([...nodes].map(([id, node]) => [id, toCard(id, node, hostId)]));
 
@@ -70,7 +74,7 @@ export const createServiceSource = (
     return requirer.service.requires.find((requirement) => requirement.key === key);
   };
 
-  const getEdges = (id: string, direction: 'incoming' | 'outgoing'): HypercubeEdgeGroup[] => {
+  const getEdges = (id: string, direction: 'incoming' | 'outgoing'): ObjectNavigatorEdgeGroup[] => {
     if (direction === 'outgoing') {
       return edges
         .filter(({ from }) => from === id)

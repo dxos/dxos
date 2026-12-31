@@ -4,7 +4,12 @@
 
 import { type Port, sidePort } from '@dxos/scene';
 
-import { type HypercubeDirection, type HypercubeEdgeGroup, type HypercubeNode, type HypercubeSource } from './types.ts';
+import {
+  type ObjectNavigatorDirection,
+  type ObjectNavigatorEdgeGroup,
+  type ObjectNavigatorNode,
+  type ObjectNavigatorSource,
+} from './types.ts';
 
 /** A `Ref` (or `Ref[]`) property on `source`. */
 export type MemoryReference = {
@@ -23,7 +28,7 @@ export type MemoryRelation = {
 };
 
 export type MemoryGraph = {
-  nodes: readonly HypercubeNode[];
+  nodes: readonly ObjectNavigatorNode[];
   references?: readonly MemoryReference[];
   relations?: readonly MemoryRelation[];
   /** Outbound port ids per typename, in display order (`ref:<property>` or `rel:<relation type>`). */
@@ -34,9 +39,9 @@ export type MemoryGraph = {
 export const referencePort = (property: string) => `ref:${property}`;
 export const relationPort = (typename: string) => `rel:${typename}`;
 
-type GroupBuilder = Omit<HypercubeEdgeGroup, 'nodes' | 'many'> & { nodes: string[]; array: boolean };
+type GroupBuilder = Omit<ObjectNavigatorEdgeGroup, 'nodes' | 'many'> & { nodes: string[]; array: boolean };
 
-const finish = (groups: Map<string, GroupBuilder>): HypercubeEdgeGroup[] =>
+const finish = (groups: Map<string, GroupBuilder>): ObjectNavigatorEdgeGroup[] =>
   [...groups.values()].map(({ array, nodes, ...group }) => ({
     ...group,
     nodes,
@@ -44,7 +49,7 @@ const finish = (groups: Map<string, GroupBuilder>): HypercubeEdgeGroup[] =>
   }));
 
 /**
- * A `HypercubeSource` over plain data, for stories and tests.
+ * A `ObjectNavigatorSource` over plain data, for stories and tests.
  * Outgoing references group by property; incoming references group by the referencing type and property
  * (`Task.assignee`, labelled `assignee`); relations group by type in both directions. A group is a set (`many`) when it comes from an
  * array property or holds more than one neighbor.
@@ -54,8 +59,8 @@ export const createMemorySource = ({
   references = [],
   relations = [],
   ports = {},
-}: MemoryGraph): HypercubeSource => {
-  const withPorts = (node: HypercubeNode): HypercubeNode => {
+}: MemoryGraph): ObjectNavigatorSource => {
+  const withPorts = (node: ObjectNavigatorNode): ObjectNavigatorNode => {
     const ids = node.typename ? ports[node.typename] : undefined;
     if (!ids) {
       return node;
@@ -81,7 +86,7 @@ export const createMemorySource = ({
     groups.set(key, group);
   };
 
-  const getEdges = (id: string, direction: HypercubeDirection): HypercubeEdgeGroup[] => {
+  const getEdges = (id: string, direction: ObjectNavigatorDirection): ObjectNavigatorEdgeGroup[] => {
     const groups = new Map<string, GroupBuilder>();
     if (direction === 'outgoing') {
       for (const ref of references) {

@@ -10,7 +10,7 @@ export * from './facts.tsx';
 export * from './fixture.ts';
 export * from './geo.tsx';
 export * from './graphs.tsx';
-export * from './hypercube.tsx';
+export * from './object-navigator.tsx';
 export * from './linear.tsx';
 export * from './mail.tsx';
 export * from './ShowcaseBrowser.tsx';

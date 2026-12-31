@@ -23,7 +23,7 @@ import { SpaceNamespace } from '../../../namespace.ts';
 
 type Extensions = AppGraphBuilder.BuilderExtension[][];
 
-/** Creates companion panel extensions: object settings, related, and selected-objects. */
+/** Creates companion panel extensions: object settings and selected-objects. */
 // NOTE: Explicit annotation required: d.ts emit cannot portably name the inferred @dxos/plugin-graph types (TS2883).
 export const createCompanionExtensions: () => Effect.Effect<Extensions, never, Capability.Service> = Effect.fnUntraced(
   function* () {
@@ -41,23 +41,6 @@ export const createCompanionExtensions: () => Effect.Effect<Extensions, never, C
               label: ['object-properties.label', { ns: SpaceNamespace.key }],
               icon: 'ph--sliders--regular',
               data: 'settings', // TODO(burdon): Change to 'object-properties'.
-              position: Position.last,
-            }),
-          ]),
-      }),
-
-      // Related objects plank companion.
-      AppGraphBuilder.createExtension({
-        id: 'related',
-        relation: AppNode.companion,
-        match: AppNodeMatcher.whenEchoObjectMatches,
-        connector: (node) =>
-          Effect.succeed([
-            AppNode.makeCompanion({
-              variant: 'related',
-              label: ['companion-related.label', { ns: SpaceNamespace.key }],
-              icon: 'ph--graph--regular',
-              data: 'related',
               position: Position.last,
             }),
           ]),

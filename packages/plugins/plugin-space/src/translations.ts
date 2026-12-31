@@ -320,7 +320,6 @@ export const translations = [
         'related-objects.label': 'Related Objects',
         'type-filter.label': 'Filter by type',
         'row-details-no-selection.label': 'No objects selected',
-        'companion-related.label': 'Related',
         'companion-selected-objects.label': 'Selected',
         'field-deleted.label': 'Field deleted',
 

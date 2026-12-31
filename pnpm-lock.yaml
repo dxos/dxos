@@ -1099,8 +1099,8 @@ catalogs:
       specifier: ^2.3.6
       version: 2.3.6
     hostc:
-      specifier: 2.2.0
-      version: 2.2.0
+      specifier: 2.4.1
+      version: 2.4.1
     html-to-image:
       specifier: ^1.11.13
       version: 1.11.13
@@ -2102,7 +2102,7 @@ importers:
         version: 14.1.0
       hostc:
         specifier: 'catalog:'
-        version: 2.2.0
+        version: 2.4.1
       husky:
         specifier: 'catalog:'
         version: 9.1.7
@@ -9604,9 +9604,6 @@ importers:
       '@dxos/plugin-document':
         specifier: workspace:*
         version: link:../plugin-document
-      '@dxos/plugin-explorer':
-        specifier: workspace:*
-        version: link:../plugin-explorer
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -9619,6 +9616,9 @@ importers:
       '@dxos/react-hooks':
         specifier: workspace:*
         version: link:../../ui/react-primitives/react-hooks
+      '@dxos/react-ui-explorer':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-explorer
       '@dxos/react-ui-form':
         specifier: workspace:*
         version: link:../../ui/react-ui-form
@@ -14256,9 +14256,6 @@ importers:
 
   packages/plugins/plugin-explorer:
     dependencies:
-      '@ark-ui/react':
-        specifier: 'catalog:'
-        version: 5.39.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@dxos/app-framework':
         specifier: workspace:*
         version: link:../../sdk/app-framework
@@ -14280,57 +14277,33 @@ importers:
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
-      '@dxos/graph':
-        specifier: workspace:*
-        version: link:../../common/graph
-      '@dxos/invariant':
-        specifier: workspace:*
-        version: link:../../common/invariant
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/log':
+      '@dxos/plugin-attention':
         specifier: workspace:*
-        version: link:../../common/log
+        version: link:../plugin-attention
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
-      '@dxos/react-hooks':
-        specifier: workspace:*
-        version: link:../../ui/react-primitives/react-hooks
       '@dxos/react-ui-attention':
         specifier: workspace:*
         version: link:../../ui/react-ui-attention
-      '@dxos/react-ui-canvas':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-canvas
       '@dxos/react-ui-explorer':
         specifier: workspace:*
         version: link:../../ui/react-ui-explorer
-      '@dxos/react-ui-form':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-form
       '@dxos/react-ui-graph':
         specifier: workspace:*
         version: link:../../ui/react-ui-graph
-      '@dxos/react-ui-list':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-list
       '@dxos/react-ui-query':
         specifier: workspace:*
         version: link:../../ui/react-ui-query
-      '@dxos/scene':
-        specifier: workspace:*
-        version: link:../../common/scene
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
-      '@dxos/types':
-        specifier: workspace:*
-        version: link:../../sdk/types
       '@dxos/ui-types':
         specifier: workspace:*
         version: link:../../ui/ui-types
@@ -14340,34 +14313,16 @@ importers:
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
-      '@observablehq/plot':
-        specifier: 'catalog:'
-        version: 0.6.11
-      '@tanstack/react-virtual':
-        specifier: 'catalog:'
-        version: 3.14.9(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      d3:
-        specifier: 'catalog:'
-        version: 7.9.0
       effect:
         specifier: 4.1.5
         version: 4.1.5
-      force-graph:
-        specifier: 'catalog:'
-        version: 1.49.5
-      react-resize-detector:
-        specifier: 'catalog:'
-        version: 11.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      topojson-client:
-        specifier: 'catalog:'
-        version: 3.1.0
     devDependencies:
-      '@dxos/echo-client':
+      '@dxos/invariant':
         specifier: workspace:*
-        version: link:../../core/echo/echo-client
-      '@dxos/echo-orm':
+        version: link:../../common/invariant
+      '@dxos/plugin-deck':
         specifier: workspace:*
-        version: link:../../core/echo/echo-orm
+        version: link:../plugin-deck
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
@@ -14383,24 +14338,21 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
+      '@dxos/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
-      '@types/d3':
-        specifier: 'catalog:'
-        version: 7.4.3
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.0)
-      '@types/topojson-client':
-        specifier: 'catalog:'
-        version: 3.1.4
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -25153,6 +25105,9 @@ importers:
       '@dxos/react-ui-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-editor
+      '@dxos/react-ui-explorer':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-explorer
       '@dxos/react-ui-form':
         specifier: workspace:*
         version: link:../../ui/react-ui-form
@@ -26599,6 +26554,9 @@ importers:
       '@dxos/react-ui-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-editor
+      '@dxos/react-ui-explorer':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-explorer
       '@dxos/react-ui-query':
         specifier: workspace:*
         version: link:../../ui/react-ui-query
@@ -26995,6 +26953,9 @@ importers:
       '@dxos/react-ui-debug':
         specifier: workspace:*
         version: link:../../ui/react-ui-debug
+      '@dxos/react-ui-explorer':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-explorer
       '@dxos/react-ui-list':
         specifier: workspace:*
         version: link:../../ui/react-ui-list
@@ -28704,34 +28665,136 @@ importers:
 
   packages/ui/react-ui-explorer:
     dependencies:
+      '@ark-ui/react':
+        specifier: 'catalog:'
+        version: 5.39.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../../core/echo/echo
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
+      '@dxos/graph':
+        specifier: workspace:*
+        version: link:../../common/graph
+      '@dxos/invariant':
+        specifier: workspace:*
+        version: link:../../common/invariant
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../common/keys
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../../common/log
       '@dxos/random':
         specifier: workspace:*
         version: link:../../common/random
       '@dxos/react-hooks':
         specifier: workspace:*
         version: link:../react-primitives/react-hooks
+      '@dxos/react-ui-canvas':
+        specifier: workspace:*
+        version: link:../react-ui-canvas
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../react-ui-form
+      '@dxos/react-ui-graph':
+        specifier: workspace:*
+        version: link:../react-ui-graph
+      '@dxos/react-ui-list':
+        specifier: workspace:*
+        version: link:../react-ui-list
+      '@dxos/react-ui-query':
+        specifier: workspace:*
+        version: link:../react-ui-query
+      '@dxos/react-ui-syntax-highlighter':
+        specifier: workspace:*
+        version: link:../react-ui-syntax-highlighter
       '@dxos/scene':
         specifier: workspace:*
         version: link:../../common/scene
+      '@dxos/schema':
+        specifier: workspace:*
+        version: link:../../sdk/schema
       '@dxos/ui-types':
         specifier: workspace:*
         version: link:../ui-types
+      '@dxos/util':
+        specifier: workspace:*
+        version: link:../../common/util
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
+      '@observablehq/plot':
+        specifier: 'catalog:'
+        version: 0.6.11
+      '@tanstack/react-virtual':
+        specifier: 'catalog:'
+        version: 3.14.9(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      d3:
+        specifier: 'catalog:'
+        version: 7.9.0
+      force-graph:
+        specifier: 'catalog:'
+        version: 1.49.5
+      react-resize-detector:
+        specifier: 'catalog:'
+        version: 11.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      topojson-client:
+        specifier: 'catalog:'
+        version: 3.1.0
     devDependencies:
+      '@dxos/app-framework':
+        specifier: workspace:*
+        version: link:../../sdk/app-framework
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../../core/compute/compute
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-client
+      '@dxos/echo-orm':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-orm
+      '@dxos/plugin-client':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-client
+      '@dxos/plugin-preview':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-preview
+      '@dxos/plugin-testing':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-testing
+      '@dxos/react-client':
+        specifier: workspace:*
+        version: link:../../sdk/react-client
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../react-ui
+      '@dxos/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../ui-theme
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@types/d3':
+        specifier: 'catalog:'
+        version: 7.4.3
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      '@types/topojson-client':
+        specifier: 'catalog:'
+        version: 3.1.4
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -45632,9 +45695,9 @@ packages:
   hookified@2.2.0:
     resolution: {integrity: sha512-p/LgFzRN5FeoD3DLS6bkUapeye6E4SI6yJs6KetENd18S+FBthqYq2amJUWpt5z0EQwwHemidjY5OqJGEKm5uA==}
 
-  hostc@2.2.0:
-    resolution: {integrity: sha512-CyLm1NCchk/s11yLRbDXN5NiL5xbTDAW4EGIeAnD5cB96IJfAqS3q+FsjM/VE9DeADOR5zf74zFZj1ICAYUEEQ==}
-    engines: {node: '>=22.1'}
+  hostc@2.4.1:
+    resolution: {integrity: sha512-lg12Xv9TMruQotMa/ocVAoUhVu5ymmuIMSAZZOSxqb2geW2sa3Mjsy96mNZVSZgLL789Ld++63+0SVbLGX8qSg==}
+    engines: {node: '>=22.13'}
     hasBin: true
 
   hosted-git-info@2.8.9:
@@ -69540,7 +69603,7 @@ snapshots:
 
   hookified@2.2.0: {}
 
-  hostc@2.2.0:
+  hostc@2.4.1:
     dependencies:
       uqr: 0.1.3
       ws: 8.18.3

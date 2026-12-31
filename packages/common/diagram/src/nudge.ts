@@ -24,6 +24,8 @@ export type NudgePath = {
 export type NudgeOptions = {
   /** Gap between separated parallel runs (default 8). */
   spacing?: number;
+  /** A wider gap, used for a channel wherever it separates the runs as well as `spacing` does. */
+  preferred?: number;
   /** Boxes no run may be pushed through. */
   obstacles?: readonly Rect[];
   /** Lines that never move but that paths must not be pushed onto (e.g. an inheritance bus). */
@@ -304,7 +306,14 @@ const shift = (
   return next;
 };
 
-type Candidate = { lines: Point[][]; overlaps: number; crossings: number; reversed: number; travel: number };
+type Candidate = {
+  lines: Point[][];
+  overlaps: number;
+  crossings: number;
+  reversed: number;
+  gap: number;
+  travel: number;
+};
 
 /**
  * Separates the runs of one channel by `spacing`, preferring the channel's order; tries every window
@@ -319,6 +328,7 @@ const separate = (
   obstacles: readonly Rect[],
   spacing: number,
   margin: number,
+  preferred = spacing,
 ): Point[][] | undefined => {
   const movable = paths.length;
   const fixed = channel.filter((run) => run.owner >= movable);
@@ -326,21 +336,25 @@ const separate = (
     return undefined;
   }
   const sorted = order(lines, channel);
-  const assignments: { offsets: Map<Run, number>; reversed: number }[] = [];
+  const assignments: { offsets: Map<Run, number>; reversed: number; gap: number }[] = [];
+  const gaps = preferred > spacing ? [preferred, spacing] : [spacing];
   [sorted, [...sorted].reverse()].forEach((ordered, reversed) => {
     const anchor = ordered.findIndex((run) => run.owner >= movable);
     const shifts = anchor >= 0 ? [-anchor] : ordered.map((_, index) => -index);
-    for (const base of shifts) {
-      assignments.push({
-        offsets: new Map(ordered.map((run, index) => [run, (index + base) * spacing])),
-        reversed,
-      });
+    for (const gap of gaps) {
+      for (const base of shifts) {
+        assignments.push({
+          offsets: new Map(ordered.map((run, index) => [run, (index + base) * gap])),
+          reversed,
+          gap,
+        });
+      }
     }
   });
   for (const run of channel) {
     if (run.owner < movable) {
       for (const steps of [1, -1, 2, -2]) {
-        assignments.push({ offsets: new Map([[run, steps * spacing]]), reversed: 1 });
+        assignments.push({ offsets: new Map([[run, steps * spacing]]), reversed: 1, gap: spacing });
       }
     }
   }
@@ -398,7 +412,7 @@ const separate = (
   };
 
   let best: Candidate | undefined;
-  for (const { offsets, reversed } of assignments) {
+  for (const { offsets, reversed, gap } of assignments) {
     const changed = changedOf(offsets);
     if (changed.size === 0 || [...changed].some((owner) => owner >= movable)) {
       continue;
@@ -436,9 +450,10 @@ const separate = (
       (overlaps === best.overlaps &&
         (crossings < best.crossings ||
           (crossings === best.crossings &&
-            (reversed < best.reversed || (reversed === best.reversed && travel < best.travel)))));
+            (reversed < best.reversed ||
+              (reversed === best.reversed && (gap > best.gap || (gap === best.gap && travel < best.travel)))))));
     if (better) {
-      best = { lines: candidate, overlaps, crossings, reversed, travel };
+      best = { lines: candidate, overlaps, crossings, reversed, gap, travel };
     }
   }
   return best?.lines.map((points, owner) => (points === lines[owner] ? points : simplify(points)));
@@ -451,7 +466,7 @@ const separate = (
  * back as given.
  */
 export const nudge = (paths: readonly NudgePath[], options: NudgeOptions = {}): Point[][] => {
-  const { spacing = 8, obstacles = [], fixed = [], margin = spacing } = options;
+  const { spacing = 8, preferred, obstacles = [], fixed = [], margin = spacing } = options;
   let lines: Point[][] = [...paths.map((path) => simplify(path.points)), ...fixed.map((points) => [...points])];
   const cache = new LineCache();
   const touched = new Set<number>();
@@ -468,7 +483,7 @@ export const nudge = (paths: readonly NudgePath[], options: NudgeOptions = {}): 
       break;
     }
     attempted.add(signature(channel));
-    const next = separate(cache, lines, channel, paths, obstacles, spacing, margin);
+    const next = separate(cache, lines, channel, paths, obstacles, spacing, margin, preferred);
     if (next) {
       next.forEach((points, owner) => points !== lines[owner] && touched.add(owner));
       lines = next;

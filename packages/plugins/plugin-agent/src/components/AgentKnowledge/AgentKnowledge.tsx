@@ -6,7 +6,7 @@ import React, { type PropsWithChildren, createContext, useContext, useEffect, us
 
 import { type Obj } from '@dxos/echo';
 import { Fact, Predicate } from '@dxos/echo-memory';
-import * as ForceGraph from '@dxos/plugin-explorer/ForceGraph';
+import { ForceGraph } from '@dxos/react-ui-explorer';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import {
   ENTITY_HUES,
@@ -538,7 +538,7 @@ const AgentKnowledgeGraph = ({ nodes, edges }: AgentKnowledgeGraphProps) => {
     </Panel.Body>
   ) : (
     <Panel.Body asChild>
-      <ForceGraph.Root model={model} />
+      <ForceGraph model={model} />
     </Panel.Body>
   );
 };

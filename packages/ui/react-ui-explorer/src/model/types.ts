@@ -9,7 +9,7 @@ import { type Hue, hues } from '@dxos/ui-types';
 export const toHue = (name: string | undefined): Hue | undefined => hues.find((hue) => hue === name);
 
 /** A property shown on a full card. */
-export type HypercubeProperty = {
+export type ObjectNavigatorProperty = {
   label: string;
   value: string;
   /** When a node's properties set it, its card lays them out in two columns: `start` on the left, `end` on the right. */
@@ -17,7 +17,7 @@ export type HypercubeProperty = {
 };
 
 /** An object in the graph, as the viewer displays it. */
-export type HypercubeNode = {
+export type ObjectNavigatorNode = {
   id: string;
   label: string;
   /** Schema name (e.g. `Person`); shown on full cards and used to group rows. */
@@ -29,9 +29,9 @@ export type HypercubeNode = {
   description?: string;
   /** Names the card's open button; a node without it has none, since not every node stands for something to open. */
   openLabel?: string;
-  properties?: readonly HypercubeProperty[];
+  properties?: readonly ObjectNavigatorProperty[];
   /**
-   * Outbound ports in display order, one per reference property or relation type; ids match `HypercubeEdgeGroup.port`.
+   * Outbound ports in display order, one per reference property or relation type; ids match `ObjectNavigatorEdgeGroup.port`.
    * Edges whose port is not listed leave from the header. Every node also has the implicit inbound `IN_PORT`.
    */
   ports?: readonly Port[];
@@ -44,18 +44,18 @@ export const IN_PORT = 'in';
 export const OUT_PORT = 'out';
 
 /** `reference` is a `Ref` property on the source; `relation` is a relation object joining source and target. */
-export type HypercubeEdgeKind = 'reference' | 'relation';
+export type ObjectNavigatorEdgeKind = 'reference' | 'relation';
 
 /** `incoming` edges point at the node (its ancestors); `outgoing` edges point away from it (its descendants). */
-export type HypercubeDirection = 'incoming' | 'outgoing';
+export type ObjectNavigatorDirection = 'incoming' | 'outgoing';
 
 /** The edges of one kind that join a node to its neighbors in one direction. */
-export type HypercubeEdgeGroup = {
+export type ObjectNavigatorEdgeGroup = {
   /** Unique among the node's groups in the same direction (e.g. `ref:members`, `rel:Mentions`). */
   key: string;
   /** Property or relation name (e.g. `members`, `assignee`, `Mentions`); a list card shows it above its rows. */
   label: string;
-  kind: HypercubeEdgeKind;
+  kind: ObjectNavigatorEdgeKind;
   /** Port on the referencing object (the source end), e.g. `ref:assignee` or `rel:Mentions`. */
   port: string;
   /** True for an array of references or a set of relations; the viewer then shows the group as one list card. */
@@ -65,7 +65,7 @@ export type HypercubeEdgeGroup = {
 };
 
 /** Supplies nodes and their edges; implementations adapt a store (ECHO, an in-memory fixture) to the viewer. */
-export interface HypercubeSource {
-  getNode(id: string): HypercubeNode | undefined;
-  getEdges(id: string, direction: HypercubeDirection): readonly HypercubeEdgeGroup[];
+export interface ObjectNavigatorSource {
+  getNode(id: string): ObjectNavigatorNode | undefined;
+  getEdges(id: string, direction: ObjectNavigatorDirection): readonly ObjectNavigatorEdgeGroup[];
 }

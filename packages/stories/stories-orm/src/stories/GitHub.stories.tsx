@@ -13,7 +13,6 @@ import { Obj, Ref, Tag, Type } from '@dxos/echo';
 import { type GitHubSize, makeGitHubService } from '@dxos/echo-orm/testing';
 import { AccessToken, Connection } from '@dxos/link';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
 import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
 import * as GitHubMount from '@dxos/plugin-github/GitHubMount';
 import * as GitHubPlugin from '@dxos/plugin-github/GitHubPlugin';
@@ -24,6 +23,8 @@ import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
+import { createDatabaseSource } from '@dxos/react-ui-explorer';
+import { SourceLayout } from '@dxos/react-ui-explorer/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
 import * as Button from '@dxos/react-ui/Button';
@@ -34,7 +35,7 @@ import { TagIndex } from '@dxos/schema';
 import { Event, Issue, Organization, Person, Repo } from '@dxos/types';
 
 import { StatusRow } from '../components/OrmBrowser/index.ts';
-import { ConnectionsPanel, type GraphqlExample, SourceLayout, gitHub } from '../testing/index.ts';
+import { ConnectionsPanel, type GraphqlExample, gitHub, useGraphqlTab } from '../testing/index.ts';
 import {
   COLUMN_TIMEOUT,
   type LatencyArgs,
@@ -84,6 +85,7 @@ const GitHubColumnsStory = ({ orgs, users, repositories, issues, latency }: GitH
     [space, orgs, users, repositories, issues, latency],
   );
   const { value: source, error } = useScoped(open);
+  const tabs = useGraphqlTab(space?.db, GitHubMount.types, GRAPHQL_EXAMPLES);
   if (!source) {
     return <Status error={error} progress='Opening GitHub…' />;
   }
@@ -94,7 +96,7 @@ const GitHubColumnsStory = ({ orgs, users, repositories, issues, latency }: GitH
       types={GitHubMount.types}
       typename={REPO}
       limit={GITHUB_LIMIT}
-      graphql={space && { db: space.db, examples: GRAPHQL_EXAMPLES }}
+      tabs={tabs}
       status={
         <StatusRow data-testid='orm.fixture'>
           <LatencyStatus latency={latency} /> · A web API with the query syntax of GitHub, answered in this page:{' '}
@@ -127,7 +129,7 @@ const GitHubPluginStory = ({ token, searchDebounceMs }: GitHubPluginStoryProps) 
   const [space] = useSpaces();
   const mounted = Hooks.useOptionalAtomCapability(OrmCapabilities.Mounted) ?? [];
   const db = space?.db;
-  const source = useMemo(() => db && ColumnBrowser.createDatabaseSource(db, GitHubMount.types), [db]);
+  const source = useMemo(() => db && createDatabaseSource(db, GitHubMount.types), [db]);
   // The Connections settings add the same objects after an OAuth flow.
   const handleAdd = useCallback(() => {
     const accessToken = Obj.make(AccessToken.AccessToken, { source: 'github.com', token });
@@ -139,6 +141,7 @@ const GitHubPluginStory = ({ token, searchDebounceMs }: GitHubPluginStoryProps) 
       }),
     );
   }, [db, token]);
+  const tabs = useGraphqlTab(db, GitHubMount.types, GRAPHQL_EXAMPLES);
   if (!space || !db || !source) {
     return <Loading data={{ space: !!space }} />;
   }
@@ -150,7 +153,7 @@ const GitHubPluginStory = ({ token, searchDebounceMs }: GitHubPluginStoryProps) 
       typename={REPO}
       limit={GITHUB_LIMIT}
       searchDebounceMs={searchDebounceMs}
-      graphql={{ db, examples: GRAPHQL_EXAMPLES }}
+      tabs={tabs}
       aside={
         <ConnectionsPanel
           db={db}
@@ -323,11 +326,11 @@ export const Plugin: StoryObj = {
     // The first column is the repositories of the account, which the service answers only to the token.
     await userEvent.click(await findCard(0, `type:${REPO}`, 'Repo'));
     // A repository's owner is a row of GitHub too, which the browser reads by its address.
-    await waitFor(() => expect(canvas.getAllByTestId('column-browser.column')).toHaveLength(2));
+    await waitFor(() => expect(canvas.getAllByTestId('object-browser.column')).toHaveLength(2));
 
     // A type's box of the schema opens the browser at that type.
     await userEvent.click(canvas.getByTestId('source-layout.tab.schema'));
-    const buttons = await canvas.findAllByTestId('schema-diagram.browse', undefined, COLUMN_TIMEOUT);
+    const buttons = await canvas.findAllByTestId('schema-browser.browse', undefined, COLUMN_TIMEOUT);
     const [issue] = buttons.filter((button) => button.closest(`[data-typename="${ISSUE}"]`));
     await userEvent.click(issue);
     await expect(canvas.getByTestId('source-layout.tab.browser')).toHaveAttribute('aria-selected', 'true');

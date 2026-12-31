@@ -32,7 +32,7 @@ const CardOptionsContext = createContext<Pick<AppSurface.CardMasonryData, 'CardM
  * Several objects as cards, laid out in as many columns as the host gives it room for.
  *
  * The host hands the grid what belongs in it — a task's artifacts, a record's attachments — so this
- * renders a list it is given rather than deriving one from a subject the way `RelatedArticle` does.
+ * renders a list it is given rather than deriving one from a subject.
  * Each card is the generic {@link ObjectCard}: label and depiction from the schema's annotations,
  * body from the type's own `CardContent` surface, and a menu of the object's actions (open, add to
  * collection) to which the host adds its own through `CardMenu` — removing the object from the host's

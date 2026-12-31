@@ -3,7 +3,6 @@
     "../../../tsconfig.base.json"
   ],
   "compilerOptions": {
-    "allowJs": true,
     "types": [
       "node"
     ]
@@ -13,7 +12,6 @@
     "vite.config.ts"
   ],
   "include": [
-    "data/*.js",
     "dx.config.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
@@ -24,22 +22,13 @@
       "path": "../../common/effect"
     },
     {
-      "path": "../../common/graph"
-    },
-    {
       "path": "../../common/invariant"
     },
     {
       "path": "../../common/keys"
     },
     {
-      "path": "../../common/log"
-    },
-    {
       "path": "../../common/random"
-    },
-    {
-      "path": "../../common/scene"
     },
     {
       "path": "../../common/util"
@@ -49,12 +38,6 @@
     },
     {
       "path": "../../core/echo/echo"
-    },
-    {
-      "path": "../../core/echo/echo-client"
-    },
-    {
-      "path": "../../core/echo/echo-orm"
     },
     {
       "path": "../../core/echo/echo-react"
@@ -78,28 +61,16 @@
       "path": "../../sdk/types"
     },
     {
-      "path": "../../ui/react-primitives/react-hooks"
-    },
-    {
       "path": "../../ui/react-ui"
     },
     {
       "path": "../../ui/react-ui-attention"
     },
     {
-      "path": "../../ui/react-ui-canvas"
-    },
-    {
       "path": "../../ui/react-ui-explorer"
     },
     {
-      "path": "../../ui/react-ui-form"
-    },
-    {
       "path": "../../ui/react-ui-graph"
-    },
-    {
-      "path": "../../ui/react-ui-list"
     },
     {
       "path": "../../ui/react-ui-query"
@@ -111,7 +82,13 @@
       "path": "../../ui/ui-types"
     },
     {
+      "path": "../plugin-attention"
+    },
+    {
       "path": "../plugin-client"
+    },
+    {
+      "path": "../plugin-deck"
     },
     {
       "path": "../plugin-preview"

@@ -16,7 +16,6 @@ import { StaticRefResolver } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { AccessToken, Connection } from '@dxos/link';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
 import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
 import * as OpenAlexConnection from '@dxos/plugin-openalex/OpenAlexConnection';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
@@ -29,6 +28,8 @@ import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
+import { createDatabaseSource } from '@dxos/react-ui-explorer';
+import { SourceLayout } from '@dxos/react-ui-explorer/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -40,7 +41,7 @@ import { OrmBrowser, type RecordList, type RunQuery, StatusRow } from '../compon
 import { PublicationSearch } from '../components/PublicationSearch/index.ts';
 import { withLatencies } from '../orm/index.ts';
 import { MAX_AUTHORS, MAX_ORGANIZATIONS } from '../search/index.ts';
-import { ConnectionsPanel, SourceLayout, authorsOf, openAlex, worksOf } from '../testing/index.ts';
+import { ConnectionsPanel, authorsOf, openAlex, worksOf } from '../testing/index.ts';
 import {
   type LatencyArgs,
   LatencyStatus,
@@ -268,7 +269,7 @@ const PluginStory = () => {
   const [space] = useSpaces();
   const mounted = Hooks.useOptionalAtomCapability(OrmCapabilities.Mounted) ?? [];
   const db = space?.db;
-  const source = useMemo(() => db && ColumnBrowser.createDatabaseSource(db, OpenAlexMount.types), [db]);
+  const source = useMemo(() => db && createDatabaseSource(db, OpenAlexMount.types), [db]);
   const handleAdd = useCallback(() => {
     db?.add(OpenAlexConnection.make().connection);
   }, [db]);
@@ -441,7 +442,7 @@ export const Plugin: StoryObj = {
     await within(first).findByTestId('object-card.starred', undefined, { timeout: 30_000 });
 
     // An author's employer is a row of OpenAlex too, which the browser reads by its address.
-    const columns = () => canvas.getAllByTestId('column-browser.column');
+    const columns = () => canvas.getAllByTestId('object-browser.column');
     const cardsOf = (column: HTMLElement) =>
       within(column).findAllByTestId('object-card', undefined, { timeout: 30_000 });
     await userEvent.click((await cardsOf(columns()[0]))[0]);
@@ -450,23 +451,23 @@ export const Plugin: StoryObj = {
     await waitFor(() => expect(columns()).toHaveLength(3));
     await expect(columns()[2]).toHaveAttribute('data-source', 'ref:organization');
     await expect(await cardsOf(columns()[2])).toHaveLength(1);
-    await expect(within(columns()[2]).queryByTestId('column-browser.note')).toBeNull();
+    await expect(within(columns()[2]).queryByTestId('object-browser.note')).toBeNull();
 
     // A click on a type's box frames it.
     await userEvent.click(canvas.getByTestId('source-layout.tab.schema'));
-    const boxes = await canvas.findAllByTestId('schema-diagram.entity');
+    const boxes = await canvas.findAllByTestId('schema-browser.entity');
     const [box] = boxes.filter((element) => element.dataset.typename === ORGANIZATION);
     const { width } = box.getBoundingClientRect();
     await userEvent.click(box);
     await waitFor(() => expect(box.getBoundingClientRect().width).toBeGreaterThan(width));
 
     // A type's box opens the browser at that type.
-    const buttons = await canvas.findAllByTestId('schema-diagram.browse');
+    const buttons = await canvas.findAllByTestId('schema-browser.browse');
     const [person] = buttons.filter((button) => button.closest('[data-typename="org.dxos.type.person"]'));
     await userEvent.click(person);
     await expect(canvas.getByTestId('source-layout.tab.browser')).toHaveAttribute('aria-selected', 'true');
     await waitFor(() =>
-      expect(canvasElement.querySelector('[data-testid="column-browser.column"]')).toHaveAttribute(
+      expect(canvasElement.querySelector('[data-testid="object-browser.column"]')).toHaveAttribute(
         'data-source',
         'type:org.dxos.type.person',
       ),

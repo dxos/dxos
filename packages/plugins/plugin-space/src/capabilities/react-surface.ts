@@ -30,7 +30,6 @@ import {
   MembersCompanion,
   ObjectFormDialog,
   RecordArticle,
-  RelatedArticle,
   RenamePopover,
   type RenameSubject,
   SmallPresenceLive,
@@ -138,15 +137,6 @@ export default Capability.makeModule(
         ),
         component: DefaultProperties,
         props: ({ role, ref, data: { companionTo } }) => ({ role, subject: companionTo, ref }),
-      }),
-      Surface.create({
-        id: 'companion.related',
-        filter: AppSurface.allOf(
-          AppSurface.literal(AppSurface.Article, 'related'),
-          AppSurface.companion(AppSurface.Article),
-        ),
-        component: RelatedArticle,
-        props: ({ role, data: { companionTo } }) => ({ role, companionTo }),
       }),
       Surface.create({
         id: 'spaceSettingsProperties',

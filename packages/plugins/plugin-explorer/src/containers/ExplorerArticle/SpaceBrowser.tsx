@@ -13,11 +13,14 @@ import * as TypeOptions from '@dxos/app-toolkit/TypeOptions';
 import { type Database, type Entity, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as SpaceCapabilities from '@dxos/plugin-space/SpaceCapabilities';
+import { ObjectBrowser, type ObjectBrowserProps, createDatabaseSource } from '@dxos/react-ui-explorer';
 
-import { ColumnBrowser, type ColumnBrowserProps, createDatabaseSource } from '#components';
 import { type TypeScope, useSpaceTypes } from '#hooks';
 
-export type SpaceBrowserProps = Pick<ColumnBrowserProps, 'classNames' | 'typename' | 'state' | 'onStateChange'> & {
+export type SpaceBrowserProps = Pick<
+  ObjectBrowserProps,
+  'classNames' | 'layout' | 'typename' | 'state' | 'onStateChange'
+> & {
   db: Database.Database;
   scope?: TypeScope;
 };
@@ -51,5 +54,5 @@ export const SpaceBrowser = ({ db, scope, ...props }: SpaceBrowserProps) => {
     },
     [db, invoke, registry],
   );
-  return <ColumnBrowser {...props} source={source} canOpen={canOpen} onOpen={handleOpen} />;
+  return <ObjectBrowser {...props} source={source} canOpen={canOpen} onOpen={handleOpen} />;
 };

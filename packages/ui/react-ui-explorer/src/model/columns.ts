@@ -5,58 +5,58 @@
 import { type Hue } from '@dxos/ui-types';
 
 import {
-  type HypercubeDirection,
-  type HypercubeEdgeGroup,
-  type HypercubeEdgeKind,
-  type HypercubeSource,
   IN_PORT,
+  type ObjectNavigatorDirection,
+  type ObjectNavigatorEdgeGroup,
+  type ObjectNavigatorEdgeKind,
+  type ObjectNavigatorSource,
   OUT_PORT,
 } from './types.ts';
 
 /** `center` re-centers on every click; `expand` keeps the trail and grows the view left or right. */
-export type HypercubeViewMode = 'center' | 'expand';
+export type ObjectNavigatorViewMode = 'center' | 'expand';
 
-export type HypercubeColumnRole = 'ancestors' | 'focus' | 'descendants';
+export type ObjectNavigatorColumnRole = 'ancestors' | 'focus' | 'descendants';
 
 /** The edge that places an item next to a node in the adjacent column. */
-export type HypercubeAnchor = {
+export type ObjectNavigatorAnchor = {
   /** Node in the adjacent column (right of an ancestor, left of a descendant). */
   nodeId: string;
   label: string;
-  kind: HypercubeEdgeKind;
+  kind: ObjectNavigatorEdgeKind;
   /** Port on the source end of the edge: on `nodeId` for a descendant, on the item for an ancestor. */
   port: string;
 };
 
-export type HypercubeNodeItem = {
+export type ObjectNavigatorNodeItem = {
   type: 'node';
   key: string;
   nodeId: string;
   /** Empty in the focus column; one entry per adjacent node the item is linked to. */
-  anchors: readonly HypercubeAnchor[];
+  anchors: readonly ObjectNavigatorAnchor[];
 };
 
-export type HypercubeListItem = {
+export type ObjectNavigatorListItem = {
   type: 'list';
   key: string;
-  group: HypercubeEdgeGroup;
-  anchor: HypercubeAnchor;
+  group: ObjectNavigatorEdgeGroup;
+  anchor: ObjectNavigatorAnchor;
 };
 
-export type HypercubeItem = HypercubeNodeItem | HypercubeListItem;
+export type ObjectNavigatorItem = ObjectNavigatorNodeItem | ObjectNavigatorListItem;
 
-export type HypercubeColumn = {
+export type ObjectNavigatorColumn = {
   /** Stable across navigation so React keeps the column's DOM. */
   key: string;
-  role: HypercubeColumnRole;
+  role: ObjectNavigatorColumnRole;
   /** Position relative to the initial focus column (0); ancestors are negative. */
   depth: number;
-  items: readonly HypercubeItem[];
+  items: readonly ObjectNavigatorItem[];
   /** Nodes chosen in this column: the focus set, or the step taken along the trail. */
   selected: readonly string[];
 };
 
-export type HypercubeSelectEvent = {
+export type ObjectNavigatorSelectEvent = {
   columnKey: string;
   nodeId: string;
   /** Adds or removes the node from the column's selection instead of replacing it. */
@@ -70,16 +70,16 @@ export type HypercubeSelectEvent = {
  * order its fields are drawn and the descendant column lines up with them.
  */
 export const orderedEdges = (
-  source: HypercubeSource,
+  source: ObjectNavigatorSource,
   id: string,
-  direction: HypercubeDirection,
-): readonly HypercubeEdgeGroup[] => {
+  direction: ObjectNavigatorDirection,
+): readonly ObjectNavigatorEdgeGroup[] => {
   const groups = source.getEdges(id, direction);
   const ports = source.getNode(id)?.ports;
   if (direction === 'incoming' || !ports) {
     return groups;
   }
-  const rank = (group: HypercubeEdgeGroup) => {
+  const rank = (group: ObjectNavigatorEdgeGroup) => {
     const index = ports.findIndex((port) => port.id === group.port);
     return index === -1 ? ports.length : index;
   };
@@ -87,7 +87,7 @@ export const orderedEdges = (
 };
 
 /** A reference property as a card field: its port, name and the value shown under the name. */
-export type HypercubeField = {
+export type ObjectNavigatorField = {
   port: string;
   label: string;
   value: string;
@@ -99,8 +99,11 @@ export type HypercubeField = {
 };
 
 /** The outbound ports a full card draws: one field per reference property, and the relation ports on its header. */
-export const nodePorts = (source: HypercubeSource, id: string): { fields: HypercubeField[]; relations: string[] } => {
-  const fields: HypercubeField[] = [];
+export const nodePorts = (
+  source: ObjectNavigatorSource,
+  id: string,
+): { fields: ObjectNavigatorField[]; relations: string[] } => {
+  const fields: ObjectNavigatorField[] = [];
   const relations: string[] = [];
   for (const group of orderedEdges(source, id, 'outgoing')) {
     if (group.kind === 'relation') {
@@ -122,27 +125,27 @@ export const nodePorts = (source: HypercubeSource, id: string): { fields: Hyperc
   return { fields, relations };
 };
 
-const columnKey = (role: HypercubeColumnRole, depth: number, ids: readonly string[]) =>
+const columnKey = (role: ObjectNavigatorColumnRole, depth: number, ids: readonly string[]) =>
   `${depth}:${role}:${ids.join(',')}`;
 
 /** Builds the column of neighbors of `ids` in one direction; single edges become node items, sets become lists. */
 export const neighborColumn = (
-  source: HypercubeSource,
+  source: ObjectNavigatorSource,
   ids: readonly string[],
-  direction: HypercubeDirection,
+  direction: ObjectNavigatorDirection,
   depth: number,
-): HypercubeColumn => {
-  const role: HypercubeColumnRole = direction === 'incoming' ? 'ancestors' : 'descendants';
-  const items: HypercubeItem[] = [];
+): ObjectNavigatorColumn => {
+  const role: ObjectNavigatorColumnRole = direction === 'incoming' ? 'ancestors' : 'descendants';
+  const items: ObjectNavigatorItem[] = [];
   // A neighbor reached from several selected nodes (or by several single edges) is one card with several links.
-  const nodeItems = new Map<string, { item: HypercubeNodeItem; anchors: HypercubeAnchor[] }>();
+  const nodeItems = new Map<string, { item: ObjectNavigatorNodeItem; anchors: ObjectNavigatorAnchor[] }>();
   for (const id of ids) {
     for (const group of orderedEdges(source, id, direction)) {
       // An empty reference is a field on its card, not a neighbor.
       if (group.nodes.length === 0) {
         continue;
       }
-      const anchor: HypercubeAnchor = { nodeId: id, label: group.label, kind: group.kind, port: group.port };
+      const anchor: ObjectNavigatorAnchor = { nodeId: id, label: group.label, kind: group.kind, port: group.port };
       if (group.many) {
         items.push({ type: 'list', key: `list:${id}:${group.key}`, group, anchor });
         continue;
@@ -154,7 +157,7 @@ export const neighborColumn = (
           existing.anchors.push(anchor);
         } else {
           const anchors = [anchor];
-          const item: HypercubeNodeItem = { type: 'node', key: `node:${nodeId}`, nodeId, anchors };
+          const item: ObjectNavigatorNodeItem = { type: 'node', key: `node:${nodeId}`, nodeId, anchors };
           nodeItems.set(nodeId, { item, anchors });
           items.push(item);
         }
@@ -166,7 +169,7 @@ export const neighborColumn = (
 };
 
 /** The focus column flanked by its ancestors and descendants. */
-export const centerColumns = (source: HypercubeSource, ids: readonly string[]): HypercubeColumn[] => [
+export const centerColumns = (source: ObjectNavigatorSource, ids: readonly string[]): ObjectNavigatorColumn[] => [
   neighborColumn(source, ids, 'incoming', -1),
   {
     key: columnKey('focus', 0, []),
@@ -186,10 +189,10 @@ const MAX_EXPANDED_DEPTH = 32;
  * Each node opens its neighbors once, at its nearest appearance; a node reached again further out is drawn as a card
  * that links back but opens nothing, so cycles end and no edge is drawn twice.
  */
-export const expandedColumns = (source: HypercubeSource, ids: readonly string[]): HypercubeColumn[] => {
-  const expand = (direction: HypercubeDirection): HypercubeColumn[] => {
+export const expandedColumns = (source: ObjectNavigatorSource, ids: readonly string[]): ObjectNavigatorColumn[] => {
+  const expand = (direction: ObjectNavigatorDirection): ObjectNavigatorColumn[] => {
     const opened = new Set(ids);
-    const columns: HypercubeColumn[] = [];
+    const columns: ObjectNavigatorColumn[] = [];
     let frontier = ids;
     for (let step = 1; frontier.length > 0 && step <= MAX_EXPANDED_DEPTH; step++) {
       const column = neighborColumn(source, frontier, direction, direction === 'outgoing' ? step : -step);
@@ -220,11 +223,11 @@ const toggle = (ids: readonly string[], id: string): string[] =>
  * descendants; a click in an ancestor column does the mirror image on the left.
  */
 export const selectNode = (
-  source: HypercubeSource,
-  columns: readonly HypercubeColumn[],
-  mode: HypercubeViewMode,
-  { columnKey: key, nodeId, additive, nodeIds }: HypercubeSelectEvent,
-): HypercubeColumn[] => {
+  source: ObjectNavigatorSource,
+  columns: readonly ObjectNavigatorColumn[],
+  mode: ObjectNavigatorViewMode,
+  { columnKey: key, nodeId, additive, nodeIds }: ObjectNavigatorSelectEvent,
+): ObjectNavigatorColumn[] => {
   const index = columns.findIndex((column) => column.key === key);
   const column = columns[index];
   if (!column) {
@@ -238,7 +241,7 @@ export const selectNode = (
   }
 
   const selected = nodeIds ?? (additive ? toggle(column.selected, nodeId) : [nodeId]);
-  const updated: HypercubeColumn = { ...column, selected };
+  const updated: ObjectNavigatorColumn = { ...column, selected };
   if (column.role === 'descendants') {
     const next = selected.length > 0 ? [neighborColumn(source, selected, 'outgoing', column.depth + 1)] : [];
     return [...columns.slice(0, index), updated, ...next];
@@ -249,7 +252,7 @@ export const selectNode = (
 };
 
 /** Node ids an item stands for: the node itself, or every row of a list. */
-export const itemNodeIds = (item: HypercubeItem): readonly string[] =>
+export const itemNodeIds = (item: ObjectNavigatorItem): readonly string[] =>
   item.type === 'node' ? [item.nodeId] : item.group.nodes;
 
 /**
@@ -262,38 +265,38 @@ export const portElementId = (columnKey: string, owner: string, port: string) =>
 export const listOwner = (itemKey: string) => `list:${itemKey}`;
 
 /** Element ids to try for one end of a link, first registered wins; the header port stands in for an undrawn field. */
-export type HypercubePortCandidates = readonly string[];
+export type ObjectNavigatorPortCandidates = readonly string[];
 
 /**
  * A link between adjacent columns, drawn left to right. Edges from one node to the same neighbor merge into one link
  * with several starts, which join before reaching `end`.
  */
-export type HypercubeLink = {
+export type ObjectNavigatorLink = {
   key: string;
-  starts: readonly HypercubePortCandidates[];
-  end: HypercubePortCandidates;
+  starts: readonly ObjectNavigatorPortCandidates[];
+  end: ObjectNavigatorPortCandidates;
   /** `reference` when any merged edge is a reference, so a link is dashed only when it is relations alone. */
-  kind: HypercubeEdgeKind;
+  kind: ObjectNavigatorEdgeKind;
   /** The item end of the link is selected, so the link is on the trail. */
   active: boolean;
 };
 
-const groupByNode = (anchors: readonly HypercubeAnchor[]) => {
-  const groups = new Map<string, HypercubeAnchor[]>();
+const groupByNode = (anchors: readonly ObjectNavigatorAnchor[]) => {
+  const groups = new Map<string, ObjectNavigatorAnchor[]>();
   for (const anchor of anchors) {
     groups.set(anchor.nodeId, [...(groups.get(anchor.nodeId) ?? []), anchor]);
   }
   return groups;
 };
 
-const outPorts = (columnKey: string, owner: string, port: string): HypercubePortCandidates => [
+const outPorts = (columnKey: string, owner: string, port: string): ObjectNavigatorPortCandidates => [
   portElementId(columnKey, owner, port),
   portElementId(columnKey, owner, OUT_PORT),
 ];
 
 /** Every link between adjacent columns: each side item joins the nodes it is anchored to. */
-export const columnLinks = (columns: readonly HypercubeColumn[]): HypercubeLink[] => {
-  const links: HypercubeLink[] = [];
+export const columnLinks = (columns: readonly ObjectNavigatorColumn[]): ObjectNavigatorLink[] => {
+  const links: ObjectNavigatorLink[] = [];
   columns.forEach((column, index) => {
     if (column.role === 'focus') {
       return;

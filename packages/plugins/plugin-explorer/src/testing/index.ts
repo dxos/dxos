@@ -1,6 +1,6 @@
 //
-// Copyright 2025 DXOS.org
+// Copyright 2026 DXOS.org
 //
 
-export * from './generator.ts';
-export * from './relations.ts';
+export * from './CompanionPlank.tsx';
+export * from './decorators.ts';

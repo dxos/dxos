@@ -73,6 +73,18 @@ describe('nudge', () => {
     expect(second[second.length - 1]).toEqual({ x: 264, y: 200 });
   });
 
+  test('a preferred gap is used where it fits, and the spacing where it does not', ({ expect }) => {
+    const gapOf = (preferred: number) => {
+      const [first, second] = nudge([straight, turning], { spacing: 8, preferred, obstacles: [source, left, right] });
+      expect(orthogonal(first) && orthogonal(second)).toBe(true);
+      expect(onBorder(first[0], source) && onBorder(second[0], source)).toBe(true);
+      return Math.abs(second[0].x - first[0].x);
+    };
+    expect(gapOf(16)).toBe(16);
+    // A gap wider than the box has room for would take a port off its side.
+    expect(gapOf(200)).toBe(8);
+  });
+
   test('a fork sharing a vertical run and then a horizontal run is fully separated', ({ expect }) => {
     const far: Rect = { x: 400, y: 200, w: 128, h: 64 };
     const near = {

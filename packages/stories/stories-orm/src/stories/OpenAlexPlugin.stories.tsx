@@ -13,8 +13,6 @@ import { type Database, Filter, Tag, Type } from '@dxos/echo';
 import { makeOpenAlexService } from '@dxos/echo-orm/testing';
 import { AccessToken, Connection } from '@dxos/link';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as ColumnBrowser from '@dxos/plugin-explorer/ColumnBrowser';
-import * as SchemaDiagram from '@dxos/plugin-explorer/SchemaDiagram';
 import { translations as explorerTranslations } from '@dxos/plugin-explorer/translations';
 import * as OpenAlexConnection from '@dxos/plugin-openalex/OpenAlexConnection';
 import * as OpenAlexMount from '@dxos/plugin-openalex/OpenAlexMount';
@@ -25,6 +23,7 @@ import * as OrmPlugin from '@dxos/plugin-orm/OrmPlugin';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useQuery, useSpaces } from '@dxos/react-client/echo';
+import { ObjectBrowser, SchemaBrowser, createDatabaseSource } from '@dxos/react-ui-explorer';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -103,19 +102,19 @@ type SpaceViewsProps = { db: Database.Database };
 
 /** The schema and the browser as plugin-explorer's article has them, side by side. */
 const SpaceViews = ({ db }: SpaceViewsProps) => {
-  const source = useMemo(() => ColumnBrowser.createDatabaseSource(db, OpenAlexMount.types), [db]);
+  const source = useMemo(() => createDatabaseSource(db, OpenAlexMount.types), [db]);
   const counts = useAtomValue(source.counts);
   const [typename, setTypename] = useState(ORGANIZATION);
   return (
     <>
       <Panel.Root>
         <Panel.Body>
-          <SchemaDiagram.Root classNames='h-full' types={OpenAlexMount.types} counts={counts} onOpen={setTypename} />
+          <SchemaBrowser classNames='h-full' types={OpenAlexMount.types} counts={counts} onOpen={setTypename} />
         </Panel.Body>
       </Panel.Root>
       <Panel.Root>
         <Panel.Body>
-          <ColumnBrowser.Root classNames='h-full' source={source} typename={typename} />
+          <ObjectBrowser classNames='h-full' source={source} typename={typename} />
         </Panel.Body>
       </Panel.Root>
     </>
@@ -171,7 +170,7 @@ export const Default: Story = {
     await within(first).findByTestId('object-card.starred', undefined, { timeout: 30_000 });
 
     // An author's employer is a row of OpenAlex too, which the browser reads by its address.
-    const columns = () => canvas.getAllByTestId('column-browser.column');
+    const columns = () => canvas.getAllByTestId('object-browser.column');
     const cardsOf = (column: HTMLElement) =>
       within(column).findAllByTestId('object-card', undefined, { timeout: 30_000 });
     await userEvent.click((await cardsOf(columns()[0]))[0]);
@@ -180,21 +179,21 @@ export const Default: Story = {
     await waitFor(() => expect(columns()).toHaveLength(3));
     await expect(columns()[2]).toHaveAttribute('data-source', 'ref:organization');
     await expect(await cardsOf(columns()[2])).toHaveLength(1);
-    await expect(within(columns()[2]).queryByTestId('column-browser.note')).toBeNull();
+    await expect(within(columns()[2]).queryByTestId('object-browser.note')).toBeNull();
 
     // A click on a type's box frames it.
-    const boxes = await canvas.findAllByTestId('schema-diagram.entity');
+    const boxes = await canvas.findAllByTestId('schema-browser.entity');
     const [box] = boxes.filter((element) => element.dataset.typename === ORGANIZATION);
     const { width } = box.getBoundingClientRect();
     await userEvent.click(box);
     await waitFor(() => expect(box.getBoundingClientRect().width).toBeGreaterThan(width));
 
     // A type's box opens the browser at that type.
-    const buttons = await canvas.findAllByTestId('schema-diagram.browse');
+    const buttons = await canvas.findAllByTestId('schema-browser.browse');
     const [person] = buttons.filter((button) => button.closest('[data-typename="org.dxos.type.person"]'));
     await userEvent.click(person);
     await waitFor(() =>
-      expect(canvasElement.querySelector('[data-testid="column-browser.column"]')).toHaveAttribute(
+      expect(canvasElement.querySelector('[data-testid="object-browser.column"]')).toHaveAttribute(
         'data-source',
         'type:org.dxos.type.person',
       ),

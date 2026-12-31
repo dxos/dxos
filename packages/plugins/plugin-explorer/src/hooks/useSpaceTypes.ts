@@ -11,8 +11,7 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as TypeOptions from '@dxos/app-toolkit/TypeOptions';
 import { Collection, type Database, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
-
-import { countTypes, getRelationEnds } from '#components';
+import { countTypes, getRelationEnds } from '@dxos/react-ui-explorer';
 
 /**
  * Which types of a space to list: those that have objects, those marked as user-facing, which are the ones the create

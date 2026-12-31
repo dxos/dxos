@@ -4,8 +4,18 @@
 
 import { ExplorerNamespace } from './namespace.ts';
 
-/** Type of the node each space holds for its own explorer, which no object backs. */
-export const SPACE_EXPLORER_NODE_TYPE = `${ExplorerNamespace.key}.space-explorer`;
+/** Types of the nodes each space holds for its ontology and for its database, which no object backs. */
+export const ONTOLOGY_NODE_TYPE = `${ExplorerNamespace.key}.ontology`;
+export const DATABASE_NODE_TYPE = `${ExplorerNamespace.key}.space-explorer`;
 
-/** Segment of that node under its space, and its key in a URL. */
-export const SPACE_EXPLORER_SEGMENT = 'explorer';
+/** Variants of the companions that browse a space beside whatever is open, and the data their surfaces match. */
+export const SCHEMA_COMPANION = 'schema';
+export const SCHEMA_COMPANION_DATA = `${ExplorerNamespace.key}.schema-companion`;
+export const DATABASE_COMPANION = 'database';
+export const DATABASE_COMPANION_DATA = `${ExplorerNamespace.key}.database-companion`;
+export const OPERATIONS_COMPANION = 'operations';
+export const OPERATIONS_COMPANION_DATA = `${ExplorerNamespace.key}.operations-companion`;
+
+/** Segments of those nodes under their space, and their keys in a URL. */
+export const ONTOLOGY_SEGMENT = 'ontology';
+export const DATABASE_SEGMENT = 'explorer';
