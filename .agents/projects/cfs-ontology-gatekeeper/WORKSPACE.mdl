@@ -1,0 +1,305 @@
+---
+id: org.dxos.echo.ontology.workspace
+name: DXOS workspace ontology
+version: 0.1.0
+---
+
+The ontology of the DXOS workspace, from the services that DXOS uses. It uses the same code as the story of the
+fictional company. Only the mounts, the snapshot and the groups are different.
+
+- **One person is one object.** The hub account is the primary record of a person [F-2].
+- **The data is real.** The repository holds no record of a person and no credential [F-6].
+- **The story reads a snapshot.** A script gets the rows. The browser does not hold a token [F-1].
+
+## Dependencies
+
+```mdl
+uses org.dxos.echo.ontology: Facets, key matches, provenance, access, the `Gateway` and the Explorer come from it.
+```
+
+## Extensions
+
+| Term        | URI                          |
+| ----------- | ---------------------------- |
+| `type`      | `org.dxos.mdl.type@1.0`      |
+| `service`   | `org.dxos.mdl.service@1.0`   |
+| `feat`      | `org.dxos.mdl.feat@1.0`      |
+| `component` | `org.dxos.mdl.component@1.0` |
+| `decision`  | `org.dxos.mdl.decision@1.0`  |
+
+## Snapshot
+
+```mdl
+type Snapshot
+  desc: The rows of each mount at one time. A file on the local disk that git ignores.
+  fields:
+    taken: string              # ISO time
+    mounts: { [source: string]: { [table: string]: Row[] } }
+```
+
+```mdl
+service Fetch
+  desc: A script on the local computer. It reads the credential files and writes the snapshot.
+  ops:
+    Fetch.run(services?: string[]) → Snapshot
+```
+
+```mdl
+feat F-1: A script gets the rows, and the story reads them from a file
+  uses: [Snapshot, Fetch]
+
+  req F-1.1: `Fetch.run` sends read requests only.
+  req F-1.2: `Fetch.run` gets the GitHub token from the `gh` command. It gets each other token from a file in
+    `.secrets`. It needs no token for npm.
+  req F-1.3: `Fetch.run` writes counts to its output. It does not write a row or a token to its output.
+  req F-1.4: The snapshot keeps the rows as the service gives them. The mounts do the mapping.
+  req F-1.5: When the story finds no snapshot, it shows the command that makes one.
+  req F-1.6: When a service gives an error, `Fetch.run` writes the other services and reports the error.
+```
+
+## People
+
+```mdl
+type Person
+  desc: One human. The core fields come from the hub account when there is one.
+  keys:
+    hub.dxos.network: identityDid
+    email: the lowercase address
+    github.com: login
+    linear.app: user id
+    discord.com: user id
+    npmjs.com: user name
+    posthog.com: distinct id
+```
+
+```mdl
+type PersonLinks
+  desc: Key pairs that no service gives. A file on the local disk that git ignores.
+  fields:
+    links: { email: string, keys: ForeignKey[] }[]
+```
+
+```mdl
+feat F-2: The services agree on who a person is
+  uses: [Person, PersonLinks]
+
+  req F-2.1: The hub mount has the first tag. When two mounts give one core field, the hub value wins.
+  req F-2.2: Each mount declares the `email` key when its row has an address. Rows with the same address are one
+    person.
+  req F-2.3: The hub mount declares the `discord.com` key from the Discord user id of an invitation code.
+  req F-2.4: The GitHub mount gets the address of an organization member from the commits of that member.
+  req F-2.5: `PersonLinks` adds the keys that no service gives. A mount reads it as one more table.
+  req F-2.6: A person with no hub account is an object. Its core fields come from the next mount in tag order.
+  req F-2.7: The story shows how many persons each service gives, and how many of them have a match.
+```
+
+```mdl
+feat F-3: The data of the hub about a person is privileged
+  uses: [Person]
+
+  req F-3.1: The hub account is a facet, `network.dxos.hub.account`. It holds the address, the plan, the status and
+    the times.
+  req F-3.2: Only the `Hub admins` group has a grant to read that facet. All other readers get `withheld`.
+  req F-3.3: The address is not a core field of a person. A reader with no grant sees the name and no address.
+  req F-3.4: The `email` key is hidden from a reader that cannot read the hub facet.
+  req F-3.5: The PostHog facet holds counts and times only. It does not hold a place or an address of a network.
+```
+
+## Services
+
+Each mount has a tag. The tag sets the order when two mounts give one field.
+
+```mdl
+component Hub
+  desc: The DXOS user records. Source `hub.dxos.network`. Tag 1.
+  tables:
+    account → Person + facet `network.dxos.hub.account`
+    waitlist → WaitlistEntry
+    plan → Plan
+    code → InvitationCode
+  ops: suspendAccount, setPlan, issueInvitation
+```
+
+```mdl
+component GitHub
+  desc: The `dxos` organization, with Actions and npm. Source `github.com`. Tag 2.
+  tables:
+    members → Person facet `com.github.account`
+    teams → Team
+    repos → Repo
+    pulls → PullRequest          # open, and changed in the last 30 days
+    issues → Task                # open, and changed in the last 30 days
+    releases → Release
+    workflows → Workflow
+    runs → WorkflowRun           # the last 7 days
+    packages → Package           # npm, scope `@dxos`
+    versions → PackageVersion    # npm, the last 10 of each package
+  ops: mergePullRequest, requestReview, commentOnIssue, rerunWorkflow, cancelWorkflowRun
+```
+
+```mdl
+component Linear
+  desc: The `DXOS` workspace. Source `linear.app`. Tag 3.
+  tables:
+    users → Person facet `app.linear.user`
+    teams → Team
+    projects → Project
+    issues → Task                # all
+    documents → Document
+  ops: updateIssue, assignIssue, commentOnIssue
+```
+
+```mdl
+component Discord
+  desc: The `DXOS` server. Source `discord.com`. Tag 4.
+  tables:
+    authors → Person facet `com.discord.user`    # from the messages. The bot cannot list the members.
+    channels → Channel
+    threads → Thread
+    messages → Message                           # the last 50 of each channel
+  ops: postMessage, replyInThread
+```
+
+```mdl
+component PostHog
+  desc: The `Composer` project. Source `posthog.com`. Tag 5.
+  tables:
+    persons → Person facet `com.posthog.person`  # only a person with a key match
+    events → EventDefinition
+    insights → Insight
+    dashboards → Dashboard
+  ops: none
+```
+
+```mdl
+feat F-4: A service gives a window of its rows
+  uses: [GitHub, Linear, Discord, PostHog, Hub]
+
+  req F-4.1: Each table has a limit on its rows. The snapshot records the limit and the total of the service.
+  req F-4.2: A workflow run links to its commit, its pull request and the person that started it.
+  req F-4.3: A Linear issue and a GitHub issue are tasks. They are not one object. A Linear attachment that is the
+    address of a pull request makes a relation to that pull request.
+  req F-4.4: A write operation has a definition and requirements. The story does the permission check. It does not
+    send the request.
+```
+
+## Releases
+
+```mdl
+type Release
+  desc: One version of the repository. All packages of the repository release with it.
+  keys:
+    github.com: `<owner>/<repo>@<tag>`
+```
+
+```mdl
+feat F-5: A release in GitHub and a version in npm are one release
+  uses: [Release, GitHub]
+
+  req F-5.1: The GitHub release gives the core fields of a release: the tag, the notes and the time.
+  req F-5.2: A package version is an object of its own. It has a ref to the package and a ref to the release.
+  req F-5.3: The ref to the release comes from the repository of the package and its version: `v<version>` is the
+    tag.
+  req F-5.4: A release has a facet, `com.npmjs.release`. It holds the number of packages and the dist-tags that
+    point to the version.
+  req F-5.5: A package version with no release in GitHub has no ref. It is not an error.
+```
+
+## Access
+
+```mdl
+feat F-6: The repository holds no person and no credential
+  uses: [Snapshot, PersonLinks]
+
+  req F-6.1: Git ignores the snapshot, `PersonLinks` and the file of group members.
+  req F-6.2: The actors of the story come from the persons of the snapshot. The code names no person.
+  req F-6.3: The code defines the groups: `Everyone`, `Core team`, `Hub admins`, `Community`. A local file gives the
+    members.
+  req F-6.4: `Fetch.run` makes the first file of group members: the organization members are the `Core team`. A
+    person can then change the file. A later run does not change it.
+  req F-6.5: A test uses fictional rows in the shape of each service. A test does not read the snapshot.
+  req F-6.6: The credentials vault of the story shows the name, the kind and the scope of each credential. It does
+    not read a credential file.
+```
+
+## Changelog
+
+```mdl
+decision D-1: A second story shows the ontology of the DXOS workspace from real services, with the code of the first story. The services are GitHub, Discord, Linear, PostHog and the hub.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [GitHub, Linear, Discord, PostHog, Hub]
+```
+
+```mdl
+decision D-2: npm and GitHub Actions are part of the GitHub service.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [GitHub]
+```
+
+```mdl
+decision D-3: The match of a person across services is the most important result. The hub is privileged, because it holds the personal data of users.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [Person, F-2, F-3]
+```
+
+```mdl
+decision D-4: A release can be one type that GitHub and npm share, with a facet. It is possibly not correct, because a GitHub release is for a repository and an npm version is for a package.
+  date: 2026-12-31
+  by: user:dmaretskyi
+  affects: [Release]
+```
+
+```mdl
+decision D-5: A release is one version of the repository. A package version is an object of its own with a ref to the release. Fills in [D-4].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Release, F-5]
+  why: The repository releases all its packages with one version, so the tag `v<version>` matches each package version. One release then has many package versions, and the two levels stay apart.
+  rejected:
+    - One object for each package version with a GitHub facet: 259 objects then share one set of notes.
+```
+
+```mdl
+decision D-6: The hub mount has the first tag, and the hub account is a facet that only the `Hub admins` group reads. The address is not a core field. Fills in [D-3].
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.1, F-3]
+  why: The hub gives the best record of who a person is, and the most personal one. The name can then be public in the workspace while the address stays withheld.
+  rejected:
+    - The address as a core field: each reader of a person then reads it.
+```
+
+```mdl
+decision D-7: A script gets the rows and writes a snapshot that git ignores. The story reads the snapshot.
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Snapshot, Fetch, F-1, F-6]
+  why: A page in the browser must not hold a token. A snapshot also keeps the story fast, and keeps real persons out of the repository.
+  rejected:
+    - Requests from the story page: the tokens go to the browser.
+    - A fixture in the repository: it holds real persons.
+```
+
+```mdl
+decision D-8: The tokens are used for read requests only. A write operation gets a permission check and is not sent.
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1, F-4.4]
+  why: Some of the tokens can write to production services.
+```
+
+```mdl
+decision D-9: A local file, `PersonLinks`, adds the keys that no service gives.
+  date: 2026-12-31
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PersonLinks, F-2.5]
+  why: No service links a GitHub login to a hub account, and a commit gives an address only for some members.
+```
