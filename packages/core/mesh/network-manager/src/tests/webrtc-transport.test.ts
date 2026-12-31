@@ -8,8 +8,7 @@ import { TestBuilder } from '../testing/index.ts';
 import { TransportKind } from '../transport/index.ts';
 import { basicTestSuite } from './basic-test-suite.ts';
 
-// Segfault in node-datachannel.
-describe.skip('WebRTC transport', { timeout: 10_000 }, () => {
+describe('WebRTC transport', { timeout: 10_000 }, () => {
   const testBuilder = new TestBuilder({ transport: TransportKind.WEB_RTC });
   basicTestSuite(testBuilder);
 });

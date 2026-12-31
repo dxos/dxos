@@ -335,6 +335,7 @@ catalog:
   '@vitest/ui': ^5.1.2
   '@vitest/utils': ^5.1.2
   '@vscode/vsce': ^3.7.1
+  '@webrtc-node/webrtc': 1.1.0
   '@x402/core': ^2.17.0
   '@x402/evm': ^2.17.0
   '@x402/fetch': ^2.17.0
@@ -550,7 +551,6 @@ catalog:
   n3: 2.1.0
   nan: 2.23.0
   next-tick: ^1.0.0
-  node-datachannel: ^0.32.3
   node-fetch: ^2.6.0
   node-gyp: ^13.1.0
   node-html-parser: ^7.0.1
@@ -767,7 +767,6 @@ allowBuilds:
   fsctl: true
   geckodriver: true
   msgpackr-extract: true
-  node-datachannel: true
   onnxruntime-node: false
   oxc-resolver: true
   sharp: true

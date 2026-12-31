@@ -13,16 +13,6 @@
   "sideEffects": false,
   "type": "module",
   "imports": {
-    "#node-datachannel": {
-      "browser": "./module-stub.mjs",
-      "workerd": "./module-stub.mjs",
-      "default": "node-datachannel"
-    },
-    "#node-datachannel/*": {
-      "browser": "./module-stub.mjs",
-      "workerd": "./module-stub.mjs",
-      "default": "node-datachannel/*"
-    },
     "#tcp-transport": {
       "source": "./src/transport/tcp/index.ts",
       "types": "./dist/types/src/transport/tcp/index.d.ts",
@@ -39,6 +29,11 @@
       "types": "./dist/types/src/transport/tcp/tcp-transport.d.ts",
       "browser": "./dist/lib/transport/tcp/tcp-transport.browser.mjs",
       "default": "./dist/lib/transport/tcp/tcp-transport.mjs"
+    },
+    "#webrtc-node": {
+      "browser": "./module-stub.mjs",
+      "workerd": "./module-stub.mjs",
+      "default": "@webrtc-node/webrtc"
     }
   },
   "exports": {
@@ -78,8 +73,8 @@
     "@dxos/protocols": "workspace:*",
     "@dxos/teleport": "workspace:*",
     "@dxos/util": "workspace:*",
-    "effect": "catalog:",
-    "node-datachannel": "catalog:"
+    "@webrtc-node/webrtc": "catalog:",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-browser": "catalog:",

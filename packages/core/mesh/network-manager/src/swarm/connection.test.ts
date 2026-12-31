@@ -15,8 +15,7 @@ import { createRtcTransportFactory } from '../transport/index.ts';
 import { chooseInitiatorPeer } from '../transport/webrtc/utils.ts';
 import { Connection } from './connection.ts';
 
-// Segfault in node-datachannel.
-describe.skip('Connection', () => {
+describe('Connection', () => {
   test('responder opens after initiator', async () => {
     const { initiator, responder } = createPeerKeys();
     await connectionTest({

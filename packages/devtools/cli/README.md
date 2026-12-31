@@ -243,7 +243,10 @@ was built, so both this test and CI would otherwise pass. Two shipped defects we
   only because `@dxos/kv-store`'s main entry exported `createLevel` alongside its types, so importing the
   package for a type pulled the addon in. The value now lives behind `@dxos/kv-store/level`.
 
-Other addons (`sharp`, `koffi`, `node-datachannel`) are still in the graph but are not reached during
+The build embeds the target-specific `@webrtc-node/webrtc` addon. The `debug webrtc` smoke test opens a
+local data channel to verify that the binary can load it.
+
+Other addons (`sharp`, `koffi`) are still in the graph but are not reached during
 startup. Any command that does reach one will fail off the build machine, so extend `COMMANDS` in
 `scripts/smoke.ts` as coverage grows.
 

@@ -14,7 +14,7 @@ export default defineConfig({
   },
   test: {
     node: true,
-    // Only the `*.browser.test.ts` suites: the rest of the package's tests need `node-datachannel`
+    // Only the `*.browser.test.ts` suites: the rest of the package's tests need the native WebRTC binding
     // and other node-only APIs.
     browser: {
       browsers: ['chromium'],

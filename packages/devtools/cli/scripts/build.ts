@@ -130,13 +130,13 @@ const automergeWasmPlugin: BunPlugin = {
   },
 };
 
-/** Where downloaded `node-datachannel` prebuilds are kept between builds. */
-const DATACHANNEL_CACHE = 'node_modules/.cache/node-datachannel';
+/** Where downloaded `webrtc-node` prebuilds are kept between builds. */
+const DATACHANNEL_CACHE = 'node_modules/.cache/webrtc-node';
 
 const dataChannelAddons = new Map<string, Promise<string>>();
 
 /**
- * Downloads the `node-datachannel` prebuild for one target and returns the path of its addon. pnpm installs the
+ * Downloads the `webrtc-node` prebuild for one target and returns the path of its addon. pnpm installs the
  * prebuild for the host alone, and the addon is per platform, so every other target needs its own.
  */
 const fetchDataChannelAddon = (version: string, platform: string, arch: string): Promise<string> => {
@@ -145,13 +145,14 @@ const fetchDataChannelAddon = (version: string, platform: string, arch: string):
   if (!addon) {
     addon = (async () => {
       const dir = join(DATACHANNEL_CACHE, key);
-      const path = join(dir, 'build', 'Release', 'node_datachannel.node');
+      const path = join(dir, 'webrtc_node.node');
       if (existsSync(path)) {
         return path;
       }
 
-      const asset = `node-datachannel-v${version}-napi-v8-${platform}-${arch}.tar.gz`;
-      const url = `https://github.com/murat-dogan/node-datachannel/releases/download/v${version}/${asset}`;
+      const target = platform === 'linux' ? `linux-${arch}-glibc` : `${platform}-${arch}`;
+      const asset = `webrtc-node-v${version}-napi-v8-${target}.tar.gz`;
+      const url = `https://github.com/webrtc-node/webrtc/releases/download/v${version}/${asset}`;
       console.log(`[Build] Downloading ${asset}...`);
       const response = await fetch(url);
       if (!response.ok) {
@@ -166,7 +167,7 @@ const fetchDataChannelAddon = (version: string, platform: string, arch: string):
         await Bun.write(join(staging, asset), response);
         const tar = Bun.spawnSync(['tar', '-xzf', asset], { cwd: staging, stderr: 'pipe' });
         await rm(join(staging, asset));
-        if (tar.exitCode !== 0 || !existsSync(join(staging, 'build', 'Release', 'node_datachannel.node'))) {
+        if (tar.exitCode !== 0 || !existsSync(join(staging, 'webrtc_node.node'))) {
           throw new Error(`Failed to extract ${asset}: ${tar.stderr.toString()}`);
         }
         await rm(dir, { recursive: true, force: true });
@@ -181,25 +182,20 @@ const fetchDataChannelAddon = (version: string, platform: string, arch: string):
   return addon;
 };
 
-/**
- * Bun plugin that embeds the target's `node-datachannel` addon. The package loads it with
- * `createRequire(import.meta.url)('../../../build/Release/node_datachannel.node')`, which a compiled binary
- * resolves against `/$bunfs/root/` and cannot find, so every WebRTC channel fails to open. Letting Bun embed it
- * as a napi module does not work either: the ESM bundle calls an undefined `__require`. Embedding it as a file
- * asset and requiring that asset's path does, and the asset comes from the target's prebuild, not the host's.
- */
+// The runtime computes its addon path dynamically. Give Bun the target binary as a file asset
+// so the compiled CLI works without node_modules, including when built on another architecture.
 const dataChannelAddonPlugin = (platform: string, arch: string): BunPlugin => ({
-  name: 'node-datachannel-addon',
+  name: 'webrtc-node-addon',
   setup(build) {
-    build.onLoad({ filter: /node-datachannel\/dist\/(esm|cjs)\/lib\/node-datachannel\.(mjs|cjs)$/ }, async (args) => {
-      const packageDir = join(dirname(args.path), '..', '..', '..');
+    build.onLoad({ filter: /[\\/]@webrtc-node[\\/]webrtc[\\/]dist[\\/]native[\\/]load\.js$/ }, async (args) => {
+      const packageDir = join(dirname(args.path), '..', '..');
       const { version } = await Bun.file(join(packageDir, 'package.json')).json();
       const addon = resolve(await fetchDataChannelAddon(version, platform, arch));
       return {
         contents: [
           `import addonPath from ${JSON.stringify(addon)} with { type: 'file' };`,
           "import { createRequire } from 'node:module';",
-          'export default createRequire(import.meta.url)(addonPath);',
+          'export const loadNative = () => createRequire(import.meta.url)(addonPath);',
         ].join('\n'),
         loader: 'js',
       };

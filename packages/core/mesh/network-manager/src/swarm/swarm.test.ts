@@ -85,8 +85,7 @@ const setupSwarm = async ({
   return { swarm, protocol, topic, peer, signalManager };
 };
 
-// Segfault in node-datachannel.
-describe.skip('Swarm', () => {
+describe('Swarm', () => {
   test('connects two peers in a swarm', async () => {
     const topic = PublicKey.random();
 
