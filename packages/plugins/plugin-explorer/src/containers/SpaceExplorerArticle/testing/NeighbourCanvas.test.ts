@@ -37,6 +37,13 @@ describe('NeighbourCanvas layout', () => {
     expect(capCards(cardsOf([...many('in', 2), ...many('out', 18)]))).toHaveLength(MAX_CARDS);
   });
 
+  test('caps the cards with one of each type in turn', ({ expect }) => {
+    const message = { ...neighbour('in', 'last'), typename: 'com.example.type.message' };
+    const cards = capCards(cardsOf([...many('in', 40), message]));
+    expect(cards).toHaveLength(MAX_CARDS);
+    expect(cards[1].id).toBe('last');
+  });
+
   test('puts incoming on the left and outgoing on the right, with no arrow at the height of a nearer card', ({
     expect,
   }) => {

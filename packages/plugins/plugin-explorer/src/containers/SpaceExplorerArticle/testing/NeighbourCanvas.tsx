@@ -75,10 +75,23 @@ export const cardsOf = (neighbours: readonly Neighbour[]): NeighbourCard[] => {
   return [...cards.values()];
 };
 
-/** The first cards of each direction, `max` in all: a direction with few leaves its share to the other. */
+/** Takes a card of each type in turn, so that a type with many does not leave the others out. */
+const mixTypes = (cards: readonly NeighbourCard[]): NeighbourCard[] => {
+  const taken = new Map<string, number>();
+  return cards
+    .map((card) => {
+      const turn = taken.get(card.typename) ?? 0;
+      taken.set(card.typename, turn + 1);
+      return { card, turn };
+    })
+    .sort((left, right) => left.turn - right.turn)
+    .map(({ card }) => card);
+};
+
+/** The first cards of each type and direction, `max` in all: a direction with few leaves its share to the other. */
 export const capCards = (cards: readonly NeighbourCard[], max = MAX_CARDS): NeighbourCard[] => {
-  const incoming = cards.filter(({ direction }) => direction === 'in');
-  const outgoing = cards.filter(({ direction }) => direction === 'out');
+  const incoming = mixTypes(cards.filter(({ direction }) => direction === 'in'));
+  const outgoing = mixTypes(cards.filter(({ direction }) => direction === 'out'));
   const half = Math.floor(max / 2);
   const shown = Math.min(incoming.length, Math.max(half, max - outgoing.length));
   return [...incoming.slice(0, shown), ...outgoing.slice(0, max - shown)];
