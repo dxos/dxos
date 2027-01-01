@@ -276,8 +276,9 @@ export const steps = [
       await demo.caption({
         value: 'Five services, one graph, access checked on each facet',
         subtitle: 'The snapshot stays on this computer',
+        // The trimmer keeps a still end only as long as its caption asks.
+        hold: 8_000,
       });
-      await page.waitForTimeout(7_500);
     },
   },
 ];
