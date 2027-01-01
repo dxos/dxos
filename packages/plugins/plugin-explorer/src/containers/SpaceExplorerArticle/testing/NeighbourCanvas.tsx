@@ -201,6 +201,7 @@ const CardView = ({ node }: NodeViewProps) => {
         'tabIndex': 0,
         'data-testid': 'company.neighbours.card',
         'data-id': id,
+        'data-typename': typename,
         'data-direction': neighbour.direction,
         'onClick': handleSelect,
         'onKeyDown': handleKeyDown,

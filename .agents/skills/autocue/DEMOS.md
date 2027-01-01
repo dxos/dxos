@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-173 flows, 108 bundles (listed from the `agent-artifacts` bucket).
+174 flows, 108 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -84,6 +84,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [plugin-document/write-and-link](../../../packages/plugins/plugin-document/autocue/write-and-link.mjs) | Write with live formatting, comment on a phrase, and link a new page. | plugin-document AUTOCUE QA-4 | [2026-10-09](https://assets.composer.space/demos/2026-10-09-plugin-markdown.mp4?v=797e74c3) |
 | [plugin-excalidraw/showcase](../../../packages/plugins/plugin-excalidraw/autocue/showcase.mjs) | Showcase clip (10s): Draw a few shapes in Excalidraw. | — | — |
 | [plugin-explorer/company-ontology](../../../packages/plugins/plugin-explorer/autocue/company-ontology.mjs) | One graph from the five services of a fictional company, Alien Labs: where each value comes from, what two services disagree on, who may read a facet, and which operations a person may run. | plugin-explorer QA-3 | [2026-12-31 · 0:53](https://dx.pub/demo/2026-12-31-company-ontology/) |
+| [plugin-explorer/dxos-workspace](../../../packages/plugins/plugin-explorer/autocue/dxos-workspace.mjs) | The graph of DXOS from five real services: who one person is across them, what they did, who sent a piece of feedback, what a reader who is not a hub admin is not given and why, and how many persons the services agree on. | plugin-explorer QA-4 | — |
 | [plugin-explorer/showcase](../../../packages/plugins/plugin-explorer/autocue/showcase.mjs) | Showcase clip (10s): Pan a graph of the space. | plugin-explorer QA-2 | — |
 | [plugin-github/import-pr-from-search](../../../packages/plugins/plugin-github/autocue/import-pr-from-search.mjs) | Paste a pull request URL into Cmd+K, import it from the row the dialog offers, and land on it. | plugin-github QA-4 | — |
 | [plugin-handpan/showcase](../../../packages/plugins/plugin-handpan/autocue/showcase.mjs) | Showcase clip (10s): Play a melody around the handpan. | plugin-handpan QA-2 | — |

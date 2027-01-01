@@ -599,6 +599,50 @@ test QA-3: Walk the ontology of a company and who may read it
       expect: Dario Kessler shows his values with their sources, and compensation is withheld
 ```
 
+```mdl
+test QA-4: Walk the DXOS workspace from a snapshot of its services
+  desc: |
+    The graph of DXOS from five real services: who one person is across them, what they did, who sent a piece of
+    feedback, what a reader who is not a hub admin is not given and why, and how many persons the services agree on.
+    The dxos-workspace demo flow drives it [D-72].
+  actors: human
+  covers: [F-5.1, F-5.3, F-7.4]
+  status: unverified        # driven by the dxos-workspace demo flow
+  given:
+    - the fetch script has written a snapshot, and the Core team has two members or more who are not hub admins
+    - the Explorer story of DxosWorkspace is open with its default args, in Storybook
+  steps:
+    - name: One graph from five services
+      do: Look at the Ontology tab and move the pointer over the Services rail.
+      expect: a box for each type names the services that feed it, and the rail lists Hub, GitHub, Linear, Discord and PostHog
+    - name: A core team member is one person
+      do: Click the browse button on the Person box, choose the first member of the Core team in the list who is no hub admin, and scroll the item to its foreign keys.
+      expect: the person has a facet from each of Hub, GitHub, Linear, Discord and PostHog, and a foreign key for each service
+    - name: Their work is one step away
+      do: Scroll the item to its canvas and click the card of a pull request.
+      expect: the canvas has messages, pull requests and issues, and the pull request has the person as its author
+      note: The bot that reads Discord is not given the text of messages, so a message shows its id and no text.
+    - name: Feedback leads to its sender
+      do: Go back to the types, click the browse button on the Feedback box, choose the first one, and click its sender on the canvas.
+      expect: the item is a person with a hub account
+      note: A sender who gave no name is called by their identity.
+    - name: "View as a core team member: the hub account is withheld"
+      do: In View as, choose another member of the Core team who is no hub admin, then browse the persons and choose the first person again.
+      expect: the hub account and the place on the waitlist each show a lock and the word withheld, and the facets of the other services show their values
+    - name: Click the lock to see why
+      do: Click withheld.
+      expect: the Access tab opens on the reader, with a cross and the permission that the read needs
+    - name: Hub admins hold the grant
+      do: Choose Groups, then Hub admins.
+      expect: the group has the grant on accounts and addresses
+    - name: How many persons the services agree on
+      do: Open the People story.
+      expect: a row for each service says how many persons it gives, and how many of them another service has as well
+    - name: Five services, one graph, access checked on each facet
+      do: Look at the table.
+      expect: every service has at least one person matched
+```
+
 ---
 
 ## Changelog
@@ -1228,6 +1272,15 @@ decision D-71: QA-3 walks the company graph in the CompanyOntology story, not in
   for: user:dmaretskyi
   affects: [F-5.1, F-7.4]
   why: Only the story has the services, the actors and their grants; Composer has the Ontology and Browser views without them.
+```
+
+```mdl
+decision D-72: QA-4 walks the DxosWorkspace story on the snapshot of this computer, and the recording of its demo flow is not published.
+  date: 2027-01-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-7.4]
+  why: The snapshot holds data of real people. The flow and the test choose them by group and place, and name nobody.
 ```
 
 ## Appendix: Extension Definitions

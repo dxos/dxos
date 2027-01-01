@@ -121,13 +121,16 @@ export const ObjectCard = Util.composable<HTMLDivElement, Omit<ObjectCardProps, 
         selected={marked}
         onClick={onSelect || onClick ? handleClick : undefined}
         data-testid='object-card'
+        data-id={snapshot.id}
         ref={forwardedRef}
       >
         <Card.Header>
           <Block>
             <Icon.Icon icon={icon ?? DEFAULT_ICON} hue={hue} />
           </Block>
-          <Card.Title truncate>{model.label}</Card.Title>
+          <Card.Title truncate data-testid='object-card.title'>
+            {model.label}
+          </Card.Title>
           {!hideType && (
             <Card.Text variant='muted' classNames='shrink-0 px-2'>
               {name}
