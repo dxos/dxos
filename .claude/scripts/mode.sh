@@ -196,7 +196,7 @@ EOF
 - MODE: TERSE — Reply with the answer or current status in 1-2 sentences.
   Provide follow-up options as a short flat numbered list, with a recommendation if applicable.
   Consider providing the following options iff applicable:
-  1. Detailed explanation.
+  1. Explain the result in detail.
 EOF
     else
       cat <<'EOF'
@@ -214,7 +214,8 @@ EOF
   in passing, and do not offer them. Do not monitor or poll CI, background runs,
   or PR state unless the pinned task IS that.
   An off-task request gets one line naming the conflict plus a numbered choice
-  (1. do it now  2. stay on the pin) — never silent compliance.
+  that names both tasks (1. Do <the request> now  2. Stay on <the pinned task>)
+  — never silent compliance.
   Clear the pin with `/mode terse` or `/mode normal`.
 EOF
     fi
