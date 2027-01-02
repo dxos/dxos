@@ -48,6 +48,7 @@ export const translations = [
         'schema.search.placeholder': 'Search types',
         'search.reset.label': 'Clear search',
         'home.label': 'Home',
+        'local.label': 'Only objects linked to this one',
         'schema-companion.label': 'Schema',
         'schema-companion.type.label': 'Type',
         'schema-companion.type.placeholder': 'Select a type',

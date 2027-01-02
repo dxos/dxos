@@ -86,7 +86,7 @@ export const BesideObject: Story = {
   },
 };
 
-/** The graph companion shows the explorer. */
+/** The graph companion shows the explorer, on the objects linked to the plank's object. */
 export const Graph: Story = {
   // Only a test, so it is kept out of the sidebar.
   tags: ['!dev'],
@@ -95,5 +95,7 @@ export const Graph: Story = {
     const pane = within(await canvas.findByTestId('deck.companion', undefined, LOAD));
     await userEvent.click(await pane.findByTestId(`deck.companion.tab.${EXPLORER_COMPANION}`, undefined, LOAD));
     await waitFor(() => expect(pane.getByTestId('explorer.view')).toBeInTheDocument(), LOAD);
+    // The graph opens on the object's own part of the space.
+    await waitFor(() => expect(pane.getByTestId('explorer.local')).toHaveAttribute('aria-pressed', 'true'), LOAD);
   },
 };

@@ -23,11 +23,12 @@ import { useQueryBuilder } from '@dxos/react-ui-query';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
 
-import { useExplorerViewState, useGraphModel } from '#hooks';
+import { useExplorerViewState, useGraphModel, useNeighborhoodModel } from '#hooks';
 import { type Graph } from '#types';
 
 import { ExplorerNamespace } from '../../namespace.ts';
@@ -45,6 +46,8 @@ const BROWSER_VIEW = { value: 'browser', icon: 'ph--columns--regular', label: 'B
 
 const VIEWS = [BROWSER_VIEW, NAVIGATOR_VIEW, ...VARIANTS];
 
+const LOCAL = 'local';
+
 const isView = (value: unknown): value is ExplorerArticleView =>
   value === NAVIGATOR_VIEW.value || value === BROWSER_VIEW.value || isVariant(value);
 
@@ -53,7 +56,7 @@ export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph> & 
   db?: Database.Database;
   /** Keys the view state that is kept, for a graph whose own id does not last. */
   viewStateId?: string;
-  /** The object the navigator is centred on; a change of it centres the navigator again. */
+  /** The object the navigator is centred on, and whose part of the graph is shown until the viewer asks for all of it. */
   focus?: string;
   /** Fits a pane one column wide: no query, the browser a column at a time, the navigator's columns running down. */
   compact?: boolean;
@@ -74,7 +77,10 @@ export const ExplorerArticle = ({
   // The saved query decides which objects are in the graph; a typed query only greys out the rest.
   const saved = useQueryBuilder(graph?.query.raw);
   const db = dbProp ?? (graph && Obj.getDatabase(graph));
-  const model = useGraphModel(db, saved);
+  const spaceModel = useGraphModel(db, saved);
+  // Beside an object the graph is the object's own part of the space until the viewer asks for all of it.
+  const [local, setLocal] = useState(true);
+  const model = useNeighborhoodModel(spaceModel, local ? focusProp : undefined);
   const [matches, setMatches] = useState<ReadonlySet<string>>();
 
   const [view, updateView] = useExplorerViewState(viewStateId ?? attendableId ?? Entity.getURI(subject));
@@ -188,6 +194,22 @@ export const ExplorerArticle = ({
               data-testid='explorer.home'
               onClick={handleHome}
             />
+            {/* The browser lists the space's objects by type, which no one object narrows. */}
+            {focusProp && selected !== 'browser' && (
+              <Toolbar.ToggleGroup
+                type='multiple'
+                value={local ? [LOCAL] : []}
+                onValueChange={(value) => setLocal(value.includes(LOCAL))}
+              >
+                <ToggleGroup.Item
+                  value={LOCAL}
+                  icon='ph--crosshair-simple--regular'
+                  iconOnly
+                  label={t('local.label')}
+                  data-testid='explorer.local'
+                />
+              </Toolbar.ToggleGroup>
+            )}
             {/* A query over objects does not narrow the columns, and a pane one column wide has no room for one. */}
             {selected === 'browser' || compact ? (
               <Toolbar.Spacer />
