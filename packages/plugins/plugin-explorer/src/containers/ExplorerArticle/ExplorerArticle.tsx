@@ -171,9 +171,9 @@ export const ExplorerArticle = ({
   const [home, setHome] = useState(0);
   const handleHome = useCallback(() => {
     setHome((count) => count + 1);
-    setFocus(undefined);
+    setFocus(focusProp);
     updateView(({ browser, ...state }) => state);
-  }, [updateView]);
+  }, [updateView, focusProp]);
 
   const showToolbar = role === AppSurface.Article.role;
 

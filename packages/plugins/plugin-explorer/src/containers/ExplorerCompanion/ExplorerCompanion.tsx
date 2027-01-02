@@ -35,8 +35,9 @@ export const ExplorerCompanion = ({ role = 'article', attendableId, subject }: E
       attendableId={attendableId}
       subject={graph}
       db={db}
-      // One place for every object, so the view a viewer chose stays as they move between objects.
-      viewStateId={EXPLORER_COMPANION_DATA}
+      // One place for every object of a space, so a viewer's view stays as they move between its objects; the browser's
+      // columns name objects, which mean nothing in another space.
+      viewStateId={`${EXPLORER_COMPANION_DATA}:${db.spaceId}`}
       variant='force'
       focus={subject.id}
       compact
