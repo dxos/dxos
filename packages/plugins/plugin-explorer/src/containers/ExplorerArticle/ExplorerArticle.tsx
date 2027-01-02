@@ -12,7 +12,6 @@ import {
   type BrowserState,
   type ExplorerArticleVariant,
   GraphQuery,
-  type ObjectNavigator,
   ObjectNavigatorView,
   OptionPicker,
   VARIANTS,
@@ -56,8 +55,8 @@ export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph> & 
   viewStateId?: string;
   /** The object the navigator is centred on; a change of it centres the navigator again. */
   focus?: string;
-  /** The way the navigator's columns run; down where the pane is too narrow for them side by side. */
-  flow?: ObjectNavigator.Flow;
+  /** Fits a pane one column wide: no query, the browser a column at a time, the navigator's columns running down. */
+  compact?: boolean;
 };
 
 export const ExplorerArticle = ({
@@ -68,7 +67,7 @@ export const ExplorerArticle = ({
   db: dbProp,
   viewStateId,
   focus: focusProp,
-  flow,
+  compact,
 }: ExplorerArticleProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [graph] = useObject(subject);
@@ -189,8 +188,8 @@ export const ExplorerArticle = ({
               data-testid='explorer.home'
               onClick={handleHome}
             />
-            {/* A query over objects does not narrow the columns. */}
-            {selected === 'browser' ? (
+            {/* A query over objects does not narrow the columns, and a pane one column wide has no room for one. */}
+            {selected === 'browser' || compact ? (
               <Toolbar.Spacer />
             ) : (
               <GraphQuery
@@ -218,6 +217,7 @@ export const ExplorerArticle = ({
           <SpaceBrowser
             key={home}
             db={db}
+            layout={compact ? 'column' : undefined}
             typename={view.browsed}
             classNames='dx-base-surface h-full'
             state={view.browser}
@@ -230,7 +230,7 @@ export const ExplorerArticle = ({
             classNames='dx-base-surface h-full'
             model={model}
             focus={focus}
-            flow={flow}
+            flow={compact ? 'down' : undefined}
             highlight={matches}
             onFocusChange={setFocus}
           />

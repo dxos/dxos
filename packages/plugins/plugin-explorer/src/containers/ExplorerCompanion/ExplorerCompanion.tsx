@@ -14,13 +14,13 @@ import { ExplorerArticle } from '../ExplorerArticle/ExplorerArticle.tsx';
 export type ExplorerCompanionProps = {
   role?: string;
   attendableId: string;
-  /** The object the plank shows, which the explorer opens on. */
+  /** The object the plank shows, which the navigator is centred on. */
   subject: Obj.Any;
 };
 
 /**
  * The explorer beside an object: an {@link ExplorerArticle} over the object's space, on a Graph that is made here and
- * stored nowhere. It opens on the navigator, centred on the object.
+ * stored nowhere. It opens on the force graph; its navigator is centred on the object.
  */
 export const ExplorerCompanion = ({ role = 'article', attendableId, subject }: ExplorerCompanionProps) => {
   const db = subject ? Obj.getDatabase(subject) : undefined;
@@ -37,9 +37,9 @@ export const ExplorerCompanion = ({ role = 'article', attendableId, subject }: E
       db={db}
       // One place for every object, so the view a viewer chose stays as they move between objects.
       viewStateId={EXPLORER_COMPANION_DATA}
-      variant='navigator'
+      variant='force'
       focus={subject.id}
-      flow='down'
+      compact
     />
   );
 };
