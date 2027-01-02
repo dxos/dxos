@@ -1,4 +1,5 @@
 ---
+# multiple-changesets: the Help menu fix and the explorer companion are unrelated changes in different plugins
 '@dxos/plugin-explorer': patch
 ---
 
