@@ -1,5 +1,131 @@
 # @dxos/plugin-bookmarks
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [6182ac4]
+- Updated dependencies [7f6439e]
+- Updated dependencies [0bb1251]
+- Updated dependencies [e5add47]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [3caa642]
+- Updated dependencies [95565bc]
+- Updated dependencies [c6f2ccb]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [38f956b]
+- Updated dependencies [815ea48]
+- Updated dependencies [ee87f38]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [3f25f94]
+- Updated dependencies [77f7838]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6bb46d6]
+- Updated dependencies [6fe828e]
+- Updated dependencies [7bdebd9]
+- Updated dependencies [69f2b65]
+- Updated dependencies [c0626bd]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [2464771]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [98f93bc]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [fedb60b]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [bd603b7]
+- Updated dependencies [5780381]
+- Updated dependencies [b930857]
+- Updated dependencies [7690d3c]
+- Updated dependencies [2d3ebe9]
+- Updated dependencies [5080a7d]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [2718cd4]
+- Updated dependencies [4e894d8]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [30c7296]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [32f7615]
+- Updated dependencies [676fd45]
+- Updated dependencies [ac46f00]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [b04e6e8]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [28259c8]
+- Updated dependencies [545ec28]
+- Updated dependencies [acb123f]
+- Updated dependencies [65b8f0d]
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/plugin-crx@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

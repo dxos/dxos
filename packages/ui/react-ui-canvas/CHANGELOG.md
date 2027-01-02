@@ -1,5 +1,95 @@
 # @dxos/react-ui-canvas
 
+## 0.18.0
+
+### Minor Changes
+
+- bb40afe: A shape dragged onto a hull joins it, and one dragged out past its border leaves it; on a lattice a shape dropped onto a taken cell lands on the nearest free cell and the border grows round it. The 2D editor adds Add to hull and Remove from hull commands, and a shape stays selected when it joins a hull. Links keep their lattice routes for the whole of a move, stretched to the shapes in flight, and a drag held near the canvas's edge pans the canvas. The DSL tab prints shapes drawn by hand (`adoptDrawn`), so a new drawing is no longer empty there, and Rebuild replaces them rather than adding copies; its toolbar follows the drawing's attention instead of staying dimmed, and Rebuild is offered before any edit.
+- ceb9448: A shape's ports stand on the grid's lines, where they stood at even fractions of each side: a whole number of half major cells apart about the side's middle, on whole lines where they can be and half lines otherwise, by the gap nearest the side's length over their count (`portPitch`). Breaking: `sidePorts` takes the frame's size, `nodePorts`, `latticeEnds` and `toDiagramObjects` take the drawing's grid, and `defaultPorts` is removed.
+- c346f6a: The canvas tool rail splits its create tools into Shapes, Links, Draw and Content groups, each folding into a flyout of its own when the rail runs out of room; the Shapes flyout is a grid of icons, a kind that names one of these groups joins it, and the drawn spline is now called Smooth line. A 2D drawing can be copied to the clipboard as a PNG (Copy as image, on the actions bar), the selection or the whole view when nothing is selected, cropped to the drawing and ready to paste into a chat. A shape dragged in from the rail no longer shows a pink fill while it is placed. `viewWorld` (`@dxos/react-ui-canvas`) draws a view as the diagram renderer's world objects, shared by the SVG export and the copy: outlined shapes (clouds, polygons, polylines, hulls) as their outlines and group instances as their parts. `toSvgFile` (`@dxos/diagram`) takes `crop` to frame the drawing alone rather than from the origin. On the lattice, a batch no longer places a shape on the cell a locked shape in it is given, dynamic placement no longer pins shapes the change did not move, and a move with no mode to place it keeps to the grid.
+- 20c63ae: The explorer has an ERD view, which draws the types of a space and the refs and relations between them as an entity-relationship diagram. The diagram is also exported as `@dxos/plugin-explorer/SchemaDiagram`, which draws any set of types with an optional badge on each. It also has a card that draws any object from its schema, with a separate, selectable row for each ref or collection of refs; it is not exported yet. The explorer's Browser view uses these cards to list a space's objects in columns, where each column shows what the objects selected in the one before it refer to, are referred to by, or are related to. The columns are also exported as `@dxos/plugin-explorer/ColumnBrowser`, which reads any `Source`, including a space with databases or web APIs mounted into it.
+  
+  `Canvas.Root` takes `linkEndScale`, which draws every link end (arrow, crow's foot) at that fraction of its usual size; without it nothing changes.
+  
+  `Ref.getReferenceTargets` returns every type a reference schema may point at: the members of a ref to a union of types, else its one target. The ERD and the Browser use it to draw and follow such refs.
+- 7793d69: A space with a GitHub connection of your own account reads GitHub itself as objects while `@dxos/plugin-orm` is enabled: repositories, issues, pull requests, users and organizations are among the space's `Repo`, `Issue`, `PullRequest`, `Person` and `Organization` objects, read from GitHub as a view queries them and stored nowhere. A query with a filter or text is a GitHub search; a query with neither reads what the connected account has. GitHub gives the first 1,000 results of a search, and an answer cut there is reported truncated. The plugin gives the assistant a "GitHub search" skill for these types. A connection of the GitHub App connector does not mount GitHub.
+  
+  `@dxos/echo-orm` gains a `GitHub` service profile for its HTTP adapter. A `ServiceProfile` can now report that matching records remain which the service does not give (`HttpRecords.cut`), reads each answer with the request it answers (`response(response, request)`, a breaking change for a profile of your own), and can take inclusive bounds (`inclusiveBounds`). A `SourceAdapter` can say it follows no ref inside one query (`joinless`), which the HTTP adapter does: the federator then joins two types of that source as it joins two sources, so a query that walks a ref backwards (the issues of a repository) is answered, and the mounted types work under `@dxos/echo-graphql`. A `ServiceProfile` can take more values of one filter than of another (`maxValues`); the GitHub profile sends several repositories or owners as one search. The HTTP adapter keeps each record a service gave for 30 seconds and answers a read of the same row by its key from it, so following a ref of a row a list just gave costs no request; `recordTtl` sets the time, and 0 turns it off.
+  
+  `@dxos/echo-graphql` answers a derived list field (`issueByRepository`, a relation field) for all the parents of one list with one query, where it ran one for each parent. A list with a `limit` reads the limit of each parent or `batchLimit` (a new option of `execute`, 100 by default), whichever is more, and when the answer fills that, the field's path is in `extensions.truncated` of the result.
+  
+  `Issue` gains optional `repository`, `createdAt` and `updatedAt`, and `Repo` gains optional `language` and `stars`.
+  
+  `@dxos/react-ui-canvas`: `fitNodes` takes `{ path: 'straight' }` to pan to the nodes at the zooms of its two ends, where the default `arc` zooms out and back in on the way.
+
+### Patch Changes
+
+- f75abf8: The move gizmo on a solid built from others, such as an extrusion or a join, stands at the solid's middle. It stood at the world's origin, where a solid's triangles are placed, which is often on another body.
+- 7ee0859: On a lattice, a dragged hull's shapes land on whole cells and the hull is fitted round them; they used to land wherever the drag left them, off the cells and out of line with the hull. A drag of several shapes may now move one into the cell another leaves, as a move always could. A shape dragged on the lattice follows the pointer and is held only by the cell it will land on, not by the grid.
+- 3b9147d: Two fixes to the 3D Extrude drag. The face now stays under the pointer: its distance is where the pointer's ray meets the face's normal, where it was the drag's length scaled at the press, which ran ahead of the pointer as the face came towards a perspective camera. And a selected solid no longer flickers while a drag reshapes it, as an extrusion's preview does after an undo: the renderer puts its new triangles into the mesh it has, where it made a new mesh each move and lost the outline for a frame.
+- c620fb2: `@dxos/react-ui-explorer` now holds every explorer component: `SchemaBrowser` (was `SchemaDiagram` in plugin-explorer), `ObjectBrowser` (was `ColumnBrowser`), `ObjectNavigator`, `ObjectCard`, the graph visualizations, and the code that reads the database for them. New components: `SchemaFields` lists the fields of a schema, with each type coloured by what it is; `SchemaGraph` draws one type and the types joined to it, by refs and relations or by operations; `ObjectGraph` draws one object and the cards joined to it. `SchemaBrowser` takes a `layer` that joins the types by operations instead of relations.
+  
+  In Composer each space has an Ontology node beside its Explorer node. The Ontology shows the space's types, joined by relations or by operations; opening a type goes to the Explorer, which lists its objects. Every object, and both nodes, have Schema, Database and Operations companions, which replace the "Related" companion of plugin-space. The explorer's view selector no longer has an Ontology view.
+  
+  Canvas links keep two grid cells between parallel lanes, a node type can ask for a hover ring on its border (`ring`), and a tidy tree is centred in its extent.
+  
+  Breaking: the `@dxos/plugin-explorer/SchemaDiagram`, `/ColumnBrowser`, `/ForceGraph` and `/testing` entry points are removed, with the `Lattice` component; import the components and their models from `@dxos/react-ui-explorer`. `Hypercube` is renamed `ObjectNavigator`.
+- bd603b7: A new OpenAlex plugin shows the OpenAlex catalog of research in a space: while a space holds an OpenAlex connection, added in the space's Connections settings, institutions, authors and works are among its objects, as organizations, people and publications. `@dxos/echo-orm` gains `Projection` and `ProjectionMount`, which project a mount's rows as ECHO objects and attach them to a space's database. The explorer opens on the schema, whose type boxes show a count, zoom on a click and open the column browser at their type; cards in the browser take a star, and a toolbar select picks the types the schema lists: those with objects, the user-facing ones, or all. The canvas gains a `fitNodes` navigation command. A publication that names a PDF opens on it, drawn by the preview of `@dxos/plugin-file`, which is now exported as `@dxos/plugin-file/Preview`. The plugin gives the assistant an OpenAlex skill, which tells it to find publications, authors and institutions in the catalog with the space's object query. A new plugin, `@dxos/plugin-orm`, mounts a source that another plugin describes into each space that holds its connection, and builds the skill that explains a mounted source; the OpenAlex plugin depends on it. A mount can map a relation: `Mount.TypeMapping` takes `relations`, each a relation type whose target ids are a column of the row, and a query that follows the relation from either end is served by the source. The OpenAlex mount maps every last-known institution of an author as an `Employer` relation, which the column browser follows.
+  
+  A numbered list that an answer spreads over several text blocks, as an answer with citations does, reads as one list in the chat thread. The thread shows the text messages of one answer as a single row, so the list is not cut by a row's toolbar.
+  
+  A ref field shows a ref it holds whose target is not among its candidates, from the ref's own target once loaded; before, a read-only card left such refs out, and an edit dropped them.
+  
+  A read-only (`static`) form row sets its label directly on its value: the label row is no longer as tall as a control and its text has no block padding.
+  
+  A read-only form card leaves out the field its label is read from, which its header already shows.
+  
+  A mount can mark a field `detail`, which a query for a list leaves out, so objects from a query may be partial. `Projection.complete`, `ProjectionMount`'s `complete` and the capability `OrmCapabilities.Complete` read the whole row of one object and set the left-out fields on it in place. A publication has an optional `abstract`, read this way when its article opens; the `inverted-index` codec reads the text from the word positions OpenAlex holds.
+- dd603d7: A drawing whose views place one another on many paths, such as views on the last level that place the first ones again, no longer hangs. The views tree is built breadth-first and stops expanding after `MAX_VIEW_TREE_ROWS` rows, so the levels nearest the root are always complete, and `layoutTree` in `@dxos/scene` walks each layout once while still reporting every cycle.
+- Updated dependencies [c346f6a]
+- Updated dependencies [40b7d31]
+- Updated dependencies [1aaee09]
+- Updated dependencies [a5df320]
+- Updated dependencies [77f7838]
+- Updated dependencies [c620fb2]
+- Updated dependencies [695e9c0]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [39790f7]
+- Updated dependencies [0471a3a]
+- Updated dependencies [fedb60b]
+- Updated dependencies [cc0397f]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [bd603b7]
+- Updated dependencies [b930857]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [d3c40db]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [4e894d8]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [ac46f00]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [5a43453]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+  - @dxos/diagram@0.18.0
+  - @dxos/scene@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/animation@0.18.0
+  - @dxos/react-ui-animation@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@dxos/pipeline-conversation",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Keeps a space's memory in step with a conversation: facts extracted from chat and email messages.",
   "homepage": "https://dxos.org",

@@ -1,5 +1,19 @@
 # @dxos/halo-e2e
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [a5df320]
+- Updated dependencies [0665bc9]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [676fd45]
+  - @dxos/client@0.18.0
+  - @dxos/halo@0.18.0
+  - @dxos/halo-adapter-client@0.18.0
+  - @dxos/keys@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

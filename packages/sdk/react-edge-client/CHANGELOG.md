@@ -1,5 +1,18 @@
 # @dxos/react-edge-client
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [a5df320]
+- Updated dependencies [0665bc9]
+- Updated dependencies [d57c4d2]
+  - @dxos/client@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/invariant@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

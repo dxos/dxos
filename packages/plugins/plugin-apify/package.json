@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-apify",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "The Apify Store of scrapers and automation actors as a searchable service registry for Composer.",
   "homepage": "https://dxos.org",

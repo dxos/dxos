@@ -1,6 +1,6 @@
 {
   "name": "@dxos/echo-graphql",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "GraphQL schema and query execution over ECHO.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",

@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-viewport",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Lets the in-app assistant see what the user sees: the app graph, the visible surfaces and screenshots of them.",
   "homepage": "https://dxos.org",

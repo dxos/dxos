@@ -1,6 +1,6 @@
 {
   "name": "@dxos/react-ui-explorer",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Browses the types of a space and the objects in it: a schema diagram, columns of objects, and a navigator of linked cards.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",

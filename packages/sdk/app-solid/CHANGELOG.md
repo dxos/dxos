@@ -1,5 +1,29 @@
 # @dxos/app-solid
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [6182ac4]
+- Updated dependencies [95565bc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [1aaee09]
+- Updated dependencies [62415d8]
+- Updated dependencies [b3a4549]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [38f956b]
+- Updated dependencies [3f25f94]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [32f7615]
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/effect-atom-solid@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/web-context-solid@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes
