@@ -203,10 +203,31 @@ export const awaitSpaceOnAllDevices = async (real: Real, spaceSlot: number, clie
   throw new Error(`space ${spaceSlot} never reached member devices ${missing.join(', ')}`);
 };
 
+/** The part of {@link Real} a join reads, so the bound can be exercised without a fleet. */
+export type JoinTarget = {
+  spec: { quiescenceTimeoutMs: number };
+  invitationCodes: string[];
+  replicants: { brain: { joinSpace: (request: { invitationCode: string }) => Promise<unknown> } }[];
+};
+
+/**
+ * Accept a space's invitation on one device, bounded by the quiescence window.
+ *
+ * A join waits for the space to become ready with no deadline of its own, so a peer that never gets
+ * the space would otherwise hold the run past `maxRuntimeMs` until the CI job is cancelled.
+ */
+export const joinWithDeadline = async (real: JoinTarget, client: ClientIndex, spaceSlot: number): Promise<void> => {
+  await withDeadline(
+    `joinSpace(client ${client}, space ${spaceSlot})`,
+    real.spec.quiescenceTimeoutMs,
+    real.replicants[client].brain.joinSpace({ invitationCode: real.invitationCodes[spaceSlot] }),
+  );
+};
+
 export const joinSpace = async (model: Model, real: Real, client: ClientIndex, spaceSlot: number): Promise<void> => {
   const identity = identityOf(model, client);
   const space = model.spaces[spaceSlot];
-  await real.replicants[client].brain.joinSpace({ invitationCode: real.invitationCodes[spaceSlot] });
+  await joinWithDeadline(real, client, spaceSlot);
   space.pending.delete(identity);
   space.members.add(identity);
 };

@@ -22,7 +22,7 @@ import {
   resolvablePendingSpaces,
   token,
 } from './model.ts';
-import { BudgetExhausted, type Real, awaitSpaceOnAllDevices, runCheckpoint } from './system.ts';
+import { BudgetExhausted, type Real, awaitSpaceOnAllDevices, joinWithDeadline, runCheckpoint } from './system.ts';
 
 //
 // What the system can do. Each command below is one declaration: its arguments (the schema, which
@@ -490,7 +490,7 @@ export const execute = async <T extends Tag>(command: CommandOf<T>, model: Model
   await specOf(command._tag).run(real, command, transition, model);
   // Joins and HALO propagation are consequences of the transition, not of any one command.
   for (const { client, space } of transition.joins) {
-    await brainOf(real, client).joinSpace({ invitationCode: real.invitationCodes[space] });
+    await joinWithDeadline(real, client, space);
   }
   await settleLearned(real, transition.learned);
 };
