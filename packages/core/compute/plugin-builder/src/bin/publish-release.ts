@@ -40,8 +40,8 @@ const readBundleFiles = async (bundleDir: string): Promise<BundleFile[]> => {
 /** One failed upload attempt; `cause` is what the EDGE client threw. */
 class UploadFailedError extends BaseError.extend('UploadFailedError', 'Plugin bundle upload failed.') {}
 
-/** Retries after the first attempt; with the backoff below they wait under half a minute in all. */
-const UPLOAD_RETRIES = 3;
+/** Retries after the first attempt; R2's 10001 has outlasted 14 s of backoff, and six retries wait about two minutes. */
+const UPLOAD_RETRIES = 6;
 
 /**
  * A failure on EDGE's side (5xx, e.g. R2's transient `InternalError` 10001) or one before any response arrived.

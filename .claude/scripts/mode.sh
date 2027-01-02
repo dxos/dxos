@@ -185,13 +185,18 @@ RESPONSE RULES (re-injected every turn; these govern the reply, not the work).
   a-or-b, never a bare open question.
 - Lead with the direct answer or result. No preamble, no restatement of the
   request, no summary of what you are about to do.
+- Every option, and any closing question, is a command to YOU that reads
+  complete on its own (e.g. Commit and open the PR). Never ask about an action
+  of the user (e.g. Have you run it?): the app turns it into a button that
+  speaks for the user. State a step only the user can do as a blocker, with no
+  question after it.
 EOF
     if [ "$(current)" = 'terse' ]; then
       cat <<'EOF'
 - MODE: TERSE — Reply with the answer or current status in 1-2 sentences.
   Provide follow-up options as a short flat numbered list, with a recommendation if applicable.
   Consider providing the following options iff applicable:
-  1. Detailed explanation.
+  1. Explain the result in detail.
 EOF
     else
       cat <<'EOF'
@@ -209,7 +214,8 @@ EOF
   in passing, and do not offer them. Do not monitor or poll CI, background runs,
   or PR state unless the pinned task IS that.
   An off-task request gets one line naming the conflict plus a numbered choice
-  (1. do it now  2. stay on the pin) — never silent compliance.
+  that names both tasks (1. Do <the request> now  2. Stay on <the pinned task>)
+  — never silent compliance.
   Clear the pin with `/mode terse` or `/mode normal`.
 EOF
     fi

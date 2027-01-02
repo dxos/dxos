@@ -57,6 +57,11 @@ a large skill loads mid-session (see `.claude/README.md` §A).
   hook already delivers the branch and toplevel deterministically.
 - **Number every question and every set of options.** Never an unnumbered
   a-or-b, never a bare open question.
+- **Options are commands to the agent.** Each option, and any closing question, names a task the
+  agent will do and reads complete without the reply around it ("Commit and open the PR"). Never
+  ask about the user's own action ("Have you run it?"): the app draws the answer as a button, and
+  "I've run it" reads as the agent speaking. A step only the user can do is stated as a blocker,
+  with no question after it.
 - **Lead with the answer.** No preamble, no restatement of the request, no
   narration of what you are about to do.
 - **Verbosity is a mode.** `terse` answers in 1–2 sentences, with follow-ups as a

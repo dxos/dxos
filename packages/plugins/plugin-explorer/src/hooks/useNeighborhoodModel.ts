@@ -4,42 +4,34 @@
 
 import { useEffect, useState } from 'react';
 
-import { Obj } from '@dxos/echo';
 import { type SpaceGraphEdge, type SpaceGraphModel, type SpaceGraphNode } from '@dxos/schema';
-
-import { useGraphModel } from './useGraphModel.ts';
 
 /** Default traversal depth (hops) for the neighborhood graph. */
 export const DEFAULT_NEIGHBORHOOD_DEPTH = 2;
 
 /**
- * Builds an ego graph around `object`: the n-hop neighbourhood reached by following refs and
- * relations from the active node. The full space graph is materialised (reactively) and then
- * narrowed to the nodes within `depth` hops, keeping only edges whose endpoints both survive.
- *
- * NOTE: Derives the subgraph from the whole-space model — the same cost the main explorer pays.
- * A direct ECHO traversal that loads only the reachable objects is a future optimisation.
+ * The part of `fullModel` within `depth` hops of `rootId`, kept up to date with it; the whole model where there is no
+ * root. The full graph is already materialised, so narrowing it loads nothing more.
  */
 export const useNeighborhoodModel = (
-  object: Obj.Unknown | undefined,
+  fullModel: SpaceGraphModel | undefined,
+  rootId: string | undefined,
   depth = DEFAULT_NEIGHBORHOOD_DEPTH,
 ): SpaceGraphModel | undefined => {
-  const db = object ? Obj.getDatabase(object) : undefined;
-  const fullModel = useGraphModel(db);
   const [model, setModel] = useState<SpaceGraphModel | undefined>(undefined);
 
   useEffect(() => {
-    if (!fullModel || !object) {
+    if (!fullModel || !rootId) {
       setModel(undefined);
       return;
     }
 
-    const recompute = () => setModel(buildNeighborhood(fullModel, object.id, depth));
+    const recompute = () => setModel(buildNeighborhood(fullModel, rootId, depth));
     recompute();
     return fullModel.subscribe(recompute);
-  }, [fullModel, object?.id, depth]);
+  }, [fullModel, rootId, depth]);
 
-  return model;
+  return rootId ? model : fullModel;
 };
 
 /**

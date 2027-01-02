@@ -21,6 +21,8 @@ import {
   DATABASE_COMPANION_DATA,
   DATABASE_NODE_TYPE,
   DATABASE_SEGMENT,
+  EXPLORER_COMPANION,
+  EXPLORER_COMPANION_DATA,
   ONTOLOGY_NODE_TYPE,
   ONTOLOGY_SEGMENT,
   OPERATIONS_COMPANION,
@@ -81,10 +83,20 @@ export const makeBrowserCompanions = (
     .filter((companion) => !omit.some((variant) => companion.id === Attention.linkedSegment(variant)))
     .map((companion) => (space ? { ...companion, properties: { ...companion.properties, space } } : companion));
 
+/** The explorer of an object's space, as a companion of that object. */
+export const makeExplorerCompanion = (): AppGraphNode.NodeArg<string> =>
+  AppNode.makeCompanion({
+    variant: EXPLORER_COMPANION,
+    label: ['explorer-companion.label', { ns: ExplorerNamespace.key }],
+    icon: 'ph--share-network--regular',
+    data: EXPLORER_COMPANION_DATA,
+    position: Position.last,
+  });
+
 /**
  * Offers the schema and object browsers as companions of any ECHO object and of a space's own nodes, and a
- * "Neighborhood" companion on any ECHO object. The matched node is passed through as the
- * companion's `companionTo` (the active node), which the surface renders as an ego-centric graph.
+ * the explorer as a companion of any ECHO object. The matched node is passed through as the companion's
+ * `companionTo`, the object the explorer opens on.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -157,19 +169,10 @@ export default Capability.makeModule(
         },
       }),
       AppGraphBuilder.createExtension({
-        id: 'neighborhoodCompanion',
+        id: 'explorerCompanion',
         relation: AppNode.companion,
         match: AppNodeMatcher.whenEchoObjectMatches,
-        connector: () =>
-          Effect.succeed([
-            AppNode.makeCompanion({
-              variant: 'neighborhood',
-              label: ['neighborhood-companion.label', { ns: ExplorerNamespace.key }],
-              icon: 'ph--share-network--regular',
-              data: 'neighborhood',
-              position: Position.last,
-            }),
-          ]),
+        connector: () => Effect.succeed([makeExplorerCompanion()]),
       }),
     ]);
 

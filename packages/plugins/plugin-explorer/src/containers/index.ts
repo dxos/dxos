@@ -10,4 +10,4 @@ export const DatabaseArticle: ComponentType<any> = lazy(() => import('./Database
 export const DatabaseCompanion: ComponentType<any> = lazy(() => import('./DatabaseCompanion/index.ts'));
 export const OperationsCompanion: ComponentType<any> = lazy(() => import('./OperationsCompanion/index.ts'));
 export const SchemaCompanion: ComponentType<any> = lazy(() => import('./SchemaCompanion/index.ts'));
-export const NeighborhoodCompanion: ComponentType<any> = lazy(() => import('./NeighborhoodCompanion/index.ts'));
+export const ExplorerCompanion: ComponentType<any> = lazy(() => import('./ExplorerCompanion/index.ts'));

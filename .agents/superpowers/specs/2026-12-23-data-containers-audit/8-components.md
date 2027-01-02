@@ -396,7 +396,7 @@ Left out: layout and chrome (`Panel`, `Layout`, `ScrollArea`, `Toolbar`, `Menu`,
 | [plugin-explorer/ExplorerArticle/GraphQuery](../../../../packages/plugins/plugin-explorer/src/containers/ExplorerArticle/ExplorerArticle.tsx) | own | Popover, QueryEditor (query), Listbox (list) | widget |
 | [plugin-explorer/ExplorerArticle/HypercubeView](../../../../packages/plugins/plugin-explorer/src/containers/ExplorerArticle/ExplorerArticle.tsx) | own | Hypercube (explorer) | widget |
 | [plugin-explorer/ExplorerArticle/Visualization](../../../../packages/plugins/plugin-explorer/src/containers/ExplorerArticle/ExplorerArticle.tsx) | own | SVG (graph) | widget |
-| [plugin-explorer/NeighborhoodCompanion/Visualization](../../../../packages/plugins/plugin-explorer/src/containers/NeighborhoodCompanion/NeighborhoodCompanion.tsx) | own | SVG (graph) | widget |
+| [plugin-explorer/ExplorerCompanion/Visualization](../../../../packages/plugins/plugin-explorer/src/containers/ExplorerCompanion/ExplorerCompanion.tsx) | own | SVG (graph) | widget |
 
 ## plugin-file
 
