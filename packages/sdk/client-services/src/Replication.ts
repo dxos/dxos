@@ -4,7 +4,7 @@
 
 import { decode as decodeCbor, encode as encodeCbor } from 'cbor-x';
 
-import { Event, Mutex, scheduleMicroTask } from '@dxos/async';
+import { Event, Mutex, scheduleMicroTask, scheduleTask } from '@dxos/async';
 import { Context, Resource } from '@dxos/context';
 import { type EdgeConnection } from '@dxos/edge-client';
 import { EdgeConnectionClosedError, EdgeIdentityChangedError } from '@dxos/edge-client';
@@ -20,12 +20,17 @@ import {
   MessageSchema as RouterMessageSchema,
 } from '@dxos/protocols/buf/dxos/edge/messenger_pb';
 import type { FeedBlock, ProtocolMessage } from '@dxos/protocols/feed-replication';
-import { ComplexMap, arrayToBuffer, bufferToArray, defaultMap, rangeFromTo } from '@dxos/util';
+import { ComplexMap, ComplexSet, arrayToBuffer, bufferToArray, defaultMap, rangeFromTo } from '@dxos/util';
 
 export type EdgeFeedReplicatorProps = {
   messenger: EdgeConnection;
   spaceId: SpaceId;
+  /** First wait for a metadata reply before asking again; doubles up to {@link MAX_METADATA_RETRY_MS}. */
+  metadataRetryMs?: number;
 };
+
+const DEFAULT_METADATA_RETRY_MS = 5_000;
+const MAX_METADATA_RETRY_MS = 60_000;
 
 export class EdgeFeedReplicator extends Resource {
   private readonly _messenger: EdgeConnection;
@@ -50,10 +55,16 @@ export class EdgeFeedReplicator extends Resource {
   /** Every block below this is held or already requested on this connection. */
   private _requestedUpTo = new ComplexMap<PublicKey, number>(PublicKey.hash);
 
-  constructor({ messenger, spaceId }: EdgeFeedReplicatorProps) {
+  /** Feeds whose `get-metadata` EDGE has not answered yet on this connection. */
+  private readonly _awaitingMetadata = new ComplexSet<PublicKey>(PublicKey.hash);
+
+  private readonly _metadataRetryMs: number;
+
+  constructor({ messenger, spaceId, metadataRetryMs = DEFAULT_METADATA_RETRY_MS }: EdgeFeedReplicatorProps) {
     super();
     this._messenger = messenger;
     this._spaceId = spaceId;
+    this._metadataRetryMs = metadataRetryMs;
   }
 
   protected override async _open(): Promise<void> {
@@ -122,6 +133,7 @@ export class EdgeFeedReplicator extends Resource {
     this._connectionCtx = undefined;
     this._remoteLength.clear();
     this._requestedUpTo.clear();
+    this._awaitingMetadata.clear();
   }
 
   async addHypercore(feed: HypercoreWrapper<any>): Promise<void> {
@@ -139,14 +151,31 @@ export class EdgeFeedReplicator extends Resource {
 
   private async _replicateFeed(ctx: Context, feed: HypercoreWrapper<any>): Promise<void> {
     log('replicateFeed', { key: feed.key });
-    await this._sendMessage(ctx, {
-      type: 'get-metadata',
-      feedKey: feed.key.toHex(),
-    });
+    this._awaitingMetadata.add(feed.key);
+    await this._requestMetadata(ctx, feed.key, this._metadataRetryMs);
 
     Event.wrap(feed.core as any, 'append').on(ctx, async () => {
       await this._pushBlocksIfNeeded(feed);
     });
+  }
+
+  /**
+   * Asks for a feed's length until EDGE answers, since a dropped `get-metadata` is otherwise never re-sent and
+   * the feed stalls for the life of the connection: EDGE drops replicator frames silently on a socket it admitted
+   * before the identity had an account, and only a later replicator frame prompts it to upgrade that socket.
+   */
+  private async _requestMetadata(ctx: Context, feedKey: PublicKey, retryMs: number): Promise<void> {
+    await this._sendMessage(ctx, { type: 'get-metadata', feedKey: feedKey.toHex() });
+    scheduleTask(
+      ctx,
+      async () => {
+        if (this._awaitingMetadata.has(feedKey)) {
+          log('metadata not answered; asking again', { feedKey, retryMs });
+          await this._requestMetadata(ctx, feedKey, Math.min(retryMs * 2, MAX_METADATA_RETRY_MS));
+        }
+      },
+      retryMs,
+    );
   }
 
   private async _sendMessage(ctx: Context, message: ProtocolMessage): Promise<void> {
@@ -188,6 +217,7 @@ export class EdgeFeedReplicator extends Resource {
       switch (message.type) {
         case 'metadata': {
           const feedKey = PublicKey.fromHex(message.feedKey);
+          this._awaitingMetadata.delete(feedKey);
           const feed = this._feeds.get(feedKey);
           if (!feed) {
             log.warn('Feed not found', { feedKey });
