@@ -23,7 +23,7 @@ import { ExplorerNamespace } from '../../namespace.ts';
 /** Selectable traversal depths offered in the companion toolbar. */
 const DEPTHS = [1, 2, 3] as const;
 
-export type NeighborhoodCompanionProps = {
+export type ExplorerCompanionProps = {
   role?: string;
   /** The active node whose neighbourhood is rendered (passed as the companion subject). */
   subject: Obj.Any;
@@ -33,7 +33,7 @@ export type NeighborhoodCompanionProps = {
  * Companion that renders the n-hop neighbourhood of the active node as an ego-centric radial graph,
  * with the active node at the centre. Depth (number of hops traversed) is adjustable in the toolbar.
  */
-export const NeighborhoodCompanion = ({ role = 'article', subject }: NeighborhoodCompanionProps) => {
+export const ExplorerCompanion = ({ role = 'article', subject }: ExplorerCompanionProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [depth, setDepth] = useState<number>(DEFAULT_NEIGHBORHOOD_DEPTH);
   const model = useNeighborhoodModel(subject, depth);
@@ -104,4 +104,4 @@ export const NeighborhoodCompanion = ({ role = 'article', subject }: Neighborhoo
   );
 };
 
-NeighborhoodCompanion.displayName = 'NeighborhoodCompanion';
+ExplorerCompanion.displayName = 'ExplorerCompanion';

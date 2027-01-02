@@ -157,14 +157,14 @@ export default Capability.makeModule(
         },
       }),
       AppGraphBuilder.createExtension({
-        id: 'neighborhoodCompanion',
+        id: 'explorerCompanion',
         relation: AppNode.companion,
         match: AppNodeMatcher.whenEchoObjectMatches,
         connector: () =>
           Effect.succeed([
             AppNode.makeCompanion({
               variant: 'neighborhood',
-              label: ['neighborhood-companion.label', { ns: ExplorerNamespace.key }],
+              label: ['explorer-companion.label', { ns: ExplorerNamespace.key }],
               icon: 'ph--share-network--regular',
               data: 'neighborhood',
               position: Position.last,

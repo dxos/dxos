@@ -14,7 +14,7 @@ import {
   DatabaseArticle,
   DatabaseCompanion,
   ExplorerArticle,
-  NeighborhoodCompanion,
+  ExplorerCompanion,
   OntologyArticle,
   OperationsCompanion,
   SchemaCompanion,
@@ -93,7 +93,7 @@ export const surfaces = Capability.contribute(Capabilities.ReactSurface, [
       AppSurface.literal(AppSurface.Article, 'neighborhood'),
       AppSurface.companion(AppSurface.Article),
     ),
-    component: NeighborhoodCompanion,
+    component: ExplorerCompanion,
     props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
   }),
 ]);

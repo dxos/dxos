@@ -30,7 +30,7 @@ export const translations = [
         'ontology.label': 'Ontology',
         'database.label': 'Explorer',
         'object-title.label': 'Title',
-        'neighborhood-companion.label': 'Graph',
+        'explorer-companion.label': 'Graph',
         'depth.label_one': '{{count}} hop',
         'depth.label_other': '{{count}} hops',
         'view.force.label': 'Force-directed',
