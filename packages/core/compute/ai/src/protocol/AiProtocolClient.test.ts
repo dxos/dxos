@@ -119,6 +119,64 @@ describe('AiProtocolClient', () => {
     }),
   );
 
+  // Gemini rejects a conversation whose call lost its signature.
+  it.effect(
+    'sends the signature a tool call was stored with before the protocol, and the marker for a call without one',
+    () =>
+      Effect.gen(function* () {
+        const recorded: Recorded[] = [];
+        const signature = { google: { thoughtSignature: 'sig-1' } };
+        const stored = [
+          { toolCallId: 'signed', providerMetadata: signature },
+          { toolCallId: 'other-model' },
+          {
+            toolCallId: 'before-the-protocol',
+            providerMetadata: { chatCompletions: { extra_content: { google: { thought_signature: 'sig-0' } } } },
+          },
+        ];
+        const history = stored.flatMap((call) => [
+          Obj.make(Message.Message, {
+            created: EPOCH,
+            sender: { role: 'assistant' },
+            blocks: [{ _tag: 'toolCall', name: 'look', input: '{"a":1}', providerExecuted: false, ...call }],
+          }),
+          Obj.make(Message.Message, {
+            created: EPOCH,
+            sender: { role: 'tool' },
+            blocks: [
+              {
+                _tag: 'toolResult',
+                toolCallId: call.toolCallId,
+                name: 'look',
+                result: '"ok"',
+                providerExecuted: false,
+              },
+            ],
+          }),
+        ]);
+        yield* streamBlocks(yield* AiPreprocessor.preprocessPrompt(history)).pipe(
+          Effect.provide(
+            lookLayer(
+              recorded,
+              () => sse([{ type: 'finish', reason: 'stop', usage: { inputTokens: {}, outputTokens: {} } }]),
+              GEMINI,
+            ),
+          ),
+        );
+        const { prompt } = Schema.decodeUnknownSync(AiProtocol.GenerateRequest)(recorded[0].body);
+        const signatures = prompt.flatMap(({ content }) =>
+          typeof content === 'string'
+            ? []
+            : content.flatMap((part) => (part.type === 'tool-call' ? [[part.id, part.options?.google]] : [])),
+        );
+        expect(signatures).toEqual([
+          ['signed', signature.google],
+          ['other-model', { thoughtSignature: 'skip_thought_signature_validator' }],
+          ['before-the-protocol', { thoughtSignature: 'sig-0' }],
+        ]);
+      }),
+  );
+
   it.effect('sends the signature of a Gemini tool call back with the next request', () =>
     Effect.gen(function* () {
       const recorded: Recorded[] = [];

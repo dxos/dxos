@@ -109,7 +109,13 @@ export const languageModel: {
   options?: ResolveOptions,
 ): Layer.Layer<LanguageModel.LanguageModel, AiModelNotAvailableError, AiService> =>
   AiService.pipe(
-    Effect.map((service) => service.languageModel(DXN.make(model), options)),
+    Effect.map((service) =>
+      // Merged after the catalog's limits, so a service that states its own model's limits is the one believed.
+      Layer.merge(
+        Layer.succeed(Model.CurrentLimits, Model.limits(DXN.make(model), options?.provider)),
+        service.languageModel(DXN.make(model), options),
+      ),
+    ),
     Layer.unwrap,
   );
 

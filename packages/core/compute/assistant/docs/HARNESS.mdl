@@ -648,6 +648,61 @@ feat F-4: Lanes and guests
 ```
 
 ```mdl
+feat F-10: The context window
+  desc: |
+    A request is one model call. Its size is the tokens of the system prompt, the tool definitions and the
+    messages. The window is the context window the model catalog states for the model that serves the request.
+  req F-10.1:
+    when: a request of any producer would be larger than 80% of the window
+    then: before it is sent, everything before the last five turns is replaced by a summary in what the model gets; the
+          check runs before the first request of a turn and before each one after its tools have run
+  req F-10.2:
+    when: the catalog does not state the window of the model
+    then: the window is taken to be 100,000 tokens, so a summary is made at 80,000
+  req F-10.3:
+    when: the size of a request is measured
+    then: it is the input tokens the provider reported for the last request of the same turn plus an estimate of
+          what came after; the first request of a turn uses the last report in its conversation where that report is
+          near the estimate, and an estimate of everything otherwise
+  req F-10.4:
+    when: a summary is made
+    then: the last five turns, the one in progress included, stay as they are with their tool calls and results; a turn
+          starts at a prompt, which a notice of the harness and a summary are not
+  req F-10.5:
+    when: a summary has been made
+    then: what the extensions keep in view is restated after it ([F-6.3], [F-8.4])
+  req F-10.6:
+    when: no summary is made between two requests
+    then: the second begins with the whole of the first, however many turns the conversation has, so a provider that
+          caches by prefix reads it from its cache; a change of the system prompt or the tools is the exception
+  req F-10.7:
+    when: the messages to summarize do not fit the window of the model that summarizes them
+    then: they are read in parts that do, each with the summary of the parts before it
+  req F-10.8:
+    when: a summary fails, is empty, does not reach its end or is stopped
+    then: no summary is recorded and the conversation is as it was; unless the turn was stopped, the request is sent
+          as it is, and the next attempt in that turn comes when the request has grown by 5% of the window
+  req F-10.9:
+    when: the request is still over 80% after a summary, or has nothing worth one
+    then: it is sent as it is; a part is summarized only when it holds 5% of the window that no summary stands for yet
+  req F-10.10:
+    when: a summary is being made
+    then: the reader sees the prompt and that the conversation is being summarized, and afterwards the summary among
+          the messages, all of which stay
+  req F-10.11:
+    when: a summary is written
+    then: it has the user's goal, the user's decisions and corrections, what was done, what was tried and dropped, the
+          files, branches and pull requests touched, and the open steps
+  req F-10.12:
+    when: nothing stands before the last five turns, or the request would still be over 80% with only those five whole
+    then: the older part of those turns is summarized as well, down to about half the window; the prompts the turn
+          answers, the step just made and the newest messages, up to a tenth of the window, stay as they are
+  req F-10.13:
+    when: a range is summarized
+    then: no tool call is separated from its result
+```
+
+```mdl
 feat F-5: The process host
   req F-5.1:
     when: `SessionProcess` starts
@@ -1299,4 +1354,123 @@ decision D-66: The host watches the session's tasks and records each change of s
   affects: [Timing, F-6.11, F-6.12]
   why: A tool, a person and another device can each set a task's status, and only the task sees them all.
   rejected: An event written by the task tool, which misses a task that a person marks done.
+```
+
+```mdl
+decision D-67: A conversation is compacted when a request reaches 80% of the model's context window.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-10.1]
+  why: A chat in code mode was never summarized, and one in standard mode was at a fixed 80,000 tokens whatever the model.
+```
+
+```mdl
+decision D-68: The request itself checks its size before every model call, against the window that comes with the model's layer. Fills in [D-67].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.1, TurnProducer]
+  why: A producer cannot leave the check out, as the code-mode one did, and a turn that fills the window by itself is caught between its steps.
+  rejected:
+    - A threshold each producer passes, which is how code mode came to have none.
+```
+
+```mdl
+decision D-69: A model of unknown window is taken to have 100,000 tokens. Fills in [D-67].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.2]
+  why: It is below every language model the catalog sizes, and gives the 80,000 that standard mode had.
+  rejected:
+    - No compaction for such a model, which fails once the window is full.
+```
+
+```mdl
+decision D-70: The size is the provider's last count plus an estimate, and a count that is far from the estimate is not used. Fills in [D-67].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.3]
+  why: The estimate alone is about a tenth low, more for some models. The last count in a conversation can be another thread's, or from before a summary.
+```
+
+```mdl
+decision D-71: Where the last five turns are themselves too large, the older of them are summarized too, down to half the window; a part that holds less than a twentieth of the window is left alone. Fills in [D-74].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.4, F-10.9, F-10.12]
+  why: A coding turn can hold a hundred tool results, so five of them can pass the window and the provider would refuse the request. Each summary costs a model call and the provider's prompt cache, so one has to free enough for many steps.
+  rejected:
+    - Always keeping five turns, which fails once they do not fit.
+```
+
+```mdl
+decision D-72: The summary is made from the conversation as text, with long tool inputs and outputs shortened to 6,000 characters and without the model's reasoning.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.7, F-10.11]
+  why: Text can be cut anywhere to fit, and no provider refuses it for a tool it was not given or another model's signed reasoning.
+  rejected:
+    - Sending the messages as they were, which ties the summary to the model that wrote them.
+```
+
+```mdl
+decision D-73: A request goes ahead when its summary fails. Fills in [D-67].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.8]
+  why: At 80% the window still holds it, so the reader gets an answer instead of an error.
+  rejected:
+    - Failing the turn, which leaves a long chat unusable while summaries fail.
+```
+
+```mdl
+decision D-74: Nothing in the history is shortened until a request reaches the limit; then everything apart from the last five turns is summarized.
+  date: 2026-12-29
+  by: user:dmaretskyi
+  affects: [F-10.1, F-10.4, F-10.6]
+  why: Dropping the tool results of old turns as the conversation goes rewrites the start of the prompt, which loses the provider's prompt cache.
+  rejected:
+    - Dropping them one turn at each prompt, as before, which loses the cache at every prompt after the fifth.
+    - Dropping them five turns at a time, which still loses it on a schedule. It costs less in long chats of many small turns, whose old tool results are now sent at the cached price until the limit.
+```
+
+```mdl
+decision D-75: Prompt caching must work for the model the coding agent uses, with manual or e2e tests for it.
+  date: 2026-12-27
+  by: user:dmaretskyi
+  affects: [F-10.6]
+```
+
+```mdl
+decision D-76: Tests in CI compare consecutive requests as they are sent, for code mode and standard mode. Tests against Google itself are manual, and judge the cached share of several requests together. Fills in [D-75].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.6]
+  why: The prefix is ours to keep and can be checked for nothing, while Google's cache is best effort and each live run costs money.
+```
+
+```mdl
+decision D-77: A summary that stops before its end, at the output limit, by a content filter, on an error or because its stream was cut off, is a failed one. Fills in [D-73].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.8]
+  why: What it stands for is not sent again, so the model would go on without what the missing part held.
+  rejected:
+    - Keeping it with a warning in the log, which nobody who talks to the agent sees.
+```
+
+```mdl
+decision D-78: The manual cache tests run against Anthropic unless another provider is named, and cover both modes and a compaction. Fills in [D-76].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.6]
+  why: Anthropic needs only a key, while Gemini through EDGE creates an identity on each run. Its cache reads up to a marker, so each request can be held to nearly all of the one before it.
 ```

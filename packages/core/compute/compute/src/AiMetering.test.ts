@@ -69,6 +69,8 @@ describe('AiMetering', () => {
         inputTokens: 1_000,
         outputTokens: 200,
       });
+      // The stub reports no cache count, which must not read as a cache that never hits.
+      expect(event.data).not.toHaveProperty('cacheReadTokens');
     }),
   );
 

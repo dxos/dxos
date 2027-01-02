@@ -6,8 +6,10 @@
 
 import * as AiError from 'effect/ai/AiError';
 import * as LanguageModel from 'effect/ai/LanguageModel';
+import type * as Tool from 'effect/ai/Tool';
 import type * as Toolkit from 'effect/ai/Toolkit';
 import * as Array from 'effect/Array';
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
@@ -21,6 +23,7 @@ import {
   AiPreprocessor,
   AiSummarizer,
   type AiToolNotFoundError,
+  Model,
   type OpaqueToolkit,
   type PromptPreprocessingError,
   type ToolExecutionService,
@@ -30,6 +33,7 @@ import {
 } from '@dxos/ai';
 import type * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
+import * as Reducer from '@dxos/compute/Reducer';
 import type * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Obj, Registry } from '@dxos/echo';
@@ -39,14 +43,19 @@ import { markWork } from '@dxos/util';
 
 import { getOperationFromTool } from '../tool-runtime/services.ts';
 import { type AiAssistantError } from '../util/index.ts';
+import {
+  COMPACT_AT,
+  COMPACT_TO,
+  type CompactionStore,
+  KEEP_NEWEST,
+  MIN_RANGE,
+  type PlanItem,
+  planCompaction,
+} from './compaction.ts';
 import { formatSystemPrompt, formatUserPrompt } from './format.ts';
 import { GenerationObserver } from './observer.ts';
 
-/**
- * Turns a model call carries whole, counting the one in progress: it and the four before keep their tool calls and
- * results, so the agent can still build on what it just did; older turns keep only what was said.
- */
-const FULL_TURNS = 5;
+export { COMPACT_AT, type CompactionStore, KEEP_TURNS, keptTurnsFrom } from './compaction.ts';
 
 export type RunError = AiError.AiError | PromptPreprocessingError | AiToolNotFoundError | AiAssistantError;
 
@@ -99,19 +108,25 @@ export type RunRequirements =
   | Registry.Service
   | Trace.TraceService;
 
-export type Options = {
-  /**
-   * Summarize before executing the prompt if the existing history exceeds this threshold.
-   */
-  summarizationThreshold?: number;
+/** What a request needs to keep its messages in a conversation, or neither when it keeps them to itself. */
+type OutputOptions =
+  | {
+      /**
+       * Callback for when a message is received from the user, model, or tool.
+       * This is useful for streaming the output to a queue.
+       */
+      onOutput: (message: Message.Message) => Effect.Effect<void, never, never>;
+      /**
+       * Where the summaries go that keep the conversation inside the model's context window; required, so a producer
+       * cannot leave a conversation to be summarized again on every turn.
+       */
+      compaction: CompactionStore;
+    }
+  | { onOutput?: undefined; compaction?: undefined };
 
+export type Options = OutputOptions & {
   // TODO(dmaretskyi): Plan to phase out in favor of TracingService and the return type being a stream.
   observer?: GenerationObserver;
-  /**
-   * Callback for when a message is received from the user, model, or tool.
-   * This is useful for streaming the output to a queue.
-   */
-  onOutput?: (message: Message.Message) => Effect.Effect<void, never, never>;
 
   /**
    * When false, turn messages are not appended to the feed or written as persisted trace blocks.
@@ -147,13 +162,7 @@ export type BeginProps = {
   prompt: string | ContentBlock.Any[];
   sender?: Message.Message['sender'];
   promptId?: Message.Message['id'];
-  system?: string;
-  /** The system prompt already formatted from `system` and the bindings, so it is not formatted twice. */
-  systemPrompt?: string;
   history?: Message.Message[];
-  objects?: Obj.Unknown[];
-  skills?: readonly Skill.Skill[];
-  instructions?: readonly Instructions.Instructions[];
 };
 
 export type TurnProps<R = never> = {
@@ -204,6 +213,24 @@ export class Request {
 
   /** The turn's prompt, sent on the ephemeral channel once the next model call is under way. */
   #announcement: Message.Message | undefined;
+
+  /** The prompts this request answers, which a summary never covers. */
+  readonly #prompts = new Set<string>();
+
+  /** Summaries that stand for messages of this request, with the message each is sent as, by id. */
+  readonly #summaries = new Map<string, { compaction: Reducer.Compaction; message: Message.Message }>();
+
+  /** See {@link CompactionStore.load}. */
+  readonly #parts = new Map<string, string>();
+
+  /** The provider's report for this request's last model call; none once a summary changed what it counted. */
+  #reported: { readonly message: Message.Message['id']; readonly definitions: number } | undefined;
+
+  /** Estimated tokens of the system prompt and tools the next model call sends. */
+  #definitions = 0;
+
+  /** Tokens the request must exceed before another compaction, after one that failed or could not free enough. */
+  #compactAbove = 0;
 
   constructor(private readonly _options: Options = {}) {
     this._observer = _options.observer ?? GenerationObserver.noop();
@@ -264,7 +291,10 @@ export class Request {
    * so the next call answers it with what the tools returned in view.
    */
   submitPrompt = (message: Message.Message): Effect.Effect<Message.Message, never, Trace.TraceService> =>
-    this._submitMessage(message);
+    Effect.suspend(() => {
+      this.#prompts.add(message.id);
+      return this._submitMessage(message);
+    });
 
   getToolCalls = () =>
     pipe(
@@ -277,54 +307,182 @@ export class Request {
     );
 
   /**
-   * Initialize a session: set up history, perform summarization if needed, and submit the user prompt.
+   * Initialize a session: set up history and submit the user prompt.
    * Must be called before `runTurn()`.
    */
-  begin = ({
-    prompt,
-    sender,
-    promptId,
-    system,
-    systemPrompt: formatted,
-    history = [],
-    skills = [],
-    objects = [],
-    instructions = [],
-  }: BeginProps): Effect.Effect<void, RunError, RunRequirements> =>
+  begin = ({ prompt, sender, promptId, history = [] }: BeginProps): Effect.Effect<void, RunError, RunRequirements> =>
     Effect.gen({ self: this }, function* () {
       this._started = Date.now();
       this._history = [...history];
       this._pending = [];
       // Per-run allowance: a reused Request must not inherit a spent budget from the previous run.
       this.#unresolvedTools = 0;
-
-      const systemPrompt =
-        formatted ?? (yield* formatSystemPrompt({ system, skills, objects, instructions }).pipe(Effect.orDie));
-
-      if (this._options.summarizationThreshold !== undefined) {
-        const tokenCount = yield* AiPreprocessor.estimateTokens(
-          yield* AiPreprocessor.preprocessPrompt([...this._history], {
-            system: systemPrompt,
-          }),
-        );
-        if (tokenCount > this._options.summarizationThreshold) {
-          // A summarization pass is itself a model round-trip, so it can dominate the wait before
-          // the turn the reader asked for even starts.
-          yield* Trace.emitRequestPhase('summarizing');
-          const summary = yield* AiSummarizer.summarize([...this._history]);
-          yield* this._submitMessage(summary);
-          for (const note of this._options.afterSummary ? yield* this._options.afterSummary : []) {
-            yield* this.submitNotice(note);
-          }
-        }
-      }
+      this.#prompts.clear();
+      this.#summaries.clear();
+      this.#parts.clear();
+      this.#reported = undefined;
+      this.#compactAbove = 0;
 
       const userMessage = yield* formatUserPrompt({ prompt, history, sender, promptId });
       // Also sent on the ephemeral channel, as the reply's blocks are: the feed shows the prompt only
       // once its index catches up, which can be after the reply has started streaming in.
       this.#announcement = userMessage;
+      this.#prompts.add(userMessage.id);
       yield* this._submitMessage(userMessage);
     }).pipe(Effect.withSpan('AiRequest.begin'));
+
+  /** Shows the turn's prompt to the reader; nothing once it has been shown. */
+  #announce = Effect.suspend(() => {
+    const announcement = this.#announcement;
+    this.#announcement = undefined;
+    return announcement === undefined
+      ? Effect.void
+      : Effect.forEach(
+          announcement.blocks,
+          (block) => Trace.write(Trace.PartialBlock, { messageId: announcement.id, role: 'user', block }),
+          { discard: true },
+        );
+  });
+
+  /** The conversation as the next model call sends it: summaries in place of the messages they stand for. */
+  #view = (): readonly Message.Message[] =>
+    Reducer.compacted(
+      [...this._history, ...this._pending],
+      [...this.#summaries.values()].map(({ compaction }) => compaction),
+      {
+        idsOf: (message) => [message.id],
+        replace: (compaction, [first]) => this.#summaries.get(compaction.id)?.message ?? first,
+      },
+    );
+
+  #addSummary = (compaction: Reducer.Compaction): void => {
+    const message = Message.make({
+      id: compaction.id,
+      sender: { role: 'user' },
+      blocks: Reducer.toPromptBlocks(compaction.summary),
+    });
+    this.#summaries.set(compaction.id, { compaction, message });
+  };
+
+  /**
+   * Tokens the next model call will count, as near as can be told before it: what the provider counted for the last one
+   * plus an estimate of what came after, or an estimate of it all where no count applies.
+   */
+  #measure = (
+    view: readonly Message.Message[],
+    { system, tools }: { system: string; tools?: Readonly<Record<string, Tool.Any>> },
+  ): { total: number; definitions: number; messages: readonly number[] } => {
+    const messages = AiPreprocessor.estimateMessages(view).map((tokens) => tokens * ESTIMATE_MARGIN);
+    const sum = (tokens: readonly number[]) => tokens.reduce((total, value) => total + value, 0);
+    const last = view.findLastIndex((message) => reportedTokens(message) > 0);
+    const reported = last === -1 ? 0 : reportedTokens(view[last]);
+    // The reply the report came with is not part of what it counted.
+    const counted = view.slice(0, last + 1).findLastIndex((message) => message.sender.role !== 'assistant') + 1;
+    const definitions = AiPreprocessor.estimateDefinitions({ system, tools }) * ESTIMATE_MARGIN;
+    if (reported > 0 && view[last].id === this.#reported?.message) {
+      // The toolkit may have changed since the call the report is for.
+      const added = definitions - this.#reported.definitions;
+      return { total: reported + added + sum(messages.slice(counted)), definitions, messages };
+    }
+    const estimated = definitions + sum(messages.slice(0, counted));
+    // An earlier turn's report may have counted something else: another thread's view, or the history before a summary.
+    const applies = reported > estimated * 0.7 && reported < estimated * 1.5;
+    return { total: (applies ? reported : estimated) + sum(messages.slice(counted)), definitions, messages };
+  };
+
+  /**
+   * Summarizes the turns before the last {@link KEEP_TURNS} when the next model call would fill more than
+   * {@link COMPACT_AT} of the model's context window; until then the history is sent whole. Checked before every call, and the only place where a request comes to begin with something
+   * else than the one before it, which costs the provider's prompt cache: anything else that shortens the history
+   * belongs here, to happen along with a summary.
+   *
+   * A summary that fails leaves the conversation as it was, and the call goes ahead: the window may still hold it.
+   */
+  #compact = (definitions: {
+    system: string;
+    tools?: Readonly<Record<string, Tool.Any>>;
+  }): Effect.Effect<void, never, LanguageModel.LanguageModel | Trace.TraceService> =>
+    Effect.gen({ self: this }, function* () {
+      const { contextWindow = Model.DEFAULT_CONTEXT_WINDOW } = yield* Model.CurrentLimits;
+      const limit = Math.floor(contextWindow * COMPACT_AT);
+      const measure = () => this.#measure(this.#view(), definitions);
+      const { total: before, definitions: definitionTokens } = measure();
+      this.#definitions = definitionTokens;
+      // A reply the provider paused is sent back as it is, for the provider to finish.
+      if (before <= Math.max(limit, this.#compactAbove) || this.#view().at(-1)?.sender.role === 'assistant') {
+        return;
+      }
+
+      // A summary is itself a model round-trip, so it can dominate the wait before the reply the reader asked for.
+      yield* this.#announce;
+      yield* Trace.emitRequestPhase('summarizing');
+      const store = this._options.persist === false ? undefined : this._options.compaction;
+      const summaries = this.#summaries.size;
+      const summarize = Effect.gen({ self: this }, function* () {
+        const loaded = yield* store?.load ?? Effect.succeed(undefined);
+        loaded?.parts.forEach((part, id) => this.#parts.set(id, part));
+        const known = new Set(this._history.map((message) => message.id));
+        const reported = this.#view();
+        loaded?.compactions.filter(({ id }) => !known.has(id)).forEach(this.#addSummary);
+
+        const view = this.#view();
+        if (view.some(({ id }, index) => id !== reported[index].id)) {
+          this.#reported = undefined;
+        }
+        const { total, messages } = this.#measure(view, definitions);
+        if (total <= limit) {
+          return;
+        }
+        const items = view.map((message, index) => this.#planItem(message, messages[index], store !== undefined));
+        const ranges = planCompaction(items, {
+          total,
+          limit,
+          target: contextWindow * COMPACT_TO,
+          keep: contextWindow * KEEP_NEWEST,
+          minimum: contextWindow * MIN_RANGE,
+        });
+        log('compacting', { tokens: total, limit, ranges });
+        for (const { from, to } of ranges) {
+          const { blocks } = yield* AiSummarizer.summarize(view.slice(from, to + 1));
+          const compaction = { from: view[from].id, to: view[to].id, summary: blocks };
+          const id = store ? yield* store.write(compaction) : Obj.ID.random();
+          this.#parts.set(id, items[from].part ?? CURRENT_PART);
+          this.#addSummary({ ...compaction, id });
+          this.#reported = undefined;
+        }
+      });
+      yield* (store ? store.exclusive(summarize) : summarize).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterrupts(cause)
+            ? Effect.interrupt
+            : Effect.sync(() => log.warn('conversation not summarized', { error: Cause.squash(cause) })),
+        ),
+      );
+
+      const after = measure().total;
+      this.#compactAbove = after + contextWindow * MIN_RANGE;
+      log.info('compacted', { before, after, limit, contextWindow });
+      if (this.#summaries.size > summaries) {
+        for (const note of this._options.afterSummary ? yield* this._options.afterSummary : []) {
+          yield* this.submitNotice(note);
+        }
+      }
+    }).pipe(Effect.withSpan('AiRequest.compact'));
+
+  #planItem = (message: Message.Message, tokens: number, stored: boolean): PlanItem => {
+    const current = this._pending.some(({ id }) => id === message.id);
+    return {
+      message,
+      tokens,
+      part: this.#prompts.has(message.id)
+        ? undefined
+        : current
+          ? CURRENT_PART
+          : (this.#parts.get(message.id) ?? (stored ? undefined : 'history')),
+      current,
+      summary: message.blocks.some(Reducer.isSummaryText),
+    };
+  };
 
   /**
    * Reports a tool call the toolkit could not resolve back to the model, as a turn it can correct.
@@ -370,12 +528,12 @@ export class Request {
         history: this._history.length,
       });
 
-      yield* Trace.emitRequestPhase('encoding-prompt');
       const toolkit = opaqueToolkit ? yield* opaqueToolkit.handlers : undefined;
-      const prompt = yield* AiPreprocessor.preprocessPrompt([...this._history, ...this._pending], {
+      yield* this.#compact({ system, tools: toolkit?.tools });
+      yield* Trace.emitRequestPhase('encoding-prompt');
+      const prompt = yield* AiPreprocessor.preprocessPrompt(this.#view(), {
         system,
         cacheControl: 'ephemeral',
-        fullTurns: FULL_TURNS,
         // History can hold calls to tools this turn does not offer (the toolkit changed); kept as
         // calls, they invite the model to call them again.
         tools: toolkit ? Object.keys(toolkit.tools) : undefined,
@@ -384,6 +542,7 @@ export class Request {
       markWork('request.prompt-encoded');
 
       const observer = this._observer;
+      const announce = this.#announce;
       let currentMessageId: Obj.ID | null = null;
       let finishReason: ContentBlock.FinishReason | undefined;
 
@@ -404,25 +563,13 @@ export class Request {
       // Counts attempts at the provider rather than turns: the retry below re-runs the whole
       // collect, so `Stream.unwrap` re-evaluates this on each attempt and the reader sees the
       // request being re-issued instead of an unexplained stall.
-      // Forked to run once the call has gone out rather than written before it: rendering the prompt
-      // is the reader's page work, so it runs while the provider answers instead of delaying the request.
-      // Detached, since the effect that opens the stream returns at once and would take a child with it.
-      const announce = Effect.suspend(() => {
-        const announcement = this.#announcement;
-        this.#announcement = undefined;
-        return announcement === undefined
-          ? Effect.void
-          : Effect.forEach(
-              announcement.blocks,
-              (block) => Trace.write(Trace.PartialBlock, { messageId: announcement.id, role: 'user', block }),
-              { discard: true },
-            );
-      });
-
       let attempt = 0;
       const stream = Stream.unwrap(
         Effect.gen(function* () {
           yield* Trace.emitRequestPhase('contacting-provider', { attempt: ++attempt });
+          // Forked to run once the call has gone out rather than written before it: rendering the prompt
+          // is the reader's page work, so it runs while the provider answers instead of delaying the request.
+          // Detached, since the effect that opens the stream returns at once and would take a child with it.
           yield* Effect.yieldNow.pipe(Effect.andThen(announce), Effect.forkDetach);
           return openStream();
         }),
@@ -469,6 +616,9 @@ export class Request {
                 currentMessageId = null;
                 log('emit complete message', { id, type: block._tag });
                 emitted = true;
+                if (block._tag === 'stats') {
+                  this.#reported = { message: id, definitions: this.#definitions };
+                }
                 const message = Obj.make(Message.Message, {
                   id,
                   created: new Date().toISOString(),
@@ -587,16 +737,7 @@ export class Request {
       const system = yield* formatSystemPrompt({ system: systemTemplate, skills, objects, instructions }).pipe(
         Effect.orDie,
       );
-      yield* this.begin({
-        prompt,
-        sender,
-        system: systemTemplate,
-        systemPrompt: system,
-        history,
-        objects,
-        skills,
-        instructions,
-      });
+      yield* this.begin({ prompt, sender, history });
 
       do {
         const { done, finishReason } = yield* this.runAgentTurn({ system, toolkit });
@@ -614,6 +755,16 @@ export class Request {
       return this._pending;
     }).pipe(this._semaphore.withPermits(1), Effect.withSpan('AiRequest.run'));
 }
+
+/** The part of the conversation the turn in progress writes (see {@link CompactionStore.load}). */
+const CURRENT_PART = 'turn';
+
+/** The estimate runs about a tenth below what providers count. */
+const ESTIMATE_MARGIN = 1.1;
+
+/** Prompt tokens the provider reported for the model call that ended with `message`; zero when it holds no report. */
+const reportedTokens = (message: Message.Message): number =>
+  message.blocks.reduce((tokens, block) => (block._tag === 'stats' ? (block.usage?.inputTokens ?? 0) : tokens), 0);
 
 /**
  * Annotates `toolCall` blocks with metadata about the backing Operation, when one exists.

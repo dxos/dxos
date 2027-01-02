@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import { describe, it } from '@effect/vitest';
+import { describe, it, test } from '@effect/vitest';
 import * as Prompt from 'effect/ai/Prompt';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
@@ -932,7 +932,7 @@ describe('AiPreprocessor.preprocessPrompt with offered tools', () => {
   );
 });
 
-describe('AiPreprocessor.preprocessPrompt with full turns', () => {
+describe('AiPreprocessor.preprocessPrompt over several turns', () => {
   /** One turn: a prompt, an `eval` call with its reasoning, its result, and the reply. */
   const turn = (index: number) => [
     makeMessage('user', [{ _tag: 'text', text: `Request ${index}.` }]),
@@ -952,92 +952,11 @@ describe('AiPreprocessor.preprocessPrompt with full turns', () => {
     );
 
   it.effect(
-    'an earlier turn keeps what was said, and only the last turns keep their calls and results',
-    Effect.fn(function* ({ expect }) {
-      const parts = partsOf(
-        yield* AiPreprocessor.preprocessPrompt([...turn(1), ...turn(2), ...turn(3)], { fullTurns: 2 }),
-      );
-      const callIds = parts.flatMap(({ part }) => (part.type === 'tool-call' ? [part.id] : []));
-      expect(callIds).toEqual(['call-2', 'call-3']);
-      const resultIds = parts.flatMap(({ part }) => (part.type === 'tool-result' ? [part.id] : []));
-      expect(resultIds).toEqual(['call-2', 'call-3']);
-      const texts = parts.flatMap(({ part }) => (part.type === 'text' ? [part.text] : []));
-      expect(texts).toEqual(
-        expect.arrayContaining([
-          'Request 1.',
-          '[Called `eval`. Input: {"code":"1"}]',
-          'Reply 1.',
-          'Request 3.',
-          'Reply 3.',
-        ]),
-      );
-      expect(texts.some((text) => text.includes('"1"') && !text.includes('code'))).toBe(false);
-      expect(parts.some(({ part }) => part.type === 'reasoning' && part.text.includes('1.'))).toBe(false);
-    }),
-  );
-
-  it.effect(
-    'an earlier turn whose only reply was a tool call keeps what the call sent',
-    Effect.fn(function* ({ expect }) {
-      // The Discord agent speaks only through calls like this one; its own text is never posted.
-      const posted = [
-        makeMessage('user', [{ _tag: 'text', text: 'Request 1.' }]),
-        makeMessage('assistant', [
-          {
-            _tag: 'toolCall',
-            toolCallId: 'post-1',
-            name: 'post',
-            input: '{"text":"The migration moved to Friday."}',
-            providerExecuted: false,
-          },
-        ]),
-        makeMessage('tool', [
-          { _tag: 'toolResult', toolCallId: 'post-1', name: 'post', result: '"sent"', providerExecuted: false },
-        ]),
-      ];
-      const parts = partsOf(yield* AiPreprocessor.preprocessPrompt([...posted, ...turn(2)], { fullTurns: 1 }));
-      const texts = parts.flatMap(({ part }) => (part.type === 'text' ? [part.text] : []));
-      expect(texts.some((text) => text.includes('The migration moved to Friday.'))).toBe(true);
-      expect(parts.some(({ part }) => part.type === 'tool-call' && part.id === 'post-1')).toBe(false);
-      expect(parts.some(({ part }) => part.type === 'tool-result' && part.id === 'post-1')).toBe(false);
-    }),
-  );
-
-  it.effect(
-    'without full turns every turn is kept whole',
+    'every turn keeps its calls and results',
     Effect.fn(function* ({ expect }) {
       const parts = partsOf(yield* AiPreprocessor.preprocessPrompt([...turn(1), ...turn(2), ...turn(3)]));
       expect(parts.filter(({ part }) => part.type === 'tool-call')).toHaveLength(3);
-    }),
-  );
-
-  it.effect(
-    'no full turns keeps only what was said, once',
-    Effect.fn(function* ({ expect }) {
-      const parts = partsOf(yield* AiPreprocessor.preprocessPrompt(turn(1), { fullTurns: 0 }));
-      expect(parts.filter(({ part }) => part.type === 'tool-call')).toHaveLength(0);
-      const texts = parts.flatMap(({ part }) => (part.type === 'text' ? [part.text] : []));
-      expect(texts).toEqual(['Request 1.', '[Called `eval`. Input: {"code":"1"}]', 'Reply 1.']);
-    }),
-  );
-
-  it.effect(
-    'a prompt that is only an image starts a turn, a synthetic notice does not',
-    Effect.fn(function* ({ expect }) {
-      const image = makeMessage('user', [
-        { _tag: 'image', source: { type: 'http', url: 'https://example.com/a.png' } },
-      ]);
-      const notice = makeMessage('user', [
-        { _tag: 'text', text: 'Threads running beside this one.', disposition: 'synthetic' },
-      ]);
-      // Counted as a turn, the notice would push turn 2 out of the last two.
-      const parts = partsOf(
-        yield* AiPreprocessor.preprocessPrompt([...turn(1), ...turn(2), notice, image, ...turn(3).slice(1)], {
-          fullTurns: 2,
-        }),
-      );
-      const callIds = parts.flatMap(({ part }) => (part.type === 'tool-call' ? [part.id] : []));
-      expect(callIds).toEqual(['call-2', 'call-3']);
+      expect(parts.filter(({ part }) => part.type === 'tool-result')).toHaveLength(3);
     }),
   );
 
@@ -1071,6 +990,15 @@ describe('AiPreprocessor.estimateTokens', () => {
       expect(tokens).toBeGreaterThan(0);
     }),
   );
+});
+
+describe('AiPreprocessor.estimateMessages', () => {
+  test('counts the text of a status, which the prompt holds', ({ expect }) => {
+    const status = (statusText: string) =>
+      Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'status', statusText }] });
+    const [short, long] = AiPreprocessor.estimateMessages([status('Reading.'), status('reading '.repeat(500))]);
+    expect(long - short).toBeGreaterThan(400);
+  });
 });
 
 const searchCall = (toolCallId: string): ContentBlock.ToolCall => ({

@@ -12,14 +12,14 @@ import * as Schema from 'effect/Schema';
 import * as TestClock from 'effect/testing/TestClock';
 import * as Tracer from 'effect/Tracer';
 
-import { OpaqueToolkit, ToolExecutionService, ToolResolverService } from '@dxos/ai';
+import { Model, OpaqueToolkit, ToolExecutionService, ToolResolverService } from '@dxos/ai';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { operationServiceLayerNoop } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { registryLayerNoop } from '@dxos/echo/testing';
 import * as OtelTracer from '@dxos/effect/OtelTracer';
-import { ContentBlock, type Message } from '@dxos/types';
+import { ContentBlock, Message } from '@dxos/types';
 
 import * as AiRequest from './AiRequest.ts';
 
@@ -98,6 +98,34 @@ describe('AiRequest.Request.run (scripted model)', () => {
         testLayer((request, index) => {
           systems.push(request.system);
           return index === 0 ? { parts: [toolCall('Echo', { value: 'hello' })] } : { parts: [text('Echoed.')] };
+        }),
+      ),
+    );
+  });
+
+  it.effect('counts what the system prompt and tools grew by since the provider last reported a size', () => {
+    const asked: string[] = [];
+    return Effect.gen(function* () {
+      const request = new AiRequest.Request();
+      const history = [
+        Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: 'ALPHA' }] }),
+        Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'text', text: 'word '.repeat(20_000) }] }),
+      ];
+      yield* request.begin({ prompt: 'Echo hello.', history });
+      yield* request.runAgentTurn({ system: 'Short.', toolkit });
+      yield* request.runTools({ toolkit });
+      yield* request.runAgentTurn({ system: 'rule '.repeat(25_000), toolkit });
+
+      // 30,000 reported is far below 80% of 60,000, and only the longer system prompt passes it.
+      expect(asked.map((system) => system.includes('You summarize the earlier part'))).toEqual([false, true, false]);
+    }).pipe(
+      Effect.provideService(Model.CurrentLimits, { contextWindow: 60_000, maxTokens: 4_000 }),
+      Effect.provide(
+        testLayer((request, index) => {
+          asked.push(request.system);
+          return index === 0
+            ? { parts: [toolCall('Echo', { value: 'hello' })], inputTokens: 30_000 }
+            : { parts: [text('Done.')] };
         }),
       ),
     );

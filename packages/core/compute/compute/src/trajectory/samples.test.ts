@@ -207,7 +207,7 @@ describe('samples', () => {
       ],
       prompt,
     );
-    expect(lines(compacted.state.entries)).to.deep.eq([
+    expect(lines(Reducer.promptFor(compacted.state))).to.deep.eq([
       'event: Alice asked to watch CI; it finished with 2 failures.',
       'event: Both failures are a flaky echo test.',
     ]);

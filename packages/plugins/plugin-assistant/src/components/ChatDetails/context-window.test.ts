@@ -49,7 +49,7 @@ describe('computeContextWindow', () => {
     expect(tokens(breakdown, 'messages')).toBeGreaterThan(breakdown.toolActivityTokens);
   });
 
-  test('counts the calls of earlier turns, kept as text, as messages', ({ expect }) => {
+  test('counts the calls and results of earlier turns whole, as messages', ({ expect }) => {
     const turn = [
       Message.make({ sender: { role: 'user' }, blocks: [text('Go.')] }),
       Message.make({ sender: { role: 'assistant' }, blocks: [call(words(100))] }),
@@ -62,8 +62,7 @@ describe('computeContextWindow', () => {
       ],
     });
     expect(tokens(breakdown, 'tools')).toBe(0);
-    expect(breakdown.toolActivityTokens).toBeGreaterThan(100);
-    expect(breakdown.toolActivityTokens).toBeLessThan(500);
+    expect(breakdown.toolActivityTokens).toBeGreaterThan(1_000);
   });
 
   test('counts tools from the definitions the request offers', ({ expect }) => {
@@ -167,5 +166,27 @@ describe('computeContextWindow', () => {
     });
     expect(breakdown.usedTokens).toBeGreaterThan(5_300);
     expect(breakdown.usedTokens).toBeLessThan(5_400);
+  });
+
+  test("the cached count is the last request's own, not that of a thread that joined after it", ({ expect }) => {
+    const reply = (cacheReadTokens?: number) =>
+      Message.make({
+        sender: { role: 'assistant' },
+        blocks: [
+          text('Done.'),
+          {
+            _tag: 'stats',
+            usage: {
+              inputTokens: 5_000,
+              outputTokens: 0,
+              ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
+            },
+          },
+        ],
+      });
+    const cached = (later: Message.Message) =>
+      computeContextWindow({ messages: [reply(3_000)], laterMessages: [later] }).cachedTokens;
+    expect(cached(reply(80_000))).toBe(3_000);
+    expect(cached(reply())).toBe(3_000);
   });
 });

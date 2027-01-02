@@ -38,8 +38,10 @@ export type Call = {
   /** Prompt tokens the provider actually processed: the cache-read and cache-write counts are separate. */
   readonly inputTokens: number;
   readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly cacheWriteTokens: number;
+  /** Prompt tokens read from the provider's cache; absent when the provider did not say, zero when it said none. */
+  readonly cacheReadTokens?: number;
+  /** Prompt tokens written to the provider's cache; absent when the provider did not say. */
+  readonly cacheWriteTokens?: number;
   /** Epoch milliseconds. */
   readonly start: number;
   readonly end: number;
@@ -75,9 +77,20 @@ export type Tokens = Pick<Call, 'inputTokens' | 'outputTokens' | 'cacheReadToken
 export const cost = (tokens: Tokens, pricing: Model.Pricing): number =>
   (tokens.inputTokens * pricing.input +
     tokens.outputTokens * pricing.output +
-    tokens.cacheReadTokens * (pricing.cacheRead ?? pricing.input) +
-    tokens.cacheWriteTokens * (pricing.cacheWrite ?? pricing.input)) /
+    (tokens.cacheReadTokens ?? 0) * (pricing.cacheRead ?? pricing.input) +
+    (tokens.cacheWriteTokens ?? 0) * (pricing.cacheWrite ?? pricing.input)) /
   1_000_000;
+
+/** Two calls' tokens together; a cache count is absent only when neither call reported it. */
+export const addTokens = (left: Tokens, right: Tokens): Tokens => ({
+  inputTokens: left.inputTokens + right.inputTokens,
+  outputTokens: left.outputTokens + right.outputTokens,
+  ...reported('cacheReadTokens', left, right),
+  ...reported('cacheWriteTokens', left, right),
+});
+
+const reported = (key: 'cacheReadTokens' | 'cacheWriteTokens', left: Tokens, right: Tokens): Partial<Tokens> =>
+  left[key] === undefined && right[key] === undefined ? {} : { [key]: (left[key] ?? 0) + (right[key] ?? 0) };
 
 const millis = (nanos: bigint): number => Number(nanos / 1_000_000n);
 
@@ -129,8 +142,12 @@ const fromResponse = (
         (finish.usage.inputTokens.cacheRead ?? 0) -
         (finish.usage.inputTokens.cacheWrite ?? 0),
     outputTokens: finish.usage.outputTokens.total ?? 0,
-    cacheReadTokens: finish.usage.inputTokens.cacheRead ?? 0,
-    cacheWriteTokens: finish.usage.inputTokens.cacheWrite ?? 0,
+    ...(finish.usage.inputTokens.cacheRead !== undefined
+      ? { cacheReadTokens: finish.usage.inputTokens.cacheRead }
+      : {}),
+    ...(finish.usage.inputTokens.cacheWrite !== undefined
+      ? { cacheWriteTokens: finish.usage.inputTokens.cacheWrite }
+      : {}),
     start: millis(started),
     end: ended === undefined ? now : millis(ended),
   };

@@ -459,6 +459,21 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
       items.push({ ...item, thread: threadOf(event), ...(lane !== undefined ? { lane } : {}), status: 'consumed' });
       return true;
     }
+    case 'compact': {
+      // Nothing the reader sees goes away: the summary shows where the model's view of the conversation was cut.
+      const lane = laneOfThread(view, threadOf(event));
+      items.push({
+        id: event.id,
+        sender: event.sender,
+        blocks: payload.summary,
+        created: event.created,
+        ...(threadOf(event) !== undefined ? { thread: threadOf(event) } : {}),
+        ...(lane !== undefined ? { lane } : {}),
+        ...blockOf(event),
+        status: 'sent',
+      });
+      return true;
+    }
     case 'requestResolve': {
       const index = items.findLastIndex((item) => item.id === payload.message);
       if (index === -1) {
@@ -554,9 +569,17 @@ export type ThreadBuffer = {
   readonly entries: readonly PromptEntry[];
 };
 
+/** A `compact` event: the summary shown to the model in place of the entries from event `from` through event `to`. */
+export type Compaction = Pick<Trajectory.Compact, 'from' | 'to' | 'summary'> & { readonly id: Trajectory.EventId };
+
 export type PromptState = {
-  /** The main thread's prompt; only appended to, except by `compact`. */
+  /** The main thread's entries, whole; only appended to. {@link promptFor} puts the summaries in place. */
   readonly entries: readonly PromptEntry[];
+  /**
+   * The summaries written so far, in every thread. Kept beside the entries they stand for, so a rewind, a fork point
+   * and a thread that saw only part of what one covers still have the entries themselves.
+   */
+  readonly compactions: readonly Compaction[];
   /** User messages waiting for a `promptConsume`. */
   readonly held: Readonly<Record<Trajectory.EventId, PromptEntry>>;
   readonly threads: Readonly<Record<Trajectory.ThreadId, ThreadBuffer>>;
@@ -615,7 +638,7 @@ const mergeInto = (state: PromptState, threadId: Trajectory.ThreadId, entries: r
   const buffer = live(state, threadId);
   const parent = buffer?.parent;
   const target = parent !== undefined && live(state, parent) ? parent : undefined;
-  const unseen = buffer && !buffer.fresh ? placedAfter(promptFor(state, target), buffer.seen) : [];
+  const unseen = buffer && !buffer.fresh ? placedAfter(entriesFor(state, target), buffer.seen) : [];
   return entries
     .filter((entry) => !entry.ephemeral)
     .reduce<PromptState>((next, entry) => append(next, target, entry), {
@@ -626,8 +649,8 @@ const mergeInto = (state: PromptState, threadId: Trajectory.ThreadId, entries: r
 };
 
 /**
- * Source events of the entries placed after `position`. A prompt's entries are in placement order (a compaction
- * summary takes its range's earliest position), so the scan stops at the first entry placed at or before it.
+ * Source events of the entries placed after `position`. Entries are in placement order, so the scan stops at the first
+ * one placed at or before it.
  */
 const placedAfter = (entries: readonly PromptEntry[], position: number): Trajectory.EventId[] => {
   let first = entries.length;
@@ -686,9 +709,103 @@ const open = (state: PromptState, id: Trajectory.ThreadId | undefined, buffer: T
 
 /**
  * The prompt a turn in `thread` sends: its own entries after its parents', back to main, unless a fresh thread
- * cuts the chain.
+ * cuts the chain, with the summaries in place of what they cover.
  */
-export const promptFor = (state: PromptState, thread?: Trajectory.ThreadId): readonly PromptEntry[] => {
+export const promptFor = (state: PromptState, thread?: Trajectory.ThreadId): readonly PromptEntry[] =>
+  compactEntries(entriesFor(state, thread), state.compactions);
+
+/** `entries` with each summary in place of the entries it covers (see {@link compacted}). */
+export const compactEntries = (
+  entries: readonly PromptEntry[],
+  compactions: readonly Compaction[],
+): readonly PromptEntry[] =>
+  compacted(entries, compactions, {
+    idsOf: (entry) => entry.source,
+    replace: ({ id, summary }, replaced): PromptEntry => ({
+      role: 'event',
+      blocks: toPromptBlocks(summary),
+      source: [id, ...replaced.flatMap((entry) => entry.source)],
+      at: replaced[0].at,
+    }),
+  });
+
+const SUMMARY_INTRO =
+  'The conversation up to here was too long for the context window. This summary stands for the messages it ' +
+  'replaced, which you cannot see any more:';
+
+/** The blocks of a `compact` event as the model reads them: context the system wrote, neither a reply nor a prompt. */
+export const toPromptBlocks = (summary: readonly ContentBlock.Any[]): ContentBlock.Any[] =>
+  summary.map((block) =>
+    block._tag === 'summary'
+      ? {
+          _tag: 'text',
+          text: `${SUMMARY_INTRO}\n\n<summary>\n${block.content}\n</summary>`,
+          disposition: 'synthetic',
+        }
+      : block,
+  );
+
+/** Whether a prompt's block is one {@link toPromptBlocks} made of a summary. */
+export const isSummaryText = (block: ContentBlock.Any): boolean =>
+  block._tag === 'text' && block.disposition === 'synthetic' && block.text.startsWith(SUMMARY_INTRO);
+
+/**
+ * Puts each summary in place of the items it covers. One applies only where `items` hold its whole range: a reader that
+ * saw part of it keeps the items themselves. Of two where one covers all of the other, the wider stands, whichever was
+ * written first; of two that only overlap, the first. So two writers that summarize the same history at once lose nothing.
+ */
+export const compacted = <T>(
+  items: readonly T[],
+  compactions: readonly Compaction[],
+  {
+    idsOf,
+    replace,
+  }: {
+    /** The events an item stands for, by which a range names it. */
+    idsOf: (item: T) => readonly Trajectory.EventId[];
+    /** The item a summary becomes, given those it stands for. */
+    replace: (compaction: Compaction, replaced: readonly T[]) => T;
+  },
+): readonly T[] => {
+  if (compactions.length === 0) {
+    return items;
+  }
+  type Placed = { readonly item: T; readonly covers: readonly T[] };
+  const indexOf = (covers: readonly T[], event: Trajectory.EventId) =>
+    covers.findIndex((item) => idsOf(item).includes(event));
+  const placed = resolveRanges(compactions).reduce<readonly Placed[]>(
+    (current, { compaction, from, to }) => {
+      const first = current.findIndex(({ covers }) => indexOf(covers, from) !== -1);
+      const last = current.findLastIndex(({ covers }) => indexOf(covers, to) !== -1);
+      if (first === -1 || last === -1 || first > last) {
+        return current;
+      }
+      // A range that starts or ends within another summary's did not read all that summary stands for.
+      const end = current[last].covers;
+      if (indexOf(current[first].covers, from) !== 0 || indexOf(end, to) !== end.length - 1) {
+        return current;
+      }
+      const covers = current.slice(first, last + 1).flatMap((entry) => entry.covers);
+      return [...current.slice(0, first), { item: replace(compaction, covers), covers }, ...current.slice(last + 1)];
+    },
+    items.map((item) => ({ item, covers: [item] })),
+  );
+  return placed.map(({ item }) => item);
+};
+
+/** Each compaction with its range in the events it covers: an end that names an earlier summary means that summary's. */
+const resolveRanges = (compactions: readonly Compaction[]) => {
+  const ranges = new Map<Trajectory.EventId, { from: Trajectory.EventId; to: Trajectory.EventId }>();
+  return compactions.map((compaction) => {
+    const from = ranges.get(compaction.from)?.from ?? compaction.from;
+    const to = ranges.get(compaction.to)?.to ?? compaction.to;
+    ranges.set(compaction.id, { from, to });
+    return { compaction, from, to };
+  });
+};
+
+/** The entries {@link promptFor} shows a thread, before any summary takes the place of some. */
+export const entriesFor = (state: PromptState, thread?: Trajectory.ThreadId): readonly PromptEntry[] => {
   const buffer = thread === undefined ? undefined : state.threads[thread];
   if (!buffer) {
     return state.entries;
@@ -696,7 +813,7 @@ export const promptFor = (state: PromptState, thread?: Trajectory.ThreadId): rea
 
   return buffer.fresh
     ? buffer.entries
-    : [...promptFor(state, buffer.parent).filter((entry) => entry.at <= buffer.seen), ...buffer.entries];
+    : [...entriesFor(state, buffer.parent).filter((entry) => entry.at <= buffer.seen), ...buffer.entries];
 };
 
 /**
@@ -704,7 +821,10 @@ export const promptFor = (state: PromptState, thread?: Trajectory.ThreadId): rea
  * placement order.
  */
 const workOf = (state: PromptState, id: Trajectory.ThreadId, seen: number): PromptEntry[] => {
-  const own = state.threads[id]?.entries ?? [];
+  const own = compactEntries(
+    (state.threads[id]?.entries ?? []).filter((entry) => entry.at <= seen),
+    state.compactions,
+  );
   const children = Object.entries(state.threads).flatMap(([childId, buffer]) =>
     buffer.parent === id ? workOf(state, Trajectory.ThreadId.make(childId), seen) : [],
   );
@@ -758,26 +878,27 @@ const openLight = (state: PromptState, event: Trajectory.Event, payload: Traject
   });
 };
 
-const compact = (state: PromptState, payload: Trajectory.Compact, id: Trajectory.EventId) => {
-  const entries = state.entries;
-  const first = entries.findIndex((entry) => entry.source.includes(payload.from));
-  const last = entries.findLastIndex((entry) => entry.source.includes(payload.to));
-  // An id that is not in the prompt (a queued or cancelled message, a non-content event) cannot place the range.
-  if (first === -1 || last === -1 || first > last) {
-    return entries;
-  }
-
-  // The summary keeps the ids it replaced, so a later range that starts inside it still finds where to begin.
-  const replaced = entries.slice(first, last + 1).flatMap((entry) => entry.source);
-  // A thread that saw only part of the range sees the whole summary; compaction rewrites history either way.
-  const at = Math.min(...entries.slice(first, last + 1).map((entry) => entry.at));
-  const summary: PromptEntry = { role: 'event', blocks: payload.summary, source: [id, ...replaced], at };
-  return [...entries.slice(0, first), summary, ...entries.slice(last + 1)];
+/**
+ * Records a summary whose range lies within main, or within one thread. Across the two it could come to cover another
+ * thread's work, which may join main between them; a range in the conversation this feed continues is not held here to
+ * check.
+ */
+const compact = (state: PromptState, compaction: Compaction): PromptState => {
+  const compactions = [...state.compactions, compaction];
+  const { from, to } = resolveRanges(compactions)[state.compactions.length];
+  // Whether a wider summary takes its place in main does not matter: a thread that saw less may still need it.
+  const placed = [state.entries, ...Object.values(state.threads).map((buffer) => buffer.entries)].some((entries) => {
+    const first = entries.findIndex((entry) => entry.source.includes(from));
+    return first !== -1 && first <= entries.findLastIndex((entry) => entry.source.includes(to));
+  });
+  const elsewhere =
+    state.origin !== undefined && !HashMap.has(state.positions, from) && !HashMap.has(state.positions, to);
+  return placed || elsewhere ? { ...state, compactions } : state;
 };
 
 /**
- * Builds the model prompt. Apart from `compact` and `rewind`, every event leaves `entries` as a prefix of what it was, which is
- * what keeps the provider's prompt cache valid from one request to the next.
+ * Builds the model prompt. Apart from `compact` and `rewind`, every event leaves the prompt a prefix of what it was,
+ * which is what keeps the provider's prompt cache valid from one request to the next.
  */
 const stepPrompt = (state: PromptState, event: Trajectory.Event): PromptState => {
   const next = place(state, event);
@@ -785,7 +906,7 @@ const stepPrompt = (state: PromptState, event: Trajectory.Event): PromptState =>
 };
 
 const promptFold: Reducer<PromptState> = {
-  initial: { entries: [], held: {}, threads: {}, position: 0, positions: HashMap.empty(), stale: {} },
+  initial: { entries: [], compactions: [], held: {}, threads: {}, position: 0, positions: HashMap.empty(), stale: {} },
   step: stepPrompt,
   fold: (state, events) => {
     owned = new WeakMap();
@@ -873,7 +994,7 @@ const place = (state: PromptState, event: Trajectory.Event): PromptState => {
       return thread !== undefined && live(state, thread) ? { ...state, threads: end(state.threads, thread) } : state;
     }
     case 'compact':
-      return threadOf(event) === undefined ? { ...state, entries: compact(state, payload, event.id) } : state;
+      return compact(state, { id: event.id, from: payload.from, to: payload.to, summary: payload.summary });
     case 'rewind': {
       const from = state.entries.findIndex((entry) => entry.source.includes(payload.from));
       return threadOf(event) === undefined && from !== -1 ? { ...state, entries: state.entries.slice(0, from) } : state;
@@ -983,6 +1104,14 @@ const PromptEntrySchema = Schema.Struct({
 
 const PromptStateSchema = Schema.Struct({
   entries: Schema.Array(PromptEntrySchema),
+  compactions: Schema.Array(
+    Schema.Struct({
+      id: Trajectory.EventId,
+      from: Trajectory.EventId,
+      to: Trajectory.EventId,
+      summary: Schema.Array(ContentBlock.Any),
+    }),
+  ),
   held: Schema.Record(Schema.String, PromptEntrySchema),
   threads: Schema.Record(
     Schema.String,
@@ -1022,11 +1151,11 @@ export const session: Durable<SessionState> = {
   }),
 };
 
-export const thread: Durable<ThreadView> = { ...threadFold, id: 'thread@7', schema: ThreadViewSchema };
+export const thread: Durable<ThreadView> = { ...threadFold, id: 'thread@8', schema: ThreadViewSchema };
 
 export const prompt: Durable<PromptState> = {
   ...promptFold,
-  id: 'prompt@3',
+  id: 'prompt@4',
   schema: PromptStateSchema,
   rebind: (state, makeRef) =>
     state.origin?.feed ? { ...state, origin: { ...state.origin, feed: makeRef(state.origin.feed) } } : state,

@@ -4,6 +4,8 @@
 
 // @import-as-namespace
 
+import * as Context from 'effect/Context';
+
 import { DXN } from '@dxos/keys';
 
 import * as Provider from './Provider.ts';
@@ -132,7 +134,7 @@ export const claudeOpus5: Model = make('com.anthropic.model.claude-opus-5.defaul
   provider: Provider.edge.id,
   backend: 'claude-opus-5',
   label: 'Claude Opus 5',
-  characteristics: { maxTokens: 64_000, thinking: true, tools: true },
+  characteristics: { contextWindow: 1_000_000, maxTokens: 64_000, thinking: true, tools: true },
   pricing: { input: 5, output: 25 },
 });
 
@@ -140,7 +142,7 @@ export const claudeSonnet5: Model = make('com.anthropic.model.claude-sonnet-5.de
   provider: Provider.edge.id,
   backend: 'claude-sonnet-5',
   label: 'Claude Sonnet 5',
-  characteristics: { maxTokens: 64_000, thinking: true, tools: true },
+  characteristics: { contextWindow: 1_000_000, maxTokens: 64_000, thinking: true, tools: true },
   pricing: { input: 2, output: 10 },
 });
 
@@ -148,7 +150,7 @@ export const claudeHaiku45: Model = make('com.anthropic.model.claude-haiku-4-5.d
   provider: Provider.edge.id,
   backend: 'claude-haiku-4-5',
   label: 'Claude Haiku 4.5',
-  characteristics: { maxTokens: 16_384, tools: true },
+  characteristics: { contextWindow: 200_000, maxTokens: 16_384, tools: true },
   pricing: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
 });
 
@@ -156,7 +158,7 @@ export const claudeHaiku55: Model = make('com.anthropic.model.claude-haiku-5-5.d
   provider: Provider.edge.id,
   backend: 'claude-haiku-5-5',
   label: 'Claude Haiku 5.5',
-  characteristics: { maxTokens: 16_384, thinking: true, tools: true },
+  characteristics: { contextWindow: 1_000_000, maxTokens: 16_384, thinking: true, tools: true },
   // Prompts over 100K tokens are billed at $0.50 / $2.50; this catalog prices the short-prompt tier.
   pricing: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 });
@@ -165,14 +167,14 @@ export const deepseekV4Flash: Model = make('com.deepseek.model.deepseek-v4-flash
   provider: Provider.edge.id,
   backend: 'deepseek-v4-flash',
   label: 'DeepSeek V4 Flash',
-  characteristics: { thinking: true, tools: true },
+  characteristics: { contextWindow: 128_000, thinking: true, tools: true },
 });
 
 export const deepseekV4Pro: Model = make('com.deepseek.model.deepseek-v4-pro.default', {
   provider: Provider.edge.id,
   backend: 'deepseek-v4-pro',
   label: 'DeepSeek V4 Pro',
-  characteristics: { thinking: true, tools: true },
+  characteristics: { contextWindow: 128_000, thinking: true, tools: true },
 });
 
 export const gemini4Carbon: Model = make('com.google.model.gemini-4-carbon.default', {
@@ -356,11 +358,17 @@ export const all: readonly Model[] = [
 
   // OpenAI (direct).
   // TODO(wittjosiah): Remove.
-  make('com.openai.model.gpt-4o.default', { provider: Provider.openai.id, backend: 'gpt-4o', label: 'GPT-4o' }),
+  make('com.openai.model.gpt-4o.default', {
+    provider: Provider.openai.id,
+    backend: 'gpt-4o',
+    label: 'GPT-4o',
+    characteristics: { contextWindow: 128_000 },
+  }),
   make('com.openai.model.gpt-4o-mini.default', {
     provider: Provider.openai.id,
     backend: 'gpt-4o-mini',
     label: 'GPT-4o mini',
+    characteristics: { contextWindow: 128_000 },
   }),
 ];
 
@@ -384,6 +392,33 @@ export const get = (provider: DXN.DXN, id: DXN.DXN): Model | undefined =>
 
 /** All catalog entries for a model id, across every provider that serves it. */
 export const byId = (id: DXN.DXN): Model[] => all.filter((model) => model.id === id);
+
+/** How much a request to a model can hold, in tokens. */
+export type Limits = Pick<Characteristics, 'contextWindow' | 'maxTokens'>;
+
+/**
+ * The context window assumed for a model whose own is not known: below every language model the catalog sizes, so a
+ * request that fits it fits any of them.
+ */
+export const DEFAULT_CONTEXT_WINDOW = 100_000;
+
+/**
+ * The limits of a model: as the catalog states them for `provider`, else for any provider that serves the same model.
+ * A model the catalog does not size (a local one, whose window is set where it runs) has no `contextWindow`.
+ */
+export const limits = (id: DXN.DXN, provider?: DXN.DXN): Limits => {
+  const served = byId(id);
+  const sized = [...served.filter((model) => model.provider === provider), ...served].find(
+    (model) => model.characteristics?.contextWindow !== undefined,
+  );
+  return { contextWindow: sized?.characteristics?.contextWindow, maxTokens: sized?.characteristics?.maxTokens };
+};
+
+/**
+ * The limits of the model that serves the requests made here, provided with the model itself (see
+ * `AiService.languageModel`); empty where the model was provided without them.
+ */
+export const CurrentLimits = Context.Reference<Limits>('@dxos/ai/Model/CurrentLimits', { defaultValue: () => ({}) });
 
 // Default model per provider, used when no explicit selection is configured.
 export const DEFAULT_EDGE: DXN.DXN = DXN.make('com.anthropic.model.claude-sonnet-5.default');

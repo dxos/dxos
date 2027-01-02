@@ -5,7 +5,7 @@
 import * as Tool from 'effect/ai/Tool';
 
 import { Model } from '@dxos/ai';
-import { createSystemPrompt } from '@dxos/assistant';
+import { AiRequest, createSystemPrompt } from '@dxos/assistant';
 import { DXN } from '@dxos/keys';
 import { estimateTokenCount } from '@dxos/react-ui-trace';
 import { ContentBlock, type Message } from '@dxos/types';
@@ -13,12 +13,6 @@ import { type Hue } from '@dxos/ui-theme';
 import { Unit } from '@dxos/util';
 
 import { DEFAULT_MODEL } from '../../chat-model/presets.ts';
-
-/** Turns kept with full tool calls and results before `AiRequest` compacts earlier turns. */
-const FULL_TURNS = 5;
-
-/** Characters kept when an earlier turn's tool call is retired into a text note. */
-const MAX_RETIRED_INPUT = 2_000;
 
 /** Approximate vision token cost of an attached image block when no provider count has settled it yet. */
 const IMAGE_TOKENS = 1_000;
@@ -80,6 +74,7 @@ export type ContextWindowBreakdown = {
   readonly usedTokens: number;
   readonly contextWindow?: number;
   readonly freeTokens?: number;
+  /** Prompt tokens of the last call read from the provider's cache; absent when it did not report them. */
   readonly cachedTokens?: number;
   readonly modelLabel?: string;
   /** The part of the `messages` segment that is tool calls and their results. */
@@ -155,49 +150,30 @@ const resolveModelInfo = (
 ): { readonly label?: string; readonly contextWindow?: number } => {
   const candidate = (modelId ? DXN.tryMake(modelId) : undefined) ?? DEFAULT_MODEL;
   const entry = Model.byId(candidate)[0] ?? Model.all.find((item) => item.backend === modelId);
-  const explicit = entry?.characteristics?.contextWindow;
-  if (explicit !== undefined) {
-    return { label: entry?.label, contextWindow: explicit };
-  }
-  // Catalog entries whose upstream limit is fixed even when `Characteristics.contextWindow` is omitted.
-  const id = entry?.id ?? (modelId ? DXN.tryMake(modelId) : undefined);
-  const authority = id ? Model.developer(id) : undefined;
-  const fallback =
-    authority === 'com.anthropic'
-      ? 200_000
-      : authority === 'com.deepseek' || authority === 'com.openai'
-        ? 128_000
-        : undefined;
-  return { label: entry?.label, contextWindow: fallback };
+  const id = entry?.id ?? candidate;
+  return { label: entry?.label, contextWindow: Model.limits(id, entry?.provider).contextWindow };
 };
 
-const TURN_INTERNALS = new Set<ContentBlock.Any['_tag']>(['toolCall', 'toolResult', 'reasoning', 'status', 'stats']);
-
-const startsTurn = (message: Message.Message): boolean =>
-  message.sender.role === 'user' &&
-  message.blocks.some((block) =>
-    block._tag === 'text'
-      ? block.disposition !== 'synthetic' && block.text.trim() !== ''
-      : !TURN_INTERNALS.has(block._tag),
+/**
+ * The messages in the prompt: from the latest summary on, that summary first, and before it the last turns a compaction
+ * leaves whole. `reported` is the index provider reports count from, since one made before the summary measured another
+ * prompt.
+ */
+const trimToLatestSummary = (
+  messages: readonly Message.Message[],
+): { readonly active: readonly Message.Message[]; readonly reported: number } => {
+  const last = messages.findLastIndex(
+    (message) => message.sender.role === 'assistant' && message.blocks.some(ContentBlock.is('summary')),
   );
-
-/** Mirrors `AiPreprocessor.applySummaryTrimming`: messages prior to the latest assistant summary are dropped. */
-const trimToLatestSummary = (messages: readonly Message.Message[]): readonly Message.Message[] => {
-  let lastSummaryIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index--) {
-    if (messages[index].sender.role === 'assistant' && messages[index].blocks.some(ContentBlock.is('summary'))) {
-      lastSummaryIndex = index;
-      break;
-    }
+  if (last === -1) {
+    return { active: messages, reported: 0 };
   }
-  if (lastSummaryIndex === -1) {
-    return messages;
-  }
-  const summaryMessage = messages[lastSummaryIndex];
-  return [
-    { ...summaryMessage, blocks: summaryMessage.blocks.filter(ContentBlock.is('summary')) },
-    ...messages.slice(lastSummaryIndex + 1),
-  ];
+  const earlier = messages.slice(0, last);
+  const from = AiRequest.keptTurnsFrom(earlier);
+  // With no more turns than are kept, the summary stands for part of them, and which part is not known here.
+  const kept = from === 0 ? [] : earlier.slice(from);
+  const summary = { ...messages[last], blocks: messages[last].blocks.filter(ContentBlock.is('summary')) };
+  return { active: [summary, ...kept, ...messages.slice(last + 1)], reported: 1 + kept.length };
 };
 
 const syntheticCategory = (text: string): Bucket => {
@@ -250,15 +226,7 @@ const estimateSkills = (skills: readonly ContextWindowSkill[], budget = Number.P
   }, 0);
 };
 
-const addBlockTokens = (totals: Counts, block: ContentBlock.Any, compactedEarlierTurn: boolean): void => {
-  if (compactedEarlierTurn && TURN_INTERNALS.has(block._tag)) {
-    if (block._tag === 'toolCall') {
-      const capped = (block.input || '{}').slice(0, MAX_RETIRED_INPUT);
-      totals.toolActivity += estimateTokenCount(`[Called \`${block.name}\`. Input: ${capped}]`);
-    }
-    return;
-  }
-
+const addBlockTokens = (totals: Counts, block: ContentBlock.Any): void => {
   switch (block._tag) {
     case 'text': {
       const category = block.disposition === 'synthetic' ? syntheticCategory(block.text) : 'messages';
@@ -322,16 +290,14 @@ const scaleToTotal = (counts: Counts, target: number): Counts => {
 
 const sumCounts = (counts: Counts): number => BUCKETS.reduce((sum, id) => sum + counts[id], 0);
 
-/** Adds the messages of one request to `totals`, with the turns before its last {@link FULL_TURNS} compacted. */
+/** Adds the messages of one request to `totals`. */
 const addMessages = (totals: Counts, messages: readonly Message.Message[]): void => {
-  const starts = messages.flatMap((message, index) => (startsTurn(message) ? [index] : []));
-  const keepFullFrom = starts.length <= FULL_TURNS ? 0 : starts[starts.length - FULL_TURNS];
-  messages.forEach((message, index) => {
+  for (const message of messages) {
     totals.messages += MESSAGE_TOKENS;
     for (const block of message.blocks) {
-      addBlockTokens(totals, block, index < keepFullFrom);
+      addBlockTokens(totals, block);
     }
-  });
+  }
 };
 
 /**
@@ -349,8 +315,9 @@ export const computeContextWindow = ({
   messages = [],
   laterMessages = [],
 }: ComputeContextWindowInput): ContextWindowBreakdown => {
-  const active = trimToLatestSummary([...messages, ...laterMessages]);
-  const lastRequest = findLastUsage(active.slice(0, Math.max(0, active.length - laterMessages.length)));
+  const { active, reported: reportedFrom } = trimToLatestSummary([...messages, ...laterMessages]);
+  const own = active.slice(0, Math.max(0, active.length - laterMessages.length));
+  const lastRequest = findLastUsage(own, reportedFrom);
   const requestEnd = lastRequest ? lastRequest.index + 1 : active.length;
 
   const estimated = emptyCounts();
@@ -377,17 +344,23 @@ export const computeContextWindow = ({
     other,
   };
 
+  // The last call may report its cache without an input total, which the breakdown cannot use.
+  const cachedTokens = own
+    .slice(reportedFrom)
+    .flatMap((message) => message.blocks)
+    .findLast(ContentBlock.is('stats'))?.usage?.cacheReadTokens;
+
   const usedTokens = CATEGORY_ORDER.reduce((sum, id) => sum + totals[id], 0);
   const modelInfo = resolveModelInfo(model ?? lastRequest?.stats.model);
   const contextWindow = modelInfo.contextWindow;
   const trackTotal =
     contextWindow !== undefined && contextWindow > 0 ? Math.max(contextWindow, usedTokens) : Math.max(1, usedTokens);
-  const cachedTokens = lastRequest?.stats.usage?.cacheReadTokens ?? 0;
 
   return {
     usedTokens,
     ...(contextWindow !== undefined ? { contextWindow, freeTokens: Math.max(0, contextWindow - usedTokens) } : {}),
-    ...(cachedTokens > 0 ? { cachedTokens } : {}),
+    // Zero is shown, as a prompt the provider read whole; a provider that does not report it shows nothing.
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
     ...(modelInfo.label ? { modelLabel: modelInfo.label } : {}),
     toolActivityTokens,
     segments: CATEGORY_ORDER.filter((id) => totals[id] > 0).map((id) => ({
@@ -399,9 +372,9 @@ export const computeContextWindow = ({
   };
 };
 
-/** The last reply the provider reported usage for, by the index of the message that holds its stats. */
-const findLastUsage = (messages: readonly Message.Message[]) => {
-  for (let index = messages.length - 1; index >= 0; index--) {
+/** The last reply from index `from` on that the provider reported usage for, by the index of the message that holds its stats. */
+const findLastUsage = (messages: readonly Message.Message[], from: number) => {
+  for (let index = messages.length - 1; index >= from; index--) {
     const stats = messages[index].blocks.findLast(ContentBlock.is('stats'));
     const inputTokens = stats?.usage?.inputTokens ?? 0;
     if (stats && inputTokens > 0) {

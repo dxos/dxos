@@ -19,7 +19,7 @@ import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as AtomEx from '@dxos/effect/AtomEx';
 import { Text } from '@dxos/schema';
-import { Message } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import { ChatContextPanel } from './ChatDetails.tsx';
 import { computeContextWindow } from './context-window.ts';
@@ -162,5 +162,51 @@ describe('context drawer', () => {
     expect(trimmed.cachedTokens).toBe(3_200);
     expect(trimmed.segments.reduce((sum, segment) => sum + segment.tokens, 0)).toBe(trimmed.usedTokens);
     expect(trimmed.segments.find((segment) => segment.id === 'tools')).toBeUndefined();
+  });
+
+  test('computeContextWindow counts the last turns a summary leaves whole, tool results included', () => {
+    const turn = (label: string) => [
+      Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: `ask ${label}` }] }),
+      Message.make({
+        sender: { role: 'tool' },
+        blocks: [
+          {
+            _tag: 'toolResult',
+            toolCallId: label,
+            name: 'read',
+            result: 'word '.repeat(1_000),
+            providerExecuted: false,
+          },
+          // Measured the prompt before the summary, so it says nothing of the one after it.
+          { _tag: 'stats', usage: { inputTokens: 900_000, outputTokens: 100, cacheReadTokens: 800_000 } },
+        ],
+      }),
+    ];
+    const summary = Message.make({
+      sender: { role: 'assistant' },
+      blocks: [{ _tag: 'summary', content: 'Earlier turns.' }],
+    });
+    const toolTokens = (turns: number) => {
+      const messages = [...Array.from({ length: turns }, (_, index) => turn(`${index}`)).flat(), summary];
+      const { toolActivityTokens, cachedTokens } = computeContextWindow({ messages });
+      expect(cachedTokens).toBeUndefined();
+      return toolActivityTokens;
+    };
+    expect(toolTokens(6)).toBeGreaterThan(5_000);
+    expect(toolTokens(12)).toBe(toolTokens(6));
+  });
+
+  test('computeContextWindow shows a cache that served nothing, and nothing when the provider did not report it', () => {
+    const cachedTokens = (...usages: ContentBlock.Stats['usage'][]) =>
+      computeContextWindow({
+        messages: usages.map((usage) =>
+          Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'stats', usage }] }),
+        ),
+      }).cachedTokens;
+    expect(cachedTokens({ inputTokens: 4_000, outputTokens: 100, cacheReadTokens: 0 })).toBe(0);
+    expect(cachedTokens({ inputTokens: 4_000, outputTokens: 100 })).toBeUndefined();
+    // The last call counts, also when it reports no input total.
+    const earlier = { inputTokens: 4_000, outputTokens: 100, cacheReadTokens: 3_000 };
+    expect(cachedTokens(earlier, { inputTokens: 0, outputTokens: 100, cacheReadTokens: 0 })).toBe(0);
   });
 });

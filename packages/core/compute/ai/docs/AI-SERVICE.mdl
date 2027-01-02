@@ -451,6 +451,13 @@ feat F-2: EDGE maps requests onto providers
   req F-2.6:
     when: a request carries X-BYOK
     then: EDGE calls the provider with that key instead of the platform's
+  req F-2.7:
+    when: a generation ends, on EDGE or on a server the client calls itself
+    then: `usage.inputTokens.cacheRead` is the number of prompt tokens the provider read from its cache, zero included,
+          and is absent when the provider does not say; a call's record and its cost keep the two apart
+  req F-2.8:
+    when: a conversation holds a Gemini tool call made before this protocol, from 12 to 16 December 2026
+    then: the call goes out with the signature it was stored with, since Gemini rejects a conversation that lost one
 ```
 
 ```mdl
@@ -687,4 +694,22 @@ decision D-20: `EdgeResolver` sends the catalog's `maxTokens` as `maxOutputToken
   for: user:dmaretskyi
   affects: [GenerateRequest, EdgeResolver]
   why: EDGE's catalog can be older than the caller's, and its fallback of 8,192 ended Gemini's turns in the middle of a thought, with no reply.
+```
+
+```mdl
+decision D-21: A Gemini tool call's older signature is read where stored messages become a prompt, and stored messages are not rewritten. Fills in [D-5].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.8]
+  why: Without its own signature the call needs Google's placeholder, and in a synthetic history where every call carried that placeholder each new turn read only 12-22% of the prompt from the cache.
+```
+
+```mdl
+decision D-22: A cache count the provider did not report stays absent, from the wire to the usage records, and is never written as zero. The totals in a stored `Pipeline.State` are the exception: they are zero, since a reader that requires the fields would skip the whole state. Fills in [D-13].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.7, Usage]
+  why: EDGE left out Gemini's count and every record then said zero, which read as a cache that never hit. Google itself leaves the count out when nothing was cached, so for Gemini an absent count can also mean none.
 ```

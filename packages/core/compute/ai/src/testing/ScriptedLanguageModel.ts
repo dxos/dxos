@@ -22,6 +22,7 @@ import * as AiModelResolver from '../AiModelResolver.ts';
 import * as AiService from '../AiService.ts';
 import * as AiTelemetry from '../AiTelemetry.ts';
 import { AiModelNotAvailableError } from '../errors.ts';
+import * as Model from '../Model.ts';
 import * as Provider from '../Provider.ts';
 
 //
@@ -43,7 +44,7 @@ export const SCRIPTED_MODEL_ID = 'scripted-model';
 
 const EPOCH = '1970-01-01T00:00:00.000Z';
 
-/** Zero-valued token usage; scripted turns carry no real accounting. */
+/** Token usage of a turn that scripts none. */
 const ZERO_USAGE = { inputTokens: { total: 0 }, outputTokens: { total: 0 } } as const;
 
 /**
@@ -86,6 +87,8 @@ export type ScriptedTurn =
   | {
       readonly parts: readonly ScriptedPart[];
       readonly finishReason?: Response.FinishReason;
+      /** Prompt tokens the provider reports for the call; zero, as if it reported none, when left out. */
+      readonly inputTokens?: Deferred<number>;
       /**
        * Emit every `tool-params-end` at the end of the turn instead of after the call it closes,
        * so a second call opens while the first is still open. The OpenAI dialect (DeepSeek, LM
@@ -249,10 +252,10 @@ const responseMetadata = (turnIndex: number): Response.ResponseMetadataPartEncod
   timestamp: EPOCH,
 });
 
-const finishPart = (reason: Response.FinishReason): Response.FinishPartEncoded => ({
+const finishPart = (reason: Response.FinishReason, inputTokens?: number): Response.FinishPartEncoded => ({
   type: 'finish',
   reason,
-  usage: ZERO_USAGE,
+  usage: inputTokens === undefined ? ZERO_USAGE : { ...ZERO_USAGE, inputTokens: { total: inputTokens } },
 });
 
 /** Encodes a turn as the streamed parts a real provider would emit (deltas). */
@@ -260,7 +263,11 @@ const encodeStreamTurn = (
   parts: readonly ResolvedPart[],
   turnIndex: number,
   reason: Response.FinishReason,
-  { deferToolEnds = false, emitToolCalls = false }: { deferToolEnds?: boolean; emitToolCalls?: boolean } = {},
+  {
+    deferToolEnds = false,
+    emitToolCalls = false,
+    inputTokens,
+  }: { deferToolEnds?: boolean; emitToolCalls?: boolean; inputTokens?: number } = {},
 ): Response.StreamPartEncoded[] => {
   const out: Response.StreamPartEncoded[] = [responseMetadata(turnIndex)];
   const deferred: Response.StreamPartEncoded[] = [];
@@ -292,7 +299,7 @@ const encodeStreamTurn = (
     }
   });
   out.push(...deferred);
-  out.push(finishPart(reason));
+  out.push(finishPart(reason, inputTokens));
   return out;
 };
 
@@ -323,6 +330,7 @@ const encodeTurn = (
   parts: readonly ResolvedPart[],
   turnIndex: number,
   reason: Response.FinishReason,
+  inputTokens?: number,
 ): Response.PartEncoded[] => {
   const out: Response.PartEncoded[] = [responseMetadata(turnIndex)];
   parts.forEach((part, partIndex) => {
@@ -341,7 +349,7 @@ const encodeTurn = (
       });
     }
   });
-  out.push(finishPart(reason));
+  out.push(finishPart(reason, inputTokens));
   return out;
 };
 
@@ -418,7 +426,12 @@ export const makeScriptedLanguageModel = (script: Script): Effect.Effect<Languag
             yield* Effect.promise(turn.gate);
           }
           const parts = turn.parts.map((part) => resolvePart(part, request));
-          return encodeTurn(parts, index, turn.finishReason ?? finishReasonFor(parts));
+          return encodeTurn(
+            parts,
+            index,
+            turn.finishReason ?? finishReasonFor(parts),
+            turn.inputTokens === undefined ? undefined : resolve(turn.inputTokens, request),
+          );
         }),
       streamText: (options) =>
         Stream.unwrap(
@@ -442,6 +455,7 @@ export const makeScriptedLanguageModel = (script: Script): Effect.Effect<Languag
                 {
                   deferToolEnds: turn.deferToolEnds,
                   emitToolCalls: turn.emitToolCalls,
+                  inputTokens: turn.inputTokens === undefined ? undefined : resolve(turn.inputTokens, request),
                 },
               ),
             );
@@ -478,19 +492,21 @@ export const layer = (script: Script): Layer.Layer<LanguageModel.LanguageModel> 
 
 // A single shared model memo per script: sessions in separate processes each call `languageModel()`,
 // and separate model instances would each start their script from turn zero.
-const sharedModel = (script: Script): AiService.LanguageModelResolver => {
+const sharedModel = (script: Script, limits?: Model.Limits): AiService.LanguageModelResolver => {
   const model = Effect.runSync(Effect.cached(Effect.map(makeScriptedLanguageModel(script), AiTelemetry.markRequests)));
-  return () => Layer.effect(LanguageModel.LanguageModel, model);
+  const layer = Layer.effect(LanguageModel.LanguageModel, model);
+  return () => (limits === undefined ? layer : Layer.merge(layer, Layer.succeed(Model.CurrentLimits, limits)));
 };
 
 /**
  * An {@link AiService.AiService} layer whose model, regardless of the requested name, is the
  * scripted model. Pass to `AssistantTestLayer({ aiService })` to drive the agent loop deterministically.
  * With a routed script, every session resolved through the service shares the routes (and their
- * cursors) — the seam that lets one script drive a supervisor and its sub-agents.
+ * cursors) — the seam that lets one script drive a supervisor and its sub-agents. `limits` states the size of the
+ * model, for a test that fills its context window; the requested model's own otherwise.
  */
-export const scriptedAiService = (script: Script): Layer.Layer<AiService.AiService> =>
-  Layer.succeed(AiService.AiService, AiService.make({ languageModel: sharedModel(script) }));
+export const scriptedAiService = (script: Script, limits?: Model.Limits): Layer.Layer<AiService.AiService> =>
+  Layer.succeed(AiService.AiService, AiService.make({ languageModel: sharedModel(script, limits) }));
 
 /**
  * Middleware form of {@link scriptedAiService} for `AssistantPlugin({ aiServiceMiddleware })`:
