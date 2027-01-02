@@ -27,7 +27,7 @@ import { type Space, useSpaces } from '@dxos/react-client/echo';
 import * as Button from '@dxos/react-ui/Button';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations as reactUiTranslations } from '@dxos/react-ui/translations';
-import { File, Milestone, Person, Task, TaskSet } from '@dxos/types';
+import { File, Milestone, Person, RemoteSession, Task, TaskSet } from '@dxos/types';
 
 import * as TasksPlugin from '#meta';
 import { translations } from '#translations';
@@ -257,6 +257,41 @@ export const DescriptionLinkUnavailable: Story = {
     await waitFor(() => expect(card()).toBeTruthy(), { timeout: 10_000 });
     await expect(card()).toHaveTextContent('#7');
     await expect(card()).toHaveTextContent('No preview available.');
+  },
+};
+
+/** A started task spins while the session it is delegated to runs, and is an hourglass before and after. */
+export const AgentWorking: Story = {
+  play: async ({ canvasElement }) => {
+    const title = 'Draft launch email';
+    const canvas = within(canvasElement);
+    await canvas.findByText(title, undefined, { timeout: 10_000 });
+    const status = () =>
+      canvas
+        .getByText(title)
+        .closest('[data-testid="taskList.item"]')
+        ?.querySelector('[data-testid="taskList.item.status"]');
+    await expect(status()?.querySelector('[data-icon="ph--hourglass--regular"]')).toBeTruthy();
+
+    const space = seeded?.space;
+    const task = space?.db
+      .query(Filter.type(Task.Task))
+      .runSync()
+      .find((task) => task.title === title);
+    if (!space || !task) {
+      throw new Error('The story was not seeded.');
+    }
+    const now = new Date().toISOString();
+    const session = space.db.add(
+      RemoteSession.make({ sessionId: 'story', state: 'running', started: now, lastCheckedIn: now }),
+    );
+    Task.setDelegate(task, { role: 'assistant', subject: Ref.make(session) });
+    await waitFor(() => expect(status()?.querySelector('[data-spin]')).toBeTruthy());
+
+    Obj.update(session, (session) => {
+      session.state = 'finished';
+    });
+    await waitFor(() => expect(status()?.querySelector('[data-icon="ph--hourglass--regular"]')).toBeTruthy());
   },
 };
 

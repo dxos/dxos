@@ -22,9 +22,16 @@ import {
   statusIcon,
   statusTextStyle,
 } from '../../util/status-icons.ts';
+import { StatusIcon } from '../StatusIcon/index.ts';
 
 type TaskFieldValue =
-  | { field: 'status'; value?: Task.Status; onChange?: (value: Task.Status) => void; working?: boolean }
+  | {
+      field: 'status';
+      value?: Task.Status;
+      onChange?: (value: Task.Status) => void;
+      /** An agent is at work on it, which spins a `started` status. */
+      working?: boolean;
+    }
   | { field: 'priority'; value?: Task.Priority; onChange?: (value: Task.Priority | undefined) => void }
   | { field: 'estimate'; value?: Task.Estimate; onChange?: (value: Task.Estimate | undefined) => void };
 
@@ -76,11 +83,7 @@ const fieldFace = (props: TaskFieldValue, t: (key: string) => string): FieldFace
     case 'status': {
       const { value = 'todo', onChange, working } = props;
       return {
-        glyph: working ? (
-          <Icon.Icon icon='ph--spinner--regular' classNames='text-info-text animate-spin' />
-        ) : (
-          <Icon.Icon icon={statusIcon(value)} classNames={statusTextStyle(value)} />
-        ),
+        glyph: <StatusIcon status={value} working={working} />,
         label: t(`status-${value}.label`),
         glyphIsLabel: false,
         actions: () =>

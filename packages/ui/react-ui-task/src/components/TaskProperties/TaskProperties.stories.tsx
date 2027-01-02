@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useState } from 'react';
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Obj, Ref } from '@dxos/echo';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -35,7 +35,15 @@ const makeAgent = (): Actor.Actor => {
  * A task's properties beside the list row it came from, so the pill and the property row can be read
  * against each other — they name the same assignee and must agree.
  */
-const DefaultStory = ({ seed, members }: { seed: () => Task.Task; members?: TaskMember[] }) => {
+const DefaultStory = ({
+  seed,
+  members,
+  working,
+}: {
+  seed: () => Task.Task;
+  members?: TaskMember[];
+  working?: boolean;
+}) => {
   const [task] = useState(seed);
   const [, setVersion] = useState(0);
   const handleUpdate = useCallback((task: Task.Task, patch: Task.Edit) => {
@@ -45,7 +53,7 @@ const DefaultStory = ({ seed, members }: { seed: () => Task.Task; members?: Task
     setVersion((version) => version + 1);
   }, []);
 
-  return <TaskProperties task={task} members={members} onTaskUpdate={handleUpdate} />;
+  return <TaskProperties task={task} members={members} working={working} onTaskUpdate={handleUpdate} />;
 };
 
 const meta = {
@@ -62,6 +70,18 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   args: {
     seed: () => Task.make({ title: 'Source green coffee', status: 'started', priority: 'high' }),
+  },
+};
+
+/** The status spins as the task's row does, while the host says an agent works on it. */
+export const TestWorking: Story = {
+  args: {
+    seed: () => Task.make({ title: 'Source green coffee', status: 'started', delegate: { role: 'assistant' } }),
+    working: true,
+  },
+  play: async ({ canvasElement }) => {
+    const status = await within(canvasElement).findByTestId('taskList.property.status');
+    await expect(status.querySelector('[data-spin]')).toBeTruthy();
   },
 };
 

@@ -28,6 +28,7 @@ export const TaskRow = ({ subject: task }: TaskRowProps) => {
   const members = useTaskMembers(spaceId);
   const renderAspect = useTaskAspect();
   const tasks = useMemo(() => [task], [task]);
+  const working = ToolkitHooks.useWorkingTasks(tasks);
 
   // Ungrouped: one row needs no status heading, and its own status control already says it.
   return (
@@ -35,6 +36,7 @@ export const TaskRow = ({ subject: task }: TaskRowProps) => {
       tasks={tasks}
       flush
       groupByStatus={false}
+      working={working}
       members={members}
       renderAspect={renderAspect}
       getTaskActions={readonly ? undefined : getTaskActions}

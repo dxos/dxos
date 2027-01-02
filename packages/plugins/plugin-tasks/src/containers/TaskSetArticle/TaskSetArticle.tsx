@@ -218,6 +218,7 @@ export const TaskSetArticle = ({
   );
 
   const members = useTaskMembers(spaceId);
+  const working = ToolkitHooks.useWorkingTasks(allTasks);
 
   const handleDelete = Hooks.useOperation(TaskOperation.DeleteTask, (task: Task.Task) => ({ task: Ref.make(task) }), {
     spaceId,
@@ -350,6 +351,7 @@ export const TaskSetArticle = ({
       hierarchical
       selectable
       showDescription={showDescription}
+      working={working}
       members={members}
       db={db}
       descriptionComponents={descriptionComponents}

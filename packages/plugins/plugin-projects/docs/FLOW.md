@@ -180,8 +180,8 @@ Gating: `Task.isTaskReady` — every `dependsOn` resolved within the checklist
 must be `done` or in `review`, so a finished task waiting on sign-off does not hold up the chain; a
 dangling ref reads as satisfied. There is no automatic write of `blocked`; it is
 a manual status. `Task.isAgentWorking` = `Task.worker(task)?.role === 'assistant' &&
-status === 'started'`, and drives the spinner glyph
-(`packages/ui/react-ui-task/src/components/TaskList/TaskRowCells.tsx:44`).
+status === 'started'`. It does not say that a process runs: the spinner glyph also needs that
+(`packages/sdk/app-toolkit/src/ui/hooks/working-tasks.ts`).
 
 Observed consequence (no code path prevents it): a task delegated through this flow arrives at the
 first reconcile as `started`/`assistant` with an empty `activeIds`, so `sweepOrphanedTasks` marks

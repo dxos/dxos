@@ -379,6 +379,7 @@
     "@tauri-apps/plugin-opener": "catalog:"
   },
   "devDependencies": {
+    "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/ui-theme": "workspace:*",

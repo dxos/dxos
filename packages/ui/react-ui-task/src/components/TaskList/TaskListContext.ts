@@ -33,6 +33,8 @@ export type TaskListContextValue = {
   steps: readonly TaskStep[];
   /** Time spent on each task and step, by id; one absent shows none. */
   timings?: Readonly<Record<string, TaskTime>>;
+  /** Ids of the tasks and steps an agent is at work on. */
+  working: ReadonlySet<string>;
   /** The task or step whose subtree is all the list shows. */
   anchor?: string;
   /** Rearranges the finished tree. */

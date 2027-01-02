@@ -572,6 +572,7 @@ const DefaultStory = ({
   frame = 'default',
   members,
   agents = false,
+  working,
 }: {
   /**
    * The tasks to start from. A factory rather than a named fixture, so a story can compose its own
@@ -601,8 +602,14 @@ const DefaultStory = ({
   frame?: 'default' | 'project' | 'chat';
   members?: readonly TaskMember[];
   agents?: boolean;
+  /** Titles of the tasks an agent works on. */
+  working?: readonly string[];
 }) => {
   const [tasks, setTasks] = useState<Task.Task[]>(seed);
+  const workingIds = useMemo(
+    () => new Set(tasks.filter(({ title }) => title && working?.includes(title)).map(({ id }) => id)),
+    [tasks, working],
+  );
   // Stands in for the host's attach: the names of the files each create was handed.
   const [attached, setAttached] = useState<string[]>([]);
 
@@ -707,6 +714,7 @@ const DefaultStory = ({
       showOrdinals={showOrdinals}
       showDescription={showDescription}
       columns={columns}
+      working={workingIds}
       members={members}
       getTaskActions={readonly ? undefined : getTaskActions}
       getDelegateActions={readonly || !agents ? undefined : getDelegateActions}
@@ -1102,23 +1110,49 @@ export const GroupedTree: Story = {
   },
 };
 
-/**
- * The status glyph spins for a task an agent has taken and started — and only then.
- *
- * Both halves matter: `started` alone is a person working, and an agent assignee alone is work that
- * is queued. The seed carries one of each, so a rule that dropped either half fails here.
- */
-export const TestAgentSpinner: Story = {
+const SPINNING = '[data-spin]';
+const HOURGLASS = '[data-icon="ph--hourglass--regular"]';
+
+const seedStarted = () => [
+  Task.make({ title: 'Draft launch email', status: 'started', delegate: { role: 'assistant', name: 'Scout' } }),
+  Task.make({ title: 'Finalize roast curve', status: 'started', assignee: { role: 'user', name: 'Kai' } }),
+  Task.make({ title: 'Design label', status: 'todo', delegate: { role: 'assistant', name: 'Scout' } }),
+];
+
+/** The titles of the rows whose status draws `selector`. */
+const titlesWithStatus = (canvasElement: HTMLElement, selector: string) =>
+  [...canvasElement.querySelectorAll<HTMLElement>('[data-testid="taskList.item"]')]
+    .filter((row) => row.querySelector(`[data-testid="taskList.item.status"] ${selector}`))
+    .map((row) => row.querySelector('[data-testid="taskList.item.title"]')?.textContent ?? '');
+
+/** A started task the host names as worked on spins; one that is not started never does. */
+export const TestAgentWorking: Story = {
   args: {
+    seed: seedStarted,
+    showGroupLabels: false,
+    working: ['Draft launch email', 'Design label'],
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(async () => expect(titlesWithStatus(canvasElement, SPINNING)).toEqual(['Draft launch email']), {
+      timeout: 10_000,
+    });
+    await expect(titlesWithStatus(canvasElement, HOURGLASS)).toEqual(['Finalize roast curve']);
+  },
+};
+
+/** With no word that an agent works, a started task is an hourglass, whoever it is delegated to. */
+export const TestAgentNotWorking: Story = {
+  args: {
+    seed: seedStarted,
     showGroupLabels: false,
   },
   play: async ({ canvasElement }) => {
-    const spinning = () =>
-      [...canvasElement.querySelectorAll<HTMLElement>('[data-testid="taskList.item"]')]
-        .filter((row) => row.querySelector('[data-testid="taskList.item.status"] .animate-spin'))
-        .map((row) => row.querySelector('[data-testid="taskList.item.title"]')?.textContent ?? '');
-
-    await waitFor(async () => expect(spinning()).toEqual(['Draft launch email']), { timeout: 10_000 });
+    await waitFor(
+      async () =>
+        expect(titlesWithStatus(canvasElement, HOURGLASS)).toEqual(['Draft launch email', 'Finalize roast curve']),
+      { timeout: 10_000 },
+    );
+    await expect(titlesWithStatus(canvasElement, SPINNING)).toEqual([]);
   },
 };
 

@@ -2,9 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
-import * as Atom from 'effect/reactivity/Atom';
-import React, { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
+import React, { type MouseEvent, useEffect, useRef, useState } from 'react';
 
 import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
@@ -37,27 +35,19 @@ import { useTaskListContext } from './TaskListContext.ts';
 
 export type TaskStatusControlProps = {
   classNames?: string;
-  /**
-   * Overrides whether the glyph spins. Defaults to {@link Task.isAgentWorking} — a host passes this
-   * only when it knows something the task does not, e.g. that the session behind it has stopped.
-   */
-  active?: boolean;
   task: Task.Task;
   /** Absent for a readonly list, which renders the glyph without the control. */
   onTaskUpdate?: (task: Task.Task, patch: Task.Edit) => void;
 };
 
-const useAgentWorking = (task: Task.Task): boolean =>
-  useAtomValue(useMemo(() => Atom.make((get) => Task.isAgentWorking(get(Obj.atom(task)))), [task]));
-
-export const TaskStatusControl = ({ task, onTaskUpdate, active, classNames }: TaskStatusControlProps) => {
+export const TaskStatusControl = ({ task, onTaskUpdate, classNames }: TaskStatusControlProps) => {
+  const { working } = useTaskListContext('TaskList.StatusControl');
   const [status] = useObject(task, 'status');
-  const agentWorking = useAgentWorking(task);
   return (
     <TaskField
       field='status'
       value={status ?? undefined}
-      working={active ?? agentWorking}
+      working={working.has(task.id)}
       onChange={onTaskUpdate && ((status) => onTaskUpdate(task, { status }))}
       testId='taskList.item.status'
       classNames={classNames}
@@ -208,16 +198,19 @@ export const TaskEstimateLabel = ({ estimate }: { estimate?: Task.Estimate }) =>
 
 TaskEstimateLabel.displayName = 'TaskList.EstimateLabel';
 
-/** A step's status: read-only, since only the agent whose step it is changes it. A started one spins as a task's does. */
-export const TaskStepStatus = ({ step, classNames }: { step: TaskStep; classNames?: string }) => (
-  <TaskField
-    field='status'
-    value={step.status}
-    working={step.status === 'started'}
-    testId='taskList.step.status'
-    classNames={classNames}
-  />
-);
+/** A step's status: read-only, since only the agent whose step it is changes it. */
+export const TaskStepStatus = ({ step, classNames }: { step: TaskStep; classNames?: string }) => {
+  const { working } = useTaskListContext('TaskList.StepStatus');
+  return (
+    <TaskField
+      field='status'
+      value={step.status}
+      working={working.has(step.id)}
+      testId='taskList.step.status'
+      classNames={classNames}
+    />
+  );
+};
 
 TaskStepStatus.displayName = 'TaskList.StepStatus';
 
