@@ -18,9 +18,10 @@ import {
   onCleanupSignal,
 } from '../../plan/index.ts';
 import { writeQaReport } from '../../qa-report.ts';
-import { ClientReplicant, type SpaceDigest } from '../../replicants/client-replicant.ts';
+import { ClientReplicant } from '../../replicants/client-replicant.ts';
 import { describeError } from '../../util.ts';
 import { type EdgeTarget, assertCanCleanUp, canonical, isDevLikeTarget, urlsFor } from '../edge-stress/index.ts';
+import { measureJoiner } from './measure.ts';
 
 //
 // Spec.
@@ -44,8 +45,8 @@ export type EdgeJoinLatencySpec = {
    */
   agents: boolean;
   /**
-   * Ceiling on one joiner's catch-up. Exceeding it fails that joiner rather than the run, so a
-   * single stuck peer still yields timings for the rest.
+   * Ceiling on one joiner, admission and catch-up together. Exceeding it fails that joiner rather
+   * than the run, so a single stuck peer still yields timings for the rest.
    */
   joinTimeoutMs: number;
   /** Ceiling on the seeder's own upload before any joiner starts; the measurement is invalid without it. */
@@ -153,35 +154,6 @@ class AgentProvisioningError extends Error {
 //
 // The measurement.
 //
-
-const POLL_INTERVAL_MS = 250;
-
-/**
- * Poll until `read` matches `expected`, or the budget runs out.
- *
- * Deliberately digest-based rather than `getSyncState`: sync state is unreliable between EDGE and
- * the client (inkandswitch/subduction#286), and a latency number derived from a signal that lies is
- * worse than no number at all.
- */
-const awaitDigest = async (
-  read: () => Promise<SpaceDigest>,
-  expected: string,
-  budgetMs: number,
-): Promise<{ ok: boolean; elapsedMs: number; last: string }> => {
-  const began = Date.now();
-  const deadline = began + budgetMs;
-  let last = '';
-  for (;;) {
-    last = canonical(await read());
-    if (last === expected) {
-      return { ok: true, elapsedMs: Date.now() - began, last };
-    }
-    if (Date.now() > deadline) {
-      return { ok: false, elapsedMs: Date.now() - began, last };
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-};
 
 /**
  * How long a peer takes to accept an invitation to an existing space and hold all of it.
@@ -307,28 +279,33 @@ export class EdgeJoinLatency implements TestPlan<EdgeJoinLatencySpec, EdgeJoinLa
           // opening an invitation are the harness's cost, not the system's.
           const peer = await spawn(`joiner-${joiner}`);
           const { invitationCode } = await seeder.brain.shareSpace({ spaceId: space });
-          const joined = await peer.brain.joinSpace({ invitationCode });
-          admittedMs = joined.admittedMs;
-          // `async`/`await` rather than returning the call: an RPC handle's return is itself a
-          // promise, so passing it through unawaited types as `Promise<Promise<SpaceDigest>>`.
-          const settled = await awaitDigest(
-            async () => await peer.brain.digest({ spaceId: space }),
+          const settled = await measureJoiner(
+            {
+              join: async () => {
+                const joined = await peer.brain.joinSpace({ invitationCode });
+                admittedMs = joined.admittedMs;
+                return joined;
+              },
+              // `async`/`await` rather than returning the call: an RPC handle's return is itself a
+              // promise, so passing it through unawaited types as `Promise<Promise<SpaceDigest>>`.
+              digest: async () => await peer.brain.digest({ spaceId: space }),
+            },
             expected,
             spec.joinTimeoutMs,
           );
           // The space loading locally is replication, not invitation, so it belongs on this side of
           // the split even though `joinSpace` is what waited for it.
-          const replicationMs = settled.ok ? joined.spaceReadyMs + settled.elapsedMs : undefined;
+          const replicationMs = settled.ok ? settled.spaceReadyMs + settled.catchUpMs : undefined;
           measurements.push({
             joiner,
             admittedMs,
-            spaceReadyMs: joined.spaceReadyMs,
+            spaceReadyMs: settled.spaceReadyMs,
             replicationMs,
             syncedMs: replicationMs === undefined ? undefined : admittedMs + replicationMs,
             objects: spec.objects,
             msPerObject: replicationMs !== undefined && spec.objects > 0 ? replicationMs / spec.objects : undefined,
             ok: settled.ok,
-            error: settled.ok ? undefined : `digest still differed after ${spec.joinTimeoutMs}ms`,
+            error: settled.ok ? undefined : settled.error,
             at: new Date().toISOString(),
           });
         } catch (err) {
