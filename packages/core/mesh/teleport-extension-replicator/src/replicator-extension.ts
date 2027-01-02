@@ -249,7 +249,8 @@ export class ReplicatorExtension implements TeleportExtension {
     }
 
     const tag = `feed-${feedInfo.feedKey.toHex()}-${PublicKey.random().toHex().slice(0, 8)}`; // Generate a unique tag for the stream.
-    await this._replicateFeed(feedInfo, tag);
+    // `feedInfo` holds the initiator's settings, so this peer applies its own upload option.
+    await this._replicateFeed({ feedKey: feedInfo.feedKey, download: true, upload: this._options.upload }, tag);
     return tag;
   }
 
