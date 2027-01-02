@@ -128,7 +128,7 @@ const setupNetworking = async (
       // EdgeSignalManager needs an EdgeConnection and is created in the services host; without edge
       // signaling fall back to an isolated in-memory manager (KUBE `WebsocketSignalManager` removed).
       signalManager = edgeFeatures?.signaling ? undefined : new MemorySignalManager(new MemorySignalManagerContext()),
-      // node-datachannel supports bun and node alike, so both use the RTC transport.
+      // The native WebRTC binding supports Bun and Node, so both use the RTC transport.
       transportFactory = createRtcTransportFactory({ iceServers: config.get('runtime.services.ice') }, iceProvider),
     } = options;
 

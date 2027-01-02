@@ -492,7 +492,9 @@ const readSignal = (signal: Signal): SignalData | undefined => {
     return {
       type,
       candidate: {
-        candidate: typeof candidate.candidate === 'string' ? candidate.candidate : undefined,
+        // Older Node peers signal the complete SDP attribute, including the a= prefix.
+        candidate:
+          typeof candidate.candidate === 'string' ? candidate.candidate.replace(/^a=(?=candidate:)/, '') : undefined,
         sdpMLineIndex: Number(candidate.sdpMLineIndex),
         sdpMid: String(candidate.sdpMid),
       },

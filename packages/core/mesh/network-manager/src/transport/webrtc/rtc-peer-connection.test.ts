@@ -15,7 +15,7 @@ import { RtcPeerConnection } from './rtc-peer-connection.ts';
 import { chooseInitiatorPeer } from './utils.ts';
 
 describe('RtcPeerConnection', () => {
-  test('an empty candidate is never added to the connection', async () => {
+  test.each(['candidate:', 'a=candidate:'])('skips empty candidates and normalizes %s signals', async (prefix) => {
     const { connection, peer, options } = createAnswerer('topic');
 
     const transport = peer.createTransportChannel(options);
@@ -29,10 +29,14 @@ describe('RtcPeerConnection', () => {
     await peer.onSignal(
       createSignal({ type: 'candidate', candidate: { candidate: '', sdpMLineIndex: '0', sdpMid: '0' } }),
     );
-    const candidate = 'candidate:1 1 udp 2122260223 192.0.2.1 54321 typ host';
-    await peer.onSignal(createSignal({ type: 'candidate', candidate: { candidate, sdpMLineIndex: '0', sdpMid: '0' } }));
+    const value = '1 1 udp 2122260223 192.0.2.1 54321 typ host';
+    await peer.onSignal(
+      createSignal({ type: 'candidate', candidate: { candidate: prefix + value, sdpMLineIndex: '0', sdpMid: '0' } }),
+    );
 
-    await expect.poll(() => connection.addedCandidates.map((init) => init.candidate)).toStrictEqual([candidate]);
+    await expect
+      .poll(() => connection.addedCandidates.map((init) => init.candidate))
+      .toStrictEqual(['candidate:' + value]);
   });
 });
 

@@ -16,8 +16,7 @@ import { chooseInitiatorPeer } from './utils.ts';
 
 const connectionFactory = getRtcConnectionFactory();
 
-// Segfault in node-datachannel.
-describe.skip('RtcTransport', () => {
+describe('RtcTransport', () => {
   test('channel open and close', async () => {
     const peer = await createConnection();
     const channel = createChannel(peer);
@@ -128,20 +127,12 @@ describe.skip('RtcTransport', () => {
 
   const createSignalSender = (options?: { duplicateSignals?: boolean }) => {
     const deliverSignal = (channel: RtcTransportChannel, signal: any) => {
-      // There's a race in libdatachannel between ice candidate gathering, connectivity checks and dtls connection
-      // establishment, which seems to be 100% reproducible when there are only host candidates.
-      // When there are no iceServers the first pair attempt starts too fast and gets interrupted by an arriving
-      // remote candidate. Dtls has a retry backoff which starts with 1 second delay, so all tests finish in 1s+.
-      if (signal.payload.data.type === 'candidate' && !isInitiator) {
-        return;
-      }
       void channel.onSignal(signal);
       if (options?.duplicateSignals) {
         void channel.onSignal(signal);
       }
     };
     let remoteChannel: RtcTransportChannel | undefined;
-    let isInitiator = false;
     const signalBuffer: any[] = [];
     const sendSignal = async (signal: any) => {
       await sleep(10);
@@ -151,8 +142,7 @@ describe.skip('RtcTransport', () => {
         signalBuffer.push(signal);
       }
     };
-    const onChannelCreated = (channel: RtcTransportChannel, initiator: boolean) => {
-      isInitiator = initiator;
+    const onChannelCreated = (channel: RtcTransportChannel) => {
       remoteChannel = channel;
       for (const signal of signalBuffer) {
         deliverSignal(channel, signal);
@@ -163,14 +153,13 @@ describe.skip('RtcTransport', () => {
 
   const createConnection = async (
     optionOverrides?: Partial<TransportOptions>,
-    onChannelCreated: (channel: RtcTransportChannel, initiator: boolean) => void = () => {},
+    onChannelCreated: (channel: RtcTransportChannel) => void = () => {},
   ): Promise<TestSetup> => {
     const remotePeerKey = optionOverrides?.remotePeerKey ?? PublicKey.random().toHex();
     const ownPeerKey = optionOverrides?.ownPeerKey ?? PublicKey.random().toHex();
-    const initiator = chooseInitiatorPeer(remotePeerKey, ownPeerKey) === ownPeerKey;
     const stream = new TestStream();
     const options: TransportOptions = {
-      initiator,
+      initiator: chooseInitiatorPeer(remotePeerKey, ownPeerKey) === ownPeerKey,
       stream,
       sendSignal: async () => {},
       remotePeerKey,
@@ -179,7 +168,7 @@ describe.skip('RtcTransport', () => {
       ...optionOverrides,
     };
     const connection = new RtcPeerConnection(connectionFactory, options);
-    return { options, connection, stream, onChannelOpen: (channel) => onChannelCreated(channel, initiator) };
+    return { options, connection, stream, onChannelOpen: (channel) => onChannelCreated(channel) };
   };
 
   const chooseInitiator = (peer1: TestSetup, peer2: TestSetup) => {

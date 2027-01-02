@@ -51,9 +51,8 @@ bot then costs about 1 GB and a 10-second cold start, and a four-person call nee
 `CallsServicePeer` is plain W3C `RTCPeerConnection` plus `fetch`. So the bot can reuse
 `CallSwarmSynchronizer` and `CallsServicePeer` almost as they are, over a Node WebRTC implementation.
 
-- `node-datachannel` is already a workspace dependency (mesh uses it for data channels). Its W3C polyfill
-  sends media only partially, so check first that it can push a VP8 track to the SFU.
-- `werift` is the fallback: pure TypeScript, with W3C-shaped media APIs and RTP from files.
+The mesh uses `@webrtc-node/webrtc` for data channels. It has no media tracks, so the bot needs a separate implementation for VP8.
+`werift` provides W3C-shaped media APIs and RTP from files in TypeScript.
 
 ### Starting together
 

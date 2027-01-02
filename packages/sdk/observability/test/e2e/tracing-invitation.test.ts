@@ -88,9 +88,7 @@ describe.skip('tracing invitation e2e (dev-only)', { timeout: 300_000, retry: 0,
     // Single observability instance — Node tracer provider is process-global.
     const observability = await initTracing(hostConfig);
 
-    // Use memory transport for peer-to-peer ONLY to dodge the known node-datachannel
-    // SIGSEGV when two WebRTC stacks run in the same process
-    // (see packages/sdk/client/src/services/local-client-services.ts line 86).
+    // Keep peer-to-peer traffic in memory so this test isolates edge signaling.
     // Signaling is intentionally NOT overridden: service-host builds EdgeSignalManager
     // from edgeFeatures.signaling=true → real edge signaling is in use.
     const mkServices = (config: Config) =>

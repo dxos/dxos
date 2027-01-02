@@ -777,6 +777,9 @@ catalogs:
     '@vscode/vsce':
       specifier: ^3.7.1
       version: 3.9.2
+    '@webrtc-node/webrtc':
+      specifier: 1.1.3
+      version: 1.1.3
     '@x402/evm':
       specifier: ^2.17.0
       version: 2.17.0
@@ -1287,9 +1290,6 @@ catalogs:
     next-tick:
       specifier: ^1.0.0
       version: 1.1.0
-    node-datachannel:
-      specifier: ^0.32.3
-      version: 0.32.3
     node-fetch:
       specifier: ^2.6.0
       version: 2.7.0
@@ -8189,12 +8189,12 @@ importers:
       '@dxos/util':
         specifier: workspace:*
         version: link:../../../common/util
+      '@webrtc-node/webrtc':
+        specifier: 'catalog:'
+        version: 1.1.3
       effect:
         specifier: 4.1.5
         version: 4.1.5
-      node-datachannel:
-        specifier: 'catalog:'
-        version: 0.32.3
     devDependencies:
       '@effect/platform-browser':
         specifier: 'catalog:'
@@ -41707,6 +41707,62 @@ packages:
   '@webgpu/types@0.1.67':
     resolution: {integrity: sha512-uk53+2ECGUkWoDFez/hymwpRfdgdIn6y1ref70fEecGMe5607f4sozNFgBk0oxlr7j2CRGWBEc3IBYMmFdGGTQ==}
 
+  '@webrtc-node/webrtc-darwin-arm64@1.1.3':
+    resolution: {integrity: sha512-aKQv6WyPciLnlwD04giO0QkxpBR/JWPTp2t143qbm6zxdFOQpNagjt9qRV09DulA/nSm6ryhYK5YB0GQuDDR4A==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@webrtc-node/webrtc-darwin-x64@1.1.3':
+    resolution: {integrity: sha512-N/i3hZ/9dtXSjD5eSoX7osrRi2rbidepfALLK2hZo8VbhPaeX+75WjUSIM46LbJJuMHnW5jKSN/BoXMHBh60GA==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@webrtc-node/webrtc-linux-arm64-glibc@1.1.3':
+    resolution: {integrity: sha512-/EKE2jqWsdRMUr/tiWlIkyOPO3hVLNpPZ1n6WqjCh4ao6Tpw9e6rYTBwjnEvXIv1UEdVfoPgMKfH1vS2rvj2bw==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@webrtc-node/webrtc-linux-arm64-musl@1.1.3':
+    resolution: {integrity: sha512-Z3qso4tlypjNl5DVT9ZuaeGz6DaPYFDFLspb93bFc5p6AZi8kXjidl7quYgyOhxfsnhR/RT5eanXgIsQYauWXQ==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@webrtc-node/webrtc-linux-x64-glibc@1.1.3':
+    resolution: {integrity: sha512-LHSUYsXxUaj7IVfGsuzPzD9YVT5YbHX1lMJJulO07bF3nHAe+Z4KU99dDD0PlZLj2RY0Rd0dHP2GaFvUmdqwCQ==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@webrtc-node/webrtc-linux-x64-musl@1.1.3':
+    resolution: {integrity: sha512-r3+vF9kxRgJwM1H2odFviIVYp0M5Rf3H29X0CcG+3rONrHMo7JT7gCCy6Qra4xLpI7JgVRKx0tJ7/ej8NRw6KA==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@webrtc-node/webrtc-win32-arm64@1.1.3':
+    resolution: {integrity: sha512-FXSxYVg0eiz0FKO5OZie8mk3uiBy0wRGZtGKU00Xj3kbxqQrpgcV/RHdwRrgfmnCJvOrTvdwn0IBTYmDaLJBCg==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@webrtc-node/webrtc-win32-x64@1.1.3':
+    resolution: {integrity: sha512-sjlyW5b7a50g1zHtDxMvCMxEyIfAoByRBmrYnpySTdRuJ9eAemoxxl1s5p5ub4IwyAN/X8wqpDyS+T5A0q5v5A==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [win32]
+
+  '@webrtc-node/webrtc@1.1.3':
+    resolution: {integrity: sha512-z0TTOULHoX4GhBxV1ZEmi3OsgK/kVHHtLfgbNjAbk4tfJ/VhMn4jvSI4uPsbD2iaztKXmin3r7siUzuyJTytbQ==}
+    engines: {node: '>=20'}
+
   '@x402/core@2.17.0':
     resolution: {integrity: sha512-BBooe9Kewl5KLaKadElFwhZzZ+n/X/m2djzGtc7OY51D8fk2vHTVvDZtBFEJYdJxtQoUZMKX73hew0ss81FENQ==}
 
@@ -47961,10 +48017,6 @@ packages:
   node-addon-api@8.9.0:
     resolution: {integrity: sha512-ekZMeaaIzSQTSpr7X2X3iJM7lTzgnx8ahAG9pJfT/7+14mlEM8ZYQ9cgCDvSSRbReFK0oHli3WrZdCiRsgAT9Q==}
     engines: {node: ^18 || ^20 || >= 21}
-
-  node-datachannel@0.32.3:
-    resolution: {integrity: sha512-Aok1ZhLsll472lRefgWYuWJ0070jh0ecHravTdRyZEmoESumebMEQV8Y+poBwSW2ZbEwAokAOGsK5Cu8pDDT2g==}
-    engines: {node: '>=18.20.0'}
 
   node-domexception@1.0.0:
     resolution: {integrity: sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ==}
@@ -64595,6 +64647,43 @@ snapshots:
   '@webgpu/types@0.1.67':
     optional: true
 
+  '@webrtc-node/webrtc-darwin-arm64@1.1.3':
+    optional: true
+
+  '@webrtc-node/webrtc-darwin-x64@1.1.3':
+    optional: true
+
+  '@webrtc-node/webrtc-linux-arm64-glibc@1.1.3':
+    optional: true
+
+  '@webrtc-node/webrtc-linux-arm64-musl@1.1.3':
+    optional: true
+
+  '@webrtc-node/webrtc-linux-x64-glibc@1.1.3':
+    optional: true
+
+  '@webrtc-node/webrtc-linux-x64-musl@1.1.3':
+    optional: true
+
+  '@webrtc-node/webrtc-win32-arm64@1.1.3':
+    optional: true
+
+  '@webrtc-node/webrtc-win32-x64@1.1.3':
+    optional: true
+
+  '@webrtc-node/webrtc@1.1.3':
+    dependencies:
+      detect-libc: 2.1.2
+    optionalDependencies:
+      '@webrtc-node/webrtc-darwin-arm64': 1.1.3
+      '@webrtc-node/webrtc-darwin-x64': 1.1.3
+      '@webrtc-node/webrtc-linux-arm64-glibc': 1.1.3
+      '@webrtc-node/webrtc-linux-arm64-musl': 1.1.3
+      '@webrtc-node/webrtc-linux-x64-glibc': 1.1.3
+      '@webrtc-node/webrtc-linux-x64-musl': 1.1.3
+      '@webrtc-node/webrtc-win32-arm64': 1.1.3
+      '@webrtc-node/webrtc-win32-x64': 1.1.3
+
   '@x402/core@2.17.0':
     dependencies:
       zod: 3.25.76
@@ -72302,13 +72391,6 @@ snapshots:
   node-addon-api@7.1.1: {}
 
   node-addon-api@8.9.0: {}
-
-  node-datachannel@0.32.3:
-    dependencies:
-      prebuild-install: 7.1.3
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
 
   node-domexception@1.0.0: {}
 
