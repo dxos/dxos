@@ -15,8 +15,8 @@ import { Person } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { makeBrowserCompanions } from '../../capabilities/app-graph-builder.ts';
-import { DATABASE_COMPANION, OPERATIONS_COMPANION, SCHEMA_COMPANION } from '../../constants.ts';
+import { makeBrowserCompanions, makeExplorerCompanion } from '../../capabilities/app-graph-builder.ts';
+import { DATABASE_COMPANION, EXPLORER_COMPANION, OPERATIONS_COMPANION, SCHEMA_COMPANION } from '../../constants.ts';
 import { CompanionPlank, PlankProviders, withExplorerSpace } from '../../testing/index.ts';
 
 /** Stands in for the article of an object, which another plugin draws. */
@@ -34,7 +34,7 @@ const ObjectArticle = ({ role, subject }: { role: string; subject: Obj.Unknown }
 const DefaultStory = () => {
   const [space] = useSpaces();
   const [subject] = useQuery(space?.db, Filter.type(Person.Person));
-  const companions = useMemo(() => makeBrowserCompanions(), []);
+  const companions = useMemo(() => [...makeBrowserCompanions(), makeExplorerCompanion()], []);
   if (!space || !subject) {
     return <Loading data={{ space: !!space, subject: !!subject }} />;
   }
@@ -83,5 +83,17 @@ export const BesideObject: Story = {
     await userEvent.click(pane.getByTestId(`deck.companion.tab.${OPERATIONS_COMPANION}`));
     // Person is given by Find people and taken by Assign task.
     await waitFor(() => expect(pane.getAllByTestId('operation-list.item')).toHaveLength(2), LOAD);
+  },
+};
+
+/** The graph companion draws the object's neighbours. */
+export const Graph: Story = {
+  // Only a test, so it is kept out of the sidebar.
+  tags: ['!dev'],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const pane = within(await canvas.findByTestId('deck.companion', undefined, LOAD));
+    await userEvent.click(await pane.findByTestId(`deck.companion.tab.${EXPLORER_COMPANION}`, undefined, LOAD));
+    await waitFor(() => expect(pane.getAllByRole('radio').length).toBe(3), LOAD);
   },
 };

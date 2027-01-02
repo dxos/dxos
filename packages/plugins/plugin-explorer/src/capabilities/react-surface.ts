@@ -24,6 +24,7 @@ import { Graph } from '#types';
 import {
   DATABASE_COMPANION_DATA,
   DATABASE_NODE_TYPE,
+  EXPLORER_COMPANION_DATA,
   ONTOLOGY_NODE_TYPE,
   OPERATIONS_COMPANION_DATA,
   SCHEMA_COMPANION_DATA,
@@ -90,7 +91,7 @@ export const surfaces = Capability.contribute(Capabilities.ReactSurface, [
   Surface.create({
     id: 'neighborhood',
     filter: AppSurface.allOf(
-      AppSurface.literal(AppSurface.Article, 'neighborhood'),
+      AppSurface.literal(AppSurface.Article, EXPLORER_COMPANION_DATA),
       AppSurface.companion(AppSurface.Article),
     ),
     component: ExplorerCompanion,

@@ -19,6 +19,8 @@ import * as Position from '@dxos/util/Position';
 import {
   DATABASE_COMPANION,
   DATABASE_COMPANION_DATA,
+  EXPLORER_COMPANION,
+  EXPLORER_COMPANION_DATA,
   DATABASE_NODE_TYPE,
   DATABASE_SEGMENT,
   ONTOLOGY_NODE_TYPE,
@@ -80,6 +82,16 @@ export const makeBrowserCompanions = (
   ]
     .filter((companion) => !omit.some((variant) => companion.id === Attention.linkedSegment(variant)))
     .map((companion) => (space ? { ...companion, properties: { ...companion.properties, space } } : companion));
+
+/** The graph of an object's neighbours, as a companion of that object. */
+export const makeExplorerCompanion = (): AppGraphNode.NodeArg<string> =>
+  AppNode.makeCompanion({
+    variant: EXPLORER_COMPANION,
+    label: ['explorer-companion.label', { ns: ExplorerNamespace.key }],
+    icon: 'ph--share-network--regular',
+    data: EXPLORER_COMPANION_DATA,
+    position: Position.last,
+  });
 
 /**
  * Offers the schema and object browsers as companions of any ECHO object and of a space's own nodes, and a
@@ -160,16 +172,7 @@ export default Capability.makeModule(
         id: 'explorerCompanion',
         relation: AppNode.companion,
         match: AppNodeMatcher.whenEchoObjectMatches,
-        connector: () =>
-          Effect.succeed([
-            AppNode.makeCompanion({
-              variant: 'neighborhood',
-              label: ['explorer-companion.label', { ns: ExplorerNamespace.key }],
-              icon: 'ph--share-network--regular',
-              data: 'neighborhood',
-              position: Position.last,
-            }),
-          ]),
+        connector: () => Effect.succeed([makeExplorerCompanion()]),
       }),
     ]);
 
