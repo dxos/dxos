@@ -87,7 +87,7 @@ export const surfaces = Capability.contribute(Capabilities.ReactSurface, [
       subject: Obj.isObject(companionTo) ? companionTo : undefined,
     }),
   }),
-  // Neighborhood companion offered on any ECHO object; `companionTo` is the active node.
+  // The explorer beside any ECHO object; `companionTo` is the object the plank shows.
   Surface.create({
     id: 'neighborhood',
     filter: AppSurface.allOf(
@@ -95,7 +95,7 @@ export const surfaces = Capability.contribute(Capabilities.ReactSurface, [
       AppSurface.companion(AppSurface.Article),
     ),
     component: ExplorerCompanion,
-    props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
+    props: ({ role, data: { attendableId, companionTo } }) => ({ role, attendableId, subject: companionTo }),
   }),
 ]);
 

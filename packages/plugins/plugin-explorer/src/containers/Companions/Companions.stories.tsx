@@ -86,7 +86,7 @@ export const BesideObject: Story = {
   },
 };
 
-/** The graph companion draws the object's neighbours. */
+/** The graph companion shows the explorer. */
 export const Graph: Story = {
   // Only a test, so it is kept out of the sidebar.
   tags: ['!dev'],
@@ -94,6 +94,6 @@ export const Graph: Story = {
     const canvas = within(canvasElement);
     const pane = within(await canvas.findByTestId('deck.companion', undefined, LOAD));
     await userEvent.click(await pane.findByTestId(`deck.companion.tab.${EXPLORER_COMPANION}`, undefined, LOAD));
-    await waitFor(() => expect(pane.getAllByRole('radio').length).toBe(3), LOAD);
+    await waitFor(() => expect(pane.getByTestId('explorer.view')).toBeInTheDocument(), LOAD);
   },
 };

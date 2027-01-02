@@ -83,7 +83,7 @@ export const makeBrowserCompanions = (
     .filter((companion) => !omit.some((variant) => companion.id === Attention.linkedSegment(variant)))
     .map((companion) => (space ? { ...companion, properties: { ...companion.properties, space } } : companion));
 
-/** The graph of an object's neighbours, as a companion of that object. */
+/** The explorer of an object's space, as a companion of that object. */
 export const makeExplorerCompanion = (): AppGraphNode.NodeArg<string> =>
   AppNode.makeCompanion({
     variant: EXPLORER_COMPANION,
@@ -95,8 +95,8 @@ export const makeExplorerCompanion = (): AppGraphNode.NodeArg<string> =>
 
 /**
  * Offers the schema and object browsers as companions of any ECHO object and of a space's own nodes, and a
- * "Neighborhood" companion on any ECHO object. The matched node is passed through as the
- * companion's `companionTo` (the active node), which the surface renders as an ego-centric graph.
+ * the explorer as a companion of any ECHO object. The matched node is passed through as the companion's
+ * `companionTo`, the object the explorer opens on.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {

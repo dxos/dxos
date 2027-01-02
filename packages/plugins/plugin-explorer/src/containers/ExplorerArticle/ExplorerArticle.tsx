@@ -12,6 +12,7 @@ import {
   type BrowserState,
   type ExplorerArticleVariant,
   GraphQuery,
+  type ObjectNavigator,
   ObjectNavigatorView,
   OptionPicker,
   VARIANTS,
@@ -53,6 +54,10 @@ export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph> & 
   db?: Database.Database;
   /** Keys the view state that is kept, for a graph whose own id does not last. */
   viewStateId?: string;
+  /** The object the navigator is centred on; a change of it centres the navigator again. */
+  focus?: string;
+  /** The way the navigator's columns run; down where the pane is too narrow for them side by side. */
+  flow?: ObjectNavigator.Flow;
 };
 
 export const ExplorerArticle = ({
@@ -62,6 +67,8 @@ export const ExplorerArticle = ({
   variant,
   db: dbProp,
   viewStateId,
+  focus: focusProp,
+  flow,
 }: ExplorerArticleProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [graph] = useObject(subject);
@@ -111,7 +118,8 @@ export const ExplorerArticle = ({
     [updateView],
   );
   // A searched object opens in the navigator, the one view that centers on a single object.
-  const [focus, setFocus] = useState<string>();
+  const [focus, setFocus] = useState<string | undefined>(focusProp);
+  useEffect(() => setFocus(focusProp), [focusProp]);
   const handleSearchSelect = useCallback(
     (id: string) => {
       setFocus(id);
@@ -222,6 +230,7 @@ export const ExplorerArticle = ({
             classNames='dx-base-surface h-full'
             model={model}
             focus={focus}
+            flow={flow}
             highlight={matches}
             onFocusChange={setFocus}
           />
