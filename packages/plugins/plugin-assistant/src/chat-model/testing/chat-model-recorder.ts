@@ -7,7 +7,7 @@ import type * as Atom from 'effect/reactivity/Atom';
 import type * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
 import type * as Trace from '@dxos/compute/Trace';
-import { type LaneCardData } from '@dxos/react-ui-assistant/types';
+import { LANE_TAG, type LaneCardData, isLaneRow } from '@dxos/react-ui-assistant/types';
 import { type ContentBlock, type Message } from '@dxos/types';
 
 import { type ChatModel } from '../chat-model.ts';
@@ -238,10 +238,10 @@ const laneName = (title: string | undefined): string => title?.split(/\s+/)[0] ?
 /** A row of background lanes' cards, each as `card<Name:status>`; undefined for any other row. */
 const formatCard = (message: Message.Message): string | undefined => {
   const [block] = message.blocks;
-  const card = block?._tag === 'text' ? /^<lane>(.*)<\/lane>$/s.exec(block.text)?.[1] : undefined;
-  if (card === undefined) {
+  if (block?._tag !== 'text' || !isLaneRow(message)) {
     return undefined;
   }
+  const card = block.text.slice(`<${LANE_TAG}>`.length, -`</${LANE_TAG}>`.length);
   const cards: readonly LaneCardData[] = JSON.parse(
     card.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'),
   );

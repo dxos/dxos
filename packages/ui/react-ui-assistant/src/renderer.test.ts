@@ -13,6 +13,7 @@ import {
   type BlockInfo,
   ERROR_TAG,
   type GetBlockInfo,
+  LANE_TAG,
   type LaneCardData,
   errorTag,
   isErrorRow,
@@ -434,7 +435,15 @@ describe('verbose', () => {
     );
     expect(render(userMessage([ContentBlock.Text.make({ text: 'hello' })]))).toBe('<prompt>hello</prompt>');
     const card: LaneCardData = { lane: { id: 'a', hue: 'sky', status: 'running', started: created }, lines: [] };
-    expect(render(message([{ _tag: 'text', text: laneTag([card]) }]))).toMatch(/^<lane>/);
+    expect(render(message([{ _tag: 'text', text: laneTag([card]) }]))).toMatch(new RegExp(`^<${LANE_TAG}>`));
+  });
+
+  test('the debug view shows a lane by its plain tag, and keeps the tag that draws an error', ({ expect }) => {
+    const card: LaneCardData = { lane: { id: 'a', hue: 'sky', status: 'running', started: created }, lines: [] };
+    const debug = (text: string) => markdown(createRenderer('debug')(message([{ _tag: 'text', text }])));
+    expect(debug(laneTag([card]))).toMatch(/^<lane>.*<\/lane>$/);
+    const error = errorTag({ title: 'Failed', message: 'Offline', actions: [] });
+    expect(debug(error)).toBe(error);
   });
 
   test('no other view carries info or opens its panels', ({ expect }) => {

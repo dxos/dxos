@@ -166,19 +166,33 @@ describe('parser', () => {
     );
 
     it.effect(
-      'an unclosed unknown tag is not emitted as a raw partial',
+      'text after an unclosed unknown tag streams as it arrives',
       Effect.fn(function* ({ expect }) {
-        const result = yield* makeInputStream([...text(['<custom>partial content'])])
+        const result = yield* makeInputStream([...text(['Use <Row> ', 'to lay out ', 'columns.'])])
           .pipe(AiParser.parseResponse({ emitPartial: true }))
           .pipe(Stream.runCollect);
 
-        // No partial carries the raw markup; the literal text arrives once, on the final flush.
-        const partials = result.filter((block) => block.pending);
-        expect(partials).toEqual([]);
-        expect(result.at(-1)).toEqual({
-          _tag: 'text',
-          text: '<custom>partial content',
-        });
+        expect(result).toEqual([
+          { _tag: 'text', text: 'Use <Row> ', pending: true },
+          { _tag: 'text', text: 'Use <Row> to lay out ', pending: true },
+          { _tag: 'text', text: 'Use <Row> to lay out columns.', pending: true },
+          { _tag: 'text', text: 'Use <Row> to lay out columns.' },
+        ] satisfies ContentBlock.Any[]);
+      }),
+    );
+
+    it.effect(
+      'the start of a model tag is not emitted as text while it is incomplete',
+      Effect.fn(function* ({ expect }) {
+        const result = yield* makeInputStream([...text(['Hello. <sta', 'tus>Thinking</status>'])])
+          .pipe(AiParser.parseResponse({ emitPartial: true }))
+          .pipe(Stream.runCollect);
+
+        expect(result).toEqual([
+          { _tag: 'text', text: 'Hello. ', pending: true },
+          { _tag: 'text', text: 'Hello. ' },
+          { _tag: 'status', statusText: 'Thinking' },
+        ] satisfies ContentBlock.Any[]);
       }),
     );
 
@@ -316,15 +330,13 @@ describe('parser', () => {
           .pipe(Stream.runCollect);
 
         expect(result).toEqual([
-          { _tag: 'text', text: 'You sent `' },
-          { _tag: 'text', text: '<foo>`, which looks like a tag' },
+          { _tag: 'text', text: 'You sent `<foo>`, which looks like a tag' },
         ] satisfies ContentBlock.Any[]);
       }),
     );
 
     // Regression: the model writes a sentence that contains an unrecognized tag — the
-    // surrounding text plus the tag must all be preserved (the tag splits the stream into
-    // separate text blocks at the state-machine boundaries, but no content is dropped).
+    // surrounding text plus the tag must all be preserved, in one text block.
     it.effect(
       'unknown xml-style tag mixed with surrounding text is preserved',
       Effect.fn(function* ({ expect }) {
@@ -333,10 +345,84 @@ describe('parser', () => {
           .pipe(Stream.runCollect);
 
         expect(result).toEqual([
-          { _tag: 'text', text: 'My name is ' },
-          { _tag: 'text', text: '<name>Claude</name>' },
-          { _tag: 'text', text: '.' },
+          { _tag: 'text', text: 'My name is <name>Claude</name>.' },
         ] satisfies ContentBlock.Any[]);
+      }),
+    );
+
+    // Text that looks like markup but holds no model tag: it must arrive verbatim, however it is chunked.
+    for (const [name, source] of Object.entries({
+      'an unclosed tag': 'Wrap the cells in <Row> and set the gap.',
+      'spaced and quoted attributes': `Use <Row  gap='2' >cells</Row >  then more.`,
+      'an attribute that is an expression': 'Write <Row gap={2} {...props}>cells</Row> to space the cells.',
+      'a self-closing tag followed by spaces': 'Put <Row />   between the cells.',
+      'a closing tag alone': 'Close it with </Row> and the layout is done.',
+      'nested tags': 'Nest <Row><Cell>one</Cell> <Cell>two</Row> like so.',
+      'a comparison': 'If a < b and b <= c, then a < c.',
+      'a generic type': 'Return Promise<Row[]> or Map<string, Row> from it.',
+      'an unfinished tag at the end': 'The tag starts with <Row',
+      'an unfinished model tag at the end': 'The tag starts with <status',
+      'a closing model tag that nothing opened': 'Close it with </status> and go on.',
+      'a tag in inline code': 'Use `<Row>` for rows and `<status>` for the status, ``<select> ` `` too.',
+      'tags in a code fence': 'Example:\n\n```tsx\n<status>\n  `<Row>`\n</status>\n<select>\n```\n\nThat is all.',
+      'a code fence in a list': '1. Example:\n   ```\n   <status>\n   ```\n2. Done.',
+      'a model tag that is not one': 'The <select> element and the <object> element are HTML.',
+      'a select with prose beside its options': 'Use <select>HTML <option>example</option></select> here.',
+    })) {
+      it.effect(
+        `text is preserved around ${name}`,
+        Effect.fn(function* ({ expect }) {
+          for (const chunks of [[source], splitByWord(source), splitByCharacter(source)]) {
+            const result = yield* makeInputStream([...text(chunks)])
+              .pipe(AiParser.parseResponse())
+              .pipe(Stream.runCollect);
+
+            expect(result.map((block) => (block._tag === 'text' ? block.text : `[${block._tag}]`)).join('')).toEqual(
+              source,
+            );
+          }
+        }),
+      );
+    }
+
+    it.effect(
+      'unknown tags in the content of a model tag are its text',
+      Effect.fn(function* ({ expect }) {
+        for (const split of [(source: string) => [source], splitByCharacter]) {
+          const result = yield* makeInputStream([
+            ...text(
+              split(
+                '<cot>Use <Row> with <Cell>one</Cell> here</cot><suggestion>Add a <Row></suggestion><select><option>Map<K, V></option></select>',
+              ),
+            ),
+          ])
+            .pipe(AiParser.parseResponse({ parseReasoningTags: true }))
+            .pipe(Stream.runCollect);
+
+          expect(result).toEqual([
+            { _tag: 'reasoning', reasoningText: 'Use <Row> with <Cell>one</Cell> here' },
+            { _tag: 'suggestion', text: 'Add a <Row>' },
+            { _tag: 'select', options: ['Map<K, V>'] },
+          ] satisfies ContentBlock.Any[]);
+        }
+      }),
+    );
+
+    it.effect(
+      'model tags are parsed after text with unknown tags, code and lone backticks',
+      Effect.fn(function* ({ expect }) {
+        for (const split of [(source: string) => [source], splitByCharacter]) {
+          const result = yield* makeInputStream([
+            ...text(split('Use `<Row>` if a < b.\n```\n<status>\n```\nA lone ` here <status>Done</status>')),
+          ])
+            .pipe(AiParser.parseResponse())
+            .pipe(Stream.runCollect);
+
+          expect(result).toEqual([
+            { _tag: 'text', text: 'Use `<Row>` if a < b.\n```\n<status>\n```\nA lone ` here ' },
+            { _tag: 'status', statusText: 'Done' },
+          ] satisfies ContentBlock.Any[]);
+        }
       }),
     );
 
@@ -498,6 +584,44 @@ describe('parser', () => {
             ] satisfies ContentBlock.Any[]
           ).map((block) => [block]),
         );
+      }),
+    );
+
+    it.effect(
+      'a tag that can no longer make a block shows as text while it is open',
+      Effect.fn(function* ({ expect }) {
+        const lastPending = Effect.fnUntraced(function* (chunks: string[]) {
+          const onBlock = vi.fn((_block: ContentBlock.Any) => Effect.void);
+          yield* makeInputStream([...text(chunks)])
+            .pipe(AiParser.parseResponse({ onBlock }))
+            .pipe(Stream.runCollect);
+          return onBlock.mock.calls.map(([block]) => block).filter((block) => block.pending);
+        });
+
+        expect(yield* lastPending(['<toolkit>', ' ', 'example', ' more'])).toEqual([
+          { _tag: 'toolkit', pending: true },
+          { _tag: 'toolkit', pending: true },
+          { _tag: 'text', text: '<toolkit> example', pending: true },
+          { _tag: 'text', text: '<toolkit> example more', pending: true },
+        ]);
+        expect(yield* lastPending(['A <select>', ' lets you', ' choose'])).toEqual([
+          { _tag: 'text', text: '<select> lets you', pending: true },
+          { _tag: 'text', text: '<select> lets you choose', pending: true },
+        ]);
+        expect(yield* lastPending(['<select>HTML ', '<option>', 'example', ' more'])).toEqual([
+          { _tag: 'text', text: '<select>HTML ', pending: true },
+          { _tag: 'text', text: '<select>HTML <option>', pending: true },
+          { _tag: 'text', text: '<select>HTML <option>example', pending: true },
+          { _tag: 'text', text: '<select>HTML <option>example more', pending: true },
+        ]);
+        expect(yield* lastPending(['<select>', '<option>', 'example'])).toEqual([]);
+        expect(yield* lastPending(['<surface>', 'a']).pipe(Effect.map((blocks) => blocks.at(-1)))).toEqual({
+          _tag: 'text',
+          text: '<surface>a',
+          pending: true,
+        });
+        // One that still can keeps its source hidden.
+        expect(yield* lastPending(['<object>', 'echo'])).toEqual([]);
       }),
     );
 

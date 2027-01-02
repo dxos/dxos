@@ -9,7 +9,8 @@ import { safeParseJson } from '@dxos/util';
 
 import { countPayloadLines } from './payload.ts';
 import { estimateBlockTokens, estimateTokens } from './tokens.ts';
-import { type BlockInfo, type ChatView, type GetBlockInfo, isErrorRow, isHostRow } from './types.ts';
+import { type BlockInfo, type ChatView, type GetBlockInfo, LANE_TAG, isErrorRow, isHostRow } from './types.ts';
+import { toPlainTags } from './widget-tag.ts';
 
 export type CreateRendererOptions = {
   /** Resolves a reference's display label; the tag carries the DXN either way. */
@@ -20,7 +21,14 @@ export type CreateRendererOptions = {
   showTokens?: boolean;
   /** When and for how long each block was produced, for the verbose view; the message's time alone without it. */
   getBlockInfo?: GetBlockInfo;
+  /**
+   * Names the tag of a widget; its plain name by default. A tag in a message's text comes through as it is, so a
+   * registry that knows the plain names draws one that a model wrote.
+   */
+  toTag?: ToTag;
 };
+
+type ToTag = (name: string) => string;
 
 /** A block of a `<toolkit>` run, with its info in the verbose view. */
 export type ToolkitBlock = ContentBlock.Any & { readonly info?: BlockInfo };
@@ -41,7 +49,13 @@ export type ToolkitBlock = ContentBlock.Any & { readonly info?: BlockInfo };
  */
 export const createRenderer = (
   viewType: ChatView | undefined,
-  { getObjectLabel = () => 'Object', getObjectIcon, showTokens = false, getBlockInfo }: CreateRendererOptions = {},
+  {
+    getObjectLabel = () => 'Object',
+    getObjectIcon,
+    showTokens = false,
+    getBlockInfo,
+    toTag = identity,
+  }: CreateRendererOptions = {},
 ): MessageRenderer => {
   const verbose = viewType === 'verbose';
   return (message) => {
@@ -79,7 +93,7 @@ export const createRenderer = (
     const pushTokens = (blocks: readonly ContentBlock.Any[]) => {
       const count = labelTokens ? estimateTokens(blocks) : 0;
       if (count > 0) {
-        segments.push(`<tokens>${count}</tokens>`);
+        segments.push(`<${toTag('tokens')}>${count}</${toTag('tokens')}>`);
       }
     };
 
@@ -104,9 +118,9 @@ export const createRenderer = (
       if (run.length) {
         pushTokens(run);
         if (viewType === 'debug') {
-          segments.push(toolkitSource(run));
+          segments.push(toolkitSource(toTag('toolkit'), run));
         } else {
-          segments.push(toolkitTag(runs.length, { expanded: verbose }));
+          segments.push(toolkitTag(toTag('toolkit'), runs.length, { expanded: verbose }));
           runs.push(run);
         }
         run = [];
@@ -116,13 +130,13 @@ export const createRenderer = (
         deferred = [];
       }
       for (const { block, index } of pendingSynthetic) {
-        const rendered = blockToMarkdown(message, block, getObjectLabel, getObjectIcon, verbose);
+        const rendered = blockToMarkdown(message, block, { getObjectLabel, getObjectIcon, toTag, expanded: verbose });
         if (!rendered) {
           continue;
         }
         pushTokens([block]);
         if (verbose && !isPrompt(message) && !isHostRow(message)) {
-          segments.push(blockInfoTag(block, infoOf(index)));
+          segments.push(blockInfoTag(toTag('blockinfo'), block, infoOf(index)));
         }
         segments.push(rendered);
       }
@@ -165,7 +179,7 @@ export const createRenderer = (
       // Stats belong to their own widget, not the tool panel — but they arrive mid-run, so they
       // must not flush it either, or a run becomes one panel per call again.
       if (block._tag === 'stats') {
-        const rendered = blockToMarkdown(message, block, getObjectLabel, getObjectIcon);
+        const rendered = blockToMarkdown(message, block, { getObjectLabel, getObjectIcon, toTag });
         if (rendered) {
           deferred.push(rendered);
         }
@@ -175,7 +189,7 @@ export const createRenderer = (
       // Rendered BEFORE the flush: a block that renders to nothing must not end the run. The
       // runtime interleaves empty text blocks with tool calls, and flushing on one split a single
       // run into a panel per call with nothing visible between them.
-      const rendered = blockToMarkdown(message, block, getObjectLabel, getObjectIcon, verbose);
+      const rendered = blockToMarkdown(message, block, { getObjectLabel, getObjectIcon, toTag, expanded: verbose });
       if (!rendered) {
         continue;
       }
@@ -185,7 +199,7 @@ export const createRenderer = (
       if (block._tag !== 'suggestion') {
         pushTokens([block]);
         if (verbose && !isPrompt(message) && !isHostRow(message)) {
-          segments.push(blockInfoTag(block, infoOf(index)));
+          segments.push(blockInfoTag(toTag('blockinfo'), block, infoOf(index)));
         }
       }
       segments.push(rendered);
@@ -195,10 +209,11 @@ export const createRenderer = (
     // A run of suggestions joins on one line so the chips flow; everything else is separated by a
     // blank line so it parses as its own markdown block. No separator character between chips,
     // because `break-spaces` does not hang a space at a line break — it would indent the next row.
+    const suggestion = `<${toTag('suggestion')}`;
     const text = segments
       .reduce<string[]>((parts, segment) => {
         const previous = parts[parts.length - 1];
-        if (previous?.startsWith('<suggestion') && segment.startsWith('<suggestion')) {
+        if (previous?.startsWith(suggestion) && segment.startsWith(suggestion)) {
           parts[parts.length - 1] = `${previous}${segment}`;
         } else {
           parts.push(segment);
@@ -207,9 +222,14 @@ export const createRenderer = (
       }, [])
       .join('\n\n');
 
-    return { kind: 'markdown', text, ...(runs.length ? { data: runs } : {}) };
+    // Debug shows a lane's tag as text, and a name that a reader sees can be written into a message. The tag of an
+    // error is still drawn there.
+    const shown = viewType === 'debug' && !isErrorRow(message) ? toPlainTags(text) : text;
+    return { kind: 'markdown', text: shown, ...(runs.length ? { data: runs } : {}) };
   };
 };
+
+const identity: ToTag = (name) => name;
 
 const isBlockVisible = (viewType: ChatView | undefined, block: ContentBlock.Any): boolean => {
   switch (viewType) {
@@ -233,9 +253,13 @@ const isProse = (block: ContentBlock.Any): block is ContentBlock.Text =>
 const blockToMarkdown = (
   message: Message.Message,
   block: ContentBlock.Any,
-  getObjectLabel: (uri: URI.URI) => string,
-  getObjectIcon?: (uri: URI.URI) => string | undefined,
-  expanded = false,
+  {
+    getObjectLabel,
+    getObjectIcon,
+    toTag,
+    expanded = false,
+  }: Required<Pick<CreateRendererOptions, 'getObjectLabel' | 'toTag'>> &
+    Pick<CreateRendererOptions, 'getObjectIcon'> & { expanded?: boolean },
 ): string | undefined => {
   switch (block._tag) {
     case 'text': {
@@ -249,25 +273,25 @@ const blockToMarkdown = (
         // is not the reader speaking at all (a trigger, a continuation nudge), so it renders as its
         // own panel row — emitted here, since a message the renderer maps to nothing is dropped as
         // an empty row, which left the answer to it reading as unprompted.
-        return isPrompt(message) ? undefined : tag('synthetic', block.text, block, { expanded });
+        return isPrompt(message) ? undefined : tag(toTag('synthetic'), block.text, block, { expanded });
       }
       if (message.sender.role === 'user') {
-        return tag('prompt', block.text, block, { escape: mentionNames });
+        return tag(toTag('prompt'), block.text, block, { escape: mentionNames });
       }
       // An error row's payload is JSON, which a label put in place of a URI could break.
       return isErrorRow(message) ? block.text : linkBareObjectUris(block.text, getObjectLabel).trim() || undefined;
     }
 
     case 'summary':
-      return tag('summary', block.content, block, { expanded });
+      return tag(toTag('summary'), block.content, block, { expanded });
 
     case 'suggestion':
-      return block.pending ? undefined : tag('suggestion', block.text, block);
+      return block.pending ? undefined : tag(toTag('suggestion'), block.text, block);
 
     case 'select':
       return block.pending || !block.options.length
         ? undefined
-        : `<select>${block.options.map((option) => `<option>${escapeXml(option)}</option>`).join('')}</select>`;
+        : `<${toTag('select')}>${block.options.map((option) => `<option>${escapeXml(option)}</option>`).join('')}</${toTag('select')}>`;
 
     case 'reference': {
       if (block.pending) {
@@ -276,7 +300,7 @@ const blockToMarkdown = (
       const uri = block.reference.uri;
       const icon = getObjectIcon?.(uri);
       const iconAttribute = icon ? ` icon="${escapeAttribute(icon)}"` : '';
-      return `<reference ref="${escapeAttribute(uri.toString())}"${iconAttribute}>${escapeXml(getObjectLabel(uri))}</reference>`;
+      return `<${toTag('reference')} ref="${escapeAttribute(uri.toString())}"${iconAttribute}>${escapeXml(getObjectLabel(uri))}</${toTag('reference')}>`;
     }
 
     case 'stats':
@@ -285,16 +309,16 @@ const blockToMarkdown = (
 
     case 'request':
       // The card answers on behalf of this message, so it carries the message's id.
-      return `<request message="${escapeAttribute(message.id)}">${escapeXml(JSON.stringify(block))}</request>`;
+      return `<${toTag('request')} message="${escapeAttribute(message.id)}">${escapeXml(JSON.stringify(block))}</${toTag('request')}>`;
 
     case 'surface':
       return block.pending
         ? undefined
-        : `<surface role="${escapeAttribute(block.role)}">${escapeXml(JSON.stringify(block.data ?? {}))}</surface>`;
+        : `<${toTag('surface')} role="${escapeAttribute(block.role)}">${escapeXml(JSON.stringify(block.data ?? {}))}</${toTag('surface')}>`;
 
     default:
       // Nothing renders blank: an unknown block is shown as what it is.
-      return tag('json', JSON.stringify(block), block, { expanded });
+      return tag(toTag('json'), JSON.stringify(block), block, { expanded });
   }
 };
 
@@ -341,28 +365,28 @@ const EXPANDED = ' expanded="true"';
  * The line above an answer block. A block still streaming gets an empty one that stays the same until it ends: a tag
  * rewritten per chunk is an edit above the text, which would land each chunk at once instead of typing it.
  */
-const blockInfoTag = (block: ContentBlock.Any, { created, duration }: BlockInfo): string => {
+const blockInfoTag = (name: string, block: ContentBlock.Any, { created, duration }: BlockInfo): string => {
   if (block.pending) {
-    return '<blockinfo/>';
+    return `<${name}/>`;
   }
   const attributes = Object.entries({ tokens: estimateBlockTokens(block), duration, created }).flatMap(
     ([name, value]) => (value === undefined ? [] : [`${name}="${escapeAttribute(String(value))}"`]),
   );
-  return `<blockinfo ${attributes.join(' ')}/>`;
+  return `<${name} ${attributes.join(' ')}/>`;
 };
 
 /**
  * A run of tool blocks as one tag that names the run by its index in the content's `data`: a run's payloads reach
  * megabytes, and in the document the markdown parser would read every character of them.
  */
-const toolkitTag = (run: number, { expanded = false }: { expanded?: boolean } = {}): string =>
-  `<toolkit data="${run}"${expanded ? EXPANDED : ''}></toolkit>`;
+const toolkitTag = (name: string, run: number, { expanded = false }: { expanded?: boolean } = {}): string =>
+  `<${name} data="${run}"${expanded ? EXPANDED : ''}></${name}>`;
 
 /** The run as text for the debug view, in one fenced block so the markdown parser renders it as code. */
-const toolkitSource = (blocks: readonly ToolkitBlock[]): string => {
+const toolkitSource = (name: string, blocks: readonly ToolkitBlock[]): string => {
   const pending = blocks.some((block) => block.pending);
   const json = JSON.stringify(blocks, expandJsonStrings, 2);
-  return `\`\`\`json\n<toolkit${pending ? ' pending="true"' : ''}>\n${json}\n</toolkit>\n\`\`\``;
+  return `\`\`\`json\n<${name}${pending ? ' pending="true"' : ''}>\n${json}\n</${name}>\n\`\`\``;
 };
 
 const expandJsonStrings = (key: string, value: unknown): unknown => {
@@ -444,7 +468,7 @@ export const estimateRow = (message: Message.Message): number => {
           height += PANEL_HEIGHT;
           break;
         }
-        if (block.text.startsWith('<lane>')) {
+        if (block.text.startsWith(`<${LANE_TAG}>`)) {
           // A card collapses to its tail, so the payload's length says nothing about its height.
           const cards = block.text.match(/\{"lane":/g)?.length ?? 1;
           height += Math.ceil(cards / LANE_CARDS_PER_LINE) * LANE_CARD_HEIGHT;

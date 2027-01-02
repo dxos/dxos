@@ -8,12 +8,13 @@ import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
 import { type WidgetProps } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
+import { widgetName } from '../widget-tag.ts';
 import { PANEL_FRAME, WidgetPanel } from './WidgetPanel.tsx';
 
 export const FallbackWidget = ({ _tag, expanded, ...props }: WidgetProps) => (
   <WidgetPanel
     icon='ph--brackets-curly--regular'
-    label={_tag}
+    label={widgetName(_tag)}
     testId='assistant.fallback'
     lazyMount
     defaultOpen={expanded === 'true'}

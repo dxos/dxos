@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { EditorView } from '@codemirror/view';
 import React, {
   type ComponentPropsWithoutRef,
   type PropsWithChildren,
@@ -34,6 +35,7 @@ import {
   type GetTurn,
   type ThreadLane,
 } from '../../types.ts';
+import { toPlainTags, toThreadRegistry, widgetTag } from '../../widget-tag.ts';
 import { type MessageAuthor, MessageChrome, MessageChromeProvider, hasOtherAuthors } from '../MessageChrome/index.ts';
 
 //
@@ -116,6 +118,9 @@ type ChatThreadRootProps = PropsWithChildren<
 const DEBUG_REGISTRY: XmlWidgetRegistry = { [ERROR_TAG]: assistantRegistry[ERROR_TAG] };
 const READ_ONLY_DEBUG_REGISTRY: XmlWidgetRegistry = { [ERROR_TAG]: readOnlyAssistantRegistry[ERROR_TAG] };
 
+/** A copied selection is the document's source, with its tags. */
+const PLAIN_COPY = EditorView.clipboardOutputFilter.of(toPlainTags);
+
 const ChatThreadRoot = ({
   children,
   model,
@@ -143,7 +148,14 @@ const ChatThreadRoot = ({
   controllerRef,
 }: ChatThreadRootProps) => {
   const renderer = useMemo(
-    () => createRenderer(viewType, { getObjectLabel, getObjectIcon, showTokens, getBlockInfo }),
+    () =>
+      createRenderer(viewType, {
+        getObjectLabel,
+        getObjectIcon,
+        showTokens,
+        getBlockInfo,
+        toTag: viewType === 'debug' ? undefined : widgetTag,
+      }),
     [viewType, getObjectLabel, getObjectIcon, showTokens, getBlockInfo],
   );
   const verbose = useMemo(
@@ -167,9 +179,10 @@ const ChatThreadRoot = ({
         ? readOnly
           ? READ_ONLY_DEBUG_REGISTRY
           : DEBUG_REGISTRY
-        : { ...(readOnly ? readOnlyAssistantRegistry : assistantRegistry), ...registry },
+        : toThreadRegistry({ ...(readOnly ? readOnlyAssistantRegistry : assistantRegistry), ...registry }),
     [registry, viewType, readOnly],
   );
+  const threadExtensions = useMemo(() => (extensions ? [PLAIN_COPY, extensions] : PLAIN_COPY), [extensions]);
   const handleRewind = useCallback((id: string) => onEvent?.({ type: 'rewind', id }), [onEvent]);
   const handleFork = useCallback((id: string) => onEvent?.({ type: 'fork', id }), [onEvent]);
   const handleOpenFork = useCallback((thread: string) => onEvent?.({ type: 'open-fork', thread }), [onEvent]);
@@ -213,7 +226,7 @@ const ChatThreadRoot = ({
           registry={merged}
           objectImage={objectImage}
           resolveObjectLink={resolveObjectLink}
-          extensions={extensions}
+          extensions={threadExtensions}
           Chrome={MessageChrome}
           estimateSize={viewType === 'verbose' ? estimateVerboseRow : estimateRow}
           debug={debug}

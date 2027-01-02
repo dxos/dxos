@@ -469,6 +469,15 @@ feat F-3: Clients use the protocol, not provider SDKs
     when: a request fails with ErrorBody `quota-exceeded`, or with `authentication` on a BYOK request
     then: the client surfaces it as an `AiError` whose reason is `QuotaExhaustedError` or `AuthenticationError`
           [D-18]
+  req F-3.5:
+    when: a model's text holds a tag that is not one of its own (`<Row>`, `a < b`), or one of its own in Markdown code,
+          whole or split between stream events, nested, or never closed
+    then: `AiParser` returns every character of it as text, as it arrives; it recognizes only the tags that make content
+          blocks (`<status>`, `<select>`), and shows an open one as text once its content rules a block out [D-21]
+  req F-3.6:
+    when: a tag, opening or closing, stands in a code span that is complete within its paragraph, or in a fence of
+          backticks or tildes
+    then: it is text; a closing tag in a fence that is never closed still closes its block [D-21]
 ```
 
 ```mdl
@@ -687,4 +696,13 @@ decision D-20: `EdgeResolver` sends the catalog's `maxTokens` as `maxOutputToken
   for: user:dmaretskyi
   affects: [GenerateRequest, EdgeResolver]
   why: EDGE's catalog can be older than the caller's, and its fallback of 8,192 ended Gemini's turns in the middle of a thought, with no reply.
+```
+
+```mdl
+decision D-21: `AiParser` recognizes only the tags that make content blocks, each with the tags that structure its content. Everything else is text, returned verbatim as it arrives: unknown tags, a model tag in Markdown code, and a model tag that makes no block. Text after an unclosed unknown tag is no longer held back until the reply ends. Code is a complete span or a fence, and nothing more of Markdown: a tag in indented code, or after an escaped backtick, may still be read as a tag.
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.6]
+  why: The parser read every tag as structure and wrote the unknown ones back as text, so a tag it could not parse or match lost the words around it. Holding back an unclosed tag hid the rest of a reply that only mentions one, such as `<Row>`. Models quote tags in spans and fences, so those two are worth a scanner that needs one paragraph of lookahead; the rest would make it a second Markdown parser. Protecting fences alone was rejected: a span is the usual way to mention a tag in a sentence.
 ```
