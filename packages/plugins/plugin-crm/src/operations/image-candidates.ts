@@ -13,8 +13,9 @@ import { type Organization, type Person } from '@dxos/types';
  *
  * - Person: Gravatar by SHA-256 email hash with `d=404`, so an address without an avatar 404s
  *   instead of returning a generated identicon.
- * - Organization: Clearbit's logo endpoint 404s for unknown domains; the Google favicon service is
- *   the fallback (always answers, so it terminates the chain with at least a favicon).
+ * - Organization: LoadLogo's logo endpoint returns company logos by domain without an API key;
+ *   the Google favicon service is the fallback (always answers, so it terminates the chain with
+ *   at least a favicon).
  */
 
 const sha256Hex = (value: string): Effect.Effect<string> =>
@@ -53,5 +54,5 @@ export const organizationImageCandidates = (organization: Organization.Organizat
   if (!domain) {
     return [];
   }
-  return [`https://logo.clearbit.com/${domain}`, `https://www.google.com/s2/favicons?domain=${domain}&sz=128`];
+  return [`https://img.loadlogo.com/${domain}`, `https://www.google.com/s2/favicons?domain=${domain}&sz=128`];
 };

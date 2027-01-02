@@ -42,7 +42,7 @@ describe('image candidates', () => {
   test('organizationImageCandidates derives logo + favicon from the website domain', () => {
     const organization = Obj.make(Organization.Organization, { name: 'Initech', website: 'https://www.initech.com' });
     expect(organizationImageCandidates(organization)).toEqual([
-      'https://logo.clearbit.com/initech.com',
+      'https://img.loadlogo.com/initech.com',
       'https://www.google.com/s2/favicons?domain=initech.com&sz=128',
     ]);
     expect(organizationImageCandidates(Obj.make(Organization.Organization, {}))).toEqual([]);
