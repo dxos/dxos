@@ -162,6 +162,25 @@ export type Real = {
 const withDeadline = <T>(label: string, budgetMs: number, call: Promise<T>): Promise<T> =>
   asyncTimeout(call, budgetMs, new Error(`replicant call did not return within ${budgetMs}ms: ${label}`));
 
+/**
+ * A join is admission plus the space becoming ready. The replicant bounds admission at 60s but not
+ * readiness, and a joiner that never gets its feeds notarized waits on `waitUntilReady` forever, so
+ * this is what turns that into a failure naming the joiner instead of a cancelled job.
+ */
+const JOIN_BUDGET_MS = 180_000;
+
+/** Join a space through one device, bounded by {@link JOIN_BUDGET_MS}. */
+export const joinThrough = (
+  real: Pick<Real, 'invitationCodes'> & { replicants: readonly { brain: Pick<ClientReplicant, 'joinSpace'> }[] },
+  client: ClientIndex,
+  spaceSlot: number,
+): Promise<unknown> =>
+  withDeadline(
+    `joinSpace(client ${client}, space ${spaceSlot})`,
+    JOIN_BUDGET_MS,
+    real.replicants[client].brain.joinSpace({ invitationCode: real.invitationCodes[spaceSlot] }),
+  );
+
 /** Sentinel: the time budget ran out, which ends the sequence normally rather than failing it. */
 export class BudgetExhausted extends Error {}
 
@@ -206,7 +225,7 @@ export const awaitSpaceOnAllDevices = async (real: Real, spaceSlot: number, clie
 export const joinSpace = async (model: Model, real: Real, client: ClientIndex, spaceSlot: number): Promise<void> => {
   const identity = identityOf(model, client);
   const space = model.spaces[spaceSlot];
-  await real.replicants[client].brain.joinSpace({ invitationCode: real.invitationCodes[spaceSlot] });
+  await joinThrough(real, client, spaceSlot);
   space.pending.delete(identity);
   space.members.add(identity);
 };
