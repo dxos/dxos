@@ -126,8 +126,8 @@ export const UpToDate: Story = {
   decorators: [withUpdates({ kind: 'up-to-date', checkedAt: Date.parse(FIXED_TIMESTAMP) }), productionConfig],
 };
 
-/** Checking again: the menu keeps its height while the caption is cleared and rewritten. */
-export const CheckKeepsHeight: Story = {
+/** Checking again: the menu keeps its size while the caption is rewritten. */
+export const CheckKeepsSize: Story = {
   decorators: [
     withPluginManager({
       plugins: CorePlugins.make(),
@@ -154,14 +154,18 @@ export const CheckKeepsHeight: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', undefined, { timeout: 10_000 }));
     const upToDate = await body.findByText('Composer is up to date');
     const menu = upToDate.closest('[role="menu"]');
-    const height = menu?.getBoundingClientRect().height;
-    await expect(height).toBeGreaterThan(0);
+    const size = () => {
+      const { width, height } = menu?.getBoundingClientRect() ?? { width: 0, height: 0 };
+      return { width, height };
+    };
+    const initial = size();
+    await expect(initial.height).toBeGreaterThan(0);
 
     await userEvent.click(await body.findByText('Check for updates'));
     await body.findByText('Checking for updates…');
-    await expect(menu?.getBoundingClientRect().height).toBe(height);
+    await expect(size()).toEqual(initial);
     await body.findByText('Composer is up to date', undefined, { timeout: 3_000 });
-    await expect(menu?.getBoundingClientRect().height).toBe(height);
+    await expect(size()).toEqual(initial);
   },
 };
 

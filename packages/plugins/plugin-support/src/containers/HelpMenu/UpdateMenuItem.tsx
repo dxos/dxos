@@ -70,9 +70,10 @@ export const UpdateMenuItem = ({ manager }: UpdateMenuItemProps) => {
         };
       case 'downloading':
         return {
-          value: 'update-downloading.label',
-          label: t('update-downloading.label', { percent: percent(status.progress) }),
+          value: 'update-download.label',
+          label: t('update-download.label'),
           icon: 'ph--download-simple--regular',
+          caption: t('update-downloading.message', { percent: percent(status.progress) }),
         };
       case 'ready':
         return {
@@ -85,11 +86,11 @@ export const UpdateMenuItem = ({ manager }: UpdateMenuItemProps) => {
         const checking = pending === 'check' || status.kind === 'checking';
         return {
           value: 'update-check.label',
-          label: t(checking ? 'update-checking.label' : 'update-check.label'),
+          label: t('update-check.label'),
           icon: 'ph--arrows-clockwise--regular',
           onClick: run('check', manager.check),
           caption: checking
-            ? undefined
+            ? t('update-checking.message')
             : status.kind === 'up-to-date'
               ? t('update-up-to-date.message')
               : status.kind === 'failed'
@@ -109,7 +110,7 @@ export const UpdateMenuItem = ({ manager }: UpdateMenuItemProps) => {
         closeOnSelect={status.kind === 'ready'}
         onClick={onClick ? () => void onClick() : undefined}
       />
-      {/* The row is kept when there is nothing to say, so the open menu does not change height as a check runs. */}
+      {/* Progress goes in this row and the label stays put, so the open menu keeps its width and height. */}
       <Layout.Flex classNames={menuCaptionClasses}>{caption ?? BLANK_CAPTION}</Layout.Flex>
     </>
   );

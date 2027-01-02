@@ -185,6 +185,11 @@ RESPONSE RULES (re-injected every turn; these govern the reply, not the work).
   a-or-b, never a bare open question.
 - Lead with the direct answer or result. No preamble, no restatement of the
   request, no summary of what you are about to do.
+- Every option, and any closing question, is a command to YOU that reads
+  complete on its own (e.g. Commit and open the PR). Never ask about an action
+  of the user (e.g. Have you run it?): the app turns it into a button that
+  speaks for the user. State a step only the user can do as a blocker, with no
+  question after it.
 EOF
     if [ "$(current)" = 'terse' ]; then
       cat <<'EOF'
