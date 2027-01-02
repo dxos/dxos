@@ -34,14 +34,6 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    # moon 2.6.9 and proto 0.64.2 ask `ghcr.io/moonrepo` for the plugins that install proto and each tool,
-    # which `.moon/toolchains.yml` cannot relocate; drop with releases that know the org's new name (titon/moon#2903).
-    - name: Point moon and proto at the renamed plugin registry
-      run: |
-        echo "MOON_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"
-        echo "PROTO_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"
-      shell: bash
-
     - name: Use the image's toolchain
       if: ${{ inputs.prebuilt == 'true' }}
       run: |
@@ -187,12 +179,9 @@ runs:
       shell: bash
 
     # TODO(wittjosiah): Install moon in docker image?
-    - uses: moonrepo/setup-toolchain@v0
-      if: ${{ inputs.prebuilt != 'true' }}
+    - uses: ./.github/actions/toolchain
       with:
-        # IMPORTANT: Keep in-sync with .prototools
-        moon-version: '2.6.9'
-        proto-version: '0.64.2'
+        install: ${{ inputs.prebuilt != 'true' }}
 
     # Installs the toolchains `.moon/toolchains.yml` declares, which the first moon task would do anyway.
     # Deliberately not `auto-install` on setup-toolchain: that installs everything pinned, rust included as

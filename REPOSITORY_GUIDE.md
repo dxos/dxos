@@ -46,9 +46,12 @@ eval "$(proto activate bash --config-mode all)"
 
 This monorepo repository is built with [`pnpm`](https://pnpm.io) and [`moon`](https://moonrepo.dev), with [Changesets](https://github.com/changesets/changesets) for release automation (see [Releasing](#releasing)).
 
-Setup, which installs node, pnpm, moon, bun and rust at the versions pinned in `.prototools`:
+Setup, which installs node, pnpm, moon, bun and rust at the versions pinned in `.prototools`. Put the two exports in
+your shell profile too: moon and proto download their plugins from `ghcr.io/moonrepo`, which stopped serving, and
+without them a machine that has no plugins cached fails with `plugin::loader::registry::load_failure`.
 
 ```bash
+export MOON_BUILTIN_REGISTRY_NAMESPACE=titon PROTO_BUILTIN_REGISTRY_NAMESPACE=titon
 proto install
 ```
 

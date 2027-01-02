@@ -45,10 +45,6 @@ env:
   # Empty disables moon's remote cache; set here rather than via the setup action's
   # `remote-cache` input because this workflow does not use that action.
   MOON_REMOTE_HOST: ''
-  # moon and proto ask `ghcr.io/moonrepo` for their built-in plugins, which stopped serving when that org
-  # was renamed; the setup action sets the same pair, and this workflow does not use that action.
-  MOON_BUILTIN_REGISTRY_NAMESPACE: titon
-  PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
   # The commit deploy-apps' `packages` job publishes, which the Composer Plugin template pins. In a called
   # workflow `github.sha` is the caller's commit; on production the bundle builds the release commit,
   # which only bumps app versions.
@@ -166,11 +162,7 @@ jobs:
         with:
           run_install: true
 
-      - uses: moonrepo/setup-toolchain@v0
-        with:
-          # IMPORTANT: Keep in-sync with .prototools
-          moon-version: '2.6.9'
-          proto-version: '0.64.2'
+      - uses: ./.github/actions/toolchain
 
       # No Rust cache. It would restore a `target/` any CI job can write to into a signed, notarized
       # release, the same reason MOON_REMOTE_HOST is empty above.
@@ -524,11 +516,7 @@ jobs:
         with:
           run_install: true
 
-      - uses: moonrepo/setup-toolchain@v0
-        with:
-          # IMPORTANT: Keep in-sync with .prototools
-          moon-version: '2.6.9'
-          proto-version: '0.64.2'
+      - uses: ./.github/actions/toolchain
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

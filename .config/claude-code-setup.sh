@@ -14,6 +14,10 @@ cd "$REPO_ROOT"
 export PROTO_HOME="${PROTO_HOME:-$HOME/.proto}"
 export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"
 
+# proto and moon ask `ghcr.io/moonrepo` for their plugins, which stopped serving when that org was renamed; drop
+# with `.github/actions/toolchain`'s copy of this pair.
+export MOON_BUILTIN_REGISTRY_NAMESPACE=titon PROTO_BUILTIN_REGISTRY_NAMESPACE=titon
+
 log() { printf '\033[1;34m[setup]\033[0m %s\n' "$*"; }
 
 # 1. Claude Code plugin (/dxos:project). Enabling it in .claude/settings.json does not install
