@@ -616,7 +616,19 @@ const LazyTag: unique symbol = Symbol.for('@dxos/app-framework/Plugin/Lazy');
 export type LazyLoader<T = void> = () => Promise<{ default: PluginFactory<T> }>;
 
 /** Internal: payload carried on a lazy stub. */
-type LazyPayload = { loader: LazyLoader<any>; options: unknown };
+type LazyPayload = { loader: LazyLoader<any>; options: unknown; workerManifest?: Manifest };
+
+/** What a lazy stub carries besides its loader, all of it readable before the plugin loads. */
+export type LazyOptions = {
+  /**
+   * The plugin's manifest for its app's plugin worker: the modules that run there, whose bodies the page
+   * never loads. The tab passes it to that worker (see {@link getStartupWorkerManifests}).
+   */
+  workerManifest?: Manifest;
+};
+
+const isLazyPayload = (value: unknown): value is LazyPayload =>
+  typeof value === 'object' && value !== null && 'loader' in value && typeof value.loader === 'function';
 
 /**
  * Defines a lazy plugin whose body is loaded on first enable.
@@ -642,14 +654,18 @@ type LazyPayload = { loader: LazyLoader<any>; options: unknown };
  * export default DocumentPlugin;
  * ```
  */
-export function lazy<T = void>(meta: Meta, loader: LazyLoader<T>): PluginFactory<T>;
+export function lazy<T = void>(meta: Meta, loader: LazyLoader<T>, lazyOptions?: LazyOptions): PluginFactory<T>;
 // Impl names the required-parameter form; the overload narrows to optional when `T` has no
 // required members (see {@link make} / {@link PluginFactory}).
-export function lazy<T = void>(meta: Meta, loader: LazyLoader<T>): ((options: T) => Plugin) & { meta: Meta } {
+export function lazy<T = void>(
+  meta: Meta,
+  loader: LazyLoader<T>,
+  { workerManifest }: LazyOptions = {},
+): ((options: T) => Plugin) & { meta: Meta } {
   const factory = (options?: T): Plugin => {
     const stub = new PluginImpl(meta, []);
     Object.defineProperty(stub, LazyTag, {
-      value: { loader, options } satisfies LazyPayload,
+      value: { loader, options, workerManifest } satisfies LazyPayload,
       enumerable: false,
     });
     return stub;
@@ -661,6 +677,12 @@ export function lazy<T = void>(meta: Meta, loader: LazyLoader<T>): ((options: T)
  * Type guard for lazy plugin stubs produced by {@link lazy}.
  */
 export const isLazy = (plugin: Plugin): boolean => LazyTag in plugin;
+
+/** The manifest a lazy plugin's build recorded for its app's plugin worker; none when nothing of it runs there. */
+export const getWorkerManifest = (plugin: Plugin): Manifest | undefined => {
+  const payload: unknown = Reflect.get(plugin, LazyTag);
+  return isLazyPayload(payload) ? payload.workerManifest : undefined;
+};
 
 /**
  * Builds a plugin from its module list, keeping only the modules that run in this build's
@@ -750,6 +772,33 @@ export type ManifestLoaders = Readonly<Record<string, () => Promise<unknown>>>;
  * environment, so the app loads only data plus the module bodies it activates.
  */
 export type Manifest = Config2.Config & { modules: readonly ManifestModule[] };
+
+/**
+ * The worker manifests of the plugins an app starts with: its core (`system`-tagged) plugins, those in
+ * `enabled`, and what they depend on, which is the set its plugin manager enables at startup.
+ */
+export const getStartupWorkerManifests = (plugins: readonly Plugin[], enabled: readonly string[]): Manifest[] => {
+  const byKey = new Map(plugins.map((plugin) => [plugin.meta.profile.key, plugin]));
+  const pending = [
+    ...plugins.filter(({ meta }) => meta.profile.tags?.includes('system')).map(({ meta }) => meta.profile.key),
+    ...enabled,
+  ];
+  const started = new Set<string>();
+  const manifests: Manifest[] = [];
+  for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
+    const plugin = byKey.get(key);
+    if (!plugin || started.has(key)) {
+      continue;
+    }
+    started.add(key);
+    pending.push(...(plugin.meta.profile.dependsOn ?? []));
+    const manifest = getWorkerManifest(plugin);
+    if (manifest) {
+      manifests.push(manifest);
+    }
+  }
+  return manifests;
+};
 
 type ModuleBody = { default: (props: unknown) => Effect.Effect<any, Error, any> };
 type ModuleAdapter = { default: (loaded: unknown, args: unknown) => unknown };

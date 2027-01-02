@@ -959,7 +959,7 @@ export const clientServiceSpecs = (options: ServiceStackServices): Service.AnyPr
   ...(options.edgeAvailable ? [IdentityEdgeServicesSpec(options)] : []),
   FeedSyncerSpec(options),
 
-  RpcRouterSpec,
+  ...(options.externalRouter ? [] : [RpcRouterSpec]),
   SystemServiceSpec,
   SystemServiceRegistrationSpec,
   IdentityServiceSpec,

@@ -36,6 +36,16 @@ projects:
     design: .agents/projects/finance/DESIGN.md
     prs: [14740]
     resume: 'Draft PR #14740 open on dm/eloquent-darwin-n9x3ud. Next: Phase 6 (F-7). See TASKS.md.'
+  - name: worker-plugins
+    status: active
+    user: dmaretskyi
+    host: cloud
+    created: 2026-09-30
+    summary: 'Composer dedicated worker as a plugin host: base worker (app-framework) provides hook bus, RPC router and a LayerStack built from Capabilities.LayerSpec contributed by worker plugin modules loaded by URL; plugin-client contributes client services.'
+    tasks: .agents/projects/worker-plugins/TASKS.md
+    design: .agents/projects/worker-plugins/DESIGN.md
+    prs: [13538]
+    resume: 'PR #13538 open: base worker (@dxos/app-framework/PluginWorker), plugin-client worker plugin, Composer switched (observability as a worker plugin). Merged with main on worktree-worker-compute, where the tab passes plugin manifests; dev and production boots verified. NEXT: green CI, then the TASKS.md follow-ups.'
   - name: diagram-dsl
     status: active
     user: burdon

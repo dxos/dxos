@@ -1,0 +1,841 @@
+---
+id: org.dxos.compute.compute-worker
+name: ComputeWorker
+version: 0.1.0
+---
+
+One browser profile runs each agent, trigger and heavy operation **once**, however many tabs are open. They
+run in a **compute worker**, which the client services worker owns, and every tab reaches them through one
+entry of the client services set: `ComputeService`.
+
+A process runs in one of four places, and a caller names the place with the flag it already has for EDGE:
+
+| Location | Where the process runs                       | Database                              | Ends when                                          |
+| -------- | -------------------------------------------- | ------------------------------------- | -------------------------------------------------- |
+| `local`  | in the runtime that starts it, such as a tab | the client's own                      | the tab closes                                     |
+| `worker` | in the profile's compute worker              | the same: both read one `EchoHost`    | the last tab closes; a durable process then resumes |
+| a tab    | in the tab with that `TabId`                 | the same                              | that tab closes                                    |
+| `edge`   | on EDGE, in a space                          | EDGE's replica of the space           | it exits                                           |
+
+The public API stays as it is. `Operation.invoke`, `Process.Manager` and `Agent.Service` keep their members,
+and `on` and `location` gain the worker and each open tab [F-1]. `Process.Manager` gains a list of these
+**hosts**. The agent service always runs in the worker [F-4]. An operation that needs the UI runs in a tab: the
+one the request came from, unless the caller names another [F-3].
+
+**Today** every tab builds its own `ProcessManager`, `AgentService` and `TriggerDispatcher`, and all of them
+share one IndexedDB store with no owner recorded. Each tab revives every stored agent, so two tabs run the
+same turn, and each tab fires the same timer. `Process.Location` has the kinds `local` and `edge`.
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.durable-operations: The contract a process keeps wherever it runs; this spec adds the `worker` location to it.
+```
+
+```mdl
+uses org.dxos.compute.agent-service: Defines `AgentService`, whose verbs a tab sends to the worker.
+```
+
+```mdl
+uses org.dxos.worker-framework: Elects the tab that owns the client services worker, and replaces that worker when it dies.
+```
+
+```mdl
+uses org.dxos.agent-code-mode: Defines the sandbox that runs evaluations, and the channel between it and its host.
+```
+
+```mdl
+uses org.dxos.app-framework.plugin-worker: Owns the workers, and gives the compute worker its operation handlers and services.
+```
+
+```mdl
+uses org.dxos.services: Defines providers, their lifecycles, and the pruning of a provider whose requirement a host lacks.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Workers
+
+Workers form a tree. A worker is started only by its parent, is reached through it, and ends with it.
+In Composer the app framework owns the services worker and the compute worker, and fills both with plugin modules
+(`org.dxos.app-framework.plugin-worker`).
+
+```diagram
+diagram flow=down
+group tabs "Tabs" {
+  node TabA "Tab (leader)" ref="packages/apps/composer-app/src/main.tsx"
+  node TabB "Tab" ref="packages/apps/composer-app/src/main.tsx"
+}
+group workers "Workers" below tabs {
+  node Main "Services worker" ref="packages/apps/composer-app/src/workers/dedicated-worker.ts"
+  node Compute "Compute worker"
+  node Sandbox "Sandbox worker" ref="packages/apps/composer-app/src/workers/code-mode-worker.ts"
+}
+edge TabA owns Main "starts"
+edge TabB -> Main "client services"
+edge Main -> TabB "tab operations"
+edge Main owns Compute "starts"
+edge Compute owns Sandbox "pool per space"
+```
+
+| Worker          | Runs                                                        | Started by      | How many           |
+| --------------- | ----------------------------------------------------------- | --------------- | ------------------ |
+| Services worker | ECHO, HALO, networking, SQLite, and the client services set | the leader tab  | one per profile    |
+| Compute worker  | agents, operations, script operations, triggers             | services worker | one per profile    |
+| Sandbox worker  | code mode evaluations of one space, one at a time           | compute worker  | a pool per space   |
+
+The compute worker is a separate worker because the services worker's one thread also runs SQLite and answers
+every tab's queries. A handler that computes for a second there stops every tab for a second, and one that
+never yields takes the database down with it. In a worker of its own it stops only other compute.
+
+To ECHO, the compute worker is one more client: it opens a full `Client` over the client services, on a
+`MessagePort` to its parent, as a tab does. The providers that build `Database.Service` and the rest from a
+`Client` therefore work there unchanged.
+
+A dedicated worker can start another in every browser Composer supports, and terminating the parent ends its
+children, so the tree needs no mechanism of its own.
+
+**Today** the services worker is the "dedicated worker". It already starts one child, for observability. A tab
+starts each sandbox worker.
+
+## What crosses between a tab and the worker
+
+`ComputeService` is one entry of the client services set. It is declared once, as an rpc group in
+`@dxos/protocols` merged into `ClientServicesRpcs`, and serves exactly the ops below. The services worker
+answers no op itself: it passes each to the compute worker. A tab cannot tell which worker answers.
+
+Each op has one of three scopes:
+
+| Scope             | Ops                                                            | Where it comes from                                       |
+| ----------------- | -------------------------------------------------------------- | --------------------------------------------------------- |
+| one space or none | `spawn`                                                        | `environment.space`, if given                             |
+| one process       | `submitInput`, `terminate`, `callProcess`, `watchEvents`       | the pid, whose process has its space, if any              |
+| the whole profile | `watchHosts`, `watchProcesses`, `watchTrace`, `answerConsent`  | nothing; a filter or a request id narrows it, not a check |
+
+All tabs of a profile act as one identity, so where a call has a space the worker checks only that the
+space is open in this client, and fails the call with `SpaceNotOpen` when it is not.
+
+A tab states its `TabId` once, when it opens its session with the services worker, which adds it to each call it
+passes on. No op takes the caller's id; `SpawnRequest.host` names the tab to run in, which may be another.
+
+```mdl
+service ComputeService
+  desc: Runs and controls processes in the compute worker. Application code reaches it through `Process.Manager`, `Operation.invoke` and `AgentService`.
+  ops:
+    ComputeService.spawn(request: SpawnRequest) → ProcessInfo                       # behind `Process.Manager.spawn` and `Operation.invoke`
+    ComputeService.submitInput(pid: ProcessId, input: Json) → void                  # encoded with the definition's input schema
+    ComputeService.terminate(pid: ProcessId) → void
+    ComputeService.callProcess(pid: ProcessId, request: Bytes) → Stream<Bytes>      # the process's own declared rpcs [F-2.6]
+    ComputeService.watchHosts() → Stream<Host[]>                                    # all hosts at once, then each change; behind `Process.Manager.hosts`
+    ComputeService.watchProcesses() → Stream<ProcessInfo[]>                         # the whole tree at once, then each change
+    ComputeService.watchEvents(pid: ProcessId, cursor: number) → Stream<ProcessEvent>   # one process: outputs, trace and exit, replayed from `cursor`; ends at exit
+    ComputeService.watchTrace(filter: TraceFilter) → Stream<TraceMessage>           # many processes: trace as it happens, no replay
+    ComputeService.answerConsent(requestId: string, optionId: string) → boolean     # false when nothing waits on the request [F-5.3]
+  errors:
+    ProcessNotFoundError: as in `@dxos/compute-runtime`; no live or stored process has this pid
+    SpaceNotOpen: the space is not open in this client
+    WorkerLost: the compute worker died before it answered [F-7.3]
+    HostGone: the tab that should run the process, or was running it, is not there [F-3.4]
+  note: |
+    `callProcess` carries another interface, the rpcs a process declares, so it takes bytes; it is not a way to
+    reach the other ops. EDGE serves process control over HTTP with the same `ProcessInfo` and `ProcessEvent`
+    (`ProcessProtocol`), but a client there polls `readEvents`; a port can stream, so nothing is polled here.
+    `ComputeService` in the edge repository covers operations, scripts and agents, and keeps process control apart.
+    Both watches carry trace because their readers differ. A process handle needs every message and then the end,
+    which `Process.subscribeEphemeral` promises, so it reads `watchEvents`. `subscribeToTraceMessages` of
+    `Process.Manager` follows processes it has not attached to, so it reads `watchTrace`.
+    Callers in a tab: `UnifiedProcessManager` for every op but one; `respond-to-request.ts` in `plugin-assistant`
+    for `answerConsent`. `grant` does not cross: `Process.Manager.grant`
+    acts only on processes of its own runtime, and only `ProcessManager` calls it.
+```
+
+A tab is a host too. It serves `TabHostService` to the services worker over the session it already has, and the
+compute worker reaches it through that relay. It is process control again, for the processes that the tab runs for
+others; it has no op for any one UI action.
+
+```mdl
+service TabHostService
+  desc: Runs and controls, in one tab, processes that the compute worker sends there. Served by each tab; called by the compute worker only.
+  ops:
+    TabHostService.spawn(request: SpawnRequest) → ProcessInfo                   # returns once the tab has accepted the process [F-3.4]
+    TabHostService.submitInput(pid: ProcessId, input: Json) → void
+    TabHostService.terminate(pid: ProcessId) → void
+    TabHostService.callProcess(pid: ProcessId, request: Bytes) → Stream<Bytes>
+    TabHostService.watchEvents(pid: ProcessId, cursor: number) → Stream<ProcessEvent>
+  errors:
+    ProcessNotFoundError: no process with this pid runs in this tab
+  note: |
+    The five ops have the declarations of `ComputeService`'s, so both services share one set of rpc definitions. A tab
+    that names another tab calls `ComputeService.spawn` with `host`; tabs do not call each other.
+```
+
+`AgentService` crosses too, in the same rpc group and under its own name. Only the ops that need the service's
+state cross; the others are answered in the tab from the process tree and `ComputeService`.
+
+```mdl
+service AgentService
+  desc: The part of `org.dxos.compute.agent-service#AgentService` that a tab sends to the worker. Sessions and objects cross as URIs.
+  ops:
+    AgentService.sendEvent(event: Event, options?: SendEventOptions, space?: SpaceId) → SendEventResult
+    AgentService.open(session: URI, options?: OpenSessionOptions) → void
+  errors:
+    SpaceNotOpen: the space is not open in this client
+    SpaceRequired: the event is for a new session about no object, and names no space
+    WorkerLost: the compute worker died before it answered [F-7.3]
+  note: |
+    The space is that of the session or object the call names. An event for a new session about no object names
+    neither, so the tab fills `space` from the caller's `Database.Service`, which does not cross.
+    Callers in a tab: `sendEvent` has 6 (two in `chat-model.ts`, and one each in `run-prompt-in-chat.ts`,
+    `assign-item.ts`, `BrainMemory.ts` and `MeetingParticipantProcess.ts`); `open` has 2 (`chat-model.ts`, `run-prompt-in-chat.ts`).
+    `delegate` does not cross: only a session's own operations call it, and they run in the worker.
+    In the tab, `running`, `waitForCompletion`, `terminate` and `subscribeEphemeral` find the session's process by
+    its `SessionAnnotation`. `hydrate` is not served: the worker revives its sessions when it starts [F-7.1].
+```
+
+### Types
+
+```mdl
+type SpawnRequest
+  desc: |
+    `Process.SpawnOptions` in wire form, with what to run. `ProcessProtocol.SpawnProcessRequest` is the
+    form EDGE takes; this one adds what EDGE does not accept yet [D-19].
+  fields:
+    run: Ref<Operation.Operation> | Script   # `Operation.Operation` of `@dxos/compute`: an operation record or a stored script; or a script inline
+    input?: Json                       # submitted at once, so an invocation is one call
+    host?: TabId                       # the tab to run in; absent, the worker decides [F-3]
+    sourceTab?: TabId                  # the tab the work is for, set by the worker when it sends a process to a tab [F-3.3]
+    name?: string
+    parentPid?: ProcessId
+    environment?: { space?: SpaceId, conversation?: URI }
+    annotations?: Record<string, Json> # carries `target` and `notify`, as in `Process.SpawnOptions`
+    traceMeta?: TraceMeta
+    origin?: DatabaseOrigin
+    authority?: Authority
+    versions?: Record<URI, Obj.Version>   # the objects the caller wrote, at the versions the process must see [F-2.3]
+```
+
+```mdl
+type TabId = string
+  desc: |
+    Names a tab across reloads, such as `client-1`. Unique within the profile, and never given to another tab later:
+    a stored process may still hold it. A duplicated tab finds the id locked [F-7.6] and takes a new one. The `clientId` of `@dxos/worker-framework` names one connection and is new after
+    each reload, so it cannot name the tab's stored processes [F-7.6].
+```
+
+```mdl
+type Host
+  desc: |
+    A place a process can run. `Process.Manager.hosts` reads the current list and `hostsAtom` follows it, as
+    `processTree` and `processTreeAtom` do for processes.
+  fields:
+    id: TabId | 'worker' | 'edge'      # what `on` takes
+    kind: 'tab' | 'worker' | 'edge'
+    focusedAt?: Timestamp              # tabs only: when it last had focus
+```
+
+## Features
+
+```mdl
+feat F-1: Choosing where work runs
+  req F-1.1:
+    when: a caller passes `on: 'worker'` to `Operation.invoke`, or `location: { kind: 'worker' }` to a
+          `Process.Manager` verb
+    then: the process runs in the compute worker; no other part of the call or its result changes
+  req F-1.7:
+    when: a caller passes the id of a tab as `on`, or `location: { kind: 'tab', id }`
+    then: the process runs in that tab, whether the caller is the worker or another tab
+  req F-1.8:
+    when: a caller reads `Process.Manager.hosts`
+    then: it lists each open tab, the worker and EDGE, from any tab and from the worker. EDGE does not see a
+          profile's tabs, so a process there cannot name one
+  req F-1.2:
+    when: a caller names no place
+    then: the process runs where the caller runs, as it does now; a tab's operation stays in the tab
+  req F-1.3:
+    when: code already in the compute worker names `worker`, `local` or nothing
+    then: all three mean the compute worker
+  req F-1.4:
+    when: the runtime has no compute worker (the CLI, a test, client services hosted in the page)
+    then: `worker` means that runtime itself; it is the only one, so there is nothing to conflict with
+  req F-1.5:
+    when: an input cannot be encoded with the operation's schema (a live database, a function)
+    then: the call fails and names the operation; it never sends `null` in place of the value
+  req F-1.6:
+    when: a caller reads `processTree`, `processTreeAtom`, `list` or `subscribeToTraceMessages`
+    then: the result covers this tab, the worker and EDGE; a process the worker hosts carries
+          `LocationAnnotation` with the kind `worker`
+```
+
+```mdl
+feat F-2: A process in the worker behaves as a local one
+  req F-2.1:
+    when: a process runs in the worker
+    then: it keeps the contract of `org.dxos.compute.durable-operations`
+  req F-2.2:
+    when: a tab invokes with `conversation`, `notify`, an origin or an authority
+    then: the process gets all of them; none is dropped or refused, as they are for `on: 'edge'`
+  req F-2.3:
+    when: a caller writes an object and then starts a process in the worker
+    then: the process reads that write; and once its result arrives, the caller reads what the process
+          wrote. Each side saves its changes and sends the version of each object it wrote (`Obj.Version`); the
+          other waits for them
+  req F-2.4:
+    when: any tab lists or attaches to a process in the worker
+    then: it can, whichever tab started it; every tab sees one process with one pid
+  req F-2.5:
+    when: the tab that started a process closes or reloads while another tab is open
+    then: the process goes on
+  req F-2.6:
+    when: a process declares `rpcs`
+    then: `Process.rpc` works from any tab, streaming included
+```
+
+```mdl
+feat F-3: Operations that need a tab
+  req F-3.1:
+    when: the worker is asked to run an operation
+    then: it runs it if it holds the handler and can provide every service the operation declares. It
+          never counts `Capability.Service` as provided, because the worker's capabilities are a subset of
+          a tab's and a handler reading them would find some missing
+  req F-3.2:
+    when: it cannot provide a service the operation declares
+    then: it sends the process to a tab, and the caller gets the result as if it had run in the worker
+  req F-3.3:
+    when: the caller did not name the tab
+    then: it is the process's source tab: the tab whose call or message started the work, which child processes
+          inherit. Work that no tab started, such as a trigger's, goes to the tab that had focus last
+  req F-3.4:
+    when: the tab is closed, does not accept the process within 10 seconds, or closes before the process ends
+    then: the call fails with `HostGone`. It is not sent to another tab, and not sent again, since it may have
+          acted already. A tab that reloads within the 10 seconds accepts it
+  req F-3.6:
+    when: a process runs in a tab for the worker
+    then: it keeps its place in the process tree under the process that started it, and [F-1.5], [F-2.2] and
+          [F-2.3] hold for it as they do in the other direction
+  req F-3.5:
+    when: a tab-bound operation should run in the worker
+    then: its author replaces `Capability.Service` with the narrower services it uses; nothing else marks
+          an operation as belonging to a place
+```
+
+```mdl
+feat F-4: Agents
+  req F-4.1:
+    when: a tab asks for an agent session with the location `local`, the default
+    then: the session's process runs in the compute worker; `AgentLocation` keeps its two values, and
+          `local` means this device
+  req F-4.2:
+    when: two tabs send an event to one session at the same time
+    then: one `AgentService`, in the worker, takes both in turn; the session has one process
+  req F-4.3:
+    when: an agent calls a tool
+    then: the tool's operation runs in the worker, or in a tab if it needs one [F-3.2]. The source tab is the one that
+          sent the message the agent is answering, so it can change from turn to turn
+  req F-4.4:
+    when: a plugin runs only in a tab
+    then: its skills are still offered to agents, from the catalog the plugin worker holds, and its operations
+          run in a tab [F-3.2]
+  req F-4.5:
+    when: an agent evaluates code
+    then: it runs in a sandbox worker that the compute worker owns [F-8]; killing that worker on a timeout
+          leaves the agent running
+```
+
+```mdl
+feat F-5: What the user sees
+  req F-5.1:
+    when: an agent streams a reply
+    then: every tab showing the session shows it as it is written
+  req F-5.2:
+    when: a process with `notify` changes state
+    then: one tab shows the notification: the source tab, or if that is closed the tab that had focus last
+  req F-5.3:
+    when: an agent asks for consent
+    then: the request card shows in every tab that shows the session, and the first answer, from any tab,
+          settles it
+```
+
+```mdl
+feat F-6: Where operation code comes from
+  req F-6.1:
+    when: the compute worker runs an operation
+    then: it takes the handler from `OperationHandlerProvider` and the services from the worker's layer stack, as
+          `ProcessManager` does in a tab; it knows nothing of plugins
+  req F-6.2:
+    when: the worker's host is Composer
+    then: both come from plugins, as `org.dxos.app-framework.plugin-worker` defines
+  req F-6.3:
+    when: an operation first runs
+    then: only then is its handler's body imported
+```
+
+```mdl
+feat F-7: Starting, stopping and recovering
+  req F-7.1:
+    when: the compute worker starts
+    then: once its host has supplied the handlers, it revives stored agent sessions and starts the trigger dispatchers of every open space; no tab
+          does either
+  req F-7.2:
+    when: no tab has called `ComputeService` yet
+    then: the compute worker is not started; the first call starts it, and waits for it
+  req F-7.3:
+    when: the compute worker dies
+    then: another is started, with the same handlers. ECHO and the tabs' queries are not
+          affected. Durable processes resume with the same pid; any other fails with `WorkerLost`
+  req F-7.4:
+    when: the leader tab closes and another tab is open
+    then: that tab starts a new services worker, which starts a new compute worker, and [F-7.3] holds for its
+          processes
+  req F-7.5:
+    when: a handler runs without yielding for over 5 seconds
+    then: the services worker reports the running operations in the log and in the process tree; it does not
+          kill the worker, since the work may be legitimate. It finds out by pinging the worker.
+          `PerformanceLongTaskTiming` reports long tasks to windows only; it would replace the ping if
+          browsers reported it in workers
+  req F-7.6:
+    when: processes are stored
+    then: the worker alone uses the profile's store. A tab stores its own processes under its tab id, which
+          it keeps across a reload and holds with a Web Lock; the worker deletes the store of a tab whose
+          lock is free and which has not come back within a day
+```
+
+```mdl
+feat F-8: Reusing sandbox workers
+  req F-8.1:
+    when: an evaluation starts
+    then: it takes an idle sandbox worker of its space, or starts one if there is none
+  req F-8.2:
+    when: a worker is running an evaluation
+    then: it is given no other until that one ends, since stopping an endless loop kills everything in the worker
+  req F-8.3:
+    when: an evaluation ends, by returning or by throwing
+    then: the worker goes back to the pool. It keeps its modules, its ECHO client and the space's types; the
+          evaluation's bindings, print channel and database handle are closed
+  req F-8.4:
+    when: code left running by an ended evaluation writes, prints or calls an operation
+    then: it fails, because what it holds is closed; nothing is attributed to the next evaluation
+  req F-8.5:
+    when: an evaluation runs over its budget, or the worker crashes
+    then: that worker is ended and never reused
+  req F-8.6:
+    when: the space's types change
+    then: a pooled worker has the current ones before its next evaluation starts
+  req F-8.7:
+    when: more than two workers of a space are idle, or one has been idle for a minute
+    then: the surplus is ended. The number running is not limited, since an evaluation can wait on one it started
+  req F-8.8:
+    when: the sandbox is a security boundary, as a `workerd` isolate is
+    then: it is not pooled; each evaluation gets a new one
+```
+
+## Scenarios
+
+```mdl
+scenario T-1: One agent turn with two tabs
+  given: two tabs showing one session
+  when: the user sends a prompt in the first
+  then:
+    - the model is called once and one process exists
+    - both tabs show the reply as it streams
+    - if the first tab is a follower, closing it does not interrupt the turn
+    - if it is the leader, the turn resumes in the second tab's worker under the same pid
+```
+
+```mdl
+scenario T-2: An agent opens a document
+  given: an agent running in the worker, asked from the second of two tabs
+  when: it calls an operation that declares `Capability.Service` and changes the layout
+  then:
+    - the second tab navigates and the first does not
+    - the call is a child of the session's process in both tabs' process tree
+```
+
+```mdl
+scenario T-3: A timer fires once
+  given: three tabs open on a space with a timer trigger that runs locally
+  when: the timer is due
+  then:
+    - its operation runs once, in the worker
+```
+
+```mdl
+scenario T-4: Heavy work leaves the app responsive
+  given: a tab that invokes an operation with `on: 'worker'` whose handler computes for 3 seconds
+  when: the user types in a document in any tab
+  then:
+    - queries and saves take as long as they do with no operation running
+```
+
+```mdl
+scenario T-5: The compute worker crashes
+  given: an agent mid-turn and a plain operation, both in the worker
+  when: the compute worker is terminated
+  then:
+    - the agent's process resumes under its pid
+    - the plain operation's caller gets `WorkerLost`
+    - an open query in a tab keeps updating throughout
+```
+
+```mdl
+scenario T-6: The asking tab is closed
+  given: two tabs, and an agent answering a message sent from the second
+  when: the second tab closes and the agent then opens a document
+  then:
+    - the call fails with `HostGone` and the agent can say so
+    - the first tab does not navigate
+```
+
+```mdl
+scenario T-7: Scripts one after another
+  given: an agent that evaluates three snippets in a row in one space
+  when: the first sets a timer that writes an object, then returns
+  then:
+    - all three run in one sandbox worker
+    - the late write is refused
+```
+
+## Changelog
+
+```mdl
+decision D-1: Processes move out of the tabs and into the worker. Today each tab hosts operations in its own process manager, so each tab runs a copy of an agent and the copies conflict.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-1, F-4, F-7]
+```
+
+```mdl
+decision D-2: Workers are hierarchical. The worker that hosts the client services is the main one, and it starts another worker if one is needed. The code mode workers that execute scripts follow the same hierarchy. Whether processes run in the main worker or in one it starts is open.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-4.5]
+```
+
+```mdl
+decision D-3: The client services set gets a compute service, inspired by EDGE's, that covers everything related to compute. Through it a tab asks the worker to run agents, operations and scripts. Its API is like a process manager's.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [ComputeService]
+```
+
+```mdl
+decision D-4: A tab can run a process locally, in the worker or on EDGE. A process in the worker uses the same database.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-1, F-2.3]
+```
+
+```mdl
+decision D-5: The worker, which has no operation code today, loads operations on demand. A worker made of plugins that load on demand is the suggested starting point.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-6]
+```
+
+```mdl
+decision D-6: Ideally no public API changes, apart from maybe a flag that says where to run.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-1]
+```
+
+```mdl
+decision D-7: The probable end state is that the agent service always runs its processes in the worker, that UI-specific work in Composer, especially work that uses the capability service, runs in the tab, and that some heavy operations run in the worker.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-1, F-3, F-4]
+```
+
+```mdl
+decision D-8: Processes run in a compute worker that the services worker starts, not in the services worker itself. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.5, F-7.3]
+  why: The services worker's thread already runs SQLite and every tab's queries, and boot depends on it. A separate worker keeps a busy or crashed handler away from the database, and keeps plugin code out of the worker every tab needs to open. It costs a second ECHO client's memory and one more hop per read.
+  rejected: Running processes in the services worker needs no second client, but one blocking handler stalls or kills the database for all tabs. A SharedWorker for compute would outlive the leader tab, but it cannot be a child of the services worker and cannot start workers itself in every browser.
+```
+
+```mdl
+decision D-9: The compute worker opens a full `Client` over the client services, on a port to its parent, and does not count as a tab session. Fills in [D-4].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.3]
+  why: The services worker holds only `EchoHost`, with no `Database.Service`. Being one more client reuses the providers tabs use, and code mode's sandbox already opens ECHO this way. Counted as a session, it would keep the services worker alive after the last tab closed.
+```
+
+```mdl
+decision D-10: `ComputeService` spawns by key and has no op of its own for invoking an operation or running a script; `spawn` takes an operation key or a whole script, with an optional first input. Fills in [D-3].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ComputeService, SpawnRequest]
+  why: `ProcessOperationInvoker` already turns every invocation into a process spawn, so a second op would be a second home for the same act.
+```
+
+```mdl
+decision D-11: The services worker relays each `ComputeService` call instead of handing tabs a port to the compute worker. A direct port is deferred until streaming through the relay is measured to slow queries; tabs would not notice the change. Fills in [D-3].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ComputeService]
+  why: One connection keeps reconnection, sessions and host mode as they are, and lets the compute worker be replaced without tabs reconnecting.
+```
+
+```mdl
+decision D-12: Placement is a flag on the call, and the default stays the caller's own runtime. No operation declares a place. Work started inside the worker stays there unless its operation declares a service only a tab has, in which case the worker sends it to a tab. Fills in [D-6] and [D-7].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2, F-3]
+  why: The declared services already say what an operation needs. Of the 611 operations plugins declare, 183 list `Capability.Service`, so the rule sorts them without editing any. A changed default would move all the others at once.
+  rejected: An annotation on the definition that names its place; it repeats what the services say, and the two could disagree.
+```
+
+```mdl
+decision D-13: `AgentService` itself runs in the worker and tabs hold a client of it, rather than each tab's `AgentService` spawning sessions there. `AgentLocation` gains no value. Fills in [D-7].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.1, F-4.2, AgentService]
+  why: The service's per-session locks and cache are what prevent a second process, and they work only in one place. Its session process is also built from functions (hooks, turn producer, delegation), so a tab could not spawn it by key.
+```
+
+```mdl
+decision D-14: Trigger dispatchers move to the worker with the agents. Fills in [D-1].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1]
+  why: Each tab runs a dispatcher today, so a timer fires once per tab, which is the same conflict.
+```
+
+```mdl
+decision D-15: The compute worker is a plugin host: its own build holds the plugins' modules and manifests, and the tab sends which plugins are enabled. Ordinary modules qualify through a new `webworker` environment; no module is written for the worker alone. The services worker does not have to become a plugin host. Fills in [D-5].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6, PluginSet]
+  why: Handler modules already run without a page, in Node and on EDGE, and already import each handler's body lazily. Keeping the services worker as it is means a fault in plugin loading cannot stop the app from opening.
+  rejected: Module code emitted into the page's build, which grew the boot graph; and one self-contained bundle per module, which gave the worker two copies of `effect` that could not exchange values. Also module entries sent by the tab on each change, since they are fixed when the app is built.
+```
+
+```mdl
+decision D-16: Running URL-loaded plugins in the worker is deferred. Until then their operations run in a tab, and their skills reach agents as catalog records. Fills in [D-5].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.5, F-4.4]
+  why: Such a plugin finds shared packages through the page's import map, which a worker does not have. It would need its imports rewritten, as EDGE does, or a registry of shared modules in the worker.
+```
+
+```mdl
+decision D-17: Script operations run inside the compute worker, through `ScriptRunner`; only code mode evaluations get a worker each. Moving script operations to a child worker is deferred, and until then a script that never yields blocks other compute and is reported by [F-7.5]. Fills in [D-2].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.5, F-7.5]
+  why: A script may use any service its runtime provides. Across the sandbox channel, which `WorkerSandbox` serves, it would reach only what `SandboxHostRpcs` declares, where a service is reached by listed method (`Sandbox.serviceCall`), and the data, query and feed services of ECHO; `SandboxRpcs` declares the rest of `ClientServicesRpcs` too, but nothing serves it there.
+```
+
+```mdl
+decision D-18: The worker takes over the existing process store, and each tab gets a store of its own. Fills in [D-1].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6]
+  why: Taking it over keeps sessions that are stored today. Tab-bound durable processes, such as a meeting participant, still need to survive a reload without another tab reviving them. A tab on an older build is stopped by the worker framework (`org.dxos.worker-framework#F-1.12`), so it does not write to the store.
+```
+
+```mdl
+decision D-19: EDGE support for everything `SpawnRequest` carries is deferred. Until then `on: 'edge'` keeps today's rule: an invocation sent to EDGE is refused if it has `conversation` or `notify` or comes from a process with restricted authority, a spawn carries both, and origin and authority are not sent. The worker accepts all of them. Fills in [D-4].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SpawnRequest, F-2.2]
+  why: It needs a change to EDGE's own protocol, and nothing here depends on it.
+```
+
+```mdl
+decision D-20: A tab is identified by a `TabId` that it states once, when it opens its session, and that survives a reload. Fills in [D-7].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TabId, F-3.3, F-7.6]
+  why: Every call of one tab has the same value, `AgentService.sendEvent` needs it as much as `spawn` does, and the services worker already relays each call.
+```
+
+```mdl
+decision D-21: Loading plugins is a concern of the app framework, not of the compute service. The app framework owns the worker and syncs the plugin set.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [ComputeService, F-6]
+```
+
+```mdl
+decision D-22: `ComputeService.syncPlugins` and its types are removed, and the rules for loading modules move to `org.dxos.app-framework.plugin-worker`. The compute worker is a plugin worker of the framework, and so is the services worker, which [D-15] left as it was. Fills in [D-21].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ComputeService, F-3.2, F-4.4, F-6]
+  supersedes: D-15
+  why: `ProcessManager` already asks only for an `OperationHandlerProvider` and a `ServiceBroker`, so compute needs no word for a plugin. The CLI and tests can then host the same service without plugins.
+```
+
+```mdl
+decision D-23: The worker does not call back into a tab. How an operation in the worker reaches the UI is left open, and is to be settled before the work that depends on it. The direction to explore is events and effects.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-3]
+```
+
+```mdl
+question Q-1: How does an operation that runs in the worker act on the UI, such as an agent that opens a document?
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2, F-4.3, F-4.4, F-5.2]
+  options:
+    - Effects: the operation runs in the worker and returns or emits a description of the UI change (`open this object`); tabs watch for effects and one applies it. Nothing waits on a tab, so an operation cannot read an answer from the UI.
+    - Claiming: the call becomes a process marked as needing a tab; a tab that watches the process tree claims it, runs the handler and reports the result. The operation is unchanged and its caller gets the result, but waits for a tab.
+    - Both: effects for changes to the UI, claiming for the operations that return something only a tab knows.
+```
+
+```mdl
+decision D-24: `TabOperations` and its types are removed. [Q-1] blocks moving `AgentService` to the worker, since an agent calls operations that need a tab. It does not block `ComputeService`, `on: 'worker'`, triggers or the plugin worker, where an operation that needs a tab fails and names the service. The part of [D-12] that sends work to a tab waits too. Fills in [D-23].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2, F-4]
+```
+
+```mdl
+decision D-25: What the caller wrote is passed as ECHO object versions, not as document heads.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [SpawnRequest, F-2.3]
+```
+
+```mdl
+decision D-26: What to run is passed as a reference to an operation or a script, or as an inline script, with the common operation type.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [SpawnRequest]
+```
+
+```mdl
+decision D-27: The types are `Obj.Version`, one for each object written, and `Operation.Operation`. A plugin's operation is referenced by its registry key. Fills in [D-25] and [D-26].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SpawnRequest]
+```
+
+```mdl
+decision D-28: The process manager lists its hosts: each open tab, the worker and EDGE. An operation can be invoked at any of them by its id, so the worker can run one in a tab. The ids, such as `client-1`, do not have to be globally unique.
+  date: 2026-12-29
+  by: user:dmaretskyi
+  affects: [Host, F-1.7, F-1.8, F-3]
+  answers: Q-1
+  supersedes: D-23
+```
+
+```mdl
+decision D-29: Hosts extend the names that exist: `on` and `location` take a tab, and the list is `Process.Manager.hosts` with `hostsAtom`. Fills in [D-28].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Host, F-1.7, F-1.8]
+  why: `Operation.invoke` already takes `on`, and `processTree` with `processTreeAtom` is how the manager exposes such a list.
+  rejected: A new `at` option and an `invoke` on `Process.Manager`, which would be a second way to say where a call runs.
+```
+
+```mdl
+decision D-30: An operation the worker cannot run goes to the source tab with no flag from the caller, and [D-12] holds in full again. `AgentService` can therefore move to the worker without changing handlers. Fills in [D-28].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2, F-3.3, F-4.3, F-4.4]
+  supersedes: D-24
+  why: Handlers and agent tool calls name no host today. Many operations declare `Capability.Service` only to read plugin contributions, `SpaceOperation.AddObject` among them; they work in a tab until they declare narrower services.
+```
+
+```mdl
+decision D-31: Work that no tab started goes to the tab that had focus last. Fills in [D-28].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3, F-5.2]
+  why: Triggers run in tabs today, so their operations can use capabilities; failing them for having no source tab would break them.
+```
+
+```mdl
+decision D-32: A missing tab is an error, `HostGone`, after at most 10 seconds, with no other tab tried. Fills in [D-28].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.4]
+  why: Browsers freeze background tabs, so a call could otherwise wait for ever. Navigating a tab the person did not ask from is worse than telling the agent it failed.
+```
+
+```mdl
+decision D-33: Each tab serves `TabHostService`, which is process control and shares its declarations with `ComputeService`. Fills in [D-28].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TabHostService]
+  why: One general way to run a process in a tab replaces a callback for each UI action.
+```
+
+```mdl
+decision D-34: The workers that run scripts are reused, not started afresh for each script. There is a pool of them.
+  date: 2026-12-29
+  by: user:dmaretskyi
+  affects: [F-8]
+```
+
+```mdl
+decision D-35: A pool belongs to one space, and a worker runs one evaluation at a time. The number running has no limit; only idle workers are limited. Script operations still run inside the compute worker, as [D-17] gave the reasons for. Fills in [D-34].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1, F-8.2, F-8.7]
+  supersedes: D-17
+  why: Types and the database belong to a space. Killing the worker is the only way to stop an endless loop, so it must hold nothing else. A limit on running workers could deadlock an evaluation that waits on one it started.
+```
+
+```mdl
+decision D-36: The database handle is opened for each evaluation and closed after it, while the modules, ECHO client and types are kept. Fills in [D-34].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3, F-8.4]
+  why: Ending the worker is what stops leftover timers and promises today. In a reused worker they could write after the result was reported. What reopening costs is not measured. What a script puts on `globalThis` does stay visible to later scripts of the space.
+```
+
+```mdl
+decision D-37: The code moves out of the worker's start message (`SandboxInit`) into a run message sent once per evaluation. `org.dxos.agent-code-mode` changes with the implementation. Fills in [D-34].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1]
+```
+
+```mdl
+decision D-38: `workerd` isolates are not pooled. Fills in [D-34].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.8]
+  why: They contain untrusted code, and reuse would let one script reach the next. Browser workers were never such a boundary, so reuse gives nothing up there.
+```

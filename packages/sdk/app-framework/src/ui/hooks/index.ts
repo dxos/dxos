@@ -3,6 +3,7 @@
 //
 
 export * from './useActivationSignal.ts';
+export { type ReadEnabledOptions, readEnabled } from './saved-plugins.ts';
 export * from './useApp.tsx';
 export * from './useCapabilities.ts';
 export * from './useLoading.tsx';

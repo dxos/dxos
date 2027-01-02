@@ -45,7 +45,8 @@ slices:
   core-api:
     description: >-
       The contracts product code is written against: `echo`, `echo-memory`, `halo` and `compute`, plus the
-      schema and protocol packages their signatures need. No storage, network or process implementation.
+      schema and protocol packages their signatures need, and the rpc router and worker host the app framework
+      builds on. No storage, network or process implementation.
     dependsOn: []
 
   ai:

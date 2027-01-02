@@ -231,6 +231,10 @@ message Runtime {
     /// suspected regression is bisected against the pre-compiler path. `DX_ECHO_QUERY_EXECUTOR`
     /// overrides it when unset.
     optional QueryExecutor query_executor = 18 [ (env_var) = "DX_ECHO_QUERY_EXECUTOR" ];
+
+    /// Manifests of the plugins the dedicated worker runs, each a `Plugin.Manifest` as JSON with the
+    /// modules for that worker. The app passes those of its enabled plugins at runtime, never through env.
+    repeated google.protobuf.Struct plugin_manifests = 19;
   }
 
   message App {

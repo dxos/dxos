@@ -1,0 +1,373 @@
+---
+id: org.dxos.app-framework.plugin-worker
+name: PluginWorker
+version: 0.1.0
+---
+
+A **plugin worker** is a worker whose content is plugins. The app framework owns the worker: it starts it, keeps
+its plugin set equal to the app's, and starts the workers below it. What the worker does comes from modules of
+the app's ordinary plugins, as in a tab. Client services are what `ClientPlugin` contributes, and compute is what
+`ProcessManagerPlugin` contributes; the framework knows neither.
+
+**Today** Composer's worker is an entry written for client services, and no plugin can add to it.
+
+## Dependencies
+
+```mdl
+uses org.dxos.worker-framework: Elects the tab that owns the main worker, connects each tab to it, and replaces it when it dies.
+```
+
+```mdl
+uses org.dxos.app-framework.edge-plugins: Defines the manifest and the per-module environments that say where a module may run.
+```
+
+```mdl
+uses org.dxos.services: Defines the layer specs a module contributes, and the stack a worker builds from them.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## The worker
+
+The framework gives each plugin worker the same base, and nothing else: a hook bus, an rpc router attached to
+every connection, the app's config, a `PluginManager`, and a layer stack built from the `LayerSpec`s its modules
+contribute.
+
+Each worker has an environment, and runs the modules that list it:
+
+| Worker         | Environment      | Started by      | Modules it runs                                              |
+| -------------- | ---------------- | --------------- | ------------------------------------------------------------ |
+| main worker    | `app-worker`     | the leader tab  | what every tab needs before it can open: the client services |
+| compute worker | `compute-worker` | the main worker | skills, and the services operations use; handlers are data [F-4] |
+
+## Interface
+
+```mdl
+service PluginWorker
+  desc: Served by the main worker, on the router. Called by the app framework in a tab, not by plugins.
+  ops:
+    PluginWorker.sync(plugins: PluginSet) → void     # returns once the set is taken, not once its modules have loaded
+  note: |
+    Declared as an rpc group in `@dxos/app-framework`, and serves this one op. It is scoped to the whole profile.
+    Its one caller is the tab's `PluginManager`, when its set changes [F-2.1].
+```
+
+```mdl
+type PluginSet
+  desc: What a tab passes to the worker. The worker's build holds the module bodies, and the manifests say which to load [F-3.1].
+  fields:
+    manifests: Manifest[]              # of the enabled plugins with a module for a worker, listing only those modules
+    tabOnly: PluginCatalog             # `PluginProtocol.Catalog` records of the plugins only a tab can load [F-3.3]
+    settings: Record<PluginKey, Json>  # a worker cannot read `localStorage`, where settings are kept
+```
+
+## Features
+
+```mdl
+feat F-1: The framework owns the workers
+  req F-1.1:
+    when: a tab becomes the leader
+    then: the framework starts the main worker with the app's config and plugin set. The worker loads its
+          modules from the manifests in the set, the client services among them, and admits tabs once the
+          modules are active and its stack is built
+  req F-1.2:
+    when: a module of the main worker needs a worker of its own
+    then: it asks the framework for a child by environment; the child gets the same base, the config, the
+          current plugin set and a port to its parent, and ends with it
+  req F-1.3:
+    when: a child dies
+    then: the framework starts another with the current plugin set; the parent and the tabs are not affected
+  req F-1.4:
+    when: a module contributes an rpc service
+    then: it registers with the router of its worker; a new service needs no change to the framework
+```
+
+```mdl
+feat F-2: Keeping the plugin set in step
+  req F-2.1:
+    when: a plugin is enabled or disabled, or a setting changes
+    then: the tab calls `PluginWorker.sync` with the full set, and the main worker passes it to its children
+  req F-2.2:
+    when: a worker takes a set
+    then: it activates the modules of its environment that are new and deactivates those that are gone, without a
+          restart. A `LayerSpec` that arrives this way takes effect when the worker next starts, as in a tab
+  req F-2.3:
+    when: a set would remove a module that the main worker needs to serve tabs
+    then: the module stays; plugins marked as core cannot be disabled
+```
+
+```mdl
+feat F-3: Module code
+  req F-3.1:
+    when: the app is built
+    then: each worker's build holds the bodies of the modules of its environment, as chunks. The worker holds
+          one copy of `effect` and every other shared package. The page's build holds their manifests, whose
+          URLs point at those chunks, and its boot graph gains no module code
+  req F-3.2:
+    when: a plugin is defined
+    then: a module says where it runs by its `environments`. The shared makers for skills, service providers and
+          settings list `compute-worker` by default, and a surface never does.
+          `Capability.workerModule` makes a module for the main worker alone
+  req F-3.3:
+    when: a plugin is loaded by URL rather than built with the app
+    then: it runs only in a tab, and is listed in `PluginSet.tabOnly`
+  req F-3.4:
+    when: a module fails to load in the main worker
+    then: the worker fails to start and the tab shows why, since it cannot serve a tab without its services
+  req F-3.5:
+    when: a module fails to load in a child
+    then: only what that module contributes is missing; other plugins go on
+```
+
+```mdl
+feat F-4: Capabilities as data
+  req F-4.1:
+    when: a plugin lists a contribution under `capabilities` in its `dx.config.ts`, made with `Capability.contribute` as in a module
+    then: the build evaluates it and writes it to the manifest as JSON; a host reads it without activating the
+          plugin or loading its code
+  req F-4.2:
+    when: a contribution holds code, such as the handler in `Operation.lazyHandler(() => import(...))`
+    then: the import carries the `module-url` attribute, as module bodies do, and the manifest holds the URL of its chunk
+  req F-4.3:
+    when: the capability's tag has no codec
+    then: the build fails and names the capability. Any capability may gain a codec; `Capabilities.OperationHandler` is the first
+  req F-4.4:
+    when: a worker needs a handler
+    then: it finds the operation by key in the manifests of the enabled plugins and imports that one chunk. The
+          definition with its live schemas comes from the chunk, so none is rebuilt from JSON
+  req F-4.5:
+    when: an operation declares `Capability.Service`
+    then: the compute worker's build leaves out its handler, which could not run there
+  req F-4.6:
+    when: a list of operations is read with their schemas, such as an agent's tools
+    then: the records come from `operations.json`, which is fetched on first need
+```
+
+```mdl
+type ManifestCapabilities
+  desc: The `capabilities` field of `manifest.json`. Small, since the page loads the manifest of every enabled plugin at boot.
+  fields:
+    operations: OperationEntry[]
+    records: string                    # URL of `operations.json`: `PersistentOperation[]`, as `Operation.serialize` makes them
+```
+
+```mdl
+type OperationEntry
+  desc: What a host needs to find an operation, decide whether it can run it, and import it.
+  fields:
+    key: OperationKey
+    services: string[]                 # keys of the services it declares
+    handler: string                    # URL of the chunk whose default export is the operation with its handler
+```
+
+A plugin's contribution then reads:
+
+```ts
+capabilities: [
+  Capability.contribute(
+    Capabilities.OperationHandler,
+    OperationHandlerSet.lazy([
+      QaOperation.CreatePlan.pipe(
+        Operation.lazyHandler(() => import('./src/operations/create-plan.ts', { with: { type: 'module-url' } })),
+      ),
+    ]),
+  ),
+],
+```
+
+## Scenarios
+
+```mdl
+scenario T-1: Enabling a plugin
+  given: two tabs and a running compute worker
+  when: the user enables a plugin with an operation in one tab
+  then:
+    - the operation can be invoked in the compute worker without a reload
+    - no process that was running there is interrupted
+```
+
+```mdl
+scenario T-2: A broken plugin
+  given: an enabled plugin whose `compute-worker` module throws when it loads
+  when: the app starts
+  then:
+    - the app opens and every other plugin works
+```
+
+## To do
+
+**Run plugins loaded by URL in a worker.** Until this is done they run only in a tab [F-3.3]. Their bundles import
+shared packages by bare name, which the page resolves with its import map; a worker has none. The app's service
+worker can rewrite those imports, since it already serves the files of installed plugins:
+
+- Each worker's build writes a map from every shared package to the chunk that worker itself uses, so no package loads twice.
+- The tab marks the module URLs it sends for a worker. For a marked request the service worker replaces each bare
+  import with its URL from the map, and marks the relative imports. The page still gets the original file.
+- Where no service worker controls the page (the dev server, a build without one, a first visit), the plugin stays in the tab.
+- The native apps serve plugin files themselves, through `dxos-plugin://`, so they need the same rewrite there.
+
+First check, with one plugin, that a rewritten module shares the worker's `effect` and ECHO.
+
+## Changelog
+
+```mdl
+decision D-1: The app framework owns the worker and syncs the plugin set to it. Client services come from plugins. The design takes the best parts of the plugin-hosted worker already proposed.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  source: https://github.com/dxos/dxos/pull/13538
+  affects: [PluginWorker, F-1, F-2]
+```
+
+```mdl
+decision D-2: From that proposal this keeps the base worker with its router, hooks and layer stack, client services as modules of `ClientPlugin`, `Capability.workerModule`, and module bodies as chunks of the worker's own build. Fills in [D-1].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1, F-3]
+  why: Each was built and tested there, and its rejected alternatives (chunks in the page's build, one bundle per module) failed for reasons that still hold.
+```
+
+```mdl
+decision D-3: The set is synced while the worker runs. The proposal sends it once at start, so a plugin enabled later waits for a restart. Fills in [D-1].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: Restarting the main worker to enable a plugin would interrupt every tab and every running agent.
+```
+
+```mdl
+decision D-4: The tab sends plugin keys, not module entries; the manifests are in the worker's build beside the bodies. Fills in [D-1].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PluginSet, F-3.1]
+  why: The entries are fixed when the app is built, and the worker's build already reads each plugin's config to find the bodies.
+```
+
+```mdl
+decision D-5: The main worker and the compute worker have different environments, so a module chooses its worker. Fills in [D-1].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.2, F-3.4, F-3.5]
+  why: Every tab waits for the main worker, so it loads only what a tab needs to open. A fault in any other plugin then cannot stop the app from opening.
+```
+
+```mdl
+decision D-6: Running URL-loaded plugins in a worker is deferred; until then they run in a tab. Fills in [D-1].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3]
+  why: Such a plugin finds shared packages through the page's import map, which a worker does not have.
+```
+
+```mdl
+decision D-7: `dx.config.ts` gets a `capabilities` list that contributes with the same API as a module does, and the build serializes it to JSON. In theory any capability can be listed; operation handlers are the first.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-4]
+```
+
+```mdl
+decision D-8: The purpose of [D-7] is that a worker can discover and import operations directly.
+  date: 2026-12-28
+  by: user:dmaretskyi
+  affects: [F-4.4]
+```
+
+```mdl
+decision D-9: The manifest holds a short entry per operation, and the full records with their schemas go in a separate `operations.json`. Fills in [D-7].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ManifestCapabilities, OperationEntry, F-4.6]
+  why: Serialized, 523 operations of 68 plugins take 1284 KB (164 KB with gzip), and their schemas are 82% of it. The median plugin has 8 KB, but the largest has 214 KB. The page loads the manifest of every enabled plugin at boot, while finding and importing a handler needs no schema.
+  rejected: One file per operation, which would turn listing an agent's tools into hundreds of requests.
+```
+
+```mdl
+decision D-10: `operations.json` has the shape of the `operations` of EDGE's plugin catalog (`org.dxos.app-framework.edge-plugins#PluginCatalog`), so the build can write that part of the catalog, which today comes from running the plugin when it is published. Fills in [D-7].
+  date: 2026-12-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ManifestCapabilities]
+```
+
+```mdl
+decision D-11: The framework owns the worker, and the tab passes it the plugin manifests. The worker loads its modules from them, including the client services.
+  date: 2026-12-29
+  by: user:dmaretskyi
+  supersedes: D-4
+  affects: [PluginSet, F-1.1]
+```
+
+```mdl
+decision D-12: A plugin's build records its worker manifest on the stub the page already loads, so the tab can pass it before the plugin itself loads. A plugin with nothing for a worker is not passed, and a dependency on one is ignored there. Fills in [D-11].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PluginSet, F-3.1]
+  why: The worker starts before any plugin loads, so its manifests cannot wait for one.
+```
+
+```mdl
+decision D-13: `@dxos/app-framework` holds what a plugin needs to add to a worker, and the code that runs the worker is its own package, `@dxos/plugin-host-worker`. Fills in [D-11].
+  date: 2026-12-29
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PluginWorker]
+  why: Running a worker needs the config, rpc and worker packages, which the repository's layering does not let the framework depend on.
+  rejected: An exception to the layering, whose list of exceptions may only shrink.
+```
+
+```mdl
+decision D-14: The environment of a module that runs in the main worker is named `app-worker`.
+  date: 2026-12-29
+  by: user:dmaretskyi
+  affects: [PluginWorker]
+```
+
+```mdl
+decision D-15: Rewriting the imports of URL-loaded plugins with a service worker, so that they can run in a worker, is a to-do.
+  date: 2026-12-30
+  by: user:dmaretskyi
+  affects: [F-3.3]
+```
+
+```mdl
+decision D-16: The rewrite uses a map written by the worker's build and a mark on the URLs meant for a worker. Without a service worker the plugin stays in the tab, and the native apps rewrite where they serve plugin files. Fills in [D-15].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3]
+  why: The page's own map points at the page's chunks, which would load a second copy of each shared package. The app must also start without a service worker.
+  rejected: Rewriting inside the worker and loading from blob URLs, which breaks relative imports and cannot load chunks that import each other.
+```
+
+```mdl
+decision D-17: The code that runs the worker is part of `@dxos/app-framework`, not a package of its own.
+  date: 2026-12-30
+  by: user:dmaretskyi
+  supersedes: D-13
+  affects: [PluginWorker]
+```
+
+```mdl
+decision D-18: It is the `PluginWorker` namespace, which only a worker's entry imports. The rpc and worker packages move to the slice their own dependencies need, so the framework may use them. The worker gives modules the config's values, and `ClientPlugin` provides the config service. Fills in [D-17].
+  date: 2026-12-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PluginWorker]
+  why: A page must not load worker code at boot, and only the client services need the config service, whose package the layering keeps from the framework.
+```
