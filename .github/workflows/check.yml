@@ -759,11 +759,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      - uses: moonrepo/setup-toolchain@v0
-        with:
-          # IMPORTANT: Keep in-sync with .prototools
-          moon-version: '2.6.9'
-          proto-version: '0.64.2'
+      - uses: ./.github/actions/toolchain
 
       - name: Resolve affected scope
         uses: ./.github/actions/affected

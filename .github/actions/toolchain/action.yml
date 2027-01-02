@@ -1,0 +1,27 @@
+name: Toolchain
+description: >
+  Install the pinned moon and proto and point them at a plugin registry that serves. Every job that runs moon comes
+  through here, directly or through the setup action, so none can miss the registry override.
+
+inputs:
+  install:
+    description: Set "false" when moon and proto are already on PATH, e.g. from a mounted workspace image.
+    default: 'true'
+
+runs:
+  using: 'composite'
+  steps:
+    # moon 2.6.9 and proto 0.64.2 ask `ghcr.io/moonrepo` for the plugins that install proto and each tool,
+    # which `.moon/toolchains.yml` cannot relocate; drop with releases that know the org's new name (titon/moon#2903).
+    - name: Point moon and proto at the renamed plugin registry
+      run: |
+        echo "MOON_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"
+        echo "PROTO_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"
+      shell: bash
+
+    - uses: moonrepo/setup-toolchain@v0
+      if: ${{ inputs.install == 'true' }}
+      with:
+        # IMPORTANT: Keep in-sync with .prototools
+        moon-version: '2.6.9'
+        proto-version: '0.64.2'

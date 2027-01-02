@@ -148,9 +148,7 @@ const buildTemplate = (): void => {
     stdio: 'inherit',
   });
   if (result.status !== 0 || !existsSync(LOCAL_TEMPLATE)) {
-    fail(
-      'the page build failed; its dependencies need `moon run vite-plugin-import-source:build ui-theme:build lit-ui:build`',
-    );
+    fail('the page build failed; `moon run session-board:build-page` builds its dependencies first');
   }
   console.log(LOCAL_TEMPLATE);
 };
