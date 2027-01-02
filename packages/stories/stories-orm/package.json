@@ -1,6 +1,6 @@
 {
   "name": "@dxos/stories-orm",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Stories that browse foreign SQLite databases as ECHO objects, through @dxos/echo-orm.",
   "homepage": "https://dxos.org",

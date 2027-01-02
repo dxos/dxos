@@ -1,5 +1,26 @@
 # @dxos/react-ui-components
 
+## 0.18.0
+
+### Patch Changes
+
+- 5b12b57: `ShapeSpinner`, the square in the chat prompt, stands still when ready and jolts once on an error, so a page with nothing to do no longer draws a frame 60 times a second.
+- Updated dependencies [1aaee09]
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [fedb60b]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [bd603b7]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/progress@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @dxos/proto-guard
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [a5df320]
+- Updated dependencies [0665bc9]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [65b8f0d]
+  - @dxos/client@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/node-std@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@dxos/cli-e2e",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "End-to-end tests of the CLI against a running Composer app.",
   "homepage": "https://dxos.org",

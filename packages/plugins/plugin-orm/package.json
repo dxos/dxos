@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-orm",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Mounts external sources into a space: a source another plugin describes is attached to each space that holds its connection.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",

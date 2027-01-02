@@ -1,5 +1,34 @@
 # @dxos/network-manager
 
+## 0.18.0
+
+### Patch Changes
+
+- 4b46d6b: A request for ICE servers that gets no answer is aborted after 5 seconds, so the next connection can ask again. Chromium holds every later request to a URL behind one that is still open, so one hung request used to block them all and make invitations time out.
+- 47e0d5d: Show a sentence that a call's transcription cut at a pause as one line, stop a call transcribed on the device from getting two listeners, and so every line twice, when it is started twice at once, and let the status bar's record button work before any transcript has been shown.
+  
+  Ask again for the relay servers that peer connections use when a request for them fails, instead of connecting without them until the app is reloaded.
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [b382ee0]
+- Updated dependencies [02584ce]
+- Updated dependencies [65b8f0d]
+  - @dxos/protocols@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/messaging@0.18.0
+  - @dxos/teleport@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

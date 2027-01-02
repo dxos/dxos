@@ -1,6 +1,6 @@
 {
   "name": "@dxos/echo-orm",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Read-only SQL federator for ECHO",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",

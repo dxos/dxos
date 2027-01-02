@@ -1,6 +1,6 @@
 {
   "name": "@dxos/stories-agent",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Storybook stories for agents: working together in one space, kept apart by membership of their own spaces, and on Discord with local EDGE.",
   "homepage": "https://dxos.org",

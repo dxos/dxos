@@ -1,6 +1,6 @@
 {
   "name": "@dxos/host-bridge",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Connects the CLI to the client services of a running Composer app.",
   "homepage": "https://dxos.org",

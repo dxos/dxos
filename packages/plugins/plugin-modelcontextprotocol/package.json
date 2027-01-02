@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-modelcontextprotocol",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "The official MCP registry at modelcontextprotocol.io as a searchable service registry for Composer.",
   "homepage": "https://dxos.org",

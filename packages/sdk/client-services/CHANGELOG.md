@@ -1,5 +1,133 @@
 # @dxos/client-services
 
+## 0.18.0
+
+### Minor Changes
+
+- f2167c3: `MemoryEdgeFeeds`, the in-memory stand-in for EDGE feed sync, gives a space's feeds only to its members, and refuses what a `READER` writes to them. Breaking: `connect()` now requires a `SpaceMembership`, the client's identity and the member roles in the spaces it holds.
+  
+  `TaskList.Root` takes `getAssigneeHue`, which sets the colour of each actor in the `assignee` column.
+  
+  `InboxStack` in `@dxos/plugin-inbox` takes `statusAtom`, which adds a row to each card saying how far work on its message has come.
+  
+  `ConversationStack.Content` in `@dxos/plugin-inbox` takes children, which follow the last message and scroll with it.
+  
+  `Gantt.Legend` in `@dxos/react-ui-trace` is a tree: the arrow keys move between lanes, and closing a lane hides those beneath it in the chart too. `Gantt.Root` takes `selected`, the lane the legend marks.
+
+### Patch Changes
+
+- 91a8c51: Feed sync pulls a space again when the server announces new blocks, the connection comes back, or a poll is requested while that space is still being pulled. Before, such a request was dropped and the blocks waited for the next poll, up to 30 seconds later.
+- 084b9e3: A guest that enters three wrong invitation codes no longer keeps the host from admitting the next guest. It turns down further connections from that host until it accepts the invitation again.
+- Updated dependencies [7f6439e]
+- Updated dependencies [ac46f00]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [bc5e2ab]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [17ba8a8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [ee87f38]
+- Updated dependencies [cd0e531]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [97e4a7d]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [be7d2db]
+- Updated dependencies [2a4a00c]
+- Updated dependencies [6fe828e]
+- Updated dependencies [7bdebd9]
+- Updated dependencies [f00bc5d]
+- Updated dependencies [69f2b65]
+- Updated dependencies [c53dd84]
+- Updated dependencies [4b46d6b]
+- Updated dependencies [664db09]
+- Updated dependencies [06e681f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [5780381]
+- Updated dependencies [7690d3c]
+- Updated dependencies [6ad5eb9]
+- Updated dependencies [473b6fa]
+- Updated dependencies [5080a7d]
+- Updated dependencies [02584ce]
+- Updated dependencies [6dc833e]
+- Updated dependencies [807392a]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [41b45cf]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [47e0d5d]
+- Updated dependencies [545ec28]
+- Updated dependencies [2752812]
+- Updated dependencies [65b8f0d]
+- Updated dependencies [1b4efd0]
+  - @dxos/compute@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/echo-memory-sqlite@0.18.0
+  - @dxos/echo-host@0.18.0
+  - @dxos/feed@0.18.0
+  - @dxos/network-manager@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/echo-protocol@0.18.0
+  - @dxos/credentials@0.18.0
+  - @dxos/keyring@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/messaging@0.18.0
+  - @dxos/rpc@0.18.0
+  - @dxos/teleport@0.18.0
+  - @dxos/teleport-extension-gossip@0.18.0
+  - @dxos/teleport-extension-replicator@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/feed-store@0.18.0
+  - @dxos/hypercore@0.18.0
+  - @dxos/random-access-storage@0.18.0
+  - @dxos/tracing@0.18.0
+  - @dxos/sql-sqlite@0.18.0
+  - @dxos/blob@0.18.0
+  - @dxos/sparql-sqlite@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/crypto@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/timeframe@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/echo-memory@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

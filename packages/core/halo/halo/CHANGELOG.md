@@ -1,5 +1,25 @@
 # @dxos/halo
 
+## 0.18.0
+
+### Minor Changes
+
+- 676fd45: `org.dxos.operation.space.create` and `org.dxos.operation.space.delete` also run on EDGE, where there is no `Client`: there they go through HALO's `Space.Service`, which EDGE serves for the invocation's caller. `Space.ServiceApi` gains `delete` (and `Space.deleteSpace`). `space.delete` now takes `{ spaceId }` instead of a live `{ space }`, and `space.create`'s output `space` is optional, since EDGE has no client to open the space in. Create is marked `write` and delete `destructive`.
+
+### Patch Changes
+
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [52152cd]
+- Updated dependencies [b382ee0]
+- Updated dependencies [02584ce]
+  - @dxos/protocols@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/keys@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

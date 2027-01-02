@@ -1,6 +1,6 @@
 {
   "name": "@dxos/qa",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "The shape of a recorded test run, the reporters that write it and the client that reads it back.",
   "homepage": "https://dxos.org",

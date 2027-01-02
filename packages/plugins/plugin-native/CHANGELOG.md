@@ -1,5 +1,80 @@
 # @dxos/plugin-native
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [6182ac4]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [3caa642]
+- Updated dependencies [95565bc]
+- Updated dependencies [b49ed40]
+- Updated dependencies [bc5e2ab]
+- Updated dependencies [d1b9c7b]
+- Updated dependencies [c6f2ccb]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [1aaee09]
+- Updated dependencies [72a12c0]
+- Updated dependencies [3cc0e57]
+- Updated dependencies [62415d8]
+- Updated dependencies [b3a4549]
+- Updated dependencies [b2afa8e]
+- Updated dependencies [a5df320]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [74ad7dc]
+- Updated dependencies [b0a1ad4]
+- Updated dependencies [de35d11]
+- Updated dependencies [38f956b]
+- Updated dependencies [815ea48]
+- Updated dependencies [3f25f94]
+- Updated dependencies [695e9c0]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [c0626bd]
+- Updated dependencies [2464771]
+- Updated dependencies [0471a3a]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [fedb60b]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [bd603b7]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [d3c40db]
+- Updated dependencies [794c28c]
+- Updated dependencies [30c7296]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [32f7615]
+- Updated dependencies [cbb3406]
+- Updated dependencies [0d17353]
+- Updated dependencies [b04e6e8]
+- Updated dependencies [6c0eb0a]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [8d2c135]
+- Updated dependencies [5a19b61]
+- Updated dependencies [acb123f]
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/plugin-assistant@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes
